@@ -1,5 +1,5 @@
 {
-  "accepted_steps": 5,
+  "accepted_steps": 6,
   "atm_evaluations": 0,
   "candidate_reprices": 27,
   "controls": {
@@ -16,17 +16,17 @@
     "step_tolerance": 1e-12
   },
   "jacobian_evaluations": 52,
-  "max_abs_quote_error": 0.0,
+  "max_abs_quote_error": 1.3877787807814457e-17,
   "parameters": {
-    "alpha": 0.020001046844194917,
+    "alpha": 0.02000104684419492,
     "beta": 0.5,
-    "nu": 0.3994257688852135,
-    "rho": -0.29977493015956136
+    "nu": 0.3994257688852133,
+    "rho": -0.2997749301595617
   },
   "pin_solves": 0,
   "quote_errors": [
     0.0,
-    0.0,
+    1.3877787807814457e-17,
     0.0
   ],
   "rejections": [],
@@ -53,12 +53,12 @@
   "residual_evaluations": 67,
   "termination": "ConvergedResidualNorm",
   "total_iterations": 58,
-  "weighted_norm": 0.0,
-  "winning_index": 7,
-  "winning_iterations": 5,
+  "weighted_norm": 9.882716152364193e-17,
+  "winning_index": 2,
+  "winning_iterations": 6,
   "winning_start": [
     0.02039760685658613,
-    1.5002499999999999,
-    0.0
+    0.50075,
+    0.495
   ]
 }

@@ -30,7 +30,8 @@ fn test_constituents_npv_components() {
     let start = date!(2025 - 03 - 20);
     let end = date!(2030 - 03 - 20);
     let as_of = date!(2025 - 04 - 10);
-    let idx = standard_constituents_index("CDX-COMP", start, end, TEST_NOTIONAL, 5);
+    let mut idx = standard_constituents_index("CDX-COMP", start, end, TEST_NOTIONAL, 5);
+    idx.settlement = Some(no_events_at(as_of));
     let ctx = multi_constituent_market_context(as_of, 5);
     assert_spot_settlement(&idx, as_of, date!(2025 - 04 - 15));
 
@@ -86,7 +87,7 @@ fn test_constituents_unequal_weights() {
         CdsIndexConstituent::active(CreditParams::new("N3", 0.40, "HZ3"), 0.20), // Small
     ];
 
-    let idx = CdsIndex::from_preset(
+    let mut idx = CdsIndex::from_preset(
         &standard_cdx_params(),
         finstack_quant_valuations::instruments::credit_derivatives::cds::CdsTradeParams {
             id: finstack_quant_core::types::InstrumentId::new("CDX-UNEQUAL"),
@@ -102,6 +103,7 @@ fn test_constituents_unequal_weights() {
     )
     .expect("valid test parameters")
     .with_constituents(constituents);
+    idx.settlement = Some(no_events_at(as_of));
 
     let ctx = multi_constituent_market_context(as_of, 3);
     let result = idx.value(&ctx, as_of);
@@ -119,7 +121,7 @@ fn test_constituents_reject_unexplained_factor_reduction() {
     let factor = 0.95; // 95% surviving
     let constituents = equal_weight_constituents(5);
 
-    let idx = CdsIndex::from_preset(
+    let mut idx = CdsIndex::from_preset(
         &standard_cdx_params(),
         finstack_quant_valuations::instruments::credit_derivatives::cds::CdsTradeParams {
             id: finstack_quant_core::types::InstrumentId::new("CDX-FACTOR"),
@@ -136,6 +138,7 @@ fn test_constituents_reject_unexplained_factor_reduction() {
     .expect("valid test parameters")
     .with_index_factor(factor)
     .with_constituents(constituents);
+    idx.settlement = Some(no_events_at(as_of));
 
     assert_eq!(idx.index_factor, factor);
 

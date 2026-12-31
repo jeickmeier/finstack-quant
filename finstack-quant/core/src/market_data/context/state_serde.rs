@@ -591,9 +591,6 @@ fn restore_market_context(
         ctx.insert_price_mut(id_str, scalar);
     }
 
-    for fit in state.student_t_fits {
-        ctx.insert_student_t_fit_mut(fit)?;
-    }
     for model in state.cap_floor_hw1f_models {
         ctx.insert_cap_floor_hw1f_mut(model)?;
     }
@@ -618,6 +615,10 @@ fn restore_market_context(
 
     for credit_state in state.credit_indices {
         ctx.insert_credit_index_state(&credit_state)?;
+    }
+
+    for fit in state.student_t_fits {
+        ctx.insert_student_t_fit_mut(fit)?;
     }
 
     for surface in state.fx_delta_vol_surfaces {

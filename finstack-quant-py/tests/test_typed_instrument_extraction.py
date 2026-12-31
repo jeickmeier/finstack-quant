@@ -399,8 +399,27 @@ def test_attribution_typed_equal_envelope(cls: type) -> None:
     _assert_same(
         lambda: attribute_pnl(instrument, inputs),
         lambda: attribute_pnl(_envelope(instrument), inputs),
+        # A hypothetical market roll does not confirm a second index close.
+        error="CDS index settlement must match valuation close" if cls is CdsIndex else None,
     )
     _assert_text_refused(lambda: attribute_pnl(instrument.to_json(), inputs))
+
+
+def test_cds_index_attribution_typed_equal_envelope_at_the_confirmed_close() -> None:
+    instrument, market, day, _ = typed_pricing_inputs(CdsIndex)
+    shock = ScenarioSpec("up25", [OperationSpec.curve_parallel_bp("discount", "USD-OIS", 25.0)])
+    end = apply_scenario(shock, market, day, instruments=[instrument])
+    inputs = AttributionInputs(
+        market_t0=market,
+        market_t1=end.market,
+        as_of_t0=day,
+        as_of_t1=day,
+        method="parallel",
+    )
+    _assert_same(
+        lambda: attribute_pnl(instrument, inputs),
+        lambda: attribute_pnl(_envelope(instrument), inputs),
+    )
 
 
 def test_cap_attribution_requires_the_fixing_the_window_crosses() -> None:

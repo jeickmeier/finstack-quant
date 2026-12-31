@@ -183,6 +183,11 @@ mod tests {
         let mut index = crate::cds_index::CdsIndex::example()?;
         let market = MarketContext::new();
         let as_of = index.premium_leg.start;
+        index.settlement = Some(crate::cds_index::CdsIndexSettlement {
+            as_of,
+            events: vec![],
+            earned: vec![],
+        });
         let error = index
             .simm_sensitivities(&market, as_of)
             .expect_err("no classification");
@@ -201,11 +206,6 @@ mod tests {
             )
         ));
         index.index_factor = 0.0;
-        index.settlement = Some(crate::cds_index::CdsIndexSettlement {
-            as_of,
-            events: vec![],
-            earned: vec![],
-        });
         assert!(index.simm_sensitivities(&market, as_of)?.is_empty());
         Ok(())
     }

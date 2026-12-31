@@ -67,6 +67,7 @@
 //! - O'Kane, D. (2008). *Modelling Single-name and Multi-name Credit Derivatives*.
 //!   Wiley Finance. Chapters 6-8 (Tranche pricing and base correlation). `docs/REFERENCES.md#o-kane-2008`
 
+use super::{CreditIndexData, TrancheCorrelationBinding};
 use crate::InputError;
 use crate::Result;
 use crate::market_data::bumps::{BumpMode, BumpSpec, BumpUnits, Bumpable};
@@ -168,6 +169,8 @@ pub struct BaseCorrelationCurve {
     detachment_points: Vec<f64>,
     /// Base correlation values corresponding to each detachment point
     correlations: Vec<f64>,
+    /// Original calibration scope, retained when its market index is unbound.
+    fit_fingerprint: Option<String>,
     /// Interpolator for base correlations
     interp: Option<Interpolator>,
 }
@@ -178,6 +181,9 @@ struct RawBaseCorrelationCurve {
     id: CurveId,
     detachment_points: Vec<f64>,
     correlations: Vec<f64>,
+    /// Canonical digest of the index, original exposures and fitted quote binding.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fit_fingerprint: Option<String>,
 }
 
 impl From<BaseCorrelationCurve> for RawBaseCorrelationCurve {
@@ -186,6 +192,7 @@ impl From<BaseCorrelationCurve> for RawBaseCorrelationCurve {
             id: curve.id,
             detachment_points: curve.detachment_points,
             correlations: curve.correlations,
+            fit_fingerprint: curve.fit_fingerprint,
         }
     }
 }
@@ -209,7 +216,21 @@ impl TryFrom<RawBaseCorrelationCurve> for BaseCorrelationCurve {
             .zip(raw.correlations.iter().copied())
             .collect();
 
-        BaseCorrelationCurve::builder(raw.id).knots(points).build()
+        let mut curve = BaseCorrelationCurve::builder(raw.id)
+            .knots(points)
+            .build()?;
+        if let Some(digest) = raw.fit_fingerprint {
+            if !digest
+                .strip_prefix("sha256:")
+                .is_some_and(|hash| hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
+            {
+                return Err(crate::Error::Validation(
+                    "Invalid tranche fit fingerprint".into(),
+                ));
+            }
+            curve.fit_fingerprint = Some(digest);
+        }
+        Ok(curve)
     }
 }
 
@@ -225,6 +246,67 @@ impl BaseCorrelationCurve {
             id: id.into(),
             points: Vec::new(),
         }
+    }
+
+    /// Record the original pool and quote identity on a newly calibrated curve.
+    /// The identity survives scenario shocks and removal of the index binding.
+    /// Callers attest that the fit passed repricing before attaching this scope.
+    ///
+    /// # Arguments
+    ///
+    /// * `index_id` - Exact market identifier of the calibrated credit index.
+    /// * `index` - Original obligors, notional weights and hazard roles used by the fit.
+    /// * `binding` - Fitted contract, dependence law, origin and exactly one quote ID
+    ///   per strictly interior detachment point in ascending order.
+    pub fn with_tranche_fit(
+        mut self,
+        index_id: &str,
+        index: &CreditIndexData,
+        binding: &TrancheCorrelationBinding,
+    ) -> Result<Self> {
+        if self.fit_fingerprint.is_some()
+            || index_id.trim().is_empty()
+            || self.id != binding.curve_id
+            || binding.quote_ids.len() != self.len()
+            || self
+                .detachment_points
+                .iter()
+                .any(|&point| point <= 0.0 || point >= 100.0)
+        {
+            return Err(crate::Error::Validation(
+                "A tranche fit requires a new matching curve, credit index and one quote ID per detachment".into(),
+            ));
+        }
+        self.fit_fingerprint =
+            Some(index.fit_fingerprint(index_id, binding, &self.detachment_points)?);
+        Ok(self)
+    }
+
+    /// Original calibration identity for matching a trial against its prepared
+    /// source. Numeric inputs and unpublished solver trials have no fit identity.
+    #[must_use]
+    pub fn get_fit_fingerprint(&self) -> Option<&str> {
+        self.fit_fingerprint.as_deref()
+    }
+
+    pub(crate) fn validate_binding(
+        &self,
+        index_id: &str,
+        index: &CreditIndexData,
+        binding: &TrancheCorrelationBinding,
+    ) -> Result<()> {
+        let expected = (!binding.quote_ids.is_empty())
+            .then(|| index.fit_fingerprint(index_id, binding, &self.detachment_points))
+            .transpose()?;
+        if self.fit_fingerprint != expected
+            || (expected.is_some() && binding.quote_ids.len() != self.len())
+        {
+            return Err(crate::Error::Validation(format!(
+                "Correlation {} does not match the original tranche fit for index {index_id}, its pool and quote binding",
+                self.id
+            )));
+        }
+        Ok(())
     }
 
     /// Get the interpolated correlation for a given detachment point.
@@ -349,9 +431,13 @@ impl BaseCorrelationCurve {
             .zip(&self.correlations)
             .zip(selected)
             .map(|((&det, &corr), selected)| (det, if selected { corr + points } else { corr }));
-        BaseCorrelationCurve::builder(self.id.clone())
-            .knots(knots)
-            .build()
+        self.with_shocked_knots(knots)
+    }
+
+    fn with_shocked_knots(&self, knots: impl IntoIterator<Item = (f64, f64)>) -> Result<Self> {
+        let mut curve = Self::builder(self.id.clone()).knots(knots).build()?;
+        curve.fit_fingerprint.clone_from(&self.fit_fingerprint);
+        Ok(curve)
     }
 
     /// Report literal monotonicity and endpoint presence among quoted correlations.
@@ -475,6 +561,7 @@ impl BaseCorrelationCurveBuilder {
             id: self.id,
             detachment_points: kvec,
             correlations: cvec,
+            fit_fingerprint: None,
             interp,
         };
 
@@ -499,7 +586,7 @@ impl Bumpable for BaseCorrelationCurve {
                     }
                     knots.push((detachment, bumped));
                 }
-                Self::builder(self.id.clone()).knots(knots).build()
+                self.with_shocked_knots(knots)
             }
             _ => Err(InputError::UnsupportedBump {
                 reason: "base correlation requires an additive fraction or a nonnegative multiplicative factor".into(),

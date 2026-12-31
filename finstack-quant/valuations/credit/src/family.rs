@@ -143,7 +143,12 @@ mod tests {
 
     #[test]
     fn cds_index_adapter_reports_missing_hazard_curve_as_missing_market_data() {
-        let index = crate::cds_index::CdsIndex::example().expect("example index");
+        let mut index = crate::cds_index::CdsIndex::example().expect("example index");
+        index.settlement = Some(crate::cds_index::CdsIndexSettlement {
+            as_of: date(2024, 1, 2),
+            events: vec![],
+            earned: vec![],
+        });
         let result = price_without_hazard(
             &index,
             PricerKey::new(InstrumentType::CdsIndex, ModelKey::HazardRate),

@@ -1,7 +1,10 @@
 //! Exact short-time CEV distance with the Hagan midpoint time correction.
+//! Use portable elementary operations throughout the quote, including the
+//! skew transform. Saved residuals must replay across native and WASM.
 
 use super::parameters::SabrParameters;
 use crate::volatility::VolatilityConvention;
+use finstack_quant_core::math::elementary::{exp, expm1, hypot, log, log1p, pow};
 use finstack_quant_core::math::scaled::{ScaledFloat as Scale, scaled_float_sum};
 use finstack_quant_core::{Error, Result};
 
@@ -111,7 +114,7 @@ fn positive_level(level: f64, shift: f64, name: &str) -> Result<f64> {
 }
 
 fn scaled_ln(value: Scale) -> f64 {
-    f64::from(value.exponent()).mul_add(std::f64::consts::LN_2, value.significand().ln())
+    f64::from(value.exponent()).mul_add(std::f64::consts::LN_2, log(value.significand()))
 }
 
 #[cfg(test)]
@@ -126,7 +129,7 @@ pub(super) fn scaled_ln_1p(value: Scale) -> Result<Scale> {
     } else if value.exponent() > 1024 {
         Ok(scaled(scaled_ln(value)))
     } else {
-        Ok(scaled(value.to_f64()?.ln_1p()))
+        Ok(scaled(log1p(value.to_f64()?)))
     }
 }
 
@@ -140,7 +143,7 @@ pub(super) fn scaled_exp(value: f64) -> Result<Scale> {
         ));
     }
     let e = (value * std::f64::consts::LOG2_E).round();
-    let fraction = (-e).mul_add(std::f64::consts::LN_2, value).exp();
+    let fraction = exp((-e).mul_add(std::f64::consts::LN_2, value));
     Ok(Scale::normalize(fraction, e as i32))
 }
 
@@ -149,7 +152,7 @@ fn power(base: Scale, exponent: f64) -> Scale {
     let whole = (base_exp * exponent).floor();
     let fraction = base_exp.mul_add(exponent, -whole);
     Scale::normalize(
-        base.significand().powf(exponent) * fraction.exp2(),
+        pow(base.significand(), exponent) * libm::exp2(fraction),
         whole as i32,
     )
 }
@@ -164,7 +167,7 @@ fn inverse_cev_power(level: Scale, beta: f64) -> Scale {
 }
 
 fn exponential_difference(u: f64) -> f64 {
-    if u == 0.0 { 1.0 } else { -(-u).exp_m1() / u }
+    if u == 0.0 { 1.0 } else { -expm1(-u) / u }
 }
 
 #[derive(Clone, Debug)]
@@ -454,9 +457,10 @@ impl Skew {
         let centered = z.add_scaled(scaled(-rho));
         let exponent = centered.exponent().max(transverse.exponent());
         let root = Scale::normalize(
-            centered
-                .at_exponent(exponent)
-                .hypot(transverse.at_exponent(exponent)),
+            hypot(
+                centered.at_exponent(exponent),
+                transverse.at_exponent(exponent),
+            ),
             exponent,
         );
         let b = if let Ok(z) = z.to_f64() {
@@ -485,7 +489,7 @@ impl Skew {
                 // asinh(u) - sign(u) * ln(2|u|) is below binary64 precision.
                 2.0 * (scaled_ln(u.abs()) + std::f64::consts::LN_2).copysign(u.significand())
             } else {
-                2.0 * u.to_f64()?.asinh()
+                2.0 * libm::asinh(u.to_f64()?)
             };
             let chi = scaled(chi);
             (chi, z.div_scaled(chi))

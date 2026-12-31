@@ -30,12 +30,13 @@ fn upfront_index_replays_each_implied_spread_for_rate_and_recovery_risk() {
     let calibrated = engine::calibrate(&envelope).unwrap().result;
     assert!(calibrated.report.success);
     let market = MarketContext::try_from(calibrated.final_market).unwrap();
-    let index = standard_single_curve_index(
+    let mut index = standard_single_curve_index(
         "INDEX-RISK",
         date!(2026 - 09 - 21),
         date!(2031 - 12 - 20),
         10_000_000.0,
     );
+    index.settlement = Some(no_events_at(date!(2026 - 12 - 16)));
     let risks = |curve_id: &str| {
         let mut contract = index.clone();
         contract.protection_leg.credit_curve_id = curve_id.into();

@@ -299,12 +299,12 @@ setters!(JsRevolvingCreditBuilder, "RevolvingCreditBuilder", {
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         discount_curve_id as discountCurveId: "string" => id,
         /// Set (or clear) the credit curve identifier.
-        /// @param value - Hazard curve id used for survival weighting; `null` prices without credit risk. A stochastic facility with a credit curve must use a market-anchored spread process on the same curve.
+        /// @param value - Hazard curve ID for survival weighting. A stochastic facility with a credit curve uses market-anchored spreads on that ACT/365F curve. With `null`, an explicit spread process can still model default.
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         credit_curve_id as creditCurveId: "string | null" => optional_id via credit_curve_id_opt,
         /// Set the recovery rate on default.
-        /// @param value - Recovery fraction as a decimal in `[0, 1]`.
+        /// @param value - Recovery fraction as a decimal in `[0, 1]`. Converting spreads to default intensities requires recovery strictly below one.
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         recovery_rate as recoveryRate: "number" => js_f64,

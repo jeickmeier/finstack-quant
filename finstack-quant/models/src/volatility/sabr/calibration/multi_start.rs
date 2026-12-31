@@ -3,6 +3,7 @@ use super::super::{expansion::PreparedSabrStrike, parameters::SabrParameters};
 use super::calibrator::{SabrCalibrationOutcome, SabrFitControls, SabrFitMode};
 use super::fit::PreparedSabrFit;
 use finstack_quant_core::math::{
+    elementary::hypot,
     scaled::{ScaledFloat as Scale, scaled_float_sum},
     special_functions::logistic,
 };
@@ -32,9 +33,9 @@ fn physical(x: f64, [lo, hi]: [f64; 2]) -> Result<f64> {
 pub(super) fn axis(bounds: [f64; 2]) -> Result<[f64; 3]> {
     let [a, b, c] = starts();
     Ok([
-        physical(a.asinh(), bounds)?,
-        physical(b.asinh(), bounds)?,
-        physical(c.asinh(), bounds)?,
+        physical(libm::asinh(a), bounds)?,
+        physical(libm::asinh(b), bounds)?,
+        physical(libm::asinh(c), bounds)?,
     ])
 }
 
@@ -42,8 +43,8 @@ pub(super) fn restore(fit: &PreparedSabrFit<'_>, x: &[f64]) -> Result<SabrParame
     // Precondition both unbounded logits by optimizing their hyperbolic
     // sines. Large QR steps then grow the logits logarithmically, preserving
     // nearby finite open-interval values without accepting rounded endpoints.
-    let n = x[x.len() - 2].asinh();
-    let h = x[x.len() - 1].asinh();
+    let n = libm::asinh(x[x.len() - 2]);
+    let h = libm::asinh(x[x.len() - 1]);
     if x.len() == 3 {
         return free_parameters(&fit.template, fit.reference, fit.controls, &[x[0], n, h]);
     }
@@ -158,8 +159,8 @@ pub(super) fn fit_starts(fit: &PreparedSabrFit<'_>) -> Result<SabrCalibrationOut
                     // Chain the two logit columns through d asinh(u)/du.
                     // The free log-alpha column, when present, is unchanged.
                     let n = x.len();
-                    let d_nu = x[n - 2].hypot(1.0);
-                    let d_rho = x[n - 1].hypot(1.0);
+                    let d_nu = hypot(x[n - 2], 1.0);
+                    let d_rho = hypot(x[n - 1], 1.0);
                     for row in out.chunks_exact_mut(n) {
                         row[n - 2] = Scale::new(row[n - 2])
                             .div_scaled(Scale::new(d_nu))

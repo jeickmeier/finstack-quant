@@ -1014,11 +1014,32 @@ pub(crate) mod tests {
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .build()
             .expect("issuer");
-        let index = market
-            .get_credit_index("INDEX")
-            .expect("index")
+        let original = market.get_credit_index("INDEX").expect("index");
+        let members = [("issuer".to_string(), Arc::new(issuer.clone()))];
+        let err = original
             .to_builder()
-            .equal_weighted([("issuer".to_string(), Arc::new(issuer.clone()))], 0.4)
+            .equal_weighted(members.clone(), 0.4)
+            .build()
+            .expect_err("the named pool cannot inherit the homogeneous election");
+        assert!(
+            err.to_string()
+                .contains("cannot inherit tranche correlation")
+        );
+
+        // Explicitly elect the same numeric source for the new issuer pool.
+        let index = finstack_quant_core::market_data::term_structures::CreditIndexData::builder()
+            .index_credit_curve(Arc::clone(original.index_credit_curve()))
+            .base_correlation_curve(Arc::clone(original.base_correlation_curve()))
+            .equal_weighted(members, 0.4)
+            .numeric_tranche(
+                42,
+                1,
+                time::macros::date!(2029 - 12 - 20),
+                as_of,
+                finstack_quant_models::correlation::CopulaSpec::Gaussian
+                    .fingerprint()
+                    .expect("Gaussian copula fingerprint"),
+            )
             .build()
             .expect("credit index");
         let market = market

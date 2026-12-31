@@ -3,7 +3,7 @@
   "source_revision": "7e82fd03ad98346727769e88dd5ac5d84b56e9fc",
   "audit_date": "2026-11-05",
   "inventory_date": "2026-12-30",
-  "inventory_base_revision": "078c4ec307eda27743fefd16a7dd8c06a4d150d2",
+  "inventory_base_revision": "c1a87e4780e5e2a2ae58e50ec070fb30190ff1b3",
   "records": [
     {
       "id": "MODELS-AND-VALUATIONS-CREDIT-01",
@@ -916,7 +916,7 @@
         "MODELS-AND-VALUATIONS-CREDIT-13"
       ],
       "reason": "Admission criteria for live single-name margin sensitivity requests.",
-      "sha256": "7d3b7afb5c7e52decf0aa5e4366d0d740ffb64cd5215810eb3600956d774e8cb"
+      "sha256": "664c8b99ff24782c04b9b1d7956dad498c1619d2480114df57d0e0779c7533bd"
     },
     {
       "path": "finstack-quant/valuations/credit/src/cds/metrics/dv01.rs",
@@ -1056,7 +1056,7 @@
         "MODELS-AND-VALUATIONS-CREDIT-13"
       ],
       "reason": "Admission criteria for live index margin sensitivity requests.",
-      "sha256": "9ddb47006bd80fa33c3b1b7decba11169ef8e435dd71eb1d096fdbc90bea588a"
+      "sha256": "579b2d65fdb319aa8a10f2d535cd43ad075debce945edf52eac068af73f54e34"
     },
     {
       "path": "finstack-quant/valuations/credit/src/cds_index/metrics/cs01.rs",
@@ -1065,7 +1065,7 @@
         "MODELS-AND-VALUATIONS-CREDIT-13"
       ],
       "reason": "Index quote-risk adapters, active hazards and shared recalibration CS01 behavior.",
-      "sha256": "a3a1523e74b5957fb734f6b255648d50eb1427abc55a4f3c44c23336e6980620"
+      "sha256": "4f910e117c7238997c00920ffe2fc369b7ff3d95d6aba95f4474ff3aa173bd3c"
     },
     {
       "path": "finstack-quant/valuations/credit/src/cds_index/metrics/dv01.rs",
@@ -1074,7 +1074,7 @@
         "MODELS-AND-VALUATIONS-CREDIT-13"
       ],
       "reason": "Discount bump and deduplicated active-constituent hazard replay.",
-      "sha256": "19d3995c11ec02dcacfa46d7399d15dd04d6d1a02e2a7cfab042e30a840522a8"
+      "sha256": "2b534fe464461d960d63b0d4d96b5b079040976a7e45d4bfb535e63b95d023a7"
     },
     {
       "path": "finstack-quant/valuations/credit/src/cds_index/metrics/expected_loss.rs",
@@ -1083,7 +1083,7 @@
         "MODELS-AND-VALUATIONS-CREDIT-13"
       ],
       "reason": "Synthetic or active-weight constituent conditional default-loss exposure.",
-      "sha256": "40c5a706dfbfa20b35276021442c4ee2412de2a47a7773d1479868b44e7e6358"
+      "sha256": "70f4d1b0c32fd055560174a55333436d5349c03241267288b215f14f4f8ef11a"
     },
     {
       "path": "finstack-quant/valuations/credit/src/cds_index/metrics/jump_to_default.rs",
@@ -1108,7 +1108,7 @@
         "MODELS-AND-VALUATIONS-CREDIT-13"
       ],
       "reason": "Recovery bumps and active-constituent replay with weighted boundary normalization.",
-      "sha256": "ea5f748fe66055dd83c04b05ca79b1fb07aa151899c10c7ea33fc4d9aca608e5"
+      "sha256": "1aaab6b50a9a03536ee1ca36a581617fab9cb5b4fefc7c869a5abfbb69accc96"
     },
     {
       "path": "finstack-quant/valuations/credit/src/cds_index/metrics/register.rs",
@@ -1161,7 +1161,7 @@
         "MODELS-AND-VALUATIONS-CREDIT-14"
       ],
       "reason": "Synthetic versus active-constituent weighting, analytic aggregation and maturity early-exit.",
-      "sha256": "60b70d479ab5381c708ed28d4cfc8f28af1968c6e94c81dc872a1ccf9ca85360"
+      "sha256": "9ee3f54f67b9b8aff7d66553d26e3cdcb95072a642acdfe2268e7ec4548ed739"
     },
     {
       "path": "finstack-quant/valuations/credit/src/cds_index/settlement.rs",
@@ -1170,7 +1170,7 @@
         "MODELS-AND-VALUATIONS-CREDIT-14"
       ],
       "reason": "Original notional, membership exits and confirmed index settlement events.",
-      "sha256": "d3bdfb253f04905ae8ba75492cccfc44e93e26daa5d24f238bf5b5a3d4b47af6"
+      "sha256": "6272a6ad910abeb55f1daee6aa06f4094528c52cd28ae88ee9707e8ad9efffac"
     },
     {
       "path": "finstack-quant/valuations/credit/src/cds_index/types.rs",
@@ -1179,7 +1179,7 @@
         "MODELS-AND-VALUATIONS-CREDIT-14"
       ],
       "reason": "Index terms, member and factor validation and underlying curve selection.",
-      "sha256": "008776f22811219d79e9b9692b659f08906da121c64b213ac9767d60d529e4ab"
+      "sha256": "5ec8056375fb64cdfbd35c555d27913a92d9bca35de37193fcb47d9f34b91241"
     },
     {
       "path": "finstack-quant/valuations/credit/src/cds_option/estimate.rs",
@@ -1249,7 +1249,7 @@
         "MODELS-AND-VALUATIONS-CREDIT-16"
       ],
       "reason": "CDS option risk registration and selected measure calculations.",
-      "sha256": "0d5a8bf8aec90f85742c2bae4e45a6bff363c4de30c5d58b60e6f2e8f6e2282d"
+      "sha256": "2646bbc6391d0854ad56cb37222cc43aee0b5c298763960a2092e6ab734bc96e"
     },
     {
       "path": "finstack-quant/valuations/credit/src/cds_option/mod.rs",
@@ -1430,7 +1430,7 @@
         "MODELS-AND-VALUATIONS-CREDIT-18"
       ],
       "reason": "Loss curve assembly, surviving boundaries, coupon/protection/upfront projected rows and discount timing.",
-      "sha256": "5a39cb42a398fb526bf1a71d706b82a03e01e441f0cbddbec7583e62b985a767"
+      "sha256": "fbb4d26113cc92147613e3728f3e2190c48fffccc57dd673c4a7bf0d215618f6"
     },
     {
       "path": "finstack-quant/valuations/credit/src/cds_tranche/pricing/expected_loss.rs",
@@ -1439,7 +1439,7 @@
         "MODELS-AND-VALUATIONS-CREDIT-17"
       ],
       "reason": "Base-correlation equity-loss differences and finite-pool cumulative loss/recovery expectations.",
-      "sha256": "9991afbd1f5e0dc1ff4b308faedcf0c5a6530b7b2887697841cc40ad01cb5176"
+      "sha256": "8d4c5e4a5d6ce77831761f3548a7b593b3541e8714b5454be8f319ca71213330"
     },
     {
       "path": "finstack-quant/valuations/credit/src/cds_tranche/pricing/heterogeneous.rs",
@@ -1448,7 +1448,7 @@
         "MODELS-AND-VALUATIONS-CREDIT-17"
       ],
       "reason": "Homogeneous equivalence, exact small-state enumeration and bounded discretized heterogeneous convolution.",
-      "sha256": "f8046cc7dfd622315c651dfb7c240545c0c72434f0d43ac99f7c4cefd81f2e0c"
+      "sha256": "7763051b7b51cff4283aa856a4107b2f8bcd51901b179999db0c3c7e57e18684"
     },
     {
       "path": "finstack-quant/valuations/credit/src/cds_tranche/pricing/integration.rs",
@@ -1493,7 +1493,7 @@
         "MODELS-AND-VALUATIONS-CREDIT-19"
       ],
       "reason": "Daily contract, opening premium balances and projected cash for tranche valuation and repricing.",
-      "sha256": "8616bc227042882ebe11497832106a7b83040493c03a68bebc9a42857479b8c0"
+      "sha256": "b837f63fa5ddae715a46c21fb6242f59674c4429dd392622e955d56c97d45f40"
     },
     {
       "path": "finstack-quant/valuations/credit/src/cds_tranche/pricing/pricer.rs",
@@ -1543,7 +1543,7 @@
         "MODELS-AND-VALUATIONS-CREDIT-19"
       ],
       "reason": "Tranche loss, schedule, copula and risk unit/regression tests only.",
-      "sha256": "4bdb1fe0fef1b966a03c039930adb4a93ab17eda0e3a0f0b951edf9590701cda"
+      "sha256": "a318750b2271b339365e8d4e62d8c4b78af38fd0bde897d413e772f43f5b2934"
     },
     {
       "path": "finstack-quant/valuations/credit/src/cds_tranche/pricing/work.rs",
@@ -1624,7 +1624,7 @@
         "MODELS-AND-VALUATIONS-CREDIT-19"
       ],
       "reason": "Pricer and metric dispatch for the single-name, index, option and tranche families.",
-      "sha256": "82bbd5559ec2cee3595dc11d92d0b429f25e9a4ce19c75a27965a0c80701008b"
+      "sha256": "bc075e7656b762ffe719dc64aac4ed9d48f331d547d7e6382c5f6acb7ef6c389"
     },
     {
       "path": "finstack-quant/valuations/credit/src/legs.rs",

@@ -1386,6 +1386,15 @@ fn strict_sabr_recovery_budget() {
     })
     .expect("exact synthetic smile under strict quote controls");
     assert!(fit.max_abs_quote_error <= 1e-9);
+    // Retain one part per billion accuracy at each independent quote
+    // separately from the calibrator's absolute annual volatility cap.
+    for (strike, quote) in RECOVERY_STRIKES.into_iter().zip(RECOVERY_QUOTES) {
+        let sigma = fit
+            .parameters
+            .implied_vol(100.0, strike, 0.75, VolatilityConvention::Lognormal)
+            .expect("recovered smile");
+        assert!((sigma - quote).abs() <= 1e-9 * quote);
+    }
     assert!(fit.winning_iterations <= 200);
 }
 

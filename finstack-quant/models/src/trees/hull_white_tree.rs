@@ -42,6 +42,7 @@ use super::tree_framework::{discounted_expectation, ou_spacing, tree_oas_rate, t
 use crate::capture::{TreeNode, TreeRecorder};
 use crate::rates::hull_white::HullWhiteParams;
 use crate::trees::state_price;
+use crate::types::OptionType;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::Compounding;
 use finstack_quant_core::math::MAX_WORKSPACE_BYTES;
@@ -899,6 +900,63 @@ impl HullWhiteTree {
             ));
         }
         Ok(value)
+    }
+
+    /// Price a European option on a unit zero-coupon bond at the final tree date.
+    ///
+    /// Exercise uses the continuous affine bond at each terminal state.
+    /// Discounting to the origin uses the calibrated finite lattice. The
+    /// result is expressed per unit face in the bond's currency.
+    ///
+    /// # Arguments
+    ///
+    /// * `maturity_time` - Bond payment time in model years from the tree
+    ///   origin, on or after the last grid time.
+    /// * `strike` - Finite nonnegative exercise price per unit face.
+    /// * `option_type` - Call to buy the bond or put to sell it at exercise.
+    /// * `smooth` - Apply the lattice kink correction at exercise when true.
+    ///   False uses the pointwise intrinsic at each node.
+    /// * `discount_curve` - Same discount source and clock used to fit the tree.
+    ///
+    /// # Errors
+    ///
+    /// Propagates invalid inputs, bond valuation and rollback errors. Kink
+    /// correction can produce signed node values. Returns a computation error
+    /// if the resulting option price at the root is negative.
+    pub fn bond_option_price(
+        &self,
+        maturity_time: f64,
+        strike: f64,
+        option_type: OptionType,
+        smooth: bool,
+        discount_curve: &dyn Discounting,
+    ) -> Result<f64> {
+        validation::validate_f64_non_negative(strike, "Hull-White bond option strike")?;
+        let expiry = self.num_steps();
+        let nodes = self.num_nodes(expiry)?;
+        let mut values = Vec::with_capacity(nodes);
+        for node in 0..nodes {
+            let bond = self.bond_price(expiry, node, maturity_time, discount_curve)?;
+            values.push(if smooth {
+                match option_type {
+                    OptionType::Call => bond - strike,
+                    OptionType::Put => strike - bond,
+                }
+            } else {
+                option_type.intrinsic(bond, strike)
+            });
+        }
+        if smooth {
+            let exercise = std::mem::replace(&mut values, vec![0.; nodes]);
+            crate::trees::kink_smoothing::smoothed_max(&mut values, &exercise);
+        }
+        let price = self.backward_induction(&values, |_, _, _| Ok(()))?;
+        if price < 0.0 {
+            return Err(Error::Computation(format!(
+                "negative Hull-White bond option price {price} after lattice rollback (smoothing={smooth})"
+            )));
+        }
+        Ok(price)
     }
 
     /// Price an instrument using backward induction.

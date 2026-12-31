@@ -237,13 +237,16 @@ impl SabrCalibrationOutcome {
             || self
                 .total_iterations
                 .is_some_and(|n| n < self.winning_iterations || n > 9 * c.max_iterations)
-            || !matches!(
-                self.termination.as_str(),
-                "ConvergedResidualNorm" | "StepTooSmall" | "DampingLimit" | "MaxIterations"
-            )
+            || !match self.termination.as_str() {
+                "ConvergedResidualNorm" => self.winning_iterations == 0 || self.accepted_steps > 0,
+                "StepTooSmall" | "DampingLimit" => self.accepted_steps < self.winning_iterations,
+                "MaxIterations" => self.winning_iterations == c.max_iterations,
+                _ => false,
+            }
             || self.residual_evaluations == 0
             || self.residual_evaluations > 9 * (c.max_iterations + 1)
-            || self.jacobian_evaluations > 9 * c.max_iterations
+            || (self.winning_iterations > 0 && self.jacobian_evaluations == 0)
+            || self.jacobian_evaluations > self.total_iterations.unwrap_or(9 * c.max_iterations)
             || self.candidate_reprices < r.strikes.len() + r.companion_quotes.len()
             || self.candidate_reprices > 9 * (r.strikes.len() + r.companion_quotes.len())
             || !same_number(p.beta(), r.beta)
@@ -272,9 +275,12 @@ impl SabrCalibrationOutcome {
         {
             return Err(error());
         }
-        match r.mode {
-            SabrFitMode::Free if self.pin_solves != 0 || self.atm_evaluations != 0 => {
-                return Err(error());
+        let start_alpha = match r.mode {
+            SabrFitMode::Free => {
+                if self.pin_solves != 0 || self.atm_evaluations != 0 {
+                    return Err(error());
+                }
+                fit.reference
             }
             SabrFitMode::Pinned {
                 alpha_bracket: [lo, hi],
@@ -283,6 +289,9 @@ impl SabrCalibrationOutcome {
             } => {
                 if self.pin_solves == 0
                     || self.pin_solves > 9 * (2 * c.max_iterations + 3)
+                    // Every attempted solve evaluates at least one endpoint.
+                    // A winning start also checked the other endpoint and root.
+                    || self.atm_evaluations < self.pin_solves + 2
                     || self.atm_evaluations > self.pin_solves * (max_updates + 3)
                     || !(lo..=hi).contains(&p.alpha())
                     || !(lo..=hi).contains(&a)
@@ -290,10 +299,19 @@ impl SabrCalibrationOutcome {
                     return Err(error());
                 }
                 fit.atm.check_pin_branch(lo, hi, p.nu(), p.rho())?;
+                fit.pin(n, h)?
             }
-            SabrFitMode::Free => {}
+        };
+        // The wire format preserves each binary64 value. Replay in the same
+        // input order as calibration, accepting either sign of zero.
+        let (errors, maximum, norm) = fit.candidate(p)?;
+        if !same_number(start_alpha, a)
+            || errors != self.quote_errors
+            || !same_number(maximum, self.max_abs_quote_error)
+            || !same_number(norm, self.weighted_norm)
+        {
+            return Err(error());
         }
-        fit.candidate(p)?;
         Ok(())
     }
 }

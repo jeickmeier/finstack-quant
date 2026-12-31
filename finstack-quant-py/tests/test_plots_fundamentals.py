@@ -6,6 +6,7 @@ from datetime import date
 
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
+from matplotlib.markers import MarkerStyle
 from matplotlib.ticker import PercentFormatter
 import numpy as np
 import pandas as pd
@@ -234,6 +235,35 @@ def test_after_capex_coverage_respects_engine_interest_basis(cash_interest: floa
     ax = assessment.plot(ax=Figure().subplots())
     assert ax.lines[-1].get_label() == "After CapEx coverage"
     assert ax.lines[-1].get_ydata()[0] == assessment.ebitda_less_capex_coverage == expected
+
+
+def test_altman_scores_show_zone_markers_and_legend() -> None:
+    from finstack_quant.models.credit import scoring
+
+    # Original five-factor Altman Z, with only the equity-to-liabilities ratio varying.
+    scores = [
+        scoring.altman_z_score(
+            scoring.AltmanZScoreInput(
+                working_capital_to_total_assets=0.10,
+                retained_earnings_to_total_assets=0.20,
+                ebit_to_total_assets=0.15,
+                market_equity_to_total_liabilities=equity,
+                sales_to_total_assets=0.50,
+            )
+        )
+        for equity in (0.10, 1.50, 3.00)
+    ]
+    ax = ScoreSeries(["2024", "2025", "2026"], scores).plot(ax=Figure().subplots())
+    legend = ax.get_legend()
+    assert legend is not None
+    assert [text.get_text() for text in legend.get_texts()] == ["Safe", "Grey", "Distress"]
+    # Fixed scores from the 1968 coefficients, including 0.999 for asset turnover.
+    expected = [("o", 2, 3.1945), ("s", 1, 2.2945), ("X", 0, 1.4545)]
+    for points, (symbol, period, score) in zip(ax.collections, expected, strict=True):
+        marker = MarkerStyle(symbol)
+        path = marker.get_path().transformed(marker.get_transform())
+        np.testing.assert_array_equal(points.get_paths()[0].vertices, path.vertices)
+        np.testing.assert_allclose(points.get_offsets(), [[period, score]], rtol=0, atol=1e-12)
 
 
 def test_probit_scores_keep_order_without_synthetic_zones() -> None:

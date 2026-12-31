@@ -1,0 +1,31 @@
+{
+  "target": "aarch64-macos",
+  "archive_text_hash": "sha256:45453219919c6197e3c558d820daae325fb863d8379464de76a5dd72dfaaae82",
+  "purpose": "Implementation reproducibility on aarch64-macos. The immutable B4 archive supplies the financial checks and count-kernel policy. Its c1 digests predate direct conditional hazard mass and the checked Gaussian and finite-pool routines.",
+  "method": "Each c2 digest covers 21 closes in order, nine factor probes per close. Each probe contains the c2 conditioning hash of factor, weight and per-name conditional PD bits, followed by four binary64 cap bit patterns for same_build_bits_and_exact_reference or an empty array for the other policies.",
+  "evidence": "2026-12-30. All 22 Gaussian PV, 3696 raw cap, 16632 conditional cap and 1848 erosion comparisons passed existing independent bounds, as did three production correlation deltas. Independent SciPy 1.18.1 integration of piecewise constant hazards and Gaussian conditioning agreed within 4.45e-16 across 330939 conditional probabilities. Maximum absolute change among the 6804 archived cap bit checks was 7.78e-16. No numerical targets or tolerances changed.",
+  "scenarios": {
+    "cds_tranche_all_metrics/all_metrics/base": "sha256:72d76587eceddc2a0ae31f92a605b6dae17cd776674f3b79bc58400cb9825852",
+    "cds_tranche_all_metrics/all_metrics/correlation_up": "sha256:a6c310070b6182f5ee83da988a6a7d011e080afefb8dcc42f6b3f5cd6982f4be",
+    "cds_tranche_all_metrics/all_metrics/correlation_down": "sha256:38abe6782cbd65e745d20d234d36b6e56ee5b8f58ce3a920aaa74036bef9230c",
+    "cds_tranche_heterogeneous/correlation_delta/125/base": "sha256:06b880c040b0bf2bd44dcce3ce6df9285066aab2bc9462cb9eeab5f48b5d3921",
+    "cds_tranche_heterogeneous/correlation_delta/125/correlation_up": "sha256:1562952de664f2c48e8ebed112f8c65e32db4bff314e19561e0220febeebdefe",
+    "cds_tranche_heterogeneous/correlation_delta/125/correlation_down": "sha256:ca171880bd64ec58ceb6d2da29b3a35a24cb0e87e313b25fc9e53715062fc65e",
+    "cds_tranche_heterogeneous/correlation_delta/18/base": "sha256:59d356e8fe85af7381d406be54eafd6170102648df849043489d10115c284745",
+    "cds_tranche_heterogeneous/correlation_delta/18/correlation_up": "sha256:588027a836b0be834e51407a8ba70371d39c740900f16728e831641b1707a944",
+    "cds_tranche_heterogeneous/correlation_delta/18/correlation_down": "sha256:79e6e0e70409b0863143fa746019eab07fe6d3f12638aee62c47eb0ef1d1b180",
+    "cds_tranche_heterogeneous/npv_hetero/10/base": "sha256:1c82b0ed0dce1e6181a541e95d4a379b5b9e2d1613ec0fd9f4530153717cae59",
+    "cds_tranche_heterogeneous/npv_hetero/16/base": "sha256:f1aaab9ef10cebb135a0f7d9c13548cba3ccfb7cde264bf380683d5431a815bb",
+    "cds_tranche_heterogeneous/npv_hetero/17/base": "sha256:ece29c53723769e1eb4bc5a0944d995968ac3afb610a7c6b53e03b71fcd24fb4",
+    "cds_tranche_heterogeneous/npv_hetero/50/base": "sha256:dd094d8fc8c046b27bb3418ac836636353ea7b8d5f1114cdf89e8989f562681d",
+    "cds_tranche_npv/equity_0_3/base": "sha256:37038236a75301bf50b6450b75457a0090ba27034e013aa780aaba232f3dd368",
+    "cds_tranche_npv/senior_10_15/base": "sha256:2ad3b0443fc942c082e4bd196c1f263c316271549963721a97e42cf0c6247bf9",
+    "cds_tranche_npv/senior_mezz_7_10/base": "sha256:346115d1f86adf7675fce33d98baf697549133b3e5c759be7438e1c975470bec",
+    "cds_tranche_p5_controls/gaussian_concentrated_50_3_7/base": "sha256:7fe93cd46a19426345b585a57227f1d63e048689d5170b1ea7fa6e4421a9e16e",
+    "cds_tranche_p5_controls/gaussian_equal_exposure_125_40_80/base": "sha256:550064c370f37eb4f7ff7f4022920b76ad9869b270ebced5c9b71b212991248c",
+    "cds_tranche_p5_controls/gaussian_heterogeneous_four_3_7/base": "sha256:7adb3cd32d20717e487c7b63cb8e314ae01c26cb43094af53ffb5ff7227e2dbc",
+    "cds_tranche_p5_controls/gaussian_homogeneous_125_40_80/base": "sha256:6f5329be021de32613db4b13ff858a4af9ab3a3b227efe7efa84d1cf51998f5b",
+    "cds_tranche_p5_controls/gaussian_homogeneous_125_60_100/base": "sha256:27874f69eea094af35b8eec8cb4013a06b01ee9f4b6dd7b27f968338b80350aa",
+    "cds_tranche_p5_controls/gaussian_recovery_dispersion_50_3_7/base": "sha256:dd094d8fc8c046b27bb3418ac836636353ea7b8d5f1114cdf89e8989f562681d"
+  }
+}

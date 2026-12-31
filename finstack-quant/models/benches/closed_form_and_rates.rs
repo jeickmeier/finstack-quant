@@ -4,7 +4,7 @@
 //! - Black-Scholes, Black-76, and Bachelier batch pricing, Greeks, and implied volatility
 //! - Closed-form exotics (discrete geometric and arithmetic Asian, continuous barrier, lookback, quanto)
 //! - Analytic Hull-White 1F ZCB options and 20Y quarterly cap/floor
-//! - Hull-White 1F term-forward observations and LSMC account-unit exercise (`Hw1fMcPricer`, `Hw1fLsmcPricer`)
+//! - Hull-White 1F term-forward observations and LSMC fixed-cash exercise (`Hw1fMcPricer`, `Hw1fLsmcPricer`)
 //! - Dynamic term-structure models (`DieboldLi`, `YieldPca`)
 //!
 //! Fixtures and numerical/determinism preflights run only for selected
@@ -161,55 +161,56 @@ impl Payoff for ForwardObservation {
     }
 }
 
-// A terminal claim of 100 bank-account units has a fixed value of 100
-// in numeraire units. The issuer may buy it back at 100 cash. The
-// production harness discounts the exercise cash and fits the policy.
+// Supply only contractual amounts. The HW1F engine owns bank discounting,
+// simulation, backward regression and the out-of-sample decision rule.
 #[derive(Clone)]
-struct AccountUnits {
+struct FixedCashSchedule {
+    scheduled: [Option<Money>; 13],
+    exercise: Money,
     basis: ShortRateBasis,
 }
-impl AccountUnits {
+impl FixedCashSchedule {
     fn new() -> Self {
+        let mut scheduled = [None; 13];
+        scheduled[12] = Some(Money::new(100.0, Currency::USD).expect("redemption"));
         Self {
+            scheduled,
+            exercise: Money::new(100.0, Currency::USD).expect("issuer settlement"),
             basis: ShortRateBasis::new(2).expect("quadratic basis"),
         }
     }
 }
-impl Payoff for AccountUnits {
+impl Payoff for FixedCashSchedule {
     fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
         require_bank(state)?;
         Ok(())
     }
-    fn value(&self, currency: Currency) -> finstack_quant_core::Result<Money> {
-        Money::new(100.0, currency)
+    fn value(&self, _currency: Currency) -> finstack_quant_core::Result<Money> {
+        Err(finstack_quant_core::Error::Validation(
+            "issuer schedule requires dated payments and exercise decisions".into(),
+        ))
     }
     fn reset(&mut self) {}
 }
-impl ExerciseBoundaryPayoff for AccountUnits {
+impl ExerciseBoundaryPayoff for FixedCashSchedule {
     fn scheduled_cash(
         &self,
         event_idx: usize,
-        log_bank: f64,
-        currency: Currency,
+        _log_bank: f64,
+        _currency: Currency,
     ) -> finstack_quant_core::Result<Option<Money>> {
-        // The thirteenth contractual event pays 100 bank-account units.
-        if event_idx == 12 {
-            return Money::from_model_value(
-                finstack_quant_core::math::scale_mul_exp(100.0, log_bank)?,
-                currency,
-            )
-            .map(Some);
-        }
-        Ok(None)
+        self.scheduled.get(event_idx).copied().ok_or_else(|| {
+            finstack_quant_core::Error::Validation("unexpected payment event".into())
+        })
     }
 
     fn intrinsic_at(
         &self,
         _exercise_idx: usize,
         _short_rate: f64,
-        currency: Currency,
+        _currency: Currency,
     ) -> finstack_quant_core::Result<Money> {
-        Money::new(100.0, currency)
+        Ok(self.exercise)
     }
     fn continuation_basis(&self, _exercise_idx: usize, _t_years: f64, short_rate: f64) -> Vec<f64> {
         self.basis.row(short_rate)
@@ -998,9 +999,9 @@ fn bench_rates_hw1f_engines(c: &mut Criterion) {
         });
     });
 
-    // 2. lsmc_account_units_2048_12q
+    // 2. lsmc_fixed_cash_2048_12q
     group.throughput(Throughput::Elements(4_096));
-    group.bench_function("lsmc_account_units_2048_12q", |b| {
+    group.bench_function("lsmc_fixed_cash_2048_12q", |b| {
         let as_of = time::macros::date!(2025 - 01 - 01);
         let curve = Arc::new(
             DiscountCurve::builder("USD-OIS")
@@ -1043,11 +1044,11 @@ fn bench_rates_hw1f_engines(c: &mut Criterion) {
         };
 
         let est1 = pricer
-            .price(AccountUnits::new, None)
+            .price(FixedCashSchedule::new, None)
             .expect("HW1F LSMC")
             .estimate;
         let est2 = pricer
-            .price(AccountUnits::new, None)
+            .price(FixedCashSchedule::new, None)
             .expect("HW1F LSMC repeat")
             .estimate;
         assert_eq!(est1.num_paths, 1_024);
@@ -1058,10 +1059,11 @@ fn bench_rates_hw1f_engines(c: &mut Criterion) {
         );
         assert!(est1.ci_95.expect("sampled HW1F estimate").0.amount() <= est1.mean.amount());
         assert!(est1.mean.amount() <= est1.ci_95.expect("sampled HW1F estimate").1.amount());
-        // Exact integrated OU paths, quadratic continuation fit trained
-        // on 80,000 independent NumPy paths and valued on 240,000.
-        // Five unpaired sampling errors cover this smaller training panel.
-        assert!((est1.mean.amount() - 91.321_4).abs() < 0.41);
+        // Independent Gaussian backward induction with 128 Hermite nodes and
+        // 14,001 centered-rate grid points. An independent 240k-path policy
+        // replay gave 90.6015 (unpaired path SD 4.128). Keep the existing
+        // allowances for finite training and sampling error.
+        assert!((est1.mean.amount() - 90.605_943_085_680_22).abs() < 0.41);
         assert!(est1.stderr.expect("LSMC SE") < 0.09);
         assert_eq!(est1.mean.amount().to_bits(), est2.mean.amount().to_bits());
         assert_eq!(
@@ -1096,7 +1098,7 @@ fn bench_rates_hw1f_engines(c: &mut Criterion) {
         b.iter(|| {
             black_box(
                 black_box(&pricer)
-                    .price(AccountUnits::new, None)
+                    .price(FixedCashSchedule::new, None)
                     .expect("bench: HW1F LSMC callable")
                     .estimate,
             )

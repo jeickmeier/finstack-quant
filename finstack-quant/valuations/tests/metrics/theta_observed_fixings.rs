@@ -210,24 +210,40 @@ fn cliquet_theta_records_crossed_resets_and_requires_opening_history() {
     option.past_fixings.clear();
     assert!(option.value(&market(as_of), as_of).is_err());
     let before = date!(2024 - 03 - 28);
-    let observed = option
-        .theta_observed_state(&market(before), before, as_of, option.default_model())
-        .expect("roll into reset date")
-        .expect("new observation");
-    option.past_fixings = vec![(as_of, SPOT)];
-    let (theta, pv) = cliquet_roll_after_observation(&option);
-    // Closed-form Black-Scholes call-spread target
-    // (100k-path production MC SE ~ 5.73 USD).
-    let expected_pv = 10_816.498_849_073_478_f64;
-    let expected_theta = -1.615_470_408_900_364_4_f64;
-    assert!((pv - expected_pv).abs() <= 30.0, "{pv}");
-    assert!((theta - expected_theta).abs() <= 40.0, "{theta}");
+    let (observed, reset_theta, reset_pv) = check_one_day_roll(&option, before, as_of, 0.0);
+    // Independent call spreads on gross returns with strikes 1 and 1.05.
+    // On Mar 28 the first forward includes spot / initial level = 100 / 95.
+    // Reset days are 1, 92, 186 and 278 ACT/365F. After fixing at spot,
+    // the first return locks 5% and the remaining forwards are unchanged.
+    // Hagan–West discounting gives opening USD 10,506.86072199704.
+    // Integrating paired payoff differences over the shared GBM normals
+    // gives USD 3.843 standard error for this roll (100,000 pairs).
+    assert!(
+        (reset_pv - 10_818.123_186_370_18).abs() <= 30.0,
+        "{reset_pv}"
+    );
+    assert!(
+        (reset_theta - 311.262_464_373_14).abs() <= 24.0,
+        "{reset_theta}"
+    );
     let rolled = observed
         .as_any()
         .downcast_ref::<CliquetOption>()
         .expect("cliquet state");
     assert_eq!(rolled.initial_level, Some(95.0));
     assert_eq!(rolled.past_fixings, [(as_of, SPOT)]);
+
+    let (theta, pv) = cliquet_roll_after_observation(rolled);
+    // Fresh Mar 29 close. The first live period shortens from 91 to 90
+    // days. Closed-form spreads give opening USD 10,818.11431948239.
+    // The paired PV standard error is USD 4.062. For theta, 36- and
+    // 64-point Gauss–Legendre quadrature split at both cap and floor
+    // crossings of each antithetic pair gives USD 0.0128484 standard
+    // error on 100,000 paired differences. USD 0.08 covers six SE.
+    let expected_pv = 10_816.498_849_073_478_f64;
+    let expected_theta = -1.615_470_408_900_364_4_f64;
+    assert!((pv - expected_pv).abs() <= 30.0, "{pv}");
+    assert!((theta - expected_theta).abs() <= 0.08, "{theta}");
 }
 
 #[test]
@@ -235,8 +251,21 @@ fn cliquet_theta_after_the_first_reset_locks_the_global_cap() {
     let mut option = CliquetOption::example().expect("example cliquet");
     option.initial_level = Some(95.0);
     option.global_cap = 0.025;
-    option.past_fixings = vec![(date!(2024 - 03 - 29), SPOT)];
-    let (theta, pv) = cliquet_roll_after_observation(&option);
+    let before = date!(2024 - 03 - 28);
+    let observed = option
+        .theta_observed_state(
+            &market(before),
+            before,
+            date!(2024 - 03 - 29),
+            option.default_model(),
+        )
+        .expect("roll into reset date")
+        .expect("first reset");
+    let rolled = observed
+        .as_any()
+        .downcast_ref::<CliquetOption>()
+        .expect("cliquet state");
+    let (theta, pv) = cliquet_roll_after_observation(rolled);
     // The first 5% locked gain exceeds the 2.5% global cap. The 0% local
     // floor guarantees USD 2,500 on Dec 31 on every remaining path.
     // Offline Hagan–West discounting at 277 and 276 ACT/365F days.

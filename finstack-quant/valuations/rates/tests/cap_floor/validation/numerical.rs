@@ -362,14 +362,16 @@ fn test_numerical_stability_extreme_params() {
         )
         .unwrap();
 
-    // All values should be finite
-    assert!(result.value.amount().is_finite(), "PV should be finite");
-    assert!(
-        result.get_measures().get("delta").unwrap().is_finite(),
-        "Delta should be finite"
-    );
-    assert!(
-        result.get_measures().get("vega").unwrap().is_finite(),
-        "Vega should be finite"
-    );
+    // Offline QuantLib 1.44.1 BlackCalculator, summed over the 359
+    // unadjusted monthly ACT/360 accruals. FlatForward at 5% continuous
+    // ACT/360 gives simple forwards and payment discounts. Federal Reserve
+    // ModifiedFollowing resets (ACT/365F expiry) and payments. Cash delta
+    // is per unit forward and vega per 0.01 volatility. Allow a tenth of
+    // a cent for curve interpolation and accumulation across the strip.
+    let pv = result.value.amount();
+    let delta = result.get_measures()["delta"];
+    let vega = result.get_measures()["vega"];
+    assert!((pv - 25_527_592.230_863_575).abs() < 0.001, "{pv}");
+    assert!((delta - 751_192_505.473_855_3).abs() < 0.001, "{delta}");
+    assert!((vega - 803_278.297_738_289_9).abs() < 0.001, "{vega}");
 }

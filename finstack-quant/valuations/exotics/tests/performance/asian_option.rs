@@ -1,9 +1,12 @@
 //! Fixed per-unit USD references for the captured-path accuracy panel.
 //!
-//! Deterministic regression pin using Philox4x32-10 GBM draws,
-//! arithmetic and geometric payouts, compensated two-pass moments, OLS
-//! residuals, and the exact Kemna-Vorst geometric control at 25% vol and
-//! 5% continuous carry.
+//! Offline NumPy 2.5.5 replay using Random123 Philox4x32-10 streams
+//! starting at zero, open midpoint Box-Muller and cumulative Brownian
+//! increments at ACT/365F fixings. Use 25% vol and 5% continuous carry.
+//! The geometric benchmark integrates the joint Gaussian log prices.
+//! The OLS slope is a separate diagnostic on the raw observations.
+//! Controlled references use a preset three-quarter hedge in every case,
+//! with sample deviation and standard error from its discounted residuals.
 
 use super::inputs::{gbm_schedule, live_inputs};
 use crate::exotics::asian_option::types::AsianOption;
@@ -31,6 +34,7 @@ use serde_json::{Value, json};
 use time::{Duration, Month};
 
 const MOMENT_TOLERANCE: f64 = 1e-10;
+const FIXED_BETA: f64 = 0.75;
 const BASE_SEED: u64 = 11_565_152_576_386_600_568;
 const ACCURACY_SEEDS: [u64; 8] = [
     9_255_866_218_220_120_186,
@@ -202,11 +206,10 @@ struct Moments {
     covariance: f64,
     beta: f64,
     geometric_price: f64,
-    adjusted_mean: f64,
-    residual_variance: f64,
-    adjusted_stderr: f64,
-    // The original absolute variance tolerance converted offline into
-    // the tighter of the two corresponding standard-error distances.
+    fixed_mean: f64,
+    fixed_std_dev: f64,
+    fixed_stderr: f64,
+    // Preserve the panel's original per-case absolute SE limits.
     stderr_tolerance: f64,
     geometric_stderr: f64,
     arithmetic_stderr: f64,
@@ -440,8 +443,13 @@ fn run_case(case: Case, scenario: &str, use_parallel: bool, retain_path_bits: bo
         analytic,
         analytic_reference,
     );
-    // Replay a fixed external regression slope to compare the historical
-    // panel's residual moments. The dated route below selects plain pricing.
+    // The diagnostic fit on these groups must never supply the pricing slope.
+    let candidate_beta = candidate
+        .get_optimal_beta()
+        .expect("paired")
+        .expect("paired beta");
+    close("candidate control beta", candidate_beta, batch.beta);
+    assert_ne!(candidate_beta, FIXED_BETA);
     let controlled = PathDependentPricer::new(config.clone())
         .price_controlled_asian(
             &process,
@@ -451,28 +459,30 @@ fn run_case(case: Case, scenario: &str, use_parallel: bool, retain_path_bits: bo
             Currency::USD,
             AsianControl {
                 discount_factor: df,
-                coefficient: Coefficient::Fixed(batch.beta),
+                coefficient: Coefficient::Fixed(FIXED_BETA),
             },
         )
-        .expect("fixed external slope");
+        .expect("preset slope");
+    assert_eq!(controlled.beta, FIXED_BETA);
+    assert_eq!(controlled.pilot_groups, 0);
+    assert_eq!(controlled.pilot_trajectories, 0);
     close(
         "matched control PV",
         controlled.expectation.amount(),
         batch.geometric_price,
     );
     let estimate = controlled.pricing.estimate;
-    let candidate_beta = candidate
-        .get_optimal_beta()
-        .expect("paired")
-        .expect("paired beta");
-    close("candidate control beta", candidate_beta, batch.beta);
-    close("adjusted mean", estimate.mean.amount(), batch.adjusted_mean);
+    assert_eq!(estimate.num_paths, case.paths);
+    assert_eq!(estimate.num_simulated_paths, case.paths);
+    close("fixed-slope mean", estimate.mean.amount(), batch.fixed_mean);
+    // 1e-12 USD covers path and reduction rounding across the panel.
+    assert!((estimate.std_dev.unwrap() - batch.fixed_std_dev).abs() <= 1e-12);
     assert!(
-        (estimate.stderr.unwrap() - batch.adjusted_stderr).abs() <= batch.stderr_tolerance,
+        (estimate.stderr.unwrap() - batch.fixed_stderr).abs() <= batch.stderr_tolerance,
         "{} {scenario}: SE {} vs {}",
         case.id,
         estimate.stderr.unwrap(),
-        batch.adjusted_stderr
+        batch.fixed_stderr
     );
     let geometric_stderr = batch.geometric_stderr;
     assert!(
@@ -522,12 +532,13 @@ fn run_case(case: Case, scenario: &str, use_parallel: bool, retain_path_bits: bo
         "references": {
             "arithmetic_mean": batch.mean_x, "geometric_mean": batch.mean_y,
             "arithmetic_variance": batch.var_x, "geometric_variance": batch.var_y,
-            "covariance": batch.covariance, "beta": batch.beta,
-            "analytic_control": analytic_reference, "adjusted_mean": batch.adjusted_mean,
-            "adjusted_variance": batch.residual_variance, "adjusted_stderr": batch.adjusted_stderr,
+            "covariance": batch.covariance, "diagnostic_beta": batch.beta,
+            "analytic_control": analytic_reference, "fixed_mean": batch.fixed_mean,
+            "fixed_std_dev": batch.fixed_std_dev, "fixed_stderr": batch.fixed_stderr,
             "geometric_stderr": geometric_stderr, "arithmetic_stderr": batch.arithmetic_stderr
         },
         "fixed_coefficient_replay": {
+            "beta": controlled.beta, "std_dev": estimate.std_dev,
             "adjusted_mean": estimate.mean.amount(), "adjusted_stderr": estimate.stderr, "adjusted_ci95": estimate.ci_95
         },
         "production_value": production.value.amount(), "currency": "USD",

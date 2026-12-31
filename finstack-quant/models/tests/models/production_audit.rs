@@ -341,10 +341,52 @@ fn b4_normal_cube_rejects_signed_rates_with_fractional_beta() {
     );
 }
 
-#[test]
-fn m1_hw_bond_option_converges_to_independent_affine_price() {
+fn hw_option_curve() -> finstack_quant_core::market_data::term_structures::DiscountCurve {
     use finstack_quant_core::dates::Date;
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
+
+    DiscountCurve::builder("HW-OPTION")
+        .base_date(Date::from_calendar_date(2025, time::Month::January, 1).expect("date"))
+        .day_count(finstack_quant_core::dates::DayCount::Act365F)
+        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .knots([(0.0, 1.0), (10.0, 0.6703200460356393)])
+        .build()
+        .expect("curve")
+}
+
+#[test]
+fn hw_bond_option_rejects_negative_smoothed_aggregate() {
+    use finstack_quant_models::trees::hull_white_tree::{HullWhiteTree, HullWhiteTreeConfig};
+    use finstack_quant_models::types::OptionType;
+
+    let curve = hw_option_curve();
+    let tree =
+        HullWhiteTree::calibrate(HullWhiteTreeConfig::new(0.0, 0.02, 8), &curve, 1.0, &[1.0])
+            .expect("Ho-Lee limit");
+    // Independent 60-digit Ho-Lee worksheet. Strike bisects the two highest
+    // affine bond values, 1.255982781361950 and 1.195935308269255. Only the
+    // all-down path pays. Normalizing the eight independent discounted moves
+    // to the 4% curve gives its state price 5.970503607026625e-7.
+    let strike = 1.2259590448156024;
+    let plain = tree
+        .bond_option_price(5.0, strike, OptionType::Call, false, &curve)
+        .expect("pointwise exercise");
+    assert!((plain - 1.7925682734638493e-8).abs() < 1e-19, "{plain}");
+
+    // Adjacent state price ratio 31.82919009688748 exceeds the midpoint
+    // correction ratio 23, implying an inadmissible PV of -6.59455252e-9.
+    let err = tree
+        .bond_option_price(5.0, strike, OptionType::Call, true, &curve)
+        .expect_err("negative aggregate must fail explicitly");
+    assert!(
+        matches!(&err, finstack_quant_core::Error::Computation(msg) if msg.contains("negative Hull-White bond option price")),
+        "{err}"
+    );
+}
+
+#[test]
+fn m1_hw_bond_option_converges_to_independent_affine_price() {
     use finstack_quant_models::trees::hull_white_tree::{HullWhiteTree, HullWhiteTreeConfig};
     use finstack_quant_models::types::OptionType;
 
@@ -353,14 +395,7 @@ fn m1_hw_bond_option_converges_to_independent_affine_price() {
     let expiry: f64 = 1.0;
     let maturity: f64 = 5.0;
     let strike: f64 = 0.83;
-    let curve = DiscountCurve::builder("HW-OPTION")
-        .base_date(Date::from_calendar_date(2025, time::Month::January, 1).expect("date"))
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .knots([(0.0, 1.0), (10.0, 0.6703200460356393)])
-        .build()
-        .expect("curve");
+    let curve = hw_option_curve();
     // Independent Hull-White discount-bond option formula (QuantLib's
     // HullWhite::discountBondOption), with unit bond face and expiry strike.
     let expected = 0.03399944782262645;
@@ -373,19 +408,9 @@ fn m1_hw_bond_option_converges_to_independent_affine_price() {
             &[expiry],
         )
         .expect("tree");
-        let terminal: Vec<_> = (0..tree
-            .num_nodes(tree.num_steps())
-            .expect("valid lattice index"))
-            .map(|j| {
-                let bond = tree
-                    .bond_price(tree.num_steps(), j, maturity, &curve)
-                    .expect("valid node bond");
-                OptionType::Call.intrinsic(bond, strike)
-            })
-            .collect();
         let actual = tree
-            .backward_induction(&terminal, |_, _, _| Ok(()))
-            .expect("rollback");
+            .bond_option_price(maturity, strike, OptionType::Call, false, &curve)
+            .expect("affine exercise and lattice discount");
         errors.push((actual - expected).abs());
     }
     assert!(
@@ -400,24 +425,14 @@ fn m1_hw_bond_option_converges_to_independent_affine_price() {
 /// of it against the exact Hull-White discount-bond option price.
 #[test]
 fn hw_bond_option_error_does_not_ripple_with_strike_once_the_kink_is_smoothed() {
-    use finstack_quant_core::dates::Date;
-    use finstack_quant_core::market_data::term_structures::DiscountCurve;
     use finstack_quant_models::trees::hull_white_tree::{HullWhiteTree, HullWhiteTreeConfig};
-    use finstack_quant_models::trees::kink_smoothing::smoothed_max;
     use finstack_quant_models::types::OptionType;
 
     let kappa: f64 = 0.07;
     let sigma: f64 = 0.02;
     let expiry: f64 = 1.0;
     let maturity: f64 = 5.0;
-    let curve = DiscountCurve::builder("HW-OPTION")
-        .base_date(Date::from_calendar_date(2025, time::Month::January, 1).expect("date"))
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .knots([(0.0, 1.0), (10.0, 0.6703200460356393)])
-        .build()
-        .expect("curve");
+    let curve = hw_option_curve();
     let tree = HullWhiteTree::calibrate(
         HullWhiteTreeConfig::new(kappa, sigma, 200),
         &curve,
@@ -425,18 +440,22 @@ fn hw_bond_option_error_does_not_ripple_with_strike_once_the_kink_is_smoothed() 
         &[expiry],
     )
     .expect("tree");
-    let last = tree.num_steps();
-    let bonds: Vec<f64> = (0..tree.num_nodes(last).expect("valid lattice index"))
-        .map(|j| {
-            tree.bond_price(last, j, maturity, &curve)
-                .expect("valid node bond")
-        })
-        .collect();
-    use finstack_quant_core::currency::Currency;
-    use finstack_quant_models::monte_carlo::{
-        payoff::vanilla::Forward,
-        traits::{PathState, Payoff, StateKey},
-    };
+    for smooth in [false, true] {
+        assert!(
+            tree.bond_option_price(0.5, 0.83, OptionType::Call, smooth, &curve)
+                .is_err()
+        );
+        assert!(
+            tree.bond_option_price(maturity, f64::NAN, OptionType::Call, smooth, &curve)
+                .is_err()
+        );
+        // A bond maturing exactly at exercise pays one. A put struck at
+        // 1.25 delivers 0.25 after one year, discounted at continuous 4%.
+        let put = tree
+            .bond_option_price(expiry, 1.25, OptionType::Put, smooth, &curve)
+            .unwrap();
+        assert!((put - 0.2401973597880808).abs() < 1e-12);
+    }
     // QuantLib 1.43 HullWhite.discountBondOption on a flat 4% curve.
     // 61 strikes span roughly ten exercise cells.
     let mut plain_errors = Vec::new();
@@ -504,28 +523,14 @@ fn hw_bond_option_error_does_not_ripple_with_strike_once_the_kink_is_smoothed() 
         (0.8595, 0.018752207606500763),
         (0.8600, 0.018543591490916923),
     ] {
-        let exercise: Vec<_> = bonds
-            .iter()
-            .map(|&bond| {
-                let mut forward = Forward::new(strike, 1.0, last).expect("valid payoff");
-                let mut state = PathState::new(last, expiry);
-                state.set(StateKey::Spot, bond);
-                forward.on_event(&mut state).unwrap();
-                forward.value_amount(Currency::USD).unwrap()
-            })
-            .collect();
-        let plain: Vec<_> = bonds
-            .iter()
-            .map(|&bond| OptionType::Call.intrinsic(bond, strike))
-            .collect();
-        let mut smoothed = vec![0.0; exercise.len()];
-        smoothed_max(&mut smoothed, &exercise);
-        let price = |terminal: &[f64]| {
-            tree.backward_induction(terminal, |_, _, _| Ok(()))
-                .expect("rollback")
-        };
-        plain_errors.push(price(&plain) - exact);
-        smoothed_errors.push(price(&smoothed) - exact);
+        let plain = tree
+            .bond_option_price(maturity, strike, OptionType::Call, false, &curve)
+            .unwrap();
+        let smoothed = tree
+            .bond_option_price(maturity, strike, OptionType::Call, true, &curve)
+            .unwrap();
+        plain_errors.push(plain - exact);
+        smoothed_errors.push(smoothed - exact);
     }
     let spread = |errors: &[f64]| {
         errors.iter().copied().fold(f64::MIN, f64::max)

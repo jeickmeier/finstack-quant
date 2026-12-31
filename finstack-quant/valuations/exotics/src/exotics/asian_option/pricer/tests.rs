@@ -1486,11 +1486,197 @@ fn capture_keeps_arithmetic_price_and_records_the_matching_geometric_control() {
         data.paths
     };
 
-    for paired in [true, false] {
+    // Offline NumPy 2.5.5 replay. Sample seed 97 ranks physical paths.
+    // Philox4x32-10 key 15999920135554097354, pricing streams start after
+    // 100 pilot groups. Reflect all four normals for odd paired legs.
+    // Spot states at days 0, 90, 181, 273 and 365. The three intermediate
+    // observations set the arithmetic and geometric USD calls, both paid
+    // on day 365. Allow 1e-11 for log, exponential and Money rounding.
+    for (paired, rows) in [
+        (
+            false,
+            [
+                (
+                    158,
+                    0.0,
+                    0.0,
+                    [
+                        85.65162694590418,
+                        69.84963717441451,
+                        80.42704167444779,
+                        79.76512630431834,
+                    ],
+                ),
+                (
+                    287,
+                    8.454750749088404,
+                    8.244059167403474,
+                    [
+                        89.8704427772934,
+                        101.66775881008019,
+                        105.12650368136697,
+                        93.46140480245914,
+                    ],
+                ),
+                (
+                    442,
+                    0.0,
+                    0.0,
+                    [
+                        87.8952429779491,
+                        81.88182220741047,
+                        76.60958165646707,
+                        83.74902496985506,
+                    ],
+                ),
+                (
+                    629,
+                    5.128223597523883,
+                    5.06097446579537,
+                    [
+                        100.12004061472095,
+                        94.90984533882327,
+                        91.14357377794673,
+                        89.89901327704918,
+                    ],
+                ),
+                (
+                    796,
+                    10.231988682960521,
+                    9.923837139995541,
+                    [
+                        107.26535212369302,
+                        105.40671094543987,
+                        89.59771881339606,
+                        96.4670394308514,
+                    ],
+                ),
+                (
+                    935,
+                    15.673383196730851,
+                    15.651671486713566,
+                    [
+                        103.55454008568368,
+                        107.01697817907151,
+                        108.85940594669123,
+                        93.52259680527268,
+                    ],
+                ),
+                (
+                    962,
+                    0.0,
+                    0.0,
+                    [
+                        89.00717967713456,
+                        88.3967773496962,
+                        79.91742614961562,
+                        88.80110742946192,
+                    ],
+                ),
+            ],
+        ),
+        (
+            true,
+            [
+                (
+                    796,
+                    10.985394401673103,
+                    10.980943710117147,
+                    [
+                        100.39243158505455,
+                        102.77769776804989,
+                        101.47575349720533,
+                        102.31154276888687,
+                    ],
+                ),
+                (
+                    935,
+                    0.0,
+                    0.0,
+                    [
+                        89.35505240151012,
+                        80.86127428085916,
+                        74.82598229031089,
+                        63.09182966877827,
+                    ],
+                ),
+                (
+                    1175,
+                    18.817878006608243,
+                    18.680682494760294,
+                    [
+                        116.32391693030249,
+                        110.39628749303519,
+                        102.62786930709427,
+                        105.25701841189674,
+                    ],
+                ),
+                (
+                    1348,
+                    7.787796629396079,
+                    7.580996016261037,
+                    [
+                        94.02515526179123,
+                        92.9901852746272,
+                        107.54591596639776,
+                        108.64910264725283,
+                    ],
+                ),
+                (
+                    1558,
+                    30.06445653348861,
+                    30.010078400072473,
+                    [
+                        116.84006259230235,
+                        122.05635631325046,
+                        125.92126364017686,
+                        116.30088194370238,
+                    ],
+                ),
+                (
+                    1805,
+                    23.952437196111216,
+                    22.515716667892825,
+                    [
+                        95.62024141173166,
+                        108.98459276746637,
+                        140.93668055690307,
+                        136.8733448904553,
+                    ],
+                ),
+                (
+                    1812,
+                    19.306751060224048,
+                    19.047090926127886,
+                    [
+                        99.54233467449885,
+                        114.89997618204984,
+                        116.44757720707342,
+                        120.61884529244024,
+                    ],
+                ),
+            ],
+        ),
+    ] {
         let arithmetic = price(paired);
-        assert_eq!(arithmetic.len(), 7);
+        assert_eq!(arithmetic.len(), rows.len());
 
-        for target in &arithmetic {
+        for (target, (id, pv, control, states)) in arithmetic.iter().zip(rows) {
+            assert_eq!(target.path_id, id);
+            assert_eq!(target.states.len(), 5);
+            assert_eq!(target.states[0], 100.);
+            for (actual, expected) in target.states[1..].iter().zip(states) {
+                assert!(
+                    (actual - expected).abs() < 1e-11,
+                    "path {id} spot {actual}, expected {expected}"
+                );
+            }
+            assert!((target.pv - pv).abs() < 1e-11, "path {id} arithmetic PV");
+            assert!(
+                (target.control.expect("geometric control") - control).abs() < 1e-11,
+                "path {id} geometric PV"
+            );
+
             assert_eq!(
                 target.dates,
                 [
@@ -1514,6 +1700,7 @@ fn capture_keeps_arithmetic_price_and_records_the_matching_geometric_control() {
         }
     }
 }
+
 /// Path-dependent GBM Monte Carlo publishes its sampling error as the
 /// `mc_stderr` measure, and that error scales as 1/sqrt(paths): quadrupling
 /// the paths halves it. Both runs share the instrument's seed scenario. The

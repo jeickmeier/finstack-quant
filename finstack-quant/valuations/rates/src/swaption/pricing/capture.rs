@@ -159,7 +159,7 @@ impl<const N: usize> SwaptionCapture<N> {
         values: &[f64],
         scale: f64,
         settlement: impl Fn(usize) -> Result<Settlement>,
-        states: impl Fn(usize, &mut CapturedPath, usize),
+        states: impl Fn(usize, &mut CapturedPath, usize) -> Result<()>,
         mut alternatives: impl FnMut(
             usize,
             usize,
@@ -304,7 +304,10 @@ impl<const N: usize> SwaptionCapture<N> {
                 }
             }
             if request.states {
-                states(physical, &mut path, last);
+                if let Err(error) = states(physical, &mut path, last) {
+                    self.recorder.fail(error.to_string());
+                    break;
+                }
             } else if request.payoffs {
                 path.times.extend_from_slice(&grid.get_times()[..=last]);
             }

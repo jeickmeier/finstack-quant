@@ -213,6 +213,12 @@ paired-path tests were inspected.
 
 ## Implementation reconciliation
 
+The [Asian regression panels](../../../../finstack-quant/valuations/exotics/tests/performance/asian_option.rs)
+price with a predetermined slope of 0.75. The optimal slope measured on
+the same 23 samples is retained only as a diagnostic. Independent path
+replay supplies the adjusted means and standard errors for the fixed
+slope. The dated plain estimator is checked against the raw target mean.
+
 The [engine](../../../../finstack-quant/models/src/monte_carlo/engine/control.rs)
 fits a single signed slope on the pilot only. Both samples use the first
 group as a shift and preserve discounted decimal differences before the

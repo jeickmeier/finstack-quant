@@ -570,13 +570,27 @@ impl MarketContext {
         })
     }
 
+    pub(super) fn validate_credit_bindings(
+        &self,
+        index_id: &str,
+        data: &CreditIndexData,
+    ) -> crate::Result<()> {
+        for fit in self.student_t_fits().filter(|fit| fit.index_id == index_id) {
+            fit.validate_pool(data)?;
+        }
+        for binding in data.correlation_bindings() {
+            self.get_base_correlation(&binding.curve_id)?
+                .validate_binding(index_id, data, binding)?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn rebind_credit_index_data(
         &self,
+        index_id: &str,
         data: &CreditIndexData,
     ) -> crate::Result<CreditIndexData> {
-        for binding in data.correlation_bindings() {
-            self.get_base_correlation(&binding.curve_id)?;
-        }
+        self.validate_credit_bindings(index_id, data)?;
         let mut rebuilt = data.clone();
 
         rebuilt.index_credit_curve = self.get_hazard(rebuilt.index_credit_curve.id().as_str())?;
@@ -722,9 +736,11 @@ impl MarketContext {
             FxHashMap::with_capacity_and_hasher(credit_indices.len(), Default::default());
 
         for (id, data) in credit_indices.iter() {
-            let index = self.rebind_credit_index_data(data).map_err(|err| {
-                crate::Error::Validation(format!("Failed to rebind credit index '{id}': {err}"))
-            })?;
+            let index = self
+                .rebind_credit_index_data(id.as_str(), data)
+                .map_err(|err| {
+                    crate::Error::Validation(format!("Failed to rebind credit index '{id}': {err}"))
+                })?;
             rebuilt.insert(id.clone(), Arc::new(index));
         }
 

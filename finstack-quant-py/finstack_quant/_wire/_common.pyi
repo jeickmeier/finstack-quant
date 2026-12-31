@@ -10900,6 +10900,10 @@ class StudentTFit(TypedDict):
     """
     Discount role used to value premium, protection and settlement.
     """
+    exposure_fingerprint: str
+    """
+    Canonical digest of the exact market ID, original exposures and hazard roles.
+    """
     id: str
     """
     Authored identifier selected by trades using this fitted law.
@@ -15403,6 +15407,10 @@ class CurveStateBaseCorrelation(TypedDict):
 
     correlations: list[float]
     detachment_points: list[float]
+    fit_fingerprint: NotRequired[str | None]
+    """
+    Canonical digest of the index, original exposures and fitted quote binding.
+    """
     id: Id
     type: Literal["base_correlation"]
 
@@ -26714,7 +26722,7 @@ class CdsIndexSettlement(TypedDict):
     events: list[IndexEvent]
     """
     All named exits, or the confirmed events on an aggregate index.
-    Empty in aggregate mode explicitly confirms no unpaid event cash.
+    An empty list explicitly confirms no exits or unpaid event cash.
     """
 
 class CliquetOptionDict(TypedDict):
@@ -32319,7 +32327,7 @@ class CdsIndexDict(TypedDict):
     settlement: NotRequired[CdsIndexSettlement | None]
     """
     Confirmed exposure and cash state at valuation close for this series
-    and version. Required when a factor has fallen or a name has exited.
+    and version. Required for valuation even at full exposure.
     """
     side: PayReceive
     """

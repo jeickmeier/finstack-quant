@@ -284,6 +284,14 @@ shifted by a floating-point elapsed fraction.
 
 ## Implementation update on 2026-12-30
 
+The [tree](../../../../finstack-quant/models/src/trees/hull_white_tree.rs)
+prices a European option using the affine discount bond at exercise.
+The [lattice controls](../../../../finstack-quant/models/tests/models/production_audit.rs)
+cover the plain and smoothed prices. In the eight-step outer-wing case,
+smoothing produces a negative price after rollback. The engine reports
+a computation error. The plain call is worth about 1.79256827 × 10⁻⁸
+per unit face.
+
 [Hull–White](../../../../finstack-quant/models/src/trees/hull_white_tree.rs)
 uses exact OU moments and contracts existing states on deterministic
 intervals. Frozen grids retain their literal knots. A second scaled-state

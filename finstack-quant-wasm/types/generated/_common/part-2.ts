@@ -3,21 +3,6 @@ import type { AdderVolSource, Adjustment, AdjustmentBasketCap, AmountOrScalar, A
 import type { BumpSizeConfig, CalibrationOutcome, CapFloorHullWhiteModel, CapitalStructureCashflows, CapitalStructureSpec, CarryDetail, CheckReport, ClaimLien, ClaimObligor, ClaimRecovery, CollateralPool, CreditCarryDecomposition, CreditFactorAttribution, CreditHierarchySpec, InflationSeries, IssuerTags, SabrParameterData } from './part-1.js';
 
 /**
- * Snapshot of all factor levels at the calibration anchor date.
- *
- * Used as the carry term in attribution: `L(t) = L_anchor + ΔL(t)`.
- */
-export interface LevelsAtAnchor {
-  /**
-   * Per-level anchor values in hierarchy spec order.
-   */
-  by_level: LevelAnchor[];
-  /**
-   * Value of the generic PC factor at `as_of`.
-   */
-  pc: number;
-}
-/**
  * Factor level values for a single hierarchy level at the calibration anchor date.
  */
 export interface LevelAnchor {
@@ -2318,6 +2303,10 @@ export interface StudentTFit {
    * Discount role used to value premium, protection and settlement.
    */
   discount_curve_id: Id;
+  /**
+   * Canonical digest of the exact market ID, original exposures and hazard roles.
+   */
+  exposure_fingerprint: string;
   /**
    * Authored identifier selected by trades using this fitted law.
    */

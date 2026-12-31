@@ -405,6 +405,36 @@ fn test_engine_rejects_generic_scheme_for_lmm_process() {
 }
 
 #[test]
+fn antithetic_lookback_consumes_one_uniform_per_bridge_only() {
+    use crate::monte_carlo::payoff::lookback::Lookback;
+    use crate::types::OptionType;
+
+    let payoff = Lookback::new(OptionType::Call, 100., 1., 4)
+        .with_continuous_monitoring(0.2)
+        .unwrap();
+    let result = McEngine::new(McEngineConfig::uniform(1000, 1.0, 4, false, true).unwrap())
+        .price(McPricingInputs {
+            rng: &PhiloxRng::with_stream(7, 0),
+            process: &equity_market(),
+            disc: &ExactGbm::new(),
+            initial_state: &[100.0],
+            payoff: &payoff,
+            currency: Currency::USD,
+            discount_factor: 1.0,
+        })
+        .unwrap()
+        .estimate;
+
+    // Offline NumPy, Philox4x32-10 seed 7, streams 0 through 999. In each
+    // group of four open midpoints, Box-Muller consumes the first two
+    // and the next two select conditional log-GBM maxima. No draw
+    // at inception. Reflect (Z, U) to (-Z, 1-U) and use sample SE across
+    // pair means. Tolerances allow binary64 transcendental and sum error.
+    assert!((result.mean.amount() - 20.36965703786248).abs() < 1e-11);
+    assert!((result.stderr.unwrap() - 0.21999797523563153).abs() < 1e-12);
+}
+
+#[test]
 fn antithetic_lookback_matches_independent_conditional_extremum_integral() {
     use crate::monte_carlo::payoff::lookback::Lookback;
     use crate::types::OptionType;
@@ -434,6 +464,10 @@ fn antithetic_lookback_matches_independent_conditional_extremum_integral() {
     let repeat = price();
     assert_eq!(result.mean, repeat.mean);
     assert_eq!(result.stderr, repeat.stderr);
+    // Same offline paired calculation as the fresh call, streams 0 through 9999,
+    // with the observed maximum, dividend yield and discount above.
+    assert!((result.mean.amount() - 19.658595685021098).abs() < 1e-11);
+    assert!((result.stderr.unwrap() - 0.06339218165173699).abs() < 1e-12);
     assert!((result.mean.amount() - 19.5704972562).abs() < 5.0 * result.stderr.unwrap());
 }
 
@@ -1506,7 +1540,33 @@ mod correlation_regression {
         TimeGrid::uniform(t, n).expect("valid grid")
     }
 
-    /// An QE-M Heston simulation must respond to rho: negative rho should
+    #[test]
+    fn qe_heston_matches_analytic_at_zero_rho() {
+        let engine = McEngine::new(McEngineConfig::uniform(40_000, 1.0, 100, true, false).unwrap());
+        let process = crate::monte_carlo::process::heston::HestonProcessParams::new(
+            0.03, 0.0, 2.0, 0.04, 0.3, 0.0, 0.04,
+        )
+        .map(HestonProcess::new)
+        .unwrap();
+        let result = engine
+            .price(McPricingInputs {
+                rng: &PhiloxRng::with_stream(7, 0),
+                process: &process,
+                disc: &QeHeston::new(),
+                initial_state: &[100.0, 0.04],
+                payoff: &European::new(OptionType::Call, 100.0, 1.0, 100).unwrap(),
+                currency: Currency::USD,
+                discount_factor: 0.9704455335485082,
+            })
+            .unwrap()
+            .estimate;
+
+        // QuantLib 1.43 AnalyticHestonEngine, 160-point quadrature.
+        // Four sample standard errors allow for Monte Carlo noise.
+        assert!((result.mean.amount() - 9.223633421761209).abs() < 4.0 * result.stderr.unwrap());
+    }
+
+    /// A QE-M Heston simulation must respond to rho: negative rho should
     /// yield higher OTM put prices (and lower OTM call prices) than positive
     /// rho. Prior to scheme-owned correlation the scheme treated the two
     /// Brownian motions as independent and the effect would vanish.

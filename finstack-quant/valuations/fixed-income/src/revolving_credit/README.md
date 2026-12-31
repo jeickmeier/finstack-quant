@@ -139,13 +139,15 @@ events, accrues interest and fees on the exact drawn balance in each sub-period,
 and posts principal on the contractual event dates.
 
 **Stochastic mode** consumes simulated factor paths observed on the
-facility's observation grid (accrual boundaries plus term-index reset dates).
+facility's observation grid of accrual boundaries, resets, contractual
+steps and delayed payments.
 Accruals use the average of start and end utilization; the matching principal
 delta is posted at the **midpoint of the simulated interval** (`[period start,
 period end]`, or `[as_of, period end]` for the period containing the valuation
 date), which is the unbiased timing for a change occurring uniformly within the
 interval and keeps the funding leg consistent with the average-utilization
-accrual. Any outstanding balance is repaid at maturity. Term-index coupons are
+accrual. Outstanding principal retires at legal maturity and settles on
+the adjusted payment date. Term-index coupons are
 re-fixed at every reset date inside the period, so a reset frequency shorter
 than the payment frequency is honoured in both engines.
 
@@ -263,9 +265,11 @@ undrawn commitment `U`, which the lender funds at par and recovers at `R`.
 
 - With `credit_curve_id` and no path data, `SP(t)` comes from the hazard curve
   at each cashflow date.
-- On a stochastic credit path, the simulated spread maps to hazard via
+- On a stochastic credit path, recovery must be below 100% to map spread to hazard via
   `λ_t ≈ s_t / (1 − R)`, integrated cumulatively with linear interpolation
-  between grid points to give `SP(t) = exp(−∫λ)`.
+  between grid points to give `SP(t) = exp(−∫λ)`. Survival extends through
+  the last contractual payment, including any settlement lag. Recovery
+  exposure ends at legal maturity.
 
 ## Stochastic utilization
 
@@ -309,8 +313,10 @@ Factors, when `McConfig` is supplied:
   curve, including at zero volatility. Its joint endpoint and integral draw
   uses the correlated rate normal and an independent fourth bank normal.
 - **Credit spread** — `CreditSpreadProcessSpec::{Cir, Constant, MarketAnchored}`.
-  `MarketAnchored` anchors the initial spread and mean level to a hazard curve
-  and scales volatility from a CDS index implied vol.
+  `MarketAnchored` requires an ACT/365F hazard curve and a simulation
+  anchor strictly before legal maturity. The initial spread
+  uses the intensity immediately after the anchor, including at a curve
+  knot. The mean level uses integrated hazard over the forward window.
 
 Correlation across the three factors comes from `McConfig::correlation_matrix`
 (3×3, symmetric, positive semi-definite) or from the

@@ -211,6 +211,12 @@ At fixing equality the period stays in the tenor-bond ratio and freezes
 for subsequent evolution. The Bermudan kernel checks exact exercise
 membership, annuities and positive terminal discounting.
 
+The [terminal-measure drift](../../../../finstack-quant/models/src/monte_carlo/process/lmm.rs)
+retains low-order terms of signed sums. Opposing contributions require
+a reduction of the original products with their rounding residuals.
+The cancellation cases cover both mixed factor signs and loss of a
+small contribution within one factor.
+
 Direct tests exercise the signed three-rate example, a subnormal time
 step, the one-ULP support and knot boundaries and the ratio at fixing.
 The unshifted regression keeps the first two fixings at 2% and 4%

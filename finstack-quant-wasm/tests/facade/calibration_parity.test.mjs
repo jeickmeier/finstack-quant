@@ -1069,6 +1069,14 @@ test('restored tranche pricing selects the quoted index version and maturity', (
       [46, 1, '2031-06-20']
     );
     assert.ok(binding.copula_fingerprint);
+    const stale = structuredClone(result.final_market);
+    const pool = stale.credit_indices.find((row) => row.id === spec.credit_index_id);
+    assert.equal(pool.composition.num_constituents, 125);
+    pool.composition.num_constituents = 100;
+    assert.throws(
+      () => core.MarketContext.fromJson(JSON.stringify(stale)),
+      /does not match the original tranche fit/
+    );
     const price = () =>
       Number(
         valuations.instruments.priceInstrument(JSON.stringify(wire), market.toJson(), '2026-05-08')
@@ -1105,6 +1113,13 @@ test('restored Student-t fit reprices the actual cash settlement', () => {
     const state = JSON.parse(market.toJson());
     assert.equal(state.student_t_fits.length, 1);
     const [fit] = state.student_t_fits;
+    const [pool] = state.credit_indices;
+    assert.equal(pool.composition.num_constituents, 2);
+    pool.composition.num_constituents = 3;
+    assert.throws(
+      () => core.MarketContext.fromJson(JSON.stringify(state)),
+      /Student-t fit .*original credit pool/
+    );
     assert.equal(fit.id, step.fit_id);
     assert.equal(fit.quote_id, quote.id);
     assert.ok(Math.abs(fit.degrees_of_freedom - 32) < 1e-6);

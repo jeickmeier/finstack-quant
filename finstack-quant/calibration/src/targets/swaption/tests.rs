@@ -600,9 +600,8 @@ fn forward_swap_rate_single_curve_discounts_adjusted_float_payments() {
     assert!((actual - 0.05437432041005937).abs() < 1e-12, "{actual}");
 }
 
-/// Single-curve telescoping: with unadjusted float payments the float leg
-/// collapses to `DF(start) - DF(end)`, so the forward times the fixed
-/// annuity equals that difference of the curve's own discount factors.
+/// Unadjusted floating payments telescope to the difference of the two
+/// endpoint discount factors. Fixed payments still roll Modified Following.
 #[test]
 fn forward_swap_rate_single_curve_telescopes_when_float_payments_are_unadjusted() {
     let base_date = date(2024, Month::January, 2);
@@ -631,14 +630,16 @@ fn forward_swap_rate_single_curve_telescopes_when_float_payments_are_unadjusted(
         calculate_pv01_proper(swap_start, maturity_date, &leg, disc_ref.as_ref()).expect("pv01");
     let df_start = disc_ref.df_on_date(swap_start).expect("start DF");
     let df_end = disc_ref.df_on_date(maturity_date).expect("end DF");
-    let expected = (df_start - df_end) / pv01;
-
     let actual = calculate_forward_swap_rate_years(&p, 1., 5., &leg, &ctx).expect("forward");
 
-    assert!(
-        (actual - expected).abs() < 1e-12,
-        "forward mismatch: actual={actual} expected={expected}"
-    );
+    // Offline QuantLib 1.44.1 US Settlement schedule and 80-digit Decimal.
+    // Semiannual ACT/365F accruals use unadjusted dates. Discount rolled
+    // fixed payments at 0.20^(ACT/365F / 30) from 2024-01-02. The par rate
+    // uses the unadjusted floating endpoints and the ten-coupon annuity.
+    assert!((df_start - 0.9470694671050415).abs() < 1e-12, "{df_start}");
+    assert!((df_end - 0.7241407739973226).abs() < 1e-12, "{df_end}");
+    assert!((pv01 - 4.099658181905262).abs() < 1e-12, "{pv01}");
+    assert!((actual - 0.05437738543463537).abs() < 1e-12, "{actual}");
 }
 
 #[test]

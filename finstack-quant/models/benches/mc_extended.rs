@@ -11,11 +11,13 @@ use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_m
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::market_data::term_structures::ForwardVarianceCurve;
 use finstack_quant_core::math::fractional::HurstExponent;
-use finstack_quant_core::math::stats::mean;
+use finstack_quant_core::math::stats::{mean, std_dev};
 use finstack_quant_core::math::time_grid::TimeGrid;
 use finstack_quant_core::money::Money;
+use finstack_quant_models::monte_carlo::discretization::cheyette_rough::CheyetteRoughFrozenAmplitude;
 use finstack_quant_models::monte_carlo::discretization::credit_line::CreditLineDiscretization;
 use finstack_quant_models::monte_carlo::discretization::euler::LogEuler;
+use finstack_quant_models::monte_carlo::discretization::rough_bergomi::RoughBergomiEuler;
 use finstack_quant_models::monte_carlo::engine::{McEngine, McEngineConfig, McPricingInputs};
 use finstack_quant_models::monte_carlo::greeks::finite_diff::{
     FiniteDiffEstimate, FiniteDiffInputs, FiniteDiffUnit, finite_diff_from_inputs,
@@ -33,7 +35,7 @@ use finstack_quant_models::monte_carlo::pricer::path_dependent::{
     PathDependentPricer, PathDependentPricerConfig,
 };
 use finstack_quant_models::monte_carlo::process::cheyette_rough::{
-    BaseVolatility, CheyetteRoughVolParams,
+    BaseVolatility, CheyetteRoughVolParams, CheyetteRoughVolProcess,
 };
 use finstack_quant_models::monte_carlo::process::credit_line::{
     CreditLineProcess, CreditLineProcessParams, CreditSpreadParams, InterestRateSpec,
@@ -43,13 +45,17 @@ use finstack_quant_models::monte_carlo::process::gbm::{GbmParams, GbmProcess};
 use finstack_quant_models::monte_carlo::process::heston::HestonProcessParams;
 use finstack_quant_models::monte_carlo::process::local_vol::{LocalVolParams, LocalVolProcess};
 use finstack_quant_models::monte_carlo::process::ou::HullWhite1FParams;
-use finstack_quant_models::monte_carlo::process::rough_bergomi::RoughBergomiParams;
+use finstack_quant_models::monte_carlo::process::rough_bergomi::{
+    RoughBergomiParams, RoughBergomiProcess,
+};
 use finstack_quant_models::monte_carlo::results::MoneyEstimate;
 use finstack_quant_models::monte_carlo::rng::fbm::CholeskyFbm;
 use finstack_quant_models::monte_carlo::simulate::{
     PathSimulationSpec, ProcessSpec, SchemeSpec, TimeGridSpec, simulate_paths,
 };
-use finstack_quant_models::monte_carlo::traits::{ProcessMetadata, RandomStream};
+use finstack_quant_models::monte_carlo::traits::{
+    Discretization, ProcessMetadata, RandomStream, StochasticProcess,
+};
 use finstack_quant_models::types::OptionType;
 use finstack_quant_models::volatility::local_vol::LocalVolSurface;
 use fixtures::{
@@ -714,6 +720,29 @@ fn bench_mc_payoffs(c: &mut Criterion) {
     group.finish();
 }
 
+// Raw terminal payoff controls. The production engine populates observables,
+// settles each European and reports the independent-stream sampling error.
+fn terminal_estimate<P: StochasticProcess, D: Discretization<P> + Clone>(
+    engine: &McEngine,
+    process: &P,
+    disc: &D,
+    initial_state: &[f64],
+    payoff: &European,
+) -> MoneyEstimate {
+    engine
+        .price(McPricingInputs {
+            rng: &philox(),
+            process,
+            disc,
+            initial_state,
+            payoff,
+            currency: Currency::USD,
+            discount_factor: 1.0,
+        })
+        .expect("raw terminal payoff")
+        .estimate
+}
+
 fn bench_mc_processes(c: &mut Criterion) {
     let mut group = c.benchmark_group("mc_processes");
 
@@ -732,7 +761,7 @@ fn bench_mc_processes(c: &mut Criterion) {
         )
         .expect("valid RoughBergomiParams");
         let spec = PathSimulationSpec {
-            process: ProcessSpec::RoughBergomi(params),
+            process: ProcessSpec::RoughBergomi(params.clone()),
             scheme: SchemeSpec::RoughBergomiEuler,
             initial_state: vec![SPOT],
             time_grid: TimeGridSpec::Uniform {
@@ -747,6 +776,31 @@ fn bench_mc_processes(c: &mut Criterion) {
         let first = simulate_paths(&spec).unwrap();
         assert_eq!(first.values, simulate_paths(&spec).unwrap().values);
         assert!(first.values.iter().all(|&v| v > 0. && v.is_finite()));
+        assert_eq!(first.validate().unwrap(), [500, 65, 1]);
+        // Offline V8 Philox replay of all 500 streams, using direct RL
+        // convolution and the discrete Gaussian variance compensator.
+        let spots = first.terminal_values(0).unwrap().expect("terminal spots");
+        assert!((mean(&spots).unwrap().unwrap() - 102.649_269_513_059_11).abs() < 1e-10);
+        assert!((std_dev(&spots).unwrap().unwrap() - 16.944_304_085_635_94).abs() < 1e-10);
+
+        let engine = serial_engine(n_paths, n_steps);
+        let process = RoughBergomiProcess::new(params);
+        let grid = TimeGrid::uniform(1.0, n_steps).unwrap();
+        let disc = RoughBergomiEuler::new(&process, &grid).unwrap();
+        let run = |payoff: &European| {
+            terminal_estimate(&engine, &process, &disc, &spec.initial_state, payoff)
+        };
+        let payoff = european_call(n_steps);
+        let call = run(&payoff);
+        check_estimate(&call, n_paths, n_paths);
+        check_repeat(&call, &run(&payoff));
+        // Historical NumPy Volterra sampling envelope and exact forward.
+        check_against_reference(&call, 8.623_91, 2.07, 0.60);
+        let forward = run(&European::new(OptionType::Call, 0.0, 1.0, n_steps).unwrap());
+        check_against_reference(&forward, 103.045_453_395_351_7, 4.2, 1.2);
+        // Same independent 500-stream replay as the raw state checks.
+        assert!((call.mean.amount() - 8.166_885_891_705_679).abs() < 1e-10);
+        assert!((call.stderr.unwrap() - 0.398_184_168_744_154_35).abs() < 1e-11);
         b.iter(|| black_box(simulate_paths(black_box(&spec)).unwrap()));
     });
 
@@ -755,17 +809,20 @@ fn bench_mc_processes(c: &mut Criterion) {
     group.bench_function("cheyette_rough", |b| {
         let n_paths = 500;
         let n_steps = 64_usize;
-        let params = CheyetteRoughVolParams::new(
-            0.03,
-            BaseVolatility::flat(0.005).expect("flat base vol"),
-            HurstExponent::new(0.1).expect("valid H"),
-            1.5,
-            -0.3,
-            &[(0.0, 0.025), (1.0, 0.03), (5.0, 0.035)],
-        )
-        .expect("valid CheyetteRoughVolParams");
+        let params_for = |sigma| {
+            CheyetteRoughVolParams::new(
+                0.03,
+                BaseVolatility::flat(sigma).expect("flat base vol"),
+                HurstExponent::new(0.1).expect("valid H"),
+                1.5,
+                -0.3,
+                &[(0.0, 0.025), (1.0, 0.03), (5.0, 0.035)],
+            )
+            .expect("valid CheyetteRoughVolParams")
+        };
+        let params = params_for(0.005);
         let spec = PathSimulationSpec {
-            process: ProcessSpec::CheyetteRough(params),
+            process: ProcessSpec::CheyetteRough(params.clone()),
             scheme: SchemeSpec::CheyetteRoughFrozenAmplitude,
             initial_state: vec![0., 0.],
             time_grid: TimeGridSpec::Uniform {
@@ -780,6 +837,56 @@ fn bench_mc_processes(c: &mut Criterion) {
         let first = simulate_paths(&spec).unwrap();
         assert_eq!(first.values, simulate_paths(&spec).unwrap().values);
         assert!(first.values.chunks_exact(2).all(|xy| xy[1] >= 0.));
+        assert_eq!(first.validate().unwrap(), [500, 65, 2]);
+        // Offline V8 replay with the same RL construction as Bergomi and
+        // exact frozen Gaussian transitions for the centered state and y.
+        for (factor, expected_mean, expected_sd, tol) in [
+            (
+                0,
+                -0.000_110_483_821_120_970_16,
+                0.004_696_072_831_275_06,
+                1e-14,
+            ),
+            (
+                1,
+                0.000_023_768_334_279_736_927,
+                0.000_019_514_587_428_938_347,
+                1e-16,
+            ),
+        ] {
+            let values = first
+                .terminal_values(factor)
+                .unwrap()
+                .expect("terminal factor");
+            assert!((mean(&values).unwrap().unwrap() - expected_mean).abs() < tol);
+            assert!((std_dev(&values).unwrap().unwrap() - expected_sd).abs() < tol);
+        }
+
+        let engine = serial_engine(n_paths, n_steps);
+        let grid = TimeGrid::uniform(1.0, n_steps).unwrap();
+        let process = CheyetteRoughVolProcess::new(params);
+        let disc = CheyetteRoughFrozenAmplitude::new(&process, &grid).unwrap();
+        let payoff = European::on_short_rate(OptionType::Call, 0.03, 1.0, n_steps).unwrap();
+        let run = || terminal_estimate(&engine, &process, &disc, &spec.initial_state, &payoff);
+        let call = run();
+        check_estimate(&call, n_paths, n_paths);
+        check_repeat(&call, &run());
+        // Historical NumPy sampling envelope plus independent seeded replay.
+        check_against_reference(&call, 0.001_829_31, 0.000_59, 0.000_18);
+        assert!((call.mean.amount() - 0.001_688_660_540_341_087_9).abs() < 1e-14);
+        assert!((call.stderr.unwrap() - 0.000_109_540_837_952_652_24).abs() < 1e-15);
+
+        // With no diffusion the terminal rate is the supplied shift plus
+        // the exact OU decay of the initial factor over one year.
+        let deterministic = CheyetteRoughVolProcess::new(params_for(0.0));
+        let disc = CheyetteRoughFrozenAmplitude::new(&deterministic, &grid).unwrap();
+        let rate = European::on_short_rate(OptionType::Call, 0.0, 1.0, n_steps).unwrap();
+        let engine = serial_engine(4, n_steps);
+        for (initial, expected) in [([0.0, 0.0], 0.03), ([0.01, 0.0], 0.039_704_455_335_485_084)] {
+            let result = terminal_estimate(&engine, &deterministic, &disc, &initial, &rate);
+            assert!((result.mean.amount() - expected).abs() < 1e-12);
+            assert!(result.stderr.unwrap() < 1e-15);
+        }
         b.iter(|| black_box(simulate_paths(black_box(&spec)).unwrap()));
     });
 

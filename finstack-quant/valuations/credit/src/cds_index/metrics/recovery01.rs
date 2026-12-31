@@ -33,7 +33,7 @@ impl MetricCalculator for Recovery01Calculator {
         // `SingleCurve` mode, the surviving constituents otherwise. Defaulted
         // names are settled and outside both PV and market dependencies.
         let by_constituent = index.pricing == IndexPricing::Constituents;
-        if index.index_factor == 0.0 || as_of >= index.premium_leg.end {
+        if !index.has_live_coverage(as_of)? {
             return Ok(0.0);
         }
         let mut sources = BTreeMap::new();

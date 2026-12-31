@@ -14,7 +14,7 @@ pub struct CdsIndexSettlement {
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub as_of: Date,
     /// All named exits, or the confirmed events on an aggregate index.
-    /// Empty in aggregate mode explicitly confirms no unpaid event cash.
+    /// An empty list explicitly confirms no exits or unpaid event cash.
     pub events: Vec<IndexEvent>,
     /// Eligible earned coupons as payment date and signed buyer cash.
     /// Provide a zero amount to confirm no entitlement on an eligible date.
@@ -161,21 +161,53 @@ impl CdsIndex {
         CashFlowParams::new(due, None, signed, kind, 0.0, None).build()
     }
 
-    pub(super) fn validate_at(&self, as_of: Date) -> Result<()> {
+    pub(super) fn validate_at(&self, as_of: Date) -> Result<&CdsIndexSettlement> {
         self.validate()?;
-        match &self.settlement {
-            Some(state) if state.as_of != as_of => Err(Error::Validation(
+        let state = self.settlement.as_ref().ok_or_else(|| {
+            Error::Validation("CDS index exposure requires dated settlement state".into())
+        })?;
+        if state.as_of != as_of {
+            return Err(Error::Validation(
                 "CDS index settlement must match valuation close".into(),
-            )),
-            None if self.index_factor < 1.0
-                || (self.pricing == IndexPricing::Constituents
-                    && self.constituents.iter().any(|c| c.defaulted)) =>
-            {
-                Err(Error::Validation(
-                    "Reduced CDS index exposure requires dated settlement state".into(),
-                ))
-            }
-            _ => Ok(()),
+            ));
         }
+        Ok(state)
+    }
+
+    // Even a depleted or expired series needs authoritative close state
+    // before its contingent risks can be reported as zero.
+    pub(super) fn has_live_coverage(&self, as_of: Date) -> Result<bool> {
+        self.validate_at(as_of)?;
+        Ok(self.index_factor > 0.0 && as_of < self.premium_leg.end)
+    }
+
+    // A hypothetical roll holds the validated opening roster fixed. Actual
+    // valuation at another close still needs a separately confirmed snapshot.
+    pub(super) fn held_for_roll(&self, as_of: Date, rolled_date: Date) -> Result<Self> {
+        let mut state = self.validate_at(as_of)?.clone();
+        if rolled_date < as_of {
+            return Err(Error::Validation(
+                "Cannot roll CDS index state backwards".into(),
+            ));
+        }
+        let eligible = |due| {
+            crate::cds::cash_is_eligible(due, rolled_date, self.include_valuation_date_cashflows)
+        };
+        state.as_of = rolled_date;
+        self.held_earned(as_of, rolled_date, &mut state)?;
+        for event in &mut state.events {
+            match event.cash {
+                IndexEventCash::Net { due, .. } | IndexEventCash::Components { due, .. }
+                    if !eligible(due) =>
+                {
+                    event.cash = IndexEventCash::Settled
+                }
+                _ => (),
+            }
+        }
+        Ok(Self {
+            settlement: Some(state),
+            ..self.clone()
+        })
     }
 }

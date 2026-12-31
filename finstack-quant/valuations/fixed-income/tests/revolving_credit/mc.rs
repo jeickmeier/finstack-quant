@@ -152,11 +152,29 @@ fn test_mc_pricer_market_anchored_zero_utilization_vol_and_vol_sensitivity() {
             .unwrap()
     };
 
-    // Zero CIR volatility gives the deterministic DCF cited below.
+    // Offline Decimal quarterly DCF at 3% ACT/360 discount and 2% ACT/365F
+    // intensity. The Jan 1 Saturday redemption pays Jan 3. Coupons and fees
+    // contribute 357,637.49503 and principal 1,718,790.63589. Continuous
+    // principal recovery ends on Jan 1 and contributes 44,546.29651.
+    // Over intervals of 1–31 days the endpoint-averaged discount times
+    // default mass differs from the analytic integral by under 2e-7
+    // relative (< $0.009 total). Allow another $0.005 for the cent pin.
+    let integration_tolerance = 0.014;
     let deterministic = facility(0.0).value(&market, val_date).unwrap();
     assert!(
-        (deterministic.amount() - 2_120_974.43).abs() < 2_000.0,
+        (deterministic.amount() - 2_120_974.43).abs() < integration_tolerance,
         "{deterministic:?}"
+    );
+
+    // Five business days after each weekends-only roll moves the final
+    // cash to Jan 10. The same independent DCF gives 357,291.86425 in
+    // coupons and fees, 1,717,129.54903 in principal and unchanged recovery.
+    let mut delayed = facility(0.0);
+    delayed.payment_lag_days = 5;
+    let delayed_pv = delayed.value(&market, val_date).unwrap();
+    assert!(
+        (delayed_pv.amount() - 2_118_967.71).abs() < integration_tolerance,
+        "{delayed_pv:?}"
     );
 
     // Independent deterministic credit DCF with 2% hazard and 40% recovery,

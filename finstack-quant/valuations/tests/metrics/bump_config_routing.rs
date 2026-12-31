@@ -3,7 +3,8 @@
 //! Default-versus-explicit bit comparisons guard routing only. Fixed
 //! numerical references below were calculated offline using the specified
 //! European and path-dependent formulas, with no engine prices as inputs.
-//! The 1e-12 scaled tolerances check the prescribed finite bump widths.
+//! The default routing cases use absolute tolerances propagated through
+//! the finite differences. The explicit bump cases use 1e-12 scaled bounds.
 //! Instantaneous Greeks have a separate 5e-3 truncation-error allowance.
 
 use crate::metrics::option_support::{equity_option_european_call, fx_option_european_call};
@@ -67,15 +68,15 @@ fn assert_rel(label: &str, actual: f64, expected: f64, tol: f64) {
 }
 
 /// Exercise the same pricing route with and without the documented widths.
-/// Check the bits directly: no financial results are calculated in this test.
+/// Check both the independent reference in reported units and the routing bits.
 fn assert_default_routing<I: Instrument>(
     default: &I,
     explicit: &I,
     market: &MarketContext,
     as_of: Date,
-    ids: &[MetricId],
+    references: &[(MetricId, f64, f64)],
 ) {
-    for id in ids {
+    for (id, expected, abs_tol) in references {
         let implicit = measure(
             default,
             market,
@@ -89,6 +90,10 @@ fn assert_default_routing<I: Instrument>(
             as_of,
             id.clone(),
             PricingOptions::default(),
+        );
+        assert!(
+            (implicit - expected).abs() <= *abs_tol,
+            "{id}: expected {expected} ± {abs_tol}, got {implicit}"
         );
         assert_eq!(
             implicit.to_bits(),
@@ -184,11 +189,16 @@ fn equity_option_defaults_are_bit_identical() {
         &market,
         as_of,
         &[
-            MetricId::Vanna,
-            MetricId::Volga,
-            MetricId::Charm,
-            MetricId::Speed,
-            MetricId::Color,
+            // Offline 100-digit decimal Black–Scholes and Gaussian power
+            // series, 100 shares. Central USD 1 and one-vol-point stencils,
+            // with ±2 USD for speed. Charm and color roll 181 to 180 days
+            // on ACT/365F. Allow a few 1e-12 USD per premium, amplified by
+            // the 365 annualization and the stencil coefficient sums.
+            (MetricId::Vanna, 0.000_352_907_617_927_494_1, 4e-12),
+            (MetricId::Volga, 0.000_017_199_573_118_265_996, 1.6e-11),
+            (MetricId::Charm, -5.046_014_670_249_542, 3e-9),
+            (MetricId::Speed, -0.055_516_737_932_219_94, 1.2e-11),
+            (MetricId::Color, 2.906_126_838_670_348, 1.2e-8),
         ],
     );
 }
@@ -524,13 +534,19 @@ fn quanto_defaults_are_bit_identical() {
         &market,
         QUANTO_AS_OF,
         &[
-            MetricId::Delta,
-            MetricId::Gamma,
-            MetricId::Vega,
-            MetricId::Rho,
-            MetricId::ForeignRho,
-            MetricId::Fx01,
-            MetricId::FxVega,
+            // Offline 100-digit decimal Black on the quanto forward,
+            // JPY/USD conversion fixed at 1/140. Log-linear DFs at 367/365,
+            // central 350 NKY points and one vol point, one-sided +1 bp.
+            // Allow 2e-9 USD per premium for binary64 log carry and discount
+            // rounding, scaled by each stencil. A flat FX smile and fixed
+            // payment rate leave no FX spot exposure.
+            (MetricId::Delta, 14.610_341_837_965_878, 6e-12),
+            (MetricId::Gamma, 0.001_562_287_684_789_004, 7e-14),
+            (MetricId::Vega, 3_952.086_456_548_015_6, 2e-9),
+            (MetricId::Rho, -7.526_759_821_066_26, 4e-9),
+            (MetricId::ForeignRho, 51.433_064_417_807_85, 4e-9),
+            (MetricId::Fx01, 0.0, 0.0),
+            (MetricId::FxVega, 205.683_250_350_896_8, 2e-9),
         ],
     );
 }
@@ -627,12 +643,17 @@ fn fx_barrier_defaults_are_bit_identical() {
         &market,
         as_of,
         &[
-            MetricId::Delta,
-            MetricId::Gamma,
-            MetricId::Vega,
-            MetricId::Rho,
-            MetricId::Vanna,
-            MetricId::Volga,
+            // Offline 100-digit decimal integration of the terminal
+            // Gaussian less its upper-barrier reflection from K to H.
+            // USD on EUR 1m, 366/365 years, ±0.011 spot, ±1 vol point,
+            // one-sided +1 bp USD. Allow 5e-10 USD per premium for
+            // reflected-leg cancellation, divided by the stencil widths.
+            (MetricId::Delta, 456_548.329_395_424_1, 5e-8),
+            (MetricId::Gamma, 678_069.528_613_940_7, 1.7e-5),
+            (MetricId::Vega, 1_211.767_729_804_076_2, 5e-10),
+            (MetricId::Rho, 44.593_768_869_025_99, 1e-9),
+            (MetricId::Vanna, -38_310.236_277_254_5, 5e-8),
+            (MetricId::Volga, -725.631_537_015_391_2, 2e-9),
         ],
     );
 }

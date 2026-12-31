@@ -1117,6 +1117,10 @@ class PriorMarketObjectStudentTFit(TypedDict):
     """
     Discount role used to value premium, protection and settlement.
     """
+    exposure_fingerprint: str
+    """
+    Canonical digest of the exact market ID, original exposures and hazard roles.
+    """
     id: str
     """
     Authored identifier selected by trades using this fitted law.
@@ -1347,6 +1351,10 @@ class PriorMarketObjectBaseCorrelationCurve(TypedDict):
 
     correlations: list[float]
     detachment_points: list[float]
+    fit_fingerprint: NotRequired[str | None]
+    """
+    Canonical digest of the index, original exposures and fitted quote binding.
+    """
     id: Id
     kind: Literal["base_correlation_curve"]
 

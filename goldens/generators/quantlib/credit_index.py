@@ -187,6 +187,7 @@ def build_cds_index() -> dict[str, Any]:
                     "version": 1,
                     "notional": {"amount": "10000000", "currency": "USD"},
                     "index_factor": 1.0,
+                    "settlement": {"as_of": INDEX_VALUATION_DATE, "events": [], "earned": []},
                     "side": "pay",
                     "convention": "isda_na",
                     "premium_leg": {

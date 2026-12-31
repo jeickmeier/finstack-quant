@@ -199,8 +199,23 @@ terminal-forward path.
 - `closed_form_batch/{bs_price_many_256,bs_greeks_many_256,bs_implied_vol_64,black76_64,bachelier_64}`
 - `closed_form_exotics/{asian_geom_252,asian_tw_252,barrier_64,lookback_64,quanto_64}`
 - `rates_hull_white_analytic/{bond_option_64,cap_floor_20y_80q}`
-- `rates_hw1f_engines/{mc_forwards_2048_20q,lsmc_account_units_2048_12q}` measures the quarterly forward observation and exercise policy for a bank-account claim. Product TARN and callable range accrual run in `valuations/exotics/benches/rate_exotics_pricing.rs`.
+- `rates_hw1f_engines/{mc_forwards_2048_20q,lsmc_fixed_cash_2048_12q}` measures
+  quarterly forward observation and issuer exercise on a fixed cash schedule.
+  The schedule supplies USD 100 at 3.25 years and a USD 100 call amount at
+  each preceding quarter. The engine discounts all payments. The integrated
+  TARN and callable range accrual cases run in
+  `valuations/exotics/benches/rate_exotics_pricing.rs`.
 - `rates_dtsm/{diebold_li_fit_250x10,pca_fit_250x10}`
+
+The independent HW1F PV of USD 90.605943 uses backward induction under each
+quarterly forward measure, linear interpolation on 14,001 centered OU states
+from −0.21 to 0.21 and 128-point Gauss–Hermite integration. The curve is flat
+at 3% continuously compounded, mean reversion is 0.05 and volatility is 0.015.
+The 64- and 192-point checks agree within USD 0.00005. The USD 0.41 allowance
+covers finite policy fitting and sampling. An offline NumPy PCG64 run with
+seed 12030, 80,000 training and 240,000 independent valuation paths, exact
+joint OU state and integral draws and a quadratic policy gave USD 90.60148
+with unpaired path standard deviation 4.128.
 
 `correlation_and_credit` registers:
 
@@ -218,6 +233,27 @@ terminal-forward path.
 - `mc_greeks/{lrm_delta_vega,finite_diff_delta_crn,finite_diff_gamma_crn}`
 - `mc_simulate_paths/{gbm_5000x100,heston_2000x52,path_capture_500_of_5000}`
 - `mc_cholesky_fbm/{64,128}` (each column checked against independent NumPy factors)
+
+The two rough process cases time `simulate_paths` over 500 independent
+one-year paths of 64 steps. Before timing, both check terminal factor means
+and sample standard deviations. Separate production `McEngine` runs check
+the mean and standard error of undiscounted European calls on spot and on
+the terminal short rate. The earlier NumPy sampling bands and analytic
+forward check remain in force. A separate NumPy PCG64 sample of 100,000
+paths (seed 12030) gave call means of 8.61310 and 0.00183053 with standard
+errors 0.02927 and 0.00000845, consistent with the historical 8.62391 and
+0.00182931 targets. The respective 500-path allowances of 2.07 and 0.00059
+are about five sampling errors. With zero Cheyette amplitude, the rate
+controls use the one-year shift and exact OU decay.
+
+Independent V8 references use Random123 Philox4x32-10 with key 42, streams
+0 through 499 and 52-bit midpoint Box–Muller normal triples. Direct
+Riemann–Liouville kernel integration on each cell, an independent newest-cell
+residual and the discrete row variance give the compensated volatility
+driver. The reference evolves log spot by left-point integration and applies
+the frozen Gaussian transition to both Cheyette factors. The absolute replay
+bounds allow for floating-point differences in elementary functions and
+summation.
 
 ## Pre-C0 B3 additions
 

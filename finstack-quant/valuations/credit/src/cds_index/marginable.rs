@@ -31,11 +31,10 @@ impl Marginable for CdsIndex {
         _market: &MarketContext,
         as_of: Date,
     ) -> Result<SimmSensitivities> {
-        self.validate_at(as_of)?;
         credit_simm_sensitivities(
             self.margin_spec.as_ref(),
             self.notional,
-            self.index_factor == 0.0 || self.premium_leg.end <= as_of,
+            !self.has_live_coverage(as_of)?,
         )
     }
 

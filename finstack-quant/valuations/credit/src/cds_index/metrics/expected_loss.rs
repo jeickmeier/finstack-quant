@@ -10,9 +10,6 @@ impl MetricCalculator for ExpectedLossCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let index: &CdsIndex = context.instrument_as()?;
         let as_of = context.as_of;
-        if as_of >= index.premium_leg.end {
-            return Ok(0.0);
-        }
         crate::cds_index::pricer::sum_f64(index, &context.curves, as_of, |cds, _, hazard| {
             crate::cds::pricing::covered_loss(cds, hazard, as_of)
         })

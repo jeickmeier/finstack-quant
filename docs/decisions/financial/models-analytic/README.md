@@ -9,7 +9,7 @@ original audit describe the code reviewed on **2026-11-05** at
 
 The [coverage ledger](coverage.json) maps every Rust file in the source
 locations below to its decision records. The **2026-12-30** inventory uses the
-working tree based on `078c4ec307eda27743fefd16a7dd8c06a4d150d2`. Its file
+working tree based on `c1a87e4780e5e2a2ae58e50ec070fb30190ff1b3`. Its file
 hashes identify the reviewed contents, including changes after that revision.
 The ledger retains the original audit date and source revision separately.
 

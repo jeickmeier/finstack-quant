@@ -52,8 +52,14 @@ impl RevolvingCreditPricer {
     ) -> Result<(Money, Money)> {
         let disc_curve = market.get_discount(&facility.discount_curve_id)?;
 
-        // Compute survival probabilities
-        let survival_probs = if let Some(ref path_data) = path_schedule.path_data {
+        // Without a credit election the simulated zero spread is a placeholder.
+        // No-default paths have unit survival even at full recovery.
+        let no_default = facility.credit_curve_id.is_none()
+            && matches!(&facility.draw_repay_spec, DrawRepaySpec::Stochastic(spec) if spec.mc_config.is_none());
+        let spread_path = path_schedule.path_data.as_ref().filter(|path| {
+            !no_default || path.credit_spread_path.iter().any(|&spread| spread != 0.0)
+        });
+        let survival_probs = if let Some(path_data) = spread_path {
             // Dynamic survival from credit spread path
             // Need to compute survival at each cashflow date, not just time points
             let cashflow_dates: Vec<Date> = path_schedule
@@ -93,7 +99,7 @@ impl RevolvingCreditPricer {
         // survival from commitment/curve-base (the previous behavior)
         // understates PV for seasoned facilities by the factor S(→as_of) —
         // the bond hazard engine establishes the same convention.
-        let sp_as_of = if let Some(ref path_data) = path_schedule.path_data {
+        let sp_as_of = if let Some(path_data) = spread_path {
             Self::compute_dynamic_survival_at_dates(
                 &path_data.credit_spread_path,
                 &path_data.time_points,
@@ -177,7 +183,9 @@ impl RevolvingCreditPricer {
         // per unit. With `leq = 0` this is the plain recovery leg.
         let lc_leq = facility.lc.as_ref().map_or(0.0, |lc| lc.leq);
         let integration_start = as_of.max(facility.issue_date);
-        if facility.recovery_rate > 0.0 || facility.leq > 0.0 || lc_leq > 0.0 {
+        if (spread_path.is_some() || facility.credit_curve_id.is_some())
+            && (facility.recovery_rate > 0.0 || facility.leq > 0.0 || lc_leq > 0.0)
+        {
             let future_grid = Self::build_recovery_grid(
                 facility,
                 integration_start,
@@ -188,37 +196,36 @@ impl RevolvingCreditPricer {
             )?;
 
             if !future_grid.is_empty() {
-                let (prev_sp, survival_at_grid) =
-                    if let Some(ref path_data) = path_schedule.path_data {
-                        let mut dates = Vec::with_capacity(future_grid.len() + 1);
-                        dates.push(integration_start);
-                        dates.extend_from_slice(&future_grid);
-                        let mut sp = Self::compute_dynamic_survival_at_dates(
-                            &path_data.credit_spread_path,
-                            &path_data.time_points,
-                            &dates,
-                            facility.recovery_rate,
-                            facility.issue_date,
-                            crate::revolving_credit::MC_CLOCK_DAY_COUNT,
-                        )?;
-                        let start_sp = sp.remove(0);
-                        (start_sp, sp)
-                    } else if let Some(ref hazard_id) = facility.credit_curve_id {
-                        let hazard = market.get_hazard(hazard_id.as_str())?;
-                        let start_sp = if integration_start == as_of {
-                            sp_as_of
-                        } else {
-                            let t = hazard.day_count().year_fraction(
-                                hazard.base_date(),
-                                integration_start,
-                                hazard.day_count_context(),
-                            )?;
-                            hazard.sp(t)?
-                        };
-                        (start_sp, hazard.survival_at_dates(&future_grid)?)
+                let (prev_sp, survival_at_grid) = if let Some(path_data) = spread_path {
+                    let mut dates = Vec::with_capacity(future_grid.len() + 1);
+                    dates.push(integration_start);
+                    dates.extend_from_slice(&future_grid);
+                    let mut sp = Self::compute_dynamic_survival_at_dates(
+                        &path_data.credit_spread_path,
+                        &path_data.time_points,
+                        &dates,
+                        facility.recovery_rate,
+                        facility.issue_date,
+                        crate::revolving_credit::MC_CLOCK_DAY_COUNT,
+                    )?;
+                    let start_sp = sp.remove(0);
+                    (start_sp, sp)
+                } else if let Some(ref hazard_id) = facility.credit_curve_id {
+                    let hazard = market.get_hazard(hazard_id.as_str())?;
+                    let start_sp = if integration_start == as_of {
+                        sp_as_of
                     } else {
-                        (sp_as_of, vec![1.0; future_grid.len()])
+                        let t = hazard.day_count().year_fraction(
+                            hazard.base_date(),
+                            integration_start,
+                            hazard.day_count_context(),
+                        )?;
+                        hazard.sp(t)?
                     };
+                    (start_sp, hazard.survival_at_dates(&future_grid)?)
+                } else {
+                    (sp_as_of, vec![1.0; future_grid.len()])
+                };
 
                 let exposure_at_grid =
                     Self::exposure_at_grid(facility, as_of, &future_grid, path_schedule)?;
@@ -432,7 +439,12 @@ impl RevolvingCreditPricer {
         let mut cumulative_hazard = 0.0;
         cumulative_hazards.push(0.0); // At commitment date
 
-        let loss_given_default = (1.0 - recovery_rate).max(1e-6);
+        if !(0.0..1.0).contains(&recovery_rate) {
+            return Err(finstack_quant_core::Error::Validation(
+                "revolving-credit spread conversion requires recovery_rate in [0, 1)".into(),
+            ));
+        }
+        let loss_given_default = 1.0 - recovery_rate;
         for i in 0..(credit_spreads.len() - 1) {
             let dt = time_points[i + 1] - time_points[i];
             let hazard_avg = 0.5 * (credit_spreads[i] + credit_spreads[i + 1]) / loss_given_default;
@@ -468,8 +480,9 @@ impl RevolvingCreditPricer {
                     h0 + alpha * (h1 - h0)
                 }
             } else {
-                // After last point - use last cumulative hazard
-                cumulative_hazards.last().copied().unwrap_or(0.0)
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "revolving-credit spread path does not cover cashflow date {cf_date}"
+                )));
             };
 
             survival_probs.push((-hazard_at_cf).exp());

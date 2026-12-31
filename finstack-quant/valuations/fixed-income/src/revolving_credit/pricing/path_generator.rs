@@ -556,16 +556,18 @@ pub(super) fn visit_three_factor_paths(
 
 /// Credit-spread process parameters for one facility.
 ///
-/// Market-anchored specs start at the hazard curve's instantaneous spread on
-/// `simulation_anchor` and revert to the conditional average spread over the
-/// remaining tenor. Explicit CIR and literal constant levels are used as supplied.
+/// Market-anchored spreads start at loss given default times the hazard
+/// immediately after `simulation_anchor`. The CIR mean level fits the
+/// integrated hazard over the selected tenor. Explicit CIR and literal
+/// constant levels are used as supplied.
 ///
 /// # Arguments
 ///
 /// * `mc_config` - Facility Monte Carlo configuration carrying the spread process.
 /// * `facility` - Facility supplying recovery and maturity for the anchoring.
-/// * `market` - Market context holding the hazard curve for anchored specs.
-/// * `simulation_anchor` - Date the spread state is anchored at.
+/// * `market` - Supplies the named ACT/365F hazard curve for anchored specs.
+/// * `simulation_anchor` - Later of valuation and commitment, on or after
+///   the hazard curve's base date.
 #[doc(hidden)]
 pub fn build_credit_spread_params(
     mc_config: &McConfig,
@@ -587,10 +589,25 @@ pub fn build_credit_spread_params(
             implied_vol,
             tenor_years,
         } => {
+            if simulation_anchor >= facility.maturity {
+                return Err(finstack_quant_core::Error::Validation(
+                    "market-anchored revolving credit requires a simulation anchor before legal maturity".into(),
+                ));
+            }
             // Anchor both the initial state and the target average hazard at
             // the simulation date. Using the curve's first segment here would
             // reintroduce elapsed credit history for seasoned facilities.
             let hazard = market.get_hazard(credit_curve_id.as_str())?;
+            if hazard.day_count() != crate::revolving_credit::MC_CLOCK_DAY_COUNT {
+                return Err(finstack_quant_core::Error::Validation(
+                    "market-anchored revolving credit requires an ACT/365F hazard curve".into(),
+                ));
+            }
+            if simulation_anchor < hazard.base_date() {
+                return Err(finstack_quant_core::Error::Validation(
+                    "revolving-credit simulation anchor precedes the hazard curve base date".into(),
+                ));
+            }
             let source_time = |date| {
                 hazard.day_count().year_fraction(
                     hazard.source_base_date(),
@@ -598,7 +615,9 @@ pub fn build_credit_spread_params(
                     hazard.day_count_context(),
                 )
             };
-            let lambda0 = hazard.hazard_rate_on_date(simulation_anchor)?;
+            // A positive-time knot quotes the ending cell. Conditioning
+            // makes the first live cell the right limit at the new origin.
+            let lambda0 = hazard.condition(simulation_anchor)?.hazard_rate(0.0)?;
             let start = source_time(simulation_anchor)?;
             let remaining = source_time(facility.maturity)? - start;
             let (integral, t) = if let Some(tenor) = *tenor_years
@@ -717,6 +736,49 @@ mod tests {
     use super::*;
     use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve};
     use time::macros::date;
+
+    #[test]
+    fn market_anchor_uses_the_forward_cell_and_requires_model_clock() {
+        let mut facility = RevolvingCredit::example().unwrap();
+        facility.recovery_rate = 0.4;
+        let config = McConfig {
+            credit_spread_process: CreditSpreadProcessSpec::MarketAnchored {
+                credit_curve_id: "RC-HZ".into(),
+                kappa: 0.5,
+                implied_vol: 0.0,
+                tenor_years: None,
+            },
+            interest_rate_process: None,
+            correlation_matrix: None,
+            util_credit_corr: None,
+        };
+        let parameters = |day_count, anchor| {
+            let hazard = HazardCurve::builder("RC-HZ")
+                .base_date(date!(2023 - 01 - 01))
+                .knots([(1.0, 0.01), (5.0, 0.05)])
+                .recovery_rate(0.40)
+                .day_count(day_count)
+                .build()
+                .unwrap();
+            let market = MarketContext::new().insert(hazard).unwrap();
+            build_credit_spread_params(&config, &facility, &market, anchor)
+        };
+        // Exactly 365 days after origin. The 1% cell ends here, leaving
+        // 5% hazard throughout the remaining term, hence a flat 300 bp spread.
+        let params = parameters(DayCount::Act365F, date!(2024 - 01 - 01)).unwrap();
+        assert!((params.initial - 0.03).abs() < 1e-12);
+        assert!((params.cir.unwrap().get_theta() - 0.03).abs() < 1e-12);
+        assert!(matches!(
+            parameters(DayCount::Act360, date!(2024 - 01 - 01)),
+            Err(finstack_quant_core::Error::Validation(reason)) if reason.contains("ACT/365F")
+        ));
+        for anchor in [date!(2027 - 01 - 01), date!(2027 - 01 - 02)] {
+            assert!(matches!(
+                parameters(DayCount::Act365F, anchor),
+                Err(finstack_quant_core::Error::Validation(reason)) if reason.contains("before legal maturity")
+            ));
+        }
+    }
 
     #[test]
     fn market_anchored_credit_starts_at_simulation_anchor_hazard() {
@@ -946,6 +1008,7 @@ mod tests {
                 .expect("last period")
                 .get_payment_date();
         assert_eq!(final_cash_date, date!(2027 - 01 - 11));
+        let maturity_index = dates.binary_search(&date!(2027 - 01 - 01)).unwrap();
         let mut rate_and_discount = OnlineCovariance::new();
         let mut utilization_and_rate = OnlineCovariance::new();
         for path in paths {
@@ -957,7 +1020,7 @@ mod tests {
                 .binary_search_by_key(&final_cash_date, |v| v.0)
                 .unwrap();
             rate_and_discount
-                .update(*path.short_rate_path.last().unwrap(), points[i].1)
+                .update(path.short_rate_path[maturity_index], points[i].1)
                 .unwrap();
         }
         // Offline Gaussian Hull–White moments on the flat 3% curve. Use

@@ -27,6 +27,8 @@ enum PreparedState {
     Live {
         projection: Box<PreparedProjection>,
         source: CurveId,
+        fit: Option<Arc<BaseCorrelationCurve>>,
+        calibration: bool,
         discount: Arc<dyn Discounting>,
         last: Mutex<Option<([u64; 2], f64)>>,
     },
@@ -44,7 +46,7 @@ impl PreparedTranche {
     ///
     /// # Arguments
     /// * `correlation` - Trial decimal correlations indexed by original strikes
-    ///   in percent points, using the exact preselected curve ID. Fixed
+    ///   in percent points, using the preselected ID and fit identity. Fixed
     ///   correlation and expired trades ignore the curve.
     pub fn price(&self, correlation: &BaseCorrelationCurve) -> Result<Money> {
         Money::from_model_value(self.price_raw(correlation)?, self.currency)
@@ -56,6 +58,8 @@ impl PreparedTranche {
             PreparedState::Live {
                 projection,
                 source,
+                fit,
+                calibration,
                 discount,
                 last,
             } => {
@@ -66,6 +70,18 @@ impl PreparedTranche {
                         return Err(Error::Validation(format!(
                             "Expected prepared tranche correlation source {source}, received {}",
                             correlation.id()
+                        )));
+                    }
+                    let valid_scope = match correlation.get_fit_fingerprint() {
+                        None => *calibration || fit.is_none(),
+                        Some(fingerprint) => fit.as_ref().is_some_and(|curve| {
+                            curve.get_fit_fingerprint() == Some(fingerprint)
+                                && curve.detachment_points() == correlation.detachment_points()
+                        }),
+                    };
+                    if !valid_scope {
+                        return Err(Error::Validation(format!(
+                            "Prepared tranche source {source} requires its original fit identity"
                         )));
                     }
                     [
@@ -213,10 +229,22 @@ impl CdsTranchePricer {
                 self.prepare_projection_inputs(tranche, market, as_of)?
             };
             projection.losses.enable_attachment_cache();
+            let source = target.unwrap_or_else(|| projection.index.base_correlation_curve().id());
+            // A calibration can replay its published residuals or try new
+            // numeric levels. Published trials always need an exact election.
+            let fit = if self.fixed_correlation.is_none()
+                && self
+                    .selected_binding(&projection.index, tranche, as_of, source)?
+                    .is_some_and(|binding| !binding.quote_ids.is_empty())
+            {
+                Some(market.get_base_correlation(source)?)
+            } else {
+                None
+            };
             PreparedState::Live {
-                source: target
-                    .unwrap_or_else(|| projection.index.base_correlation_curve().id())
-                    .clone(),
+                fit,
+                calibration: target.is_some(),
+                source: source.clone(),
                 projection: Box::new(projection),
                 discount: market.get_discounting(&tranche.discount_curve_id)?,
                 last: Mutex::new(None),
@@ -534,18 +562,13 @@ impl CdsTranchePricer {
             let inputs = scoped.prepare_projection_inputs(tranche, market, as_of)?;
             fixed_correlation = self.fixed_correlation;
             if fixed_correlation.is_none() {
-                let fingerprint = self.copula_spec.fingerprint()?;
-                correlation_source = inputs
-                    .index
-                    .correlation_bindings()
-                    .iter()
-                    .find(|source| {
-                        source.curve_id == *inputs.index.base_correlation_curve().id()
-                            && source.series == tranche.series
-                            && source.index_version == tranche.index_version
-                            && source.maturity == tranche.maturity
-                            && source.copula_fingerprint == fingerprint
-                    })
+                correlation_source = self
+                    .selected_binding(
+                        &inputs.index,
+                        tranche,
+                        as_of,
+                        inputs.index.base_correlation_curve().id(),
+                    )?
                     .cloned();
             }
             let curve = match purpose {

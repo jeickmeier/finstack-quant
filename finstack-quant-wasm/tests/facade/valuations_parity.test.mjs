@@ -414,7 +414,10 @@ test('credit instruments match Python', () => {
     recovery_rate: 0.4,
     discount_curve_id: 'USD-OIS',
     credit_curve_id: 'CDX.NA.IG.HAZARD',
-  });
+  })
+    .toBuilder()
+    .settlement({ as_of: asOf, events: [], earned: [] })
+    .build();
   assert.equal(index.toJson(), credit.index);
   const { measures } = instruments.priceInstrument(index.toJson(), credit.market, asOf, null, [
     'par_spread',
@@ -786,7 +789,7 @@ test('structured-credit deal analytics match Python', () => {
     'by industry'
   );
   same(plain(instruments.calculatePoolStats(pool, sc.as_of)), analytics.pool_stats, 'pool stats');
-  const report = plain(instruments.poolReport(sc.pool_report.pool, sc.as_of));
+  const report = instruments.poolReport(sc.pool_report.pool, sc.as_of);
   same(report, sc.pool_report.report, 'pool report');
   const ratingFactorTable = JSON.parse(
     readFileSync(
@@ -798,11 +801,11 @@ test('structured-credit deal analytics match Python', () => {
   const rated = { ...rows, assets: rows.assets.slice(0, 2) };
   const selected = { ...rated, rating_factor_table: ratingFactorTable };
   // Equal par at the selected synthetic BB and B factors.
-  assert.equal(plain(instruments.poolReport(selected, sc.as_of)).warf, 2035);
-  same(plain(instruments.poolReport(rated, sc.as_of)).warf, null, 'no selected snapshot');
-  same(
-    plain(instruments.poolReport({ ...rows, rating_factor_table: ratingFactorTable }, sc.as_of))
-      .warf,
+  assert.equal(instruments.poolReport(selected, sc.as_of).warf, 2035);
+  // JSON serialization would turn nonfinite results into null.
+  assert.equal(instruments.poolReport(rated, sc.as_of).warf, null, 'no selected snapshot');
+  assert.equal(
+    instruments.poolReport({ ...rows, rating_factor_table: ratingFactorTable }, sc.as_of).warf,
     null,
     'incomplete ratings'
   );
@@ -1546,6 +1549,13 @@ test('a CDS index keys its default metrics by constituent', () => {
     credit: { reference_entity: name, recovery_rate: recovery, credit_curve_id: `${name}-HZD` },
     weight,
   }));
+  const missing = instruments.CdsIndex.fromJson(JSON.stringify(spec));
+  try {
+    assert.throws(() => missing.price(market, asOf), /requires dated settlement state/);
+  } finally {
+    missing.free();
+  }
+  terms.settlement = { as_of: asOf, events: [], earned: [] };
   const index = instruments.CdsIndex.fromJson(JSON.stringify(spec));
   try {
     const { measures } = index.price(market, asOf, null, ['default_payout', 'jump_to_default']);

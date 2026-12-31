@@ -405,6 +405,7 @@ class TestCdsIndex:
         assert index.convention == "isda_na"
         assert isinstance(index.premium_leg, PremiumLegSpec)
 
+        index = index.to_builder().settlement({"as_of": "2024-06-20", "events": [], "earned": []}).build()
         market = _credit_market()
         result = price_instrument(index, market, "2024-06-20", metrics=["risky_pv01", "par_spread", "cs01"])
         assert math.isfinite(result.price)
@@ -415,6 +416,7 @@ class TestCdsIndex:
     def test_example_prices(self) -> None:
         index = CdsIndex.example()
         assert index.id == "CDX-IG-42"
+        index = index.to_builder().settlement({"as_of": "2024-06-20", "events": [], "earned": []}).build()
         result = price_instrument(index, _credit_market(), "2024-06-20", "hazard_rate")
         assert math.isfinite(result.price)
 

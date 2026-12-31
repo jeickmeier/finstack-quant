@@ -25,7 +25,39 @@ fn key() -> CapFloorHullWhiteKey {
 }
 
 fn with_models(sigma: f64, degrees_of_freedom: f64) -> MarketContext {
-    let mut market = MarketContext::new();
+    use finstack_quant_core::market_data::term_structures::{
+        BaseCorrelationCurve, CreditIndexData, HazardCurve,
+    };
+    use std::sync::Arc;
+    let hazard = Arc::new(
+        HazardCurve::flat(
+            "CDX-HAZARD",
+            date!(2025 - 01 - 02),
+            0.01,
+            0.4,
+            finstack_quant_core::dates::DayCount::Act365F,
+        )
+        .unwrap(),
+    );
+    let curve = Arc::new(
+        BaseCorrelationCurve::builder("CDX-BC")
+            .knots([(3., 0.3), (7., 0.3)])
+            .build()
+            .unwrap(),
+    );
+    let pool = CreditIndexData::builder()
+        .homogeneous(125, 0.4)
+        .index_credit_curve(Arc::clone(&hazard))
+        .base_correlation_curve(Arc::clone(&curve))
+        .build()
+        .unwrap();
+    let mut market = MarketContext::new()
+        .insert(hazard)
+        .unwrap()
+        .insert(curve)
+        .unwrap()
+        .insert_credit_index("CDX.NA.IG", pool)
+        .unwrap();
     market
         .insert_cap_floor_hw1f_mut(CapFloorHullWhiteModel {
             key: key(),
@@ -39,6 +71,9 @@ fn with_models(sigma: f64, degrees_of_freedom: f64) -> MarketContext {
             id: "CDX-3-7-T".into(),
             quote_id: "CDX-3-7".into(),
             index_id: "CDX.NA.IG".into(),
+            // Canonical c2 digest of ["CDX.NA.IG", c2(["CDX-HAZARD", 125, null])].
+            exposure_fingerprint:
+                "sha256:1766025a0ae079bb836dc4d19ee7d86196c905ba98dcdd4d0aba8ce1235386eb".into(),
             series: 42,
             index_version: 1,
             maturity: date!(2029 - 12 - 20),

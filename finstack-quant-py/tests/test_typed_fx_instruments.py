@@ -8,8 +8,9 @@ import json
 import pytest
 
 from finstack_quant.core.currency import Currency
+from finstack_quant.core.market_data import DiscountCurve, FxMatrix, MarketContext, VolSurface
 from finstack_quant.core.money import Money
-from finstack_quant.valuations.instruments import FxForward, FxOption
+from finstack_quant.valuations.instruments import FxForward, FxOption, price_instrument
 from tests.tests_typed_helpers import build_fx_forward as _forward
 
 
@@ -37,6 +38,47 @@ class TestFxForwardTyped:
 
 
 class TestFxOptionTyped:
+    def test_deep_put_retains_spot_and_forward_delta_tails(self) -> None:
+        as_of = datetime.date(2026, 4, 30)
+        fx = FxMatrix(None)
+        fx.set_quotes([("EUR", "USD", 1.0)])
+        market = (
+            MarketContext()
+            .insert(DiscountCurve.flat("USD-OIS", as_of, 0.0, "act_365f"))
+            .insert(DiscountCurve.flat("EUR-OIS", as_of, 0.0, "act_365f"))
+            .insert(VolSurface.flat("EURUSD-VOL", 0.2, secondary_axis="strike", quote_type="black_lognormal"))
+            .insert_fx(fx)
+        )
+        put = (
+            FxOption
+            .builder()
+            .id("EURUSD-DEEP-PUT")
+            .spot_basis({"type": "cash"})
+            .delivery({"type": "cash_at_expiry"})
+            .base_currency(Currency("EUR"))
+            .quote_currency(Currency("USD"))
+            .strike(0.18)
+            .option_type("put")
+            .delta_convention({"premium_currency": "EUR"})
+            .expiry(datetime.date(2027, 4, 30))
+            .notional(Money(1_000_000.0, "EUR"))
+            .domestic_discount_curve_id("USD-OIS")
+            .foreign_discount_curve_id("EUR-OIS")
+            .vol_surface_id("EURUSD-VOL")
+            .build()
+        )
+        # QuantLib 1.44.1 BlackDeltaCalculator, EUR premium and unit discount
+        # factors. Relative error allows Gaussian tail rounding. Any zero fails.
+        expected = {
+            "delta": -2.0861456565433737e-12,
+            "delta_forward": -2.0861456565433737e-12,
+            "delta_premium_adjusted_spot": -2.1341109393784385e-12,
+            "delta_premium_adjusted_forward": -2.1341109393784385e-12,
+        }
+        result = price_instrument(put, market, as_of, model="black76", metrics=list(expected))
+        for key, reference in expected.items():
+            assert result.get_metric(key) == pytest.approx(reference, rel=1e-12, abs=0.0), key
+
     def test_builder_round_trip(self) -> None:
         option = (
             FxOption

@@ -3,7 +3,6 @@ use super::pool::PoolPayoff;
 use super::pricer::{CdsTranchePricer, MAX_CONVOLUTION_WORK, MAX_GRID_POINTS, PoolExposure};
 use finstack_quant_core::{Error, Result};
 use finstack_quant_models::correlation::ConditionalDefault;
-#[cfg(test)]
 use finstack_quant_models::correlation::CopulaSpec;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -36,6 +35,79 @@ impl PreparedHeterogeneousPool {
             PoolExposure::Recovery => &self.recovery_exposures,
         }
     }
+    fn maximum(&self, exposure: PoolExposure) -> Result<f64> {
+        finstack_quant_core::math::summation::neumaier_sum(
+            self.weights
+                .iter()
+                .zip(self.exposures(exposure))
+                .map(|(w, e)| w * e),
+        )
+    }
+
+    /// Share the exact issuer count law for both strikes when the opposite
+    /// channel is uncapped. Each cap keeps its own quadrature estimator.
+    pub(super) fn common_caps(
+        &self,
+        pricer: &CdsTranchePricer,
+        [loss_a, rec_a, loss_d, rec_d]: [f64; 4],
+        correlation: f64,
+    ) -> Result<Option<[(f64, f64); 2]>> {
+        use PoolExposure::{Loss, Recovery};
+        let count = self.weights.len();
+        if count < 2
+            || correlation >= 1.0
+            || !matches!(pricer.copula_spec, CopulaSpec::Gaussian)
+            || !equal_positive_exposures(&self.weights, &self.recovery_exposures)
+        {
+            return Ok(None);
+        }
+        let max_loss = self.maximum(Loss)?;
+        let max_recovery = self.maximum(Recovery)?;
+        let (exposure, low, high, opposite, uncapped) =
+            if rec_d >= max_recovery && loss_a > 0.0 && loss_d < max_loss {
+                (Loss, loss_a, loss_d, Recovery, rec_d)
+            } else if loss_a >= max_loss && rec_d > 0.0 && rec_a < max_recovery {
+                (Recovery, rec_d, rec_a, Loss, loss_a)
+            } else {
+                return Ok(None);
+            };
+        let mean = self.expectation(pricer, PoolPayoff::Cap(uncapped), correlation, opposite)?;
+        let amounts = self.exposures(exposure);
+        if subset_states(count).is_none() {
+            checked_heterogeneous_grid_points(&self.weights, amounts, pricer.step())?;
+        }
+        checked_count_points(count)?;
+        let weight = self.weights[0];
+        let unit = amounts[0];
+        let points = 1
+            + (1..count)
+                .find(|&k| k as f64 * weight * unit >= high)
+                .unwrap_or(count);
+        let law = pricer.copula_spec.prepare(correlation)?;
+        let pmf = RefCell::new(vec![0.0; points]);
+        let (first, second) =
+            pricer.integrate_factors_pair(&self.marginals, correlation, &|factors| {
+                let node = law.condition(factors)?;
+                let mut pmf = pmf.borrow_mut();
+                let visits = conditional_count_pmf(
+                    &mut pmf,
+                    self.marginals
+                        .iter()
+                        .map(|&m| pricer.conditional_pd(&node, m)),
+                    false,
+                )?;
+                pricer.charge_work(0, visits + 2 * points)?;
+                Ok((
+                    count_expectation(&pmf, weight, unit, PoolPayoff::Cap(low), None)?,
+                    count_expectation(&pmf, weight, unit, PoolPayoff::Cap(high), None)?,
+                ))
+            })?;
+        Ok(Some(match exposure {
+            Loss => [(first, mean), (second, mean)],
+            Recovery => [(mean, second), (mean, first)],
+        }))
+    }
+
     /// Integrate the prepared constituent pool using a bounded count, subset
     /// or grid distribution at every factor node.
     pub(super) fn expectation(
@@ -57,9 +129,7 @@ impl PreparedHeterogeneousPool {
         if matches!(payoff, PoolPayoff::Cap(0.0)) {
             return Ok(0.0);
         }
-        let maximum = finstack_quant_core::math::summation::neumaier_sum(
-            weights.iter().zip(exposures).map(|(w, e)| w * e),
-        )?;
+        let maximum = self.maximum(exposure)?;
         if weights.len() == 1 {
             return Ok(payoff.value(maximum) * self.probabilities[0]);
         }
@@ -117,10 +187,7 @@ impl PreparedHeterogeneousPool {
         let weights = &self.weights;
         let count = weights.len();
         let step = pricer.step();
-        let exact_states = u32::try_from(count)
-            .ok()
-            .and_then(|bits| 1_usize.checked_shl(bits))
-            .filter(|&states| states <= MAX_GRID_POINTS);
+        let exact_states = subset_states(count);
         // Distinct-PD pools with identical contractual exposures need only the
         // default count. Exact equality is essential: even tiny exposure
         // differences belong to the original subset/grid algorithms. A zero
@@ -132,20 +199,34 @@ impl PreparedHeterogeneousPool {
                 checked_heterogeneous_grid_points(weights, exposures, step)?;
             }
             let points = checked_count_points(count)?;
-            let unit = weights[0] * exposures[0];
-            let points = match payoff {
-                PoolPayoff::Cap(cap) if unit > 0.0 => {
-                    points.min(((cap / unit).floor() as usize).saturating_add(2))
-                }
-                _ => points,
-            };
+            // A senior band has a flat lower tail. Count survivors instead
+            // when that tail contains more states than the saturated upper
+            // tail. Once reached, either absorbing state has the same payoff
+            // for every further count, even with different issuer PDs.
+            let value = |k: usize| payoff.value(k as f64 * weights[0] * exposures[0]);
+            let terminal = value(count);
+            let upper = (0..points)
+                .find(|&k| value(k).to_bits() == terminal.to_bits())
+                .unwrap_or(count);
+            let lower = (0..points).rev().find(|&k| value(k) == 0.0).unwrap_or(0);
+            let survivors = count - lower < upper;
+            let points = 1 + upper.min(count - lower);
             let pmf = RefCell::new(vec![0.0; points]);
             return integrate(&|factors| {
                 let mut pmf = pmf.borrow_mut();
-                let visits =
-                    default_count_pmf(&mut pmf, (0..count).map(|i| conditional_p(i, factors)))?;
+                let visits = conditional_count_pmf(
+                    &mut pmf,
+                    (0..count).map(|i| conditional_p(i, factors)),
+                    survivors,
+                )?;
                 pricer.charge_work(0, visits + points)?;
-                count_expectation(&pmf, weights[0], exposures[0], payoff)
+                count_expectation(
+                    &pmf,
+                    weights[0],
+                    exposures[0],
+                    payoff,
+                    survivors.then_some(count),
+                )
             });
         }
         // Small bespoke pools can retain every contractual loss state within
@@ -195,40 +276,62 @@ impl PreparedHeterogeneousPool {
         // equal-increment group defaulted have the same payoff. Keep all
         // such states exactly whenever their product fits the work limits.
         if let Some(groups) = CountGroups::prepare(weights, exposures, max_points) {
-            let mut payoffs = vec![0.0; groups.states];
+            // Only after the full grid and Cartesian work checks, fold
+            // each group's tail into its first saturated count. All other
+            // groups contribute nonnegative amounts, so no higher count
+            // can change the payoff. Test the actual represented payoff at
+            // each count to preserve narrow bands and complementary strikes.
+            let saturated = match payoff {
+                PoolPayoff::Cap(cap) => cap,
+                PoolPayoff::Band { .. } | PoolPayoff::RecoveryBand { .. } => 1.0,
+            };
+            let axes: Vec<_> = groups
+                .by_increment
+                .iter()
+                .map(|(&bits, names)| {
+                    let increment = f64::from_bits(bits);
+                    let last = (1..names.len())
+                        .find(|&k| payoff.value(k as f64 * increment) >= saturated)
+                        .unwrap_or(names.len());
+                    (increment, names, last + 1)
+                })
+                .collect();
+            let states = axes.iter().map(|&(_, _, points)| points).product::<usize>();
+            debug_assert!(states <= groups.states);
+            let mut payoffs = vec![0.0; states];
             let mut stride = 1;
-            for (&bits, names) in &groups.by_increment {
-                let increment = f64::from_bits(bits);
-                for k in 1..=names.len() {
+            for &(increment, _, points) in &axes {
+                for k in 1..points {
                     for i in 0..stride {
                         payoffs[k * stride + i] = payoffs[i] + k as f64 * increment;
                     }
                 }
-                stride *= names.len() + 1;
+                stride *= points;
             }
             for amount in &mut payoffs {
                 *amount = payoff.value(*amount);
             }
-            let buffers = RefCell::new((vec![0.0; count + 1], vec![0.0; groups.states]));
+            let buffers = RefCell::new((vec![0.0; count + 1], vec![0.0; states]));
             return integrate(&|factors| {
                 let mut buffers = buffers.borrow_mut();
                 let (pmf, joint) = &mut *buffers;
                 joint[0] = 1.0;
                 let mut stride = 1;
-                let mut visits = groups.states;
-                for names in groups.by_increment.values() {
-                    visits += default_count_pmf(
-                        &mut pmf[..=names.len()],
+                let mut visits = states;
+                for &(_, names, points) in &axes {
+                    visits += conditional_count_pmf(
+                        &mut pmf[..points],
                         names.iter().map(|&i| conditional_p(i, factors)),
+                        false,
                     )?;
                     // Write the zero-default slice last: it holds the
                     // distribution over all preceding groups.
-                    for k in (0..=names.len()).rev() {
+                    for k in (0..points).rev() {
                         for i in 0..stride {
                             joint[k * stride + i] = joint[i] * pmf[k];
                         }
                     }
-                    stride *= names.len() + 1;
+                    stride *= points;
                     visits += stride;
                 }
                 pricer.charge_work(0, visits)?;
@@ -363,6 +466,13 @@ impl CountGroups {
     }
 }
 
+fn subset_states(count: usize) -> Option<usize> {
+    u32::try_from(count)
+        .ok()
+        .and_then(|bits| 1_usize.checked_shl(bits))
+        .filter(|&states| states <= MAX_GRID_POINTS)
+}
+
 /// Exact contractual equality after the caller has excluded zero weights.
 #[expect(
     clippy::float_cmp,
@@ -414,11 +524,12 @@ fn require_mass(pmf: &[f64], count: usize) -> Result<()> {
 }
 
 /// Poisson-binomial distribution with an absorbing last state. For a full
-/// buffer this is exactly the all-default state. A shorter buffer is used
+/// buffer this is exactly the all-default or all-surviving state. A shorter buffer is used
 /// only when the payoff is constant for the entire final count interval.
-fn default_count_pmf(
+fn conditional_count_pmf(
     pmf: &mut [f64],
     probabilities: impl Iterator<Item = Result<f64>>,
+    survivors: bool,
 ) -> Result<usize> {
     pmf.fill(0.0);
     pmf[0] = 1.0;
@@ -426,32 +537,42 @@ fn default_count_pmf(
     let mut count = 0;
     let mut visits = 0;
     for p in probabilities {
-        let p = p?;
+        let pd = p?;
+        // Keep the original default probability even when 1 - pd rounds to 1.
+        let (p, stay) = if survivors {
+            (1.0 - pd, pd)
+        } else {
+            (pd, 1.0 - pd)
+        };
         count += 1;
         if p == 0.0 || last == 0 {
             continue;
         }
         visits += (count + 1).min(pmf.len());
-        let survival = 1.0 - p;
         if count >= last {
             pmf[last] += pmf[last - 1] * p;
         }
         for k in (1..=count.min(last - 1)).rev() {
-            pmf[k] = pmf[k] * survival + pmf[k - 1] * p;
+            pmf[k] = pmf[k] * stay + pmf[k - 1] * p;
         }
-        pmf[0] *= survival;
+        pmf[0] *= stay;
     }
     require_mass(pmf, count)?;
     Ok(visits)
 }
 
 /// Apply the payoff to the actual common contractual weight, without normalizing.
-fn count_expectation(pmf: &[f64], weight: f64, exposure: f64, payoff: PoolPayoff) -> Result<f64> {
-    finstack_quant_core::math::summation::neumaier_sum(
-        pmf.iter()
-            .enumerate()
-            .map(|(k, &mass)| mass * payoff.value(k as f64 * weight * exposure)),
-    )
+fn count_expectation(
+    pmf: &[f64],
+    weight: f64,
+    exposure: f64,
+    payoff: PoolPayoff,
+    survivor_pool: Option<usize>,
+) -> Result<f64> {
+    finstack_quant_core::math::summation::neumaier_sum(pmf.iter().enumerate().map(|(k, &mass)| {
+        let defaults = survivor_pool.map_or(k, |n| n - k);
+        mass * payoff.value(defaults as f64 * weight * exposure)
+    }))
 }
 
 fn checked_heterogeneous_grid_points(
@@ -564,6 +685,34 @@ mod work_limit_tests {
     use super::*;
 
     #[test]
+    fn paired_caps_preserve_loss_and_reversed_recovery_strikes() {
+        let pricer = CdsTranchePricer::gaussian();
+        let pds = vec![0.25, 0.50];
+        let marginals = pds
+            .iter()
+            .map(|&pd| pricer.copula_spec.prepare_marginal(pd).expect("valid PD"))
+            .collect();
+        let pool = PreparedHeterogeneousPool::new(marginals, pds, vec![0.5; 2], vec![0.5; 2]);
+        // Independent Bernoulli enumeration gives masses 3/8, 4/8 and
+        // 1/8 at amounts 0, 1/4 and 1/2 in each channel.
+        for (strikes, expected) in [
+            (
+                [0.125, 0.875, 0.375, 0.625],
+                [(0.078125, 0.1875), (0.171875, 0.1875)],
+            ),
+            (
+                [0.625, 0.375, 0.875, 0.125],
+                [(0.1875, 0.171875), (0.1875, 0.078125)],
+            ),
+        ] {
+            let actual = pool
+                .common_caps(&pricer, strikes, 0.0)
+                .expect("independent counts");
+            assert_eq!(actual, Some(expected));
+        }
+    }
+
+    #[test]
     fn student_t_heterogeneous_caps_preserve_marginals_and_nested_defaults() {
         let spec = CopulaSpec::student_t(4.0).expect("valid Student-t");
         let pds = vec![0.001, 0.0001];
@@ -593,8 +742,25 @@ mod work_limit_tests {
         // The absorbing count is reached on either of two independent defaults.
         // P(X >= 1) is 1.9999999999999999e-17 rounded to binary64.
         let mut counts = [0.0; 2];
-        default_count_pmf(&mut counts, [Ok(1e-17), Ok(1e-17)].into_iter()).expect("rare events");
+        conditional_count_pmf(&mut counts, [Ok(1e-17), Ok(1e-17)].into_iter(), false)
+            .expect("rare events");
         assert_eq!(counts, [1.0, 2e-17]);
+        // Only simultaneous defaults reach a 75–100% band with two
+        // half-unit losses. The independent probability is 10^-34.
+        conditional_count_pmf(&mut counts, [Ok(1e-17), Ok(1e-17)].into_iter(), true)
+            .expect("survivor count");
+        let rare = count_expectation(
+            &counts,
+            0.5,
+            1.0,
+            PoolPayoff::Band {
+                attach_pct: 75.0,
+                width_pct: 25.0,
+            },
+            Some(2),
+        )
+        .expect("last-loss tranche");
+        assert!((rare - 1e-34).abs() < 1e-49);
         assert!(require_mass(&[0.3, 0.69], 1).is_err());
         assert!(require_mass(&[-0.1, 1.1], 1).is_err());
     }

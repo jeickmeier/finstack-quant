@@ -146,7 +146,7 @@ fn test_weight_sum_validation() {
         CdsIndexConstituent::active(CreditParams::new("N3", 0.40, "HZ3"), 0.33),
     ];
 
-    let idx = CdsIndex::from_preset(
+    let mut idx = CdsIndex::from_preset(
         &CdsIndexParams::cdx_na_ig(42, 1, 100.0),
         finstack_quant_valuations::instruments::credit_derivatives::cds::CdsTradeParams {
             id: finstack_quant_core::types::InstrumentId::new("CDX-WEIGHTS"),
@@ -162,6 +162,7 @@ fn test_weight_sum_validation() {
     )
     .expect("valid test parameters")
     .with_constituents(constituents);
+    idx.settlement = Some(no_events_at(as_of));
 
     idx.validate_for_pricing()
         .expect("valid constituent weights");

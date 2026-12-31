@@ -32,6 +32,54 @@ impl RoughBergomiEuler {
         }
         Ok(Self(Driver::new(process.id(), p.hurst, grid)?))
     }
+
+    /// Advance the spot and its history, returning the signed log-spot
+    /// variance compensator for the completed cell in scaled units.
+    fn advance(
+        &self,
+        step: StepInterval,
+        process: &RoughBergomiProcess,
+        x: &mut [f64],
+        z: &[f64],
+        work: &mut [f64],
+    ) -> Result<S> {
+        process.validate_initial_state(x)?;
+        let cell = self.0.cell(process.id(), step, z, work)?;
+        let p = process.params();
+        let xi = p.xi.get_value(step.t)?;
+        let mut integrated = S::new(xi).mul_scaled(S::new(step.dt));
+        if xi > 0. && p.eta > 0. && cell.index > 0 {
+            let log = self.0.exponent(cell.index, p.eta, work[1])?;
+            // Scale by powers of two before exponentiation. The isolated
+            // multiplier need not be representable as a binary64.
+            let k = (log / std::f64::consts::LN_2).round();
+            if k.abs() > 4096. {
+                return Err(finstack_quant_core::Error::Computation(
+                    "unresolved rough integrated variance".into(),
+                ));
+            }
+            integrated = integrated.mul_scaled(S::normalize(
+                (-k).mul_add(std::f64::consts::LN_2, log).exp(),
+                k as i32,
+            ));
+        }
+        let shock = scaled_dot(
+            &[p.rho, ((1. - p.rho) * (1. + p.rho)).sqrt()],
+            &[z[0], z[2]],
+        )?;
+        let h = S::new(step.dt);
+        let compensator = integrated.mul_scaled(S::new(-0.5));
+        let increment = scaled_float_sum([
+            S::new(p.r).mul_scaled(h),
+            S::new(-p.q).mul_scaled(h),
+            compensator,
+            integrated.sqrt()?.mul_scaled(S::new(shock)),
+        ])?
+        .to_f64()?;
+        x[0] = scale_mul_exp(x[0], increment)?;
+        cell.commit(work);
+        Ok(compensator)
+    }
 }
 
 impl Discretization<RoughBergomiProcess> for RoughBergomiEuler {
@@ -69,41 +117,7 @@ impl Discretization<RoughBergomiProcess> for RoughBergomiEuler {
         z: &[f64],
         work: &mut [f64],
     ) -> Result<()> {
-        process.validate_initial_state(x)?;
-        let cell = self.0.cell(process.id(), step, z, work)?;
-        let p = process.params();
-        let xi = p.xi.get_value(step.t)?;
-        let mut integrated = S::new(xi).mul_scaled(S::new(step.dt));
-        if xi > 0. && p.eta > 0. && cell.index > 0 {
-            let log = self.0.exponent(cell.index, p.eta, work[1])?;
-            // Scale by powers of two before exponentiation. The isolated
-            // multiplier need not be representable as a binary64.
-            let k = (log / std::f64::consts::LN_2).round();
-            if k.abs() > 4096. {
-                return Err(finstack_quant_core::Error::Computation(
-                    "unresolved rough integrated variance".into(),
-                ));
-            }
-            integrated = integrated.mul_scaled(S::normalize(
-                (-k).mul_add(std::f64::consts::LN_2, log).exp(),
-                k as i32,
-            ));
-        }
-        let shock = scaled_dot(
-            &[p.rho, ((1. - p.rho) * (1. + p.rho)).sqrt()],
-            &[z[0], z[2]],
-        )?;
-        let h = S::new(step.dt);
-        let increment = scaled_float_sum([
-            S::new(p.r).mul_scaled(h),
-            S::new(-p.q).mul_scaled(h),
-            integrated.mul_scaled(S::new(-0.5)),
-            integrated.sqrt()?.mul_scaled(S::new(shock)),
-        ])?
-        .to_f64()?;
-        x[0] = scale_mul_exp(x[0], increment)?;
-        cell.commit(work);
-        Ok(())
+        self.advance(step, process, x, z, work).map(|_| ())
     }
 }
 

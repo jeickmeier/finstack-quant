@@ -198,7 +198,7 @@ setters!(JsCdsIndexBuilder, "CdsIndexBuilder", {
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         valuation_convention as valuationConvention: "NonNullable<generated.valuations.CdsIndex['valuation_convention']>" => js_wire,
-        /// Attach the settlement state required to value reduced exposure.
+        /// Attach the settlement state required at valuation close, including full exposure.
         /// @param value - Valuation close, confirmed exit events and earned coupons in signed buyer cash, in the trade currency. Empty lists confirm no outstanding claims.
         /// @returns This builder for chaining.
         /// @throws Error - If the state cannot be decoded or the builder was consumed.
@@ -229,6 +229,8 @@ impl JsCdsIndex {
     /// Protection pays at default. The clean upfront and accrued rebate settle
     /// three business days after valuation on the regional calendar.
     /// An explicitly booked upfront keeps its own payment date.
+    /// Before pricing, use `toBuilder().settlement(state).build()` to confirm
+    /// exposure and cash at the requested close, even at full exposure.
     /// @param preset - `CdsIndexParams` preset (plain object or JSON text), e.g. from `valuations.instruments.cdsIndexParamsCdxNaIg`.
     /// @param params - `CdsTradeParams` (plain object or JSON text), every key required: `id`; `notional` - Money wire object `{ amount: "10000000", currency: "USD" }` (decimal string amount) on which both legs are computed; `side` - `"pay"` (buy protection) or `"receive"`; `start` / `end` - ISO-8601 effective and maturity dates; `recovery_rate` - decimal fraction of par (`0.4` = 40%); `discount_curve_id`; `credit_curve_id` - index hazard curve.
     /// @returns The validated index swap.

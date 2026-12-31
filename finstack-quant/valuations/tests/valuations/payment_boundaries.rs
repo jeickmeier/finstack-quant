@@ -36,10 +36,28 @@ fn assert_cash_conservation_on(
     start: Date,
     end: Date,
 ) {
+    assert_cash_conservation_between(
+        instrument,
+        instrument,
+        opening_market,
+        closing_market,
+        start,
+        end,
+    );
+}
+
+fn assert_cash_conservation_between(
+    instrument: &dyn Instrument,
+    closing_instrument: &dyn Instrument,
+    opening_market: &MarketContext,
+    closing_market: &MarketContext,
+    start: Date,
+    end: Date,
+) {
     let opening = instrument
         .value(opening_market, start)
         .expect("opening value");
-    let closing = instrument
+    let closing = closing_instrument
         .value(closing_market, end)
         .expect("closing value");
     let cash = collect_period_cash(instrument, opening_market, start, end, opening.currency())
@@ -162,7 +180,8 @@ fn cds_and_index_use_the_same_election_for_coupon_and_upfront() {
     use finstack_quant_core::market_data::term_structures::HazardCurve;
     use finstack_quant_core::money::Money;
     use finstack_quant_valuations::instruments::credit_derivatives::{
-        cds::CreditDefaultSwap, cds_index::CdsIndex,
+        cds::CreditDefaultSwap,
+        cds_index::{CdsIndex, CdsIndexSettlement},
     };
     use finstack_quant_valuations::market::conventions::CdsValuationConvention;
     use time::macros::date;
@@ -194,6 +213,12 @@ fn cds_and_index_use_the_same_election_for_coupon_and_upfront() {
     for include_today in [false, true] {
         cds.include_valuation_date_cashflows = include_today;
         index.include_valuation_date_cashflows = include_today;
+        let snapshot = |as_of| CdsIndexSettlement {
+            as_of,
+            events: vec![],
+            earned: vec![],
+        };
+        index.settlement = Some(snapshot(payment));
         for instrument in [&cds as &dyn Instrument, &index] {
             let value = instrument.value(&market, payment).expect("payment-date PV");
             if include_today {
@@ -208,9 +233,13 @@ fn cds_and_index_use_the_same_election_for_coupon_and_upfront() {
                 instrument.includes_valuation_date_cashflows(),
                 include_today
             );
-            for (start, end) in [(before, payment), (payment, after)] {
-                assert_cash_conservation(instrument, &market, start, end);
-            }
+        }
+        for (start, end) in [(before, payment), (payment, after)] {
+            assert_cash_conservation(&cds, &market, start, end);
+            let mut closing = index.clone();
+            index.settlement = Some(snapshot(start));
+            closing.settlement = Some(snapshot(end));
+            assert_cash_conservation_between(&index, &closing, &market, &market, start, end);
         }
     }
 }

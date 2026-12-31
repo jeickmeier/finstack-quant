@@ -138,7 +138,7 @@ pub struct CdsIndex {
     #[builder(default)]
     pub num_constituents: Option<u32>,
     /// Confirmed exposure and cash state at valuation close for this series
-    /// and version. Required when a factor has fallen or a name has exited.
+    /// and version. Required for valuation even at full exposure.
     #[builder(default)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settlement: Option<super::CdsIndexSettlement>,
@@ -223,7 +223,9 @@ impl CdsIndex {
     /// The preset supplies the index name, series, version, running coupon,
     /// constituent count and regional ISDA schedule. Trade state that is
     /// orthogonal to the preset (constituents, index factor) is attached via
-    /// the chained `with_*` methods on the returned instrument.
+    /// the chained `with_*` methods on the returned instrument. Before
+    /// valuation, attach a [settlement snapshot](super::CdsIndexSettlement)
+    /// at the requested close even when every constituent remains live.
     ///
     /// Protection pays at default. The standard clean quote and accrued
     /// rebate settle three business days after valuation on the regional
@@ -331,8 +333,8 @@ impl CdsIndex {
     ///
     /// # Arguments
     ///
-    /// * `factor` - Surviving fraction of original notional in [0, 1]. A reduced
-    ///   factor requires dated settlement state when valued.
+    /// * `factor` - Surviving fraction of original notional in [0, 1]. Every
+    ///   valuation also requires dated settlement state.
     pub fn with_index_factor(mut self, factor: f64) -> Self {
         self.index_factor = factor;
         self
@@ -468,6 +470,18 @@ impl CdsIndex {
 }
 
 impl finstack_quant_valuations_core::instruments::Instrument for CdsIndex {
+    fn theta_observed_state(
+        &self,
+        _market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+        rolled_date: Date,
+        _model: finstack_quant_valuations_core::pricer::ModelKey,
+    ) -> finstack_quant_core::Result<
+        Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
+    > {
+        Ok(Some(Box::new(self.held_for_roll(as_of, rolled_date)?)))
+    }
+
     fn period_cash_override(
         &self,
         curves: &finstack_quant_core::market_data::context::MarketContext,

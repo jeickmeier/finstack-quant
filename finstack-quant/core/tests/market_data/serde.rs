@@ -655,6 +655,9 @@ fn semantic_restore_fixture() -> MarketContextState {
             id: "CDX-S42-3-7".into(),
             quote_id: "CDX-S42-3-7-5Y".into(),
             index_id: "CDX".into(),
+            // Canonical c2 digest of ["CDX", c2(["CDX-HAZARD", 125, null])].
+            exposure_fingerprint:
+                "sha256:8d0b93d2122756a07c07b435630dee3c04474d8a2c9a6da8151b2d468c859c74".into(),
             series: 42,
             index_version: 1,
             maturity: Date::from_calendar_date(2030, Month::June, 20).unwrap(),
@@ -770,18 +773,44 @@ fn market_context_restores_complete_calibrated_models_and_analytic_discounting()
 #[test]
 fn fitted_student_t_rejects_distinct_fractional_strikes_that_share_a_percent_knot() {
     let mut state = semantic_restore_fixture();
+    let mut market = MarketContext::try_from(state.clone()).unwrap();
     let fit = &mut state.student_t_fits[0];
     fit.detachment = fit.attachment.next_up();
-    let mut market = MarketContext::new();
     assert!(market.insert_student_t_fit_mut(fit.clone()).is_err());
     let bytes = serde_json::to_vec(&state).expect("state JSON");
     assert!(MarketContext::from_state_slice(&bytes, &LoadLimits::default()).is_err());
 }
 
 #[test]
+fn student_t_fit_rejects_pool_replacement_and_stale_restoration() {
+    use finstack_quant_core::market_data::context::CreditCompositionState;
+
+    let mut state = semantic_restore_fixture();
+    let mut market = MarketContext::try_from(state.clone()).unwrap();
+    let mut selection = state.credit_indices[0].clone();
+    selection.composition = CreditCompositionState::Homogeneous {
+        num_constituents: 100,
+        recovery_rate: 0.4,
+    };
+    let mismatch = market.insert_credit_index_state(&selection).unwrap_err();
+    assert!(mismatch.to_string().contains("original credit pool"));
+    assert_eq!(
+        market.get_credit_index("CDX").unwrap().num_constituents(),
+        125
+    );
+    market.clear_student_t_fits_mut();
+    market.insert_credit_index_state(&selection).unwrap();
+    let fit = state.student_t_fits[0].clone();
+    let mismatch = market.insert_student_t_fit_mut(fit).unwrap_err();
+    assert!(mismatch.to_string().contains("original credit pool"));
+    state.credit_indices[0] = selection;
+    assert!(MarketContext::try_from(state).is_err());
+}
+
+#[test]
 fn student_t_fit_insertion_and_state_restore_enforce_the_same_df_domain() {
     let mut state = semantic_restore_fixture();
-    let mut market = MarketContext::new();
+    let mut market = MarketContext::try_from(state.clone()).unwrap();
     for (df, supported) in [
         (2.0, false),
         (2.0_f64.next_up(), true),

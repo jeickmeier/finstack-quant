@@ -624,6 +624,27 @@ fn direct_dv01_preserves_pool_copula_and_residual_cashflows() {
         .expect("index")
         .to_builder()
         .homogeneous(4, 0.4)
+        .correlation_bindings(Vec::new())
+        .numeric_tranche(
+            42,
+            1,
+            time::macros::date!(2025 - 03 - 20),
+            time::macros::date!(2025 - 01 - 01),
+            CopulaSpec::Gaussian
+                .fingerprint()
+                .expect("copula fingerprint"),
+        )
+        .numeric_tranche(
+            42,
+            1,
+            time::macros::date!(2025 - 03 - 20),
+            time::macros::date!(2025 - 01 - 01),
+            CopulaSpec::StudentT {
+                degrees_of_freedom: 48.0,
+            }
+            .fingerprint()
+            .expect("copula fingerprint"),
+        )
         .build()
         .expect("small pool");
     let small = market
@@ -1827,6 +1848,16 @@ fn recovery_does_not_hit_a_lower_band_when_complementary_strikes_round_together(
     let index = index
         .to_builder()
         .homogeneous(1, 0.97)
+        .correlation_bindings(Vec::new())
+        .numeric_tranche(
+            42,
+            1,
+            time::macros::date!(2030 - 01 - 01),
+            time::macros::date!(2025 - 01 - 01),
+            CopulaSpec::Gaussian
+                .fingerprint()
+                .expect("copula fingerprint"),
+        )
         .build()
         .expect("one name");
     let tranche = super_senior_tranche(3.0, 3.0_f64.next_up());
@@ -1846,6 +1877,16 @@ fn ulp_wide_band_uses_the_same_quoted_width_for_loss_and_payout() {
     let one = index
         .to_builder()
         .homogeneous(1, recovery)
+        .correlation_bindings(Vec::new())
+        .numeric_tranche(
+            42,
+            1,
+            time::macros::date!(2030 - 01 - 01),
+            time::macros::date!(2025 - 01 - 01),
+            CopulaSpec::Gaussian
+                .fingerprint()
+                .expect("copula fingerprint"),
+        )
         .build()
         .expect("one name");
     let market = market
@@ -3373,6 +3414,16 @@ fn credit_performance_numerical_baseline() {
             let live_index = index
                 .to_builder()
                 .homogeneous(122, index.recovery_rate().expect("anonymous"))
+                .correlation_bindings(Vec::new())
+                .numeric_tranche(
+                    42,
+                    1,
+                    maturity,
+                    time::macros::date!(2025 - 01 - 01),
+                    CopulaSpec::Gaussian
+                        .fingerprint()
+                        .expect("copula fingerprint"),
+                )
                 .build()
                 .expect("live index");
             let live_market = market
@@ -3513,6 +3564,27 @@ fn prepared_tranche_snapshots_market_and_reuses_only_correlation_inputs() {
     let index = index
         .to_builder()
         .homogeneous(4, 0.4)
+        .correlation_bindings(Vec::new())
+        .numeric_tranche(
+            42,
+            1,
+            time::macros::date!(2025 - 03 - 20),
+            time::macros::date!(2025 - 01 - 01),
+            CopulaSpec::Gaussian
+                .fingerprint()
+                .expect("copula fingerprint"),
+        )
+        .numeric_tranche(
+            42,
+            1,
+            time::macros::date!(2025 - 03 - 20),
+            time::macros::date!(2025 - 01 - 01),
+            CopulaSpec::StudentT {
+                degrees_of_freedom: 48.0,
+            }
+            .fingerprint()
+            .expect("copula fingerprint"),
+        )
         .build()
         .expect("small pool");
     let market = market

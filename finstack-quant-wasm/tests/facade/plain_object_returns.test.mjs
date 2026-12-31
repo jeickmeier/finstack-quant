@@ -167,7 +167,11 @@ test('SabrCalibrator surface: explicit controls, calibrate, params', () => {
   assert.ok(fitted.alpha > 0);
 
   assert.equal(fitted.shift, undefined, 'unshifted Black quotes preserve no displacement');
-  assert.ok(fitted.impliedVol(forward, forward, t, 'lognormal') > 0);
+  // Replay the original relative accuracy requirement independently of the absolute fit gate.
+  for (const [i, strike] of strikes.entries()) {
+    const repriced = fitted.impliedVol(forward, strike, t, 'lognormal');
+    assert.ok(Math.abs(repriced - vols[i]) <= 1e-6 * vols[i], `quote at strike ${strike}`);
+  }
 });
 
 test('calibration preserves the market displacement for negative rates', () => {

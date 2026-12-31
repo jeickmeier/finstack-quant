@@ -16,7 +16,9 @@ use finstack_quant_portfolio::cashflows::{
 use finstack_quant_portfolio::position::{Position, PositionUnit};
 use finstack_quant_portfolio::types::Entity;
 use finstack_quant_valuations::instruments::commodity::commodity_swap::CommoditySwap;
-use finstack_quant_valuations::instruments::credit_derivatives::cds_index::CdsIndex;
+use finstack_quant_valuations::instruments::credit_derivatives::cds_index::{
+    CdsIndex, CdsIndexSettlement,
+};
 use finstack_quant_valuations::instruments::fixed_income::bond;
 use finstack_quant_valuations::instruments::fixed_income::mbs_passthrough::AgencyMbsPassthrough;
 use finstack_quant_valuations::instruments::rates::swaption::Swaption;
@@ -370,7 +372,14 @@ fn aggregate_full_cashflows_includes_deferred_credit_composite_provider() {
         "POS_CDX",
         "ENTITY_A",
         "CDX-IG-42",
-        Arc::new(CdsIndex::example().expect("example")),
+        Arc::new(CdsIndex {
+            settlement: Some(CdsIndexSettlement {
+                as_of,
+                events: vec![],
+                earned: vec![],
+            }),
+            ..CdsIndex::example().expect("example")
+        }),
         1.0,
         PositionUnit::Units,
     )

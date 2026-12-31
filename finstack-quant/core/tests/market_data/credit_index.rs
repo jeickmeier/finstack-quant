@@ -195,17 +195,27 @@ fn fitted_correlation_cannot_be_assigned_to_another_pool() {
             index_version: 1,
             maturity,
             market_origin: time::macros::date!(2025 - 01 - 01),
-            quote_ids: vec!["CDX-40-5Y-3".into()],
+            quote_ids: vec![
+                "CDX-40-5Y-3".into(),
+                "CDX-40-5Y-7".into(),
+                "CDX-40-5Y-10".into(),
+            ],
             copula_fingerprint:
                 "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef".into(),
             curve_id: "CDX-BC".into(),
         }])
         .build()
         .unwrap();
+    let curve = fitted
+        .base_correlation_curve()
+        .as_ref()
+        .clone()
+        .with_tranche_fit("IG", &fitted, &fitted.correlation_bindings()[0])
+        .unwrap();
     let mut market = MarketContext::new()
         .insert(Arc::clone(fitted.index_credit_curve()))
         .unwrap()
-        .insert(Arc::clone(fitted.base_correlation_curve()))
+        .insert(curve)
         .unwrap()
         .insert_credit_index("IG", fitted)
         .unwrap();
@@ -213,13 +223,48 @@ fn fitted_correlation_cannot_be_assigned_to_another_pool() {
     assert!(market.insert_credit_index_mut("HY", other).is_err());
     assert!(market.get_credit_index("HY").is_err());
     let original = market.get_credit_index("IG").unwrap();
-    let other_pool = original.to_builder().homogeneous(100, 0.4).build().unwrap();
+    let other_pool = builder()
+        .homogeneous(100, 0.4)
+        .correlation_bindings(original.correlation_bindings().to_vec())
+        .build()
+        .unwrap();
     assert!(market.insert_credit_index_mut("IG", other_pool).is_err());
     assert_eq!(
         market.get_credit_index("IG").unwrap().num_constituents(),
         125
     );
     assert!(market.get_tranche_index("IG", 40, 1, maturity).is_ok());
+    let source = original.base_correlation_curve();
+    let shocked = source
+        .apply_bucket_bump(None, 0.01)
+        .expect("permitted level shock");
+    market
+        .insert_mut(shocked)
+        .expect("same fit and detachment coordinates");
+    let mut wire = serde_json::to_value(source.as_ref()).unwrap();
+    wire["detachment_points"][0] = serde_json::json!(4.0);
+    let shifted = serde_json::from_value::<
+        finstack_quant_core::market_data::term_structures::BaseCorrelationCurve,
+    >(wire)
+    .unwrap();
+    assert!(market.insert_mut(shifted).is_err());
+    let numeric = builder().homogeneous(125, 0.4).build().unwrap();
+    assert!(
+        market
+            .insert_mut(Arc::clone(numeric.base_correlation_curve()))
+            .is_err()
+    );
+    market
+        .get_tranche_index("IG", 40, 1, maturity)
+        .expect("failed downgrade is atomic");
+    let mut relabeled = original.correlation_bindings().to_vec();
+    relabeled[0].quote_ids.swap(0, 1);
+    let other_quotes = original
+        .to_builder()
+        .correlation_bindings(relabeled)
+        .build()
+        .unwrap();
+    assert!(market.insert_credit_index_mut("IG", other_quotes).is_err());
     assert!(market.get_tranche_index("IG", 41, 1, maturity).is_err());
     assert!(market.get_tranche_index("IG", 40, 2, maturity).is_err());
     assert!(
@@ -261,6 +306,14 @@ fn numeric_correlation_requires_explicit_nonconflicting_contracts() {
     let index = market.get_tranche_index("IG", 40, 1, maturity).unwrap();
     assert_eq!(index.base_correlation_curve().id().as_str(), "CDX-BC");
     assert_eq!(index.correlation_bindings().len(), 3);
+    let changed = index
+        .to_builder()
+        .homogeneous(100, 0.4)
+        .build()
+        .unwrap_err();
+    assert!(changed.to_string().contains("cannot inherit"));
+    let shocked = index.to_builder().homogeneous(125, 0.5).build().unwrap();
+    assert_eq!(shocked.correlation_bindings(), index.correlation_bindings());
     assert!(
         bound
             .to_builder()
@@ -273,6 +326,23 @@ fn numeric_correlation_requires_explicit_nonconflicting_contracts() {
             .to_builder()
             .numeric_tranche(40, 1, maturity, maturity, a.into())
             .build()
+            .is_err()
+    );
+
+    let reselected = bound
+        .to_builder()
+        .homogeneous(100, 0.4)
+        .correlation_bindings(Vec::new())
+        .numeric_tranche(40, 1, maturity, origin, a.into())
+        .build()
+        .expect("explicit new selection on a changed pool");
+    market.insert_credit_index_mut("IG", reselected).unwrap();
+    let replacement = market.get_tranche_index("IG", 40, 1, maturity).unwrap();
+    assert_eq!(replacement.num_constituents(), 100);
+    assert_eq!(replacement.correlation_bindings().len(), 1);
+    assert!(
+        market
+            .get_tranche_index("IG", 40, 1, date!(2032 - 06 - 20))
             .is_err()
     );
 

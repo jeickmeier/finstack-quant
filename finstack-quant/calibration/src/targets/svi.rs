@@ -172,8 +172,10 @@ pub(crate) fn solve(
         let svi_params = fit.parameters;
         // The optimum uses one observation per strike. Every authored
         // companion still has to agree with the fitted slice in native units.
+        let mut max_abs_quote_error = fit.max_abs_error;
         for &(strike, observed) in expiry_quotes {
             let error = evaluate_svi_model_vol(&svi_params, expiry, strike, forward)? - observed;
+            max_abs_quote_error = max_abs_quote_error.max(error.abs());
             if error.abs() > params.slice_vol_tolerance {
                 return Err(finstack_quant_core::Error::Validation(format!(
                     "SVI fitted-slice annual volatility error {error} at strike {strike} exceeds {}",
@@ -184,7 +186,7 @@ pub(crate) fn solve(
         solver_iterations += iterations;
         fitted_slices.push(crate::report::FittedSlice {
             expiry,
-            max_abs_quote_error: fit.max_abs_error,
+            max_abs_quote_error,
             parameters: crate::report::FittedSliceParameters::Svi(Box::new(fit)),
             iterations,
         });
@@ -493,11 +495,16 @@ mod tests {
                 }));
             }
         }
-        let mut companion = quotes[2].clone();
-        if let MarketQuote::Vol(VolQuote::OptionVol { id, .. }) = &mut companion {
-            *id = QuoteId::new("atm-companion");
-        }
-        quotes.push(companion);
+        let companion = |vol| {
+            MarketQuote::Vol(VolQuote::OptionVol {
+                id: QuoteId::new("atm-companion"),
+                underlying: UnderlyingId::new("SPX"),
+                expiry: time::macros::date!(2025 - 07 - 02),
+                strike: 100.,
+                vol,
+            })
+        };
+        quotes.push(companion(0.2452852118755535));
         let (_, report) = solve(
             &params,
             &quotes,
@@ -510,9 +517,21 @@ mod tests {
             assert!(report.residuals[id].abs() <= 1e-6);
         }
         assert_eq!(report.residuals.len(), quotes.len());
-        if let Some(MarketQuote::Vol(VolQuote::OptionVol { vol, .. })) = quotes.last_mut() {
-            *vol = 0.29528521187555345;
-        }
+        // The companion is five absolute volatility basis points above
+        // the original 182-day quote, inside both acceptance limits. Allow
+        // the same 1e-6 annual quote error as the original replay above.
+        *quotes.last_mut().expect("companion") = companion(0.2457852118755535);
+        let (_, differing) = solve(
+            &params,
+            &quotes,
+            &crate::test_support::spx_market(),
+            &CalibrationConfig::default(),
+        )
+        .expect("admissible distinct companion");
+        assert!(differing.success, "{differing:?}");
+        assert!((differing.fitted_slices[0].max_abs_quote_error - 0.0005).abs() <= 1e-6);
+        assert!(differing.fitted_slices[1].max_abs_quote_error <= 1e-6);
+        *quotes.last_mut().expect("companion") = companion(0.29528521187555345);
         let error = solve(
             &params,
             &quotes,

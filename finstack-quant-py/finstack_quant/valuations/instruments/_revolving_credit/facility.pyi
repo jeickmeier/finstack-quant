@@ -1384,9 +1384,9 @@ class RevolvingCreditBuilder(_FactoryOnly):
         Parameters
         ----------
         value : str | None
-            Hazard curve id used for survival weighting; ``None`` prices
-            without credit risk. A stochastic facility with a credit curve must
-            use a market-anchored spread process on the same curve.
+            Hazard curve ID for survival weighting. A stochastic facility with
+            a credit curve uses market-anchored spreads on that ACT/365F curve.
+            With ``None``, an explicit spread process can still model default.
 
         Returns
         -------
@@ -1406,7 +1406,8 @@ class RevolvingCreditBuilder(_FactoryOnly):
         Parameters
         ----------
         value : float
-            Recovery fraction as a decimal in ``[0, 1]``.
+            Recovery fraction as a decimal in ``[0, 1]``. Converting spreads to
+            default intensities requires recovery strictly below one.
 
         Returns
         -------

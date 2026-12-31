@@ -315,10 +315,15 @@ fn prepared_sabr_fits_match_independent_quotes_and_report_work() {
             };
             let fit = calibrate();
             let repeat = calibrate();
-            assert_eq!(
-                serde_json::to_string(&fit).unwrap(),
-                serde_json::to_string(&repeat).unwrap()
-            );
+            let wire = serde_json::to_string(&fit).unwrap();
+            let restored: SabrCalibrationOutcome = serde_json::from_str(&wire).unwrap();
+            assert_eq!(serde_json::to_string(&restored).unwrap(), wire);
+            assert_eq!(wire, serde_json::to_string(&repeat).unwrap());
+            if pinned {
+                let mut changed = serde_json::to_value(&fit).unwrap();
+                changed["atm_evaluations"] = serde_json::json!(0);
+                assert!(serde_json::from_value::<SabrCalibrationOutcome>(changed).is_err());
+            }
             assert!(fit.winning_iterations > 0 && fit.winning_iterations <= 2000);
             assert!(
                 fit.total_iterations
@@ -636,8 +641,40 @@ fn complete_slice_checks_companions_and_restored_evidence() {
     assert_eq!(outcome.request, request);
     assert_eq!(outcome.quote_errors.len(), 5);
     assert!(outcome.max_abs_quote_error <= 1e-8);
+    // A companion 5e-9 below the exact CEV ATM has the largest error.
+    // The 1e-12 margin covers numerical convergence on the original panel.
+    let companion = SabrCalibrationRequest {
+        companion_quotes: vec![(0.03, 0.11776563309474161)],
+        ..request.clone()
+    };
+    let outcome = calibrator.calibrate(&companion).unwrap();
+    assert!((outcome.max_abs_quote_error - 5e-9).abs() < 1e-12);
     let mut wire = serde_json::to_value(&outcome).unwrap();
     serde_json::from_value::<SabrCalibrationOutcome>(wire.clone()).unwrap();
+    for (field, value) in [
+        ("weighted_norm", serde_json::json!(12.0)),
+        ("max_abs_quote_error", serde_json::json!(1e-8)),
+        (
+            "quote_errors",
+            serde_json::json!([1e-10, 0.0, 0.0, 0.0, 0.0]),
+        ),
+    ] {
+        let mut changed = wire.clone();
+        changed[field] = value;
+        let error = serde_json::from_value::<SabrCalibrationOutcome>(changed).unwrap_err();
+        assert!(
+            error.to_string().contains("reported evidence disagree"),
+            "{field}: {error}"
+        );
+    }
+    let mut changed = wire.clone();
+    changed["winning_start"][0] = serde_json::json!(0.1);
+    assert!(serde_json::from_value::<SabrCalibrationOutcome>(changed).is_err());
+    let mut changed = wire.clone();
+    changed["termination"] = serde_json::json!("MaxIterations");
+    changed["winning_iterations"] = serde_json::json!(0);
+    changed["accepted_steps"] = serde_json::json!(0);
+    assert!(serde_json::from_value::<SabrCalibrationOutcome>(changed).is_err());
     wire["quote_errors"] = serde_json::json!([0.0]);
     assert!(serde_json::from_value::<SabrCalibrationOutcome>(wire).is_err());
 

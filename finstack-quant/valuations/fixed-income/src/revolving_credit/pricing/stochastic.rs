@@ -509,8 +509,8 @@ impl RevolvingCreditPricer {
         // short-rate process drives only reset dates that have not fixed yet.
         let fixings = resolve_fixings(facility, market)?;
         let engine = CashflowEngine::new(facility, Some(market), as_of, fixings)?;
-        // Factor state is observed on accrual boundaries plus term-index
-        // reset dates so intra-period resets re-fix the coupon.
+        // The grid includes delayed settlement for survival, while the
+        // accrual engine consumes only the dates within each period.
         let observation_dates =
             crate::revolving_credit::schedule_projection::build_observation_dates(facility)?;
 

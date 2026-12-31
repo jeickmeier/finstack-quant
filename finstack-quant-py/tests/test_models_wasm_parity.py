@@ -54,6 +54,7 @@ from tests.models.credit_snapshots import BASIS, FACTOR_TABLE, SCALE_A, SCALE_B,
 
 ROOT = Path(__file__).parents[2]
 PARITY = Path(__file__).parent / "data" / "models_wasm_parity.json"
+INPUTS = json.loads(PARITY.with_name("models_parity_inputs.json").read_text())
 CANONICAL_MODEL = ROOT / "finstack-quant/factor/tests/data/canonical/credit_factor_model.json"
 
 # Monte Carlo and iterative results go through libm on each target; everything
@@ -173,19 +174,13 @@ PATH_SPECS = {
 GBM = (100.0, 100.0, 0.05, 0.0, 0.2, 1.0)
 
 
-def _asian(option_type: str, averaging: str, count: int) -> dict[str, Any]:
+def _asian(option_type: str, averaging: str, schedule: str) -> dict[str, Any]:
     """Flat carry at the monthly or terminal observations of the parity fixture."""
-    spot, strike, rate, div_yield, vol, expiry = GBM
-    times = [expiry * i / count for i in range(1, count + 1)]
     return {
-        "strike": strike,
+        **INPUTS["asian"],
         "option_type": option_type,
         "averaging": averaging,
-        "volatility": vol,
-        "payment_time": expiry,
-        "payment_df": math.exp(-rate * expiry),
-        "observed_fixings": [],
-        "projected_fixings": [{"time": t, "forward": spot * math.exp((rate - div_yield) * t)} for t in times],
+        "projected_fixings": INPUTS[schedule],
     }
 
 
@@ -903,10 +898,10 @@ def _monte_carlo_cases() -> dict[str, Callable[[], Any]]:
 
 def _rates_cases() -> dict[str, Callable[[], Any]]:
     params = lambda: hull_white.HullWhiteParams.piecewise(0.05, [0.0, 2.5], [0.01, 0.012])  # noqa: E731
-    curve = lambda rate: DiscountCurve(  # noqa: E731
+    curve = lambda role: DiscountCurve(  # noqa: E731
         "USD-OIS",
         date(2025, 1, 15),
-        [(t, math.exp(-rate * t)) for t in (0.0, 0.5, 1.0, 2.0)],
+        [(t, df) for t, df in INPUTS[role]],
         day_count="act_365f",
         interp="monotone_convex",
         extrapolation="extend",
@@ -929,10 +924,10 @@ def _rates_cases() -> dict[str, Callable[[], Any]]:
                 params(), (1.0, 1.0, 1.25, 1.25, 0.25), (1.01, 1.0, 0.96), 1e-14, 1e-12
             ),
             hull_white.hw1f_cap_floor_price(
-                hull_white.HullWhiteParams(0.05, 0.01), CAP_PERIODS, 0.03, True, curve(0.03), curve(0.03)
+                hull_white.HullWhiteParams(0.05, 0.01), CAP_PERIODS, 0.03, True, curve("discount"), curve("discount")
             ),
             hull_white.hw1f_cap_floor_price(
-                hull_white.HullWhiteParams(0.05, 0.01), CAP_PERIODS, 0.03, False, curve(0.03), curve(0.035)
+                hull_white.HullWhiteParams(0.05, 0.01), CAP_PERIODS, 0.03, False, curve("discount"), curve("projection")
             ),
         ],
         "dtsm.yield_panel": lambda: [
@@ -1061,9 +1056,7 @@ def _volatility_cases() -> dict[str, Callable[[], Any]]:
             volatility.get_cube_expiry_slice_vol_clamped(grid_slice(), 9.0, 0.035),
         ],
         "volatility.fx_delta_surface": lambda: _surface_vols(
-            volatility.materialize_fx_delta_surface(
-                fx(), [1.10 * math.exp(0.01 * 0.5), 1.10 * math.exp(0.01 * 1.0)], "vol", "FX-STRIKES", 1e-3
-            )
+            volatility.materialize_fx_delta_surface(fx(), INPUTS["fx_forwards"], "vol", "FX-STRIKES", 1e-3)
         ),
         "volatility.sabr_smile": lambda: [smile().forward, smile().time_to_expiry],
         "models.bs_greeks_is_valid": lambda: greeks().is_valid(),
@@ -1072,7 +1065,6 @@ def _volatility_cases() -> dict[str, Callable[[], Any]]:
 
 def _analytic_cases() -> dict[str, Callable[[], Any]]:
     """Closed-form, COS and SVI kernels (audit finding F128)."""
-    smile = [0.44222722492530303, 0.3837703227118691, 0.3464101615137755, 0.33670467074483046, 0.3450810915063144]
     return {
         "closed_form.forward_greeks": lambda: [
             _json(models.black76_greeks(0.03, 0.035, 0.25, 2.0, True)),
@@ -1100,9 +1092,9 @@ def _analytic_cases() -> dict[str, Callable[[], Any]]:
             for knock in ("in", "out")
         ],
         "closed_form.asian": lambda: [
-            models.asian_option_price(_asian("call", "arithmetic", 12)),
-            models.asian_option_price(_asian("put", "geometric", 12)),
-            models.asian_option_price(_asian("call", "arithmetic", 1)),
+            models.asian_option_price(_asian("call", "arithmetic", "monthly")),
+            models.asian_option_price(_asian("put", "geometric", "monthly")),
+            models.asian_option_price(_asian("call", "arithmetic", "terminal")),
         ],
         "closed_form.quanto": lambda: [
             models.quanto_option_price(
@@ -1225,7 +1217,7 @@ def _analytic_cases() -> dict[str, Callable[[], Any]]:
         ],
         "volatility.calibrate_svi": lambda: volatility.calibrate_svi(
             STRIKES,
-            smile,
+            INPUTS["svi_quotes"],
             100.0,
             1.0,
             0.001,
@@ -1267,7 +1259,9 @@ def _plain(value: Any) -> Any:
 
 
 def _assert_close(actual: Any, expected: Any, where: str) -> None:
-    if isinstance(expected, bool) or expected is None or isinstance(expected, str):
+    if isinstance(expected, bool) or expected is None:
+        assert actual is expected, where
+    elif isinstance(expected, str):
         assert actual == expected, where
     elif isinstance(expected, (int, float)):
         assert isinstance(actual, (int, float)), where

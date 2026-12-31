@@ -440,6 +440,11 @@
           "settlement_delay": 0
         },
         "series": 47,
+        "settlement": {
+          "as_of": "2026-12-16",
+          "earned": [],
+          "events": []
+        },
         "side": "pay",
         "valuation_convention": "bloomberg_cdsw_clean",
         "version": 1

@@ -3,7 +3,7 @@
   "source_revision": "7e82fd03ad98346727769e88dd5ac5d84b56e9fc",
   "audit_date": "2026-11-05",
   "inventory_date": "2026-12-30",
-  "inventory_base_revision": "078c4ec307eda27743fefd16a7dd8c06a4d150d2",
+  "inventory_base_revision": "c1a87e4780e5e2a2ae58e50ec070fb30190ff1b3",
   "records": [
     {
       "id": "MODELS-ANALYTIC-01",
@@ -561,7 +561,7 @@
         "MODELS-ANALYTIC-26"
       ],
       "reason": "Issuer decisions, checked continuation regression and independent frozen-policy pricing.",
-      "sha256": "f0ea0b5975971d7d9ac5a30c69ddfcb430c65bba907e2fe7e740427aa05fc729"
+      "sha256": "f3bdbe80c55c10789da544a0981c10e993a36b2250d79472e8320180efb47e2c"
     },
     {
       "path": "finstack-quant/models/src/rates/hw1f/mc.rs",
@@ -755,7 +755,7 @@
         "MODELS-ANALYTIC-14"
       ],
       "reason": "Explicit solver controls, observation and parameter domains, candidate selection and fit evidence.",
-      "sha256": "08bc762ca802424d94878f0d934661413e24be3202a69ae605c10fa3282b9adb"
+      "sha256": "34df4f0d163a2e4f4ae4eba2a3e8009315b4054f82e3f932cf861596076b31cb"
     },
     {
       "path": "finstack-quant/models/src/volatility/sabr/calibration/fit.rs",
@@ -764,7 +764,7 @@
         "MODELS-ANALYTIC-14"
       ],
       "reason": "Vega weights, increasing observed-ATM root branch, prepared quotes and native replay.",
-      "sha256": "2bf27a80aa55a2ab01124de91b2f0c8aec1fe16c55df09f37cf59f363d399f8b"
+      "sha256": "4d8d54ed63f127a025be80a286b516c1f860b127e51092abe7e8f625aaefb7a5"
     },
     {
       "path": "finstack-quant/models/src/volatility/sabr/calibration/mod.rs",
@@ -782,7 +782,7 @@
         "MODELS-ANALYTIC-14"
       ],
       "reason": "Ordered transformed starts and analytic Jacobian including the implicit pinned derivative.",
-      "sha256": "f1ae0c54acf5011e848d3fed30b72ea2f9c39eb2af61f25a2f83908b233ea533"
+      "sha256": "0f5d3ca0b76a4b8720ea5afe92dd7c73d9d648823e4b6a0131e5eb24e07c2890"
     },
     {
       "path": "finstack-quant/models/src/volatility/sabr/calibration/tests.rs",
@@ -791,7 +791,7 @@
         "MODELS-ANALYTIC-14"
       ],
       "reason": "Production fit replay, physical parameter checks and rejection cases.",
-      "sha256": "8fbba257c8e78c581739f1e19b6f69c9ae2b28a6ea2118362eb534ca8c2745cc"
+      "sha256": "a5ed442d2c8958f34494b0fc1c0767cfb300c38cacf37a175b3134c91c5fdbc3"
     },
     {
       "path": "finstack-quant/models/src/volatility/sabr/expansion.rs",
@@ -800,7 +800,7 @@
         "MODELS-ANALYTIC-13"
       ],
       "reason": "Signed exact CEV distance, explicit quote domains, Hagan midpoint time correction and analytic fit derivatives.",
-      "sha256": "bbdb5e9d53a88aa6d5e8ad0ec3e9b51d60fe2b2846d8607357aca4647766f5f8"
+      "sha256": "45dc9c750e71ad9bc59b42656b2a1386ad1b4d461672e9d29abe17251e807081"
     },
     {
       "path": "finstack-quant/models/src/volatility/sabr/mod.rs",
@@ -841,7 +841,7 @@
         "MODELS-ANALYTIC-15"
       ],
       "reason": "Test-only SABR formula, known-smile calibration, shifts, stability, delta and arbitrage evidence; no runtime algorithm.",
-      "sha256": "231f15f610a8ba995285ac6c638f7e554304ab5913275c0bab84f30550368779"
+      "sha256": "b54adcef91c26c3269817ccb443ffdcc2b42d82603ac609c21d4e31bc116a11b"
     },
     {
       "path": "finstack-quant/models/src/volatility/source.rs",
@@ -860,7 +860,7 @@
         "MODELS-ANALYTIC-18"
       ],
       "reason": "Raw SVI law and bounds, transformed LM, native quote replay and mandatory sampled density acceptance.",
-      "sha256": "8fd171e03568260d50b223a5831ad82d4965a119353db396b3ec59a32cb4da84"
+      "sha256": "4e2a74ebc6d9ee986d60e941f36335f5688bdd4155eb069d81075bf5e762c66c"
     },
     {
       "path": "finstack-quant/models/src/volatility/tests/convert.rs",
@@ -906,7 +906,7 @@
         "MODELS-ANALYTIC-21"
       ],
       "reason": "Forward-split OTM integration with mesh comparison and explicit finite or flat-Black wings.",
-      "sha256": "8daff34094eb7e4e453ee011d6d8db9b0357be4b515945966649715cc6d70785"
+      "sha256": "0f1da98025a693988b3ecd0281645c55bacca580d576836f178ac68e71485f6f"
     }
   ]
 }

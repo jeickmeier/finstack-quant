@@ -14,7 +14,7 @@ use finstack_quant_valuations::instruments::credit_derivatives::cds::{
     CdsTradeParams, CreditDefaultSwap, IsdaCdsSchedule,
 };
 use finstack_quant_valuations::instruments::credit_derivatives::cds_index::{
-    CdsIndex, CdsIndexParams,
+    CdsIndex, CdsIndexParams, CdsIndexSettlement,
 };
 use finstack_quant_valuations::instruments::{Instrument, PayReceive, PricingOptions};
 use finstack_quant_valuations::metrics::MetricId;
@@ -90,7 +90,12 @@ fn single_name_and_index_share_immediate_protection_and_regional_cash_settlement
             trade.clone(),
         )
         .unwrap();
-        let index = CdsIndex::from_preset(&preset, trade).unwrap();
+        let mut index = CdsIndex::from_preset(&preset, trade).unwrap();
+        index.settlement = Some(CdsIndexSettlement {
+            as_of,
+            events: vec![],
+            earned: vec![],
+        });
         assert_eq!(cds.protection_leg.settlement_delay, 0);
         assert_eq!(index.protection_leg.settlement_delay, 0);
 

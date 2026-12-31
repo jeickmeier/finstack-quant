@@ -391,6 +391,14 @@ any companion observations. Rejections and actual work are retained.
 A solver abort without statistics leaves the aggregate attempted-step
 count unavailable.
 
+Restoring a [fit](../../../../finstack-quant/models/src/volatility/sabr/calibration/calibrator.rs)
+replays the winning start and the candidate's signed errors, maximum
+absolute quote error and weighted norm from the retained request. A
+correctly sized error vector within the acceptance cap can still disagree
+with the fitted parameters. Restoration rejects that disagreement without
+rerunning the optimizer. Separate exact-smile tests retain their relative
+accuracy checks alongside the native absolute quote gate.
+
 `calibration/src/targets/vol.rs` and `targets/swaption/target.rs`
 pass the actual convention, fit mode, search intervals and native
 tolerance. Reports count the winning starts and retain per-fit work in

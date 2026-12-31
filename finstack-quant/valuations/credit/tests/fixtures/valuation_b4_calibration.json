@@ -799,6 +799,7 @@
           15.0,
           30.0
         ],
+        "fit_fingerprint": "sha256:0a45ed4dca1385c7b06a64201208f002e61707185b997f47d3941ba9660f7e6b",
         "id": "CDX-NA-IG-46_CORR",
         "type": "base_correlation"
       },

@@ -3,7 +3,7 @@
   "source_revision": "7e82fd03ad98346727769e88dd5ac5d84b56e9fc",
   "audit_date": "2026-11-05",
   "inventory_date": "2026-12-30",
-  "inventory_base_revision": "078c4ec307eda27743fefd16a7dd8c06a4d150d2",
+  "inventory_base_revision": "c1a87e4780e5e2a2ae58e50ec070fb30190ff1b3",
   "records": [
     {
       "id": "MODELS-NUMERICAL-001",
@@ -385,7 +385,7 @@
         "MODELS-NUMERICAL-007"
       ],
       "reason": "Event and volatility grids, conditional OU moments, origin-relative fit and replay, affine node bonds and rollback.",
-      "sha256": "767322cf68162ae28282657f05a221a4a9a016b05fa90e5e1563e68814670c4d"
+      "sha256": "83ca903e71a3ca344b227401ba02d2bff2c573abd4fd4b9d634bf21288841282"
     },
     {
       "path": "finstack-quant/models/src/trees/kink_smoothing.rs",
@@ -581,7 +581,7 @@
         "MODELS-NUMERICAL-010"
       ],
       "reason": "Calibration and floor limits, correlation bounds, checkpoint replay and independent joint coupon panels.",
-      "sha256": "f7b13d641e63f778dfe8a3aacfd727f649b616355ba1a11ad5a996eeaec0a188"
+      "sha256": "9ec3377d47d44091720ea015b94027e8bed117456264acca84939f28bcaac279"
     },
     {
       "path": "finstack-quant/models/src/trees/two_factor_rates_credit/tree.rs",

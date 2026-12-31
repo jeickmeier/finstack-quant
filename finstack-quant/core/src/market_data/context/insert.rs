@@ -786,7 +786,7 @@ impl MarketContext {
             ));
         }
         self.validate_correlation_ownership(key, &data)?;
-        let data = self.rebind_credit_index_data(&data)?;
+        let data = self.rebind_credit_index_data(key, &data)?;
         let key = CurveId::from(key);
         super::market_context::opt_map_mut(&mut self.credit_indices).insert(key, Arc::new(data));
         self.invalidate_scratch_tokens();
@@ -805,29 +805,6 @@ impl MarketContext {
             .flat_map(|m| m.iter())
         {
             if other_id.as_str() == index_id {
-                for previous in other
-                    .correlation_bindings()
-                    .iter()
-                    .filter(|b| !b.quote_ids.is_empty())
-                {
-                    if let Some(next) = data
-                        .correlation_bindings()
-                        .iter()
-                        .find(|b| b.curve_id == previous.curve_id)
-                        && (next.quote_ids.is_empty()
-                            || next.series != previous.series
-                            || next.index_version != previous.index_version
-                            || next.maturity != previous.maturity
-                            || next.copula_fingerprint != previous.copula_fingerprint
-                            || next.market_origin != previous.market_origin
-                            || !other.same_exposures(data))
-                    {
-                        return Err(crate::Error::Validation(format!(
-                            "Cannot reassign fitted correlation {} to a different pool or contract",
-                            previous.curve_id
-                        )));
-                    }
-                }
                 continue;
             }
             if other
@@ -880,9 +857,6 @@ impl MarketContext {
         }
         let index_curve = self.get_hazard(&state.index_credit_curve_id)?;
         let base_corr = self.get_base_correlation(&state.base_correlation_curve_id)?;
-        for binding in &state.correlation_bindings {
-            self.get_base_correlation(&binding.curve_id)?;
-        }
         use super::CreditCompositionState;
         use crate::market_data::term_structures::CreditMember;
         let builder = CreditIndexData::builder()
@@ -914,6 +888,7 @@ impl MarketContext {
         // them a second time through `insert_credit_index_mut`.
         let data = builder.build()?;
         self.validate_correlation_ownership(&state.id, &data)?;
+        self.validate_credit_bindings(&state.id, &data)?;
         super::market_context::opt_map_mut(&mut self.credit_indices)
             .insert(CurveId::from(state.id.as_str()), Arc::new(data));
         self.invalidate_scratch_tokens();

@@ -300,6 +300,13 @@ and [WASM binding](../../../../finstack-quant-wasm/src/api/models/volatility/imp
 
 ## Implementation reconciliation, 2026-12-30
 
+The [fit](../../../../finstack-quant/models/src/volatility/svi.rs) replays
+quote errors, aggregate diagnostics and the sampled density minimum on
+restoration. The [equity target](../../../../finstack-quant/calibration/src/targets/svi.rs)
+uses one observation per strike for optimization. The published slice
+maximum includes every companion quote, even when its error lies within
+the admission cap.
+
 `models/src/volatility/svi.rs` checks the global minimum and
 asymmetric slope bounds on the represented raw tuple. It evaluates
 variance, annual volatility and the local density factor with scaled

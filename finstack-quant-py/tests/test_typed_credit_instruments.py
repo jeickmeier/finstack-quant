@@ -425,6 +425,9 @@ class TestCdsIndexTyped:
             }
             for name, recovery, weight in (("ACME", 0.4, 0.25), ("BETA", 0.7, 0.75))
         ]
+        with pytest.raises(ValueError, match="requires dated settlement state"):
+            price_instrument(CdsIndex.from_json(json.dumps(spec)), market, as_of)
+        terms["settlement"] = {"as_of": as_of.isoformat(), "events": [], "earned": []}
         index = CdsIndex.from_json(json.dumps(spec))
         measures = price_instrument(index, market, as_of, metrics=["default_payout", "jump_to_default"]).metrics
         expected = {

@@ -1170,6 +1170,7 @@ files = [
     "finstack-quant/valuations/credit/tests/fixtures/tranche_distribution.json",
     "finstack-quant/valuations/credit/tests/fixtures/tranche_performance_reference.json",
     "finstack-quant/valuations/credit/tests/fixtures/tranche_recovery_dispersion_reference.json",
+    "finstack-quant/valuations/credit/tests/fixtures/tranche_replay_c2.json",
     "finstack-quant/valuations/exotics/src/exotics/callable_range_accrual/tests/path_references.json",
     "finstack-quant/valuations/exotics/tests/performance/asian_option.json",
     "finstack-quant/valuations/exotics/tests/performance/commodity_asian_history.json",

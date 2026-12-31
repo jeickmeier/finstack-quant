@@ -9,7 +9,7 @@ use time::macros::date;
 
 fn count_pmf(probabilities: &[f64]) -> Vec<f64> {
     let mut pmf = vec![f64::NAN; probabilities.len() + 1];
-    default_count_pmf(&mut pmf, probabilities.iter().copied().map(Ok))
+    conditional_count_pmf(&mut pmf, probabilities.iter().copied().map(Ok), false)
         .expect("valid probabilities");
     pmf
 }
@@ -71,7 +71,7 @@ fn default_count_full_distributions_and_reused_endpoint_buffers() {
     let mut scratch = vec![f64::NAN; 19];
     assert_eq!(pins.endpoints.len(), 4);
     for case in pins.endpoints {
-        default_count_pmf(&mut scratch, case.probabilities.into_iter().map(Ok))
+        conditional_count_pmf(&mut scratch, case.probabilities.into_iter().map(Ok), false)
             .expect("valid probabilities");
         assert_eq!(scratch, case.pmf);
     }
@@ -121,11 +121,11 @@ fn count_caps_match_contractual_subsets_at_kinks_and_recovery_endpoints() {
     let caps = reference().caps;
     assert_eq!(caps.len(), 17);
     for [exposure, cap, expected] in caps {
-        let actual = count_expectation(&pmf, weight, exposure, PoolPayoff::Cap(cap))
+        let actual = count_expectation(&pmf, weight, exposure, PoolPayoff::Cap(cap), None)
             .expect("finite capped expectation");
         assert!((actual - expected).abs() < 1e-13);
     }
-    let actual = count_expectation(&pmf, weight, 0.6, PoolPayoff::Cap(2.0))
+    let actual = count_expectation(&pmf, weight, 0.6, PoolPayoff::Cap(2.0), None)
         .expect("finite capped expectation");
     assert!((actual - 0.222_000_000_111).abs() < 1e-14);
     assert!(

@@ -42,6 +42,7 @@
 use super::super::paths::ProcessParams;
 use super::super::traits::StochasticProcess;
 use crate::monte_carlo::traits::ProcessMetadata;
+use finstack_quant_core::math::summation::NeumaierAccumulator;
 
 /// Maximum number of LMM factors supported.
 const MAX_FACTORS: usize = 3;
@@ -484,7 +485,8 @@ impl LmmProcess {
                 (0..p.num_factors).flat_map(move |k| {
                     Scale::new(-loadings[i][k])
                         .mul_exact(Scale::new(loadings[j][k]))
-                        .map(|product| product.mul_scaled(weight))
+                        .into_iter()
+                        .flat_map(move |product| product.mul_exact(weight))
                 })
             });
             out[i] = if i + 1 == p.num_forwards {
@@ -499,9 +501,9 @@ impl LmmProcess {
     /// Compute proportional terminal-measure drift rates `μ_i` (without the
     /// `(F_i + d_i)` factor) for a pre-resolved `(first, period)` regime.
     ///
-    /// Uses an O(N·K) reverse factor-tail contraction whenever all active
-    /// loadings and weights lie inside `[1e-90, 1e90]` (or are exact zero),
-    /// and falls back to exact pairwise summation otherwise.
+    /// Uses an O(N·K) reverse factor-tail contraction for safe magnitudes
+    /// with like-signed factor contributions. Opposite signs within or
+    /// across tails require contraction of the original pairwise terms.
     pub(crate) fn compute_drift_rates_for_regime(
         &self,
         first: usize,
@@ -535,18 +537,42 @@ impl LmmProcess {
     ) -> bool {
         let n = self.params.num_forwards;
         out[..first.min(n)].fill(0.0);
-        let mut tail = [0.0; K];
+        // Signed loadings can almost cancel even inside the safe exponent
+        // band. Keep the low-order terms of each tail for all earlier dates.
+        let mut tail = [NeumaierAccumulator::new(); K];
         for i in (first..n).rev() {
             let lam = &loadings[i];
-            let mut safe = true;
-            let mut dot = 0.0;
+            let mut dot = 0.0_f64;
             for k in 0..K {
                 let coefficient = root * lam[k];
-                safe &= (lam[k] == 0. || coefficient != 0.)
-                    && is_safe_contraction_magnitude(coefficient);
-                dot += coefficient * tail[k];
+                if (lam[k] != 0. && coefficient == 0.)
+                    || !is_safe_contraction_magnitude(coefficient)
+                {
+                    return false;
+                }
+                let Ok(total) = tail[k].get_total() else {
+                    return false;
+                };
+                // Every weight is positive. If this coefficient would
+                // subtract from its tail, even rounding the weighted
+                // product before adding it could erase the residual.
+                if i != first
+                    && coefficient != 0.
+                    && total != 0.
+                    && coefficient.is_sign_negative() != total.is_sign_negative()
+                {
+                    return false;
+                }
+                let term = coefficient * total;
+                // A tail rounded to f64 can discard low bits that survive
+                // cancellation against a different factor. Always reduce
+                // the original products together when their signs differ.
+                if term != 0. && dot != 0. && term.is_sign_negative() != dot.is_sign_negative() {
+                    return false;
+                }
+                dot += term;
             }
-            if !(safe && dot.is_finite()) {
+            if !dot.is_finite() {
                 return false;
             }
             // `0.0 - dot` keeps the zero rate of the last forward positive.
@@ -566,7 +592,9 @@ impl LmmProcess {
                     return false;
                 }
                 for k in 0..K {
-                    tail[k] += w * (root * lam[k]);
+                    if tail[k].add(w * (root * lam[k])).is_err() {
+                        return false;
+                    }
                 }
             }
         }
@@ -920,6 +948,58 @@ mod tests {
         assert_eq!(p.vol_period(0.25), 0);
         assert_eq!(p.vol_period(0.5), 1);
         assert_eq!(p.vol_period(0.75), 1);
+    }
+
+    #[test]
+    fn signed_drift_preserves_residuals_within_and_between_factor_tails() {
+        // Unit accruals and shifts give unit weights. The exact signed
+        // covariance sum for the first rate is 10^20 + middle - 10^20.
+        // Rounding the positive tail first would leave 0 or 49,152.
+        for (first, middle, last, expected) in [
+            ([1., 0., 0.], 1., [-1e20, 0., 0.], -1.),
+            ([1., 1., 0.], 1., [0., -1e20, 0.], -1.),
+            ([1., 1., 0.], 50_000., [0., -1e20, 0.], -50_000.),
+        ] {
+            let process = LmmProcess::new(LmmParams {
+                num_forwards: 4,
+                num_factors: 2,
+                tenors: vec![1., 2., 3., 4., 5.],
+                accrual_factors: vec![1.; 4],
+                displacements: vec![1.; 4],
+                vol_times: vec![],
+                vol_values: vec![vec![first, [1e20, 0., 0.], [middle, 0., 0.], last]],
+                initial_forwards: vec![0.; 4],
+            })
+            .expect("supported signed loadings");
+            let mut drift = [0.; 4];
+            process.drift(0., &[0.; 4], &mut drift).expect("drift");
+            assert_eq!(drift[0], expected);
+            assert_eq!(drift[3], 0.);
+        }
+    }
+
+    #[test]
+    fn signed_drift_keeps_roundoff_in_the_weighted_loading() {
+        // Let a = 2^52. Unit accruals and zero rates give weights d.
+        // The first drift is exactly -a [(1 - 1/a)(a + 1) - a] = 1.
+        let process = LmmProcess::new(LmmParams {
+            num_forwards: 3,
+            num_factors: 2,
+            tenors: vec![1., 2., 3., 4.],
+            accrual_factors: vec![1.; 3],
+            displacements: vec![1., 0.999_999_999_999_999_8, 1.],
+            vol_times: vec![],
+            vol_values: vec![vec![
+                [4_503_599_627_370_496., 0., 0.],
+                [4_503_599_627_370_497., 0., 0.],
+                [-4_503_599_627_370_496., 0., 0.],
+            ]],
+            initial_forwards: vec![0.; 3],
+        })
+        .expect("supported displacements");
+        let mut drift = [0.; 3];
+        process.drift(0., &[0.; 3], &mut drift).expect("drift");
+        assert_eq!(drift[0], 1.);
     }
 
     #[test]

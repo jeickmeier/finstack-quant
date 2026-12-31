@@ -30,7 +30,7 @@ impl MetricCalculator for CdsIndexDv01Calculator {
 
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let idx = context.instrument_as::<CdsIndex>()?.clone();
-        if idx.index_factor == 0.0 || context.as_of >= idx.premium_leg.end {
+        if !idx.has_live_coverage(context.as_of)? {
             let id = &idx.premium_leg.discount_curve_id;
             return calculate_credit_dv01(context, id, self.0, |ctx, shock| {
                 let market = rate_bumped_market_with_hazard_replay(ctx, id, shock, [])?;

@@ -478,6 +478,11 @@ impl PreparedExpectedLoss {
                         names.caps(p, [strikes[1], strikes[3]], [recovery; 2], corr_attach)?;
                     ((pd * loss, a), (pd * loss, d))
                 }
+            } else if common
+                && let super::pool::PoolKind::Heterogeneous(names) = &pool.kind
+                && let Some([a, d]) = names.common_caps(p, strikes, corr_attach)?
+            {
+                (a, d)
             } else {
                 let a = if let Some(cached) = &cached_attachment {
                     cached[i]

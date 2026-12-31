@@ -14,7 +14,7 @@ use finstack_quant_valuations_core::instruments::{Instrument, PayReceive};
 use finstack_quant_valuations_credit::CreditParams;
 use finstack_quant_valuations_credit::cds::CdsTradeParams;
 use finstack_quant_valuations_credit::cds_index::{
-    CdsIndex, CdsIndexConstituent, CdsIndexParams, IndexPricing,
+    CdsIndex, CdsIndexConstituent, CdsIndexParams, CdsIndexSettlement, IndexPricing,
 };
 use std::hint::black_box;
 use time::Month;
@@ -28,7 +28,7 @@ fn create_cds_index_single_curve(tenor_years: i32) -> CdsIndex {
 
     let preset = CdsIndexParams::cdx_na_ig(42, 1, 100.0);
 
-    CdsIndex::from_preset(
+    let mut index = CdsIndex::from_preset(
         &preset,
         CdsTradeParams {
             id: format!("CDX-{}Y", tenor_years).into(),
@@ -42,7 +42,13 @@ fn create_cds_index_single_curve(tenor_years: i32) -> CdsIndex {
             credit_curve_id: CurveId::new("CDX-HAZARD"),
         },
     )
-    .expect("valid benchmark parameters")
+    .expect("valid benchmark parameters");
+    index.settlement = Some(CdsIndexSettlement {
+        as_of: start,
+        events: vec![],
+        earned: vec![],
+    });
+    index
 }
 
 fn create_cds_index_constituents(tenor_years: i32, num_names: usize) -> CdsIndex {

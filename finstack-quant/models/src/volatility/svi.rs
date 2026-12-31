@@ -44,6 +44,7 @@
 //!
 
 use finstack_quant_core::math::{
+    elementary::hypot,
     scaled::{ScaledFloat as Scale, scaled_float_sum},
     stable_positive_log_ratio,
     stats::exact::{rational, rational_to_scaled_float},
@@ -51,7 +52,7 @@ use finstack_quant_core::math::{
 use finstack_quant_core::{Error, Result};
 
 /// Result of a finite density scan, without a continuous no-arbitrage claim.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SviDensity {
     /// Smallest checked Durrleman factor, dimensionless.
@@ -221,7 +222,7 @@ impl SviParams {
         };
         (
             x,
-            Scale::normalize(x.at_exponent(e).hypot(width.at_exponent(e)), e),
+            Scale::normalize(hypot(x.at_exponent(e), width.at_exponent(e)), e),
         )
     }
 
@@ -768,6 +769,57 @@ struct SviInputs {
     samples: Vec<f64>,
     rows: Vec<(f64, f64)>,
 }
+
+struct SviDiagnostics {
+    objective_norm: f64,
+    quote_errors: Vec<f64>,
+    max_abs_error: f64,
+    rmse: f64,
+    density: SviDensity,
+}
+
+impl SviInputs {
+    fn residuals(&self, parameters: &SviParams, out: &mut [f64]) -> Result<()> {
+        for (&(k, w), slot) in self.rows.iter().zip(out) {
+            *slot = parameters.total_variance(k)? - w;
+        }
+        Ok(())
+    }
+
+    fn replay(
+        &self,
+        parameters: &SviParams,
+        strikes: &[f64],
+        vols: &[f64],
+        expiry: f64,
+        max_vol_error: f64,
+        density_tolerance: f64,
+    ) -> Result<SviDiagnostics> {
+        use finstack_quant_core::math::summation::{scaled_norm, scaled_rms};
+        let mut residuals = vec![0.; self.rows.len()];
+        self.residuals(parameters, &mut residuals)?;
+        let objective_norm = scaled_norm(&residuals)?;
+        let quote_errors =
+            check_fitted_quotes(parameters, &self.ks, strikes, vols, expiry, max_vol_error)?;
+        let max_abs_error = quote_errors.iter().map(|e| e.abs()).fold(0., f64::max);
+        let rmse = scaled_rms(&quote_errors)?;
+        let density = parameters.scan_density(&self.samples, density_tolerance)?;
+        if density.breached() {
+            return Err(Error::Validation(format!(
+                "SVI sampled negative density: Durrleman g(k)={} at k={} is below -{}",
+                density.minimum, density.k, density.tolerance
+            )));
+        }
+        Ok(SviDiagnostics {
+            objective_norm,
+            quote_errors,
+            max_abs_error,
+            rmse,
+            density,
+        })
+    }
+}
+
 fn prepare_fit(
     strikes: &[f64],
     vols: &[f64],
@@ -889,34 +941,22 @@ pub fn calibrate_svi(
     max_vol_error: f64,
     controls: &SviFitControls,
 ) -> Result<SviFit> {
-    use finstack_quant_core::math::summation::scaled_norm;
-    let SviInputs {
-        solver,
-        initial,
-        ks,
-        samples,
-        rows,
-    } = prepare_fit(strikes, vols, forward, expiry, max_vol_error, controls)?;
-    let objective = |p: &SviParams, out: &mut [f64]| -> Result<()> {
-        for (&(k, w), slot) in rows.iter().zip(out) {
-            *slot = p.total_variance(k)? - w;
-        }
-        Ok(())
-    };
+    let inputs = prepare_fit(strikes, vols, forward, expiry, max_vol_error, controls)?;
+    let initial = inputs.initial;
     let (parameters, termination, iterations, residual_evaluations, jacobian_evaluations) =
         if vols.iter().all(|v| super::same_number(*v, vols[0])) {
             (
-                SviParams::new(rows[0].1, 0., 0., 0., 1.)?,
+                SviParams::new(inputs.rows[0].1, 0., 0., 0., 1.)?,
                 "AnalyticFlat".to_string(),
                 0,
                 0,
                 0,
             )
         } else {
-            let solution = solver.solve_least_squares(
-                |x, out| objective(&SviParams::transformed(&initial, x)?, out),
+            let solution = inputs.solver.solve_least_squares(
+                |x, out| inputs.residuals(&SviParams::transformed(&initial, x)?, out),
                 &[0., 0., 0., 0., initial[4]],
-                rows.len(),
+                inputs.rows.len(),
             )?;
             let stats = solution.stats;
             (
@@ -927,28 +967,14 @@ pub fn calibrate_svi(
                 stats.jacobian_evals,
             )
         };
-    let mut residuals = vec![0.; rows.len()];
-    objective(&parameters, &mut residuals)?;
-    let objective_norm = scaled_norm(&residuals)?;
-    let quote_errors = check_fitted_quotes(&parameters, &ks, strikes, vols, expiry, max_vol_error)?;
-    let max_abs_error = quote_errors.iter().map(|e| e.abs()).fold(0., f64::max);
-    let rmse = if max_abs_error == 0. {
-        0.
-    } else {
-        let normalized: Vec<_> = quote_errors.iter().map(|v| v / max_abs_error).collect();
-        Scale::new(max_abs_error)
-            .mul_scaled(Scale::new(
-                scaled_norm(&normalized)? / (rows.len() as f64).sqrt(),
-            ))
-            .checked_value()?
-    };
-    let density = parameters.scan_density(&samples, controls.density_tolerance)?;
-    if density.breached() {
-        return Err(Error::Validation(format!(
-            "SVI sampled negative density: Durrleman g(k)={} at k={} is below -{}",
-            density.minimum, density.k, density.tolerance
-        )));
-    }
+    let diagnostics = inputs.replay(
+        &parameters,
+        strikes,
+        vols,
+        expiry,
+        max_vol_error,
+        controls.density_tolerance,
+    )?;
     Ok(SviFit {
         parameters,
         forward,
@@ -961,12 +987,12 @@ pub fn calibrate_svi(
         iterations,
         residual_evaluations,
         jacobian_evaluations,
-        objective_norm,
-        quote_errors,
-        max_abs_error,
-        rmse,
-        samples,
-        density,
+        objective_norm: diagnostics.objective_norm,
+        quote_errors: diagnostics.quote_errors,
+        max_abs_error: diagnostics.max_abs_error,
+        rmse: diagnostics.rmse,
+        samples: inputs.samples,
+        density: diagnostics.density,
     })
 }
 
@@ -1023,45 +1049,42 @@ impl SviFit {
             }
         } else {
             p.interior()?;
-            if !matches!(
-                self.termination.as_str(),
-                "ConvergedResidualNorm" | "StepTooSmall" | "DampingLimit" | "MaxIterations"
-            ) || self.iterations > c.max_iterations
-                || self.jacobian_evaluations > c.max_iterations
-                || self.residual_evaluations == 0
-                || self.residual_evaluations > 11 * c.max_iterations + 1
+            if self.iterations > c.max_iterations
+                || self.jacobian_evaluations > self.iterations
+                || (self.iterations > 0 && self.jacobian_evaluations == 0)
             {
                 return Err(error());
             }
+            // Core LM evaluates the initial residual, both sides of each
+            // of the five coordinates per Jacobian, and each trial except
+            // a final step that stopped before the residual callback.
+            let trials = match self.termination.as_str() {
+                "ConvergedResidualNorm" => self.iterations,
+                "MaxIterations" if self.iterations == c.max_iterations => self.iterations,
+                "DampingLimit" if self.iterations > 0 => self.iterations,
+                "StepTooSmall" if self.iterations > 0 => self.iterations - 1,
+                _ => return Err(error()),
+            };
+            if self.residual_evaluations != 1 + 10 * self.jacobian_evaluations + trials {
+                return Err(error());
+            }
         }
-        if self.quote_errors.len() != self.strikes.len()
-            || self.samples != inputs.samples
-            || self.density.samples != inputs.samples.len()
-            || !super::same_number(self.density.tolerance, c.density_tolerance)
-            || !self.samples.contains(&self.density.k)
-            || !self.density.minimum.is_finite()
-            || self.density.breached()
-            || ![self.objective_norm, self.max_abs_error, self.rmse]
-                .iter()
-                .all(|x| x.is_finite() && *x >= 0.)
-            || self.max_abs_error > self.max_vol_error
-            || self
-                .quote_errors
-                .iter()
-                .any(|v| !v.is_finite() || v.abs() > self.max_abs_error)
-        {
+        if self.samples != inputs.samples || self.quote_errors.len() != self.strikes.len() {
             return Err(error());
         }
-        check_fitted_quotes(
+        let diagnostics = inputs.replay(
             p,
-            &inputs.ks,
             &self.strikes,
             &self.vols,
             self.expiry,
             self.max_vol_error,
+            c.density_tolerance,
         )?;
-        if p.scan_density(&self.samples, c.density_tolerance)?
-            .breached()
+        if diagnostics.density != self.density
+            || diagnostics.quote_errors != self.quote_errors
+            || !super::same_number(diagnostics.objective_norm, self.objective_norm)
+            || !super::same_number(diagnostics.max_abs_error, self.max_abs_error)
+            || !super::same_number(diagnostics.rmse, self.rmse)
         {
             return Err(error());
         }
@@ -1120,6 +1143,17 @@ mod tests {
         assert_eq!(fit.density.samples, 15);
         let mut wire = serde_json::to_value(&fit).unwrap();
         serde_json::from_value::<SviFit>(wire.clone()).unwrap();
+        // A constant slice has unit density at every point. The winning
+        // coordinate is the first sample, even when the minimum is tied.
+        for (field, value) in [("minimum", 2.0), ("k", 0.0)] {
+            let mut changed = wire.clone();
+            changed["density"][field] = serde_json::json!(value);
+            let error = serde_json::from_value::<SviFit>(changed).unwrap_err();
+            assert!(
+                error.to_string().contains("reported evidence disagree"),
+                "{field}: {error}"
+            );
+        }
         wire["density"]["samples"] = serde_json::json!(0);
         assert!(serde_json::from_value::<SviFit>(wire).is_err());
         let short = SviFitControls {
@@ -1489,6 +1523,32 @@ mod tests {
         let fit =
             calibrate_svi(&strikes, &vols, forward, expiry, 0.005, &controls()).expect("SVI fit");
         assert!(fit.iterations > 1 && fit.iterations <= 300);
+        let wire = serde_json::to_string(&fit).unwrap();
+        let restored: SviFit = serde_json::from_str(&wire).unwrap();
+        assert_eq!(serde_json::to_string(&restored).unwrap(), wire);
+        let mut changed = serde_json::to_value(&fit).unwrap();
+        changed["residual_evaluations"] = serde_json::json!(1);
+        assert!(serde_json::from_value::<SviFit>(changed).is_err());
+        let mut changed = serde_json::to_value(&fit).unwrap();
+        changed["termination"] = serde_json::json!("MaxIterations");
+        changed["iterations"] = serde_json::json!(0);
+        changed["jacobian_evaluations"] = serde_json::json!(0);
+        changed["residual_evaluations"] = serde_json::json!(1);
+        assert!(serde_json::from_value::<SviFit>(changed).is_err());
+        for field in ["max_abs_error", "rmse", "objective_norm"] {
+            let mut changed = serde_json::to_value(&fit).unwrap();
+            changed[field] = serde_json::json!(0.001);
+            let error = serde_json::from_value::<SviFit>(changed).unwrap_err();
+            assert!(
+                error.to_string().contains("reported evidence disagree"),
+                "{field}: {error}"
+            );
+        }
+        let mut changed = serde_json::to_value(&fit).unwrap();
+        changed["quote_errors"][0] = serde_json::json!(0.001);
+        changed["max_abs_error"] = serde_json::json!(0.001);
+        let error = serde_json::from_value::<SviFit>(changed).unwrap_err();
+        assert!(error.to_string().contains("reported evidence disagree"));
         let calibrated = fit.parameters;
         let limited = SviFitControls {
             max_iterations: 1,

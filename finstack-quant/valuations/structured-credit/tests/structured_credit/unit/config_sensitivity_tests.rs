@@ -169,7 +169,7 @@ fn copula_correlation_widens_the_loss_distribution() {
 }
 
 #[test]
-fn scalar_spread_route_rejects_sector_dependence() {
+fn scalar_pool_rejects_sector_dependence() {
     let mut deal = structured_credit();
     deal.credit_model.correlation_structure =
         Some(CorrelationStructure::sectored(0.30, 0.10).expect("sector inputs"));
@@ -182,7 +182,11 @@ fn scalar_spread_route_rejects_sector_dependence() {
         },
         None,
     );
-    assert!(result.is_err());
+    assert!(matches!(
+        result.expect_err("sector dependence cannot be reduced to one factor"),
+        finstack_quant_core::Error::Validation(message)
+            if message == "scalar pool pricing requires flat asset correlation"
+    ));
 }
 
 /// The intensity-process mean reversion κ must reach the systematic factor:

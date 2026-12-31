@@ -11,7 +11,6 @@ use finstack_quant_models::trees::two_factor_rates_credit::{
 };
 
 /// Unconditional unit at maturity for the discount-only control.
-/// All coupon adjustments, including survival, belong to the tree.
 struct UnitAtMaturity;
 
 impl TreeValuator for UnitAtMaturity {
@@ -26,6 +25,28 @@ impl TreeValuator for UnitAtMaturity {
         _dt: f64,
     ) -> finstack_quant_core::Result<NodeClaim> {
         Ok(NodeClaim::settled(continuation_value))
+    }
+}
+
+/// A zero-recovery claim. The tree folds survival between reset and
+/// payment, excluding the reset interval. The product applies that interval
+/// and all earlier ones to both redemption and the folded continuation.
+struct AliveRedemption(f64);
+
+impl TreeValuator for AliveRedemption {
+    fn claim_at_maturity(&self, _state: &NodeState) -> finstack_quant_core::Result<NodeClaim> {
+        Ok(NodeClaim::settled(self.0))
+    }
+
+    fn claim_at_node(
+        &self,
+        state: &NodeState,
+        continuation: f64,
+        dt: f64,
+    ) -> finstack_quant_core::Result<NodeClaim> {
+        Ok(NodeClaim::settled(
+            state.survival_weighted(continuation, dt)?,
+        ))
     }
 }
 
@@ -208,8 +229,7 @@ fn rates_credit_tree_correlation_extremes_price_survival_weighted_coupon() {
         integrated_hazards: vec![0.001875; 40],
         recovery_rate: 0.40,
     };
-    // A quarterly floating coupon resets at 0.125y. The production coupon
-    // fold discounts the full coupon for survival between reset and payment.
+    // A quarterly floating coupon resets at 0.125y and pays at 0.375y.
     let coupon = NodeCoupon {
         reset_step: 1,
         payment_step: 3,
@@ -235,13 +255,37 @@ fn rates_credit_tree_correlation_extremes_price_survival_weighted_coupon() {
             all_in_cap_bp: None,
         },
     };
-    // Decimal enumeration of all 16 two-step joint paths. Only the upper
-    // hazard node at step 2 has nonzero intensity (survival 0.9924929379118537).
-    // The full settlement plus the 5y unit has room for calibration and rollback roundoff.
-    for (correlation, expected) in [
-        (-0.99, 1.788489282122486),
-        (0.0, 1.78829609909047),
-        (0.99, 1.7881031198491894),
+    // Offline 36- and 52-digit Decimal forward state prices. Calibrate the
+    // marginal shifts by discount mass and active-set floored survival.
+    // Propagate alive mass on the four joint branches to year five, and
+    // carry the fixing separately from step 1 to payment at step 3.
+    // No principal recovery. The benchmark is per USD 1 of redemption and
+    // USD 100 coupon notional. Both precisions agree past 30 places.
+    // The 1e-10 allowance covers the binary64 calibration and rollback.
+    // Retain the separate component control with unconditional principal
+    // and only the interior fold exposed to default (step 2 to step 3).
+    for (correlation, folded, redemption, interest, combined) in [
+        (
+            -0.99,
+            1.788489282122486,
+            0.7170787680019839,
+            1.0049110624418023,
+            1.7219898304437862,
+        ),
+        (
+            0.0,
+            1.78829609909047,
+            0.7236399193362713,
+            1.0045256142641583,
+            1.7281655336004296,
+        ),
+        (
+            0.99,
+            1.7881031198491894,
+            0.72962713358979,
+            1.0041403687334314,
+            1.7337675023232215,
+        ),
     ] {
         let mut tree = RatesCreditTree::new(RatesCreditConfig {
             steps: 40,
@@ -256,17 +300,28 @@ fn rates_credit_tree_correlation_extremes_price_survival_weighted_coupon() {
             .price_with_node_coupons(LatticeSpread::continuous(0.0), &UnitAtMaturity, &[])
             .expect("unit");
         assert!((unit - 0.78).abs() < 1e-10);
-        let actual = tree
-            .price_with_node_coupons(
-                LatticeSpread::continuous(0.0),
-                &UnitAtMaturity,
-                std::slice::from_ref(&coupon),
-            )
-            .expect("coupon");
-        assert!(
-            (actual - expected).abs() < 1e-10,
-            "correlation {correlation} price {actual}"
-        );
+        let coupons = std::slice::from_ref(&coupon);
+        let component = tree
+            .price_with_node_coupons(LatticeSpread::continuous(0.0), &UnitAtMaturity, coupons)
+            .expect("interior coupon fold");
+        assert!((component - folded).abs() < 1e-10);
+        for (face, payments, expected) in [
+            (1.0, &[][..], redemption),
+            (0.0, coupons, interest),
+            (1.0, coupons, combined),
+        ] {
+            let actual = tree
+                .price_with_node_coupons(
+                    LatticeSpread::continuous(0.0),
+                    &AliveRedemption(face),
+                    payments,
+                )
+                .expect("alive claim");
+            assert!(
+                (actual - expected).abs() < 1e-10,
+                "correlation {correlation} price {actual} expected {expected}"
+            );
+        }
     }
 }
 

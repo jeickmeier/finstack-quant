@@ -23,6 +23,10 @@ from finstack_quant.models.monte_carlo import (
 )
 from finstack_quant.valuations.instruments import price_instrument
 
+_AUTOCALLABLE_EXAMPLE = (
+    Path(__file__).resolve().parents[3] / "finstack-quant/valuations/tests/instruments/json_examples/autocallable.json"
+)
+
 
 def test_simulation_integer_controls_reject_boolean_counts_and_seeds() -> None:
     for factory in (EuropeanPricer, PathDependentPricer):
@@ -122,11 +126,7 @@ def test_maturity_only_lsmc_counts_pairs_and_uses_pair_mean_standard_error() -> 
 
 def test_structured_note_redemption_profiles_through_supported_json_route() -> None:
     """Known fixings isolate the three redemption contracts from MC noise."""
-    example = (
-        Path(__file__).resolve().parents[3]
-        / "finstack-quant/valuations/tests/instruments/json_examples/autocallable.json"
-    )
-    envelope = json.loads(example.read_text())
+    envelope = json.loads(_AUTOCALLABLE_EXAMPLE.read_text())
     spec = envelope["instrument"]["spec"]
     as_of = datetime.date(2026, 1, 1)
     market = MarketContext().insert(DiscountCurve.flat("USD-OIS", as_of, 0.0, "act_365f"))
@@ -166,6 +166,29 @@ def test_structured_note_redemption_profiles_through_supported_json_route() -> N
     spec["final_payoff_type"] = {"knock_in_put": {"strike_ratio": 1.0, "final_barrier": 0.7}}
     spec["past_fixings"] = [["2025-12-30", 50.0], ["2025-12-31", 100.0]]
     assert price_instrument(envelope, market, as_of).price == pytest.approx(1000.0)
+
+
+def test_autocallable_future_coupon_rejects_discharge() -> None:
+    """A protected note pays USD 1,020 at zero rates unless its terms contradict settlement."""
+    as_of = datetime.date(2025, 1, 1)
+    market = MarketContext().insert(DiscountCurve.flat("USD-OIS", as_of, 0.0, "act_365f"))
+    market.insert_price("SPX-SPOT", Money(100.0, "USD"))
+    envelope = json.loads(_AUTOCALLABLE_EXAMPLE.read_text())
+    spec = envelope["instrument"]["spec"]
+    spec.update(
+        observations=[{"date": "2026-01-01", "payment_date": "2026-01-01", "call": None, "coupon": [0.0, 0.02]}],
+        expiry="2026-01-01",
+        initial_level=100.0,
+        notional={"amount": "1000", "currency": "USD"},
+        div_yield_id=None,
+        instrument_pricing_overrides={"market_quotes": {"implied_volatility": 0.2}, "model_config": {"mc_paths": 32}},
+        final_payoff_type={"capital_protection": {"floor": 1.0, "participation_rate": 0.0, "cap_level": 1.0}},
+    )
+    # Full principal protection, no participation and an unconditional 2% coupon.
+    assert price_instrument(envelope, market, as_of).price == 1020.0
+    spec["observations"][0]["coupon_status"] = "discharged"
+    with pytest.raises(RuntimeError, match="future cash due 2026-01-01 cannot be discharged at 2025-01-01"):
+        price_instrument(envelope, market, as_of)
 
 
 def test_nested_barrier_monitoring_prices() -> None:

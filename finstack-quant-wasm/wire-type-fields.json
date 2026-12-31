@@ -12415,6 +12415,7 @@
     "degrees_of_freedom",
     "detachment",
     "discount_curve_id",
+    "exposure_fingerprint",
     "id",
     "index_id",
     "index_version",

@@ -7,10 +7,10 @@
     "valuation_date": "2026-05-08",
     "source": "formula",
     "source_detail": "MODELS-ANALYTIC-14 sections 14 and 25. The 1Y into 5Y forward of 5.30355696218% has no observed ATM quote. The prior interpolated variance imposed a synthetic 64.340689 bp ATM pin, missed the observed quotes by up to 1.42828 bp and implied an 81.74343 bp receiver wing. The free fit reproduces the 67, 60 and 67 bp observations and gives 85.25368242626 bp at the 3.766225% strike. Independent calculation on 2026-12-30 with QuantLib 1.44.1, NumPy 2.5.5 and the 80-digit Decimal Hagan beta-zero reference. ACT/360 annual coupons, one-day cutoff for the trade, linear USD-OIS discount factors, log-linear FRA projection and ACT/365F exercise time. Bachelier erfc checked against QuantLib. Vega per 0.01 absolute normal volatility and central +/-10 bp parallel rate quote DV01 per bp with fixed cube.",
-    "captured_by": "jeickmeier",
-    "captured_on": "2026-12-16",
-    "last_reviewed_by": "jeickmeier",
-    "last_reviewed_on": "2026-12-18",
+    "captured_by": "codex",
+    "captured_on": "2026-12-30",
+    "last_reviewed_by": "codex",
+    "last_reviewed_on": "2026-12-30",
     "review_interval_months": 12,
     "regen_command": "uv run --no-sync python -m goldens.generators.academic.swaption_sabr_reference",
     "screenshots": []
@@ -24,7 +24,7 @@
       "schema": "finstack_quant.calibration/1",
       "plan": {
         "id": "usd_swaption_normal_vol",
-        "description": "USD swaption normal-vol surface calibrated against a 3×3 (expiry × tenor) grid of SwaptionVol quotes, chained on a USD-OIS discount curve and USD-SOFR-3M forward curve that are bootstrapped in the same plan. Step 1 produces the USD-OIS discount curve from deposit and IRS quotes; step 2 bootstraps the USD-SOFR-3M forward curve from FRA quotes; step 3 fits per-bucket SABR (β=0) parameters to normal vols quoted in basis points. The envelope is fully self-bootstrapping from quotes — no hand-entered curves in prior_market. The produced VolCube is keyed as 'USD-SWAPTION-NORMAL-VOL' and is resolved through the valuations-owned volatility source resolver. Swaption-vol calibration produces a VolCube rather than a VolSurface. The grid uses 3 expiries (1y, 2y, 5y from base 2026-05-08) × 3 swap tenors (2y, 5y, 10y) × 3 strikes (ATM-50bp, ATM, ATM+50bp) for a total of 27 quotes. Normal vols range from 55–80 bp, representative of a 5% rate environment.",
+        "description": "USD swaption normal-vol surface calibrated against a 3×3 (expiry × tenor) grid of SwaptionVol quotes, chained on a USD-OIS discount curve and USD-SOFR-3M forward curve that are bootstrapped in the same plan. Step 1 produces the USD-OIS discount curve from deposit and IRS quotes; step 2 bootstraps the USD-SOFR-3M forward curve from FRA quotes; step 3 fits per-bucket SABR (β=0) parameters to normal vols quoted in basis points. The envelope is fully self-bootstrapping from quotes — no hand-entered curves in prior_market. The produced VolCube is keyed as 'USD-SWAPTION-NORMAL-VOL' and is resolved through the valuations-owned volatility source resolver. Swaption-vol calibration produces a VolCube rather than a VolSurface. The grid uses 3 expiries (1y, 2y, 5y from base 2026-05-08) × 3 swap tenors (2y, 5y, 10y) × 3 absolute strikes (4.5%, 5.0%, 5.5%) for a total of 27 quotes. Normal vols range from 55–80 bp, representative of a 5% rate environment.",
         "quote_sets": {
           "usd_rate_quotes": [
             "USD-SOFR-DEP-1M",

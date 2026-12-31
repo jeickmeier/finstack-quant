@@ -350,7 +350,33 @@
     [cashflow export](../valuations-framework/cashflow-export.md),
     [revolver quote and metric owner](12-revolver-quotes-risk.md).
 
-## Observed behavior
+## Implementation update, 2026-12-30
+
+The spread path now covers delayed cash beyond legal maturity. Principal
+recovery still ends at legal maturity. A cash date past the last spread
+observation fails. Market-anchored credit uses the ACT/365F source clock
+and the first active intensity after an anchor at a hazard knot.
+Spread conversion uses the contractual loss fraction without a floor.
+
+The broader [revolver work](../FOLLOW_UPS.md) remains open. The engine
+still discards intermediate weekly observations, interpolates cumulative
+hazard between retained dates and caps the anchor tenor at maturity.
+
+The [zero-diffusion regression](../../../../finstack-quant/valuations/fixed-income/tests/revolving_credit/mc.rs)
+has legal maturity on Saturday, 2028-01-01. The principal and final coupon
+pay on Monday, 2028-01-03. The independent value is USD 2,120,974.43,
+or USD 2,118,967.71 with a five-business-day lag. The USD 0.014 bound
+covers monthly recovery integration and cent rounding. The stochastic
+allowance applies only to the separate case with spread diffusion.
+
+The [WASM path sample](../../../../finstack-quant-wasm/tests/facade/valuations_instruments.test.mjs)
+retires principal on the 2027-01-01 holiday and pays on 2027-01-04.
+Independent replay of the eight paths with the original seed and 48-digit
+arithmetic gives a mean of USD 10,691,464.351979317 and standard error of
+USD 18,614.59642599248. Stopping survival at the holiday reproduced the
+old USD 10,697,023.62842485 mean.
+
+## Observed behavior at the original audit
 
 ### Choice and rationale
 

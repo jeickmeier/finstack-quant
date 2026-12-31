@@ -59,6 +59,11 @@
           "settlement_delay": 0
         },
         "series": 1,
+        "settlement": {
+          "as_of": "2026-01-05",
+          "earned": [],
+          "events": []
+        },
         "side": "pay",
         "valuation_convention": "quant_lib_isda_parity",
         "version": 1

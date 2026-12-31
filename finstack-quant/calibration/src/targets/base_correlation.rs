@@ -224,7 +224,6 @@ impl BaseCorrelationTarget {
         let mut bindings = index.correlation_bindings().to_vec();
         // A refit replaces its own numerical or fitted source and its quote IDs.
         bindings.retain(|existing| existing.curve_id != binding.curve_id);
-        bindings.push(binding);
 
         let success_tolerance = prepared_quotes
             .iter()
@@ -270,6 +269,8 @@ impl BaseCorrelationTarget {
         }
         report.update_solver_config(global_config.solver.clone());
 
+        let curve = curve.with_tranche_fit(&params.index_id, &index, &binding)?;
+        bindings.push(binding);
         let index_update = index
             .to_builder()
             .correlation_bindings(bindings)

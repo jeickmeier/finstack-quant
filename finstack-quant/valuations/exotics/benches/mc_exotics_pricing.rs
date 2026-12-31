@@ -116,8 +116,8 @@ fn lookback_option(mc_paths: usize) -> LookbackOption {
 
 fn bench_asian_option_mc(c: &mut Criterion) {
     let mut group = c.benchmark_group("asian_option_mc");
-    // Deterministic regression pin with Philox4x32-10 GBM draws and
-    // the exact Kemna-Vorst geometric control (USD per option).
+    // These dated options have no control pilot. Compare the raw arithmetic
+    // call mean in USD on the independent Philox4x32-10 GBM panel.
     let references: serde_json::Value =
         serde_json::from_str(include_str!("../tests/performance/asian_option.json"))
             .expect("seeded Asian references");
@@ -132,7 +132,7 @@ fn bench_asian_option_mc(c: &mut Criterion) {
         ("seasoned_paths_10000_fixings_12_past_6", 10_000, 12, true),
     ] {
         let case = format!("asian_option_mc/{name}");
-        let expected = references[&case]["base"]["adjusted_mean"]
+        let expected = references[&case]["base"]["mean_x"]
             .as_f64()
             .expect("base case value");
         group.throughput(Throughput::Elements(paths as u64));
@@ -161,6 +161,7 @@ fn bench_asian_option_mc(c: &mut Criterion) {
             }
             let registry = exotics_pricer_registry();
             assert_eq!(option.instrument_pricing_overrides.model_config.mc_paths, Some(paths));
+            assert_eq!(option.instrument_pricing_overrides.model_config.asian_control_pilot_groups, None);
             assert_eq!(option.fixing_dates.len(), fixing_count);
             assert_eq!(option.past_fixings.len(), if seasoned { 6 } else { 0 });
             support::bench(

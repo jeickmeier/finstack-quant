@@ -453,6 +453,81 @@ fn sampled_paths_are_seeded_weighted_and_antithetic() {
 }
 
 #[test]
+fn sampled_joint_moves_preserve_skewed_correlated_marginals() -> Result<()> {
+    let mut tree = RatesCreditTree::new(RatesCreditConfig {
+        steps: 8,
+        rate_vol: 0.01,
+        hazard_vol: 0.02,
+        correlation: Some(0.20),
+        rate_mean_reversion: 0.10,
+        hazard_mean_reversion: 0.08,
+        ..Default::default()
+    });
+    tree.calibrate(&market("sloped_2y_8"))?;
+
+    // Offline Decimal, 52 digits, exact quarter-year OU conditional means
+    // and a 20% Bernoulli innovation correlation. At the original opposite
+    // wings the rate and hazard up probabilities are 0.5493801759433347
+    // and 0.4603973466135106. Allow 1e-15 on each binary64 cell.
+    let (uu, ud, du, dd) = tree.law(4, 0, 4)?.get_joint();
+    for (actual, expected) in [
+        (uu, 0.3025324217861801),
+        (ud, 0.24684775415715454),
+        (du, 0.1578649248273305),
+        (dd, 0.29275489922933484),
+    ] {
+        assert!((actual - expected).abs() < 1e-15);
+    }
+
+    // Offline Random123 Philox4x32-10 streams reaching (4,0,4).
+    // One genuine checkpoint per outgoing branch at those wings.
+    let seed = 0x5eed;
+    let mut path = Vec::new();
+    for (id, expected) in [(262, (1, 4)), (580, (1, 5)), (899, (0, 4)), (7030, (0, 5))] {
+        let root = tree.root_checkpoint(seed, id, false)?;
+        tree.sample_path_segment_into(seed, id, false, root, 4, &mut path)?;
+        assert_eq!((path[4].rate_node, path[4].hazard_node), (0, 4));
+        let checkpoint = path[4].checkpoint()?;
+        tree.sample_path_segment_into(seed, id, false, checkpoint, 5, &mut path)?;
+        assert_eq!((path[1].rate_node, path[1].hazard_node), expected);
+    }
+
+    // Select the first 50,000 independent paths reaching (1,0,1).
+    // This earlier skewed state occurs on 20% of paths and allows a
+    // genuine checkpoint from every stream. Independent probabilities
+    // are 0.5123450439858337, 0.49009933665337765 and 0.3010749235746974.
+    // Retain the one-percentage-point count tolerance (500 observations).
+    let mut selected = 0usize;
+    let mut rate_up = 0usize;
+    let mut hazard_up = 0usize;
+    let mut both_up = 0usize;
+    for id in 0..300_000 {
+        let root = tree.root_checkpoint(seed, id, false)?;
+        tree.sample_path_segment_into(seed, id, false, root, 1, &mut path)?;
+        if (path[1].rate_node, path[1].hazard_node) != (0, 1) {
+            continue;
+        }
+        let checkpoint = path[1].checkpoint()?;
+        tree.sample_path_segment_into(seed, id, false, checkpoint, 2, &mut path)?;
+        let next = path[1];
+        assert!(matches!(next.rate_node, 0 | 1));
+        assert!(matches!(next.hazard_node, 1 | 2));
+        rate_up += usize::from(next.rate_node == 1);
+        hazard_up += usize::from(next.hazard_node == 2);
+        both_up += usize::from((next.rate_node, next.hazard_node) == (1, 2));
+        selected += 1;
+        if selected == 50_000 {
+            break;
+        }
+    }
+    assert_eq!(selected, 50_000);
+    assert!(rate_up.abs_diff(25_617) < 500, "rate up {rate_up}");
+    assert!(hazard_up.abs_diff(24_505) < 500, "hazard up {hazard_up}");
+    assert!(both_up.abs_diff(15_054) < 500, "joint up {both_up}");
+    Ok(())
+}
+
+#[test]
 fn checkpoint_binds_model_path_and_leg_and_preserves_buffer_on_rejection() {
     let mut tree = RatesCreditTree::new(RatesCreditConfig {
         steps: 8,
@@ -664,9 +739,24 @@ fn joint_probabilities_realize_configured_correlation_when_unclamped() {
     }
 }
 
-/// Test inputs specify a terminal amount. All intermediate pricing, credit
-/// and floating-coupon operations are performed by the tree itself.
+/// Unconditional terminal amount for the discount-only control. With
+/// node coupons, isolates the fold after the reset interval.
 struct TerminalClaim(f64);
+
+/// Zero recovery, including survival from the root through reset.
+struct AliveClaim(f64);
+
+impl TreeValuator for AliveClaim {
+    fn claim_at_maturity(&self, _state: &NodeState) -> Result<NodeClaim> {
+        Ok(NodeClaim::settled(self.0))
+    }
+
+    fn claim_at_node(&self, state: &NodeState, continuation: f64, dt: f64) -> Result<NodeClaim> {
+        Ok(NodeClaim::settled(
+            state.survival_weighted(continuation, dt)?,
+        ))
+    }
+}
 
 #[test]
 fn remediation_joint_invalid_oas_is_rejected() {
@@ -830,9 +920,14 @@ fn full_coupon_prices_preserve_rate_credit_covariance() {
         payer: false,
         params: unbounded_rate_controls(),
     };
-    let valuator = TerminalClaim(0.);
-
-    let price_with_rho = |rho: f64| -> f64 {
+    // Independent 36- and 52-digit Decimal forward state prices.
+    // Carry fixing-weighted mass through payment. The fold control
+    // starts default exposure after reset, the full claim at the root.
+    // Both use the same OAS and USD 0.01 tolerance.
+    for (rho, folded, full) in [
+        (0.0, 23994.55508278984, 22740.650179934124),
+        (0.5, 23972.7868518234, 22662.141606201145),
+    ] {
         let mut tree = RatesCreditTree::new(RatesCreditConfig {
             steps,
             rate_vol: 0.015,
@@ -842,28 +937,21 @@ fn full_coupon_prices_preserve_rate_credit_covariance() {
         });
         tree.calibrate(&market("sloped_5y_40"))
             .expect("calibration");
-        let oas_bp = 175.0;
-        tree.price_with_node_coupons(
-            LatticeSpread::continuous(oas_bp),
-            &valuator,
-            std::slice::from_ref(&coupon),
-        )
-        .expect("pricing")
-    };
-
-    let uncorrelated = price_with_rho(0.0);
-    assert!((uncorrelated - 23994.55508278984).abs() < 1e-2);
-
-    // Independent forward propagation on the two-factor grid. The fold
-    // includes default exposure between reset and payment. The terminal
-    // claim contributes zero. A cent is the cash tolerance in both cases.
-    let correlated = price_with_rho(0.5);
-    assert!((correlated - 23972.7868518234).abs() < 1e-2, "{correlated}");
+        let spread = LatticeSpread::continuous(175.0);
+        let coupons = std::slice::from_ref(&coupon);
+        let component = tree
+            .price_with_node_coupons(spread, &TerminalClaim(0.), coupons)
+            .expect("coupon fold");
+        let price = tree
+            .price_with_node_coupons(spread, &AliveClaim(0.), coupons)
+            .expect("full coupon");
+        assert!((component - folded).abs() < 1e-2, "{component}");
+        assert!((price - full).abs() < 1e-2, "{price}");
+    }
 }
 
-/// An interior payment is exposed to default from the first interval
-/// after reset until payment. The instrument valuator owns pre-reset and
-/// reset-interval survival, covered downstream by production bond tests.
+/// The fold covers the interior intervals. Calling the production
+/// survival adjustment adds the reset interval and earlier survival.
 #[test]
 fn interior_node_coupon_uses_survival_until_payment_under_positive_hazard() {
     let steps = 12;
@@ -920,10 +1008,20 @@ fn interior_node_coupon_uses_survival_until_payment_under_positive_hazard() {
         .price_with_node_coupons(
             LatticeSpread::continuous(oas_bp),
             &TerminalClaim(0.),
-            &[coupon],
+            std::slice::from_ref(&coupon),
         )
         .expect("node coupon");
     assert!((price - 54910.29645791807).abs() < 1e-8, "{price}");
+    // Decimal DCF for the same gross coupon with all seven quarters
+    // exposed to 2.5% annual default intensity through payment.
+    let alive = tree
+        .price_with_node_coupons(
+            LatticeSpread::continuous(oas_bp),
+            &AliveClaim(0.),
+            &[coupon],
+        )
+        .expect("full coupon");
+    assert!((alive - 53890.32055535011).abs() < 1e-8, "{alive}");
 }
 
 #[test]
@@ -1446,17 +1544,27 @@ fn rates_credit_rollback_matches_forward_state_prices() {
             std::slice::from_ref(&coupon),
         )
         .expect("price");
-    // The floating increment is negative here. Assert its price separately
-    // to catch a missed reset even when the unit zero dominates.
+    // Isolate the interior fold from the unconditional redemption.
     let reset = tree
         .price_with_node_coupons(
             LatticeSpread::continuous(oas_bp),
             &TerminalClaim(0.),
-            &[coupon],
+            std::slice::from_ref(&coupon),
         )
         .expect("pure reset");
     assert!((reset - 2.4071955111530144).abs() < 1e-12, "reset {reset}");
     assert!((price - 3.121846231040699).abs() < 1e-12, "price {price}");
+    // Offline Decimal forward propagation at 36 and 52 digits, with
+    // survival on every interval. USD 1e-12 allows binary64 roundoff.
+    let spread = LatticeSpread::continuous(oas_bp);
+    let interest = tree
+        .price_with_node_coupons(spread, &AliveClaim(0.), std::slice::from_ref(&coupon))
+        .expect("full coupon");
+    let combined = tree
+        .price_with_node_coupons(spread, &AliveClaim(1.), &[coupon])
+        .expect("coupon and redemption");
+    assert!((interest - 2.2671563053181485).abs() < 1e-12, "{interest}");
+    assert!((combined - 2.889943720122283).abs() < 1e-12, "{combined}");
 }
 
 #[test]

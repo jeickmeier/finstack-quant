@@ -1572,6 +1572,13 @@
               },
               "type": "array"
             },
+            "fit_fingerprint": {
+              "description": "Canonical digest of the index, original exposures and fitted quote binding.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "id": {
               "$ref": "#/$defs/Id"
             },
@@ -3919,6 +3926,10 @@
           "$ref": "#/$defs/Id",
           "description": "Discount role used to value premium, protection and settlement."
         },
+        "exposure_fingerprint": {
+          "description": "Canonical digest of the exact market ID, original exposures and hazard roles.",
+          "type": "string"
+        },
         "id": {
           "description": "Authored identifier selected by trades using this fitted law.",
           "type": "string"
@@ -3954,6 +3965,7 @@
         "id",
         "quote_id",
         "index_id",
+        "exposure_fingerprint",
         "series",
         "index_version",
         "maturity",

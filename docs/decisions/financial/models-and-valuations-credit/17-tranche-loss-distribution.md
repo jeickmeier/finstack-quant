@@ -261,7 +261,16 @@ contractual terms. Selecting a numeric source requires a market origin
 and an authorized fingerprint for each copula. Different numeric laws at
 one maturity can share a source only by explicit election of the same
 curve and origin. A fit retains ordered quote IDs, market origin and
-contract identity. Trial knots must use the prepared curve ID. An
+contract identity. The [fitted curve](../../../../finstack-quant/core/src/market_data/term_structures/base_correlation.rs)
+retains a fingerprint of the index, original exposure and hazard roles,
+contract, ordered quotes and detachment grid. This survives removal of
+the index binding and market serialization. A 125-name fit cannot be
+reattached to a 100-name pool after an intermediate unbound state.
+Level shocks preserve this identity. A [Student-t fit](../../../../finstack-quant/core/src/market_data/context/student_t.rs)
+also records the original pool and hazard roles. Restoring a fit requires
+that pool to be present and match. A rebuilt pool with different
+exposures must explicitly select its numeric sources again.
+Trial knots must use the prepared curve ID. An
 unbound index remains usable as the pool for a new calibration target.
 [Calibration tests](../../../../finstack-quant/calibration/tests/calibration/base_correlation.rs)
 exercise explicit preparation with the selected target and law, protection
@@ -275,6 +284,55 @@ Recovery and hazard shocks preserve the fitted pool's obligors,
 original weights and source roles. These checks establish source
 selection. Independent calibration replay still needs the full original
 quote inputs and market snapshot.
+
+The [daily settlement worksheet](../../../../finstack-quant/calibration/benches/support/tranche_daily_reference.md)
+records the independent bootstrap and daily loss calculations for the
+3–7% tranche. Both calibration benchmarks passed on 2026-12-30 with the
+original tolerances for PV, CS01, correlation delta, jump to default and
+par spread.
+
+The [conditional count calculation](../../../../finstack-quant/valuations/credit/src/cds_tranche/pricing/heterogeneous.rs)
+keeps the full grid and work preflights. After those checks the count
+recurrence can collect all states with the same terminal payoff in one
+absorbing state. This applies at the upper end for defaults and at the
+lower end when counting survivors. The 50-name dispersion case used
+6,062,368,032 visits for 1,825 daily closes.
+
+The [senior 40–80% case](../../../../finstack-quant/valuations/credit/tests/performance/tranches.rs)
+with 125 distinct issuer probabilities exceeds the standard 20 billion
+state visits. The default case checks rejection. A separate 200 billion
+visit run used 91,114,164,288 visits and matched the independent
+USD 2,149,562.2534571253 value within the original USD 0.38064709 bound.
+Both runs retain the same numerical accuracy, dates and credit inputs.
+
+For the 125-name 3–7% case, the Gaussian attachment and detachment
+correlations are identical and recovery is uncapped. Both loss caps can
+use the same conditional count distribution. Each cap retains its own
+error estimate. This case used 16,139,149,144 visits under the standard
+limit.
+
+For the [four-name Student-t control](../../../../finstack-quant/valuations/credit/benches/cds_tranche_pricing.rs),
+one default erases the 3–7% tranche. The offline calculation therefore
+integrates the product of the four conditional survival probabilities.
+It uses 48 degrees of freedom and 25% correlation. Independent scale and
+factor rules (Laguerre 80 with Hermite 96 and Laguerre 112 with Legendre
+192 over [−11,11]) agree within USD 0.000001. The previous close sets
+the day's premium balance under [CREDIT-18 §4](18-tranche-projection.md).
+Enumerating possible first-default dates with premium earned through the
+default day confirms USD 1,975,252.567649 premium against
+USD 2,352,729.759879 protection. The USD −377,477.192230 reference
+has a USD 0.13 allowance including the premium effect of the 1e−8 loss
+tolerance. The control checks rejection at 100 million factor evaluations
+before pricing with a separate 300 million evaluation limit.
+
+The [archived financial references](../../../../finstack-quant/valuations/credit/tests/fixtures/valuation_b4_tranche_reference.json)
+retain their original targets and bounds. The [current exact-bit checks](../../../../finstack-quant/valuations/credit/tests/fixtures/tranche_replay_c2.json)
+use the current canonical hash format and conditional default probabilities.
+The new calculation avoids subtracting nearly equal survival probabilities.
+Independent SciPy evaluation of the 330,939 conditional probabilities gave
+a maximum absolute difference of 4.44 × 10⁻¹⁶. The reproducibility checks
+cover the same 4,158 Gaussian probes and 6,804 cap values on Apple Silicon.
+Numerical comparisons run on every supported target.
 
 The live projection uses the surviving count divided by original count
 for a homogeneous pool and a compensated sum of surviving original

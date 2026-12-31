@@ -82,6 +82,35 @@ fn exchange_inputs(
     })
 }
 
+/// Cash fixing, sensitivity to the active quote and foreign discount to
+/// its value date. Same-day quotes require no curves or volatility.
+fn expiry_spot(inst: &FxOption, curves: &MarketContext, as_of: Date) -> Result<(f64, f64, f64)> {
+    let quote = input_request(inst, curves, as_of).spot()?;
+    match inst.spot_basis {
+        crate::FxSpotBasis::ValueDate { date } if date != as_of => inst.spot_basis.cash_rate(
+            quote,
+            curves
+                .get_discount(inst.domestic_discount_curve_id.as_str())?
+                .as_ref(),
+            curves
+                .get_discount(inst.foreign_discount_curve_id.as_str())?
+                .as_ref(),
+            as_of,
+        ),
+        _ => Ok((quote, 1.0, 1.0)),
+    }
+}
+
+fn spot_time(inst: &FxOption, as_of: Date) -> Result<f64> {
+    match inst.spot_basis {
+        crate::FxSpotBasis::Cash => Ok(0.0),
+        crate::FxSpotBasis::ValueDate { date } => {
+            inst.day_count
+                .year_fraction(as_of, date, Default::default())
+        }
+    }
+}
+
 pub(crate) fn compute_pv(inst: &FxOption, curves: &MarketContext, as_of: Date) -> Result<Money> {
     match option_state(inst, as_of)? {
         OptionState::Closed => return Ok(Money::from((0_i64, inst.quote_currency))),
@@ -91,7 +120,14 @@ pub(crate) fn compute_pv(inst: &FxOption, curves: &MarketContext, as_of: Date) -
                 base_amount * (inputs.spot * inputs.df_foreign - inst.strike * inputs.df_domestic);
             return Money::from_model_value(amount, inst.quote_currency);
         }
-        OptionState::CashDue | OptionState::Live => {}
+        OptionState::CashDue => {
+            let (spot, ..) = expiry_spot(inst, curves, as_of)?;
+            return Money::from_model_value(
+                inst.option_type.intrinsic(spot, inst.strike) * inst.notional.amount(),
+                inst.quote_currency,
+            );
+        }
+        OptionState::Live => {}
     }
     let signed_notional = inst.notional.amount() * inst.delivery.position_sign();
     let FxOptionInputs {
@@ -212,13 +248,7 @@ fn exchange_greeks(
     let delivery_time = inst
         .day_count
         .year_fraction(as_of, date, Default::default())?;
-    let spot_time = match inst.spot_basis {
-        crate::FxSpotBasis::Cash => 0.0,
-        crate::FxSpotBasis::ValueDate { date } => {
-            inst.day_count
-                .year_fraction(as_of, date, Default::default())?
-        }
-    };
+    let spot_time = spot_time(inst, as_of)?;
     let adjusted_forward = if inst.delta_convention.premium_currency == inst.base_currency {
         base_amount * inst.strike / inputs.forward_rate()
     } else {
@@ -254,7 +284,7 @@ pub(crate) fn compute_greeks(
         OptionState::Live => {}
         OptionState::CashDue => {
             // The cash payoff is due today. Use the midpoint of its two slopes at the strike.
-            let spot = input_request(inst, curves, as_of).spot()?;
+            let (spot, conversion, spot_base_df) = expiry_spot(inst, curves, as_of)?;
             let call_slope = match spot.total_cmp(&inst.strike) {
                 std::cmp::Ordering::Less => 0.0,
                 std::cmp::Ordering::Equal => 0.5,
@@ -271,11 +301,14 @@ pub(crate) fn compute_greeks(
                 } else {
                     delta
                 };
+            let bridge_rho = spot_time(inst, as_of)? * spot * delta * 0.0001;
             return Ok(FxOptionGreeks {
-                delta,
+                delta: delta * conversion,
                 delta_forward: delta,
-                delta_premium_adjusted_spot: adjusted,
+                delta_premium_adjusted_spot: adjusted / spot_base_df,
                 delta_premium_adjusted_forward: adjusted,
+                rho_domestic_bp: -bridge_rho,
+                rho_foreign_bp: bridge_rho,
                 ..FxOptionGreeks::default()
             });
         }
@@ -294,41 +327,37 @@ pub(crate) fn compute_greeks(
             "live FX option Greeks are unavailable at zero expiry".into(),
         ));
     }
+    let day_count = inst.day_count;
+    let spot_time = spot_time(inst, as_of)?;
     let spot_base_df = match inst.spot_basis {
         crate::FxSpotBasis::Cash => 1.0,
         crate::FxSpotBasis::ValueDate { date } => curves
             .get_discount(inst.foreign_discount_curve_id.as_str())?
             .df_between_dates(as_of, date)?,
     };
+    let scale = inst.notional.amount() * inst.delivery.position_sign();
+    let premium_in_base = inst.delta_convention.premium_currency == inst.base_currency;
     if inst.strike == 0.0 {
-        // A positive-time zero-strike call receives the underlying.
-        let call_probability = 1.0;
-        let signed_probability = if inst.option_type == OptionType::Call {
-            call_probability
-        } else {
-            call_probability - 1.0
-        };
+        // A zero-strike put pays nothing. A call receives the foreign
+        // balance, which also funds the entire hedge for a base premium.
+        if inst.option_type == OptionType::Put {
+            return Ok(FxOptionGreeks::default());
+        }
         let foreign_df = (-r_f * t).exp();
-        let domestic_df = (-r_d * t).exp();
-        let delta = foreign_df * signed_probability;
-        let forward = spot * foreign_df / domestic_df;
-        let premium_in_base = inst.delta_convention.premium_currency == inst.base_currency;
-        let scale = inst.notional.amount() * inst.delivery.position_sign();
-        let pv = scale * spot * foreign_df * signed_probability;
+        let pv = scale * spot * foreign_df;
         return Ok(FxOptionGreeks {
-            delta: delta * scale * spot_conversion,
-            delta_forward: signed_probability * scale,
+            delta: foreign_df * scale * spot_conversion,
+            delta_forward: scale,
             delta_premium_adjusted_spot: if premium_in_base {
-                inst.strike / spot * domestic_df * signed_probability * scale / spot_base_df
+                0.0
             } else {
-                delta * scale / spot_base_df
+                foreign_df * scale / spot_base_df
             },
-            delta_premium_adjusted_forward: if premium_in_base {
-                inst.strike / forward * signed_probability * scale
-            } else {
-                signed_probability * scale
-            },
-            rho_foreign_bp: -t * pv * 0.0001,
+            delta_premium_adjusted_forward: if premium_in_base { 0.0 } else { scale },
+            // The cash spot includes the domestic / foreign discount
+            // ratio to the quote date, even when no strike is payable.
+            rho_domestic_bp: -spot_time * pv * 0.0001,
+            rho_foreign_bp: (spot_time - t) * pv * 0.0001,
             theta: r_f * pv / inst.metric_pricing_overrides.theta_days_per_year(),
             ..Default::default()
         });
@@ -350,18 +379,16 @@ pub(crate) fn compute_greeks(
     })?;
     let (d1, d2) =
         finstack_quant_models::closed_form::d1_d2(spot, inst.strike, r_d, sigma, t, r_f)?;
-    let cdf_d1 = finstack_quant_core::math::special_functions::norm_cdf(d1)?;
-    let cdf_d2 = finstack_quant_core::math::special_functions::norm_cdf(d2)?;
+    // Use the put tail directly. Subtracting one from a positive-tail
+    // CDF loses the entire hedge once the CDF rounds to one.
+    let sign = match inst.option_type {
+        OptionType::Call => 1.0,
+        OptionType::Put => -1.0,
+    };
+    let delta_forward_unit =
+        sign * finstack_quant_core::math::special_functions::norm_cdf(sign * d1)?;
+    let signed_cdf_d2 = sign * finstack_quant_core::math::special_functions::norm_cdf(sign * d2)?;
     let exp_rd_t = (-r_d * t).exp();
-    let delta_forward_unit = match inst.option_type {
-        OptionType::Call => cdf_d1,
-        OptionType::Put => cdf_d1 - 1.0,
-    };
-    let signed_cdf_d2 = match inst.option_type {
-        OptionType::Call => cdf_d2,
-        OptionType::Put => cdf_d2 - 1.0,
-    };
-    let premium_in_base = inst.delta_convention.premium_currency == inst.base_currency;
     let delta_premium_adjusted_spot_unit = if premium_in_base {
         (inst.strike / spot) * exp_rd_t * signed_cdf_d2 / spot_base_df
     } else {
@@ -374,19 +401,11 @@ pub(crate) fn compute_greeks(
         delta_forward_unit
     };
 
-    let scale = inst.notional.amount() * inst.delivery.position_sign();
-    let day_count = inst.day_count;
     let delivery_scale = day_count.year_fraction(
         as_of,
         inst.delivery.value_date(inst.expiry),
         Default::default(),
     )? / t;
-    let spot_time = match inst.spot_basis {
-        crate::FxSpotBasis::Cash => 0.0,
-        crate::FxSpotBasis::ValueDate { date } => {
-            day_count.year_fraction(as_of, date, Default::default())?
-        }
-    };
     let bridge_rho = spot_time * spot * greeks_unit.get_delta() * scale * 0.0001;
     Ok(FxOptionGreeks {
         delta: greeks_unit.get_delta() * scale * spot_conversion,
@@ -536,6 +555,42 @@ mod delegation_tests {
 
         assert!((via_pricer.amount() - via_instrument.amount()).abs() < 1e-10);
         assert_eq!(via_pricer.currency(), via_instrument.currency());
+    }
+
+    #[test]
+    fn deep_put_preserves_both_hedge_tails() {
+        // Offline 100-digit Gaussian integrals at S=1.20, K=0.30, one
+        // ACT/365F year, 3% USD, 1% EUR, 15% vol and EUR 1m. Allow
+        // 1e-12 relative for normal-tail and curve rounding.
+        let as_of = date!(2025 - 01 - 01);
+        let mut put = build_option(date!(2026 - 01 - 01));
+        put.option_type = OptionType::Put;
+        put.strike = 0.30;
+        let market = build_market(as_of);
+        let quote = compute_greeks(&put, &market, as_of).unwrap();
+        put.delta_convention = FxDeltaConvention::new(Currency::EUR);
+        let base = compute_greeks(&put, &market, as_of).unwrap();
+        for (actual, expected) in [
+            (quote.delta, -1.672_564_007_702_678_7e-15_f64),
+            (quote.delta_forward, -1.689_373_555_439_056_3e-15),
+            (
+                quote.delta_premium_adjusted_forward,
+                -1.689_373_555_439_056_3e-15,
+            ),
+            (
+                base.delta_premium_adjusted_spot,
+                -1.698_953_813_344_216_5e-15,
+            ),
+            (
+                base.delta_premium_adjusted_forward,
+                -1.716_028_583_036_610_3e-15,
+            ),
+        ] {
+            assert!(
+                (actual - expected).abs() < 1e-12 * expected.abs(),
+                "{actual}"
+            );
+        }
     }
 
     #[test]
@@ -1005,12 +1060,44 @@ mod delegation_tests {
             base_premium.delta_premium_adjusted_forward
         );
 
+        // Cash due today with a T+2 spot quote. Independent decimal
+        // valuation using the 0.98 USD / 0.99 EUR bridge gives cash FX
+        // 1.187878787878... and reverses exercise at strike 1.19. The
+        // rate sensitivities cover only the two days to the quote date.
+        let mut today = call.clone();
+        today.delivery = FxOptionDelivery::CashAtExpiry;
+        today.expiry = as_of;
+        today.strike = 1.19;
+        today.vol_surface_id = CurveId::new("UNUSED");
+        today.instrument_pricing_overrides = InstrumentPricingOverrides::default();
+        assert_eq!(compute_pv(&today, &market, as_of).unwrap().amount(), 0.);
+        today.option_type = OptionType::Put;
+        let put_pv = compute_pv(&today, &market, as_of).unwrap();
+        // Allow 1e-8 USD or EUR on a million-unit trade for curve and
+        // intrinsic rounding, and 1e-12 USD per bp on the local rhos.
+        assert!((put_pv.amount() - 2_121.212_121_212_121).abs() < 1e-8);
+        let put = compute_greeks(&today, &market, as_of).unwrap();
+        assert!((put.delta + 989_898.989_898_989_9).abs() < 1e-8);
+        assert_eq!(put.delta_forward, -1_000_000.);
+        assert!((put.delta_premium_adjusted_spot + 1_010_101.010_101_010_1).abs() < 1e-8);
+        assert!((put.rho_domestic_bp - 0.659_932_659_932_659_9).abs() < 1e-12);
+        assert!((put.rho_foreign_bp + 0.659_932_659_932_659_9).abs() < 1e-12);
+        today.delta_convention = FxDeltaConvention::new(Currency::EUR);
+        let base = compute_greeks(&today, &market, as_of).unwrap();
+        assert!((base.delta_premium_adjusted_forward + 1_001_785.714_285_714_3).abs() < 1e-8);
+        assert!((base.delta_premium_adjusted_spot + 1_011_904.761_904_761_9).abs() < 1e-8);
+
         // Zero-strike ValueDate call (cash-settled, quote-currency premium; delivery=182/360 => df_for=0.96):
         // delta = 1_000_000 * 0.96 * (0.98 / 0.99), delta_spot = 1_000_000 * 0.96 / 0.99.
         call.delivery = FxOptionDelivery::CashAtExpiry;
         call.expiry = delivery;
         call.strike = 0.0;
         let zero_strike = compute_greeks(&call, &market, as_of).expect("zero-strike greeks");
+        // Offline decimal sensitivities of the EUR balance in USD per bp.
+        // The USD leg runs to spot (2 days), EUR from spot to cash (180).
+        // Allow 1e-12 relative order for curve logarithms and annualization.
+        assert!((zero_strike.rho_domestic_bp + 0.633_535_353_535_353_5).abs() < 1e-12);
+        assert!((zero_strike.rho_foreign_bp + 57.018_181_818_181_816).abs() < 1e-11);
         assert!(
             (zero_strike.delta - 950_303.030_303_030_3).abs() < 1e-6,
             "zero-strike delta={}",

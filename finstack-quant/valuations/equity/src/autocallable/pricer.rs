@@ -233,7 +233,14 @@ impl AutocallableMcPricer {
             ));
         }
         let history = observed_history(inst, inst.initial_level, as_of)?;
-        let n_past = history.observed;
+        let future = &inst.observations[history.observed..];
+        // Future payoff terms describe contingent amounts only. Check any
+        // recorded disposition before converting the rows to those terms.
+        for row in future {
+            if let (Some(status), Some(due)) = (row.coupon_status, row.payment_date) {
+                PaymentDisposition::payable(Some(status), due, as_of)?;
+            }
+        }
         let past_min_spot = history.min_spot;
         let prior_memory_coupons = history.unpaid_memory;
         let mut fixed_coupons = Money::zero(inst.notional.currency());
@@ -287,7 +294,6 @@ impl AutocallableMcPricer {
         let disc_curve = curves.get_discount(inst.discount_curve_id.as_str())?;
         let initial_spot = finstack_quant_valuations_core::instruments::pricing::market_inputs::scalar_price_amount(curves.get_price(&inst.spot_id)?,inst.notional.currency())?;
         let s0 = inst.initial_level.unwrap_or(initial_spot);
-        let future = &inst.observations[n_past..];
         let future_dates: Vec<_> = future.iter().map(|row| row.date).collect();
 
         let q = finstack_quant_valuations_core::instruments::pricing::market_inputs::resolve_optional_dividend_yield(

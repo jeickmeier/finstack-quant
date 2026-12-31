@@ -37,8 +37,7 @@ use finstack_quant_models::trees::tree_framework::{
     CallCap, CallExercise, LatticeSpread, NodeClaim, NodeState, TreeValuator,
 };
 use finstack_quant_models::trees::two_factor_rates_credit::{
-    NodeCoupon, RatesCreditCalibrationTargets, RatesCreditConfig, RatesCreditPathState,
-    RatesCreditTree,
+    NodeCoupon, RatesCreditCalibrationTargets, RatesCreditConfig, RatesCreditTree,
 };
 use finstack_quant_models::types::{OptionMarketParams, OptionType};
 use std::hint::black_box;
@@ -127,17 +126,10 @@ impl TreeValuator for Schedule {
         &self,
         state: &NodeState,
         continuation_value: f64,
-        _dt: f64,
+        dt: f64,
     ) -> finstack_quant_core::Result<NodeClaim> {
-        if self.joint {
-            state
-                .hazard_rate
-                .filter(|h| h.is_finite() && *h >= 0.0)
-                .ok_or_else(|| {
-                    finstack_quant_core::Error::Validation(
-                        "joint lattice requires a nonnegative hazard rate".into(),
-                    )
-                })?;
+        // A joint payment is due only on survival, with zero recovery.
+        let hold = if self.joint {
             state
                 .df
                 .filter(|d| d.is_finite() && *d > 0.0)
@@ -146,9 +138,12 @@ impl TreeValuator for Schedule {
                         "joint lattice requires a positive discount factor".into(),
                     )
                 })?;
-        }
+            state.survival_weighted(continuation_value, dt)?
+        } else {
+            continuation_value
+        };
         Ok(NodeClaim {
-            hold: continuation_value,
+            hold,
             ..self.claims[state.step]
         })
     }
@@ -511,7 +506,25 @@ fn bench_rates_credit_2f_tree(c: &mut Criterion) {
     });
 
     // 2 & 3. price_50 and price_100
-    for &(label, steps) in &[("price_50", 50_usize), ("price_100", 100_usize)] {
+    // Offline Decimal (36 and 52 digits). Fit the two marginal state-price
+    // sums, floor negative hazards, then propagate surviving mass with 30%
+    // correlated Bernoulli moves and 50 bp continuous spread. The par call
+    // caps ex-coupon value at each annual date in a separate backward solve.
+    // The 1e-8 unit-price tolerance allows binary64 fit and rollback errors.
+    for &(label, steps, straight, callable) in &[
+        (
+            "price_50",
+            50_usize,
+            0.919_418_531_346_396,
+            0.911_613_673_708_552_8,
+        ),
+        (
+            "price_100",
+            100_usize,
+            0.919_433_949_959_275_4,
+            0.911_685_162_640_970_8,
+        ),
+    ] {
         let joint_evals = (steps * (steps + 1) * (2 * steps + 1) / 6) as u64;
         group.throughput(Throughput::Elements(joint_evals));
         group.bench_with_input(BenchmarkId::from_parameter(label), &steps, |b, &steps| {
@@ -546,8 +559,11 @@ fn bench_rates_credit_2f_tree(c: &mut Criterion) {
             let p2 = tree
                 .price_with_node_coupons(LatticeSpread::continuous(50.0), &callable_valuator, &[])
                 .expect("2F callable repeat");
-            // Log-linear 6% schedule, 50 bp continuously compounded spread.
-            assert!((straight_pv - 1.039_287_844_011_344_9).abs() < 1e-8);
+            assert!(
+                (straight_pv - straight).abs() < 1e-8,
+                "straight: {straight_pv}"
+            );
+            assert!((p1 - callable).abs() < 1e-8, "callable: {p1}");
             assert!(p1.is_finite() && p1 > 0.0 && p1 < straight_pv);
             assert_eq!(p1.to_bits(), p2.to_bits());
 
@@ -603,10 +619,15 @@ fn bench_rates_credit_2f_tree(c: &mut Criterion) {
         valuator.claims[20].cashflow = 0.046_027_859_908_716_94;
         valuator.claims[30].cashflow = 0.049_520_437_169_980_89;
         valuator.claims[40].cashflow = 0.049_520_437_169_980_89;
-        let p_no_coupons = tree
+        let fixed_pv = tree
             .price_with_node_coupons(LatticeSpread::continuous(50.0), &valuator, &[])
             .expect("2F no node coupons");
-        assert!((p_no_coupons - 0.977_243_687_028_423_2).abs() < 1e-8);
+        // Same independent state prices, weighting each fixing at reset
+        // by its rate-node forward and carrying it to payment on survival.
+        assert!(
+            (fixed_pv - 0.861_213_657_406_017_7).abs() < 1e-8,
+            "fixed: {fixed_pv}"
+        );
         let mut valuator = Schedule::new(50, 1.0, true);
         valuator.claims[10].cashflow = 0.035_619_708_799_623_284;
         let p1 = tree
@@ -616,12 +637,16 @@ fn bench_rates_credit_2f_tree(c: &mut Criterion) {
             .price_with_node_coupons(LatticeSpread::continuous(50.0), &valuator, &coupons)
             .expect("2F node coupons repeat");
         assert!(
+            (p1 - 0.860_466_861_373_829_2).abs() < 1e-8,
+            "floating: {p1}"
+        );
+        assert!(
             p1.is_finite() && p1 > 0.5 && p1 < 1.2,
             "unexpected 2F FRN price: {p1}"
         );
         assert!(
-            p1 < p_no_coupons - 1e-6,
-            "folded coupons at positive correlation: {p1} vs {p_no_coupons}"
+            p1 < fixed_pv - 1e-6,
+            "folded coupons at positive correlation: {p1} vs {fixed_pv}"
         );
         assert_eq!(p1.to_bits(), p2.to_bits());
 
@@ -665,14 +690,16 @@ fn bench_rates_credit_2f_tree(c: &mut Criterion) {
                 std::slice::from_ref(&det_coupon),
             )
             .expect("2F zero-vol folded");
-        // Independent unit-claim worksheet. The fold embeds survival
-        // over four interior quarters and discounts the payment with OAS.
+        // The gross coupon covers 1.25 years. Independent Decimal DCF
+        // through all seven quarters with integrated discount 0.06875,
+        // 2.5% annual hazard and 50 bp continuous spread.
         let mut direct = Schedule::new(det_steps, 0.0, true);
-        direct.claims[pay_step].cashflow = 0.052_828_705_606_674_25;
-        assert!((folded_det - 0.048_889_111_832_310_44).abs() < 1e-8);
+        direct.claims[pay_step].cashflow = 0.054_166_070_656_256_79;
+        assert!((folded_det - 0.047_980_981_314_291_474).abs() < 1e-8);
         let direct_det = det_tree
             .price_with_node_coupons(LatticeSpread::continuous(50.0), &direct, &[])
             .expect("2F zero-vol direct");
+        assert!((direct_det - 0.047_980_981_314_291_474).abs() < 1e-8);
         assert!(
             (folded_det - direct_det).abs() < 1e-8 && folded_det > 0.0,
             "zero-vol folded coupon mismatch: folded={folded_det}, direct={direct_det}"
@@ -697,29 +724,23 @@ fn bench_rates_credit_2f_tree(c: &mut Criterion) {
         let mut tree = RatesCreditTree::new(rates_credit_config(50));
         tree.calibrate(&targets).expect("2F calibrate");
 
-        let sample_all =
-            |tree: &RatesCreditTree, path: &mut Vec<RatesCreditPathState>| -> (f64, f64) {
-                let mut sum_df = 0.0_f64;
-                let mut sum_sp = 0.0_f64;
-                for path_idx in 0..2048_u64 {
-                    tree.sample_path_into(42, path_idx, false, path)
-                        .expect("sample 2F path");
-                    let mut df_prod = 1.0_f64;
-                    let mut sp_prod = 1.0_f64;
-                    for state in &path[..50] {
-                        df_prod *= state.departing().expect("departing node").discount_to_next;
-                        sp_prod *= state.departing().expect("departing node").survival_to_next;
-                    }
-                    sum_df += df_prod;
-                    sum_sp += sp_prod;
-                    black_box(&*path);
-                }
-                (sum_df / 2048.0, sum_sp / 2048.0)
-            };
+        // Check aggregate marginals with production rollbacks. Sample
+        // addresses below independently test the path generator.
+        let df = tree
+            .price_with_node_coupons(LatticeSpread::continuous(0.0), &ZeroCouponValuator, &[])
+            .expect("2F risk-free ZCB");
+        let (_, outcomes) = tree
+            .price_with_outcomes(
+                LatticeSpread::continuous(0.0),
+                &Schedule::new(50, 1.0, true),
+                &[],
+            )
+            .expect("2F surviving principal");
+        assert!((df - FIVE_YEAR_DF).abs() < 1e-8);
+        assert!((outcomes.maturity - 0.869_358_235_398_805_9).abs() < 1e-8);
+
         let mut path = Vec::with_capacity(51);
         let mut replay = Vec::with_capacity(51);
-        let mut sum_df = 0.0_f64;
-        let mut sum_sp = 0.0_f64;
         for path_idx in 0..2048_u64 {
             tree.sample_path_into(42, path_idx, false, &mut path)
                 .expect("sample 2F path");
@@ -746,8 +767,19 @@ fn bench_rates_credit_2f_tree(c: &mut Criterion) {
                     < 1e-10
             );
             assert!(path[50].interval.is_none());
-            let mut df_prod = 1.0_f64;
-            let mut sp_prod = 1.0_f64;
+            // Offline Random123 Philox4x32-10, seed 42. Decimal OU
+            // transition cuts, branch order UU, UD, DU, DD.
+            let addresses = match path_idx {
+                0 => Some([(16, 13), (32, 23)]),
+                127 => Some([(11, 11), (25, 25)]),
+                1023 => Some([(14, 12), (31, 23)]),
+                2047 => Some([(8, 14), (20, 27)]),
+                _ => None,
+            };
+            if let Some([mid, end]) = addresses {
+                assert_eq!((path[25].rate_node, path[25].hazard_node), mid);
+                assert_eq!((path[50].rate_node, path[50].hazard_node), end);
+            }
             for (step, node) in path.iter().enumerate() {
                 assert_eq!(
                     node.interval,
@@ -755,26 +787,15 @@ fn bench_rates_credit_2f_tree(c: &mut Criterion) {
                         .expect("lattice state")
                         .interval
                 );
-                if step < 50 {
-                    df_prod *= node.departing().expect("departing node").discount_to_next;
-                    sp_prod *= node.departing().expect("departing node").survival_to_next;
-                }
             }
-            sum_df += df_prod;
-            sum_sp += sp_prod;
         }
-        let mean_df = sum_df / 2048.0;
-        let mean_sp = sum_sp / 2048.0;
-        const FIVE_YEAR_SP: f64 = 0.869_358_235_398_805_9;
-        assert!(
-            mean_df.is_finite() && (mean_df - FIVE_YEAR_DF).abs() < 0.02,
-            "2F sampled DF mismatch: {mean_df} vs {FIVE_YEAR_DF}"
-        );
-        assert!(
-            mean_sp.is_finite() && (mean_sp - FIVE_YEAR_SP).abs() < 0.02,
-            "2F sampled SP mismatch: {mean_sp} vs {FIVE_YEAR_SP}"
-        );
-        b.iter(|| black_box(sample_all(black_box(&tree), &mut path)));
+        b.iter(|| {
+            for path_idx in 0..2048_u64 {
+                tree.sample_path_into(42, path_idx, false, &mut path)
+                    .expect("sample 2F path");
+                black_box(&path);
+            }
+        });
     });
 
     group.finish();

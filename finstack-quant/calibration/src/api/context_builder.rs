@@ -54,9 +54,10 @@ pub(crate) fn build_initial_context(
     // 1. Apply prior curves and surfaces first so credit-index reconstruction
     //    (later, from `market_data`) can resolve hazard / base-correlation
     //    references out of the populated context.
+    let mut student_t_fits = Vec::new();
     for obj in prior {
         match obj {
-            PriorMarketObject::StudentTFit(fit) => ctx.insert_student_t_fit_mut(fit.clone())?,
+            PriorMarketObject::StudentTFit(fit) => student_t_fits.push(fit),
             PriorMarketObject::CapFloorHullWhiteModel(model) => {
                 ctx.insert_cap_floor_hw1f_mut(model.clone())?;
             }
@@ -166,10 +167,14 @@ pub(crate) fn build_initial_context(
         ctx.insert_fx_mut(matrix);
     }
 
-    // 4. Reconstruct credit indices last — `get_hazard` /
+    // 4. Reconstruct credit indices before fitted laws — `get_hazard` /
     //    `get_base_correlation` need every relevant curve already present.
     for credit_state in credit_states {
         ctx.insert_credit_index_state(credit_state)?;
+    }
+
+    for fit in student_t_fits {
+        ctx.insert_student_t_fit_mut(fit.clone())?;
     }
 
     // 5. Attach hierarchy if configured.

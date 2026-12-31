@@ -59,7 +59,7 @@ from finstack_quant.calibration.hull_white import (
     calibrate_hull_white_to_cap_floors,
     calibrate_hull_white_to_swaptions,
 )
-from finstack_quant.core.market_data import DiscountCurve, MarketContext
+from finstack_quant.core.market_data import CreditIndexData, DiscountCurve, MarketContext
 from finstack_quant.models.rates.hull_white import HullWhiteParams
 from finstack_quant.valuations.instruments import CapFloor, CdsTranche, Deposit, price_instrument
 
@@ -576,6 +576,26 @@ def _cdx_calibration_envelope() -> dict[str, Any]:
     return envelope
 
 
+def test_fitted_curve_keeps_its_pool_after_unbinding_and_restoration() -> None:
+    result = calibrate(_cdx_calibration_envelope())
+    assert result.success
+    market = MarketContext.from_json(result.market.to_json())
+    key = "CDX-NA-IG-46"
+    original = market.get_credit_index(key)
+    assert original.num_constituents == 125
+    assert original.correlation_bindings[0]["quote_ids"]
+    hazard = original.index_credit_curve
+    curve = original.base_correlation_curve
+    market.insert_credit_index(key, CreditIndexData(125, 0.4, hazard, curve, []))
+    restored = MarketContext.from_json(market.to_json())
+    before = restored.to_json()
+    with pytest.raises(ValueError, match="original tranche fit"):
+        restored.insert_credit_index(key, CreditIndexData(100, 0.4, hazard, curve, original.correlation_bindings))
+    assert restored.to_json() == before
+    restored.insert_credit_index(key, original)
+    assert restored.get_credit_index(key).correlation_bindings == original.correlation_bindings
+
+
 def test_restored_tranche_selects_the_quoted_index_version_and_maturity() -> None:
     envelope = _cdx_calibration_envelope()
     result = calibrate(envelope)
@@ -611,7 +631,13 @@ def test_student_t_fit_reprices_the_settled_quote_after_market_restoration() -> 
     result = calibrate(envelope)
     assert result.success
     market = MarketContext.from_json(result.market.to_json())
-    (fit,) = json.loads(market.to_json())["student_t_fits"]
+    stale = json.loads(market.to_json())
+    (fit,) = stale["student_t_fits"]
+    (pool,) = stale["credit_indices"]
+    assert pool["composition"]["num_constituents"] == 2
+    pool["composition"]["num_constituents"] = 3
+    with pytest.raises(ValueError, match=r"Student-t fit .*original credit pool"):
+        MarketContext.from_json(json.dumps(stale))
     assert fit["id"] == step["fit_id"]
     assert fit["quote_id"] == quote["id"]
     assert fit["degrees_of_freedom"] == pytest.approx(32.0, abs=1e-6, rel=0)

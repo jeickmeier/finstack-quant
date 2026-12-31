@@ -12,7 +12,7 @@ pub use finstack_quant_test_utils::assert::{approx_eq, in_range, relative_eq};
 use finstack_quant_valuations::instruments::credit_derivatives::CreditParams;
 use finstack_quant_valuations::instruments::credit_derivatives::cds::IsdaCdsSchedule;
 use finstack_quant_valuations::instruments::credit_derivatives::cds_index::{
-    CdsIndex, CdsIndexConstituent, CdsIndexParams,
+    CdsIndex, CdsIndexConstituent, CdsIndexParams, CdsIndexSettlement,
 };
 use finstack_quant_valuations::instruments::credit_derivatives::constants::isda::STANDARD_RECOVERY_SENIOR;
 use finstack_quant_valuations::instruments::{Instrument, PayReceive};
@@ -152,9 +152,18 @@ pub fn equal_weight_constituents(count: usize) -> Vec<CdsIndexConstituent> {
         .collect()
 }
 
-/// Create a standard single-curve index
+/// Explicitly confirm the roster and absence of unpaid event cash at this close.
+pub(super) fn no_events_at(as_of: Date) -> CdsIndexSettlement {
+    CdsIndexSettlement {
+        as_of,
+        events: vec![],
+        earned: vec![],
+    }
+}
+
+/// Create a standard single-curve index for its opening close.
 pub fn standard_single_curve_index(id: &str, start: Date, end: Date, notional: f64) -> CdsIndex {
-    CdsIndex::from_preset(
+    let mut index = CdsIndex::from_preset(
         &standard_cdx_params(),
         finstack_quant_valuations::instruments::credit_derivatives::cds::CdsTradeParams {
             id: id.into(),
@@ -168,7 +177,9 @@ pub fn standard_single_curve_index(id: &str, start: Date, end: Date, notional: f
             credit_curve_id: finstack_quant_core::types::CurveId::new("HZ-INDEX"),
         },
     )
-    .expect("valid test parameters")
+    .expect("valid test parameters");
+    index.settlement = Some(no_events_at(start));
+    index
 }
 
 /// Create a standard constituents-based index
@@ -179,22 +190,8 @@ pub fn standard_constituents_index(
     notional: f64,
     num_constituents: usize,
 ) -> CdsIndex {
-    CdsIndex::from_preset(
-        &standard_cdx_params(),
-        finstack_quant_valuations::instruments::credit_derivatives::cds::CdsTradeParams {
-            id: id.into(),
-            notional: Money::new(notional, Currency::USD).expect("valid money fixture"),
-            side: PayReceive::Pay,
-            include_valuation_date_cashflows: false,
-            start,
-            end,
-            recovery_rate: STANDARD_RECOVERY_SENIOR,
-            discount_curve_id: finstack_quant_core::types::CurveId::new("USD-OIS"),
-            credit_curve_id: finstack_quant_core::types::CurveId::new("HZ-INDEX"),
-        },
-    )
-    .expect("valid test parameters")
-    .with_constituents(equal_weight_constituents(num_constituents))
+    standard_single_curve_index(id, start, end, notional)
+        .with_constituents(equal_weight_constituents(num_constituents))
 }
 
 /// Price a single metric and check the public string keys used for spread sensitivities.

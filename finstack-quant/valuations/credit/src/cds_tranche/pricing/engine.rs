@@ -7,10 +7,14 @@ use crate::cds_tranche::CdsTranche;
 use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule};
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::term_structures::{
+    CreditIndexData, TrancheCorrelationBinding,
+};
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::math::units::BASIS_POINTS_PER_UNIT;
 use finstack_quant_core::money::Money;
+use finstack_quant_core::types::CurveId;
 use finstack_quant_core::{Error, InputError, Result};
 use finstack_quant_models::correlation::{ConditionalDefault, CopulaSpec, PreparedMarginal};
 use std::sync::Arc;
@@ -292,7 +296,7 @@ impl CdsTranchePricer {
         tranche: &CdsTranche,
         market_ctx: &MarketContext,
         as_of: Date,
-    ) -> Result<Arc<finstack_quant_core::market_data::term_structures::CreditIndexData>> {
+    ) -> Result<Arc<CreditIndexData>> {
         let index_error = |error| match error {
             Error::Input(InputError::NotFound { id }) if id == tranche.credit_index_id.as_str() => {
                 InputError::NotFound {
@@ -327,15 +331,10 @@ impl CdsTranchePricer {
                 tranche.maturity,
             )
             .map_err(index_error)?;
-        let fingerprint = self.copula_spec.fingerprint()?;
-        if !index.correlation_bindings().iter().any(|binding| {
-            binding.series == tranche.series
-                && binding.index_version == tranche.index_version
-                && binding.maturity == tranche.maturity
-                && binding.market_origin <= as_of
-                && binding.curve_id == *index.base_correlation_curve().id()
-                && binding.copula_fingerprint == fingerprint
-        }) {
+        if self
+            .selected_binding(&index, tranche, as_of, index.base_correlation_curve().id())?
+            .is_none()
+        {
             return Err(Error::Validation(format!(
                 "Tranche {} has no dated binding for the selected copula and curve {}",
                 tranche.id,
@@ -343,6 +342,24 @@ impl CdsTranchePricer {
             )));
         }
         Ok(index)
+    }
+
+    pub(super) fn selected_binding<'a>(
+        &self,
+        index: &'a CreditIndexData,
+        tranche: &CdsTranche,
+        as_of: Date,
+        source: &CurveId,
+    ) -> Result<Option<&'a TrancheCorrelationBinding>> {
+        let fingerprint = self.copula_spec.fingerprint()?;
+        Ok(index.correlation_bindings().iter().find(|binding| {
+            binding.series == tranche.series
+                && binding.index_version == tranche.index_version
+                && binding.maturity == tranche.maturity
+                && binding.market_origin <= as_of
+                && &binding.curve_id == source
+                && binding.copula_fingerprint == fingerprint
+        }))
     }
 
     pub(super) fn prepare_projection_inputs(

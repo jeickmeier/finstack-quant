@@ -26,9 +26,9 @@ class CdsIndex(_FactoryOnly):
     Priced against a single index hazard curve (``pricing="single_curve"``, a
     synthetic CDS) or by expanding into weighted constituents
     (``pricing="constituents"``). In named mode ``index_factor`` must equal
-    the surviving original weight. Reduced exposure requires a dated
-    settlement record for pricing. Construct via :meth:`CdsIndex.from_preset` (the
-    preferred way for standardized indices), :meth:`CdsIndex.builder`,
+    the surviving original weight. Pricing requires a settlement record
+    dated at valuation close, including at full exposure. Construct via
+    :meth:`CdsIndex.from_preset` for standardized indices, :meth:`CdsIndex.builder`,
     :meth:`CdsIndex.example` or :meth:`CdsIndex.from_json`. Every public Rust
     field is readable as a property. Request ``"par_spread"`` (basis points),
     ``"risky_pv01"`` (premium PV per basis point), and ``"cs01"`` (PV
@@ -343,6 +343,7 @@ class CdsIndex(_FactoryOnly):
         ...         "credit_curve_id": "CDX.NA.IG.HAZARD",
         ...     },
         ... )
+        >>> idx = idx.to_builder().settlement({"as_of": "2024-06-20", "events": [], "earned": []}).build()
         >>> (idx.convention, idx.num_constituents, idx.index_factor)
         ('isda_na', 125, 1.0)
         """

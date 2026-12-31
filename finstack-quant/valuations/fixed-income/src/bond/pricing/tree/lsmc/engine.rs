@@ -87,6 +87,23 @@ impl BondLsmcConfig {
         Ok(config)
     }
 
+    /// Independent exercise, make-whole and valuation domains, in that order.
+    pub(super) fn stage_seeds(self, bond: &Bond) -> Result<[u64; 3]> {
+        let train_seed = mix_seed(self.seed, derive_seed(&bond.id, TRAINING_DOMAIN));
+        let make_whole_seed =
+            mix_seed(self.seed, derive_seed(&bond.id, MAKE_WHOLE_TRAINING_DOMAIN));
+        let pricing_seed = mix_seed(self.seed, derive_seed(&bond.id, PRICING_DOMAIN));
+        if train_seed == pricing_seed
+            || train_seed == make_whole_seed
+            || make_whole_seed == pricing_seed
+        {
+            return Err(Error::Internal(
+                "bond hazard LSMC seed domains collided".into(),
+            ));
+        }
+        Ok([train_seed, make_whole_seed, pricing_seed])
+    }
+
     pub(super) fn validate(self) -> Result<()> {
         if self.paths < 2 {
             return Err(Error::Validation(
@@ -189,20 +206,7 @@ fn simulate(
     if !exercise_today && let Some(today) = template.exercise.first_mut() {
         today.clear();
     }
-    let train_seed = mix_seed(config.seed, derive_seed(&bond.id, TRAINING_DOMAIN));
-    let make_whole_seed = mix_seed(
-        config.seed,
-        derive_seed(&bond.id, MAKE_WHOLE_TRAINING_DOMAIN),
-    );
-    let pricing_seed = mix_seed(config.seed, derive_seed(&bond.id, PRICING_DOMAIN));
-    if train_seed == pricing_seed
-        || train_seed == make_whole_seed
-        || make_whole_seed == pricing_seed
-    {
-        return Err(Error::Internal(
-            "bond hazard LSMC seed domains collided".into(),
-        ));
-    }
+    let [train_seed, make_whole_seed, pricing_seed] = config.stage_seeds(bond)?;
 
     let pricing_estimators = config.paths;
     let pricing_simulated_paths = simulated_path_count(pricing_estimators, config.antithetic)?;
@@ -531,6 +535,6 @@ pub(super) fn physical_path_identity(physical: usize, antithetic: bool) -> (u64,
 }
 
 #[inline]
-pub(super) fn mix_seed(left: u64, right: u64) -> u64 {
+fn mix_seed(left: u64, right: u64) -> u64 {
     left.rotate_left(17) ^ right.wrapping_mul(0x9e37_79b9_7f4a_7c15)
 }

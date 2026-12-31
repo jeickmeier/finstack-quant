@@ -3,7 +3,7 @@
   "source_revision": "7e82fd03ad98346727769e88dd5ac5d84b56e9fc",
   "audit_date": "2026-11-05",
   "inventory_date": "2026-12-30",
-  "inventory_base_revision": "078c4ec307eda27743fefd16a7dd8c06a4d150d2",
+  "inventory_base_revision": "c1a87e4780e5e2a2ae58e50ec070fb30190ff1b3",
   "records": [
     {
       "id": "MODELS-MONTE-CARLO-01",
@@ -382,7 +382,7 @@
         "MODELS-MONTE-CARLO-14"
       ],
       "reason": "Combines the compensated left variance and correlated Brownian spot shock in scale.",
-      "sha256": "88dfabdf02b7174c90b157a25d6d2d42e87f78e65f251345d17d5d4cec11bc4f"
+      "sha256": "7258de7b27d7117f114461c81394f6ab14ba3ac3a2a01b7870b1209dc49e6b12"
     },
     {
       "path": "finstack-quant/models/src/monte_carlo/discretization/rough_heston.rs",
@@ -448,7 +448,7 @@
         "MODELS-MONTE-CARLO-14"
       ],
       "reason": "Checks grid binding, variance changes, deterministic limits and spot transitions.",
-      "sha256": "adee68c06cf0c1e49a97105a671ab7574ad74b12ee71ea28bce3cab947fea860"
+      "sha256": "32ea88c259414e84a57eaa3e390b6cb0fa12237fd2d07f23edd16e1629083e73"
     },
     {
       "path": "finstack-quant/models/src/monte_carlo/discretization/tests/rough_heston.rs",
@@ -523,7 +523,7 @@
         "MODELS-MONTE-CARLO-28"
       ],
       "reason": "Checks schedule and scheme requirements, antithetic groups, serial and parallel replay and capture.",
-      "sha256": "7469104524c25a146adbbe22d9445d6fbe6fc04d4b46524fd9c653ffbe629d40"
+      "sha256": "4dcd38d29e8d8edce251205de254eee3027e19c44a75f44b6d9af7a9b085df72"
     },
     {
       "path": "finstack-quant/models/src/monte_carlo/estimate.rs",
@@ -945,7 +945,7 @@
         "MODELS-MONTE-CARLO-27"
       ],
       "reason": "Checks path schedules, bridge construction, pricing diagnostics, scores and control contracts.",
-      "sha256": "a5ade86cd102a66b8ddea2e310e264a1f612f4ff685af95795ee7a6c1ccd55ff"
+      "sha256": "d10a09e5404928446d10e08be631ac5e6f578bb4551bb06db12fdfc72699fa62"
     },
     {
       "path": "finstack-quant/models/src/monte_carlo/pricer/polynomial.rs",
@@ -1065,7 +1065,7 @@
         "MODELS-MONTE-CARLO-10"
       ],
       "reason": "Validates tenor, displacement, volatility loads and projected tenor-bond ratios.",
-      "sha256": "ce6f4f7e4ce27cdcfa4ea72a51c632b941d851c90eb14c7c2540cc42eb343199"
+      "sha256": "1768be38bc864cad365c3c396a4a6b4ccdd80379e12b0350a19b6487fdc2db44"
     },
     {
       "path": "finstack-quant/models/src/monte_carlo/process/local_vol.rs",

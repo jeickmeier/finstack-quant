@@ -1,6 +1,6 @@
 // Generated from the finstack-quant crates' shared JSON schemas by scripts/generate-contract-types.mjs. Do not edit.
 import type { AfcSpec, AgencyProgram, AllocationMode, AmountOrScalar, AssetPool, AtHitPayment, Attributes, AveragingMethod, BarrierDirection, BarrierType, BetaShrinkage, Bond, BorrowingBaseRules, BoundKind, BoundsType, BucketWeighting, BuiltinCheckSpec, BusinessDayConvention, CFKind, CallScope, CapFloorHullWhiteVolatility, CapFloorVolType, CapitalFxPolicy, CardPortfolioSpec, CashFlowSchedule, CashSettlementMethod, CashTrapTrigger, CatchUpMode, CdsConvention, CdsDateRegime, CdsDocClause, CdsOptionOutcome, CdsOptionSpreadModel, CdsOptionStrike, CdsValuationConvention, CheckCategory, CheckOutcome, CheckSeverity, ClearingStatus, CliquetPayoffType, ClosedUnitIntervalF64Wire, CollateralAssetClass, CollateralType, CommodityConvention, CommodityFutureFixing, Compounding, ConsequenceApplicationOutcome, CorrelationStructure, CorrelationWire, CovarianceStrategy, CovenantConsequence, CovenantOutcome, CovenantScope, CovenantStatementUnit, CovenantType, CovenantValue, CoveragePlacement, CoverageTestAction, CoverageTestType, CreditFactorModelSchema, CreditModelSource, CreditRating, CureBasis, CureRule, Currency, DateWire, DayCount, DayCountContextState, DealFees, DealType, DecimalWire, DefaultModelSpec, DefaultedValuation, DeflationProtection, DelinquencyModel, DigitalPayoutType, EcfTerm, ErrorKind, ExerciseStyle, ExprNode, FacilitySelection, FinancialStatementInstrument, FloatLegSpec, FloatingLegCompounding, ForecastBootstrapMode, ForecastMode, ForecastTiming, FormulaCheckMode, FundEventKind, FundingLeg, FundingSource, FutureOptionModel, FutureOptionPremiumStyle, FutureOptionSettlement, FxConversionPolicy, FxOptionDelivery, FxSpotBasis, HeadroomOverflow, HierarchyDimension, Id, ImMethodology, IndeterminatePolicy, IndeterminateReason, IndexEventCash, IndexPricing, IndexationMethod, InflationLag, InflationVolatilityExpiry, InstrumentJson, InstrumentPricingOverrides, IssuerBetaPolicy, ListedFutureSettlement, LoanPricingSource, LookbackType, LossAllocationPolicy, LossRecognition, MarginTenor, MaturityConflictRule, MetricAggregation, MetricDenominator, MetricId, MetricNormalization, MetricPricingOverrides, MetricUnit, MissingMetric, ModelKey, Money, Monitoring, NdfFixingSource, NdfQuoteConvention, NodeSelection, NotionalExchange, OptionType, OvernightSpreadCompounding, PanelFrequency, PanelSpace, PathMode, PayReceive, PaymentCalculation, PaymentDisposition, PaymentPriority, PaymentType, PayoutTiming, PeFundWaterfallTranche, PeriodScope, Position, PositiveF64Wire, PrepaymentModelSpec, PrepaymentPrice, ProceedsSweepRule, ProtectionSettlement, ProtectionStartConvention, RateConflictRule, RateOptionType, RateSpec, RealEstateFinancing, RealEstatePropertyType, RealEstateValuationMethod, RealizedVarMethod, RebalanceRule, RecipientType, RecoveryModelSpec, RecoverySourceKind, RecoverySpec, RefinancingLimit, RefinancingStatus, RepoDayCountWire, ReserveTarget, ReserveTargetSpec, ResultsMeta, RoundingMode, SabrParameters, Sampling, ScenarioPricingOverrides, ScheduleParams, SchemaVersion, SeedWire, SeriesInterpolation, SettlementType, ShiftMode, ShockBasis, SifmaSettlementClass, SignConventionPolicy, SimmCreditClassification, SnowballVariant, SobolConstruction, StepDownTrigger, StochasticDefaultSpec, StochasticPrepaySpec, StructuredCreditPricingMode, StubKind, SwapNotional, SwapPriority, SweepConflictRule, TbaTerm, Tenor, TerminalValueSpec, ThresholdSchedule, ThresholdSource, ThresholdTest, TouchType, TraceEntry, TrancheClaimKind, TrancheClaims, TrancheCopula, TranchePayment, TrancheQuoteBasis, TrancheSchedule, TrancheSeniority, TriggerConsequence, TrsDividendSettlement, ValuationDetails, VariancePayment, VariancePhase, VolModelChoice, VolatilityModel, WaterfallStyle, WeightingMethod } from './part-0.js';
-import type { FactorHistories, FactorModelConfig, IssuerBetaRow, LevelsAtAnchor, VolState } from './part-2.js';
+import type { FactorHistories, FactorModelConfig, IssuerBetaRow, LevelAnchor, VolState } from './part-2.js';
 
 /**
  * Inflation-Linked Bond instrument
@@ -2550,7 +2550,7 @@ export interface CdsIndex {
   series: number;
   /**
    * Confirmed exposure and cash state at valuation close for this series
-   * and version. Required when a factor has fallen or a name has exited.
+   * and version. Required for valuation even at full exposure.
    */
   settlement?: CdsIndexSettlement | null;
   /**
@@ -2632,7 +2632,7 @@ export interface CdsIndexSettlement {
   earned: [DateWire, Money][];
   /**
    * All named exits, or the confirmed events on an aggregate index.
-   * Empty in aggregate mode explicitly confirms no unpaid event cash.
+   * An empty list explicitly confirms no exits or unpaid event cash.
    */
   events: IndexEvent[];
 }
@@ -13547,4 +13547,19 @@ export interface CreditFactorModel {
    * in `diagnostics.covariance.standalone_factor_variances`.
    */
   vol_state: VolState;
+}
+/**
+ * Snapshot of all factor levels at the calibration anchor date.
+ *
+ * Used as the carry term in attribution: `L(t) = L_anchor + ΔL(t)`.
+ */
+export interface LevelsAtAnchor {
+  /**
+   * Per-level anchor values in hierarchy spec order.
+   */
+  by_level: LevelAnchor[];
+  /**
+   * Value of the generic PC factor at `as_of`.
+   */
+  pc: number;
 }

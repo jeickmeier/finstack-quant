@@ -784,6 +784,17 @@ def test_sabr_calibration_returns_diagnostics_with_parameters() -> None:
     })
     assert isinstance(fit, SabrCalibrationOutcome)
     assert SabrCalibrationOutcome.from_json(fit.to_json()).to_json() == fit.to_json()
+    # Each substituted field has the right shape and lies within the old
+    # scalar bounds. The retained parameters and quotes contradict it.
+    for change in (
+        {"quote_errors": [0.0001] * 5, "max_abs_quote_error": 0.0001, "weighted_norm": 12.0},
+        {"max_abs_quote_error": 0.0001},
+        {"weighted_norm": 12.0},
+    ):
+        altered = json.loads(fit.to_json())
+        altered.update(change)
+        with pytest.raises(ValueError, match="SABR fit and reported evidence disagree"):
+            SabrCalibrationOutcome.from_json(json.dumps(altered))
     assert fit.total_iterations is None or fit.total_iterations >= fit.winning_iterations
     assert fit.winning_iterations > 0
     assert fit.residual_evaluations > 0

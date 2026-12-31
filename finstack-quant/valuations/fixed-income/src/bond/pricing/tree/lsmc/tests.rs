@@ -1708,15 +1708,16 @@ fn issue_date_initial_exchange_does_not_double_replay_outstanding() {
     let template = replay_template(&tree, &bond, &market, as_of).expect("template");
     assert_eq!(template.initial_outstanding.amount(), 100.0);
     let config = BondLsmcConfig {
-        paths: 1,
+        paths: 2,
         antithetic: false,
         seed: 1,
         oas: LatticeSpread::continuous(0.0),
         credit_factor: CreditFactor::Default,
         target_ci_half_width: None,
     };
+    config.validate().expect("valid replay settings");
     let mut path = Vec::new();
-    tree.sample_path_into(1, 0, false, &mut path)
+    tree.sample_path_into(config.seed, 0, false, &mut path)
         .expect("factor path");
     let replay = template
         .replay(
@@ -2150,14 +2151,39 @@ fn two_time_blocks_match_full_replay_at_cash_amortization_exercise_boundary() {
         return_floor: false,
     });
     let config = BondLsmcConfig {
-        paths: 1,
+        paths: 256,
         antithetic: false,
         seed: 77,
         oas: LatticeSpread::continuous(125.0),
         credit_factor: CreditFactor::Default,
         target_ci_half_width: None,
     };
-    let seed = 0x1234_5678;
+    config.validate().expect("valid independent groups");
+    let [training_seed, _, seed] = config.stage_seeds(&bond).expect("independent domains");
+    let terms = ReplayTerms::new(&template, &tree, &bond, &config).expect("terms");
+    let replay = TrainingRun {
+        tree: &tree,
+        bond: &bond,
+        config: &config,
+        seed,
+        terms: &terms,
+    };
+    let policies = fit_policies(
+        TrainingRun {
+            seed: training_seed,
+            ..replay
+        },
+        &template,
+        simulated_path_count(config.paths, config.antithetic).expect("paths"),
+        &[],
+    )
+    .expect("fit the boundary from independent training paths");
+    // At step two both stochastic axes are live. The quadratic has
+    // an intercept, two linear terms, two squares and the cross term.
+    assert_eq!(
+        policies[1].as_ref().expect("exercise policy").num_terms(),
+        6
+    );
     let mut full_path = Vec::new();
     tree.sample_path_into(seed, 0, false, &mut full_path)
         .expect("full factor path");
@@ -2166,7 +2192,7 @@ fn two_time_blocks_match_full_replay_at_cash_amortization_exercise_boundary() {
             &bond,
             &full_path,
             None,
-            &ReplayTerms::new(&template, &tree, &bond, &config).expect("terms"),
+            &terms,
             &mut ReplayBuffers::default(),
         )
         .expect("full product replay");
@@ -2189,13 +2215,7 @@ fn two_time_blocks_match_full_replay_at_cash_amortization_exercise_boundary() {
     let mut segment = Vec::new();
     let low = template
         .replay_block(
-            TrainingRun {
-                tree: &tree,
-                bond: &bond,
-                config: &config,
-                seed,
-                terms: &ReplayTerms::new(&template, &tree, &bond, &config).expect("terms"),
-            },
+            replay,
             (0, false),
             &checkpoint_zero,
             (0, 1),
@@ -2205,13 +2225,7 @@ fn two_time_blocks_match_full_replay_at_cash_amortization_exercise_boundary() {
         .expect("low block");
     let high = template
         .replay_block(
-            TrainingRun {
-                tree: &tree,
-                bond: &bond,
-                config: &config,
-                seed,
-                terms: &ReplayTerms::new(&template, &tree, &bond, &config).expect("terms"),
-            },
+            replay,
             (0, false),
             &checkpoint_two,
             (1, 2),
@@ -2237,15 +2251,13 @@ fn two_time_blocks_match_full_replay_at_cash_amortization_exercise_boundary() {
     assert_eq!(boundary_snapshot.features[2], 90.0);
     assert_eq!(boundary_snapshot.call, Some(81.0));
 
-    let policy = fit_policy(
-        &[],
-        2,
-        &[full.snapshots[1].features, full.snapshots[1].features],
-        &[100.0, 100.0],
-    )
-    .expect("boundary policy");
-    let full_value = value_with_policy(&full, &[None, Some(policy.clone()), None], None)
-        .expect("full replay value");
+    let mut observations = Vec::new();
+    let full_value =
+        value_with_policy(&full, &policies, Some(&mut observations)).expect("full replay value");
+    // Calling at 90% on the USD 90 remaining after amortization costs
+    // USD 81. The scheduled USD 15 is due independently of the decision.
+    let call = &observations[0];
+    assert_eq!((call.step, call.kind, call.amount), (2, "call", 81.0));
     let blocked = PathRecord {
         snapshots: vec![
             low_snapshot.clone(),
@@ -2253,8 +2265,7 @@ fn two_time_blocks_match_full_replay_at_cash_amortization_exercise_boundary() {
             terminal.clone(),
         ],
     };
-    let blocked_value = value_with_policy(&blocked, &[None, Some(policy), None], None)
-        .expect("blocked replay value");
+    let blocked_value = value_with_policy(&blocked, &policies, None).expect("blocked replay value");
     assert!(
         (blocked_value - full_value).abs() < 1.0e-12,
         "blocked={blocked_value}, full={full_value}"
@@ -2468,17 +2479,18 @@ fn replay_terms_match_calibrated_interval_references() {
         delta: Money::from((-10_i64, Currency::USD)),
     });
     let config = BondLsmcConfig {
-        paths: 1,
+        paths: 64,
         antithetic: false,
-        seed: 77,
+        seed: 9,
         oas: LatticeSpread::continuous(125.0),
         credit_factor: CreditFactor::Default,
         target_ci_half_width: None,
     };
+    config.validate().expect("valid replay settings");
     let tabled = ReplayTerms::new(&template, &tree, &bond, &config).expect("terms");
     let mut path = Vec::new();
-    for path_index in 0..64 {
-        tree.sample_path_into(9, path_index, false, &mut path)
+    for path_index in 0..config.paths {
+        tree.sample_path_into(config.seed, path_index as u64, false, &mut path)
             .expect("factor path");
         let result = template
             .replay(&bond, &path, None, &tabled, &mut ReplayBuffers::default())

@@ -134,7 +134,7 @@ fn index_factor_scales_pv() {
 
     let preset = CdsIndexParams::cdx_na_ig(42, 1, 100.0);
 
-    let idx_base = CdsIndex::from_preset(
+    let mut idx_base = CdsIndex::from_preset(
         &preset,
         finstack_quant_valuations_credit::cds::CdsTradeParams {
             id: finstack_quant_core::types::InstrumentId::new("CDX-BASE"),
@@ -150,6 +150,11 @@ fn index_factor_scales_pv() {
     )
     .expect("valid test parameters")
     .with_constituents(cons.clone());
+    idx_base.settlement = Some(CdsIndexSettlement {
+        as_of,
+        events: vec![],
+        earned: vec![],
+    });
 
     // The fifth original name has exited. The remaining four retain their
     // original 20% shares, giving the USD 8m case below.

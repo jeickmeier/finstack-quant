@@ -15,7 +15,9 @@ use finstack_quant_core::Result;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::math::MAX_WORKSPACE_BYTES;
+use finstack_quant_core::math::summation::{NeumaierAccumulator, neumaier_sum};
 use finstack_quant_core::math::time_grid::TimeGrid;
+use finstack_quant_models::capture::path_request;
 use finstack_quant_models::monte_carlo::pricer::polynomial::{
     PolynomialDegree, StandardizedPolynomialPolicy,
 };
@@ -23,7 +25,7 @@ use finstack_quant_models::monte_carlo::results::MoneyEstimate;
 use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
 use finstack_quant_models::monte_carlo::traits::RandomStream;
 use finstack_quant_models::rates::hw1f::{FittedHullWhite, FittedHullWhiteStep};
-use finstack_quant_models::rates::hw1f::{Hw1fMcConfig, money_estimate_from_pairs};
+use finstack_quant_models::rates::hw1f::{Hw1fMcConfig, discount_cash, money_estimate_from_pairs};
 use std::collections::BTreeMap;
 
 /// Contiguous row-major storage for simulated short-rate paths, replacing
@@ -32,7 +34,9 @@ struct FlatRatePaths {
     // Keep the factor before adding the deterministic rate shift.
     data: Vec<f64>,
     shift: Vec<f64>,
-    log_banks: Vec<f64>,
+    // Integral over the interval ending at this node, zero at the origin.
+    // Subtracting rounded cumulative logs would lose small later moves.
+    log_increments: Vec<f64>,
     stride: usize,
     num_paths: usize,
 }
@@ -42,7 +46,7 @@ impl FlatRatePaths {
         Self {
             data: vec![0.0; num_paths * stride],
             shift: vec![0.0; stride],
-            log_banks: vec![0.0; num_paths * stride],
+            log_increments: vec![0.0; num_paths * stride],
             stride,
             num_paths,
         }
@@ -56,6 +60,11 @@ impl FlatRatePaths {
     #[inline]
     fn iter(&self) -> impl Iterator<Item = &[f64]> {
         self.data.chunks_exact(self.stride)
+    }
+
+    fn log_bank(&self, path: usize, step: usize) -> Result<f64> {
+        let start = path * self.stride;
+        neumaier_sum(self.log_increments[start..=start + step].iter().copied())
     }
 }
 
@@ -126,7 +135,8 @@ impl SwaptionLsmcPricer {
     /// # Errors
     ///
     /// Returns an error for no paths, no pricing streams in split-sample mode,
-    /// exercise indices outside the grid, or an exercise callback/regression failure.
+    /// exercise indices outside the grid, excessive storage, a nonfinite rate or
+    /// immediate amount, or an exercise callback/regression failure.
     pub fn price_bermudan_with_grid<E>(
         &self,
         exercise_value: E,
@@ -152,6 +162,7 @@ impl SwaptionLsmcPricer {
             ));
         }
 
+        self.check_path_storage(time_grid, exercise_indices.len(), basis)?;
         // Step 1: Generate short rate paths using the custom time grid
         let mut recorder = SwaptionCapture::new(
             &self.config,
@@ -180,27 +191,70 @@ impl SwaptionLsmcPricer {
         money_estimate_from_pairs(&values, self.config.split(), 1.0, currency)
     }
 
-    /// Generate short rate paths using a custom time grid.
-    ///
-    /// If antithetic variates are enabled, generates paired paths (Z, -Z)
-    /// which reduces variance through negative correlation.
-    fn generate_rate_paths_with_grid(&self, time_grid: &TimeGrid) -> Result<FlatRatePaths> {
+    fn training_paths(&self) -> usize {
+        let split = self.config.split();
+        let groups = if split.oos_lsmc {
+            self.config.num_paths.div_ceil(2)
+        } else {
+            self.config.num_paths
+        };
+        groups * split.multiplicity
+    }
+
+    // Admit path-sized buffers before the recorder multiplies the group
+    // count by the number of legs or allocates a sample selection.
+    fn check_path_storage(
+        &self,
+        grid: &TimeGrid,
+        exercises: usize,
+        basis: PolynomialDegree,
+    ) -> Result<()> {
         if self.config.num_paths > finstack_quant_models::monte_carlo::engine::MAX_NUM_PATHS {
             return Err(finstack_quant_core::Error::Validation(
                 "Swaption path count exceeds the simulation limit".into(),
             ));
         }
-        let stride = time_grid.get_times().len();
-        let num_paths = self.config.simulated_path_count();
-        let bytes = stride as u128 * size_of::<f64>() as u128
-            + num_paths as u128 * stride as u128 * (2 * size_of::<f64>()) as u128
-            + time_grid.get_num_steps() as u128
-                * (size_of::<FittedHullWhiteStep>() + 2 * size_of::<f64>()) as u128;
+        let stride = grid.get_times().len() as u128;
+        let paths = self.config.simulated_path_count();
+        let scalar = size_of::<f64>() as u128;
+        let fixed = stride * (1 + 2 * paths as u128) * scalar;
+        let simulation = grid.get_num_steps() as u128
+            * (size_of::<FittedHullWhiteStep>() + 2 * size_of::<f64>()) as u128;
+        // Cash, stopping index, PV, cached exercise and interval accumulator.
+        let per_path = 3 * size_of::<f64>() + size_of::<usize>() + size_of::<NeumaierAccumulator>();
+        // X and y, plus one standardization column and the augmented
+        // polynomial design for a nonconstant continuation regression.
+        let columns = if basis == PolynomialDegree::Intercept {
+            2
+        } else {
+            basis as u128 + 5
+        };
+        let backward = paths as u128 * per_path as u128
+            + exercises as u128 * size_of::<usize>() as u128
+            + self.training_paths() as u128 * columns * scalar;
+        let capture = if let Some(request) = path_request() {
+            let priced = if self.config.oos_lsmc {
+                paths - self.training_paths()
+            } else {
+                paths
+            };
+            request.storage_bytes(priced, grid.get_num_steps(), 2, false)? as u128 + stride * scalar
+        } else {
+            0
+        };
+        let bytes = fixed + capture + simulation.max(backward);
         if bytes > MAX_WORKSPACE_BYTES as u128 {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "Swaption path storage exceeds {MAX_WORKSPACE_BYTES} bytes"
             )));
         }
+        Ok(())
+    }
+
+    /// Generate paired paths (Z, -Z) when antithetic sampling is enabled.
+    fn generate_rate_paths_with_grid(&self, time_grid: &TimeGrid) -> Result<FlatRatePaths> {
+        let stride = time_grid.get_times().len();
+        let num_paths = self.config.simulated_path_count();
         let intervals = self.model.prepare_grid(time_grid)?;
         let r0 = self.model.get_initial_rate()?;
         let rng = PhiloxRng::with_stream(self.config.seed, 0);
@@ -218,14 +272,12 @@ impl SwaptionLsmcPricer {
                 let sign = if leg == 0 { 1.0 } else { -1.0 };
                 let row = (group * multiplicity + leg) * stride;
                 let mut x = 0.0;
-                let mut log_bank = 0.0;
                 for (i, step) in intervals.iter().enumerate() {
                     let (next, increment) =
                         step.advance(x, sign * draws[2 * i], sign * draws[2 * i + 1])?;
                     x = next;
-                    log_bank += increment;
                     paths.data[row + i + 1] = x;
-                    paths.log_banks[row + i + 1] = log_bank;
+                    paths.log_increments[row + i + 1] = increment;
                 }
             }
         }
@@ -270,12 +322,17 @@ impl SwaptionLsmcPricer {
     {
         let num_paths = paths.len();
         let stride = paths.stride;
+        let exercise_cash = |step, rate| -> Result<f64> {
+            let (swap_rate, cash) = exercise_value(step, rate)?;
+            if !swap_rate.is_finite() || !cash.is_finite() {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "Swaption exercise requires finite swap rate and cash at step {step}"
+                )));
+            }
+            Ok(cash)
+        };
 
-        // Cashflow tracking. `exercise_step` is the grid step of the
-        // currently-optimal exercise decision for each path; it indexes
-        // `bank_factors` to fetch the pathwise numéraire B(t_exercise).
-        // Unexercised paths keep a zero cashflow, so their B(t_exercise)
-        // is irrelevant — seed the step with 0 (B = 1) as a safe default.
+        // Track the currently selected exercise and its undiscounted cash.
         let mut cashflows = vec![0.0; num_paths];
         let mut exercise_step_of = vec![0usize; num_paths];
 
@@ -290,11 +347,10 @@ impl SwaptionLsmcPricer {
             return Ok(cashflows);
         };
         for (i, path) in paths.iter().enumerate() {
-            cashflows[i] = exercise_value(
+            cashflows[i] = exercise_cash(
                 terminal_step,
                 paths.shift[terminal_step] + path[terminal_step],
             )?
-            .1
             .max(0.0);
             exercise_step_of[i] = terminal_step;
         }
@@ -302,15 +358,17 @@ impl SwaptionLsmcPricer {
 
         // Pre-allocate regression and per-step cached exercise-evaluation
         // buffers so training paths are not evaluated twice per exercise step.
-        let mut regression_x = Vec::with_capacity(num_paths / 2); // Centered decision factors
-        let mut regression_y = Vec::with_capacity(num_paths / 2); // Discounted continuation values
-        let mut train_evals: Vec<Option<(f64, f64)>> = vec![None; num_paths];
+        let mut regression_x = Vec::with_capacity(self.training_paths());
+        let mut regression_y = Vec::with_capacity(self.training_paths());
+        let mut train_evals = vec![0.; num_paths];
         let active: &[usize] = if basis == PolynomialDegree::Intercept {
             &[]
         } else {
             &[0]
         };
         let required = (basis as usize + 1).max(2);
+        let mut continuation_banks = vec![NeumaierAccumulator::new(); num_paths];
+        let mut next_step = terminal_step;
         for &exercise_step in earlier_steps {
             // Clear buffers for this exercise date (reuse capacity)
             regression_x.clear();
@@ -320,29 +378,26 @@ impl SwaptionLsmcPricer {
 
             for (i, path) in paths.iter().enumerate() {
                 if !split.is_train(i) {
-                    train_evals[i] = None;
                     continue;
+                }
+                // Extend the interval to the selected future exercise even
+                // on OTM dates. Each increment is visited once per path.
+                let row = i * stride;
+                for &increment in paths.log_increments[row + exercise_step + 1..=row + next_step]
+                    .iter()
+                    .rev()
+                {
+                    continuation_banks[i].add(increment)?;
                 }
                 let r_t = paths.shift[exercise_step] + path[exercise_step];
 
-                let eval = exercise_value(exercise_step, r_t)?;
-                train_evals[i] = Some(eval);
-                let (_, immediate_value) = eval;
+                let immediate_value = exercise_cash(exercise_step, r_t)?;
+                train_evals[i] = immediate_value;
 
                 // Only regress on ITM paths
                 if immediate_value > 0.0 {
-                    // Discount the realised future cashflow back to this
-                    // exercise step by the PATHWISE numéraire ratio
-                    // B(t) / B(t_future). Both B values are taken from the
-                    // same path, so this is the stochastic discount factor
-                    // the Hull-White model produces — not the deterministic
-                    // market discount factor, which would drop the
-                    // payoff/numéraire correlation.
-                    let row = i * stride;
-                    let discount = (paths.log_banks[row + exercise_step]
-                        - paths.log_banks[row + exercise_step_of[i]])
-                        .exp();
-                    let discounted_cf = cashflows[i] * discount;
+                    let discounted_cf =
+                        discount_cash(cashflows[i], continuation_banks[i].get_total()?)?;
                     let group = i / split.multiplicity;
                     if previous != Some(group) {
                         groups += 1;
@@ -352,6 +407,7 @@ impl SwaptionLsmcPricer {
                     regression_y.push(discounted_cf);
                 }
             }
+            next_step = exercise_step;
 
             // With insufficient ITM training observations retain the later
             // exercise policy. Comparing with realized future payoffs would
@@ -370,12 +426,13 @@ impl SwaptionLsmcPricer {
                 // Apply the train-fitted policy to both populations so the
                 // next regression sees consistent train-path continuation.
                 for (i, path) in paths.iter().enumerate() {
-                    let (_, immediate_value) = match train_evals[i] {
-                        Some(eval) => eval,
-                        None => exercise_value(
+                    let immediate_value = if split.is_train(i) {
+                        train_evals[i]
+                    } else {
+                        exercise_cash(
                             exercise_step,
                             paths.shift[exercise_step] + path[exercise_step],
-                        )?,
+                        )?
                     };
                     if immediate_value <= 0.0 {
                         continue;
@@ -384,6 +441,7 @@ impl SwaptionLsmcPricer {
                     if immediate_value > continuation {
                         cashflows[i] = immediate_value;
                         exercise_step_of[i] = exercise_step;
+                        continuation_banks[i] = NeumaierAccumulator::new();
                     }
                 }
                 if let Some(rec) = &mut recorder {
@@ -399,10 +457,11 @@ impl SwaptionLsmcPricer {
         let mut present_values = vec![0.0; num_paths];
         for i in 0..num_paths {
             present_values[i] =
-                cashflows[i] * (-paths.log_banks[i * stride + exercise_step_of[i]]).exp();
+                discount_cash(cashflows[i], paths.log_bank(i, exercise_step_of[i])?)?;
         }
 
         if let Some(capture) = recorder {
+            let capture_cash = capture.recorder.request().cashflows;
             capture.finish(
                 time_grid,
                 &present_values,
@@ -416,29 +475,33 @@ impl SwaptionLsmcPricer {
                         cash: self
                             .cash_dates
                             .get(&step)
-                            .map(|&date| (date, (-paths.log_banks[i * stride + step]).exp())),
+                            .filter(|_| capture_cash && cashflows[i] > 0.)
+                            .map(|&date| {
+                                discount_cash(1., paths.log_bank(i, step)?).map(|df| (date, df))
+                            })
+                            .transpose()?,
                     })
                 },
                 |i, path, last| {
+                    let mut bank = NeumaierAccumulator::new();
                     for (step, &time) in time_grid.get_times()[..=last].iter().enumerate() {
                         let index = i * stride + step;
+                        bank.add(paths.log_increments[index])?;
                         path.point(
                             time,
-                            &[
-                                paths.shift[step] + paths.data[index],
-                                paths.log_banks[index],
-                            ],
+                            &[paths.shift[step] + paths.data[index], bank.get_total()?],
                             None,
                         );
                     }
+                    Ok(())
                 },
                 |i, step, coefficients| {
                     let Some(coefficients) = coefficients else {
                         // The pricing kernel skipped this decision.
                         return Ok((None, None));
                     };
-                    let (_, immediate) =
-                        exercise_value(step, paths.shift[step] + paths.data[i * stride + step])?;
+                    let immediate =
+                        exercise_cash(step, paths.shift[step] + paths.data[i * stride + step])?;
                     let continuation = (immediate > 0.0)
                         .then(|| coefficients.predict(&[paths.data[i * stride + step]]))
                         .transpose()?;
@@ -480,9 +543,65 @@ mod tests {
         for count in [1_000_000, usize::MAX] {
             assert!(
                 pricer(count, true, false)
-                    .generate_rate_paths_with_grid(&grid)
+                    .price_bermudan_with_grid(
+                        |_, r| Ok((r, 1.)),
+                        &grid,
+                        &[20],
+                        PolynomialDegree::Linear,
+                        Currency::USD,
+                    )
                     .is_err()
             );
+        }
+    }
+
+    #[test]
+    fn admission_includes_backward_workspace_and_validates_before_capture() {
+        use finstack_quant_models::capture::{CaptureRequest, PathRequest, with_capture};
+        let grid = TimeGrid::uniform(1., 2).expect("grid");
+        let price = |p: SwaptionLsmcPricer| {
+            p.price_bermudan_with_grid(
+                |_, r| Ok((r, 1.)),
+                &grid,
+                &[1, 2],
+                PolynomialDegree::Linear,
+                Currency::USD,
+            )
+        };
+        // Path states alone fit. Backward cash, intervals, stopping
+        // indices and the training data bring this above 512 MB.
+        let error = price(pricer(5_000_000, false, false)).expect_err("backward storage");
+        assert!(error.to_string().contains("Swaption path storage"));
+        let request = CaptureRequest {
+            paths: Some(PathRequest::all()),
+            tree: None,
+        };
+        let failed = with_capture(Some(&request), || price(pricer(usize::MAX, true, false)));
+        assert!(matches!(failed, Err(e) if e.to_string().contains("Swaption path count")));
+    }
+
+    #[test]
+    fn nonfinite_swap_rates_and_cash_cannot_be_discarded_as_otm() {
+        let grid = TimeGrid::uniform(1., 2).expect("grid");
+        for invalid_date in [1, 2] {
+            for invalid in [(f64::INFINITY, 0.), (0., f64::NAN), (0., f64::NEG_INFINITY)] {
+                let error = pricer(2, false, false)
+                    .price_bermudan_with_grid(
+                        |step, r| {
+                            Ok(if step == invalid_date {
+                                invalid
+                            } else {
+                                (r, 1.)
+                            })
+                        },
+                        &grid,
+                        &[1, 2],
+                        PolynomialDegree::Intercept,
+                        Currency::USD,
+                    )
+                    .expect_err("invalid exercise terms");
+                assert!(error.to_string().contains("finite swap rate and cash"));
+            }
         }
     }
 
@@ -522,7 +641,7 @@ mod tests {
         let paths = FlatRatePaths {
             data: vec![0., -0.1, 0., 0., 0., 0.1],
             shift: vec![0.; 2],
-            log_banks: vec![0., -0.05, 0., 0., 0., 0.05],
+            log_increments: vec![0., -0.05, 0., 0., 0., 0.05],
             stride: 2,
             num_paths: 3,
         };
@@ -548,6 +667,104 @@ mod tests {
         assert_eq!(values[0], 0.0);
         assert_eq!(values[1], 0.0);
         assert!((values[2] - 9.51229424500714e-9).abs() < 1e-20);
+    }
+
+    #[test]
+    fn continuation_and_present_value_scale_complete_cash() {
+        let grid = TimeGrid::from_times(vec![0., 1., 2.]).expect("grid");
+        // Offline 80-digit Decimal evaluation of terminal cash times
+        // exp(-integral), with exact binary64 cash inputs. Both continuation
+        // values exceed exercise although neither standalone DF is in range.
+        for (integral, cash, early, expected, tolerance) in [
+            (746., 1e308, 1e-17, 1.038_284_809_515_828_2e-16, 1e-31),
+            (-710., 1e-300, 1e7, 223_399_476.616_171_12, 2e-7),
+        ] {
+            let mut paths = FlatRatePaths::new(2, 3);
+            paths.log_increments = [0., 0., integral].repeat(2);
+            let pv = pricer(2, false, false)
+                .backward_induction_swaption_grid(
+                    &paths,
+                    &|step, r| Ok((r, [0., early, cash][step])),
+                    &[1, 2],
+                    PolynomialDegree::Intercept,
+                    &grid,
+                    None,
+                )
+                .expect("representable continuation and PV");
+            for value in pv {
+                assert!((value - expected).abs() < tolerance);
+            }
+        }
+    }
+
+    #[test]
+    fn continuation_uses_actual_interval_after_a_large_prefix() {
+        let grid = TimeGrid::from_times(vec![0., 1., 2.]).expect("grid");
+        let mut paths = FlatRatePaths::new(2, 3);
+        paths.log_increments = [0., 700., 5e-14].repeat(2);
+        // 700 + 5e-14 rounds to 700. The actual continuation is
+        // 0.9999999999999500, below exercise. Offline 80-digit Decimal PV
+        // of the earlier binary64 amount at log bank 700.
+        let pv = pricer(2, false, false)
+            .backward_induction_swaption_grid(
+                &paths,
+                &|step, r| Ok((r, [0., 0.999_999_999_999_98, 1.][step])),
+                &[1, 2],
+                PolynomialDegree::Intercept,
+                &grid,
+                None,
+            )
+            .expect("exercise before terminal");
+        for value in pv {
+            assert!((value - 9.859_676_543_759_574e-305).abs() < 1e-319);
+        }
+    }
+
+    #[test]
+    fn selected_cash_restarts_discounting_across_an_otm_date() {
+        let grid = TimeGrid::uniform(4., 4).expect("grid");
+        let mut paths = FlatRatePaths::new(2, 5);
+        paths.log_increments = [0., 1., 1., 1., 1.].repeat(2);
+        // Offline Decimal (80 digits). Date 3 takes 400 over 367.8794.
+        // Date 2 is OTM. The date 1 continuation is 54.13411329464508,
+        // so 40 retains date 3 and 75 moves the settlement to date 1.
+        for (early, expected) in [(40., 19.914_827_347_145_58), (75., 27.590_958_087_858_173)] {
+            let pv = pricer(2, false, false)
+                .backward_induction_swaption_grid(
+                    &paths,
+                    &|step, r| Ok((r, [0., early, 0., 400., 1000.][step])),
+                    &[1, 2, 3, 4],
+                    PolynomialDegree::Intercept,
+                    &grid,
+                    None,
+                )
+                .expect("discount to selected settlement");
+            for value in pv {
+                assert!((value - expected).abs() < 1e-13);
+            }
+        }
+    }
+
+    #[test]
+    fn terminal_discount_keeps_cancelled_increments_and_rejects_lost_cash() {
+        let grid = TimeGrid::from_times(vec![0., 1., 2., 3.]).expect("grid");
+        let mut paths = FlatRatePaths::new(1, 4);
+        let p = pricer(1, false, false);
+        let price = |paths: &FlatRatePaths| {
+            p.backward_induction_swaption_grid(
+                paths,
+                &|_, r| Ok((r, 1.)),
+                &[3],
+                PolynomialDegree::Intercept,
+                &grid,
+                None,
+            )
+        };
+        paths.log_increments = vec![0., 1e20, 1., -1e20];
+        // The exact total integral is one, so the PV is 1/e.
+        assert!((price(&paths).unwrap()[0] - 0.367_879_441_171_442_33).abs() < 1e-15);
+        paths.log_increments = vec![0., 0., 0., 746.];
+        assert!(price(&paths).is_err());
     }
 
     #[test]
@@ -654,7 +871,7 @@ mod tests {
         let paths = FlatRatePaths {
             data: [0., 0., 0., 0., 0., 0., 0., 0., 1., 0., 0., 1.].repeat(16),
             shift: vec![0.; 3],
-            log_banks: [0., 0., 0., 0., 0., 0., 0., 0., 0.25, 0., 0., 0.25].repeat(16),
+            log_increments: [0., 0., 0., 0., 0., 0., 0., 0., 0.25, 0., 0., 0.25].repeat(16),
             stride: 3,
             num_paths: 64,
         };

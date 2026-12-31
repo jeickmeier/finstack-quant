@@ -6623,6 +6623,10 @@ export type CurveState =
   | {
       correlations: number[];
       detachment_points: number[];
+      /**
+       * Canonical digest of the index, original exposures and fitted quote binding.
+       */
+      fit_fingerprint?: string | null;
       id: Id;
       type: "base_correlation";
     }

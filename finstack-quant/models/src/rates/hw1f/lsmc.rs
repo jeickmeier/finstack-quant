@@ -697,49 +697,36 @@ mod tests {
         assert!(cash_in_currency(Some(wrong_currency), Currency::USD).is_err());
     }
 
+    // Literal contractual inputs to the issuer driver. Scheduled payments
+    // precede any call at the same event. Only the driver prices the leg.
     #[derive(Debug, Clone)]
-    struct TwoCouponCallablePayoff {
-        coupon_1: f64,
-        coupon_2: f64,
-        notional: f64,
-        calls: [f64; 2],
-        event_idx: usize,
-        cash: DatedCash,
+    struct IssuerSchedule {
+        payments: [Option<Money>; 5],
+        calls: [Money; 2],
     }
 
-    impl crate::monte_carlo::traits::Payoff for TwoCouponCallablePayoff {
-        fn on_event(
-            &mut self,
-            s: &mut crate::monte_carlo::traits::PathState,
-        ) -> finstack_quant_core::Result<()> {
-            let bank = s
-                .get(crate::monte_carlo::traits::StateKey::LogBankAccount)
-                .ok_or_else(|| Error::Validation("missing coupon bank".into()))?;
-            if let Some(payment) = self.scheduled_cash(self.event_idx, bank, Currency::USD)? {
-                self.cash.record(payment.amount(), bank)?;
-            }
-            self.event_idx += 1;
+    impl crate::monte_carlo::traits::Payoff for IssuerSchedule {
+        fn on_event(&mut self, _: &mut crate::monte_carlo::traits::PathState) -> Result<()> {
             Ok(())
         }
 
-        fn value(&self, ccy: Currency) -> finstack_quant_core::Result<Money> {
-            Money::from_model_value(self.cash.present_value()?, ccy)
+        fn value(&self, _: Currency) -> Result<Money> {
+            Err(Error::Validation(
+                "issuer schedule requires exercise and dated cash".into(),
+            ))
         }
 
-        fn reset(&mut self) {
-            self.event_idx = 0;
-            self.cash = DatedCash::default();
-        }
+        fn reset(&mut self) {}
     }
 
-    impl ExerciseBoundaryPayoff for TwoCouponCallablePayoff {
+    impl ExerciseBoundaryPayoff for IssuerSchedule {
         fn intrinsic_at(
             &self,
             exercise_idx: usize,
             _short_rate: f64,
-            ccy: Currency,
-        ) -> finstack_quant_core::Result<Money> {
-            Money::from_model_value(self.calls[exercise_idx], ccy)
+            _currency: Currency,
+        ) -> Result<Money> {
+            Ok(self.calls[exercise_idx])
         }
 
         fn continuation_basis(&self, _ex: usize, _t: f64, r: f64) -> Vec<f64> {
@@ -752,21 +739,15 @@ mod tests {
             &self,
             event_idx: usize,
             _log_bank: f64,
-            ccy: Currency,
-        ) -> finstack_quant_core::Result<Option<Money>> {
-            let amount = match event_idx {
-                0 => self.coupon_1,
-                2 => self.coupon_2,
-                4 => self.notional,
-                _ => return Ok(None),
-            };
-            Money::from_model_value(amount, ccy).map(Some)
+            _currency: Currency,
+        ) -> Result<Option<Money>> {
+            Ok(self.payments[event_idx])
         }
     }
 
     #[test]
     fn training_backward_induction_preserves_nonzero_retained_pv() {
-        let run = |df_10y: f64, coupon_1: f64, coupon_2: f64, calls: [f64; 2]| -> f64 {
+        let run = |df_10y: f64, payments: [Option<Money>; 5], calls: [Money; 2]| -> f64 {
             let pricer = Hw1fLsmcPricer {
                 model: crate::rates::hw1f::fitted::test_model(0.05, 0.0005, df_10y),
                 training_groups: 400,
@@ -784,30 +765,26 @@ mod tests {
                 currency: Currency::USD,
             };
             pricer
-                .price(
-                    || TwoCouponCallablePayoff {
-                        coupon_1,
-                        coupon_2,
-                        notional: 1_000_000.0,
-                        calls,
-                        event_idx: 0,
-                        cash: DatedCash::default(),
-                    },
-                    None,
-                )
+                .price(|| IssuerSchedule { payments, calls }, None)
                 .expect("LSMC pricing succeeds")
                 .estimate
                 .mean
                 .amount()
         };
 
+        let usd = |amount: i64| Money::from((amount, Currency::USD));
         // Case 1 (-2% rate): calls at first exercise t=1.5; coupon_1 at t=1.0 survives.
         // Analytic zero-vol PV = 50_000*exp(0.02) + 1_000_000*exp(0.03).
         let pv_call_first = run(
             1.221_402_758_160_169_9,
-            50_000.0,
-            50_000.0,
-            [1_000_000.0, 1_000_000.0],
+            [
+                Some(usd(50_000)),
+                None,
+                Some(usd(50_000)),
+                None,
+                Some(usd(1_000_000)),
+            ],
+            [usd(1_000_000), usd(1_000_000)],
         );
         assert!(
             (pv_call_first - 1_081_464.600_954_854_9).abs() < 1_000.0,
@@ -819,9 +796,14 @@ mod tests {
         // Analytic zero-vol PV = 200_000*exp(-0.03) + 30_000*exp(-0.06) + 1_000_000*exp(-0.09).
         let pv_no_call = run(
             0.740_818_220_681_717_9,
-            200_000.0,
-            30_000.0,
-            [1_000_000.0, 1_000_000.0],
+            [
+                Some(usd(200_000)),
+                None,
+                Some(usd(30_000)),
+                None,
+                Some(usd(1_000_000)),
+            ],
+            [usd(1_000_000), usd(1_000_000)],
         );
         assert!(
             (pv_no_call - 1_136_273.227_988_457_3).abs() < 1_000.0,
@@ -834,9 +816,14 @@ mod tests {
         // Analytic zero-vol PV = 40_000*exp(-0.01) + 10_000*exp(-0.02) + 980_000*exp(-0.025).
         let pv_second_call = run(
             0.904_837_418_035_959_5,
-            40_000.0,
-            10_000.0,
-            [1_000_000.0, 980_000.0],
+            [
+                Some(usd(40_000)),
+                None,
+                Some(usd(10_000)),
+                None,
+                Some(usd(1_000_000)),
+            ],
+            [usd(1_000_000), usd(980_000)],
         );
         assert!(
             (pv_second_call - 1_005_207.693_870_800_2).abs() < 1_000.0,

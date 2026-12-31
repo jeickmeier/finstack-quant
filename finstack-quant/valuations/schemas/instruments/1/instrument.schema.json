@@ -5137,7 +5137,7 @@
               "type": "null"
             }
           ],
-          "description": "Confirmed exposure and cash state at valuation close for this series\nand version. Required when a factor has fallen or a name has exited."
+          "description": "Confirmed exposure and cash state at valuation close for this series\nand version. Required for valuation even at full exposure."
         },
         "side": {
           "$ref": "#/$defs/PayReceive",
@@ -5240,7 +5240,7 @@
           "type": "array"
         },
         "events": {
-          "description": "All named exits, or the confirmed events on an aggregate index.\nEmpty in aggregate mode explicitly confirms no unpaid event cash.",
+          "description": "All named exits, or the confirmed events on an aggregate index.\nAn empty list explicitly confirms no exits or unpaid event cash.",
           "items": {
             "$ref": "#/$defs/IndexEvent"
           },

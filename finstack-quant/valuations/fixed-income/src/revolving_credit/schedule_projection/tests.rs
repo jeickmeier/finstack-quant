@@ -100,8 +100,15 @@ fn payment_adjustment_does_not_move_accrual_boundaries() {
         Date::from_calendar_date(2027, Month::January, 4).expect("date")
     );
 
-    let observation_dates = build_accrual_boundary_dates(&facility).expect("boundaries");
-    assert_eq!(observation_dates.last(), Some(&maturity));
+    let observation_dates = build_observation_dates(&facility).expect("observations");
+    assert_eq!(
+        observation_dates,
+        [
+            start,
+            maturity,
+            Date::from_calendar_date(2027, Month::January, 4).expect("date")
+        ]
+    );
 }
 
 #[test]

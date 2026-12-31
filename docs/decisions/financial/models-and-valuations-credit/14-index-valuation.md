@@ -201,7 +201,10 @@ checks dated rows against independently prepared cash amounts. A final
 rolled earned coupon can be paid without loading a hazard curve.
 
 A [settlement record](../../../../finstack-quant/valuations/credit/src/cds_index/settlement.rs)
-is required at the valuation close when exposure has fallen. Each named
+is required at the valuation close for both full and reduced exposure.
+A hypothetical theta roll starts from the confirmed opening snapshot and
+holds its roster fixed. A direct valuation on a new date requires a
+snapshot for that close. Each named
 exit binds to one event. The aggregate mode can explicitly confirm no
 unpaid events. An event carries settled status, net cash or separate
 protection and accrued amounts. Earned payments use the confirmed buyer

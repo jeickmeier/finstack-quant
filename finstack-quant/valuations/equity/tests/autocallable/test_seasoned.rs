@@ -8,7 +8,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use super::helpers::*;
-use finstack_quant_core::dates::Date;
+use finstack_quant_core::dates::{Date, DayCount};
+use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_models::monte_carlo::payoff::autocallable::FinalPayoffType;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::PaymentDisposition::Discharged;
@@ -143,6 +144,42 @@ fn surviving_seasoned_note_equals_remaining_note() {
         pv_seasoned.amount(),
         pv_remaining.amount()
     );
+}
+
+#[test]
+fn future_coupon_cannot_be_discharged_before_simulation() {
+    let as_of = date!(2025 - 01 - 01);
+    let mut note =
+        create_quarterly_autocallable(vec![date!(2026 - 01 - 01)], DayCount::Act365F, None);
+    note.observations[0].coupon_status = Some(Discharged);
+    let error = note
+        .value(&MarketContext::new(), as_of)
+        .expect_err("contradictory settlement evidence precedes market lookup");
+    assert!(
+        error
+            .to_string()
+            .contains("future cash due 2026-01-01 cannot be discharged at 2025-01-01"),
+        "{error}"
+    );
+}
+
+#[test]
+fn missed_historical_coupon_is_released_on_the_first_live_call() {
+    let as_of = date!(2024 - 07 - 15);
+    let missed = date!(2024 - 06 - 28);
+    let mut note =
+        create_quarterly_autocallable(vec![missed, date!(2024 - 09 - 30)], DayCount::Act365F, None);
+    note.past_fixings = vec![(missed, 50.)];
+    note.observations[1].coupon = Some((0.7, 0.03));
+    note.instrument_pricing_overrides.model_config.mc_paths = Some(32);
+    let market = build_market_with_day_count(as_of, SPOT, 0., 0., 0., DayCount::Act365F);
+
+    // At zero volatility and carry the next spot is exactly the 100 call
+    // threshold. The USD 100,000 note pays the USD 3,000 current coupon.
+    // Only memory restores the USD 2,000 missed on the June fixing.
+    assert_eq!(note.value(&market, as_of).unwrap().amount(), 103_000.);
+    note.memory_coupons = true;
+    assert_eq!(note.value(&market, as_of).unwrap().amount(), 105_000.);
 }
 
 /// The two earned historical coupons have been discharged. Future missed

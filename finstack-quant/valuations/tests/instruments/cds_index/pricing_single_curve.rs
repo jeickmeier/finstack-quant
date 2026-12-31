@@ -28,7 +28,8 @@ fn test_single_curve_npv_components() {
     let start = date!(2025 - 09 - 22);
     let end = date!(2030 - 12 - 20);
     let as_of = date!(2025 - 11 - 26);
-    let idx = standard_single_curve_index("CDX-COMPONENTS", start, end, 2_750_000.0);
+    let mut idx = standard_single_curve_index("CDX-COMPONENTS", start, end, 2_750_000.0);
+    idx.settlement = Some(no_events_at(as_of));
     assert_spot_settlement(&idx, as_of, date!(2025 - 12 - 02));
     assert_eq!(idx.pricing, IndexPricing::SingleCurve);
     assert!(idx.constituents.is_empty());
@@ -85,7 +86,7 @@ fn test_single_curve_buy_vs_sell_protection() {
     let idx_buy = standard_single_curve_index("CDX-BUY", start, end, 10_000_000.0);
 
     // Sell protection (receive fixed)
-    let idx_sell = CdsIndex::from_preset(
+    let mut idx_sell = CdsIndex::from_preset(
         &standard_cdx_params(),
         finstack_quant_valuations::instruments::credit_derivatives::cds::CdsTradeParams {
             id: finstack_quant_core::types::InstrumentId::new("CDX-SELL"),
@@ -100,6 +101,7 @@ fn test_single_curve_buy_vs_sell_protection() {
         },
     )
     .expect("valid test parameters");
+    idx_sell.settlement = Some(no_events_at(as_of));
 
     let ctx = standard_market_context(as_of);
 

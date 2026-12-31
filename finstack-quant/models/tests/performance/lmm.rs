@@ -357,9 +357,10 @@ fn path_panel(cases: &[Case]) -> Vec<Value> {
     records
 }
 
-// LMM simulation is under the terminal measure. The model publishes
-// P(T2,T40), including the fixing forward. The rates crate owns caplet
-// settlement. There is no model-layer pathwise caplet PV API.
+// The simulator owns the forward fixing and P(T2,T40). Exercise amounts
+// are a separate check of the scalar option contract. The rates product
+// owns settlement and payment-measure conversion. Neither the sample
+// mean nor the shifted Black quote below is a pathwise caplet valuation.
 fn fixing_panel(cases: &[Case]) -> Vec<Value> {
     // QuantLib 1.43 shifted Black, 2y fixing, K=F=3%, displacement 50 bp,
     // loading vector [0.146, 0.05]. Premium is per accrual and notional.
@@ -369,9 +370,10 @@ fn fixing_panel(cases: &[Case]) -> Vec<Value> {
     let rows: Vec<[f64; 3]> = serde_json::from_str(FIXINGS).unwrap();
     let mut targets = rows.into_iter();
     let mut records = Vec::new();
-    // Each independent stream row stores F2, the model numeraire and
-    // the undiscounted unit cashflow at fixing. Summary values are
-    // sample means and standard errors under the terminal measure.
+    // Each independent NumPy row contains a fixing, a terminal numeraire
+    // and the undiscounted call amount. Exercise the production unit
+    // intrinsic directly on the observed decimal fixing. No volatility,
+    // displacement or pricing clock enters the exercise contract.
     for (id, seed, count, mean, stderr) in [
         (2, 7, 2048, 0.0022588112701666246, 9.920413555384265e-5),
         (2, 42, 2048, 0.0021216321656484143, 9.083660707501146e-5),
@@ -405,9 +407,7 @@ fn fixing_panel(cases: &[Case]) -> Vec<Value> {
             let discount = case.params.bond_ratio(&path[320..], 2., 2, 40).unwrap();
             assert!((f2 - rate).abs() <= PATH_TOL);
             assert!((discount - numeraire).abs() < 1e-14);
-            let cash =
-                black_shifted_price(f2, 0.03, 0.1543243337908834, 0.0, 0.005, OptionType::Call)
-                    .unwrap();
+            let cash = OptionType::Call.intrinsic(f2, 0.03);
             assert!((cash - unit).abs() <= PATH_TOL);
             stats.update(cash).unwrap();
             observed.values(&[f2, discount, cash]);

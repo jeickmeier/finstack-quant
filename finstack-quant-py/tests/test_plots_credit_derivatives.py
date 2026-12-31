@@ -47,11 +47,15 @@ def market() -> MarketContext:
     return market.insert_credit_index(index.id, CreditIndexData(125, 0.4, index, corr, [binding]))
 
 
+def _index_at(as_of: date) -> CdsIndex:
+    return CdsIndex.example().to_builder().settlement({"as_of": as_of.isoformat(), "events": [], "earned": []}).build()
+
+
 def test_cds_legs_keep_gross_amounts_and_signed_values(market: MarketContext) -> None:
     cds = CreditDefaultSwap.example()
     seller = cds.to_builder().id("Seller").side("receive").build()
     results = [
-        price_instrument(trade, market, _TODAY, metrics=_CDS_METRICS) for trade in [cds, seller, CdsIndex.example()]
+        price_instrument(trade, market, _TODAY, metrics=_CDS_METRICS) for trade in [cds, seller, _index_at(_TODAY)]
     ]
     fig = Figure()
     ax = fig.subplots()
@@ -70,7 +74,7 @@ def test_cds_legs_keep_gross_amounts_and_signed_values(market: MarketContext) ->
 
 def test_cds_spread_curve_orders_maturities_and_preserves_bp(market: MarketContext) -> None:
     cds = CreditDefaultSwap.example()
-    index = CdsIndex.example()
+    index = _index_at(_TODAY)
     short = CreditDefaultSwap.from_convention(
         "isda_na",
         100.0,
@@ -165,7 +169,7 @@ def test_empty_inputs_and_mixed_dates_fail_before_drawing(market: MarketContext)
     with pytest.raises(ValueError, match="at least one"):
         reporting.TrancheLosses([]).plot(ax=ax)
     earlier = price_instrument(CreditDefaultSwap.example(), market, _TODAY, metrics=_CDS_METRICS)
-    later = price_instrument(CdsIndex.example(), market, date(2025, 1, 16), metrics=_CDS_METRICS)
+    later = price_instrument(_index_at(date(2025, 1, 16)), market, date(2025, 1, 16), metrics=_CDS_METRICS)
     with pytest.raises(ValueError, match="date"):
         plots.cds_legs([earlier, later], ax=ax)
     assert not ax.has_data()

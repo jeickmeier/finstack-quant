@@ -35,6 +35,10 @@ mod tests {
 
     /// Create a test market context with discount, forward, and hazard curves
     fn create_test_market(base_date: Date) -> MarketContext {
+        market_with_hazard_clock(base_date, DayCount::Act360)
+    }
+
+    fn market_with_hazard_clock(base_date: Date, hazard_clock: DayCount) -> MarketContext {
         let disc_curve = DiscountCurve::builder("USD-OIS")
             .base_date(base_date)
             .day_count(DayCount::Act360)
@@ -96,7 +100,7 @@ mod tests {
 
         let hazard_curve = HazardCurve::builder("BORROWER-HZ")
             .base_date(base_date)
-            .day_count(DayCount::Act360)
+            .day_count(hazard_clock)
             .knots([
                 (1.0, 0.012), // 120 bp
                 (2.0, 0.015), // 150 bp
@@ -296,6 +300,13 @@ mod tests {
             let loan = facility("RC-FIXED", 5_000_000, spec).build().unwrap();
             assert_usd(&loan, &market, 5_171_394.168_316_815);
         }
+        // No credit curve and no spread process. Recovery has no effect
+        // because this path does not model default.
+        let loan = facility("RC-NO-DEFAULT", 5_000_000, constant_utilization(0.5))
+            .recovery_rate(1.0)
+            .build()
+            .unwrap();
+        assert_usd(&loan, &market, 5_171_394.168_316_815);
     }
 
     #[test]
@@ -348,15 +359,25 @@ mod tests {
         let loan = credit_facility("RC-DET-HAZARD", DrawRepaySpec::Deterministic(vec![]));
         assert_usd(&loan, &market, 5_133_913.405_249_307);
 
-        // Fixed utilization leaves the standard market-anchored CIR spread
-        // process active. Offline affine Laplace transforms of quarterly
-        // trapezoidal hazards on ACT/365F give the USD mean and a path SD
-        // of 6,022.28. Allow five standard errors for 10,000 default paths.
+        // The former USD 5,134,429.560482834 reference fitted the CIR mean
+        // on ACT/360 and simulated on ACT/365F. Revolver decision 11 §6
+        // rejects this mixed-clock calculation.
         let loan = credit_facility("RC-STOCH-HAZARD", constant_utilization(0.5));
+        assert!(matches!(
+            loan.value(&market, date(2025, 1, 1)),
+            Err(finstack_quant_core::Error::Validation(reason)) if reason.contains("ACT/365F")
+        ));
+
+        // With ACT/365F the entire fit window lies in the 120 bp cell.
+        // Offline 48-digit CIR joint Laplace transforms of the quarterly
+        // trapezoids, monthly recovery weights and Hagan–West discounts
+        // give a path SD of USD 6,006.82424. Keep the five-standard-error
+        // allowance for 10,000 independent paths.
+        let market = market_with_hazard_clock(date(2025, 1, 1), DayCount::Act365F);
         let pv = loan.value(&market, date(2025, 1, 1)).unwrap();
         assert_eq!(pv.currency(), Currency::USD);
         assert!(
-            (pv.amount() - 5_134_429.560_482_834).abs() < 302.0,
+            (pv.amount() - 5_134_551.748_017_881).abs() < 302.0,
             "{pv:?}"
         );
     }

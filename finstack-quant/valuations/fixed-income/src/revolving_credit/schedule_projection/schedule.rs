@@ -117,27 +117,17 @@ pub(crate) fn build_payment_dates(facility: &RevolvingCredit) -> Result<Vec<Date
     Ok(payment_dates)
 }
 
-/// Build contractual accrual-boundary dates used for MC state observations.
-///
-/// The first date is the commitment date and each subsequent date is an
-/// unadjusted accrual end. Payment adjustment is applied only when emitting the
-/// corresponding cashflow.
-pub(crate) fn build_accrual_boundary_dates(facility: &RevolvingCredit) -> Result<Vec<Date>> {
-    let periods = build_payment_periods(facility)?;
-    Ok(std::iter::once(facility.issue_date)
-        .chain(periods.into_iter().map(|period| period.get_accrual_end()))
-        .collect())
-}
-
-/// Build the Monte Carlo observation dates: contractual accrual boundaries
-/// plus every floating-rate reset date strictly inside the facility life,
-/// sorted and deduplicated.
-///
-/// The path generator records factor state on these dates, so a reset
-/// frequency shorter than the payment frequency sees a fresh short-rate
-/// observation at each reset rather than at the accrual-period start only.
+/// Observe accrual boundaries, in-period resets and steps, then extend
+/// spread observations through any payments following legal maturity.
+/// Payment adjustments never split utilization or coupon accrual periods.
 pub(crate) fn build_observation_dates(facility: &RevolvingCredit) -> Result<Vec<Date>> {
-    let mut dates = build_accrual_boundary_dates(facility)?;
+    let mut dates = vec![facility.issue_date];
+    for period in build_payment_periods(facility)? {
+        dates.push(period.get_accrual_end());
+        if period.get_payment_date() > facility.maturity {
+            dates.push(period.get_payment_date());
+        }
+    }
     if let Some(resets) = build_reset_dates(facility)? {
         dates.extend(
             resets

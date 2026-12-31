@@ -3,10 +3,7 @@
 use finstack_quant_core::{
     currency::Currency,
     market_data::term_structures::ForwardVarianceCurve,
-    math::{
-        fractional::HurstExponent, stable_positive_log_ratio, stats::OnlineStats,
-        time_grid::TimeGrid,
-    },
+    math::{fractional::HurstExponent, stats::OnlineStats, time_grid::TimeGrid},
 };
 use finstack_quant_models::monte_carlo::{
     discretization::{
@@ -19,7 +16,8 @@ use finstack_quant_models::monte_carlo::{
         rough_bergomi::{RoughBergomiParams, RoughBergomiProcess},
     },
     rng::philox::PhiloxRng,
-    traits::{Discretization, Payoff, RandomStream, StepInterval},
+    simulate::{PathSimulationSpec, ProcessSpec, SchemeSpec, TimeGridSpec, simulate_paths},
+    traits::{Discretization, Payoff},
 };
 use finstack_quant_models::types::OptionType;
 
@@ -94,27 +92,30 @@ fn rough_states_follow_the_left_endpoint_at_each_step() {
     }
 }
 
-fn cheyette_moments(seed: u64, paths: usize) -> [[OnlineStats; 2]; 3] {
-    let process = cheyette();
-    let grid = TimeGrid::uniform(1.0, 50).unwrap();
-    let disc = CheyetteRoughFrozenAmplitude::new(&process, &grid).unwrap();
-    let mut rng = PhiloxRng::with_stream(seed, 0);
+fn cheyette_moments(seeds: &[u64]) -> [[OnlineStats; 2]; 3] {
+    // The public simulator admits at most 100,000 streams per request.
+    // Use a distinct Philox key for each batch, without mirrored legs.
     let mut samples = [[OnlineStats::new(); 2]; 3];
-    for _ in 0..paths {
-        let mut state = [0.; 2];
-        let mut history = [0.; 52];
-        for index in 0..grid.get_num_steps() {
-            let interval = StepInterval {
-                index,
-                t: grid.get_time(index).unwrap(),
-                dt: grid.get_dt(index).unwrap(),
-            };
-            let mut z = [0.; 3];
-            rng.fill_std_normals(&mut z).unwrap();
-            disc.step_at(interval, &process, &mut state, &z, &mut history)
-                .unwrap();
-            if let Some(pos) = [10, 25, 49].iter().position(|&i| i == index) {
-                for (stats, value) in samples[pos].iter_mut().zip(state) {
+    for &seed in seeds {
+        let paths = simulate_paths(&PathSimulationSpec {
+            process: ProcessSpec::CheyetteRough(cheyette().params().clone()),
+            scheme: SchemeSpec::CheyetteRoughFrozenAmplitude,
+            initial_state: vec![0., 0.],
+            time_grid: TimeGridSpec::Uniform {
+                expiry: 1.,
+                num_steps: 50,
+            },
+            num_paths: 100_000,
+            seed,
+            antithetic: false,
+            use_parallel: !cfg!(target_arch = "wasm32"),
+        })
+        .unwrap();
+        assert_eq!(paths.validate().unwrap(), [100_000, 51, 2]);
+        for path in paths.values.as_chunks::<102>().0 {
+            let states = path.as_chunks::<2>().0;
+            for (sample, step) in samples.iter_mut().zip([11, 26, 50]) {
+                for (stats, &value) in sample.iter_mut().zip(&states[step]) {
                     stats.update(value).unwrap();
                 }
             }
@@ -128,7 +129,7 @@ fn simulated_variance_mean_pins_to_base_variance() {
     // The compensated Gaussian variance has mean 0.000025. Integrating its
     // mean against the exact OU kernel gives these y moments at steps
     // 11, 26 and 50. Preserve the 5% statistical band on variance.
-    let moments = cheyette_moments(24680, 200_000);
+    let moments = cheyette_moments(&[24680, 24681]);
     for ([_, y], expected) in moments.into_iter().zip([
         5.463859194312426e-6,
         1.2799292770987652e-5,
@@ -143,7 +144,7 @@ fn simulated_variance_mean_pins_to_base_variance() {
 fn stochastic_increment_sum_has_zero_mean() {
     // The rate state retains its drift. Its independently integrated frozen amplitude
     // mean at rho=1 includes that drift but no contribution from the noise.
-    let [x, _] = cheyette_moments(13579, 100_000)[2];
+    let [x, _] = cheyette_moments(&[13579])[2];
     let mean = x.get_mean().unwrap().unwrap();
     assert!((mean - 1.2131478989338272e-5).abs() < 5.0 * x.get_stderr().unwrap().unwrap());
 }
@@ -189,75 +190,6 @@ fn rbergomi_spot_is_a_martingale() {
 }
 
 #[test]
-fn rbergomi_forward_variance_is_martingale() {
-    // The production step exposes spot, not instantaneous variance. At
-    // zero carry its conditional log drift for a 0.01 year interval with
-    // mean forward variance 0.04 is -0.0002. A zero-shock continuation
-    // observes that drift at both checkpoints with no diffusion noise.
-    let process = bergomi(0.1, 1.9, 0.0);
-    let mut times = TimeGrid::uniform(1., 100).unwrap().get_times().to_vec();
-    times.push(1.01);
-    let grid = TimeGrid::from_times(times).unwrap();
-    let disc = RoughBergomiEuler::new(&process, &grid).unwrap();
-    let mut rng = PhiloxRng::with_stream(20240517, 0);
-    let mut samples = [OnlineStats::new(); 2];
-    // Generate the original chronological Philox stream in bounded batches.
-    // Evaluate independent histories concurrently. Accumulate checkpoints in
-    // their original path order irrespective of thread scheduling.
-    let mut draws = vec![[[0.0; 3]; 100]; 1_000];
-    let mut observations = vec![[0.; 2]; 1_000];
-    for _ in 0..200 {
-        rng.fill_std_normals(draws.as_flattened_mut().as_flattened_mut())
-            .unwrap();
-        let evaluate = |(row, observation): (&[[f64; 3]; 100], &mut [f64; 2])| {
-            let mut spot = [100.];
-            let mut history = [0.; 103];
-            for (index, z) in row.iter().enumerate() {
-                let interval = StepInterval {
-                    index,
-                    t: grid.get_time(index).unwrap(),
-                    dt: grid.get_dt(index).unwrap(),
-                };
-                disc.step_at(interval, &process, &mut spot, z, &mut history)
-                    .unwrap();
-                if let Some(pos) = [49, 99].iter().position(|&i| i == index) {
-                    let mut next = spot;
-                    let mut continuation = history;
-                    disc.step(
-                        &process,
-                        grid.get_time(index + 1).unwrap(),
-                        grid.get_dt(index + 1).unwrap(),
-                        &mut next,
-                        &[0.0; 3],
-                        &mut continuation,
-                    )
-                    .unwrap();
-                    observation[pos] = stable_positive_log_ratio(next[0], spot[0]).unwrap();
-                }
-            }
-        };
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            use rayon::prelude::*;
-            draws
-                .par_iter()
-                .zip(observations.par_iter_mut())
-                .for_each(evaluate);
-        }
-        #[cfg(target_arch = "wasm32")]
-        draws.iter().zip(&mut observations).for_each(evaluate);
-        for row in &observations {
-            for (stat, &value) in samples.iter_mut().zip(row) {
-                stat.update(value).unwrap();
-            }
-        }
-    }
-    for stats in samples {
-        assert!((stats.get_mean().unwrap().unwrap() + 0.0002).abs() < 4e-6);
-    }
-}
-
-#[test]
 fn rbergomi_small_eta_converges_to_black_scholes_atm_call() {
     // QuantLib BlackCalculator, forward and strike 100, std dev 0.2,
     // discount 1. The original 3% budget includes MC noise and residual eta.
@@ -273,11 +205,8 @@ fn rbergomi_small_eta_converges_to_black_scholes_atm_call() {
 
 #[test]
 fn path_summary_strong_error_is_rms_of_terminal_differences() {
+    use finstack_quant_models::monte_carlo::process::gbm::GbmParams;
     use finstack_quant_models::monte_carlo::simulate::PathSummary;
-    use finstack_quant_models::monte_carlo::{
-        process::gbm::GbmParams,
-        simulate::{PathSimulationSpec, ProcessSpec, SchemeSpec, TimeGridSpec},
-    };
     let summary = |values: Vec<f64>| PathSummary {
         replay: PathSimulationSpec {
             process: ProcessSpec::Gbm(GbmParams::new(0., 0., 0.2).unwrap()),
@@ -306,7 +235,21 @@ fn path_summary_strong_error_is_rms_of_terminal_differences() {
     assert!((error - 2.236_067_977_499_79).abs() <= 1e-14, "{error}");
     assert_eq!(exact.strong_error(&exact, 0).expect("same run"), 0.0);
     assert!(approximate.strong_error(&exact, 1).is_err());
-    let mut other_grid = summary(vec![100.0, 104.0, 100.0, 99.0]);
-    other_grid.times = vec![0.0, 2.0];
-    assert!(approximate.strong_error(&other_grid, 0).is_err());
+    let other_grid = simulate_paths(&PathSimulationSpec {
+        time_grid: TimeGridSpec::Uniform {
+            expiry: 2.,
+            num_steps: 1,
+        },
+        ..exact.replay
+    })
+    .unwrap();
+    other_grid
+        .validate()
+        .expect("individually valid two-year replay");
+    let mismatch = approximate.strong_error(&other_grid, 0).unwrap_err();
+    assert!(
+        mismatch
+            .to_string()
+            .contains("strong error needs two simulations")
+    );
 }

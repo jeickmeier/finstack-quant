@@ -84,7 +84,7 @@ def test_cds_runner_returns_unmodified_instrument_results(path: str) -> None:
         preset = CdsIndexParams(
             spec["index_name"], spec["series"], spec["version"], coupon, spec["convention"], spec["num_constituents"]
         )
-        contract = CdsIndex.from_preset(preset, trade)
+        contract = CdsIndex.from_preset(preset, trade).to_builder().settlement(spec["settlement"]).build()
     _assert_unmodified_instrument_results(fixture, contract)
 
 

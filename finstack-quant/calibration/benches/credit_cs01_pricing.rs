@@ -23,7 +23,7 @@ use finstack_quant_valuations::instruments::credit_derivatives::cds::{
     CdsTradeParams, CreditDefaultSwap,
 };
 use finstack_quant_valuations::instruments::credit_derivatives::cds_index::{
-    CdsIndex, CdsIndexParams, IndexPricing,
+    CdsIndex, CdsIndexParams, CdsIndexSettlement, IndexPricing,
 };
 use finstack_quant_valuations::instruments::credit_derivatives::cds_option::{
     CdsOption, CdsOptionStrike, ProtectionStartConvention,
@@ -511,7 +511,7 @@ fn create_cds_index_single_curve(tenor_years: i32) -> CdsIndex {
     let end = Date::from_calendar_date(2025 + tenor_years, Month::January, 1).unwrap();
     let preset = CdsIndexParams::cdx_na_ig(42, 1, 100.0);
 
-    CdsIndex::from_preset(
+    let mut index = CdsIndex::from_preset(
         &preset,
         CdsTradeParams {
             id: format!("CDX-{}Y", tenor_years).into(),
@@ -525,7 +525,13 @@ fn create_cds_index_single_curve(tenor_years: i32) -> CdsIndex {
             credit_curve_id: CurveId::new("CDX-HAZARD"),
         },
     )
-    .expect("valid benchmark parameters")
+    .expect("valid benchmark parameters");
+    index.settlement = Some(CdsIndexSettlement {
+        as_of: start,
+        events: vec![],
+        earned: vec![],
+    });
+    index
 }
 
 fn create_index_market_single_curve() -> MarketContext {
@@ -766,14 +772,14 @@ fn create_tranche_market() -> MarketContext {
         .expect("Credit index dependencies should be registered")
 }
 
-// Independent 125-name Gaussian conditional binomial integration using
-// 160-point Gauss-Legendre over +/-9 sigma. Quarterly ACT/360 accrual,
-// weekend-adjusted payments, default at conditional mean time, 60% LGD.
-// Values in USD for a protection seller. One dollar PV and a quarter
-// dollar per shock cover default timing and numerical quadrature.
+// The independent worksheet in support/tranche_daily_reference.md prices
+// 1,825 daily closes and 21 ACT/360 coupons for the protection seller.
+// It checks Gaussian binomial moments against direct summation and
+// recalibrates to the five dated par spreads at ±1 bp. The USD limits
+// cover integration and calibration error on USD 10 million.
 fn validate_tranche_cs01(result: &ValuationResult) {
-    check_value(result, -809978.0318905, 1.0);
-    check_metric(result, "cs01", -37579.175643, 0.25);
+    check_value(result, -807_904.850_280, 1.0);
+    check_metric(result, "cs01", -37_571.706_897, 0.25);
 }
 
 fn capture_tranche_case(
@@ -883,14 +889,13 @@ fn bench_cds_tranche_all_metrics(c: &mut Criterion) {
             },
             |(cs01, values)| {
                 validate_tranche_cs01(cs01);
-                // The central correlation move is one absolute point. One
-                // name costs 0.48% of pool, below the 3% attachment, so its
-                // default pays nothing. The same offline integration with 124
-                // names and 0.48 points less subordination gives a mark of
-                // -1,130,207.27, a jump of -320,229.24.
-                assert!((values[0] - 19630.670130).abs() < 0.25, "correlation delta {}", values[0]);
-                assert!((values[1] + 320_229.241830).abs() < 0.25, "jump to default {}", values[1]);
-                assert!((values[2] - 703.294676).abs() < 0.001, "par spread {}", values[2]);
+                // The worksheet moves all correlation knots by ±0.01.
+                // One default costs 0.48% of the pool, below attachment.
+                // The 124-name residual is worth −1,128,082.63 USD with
+                // zero immediate payout. Par uses the dirty annuity.
+                assert!((values[0] - 19_617.927_959).abs() < 0.25, "correlation delta {}", values[0]);
+                assert!((values[1] + 320_177.781_789).abs() < 0.25, "jump to default {}", values[1]);
+                assert!((values[2] - 702.605_832).abs() < 0.001, "par spread {}", values[2]);
                 capture_tranche_case(
                     "cds_tranche_all_metrics/all_metrics",
                     "price_with_metrics + calculate_correlation_delta + calculate_jump_to_default + calculate_par_spread",

@@ -5,6 +5,7 @@ use super::super::expansion::scaled_ln_1p;
 use super::super::parameters::SabrParameters;
 use super::calibrator::{SabrCalibrationRequest, SabrFitControls, SabrFitMode};
 use crate::volatility::{VolatilityConvention, same_number};
+use finstack_quant_core::math::elementary::{exp, hypot};
 use finstack_quant_core::math::scaled::{ScaledFloat as Scale, scaled_float_sum};
 use finstack_quant_core::math::solver_multi::LevenbergMarquardtSolver;
 use finstack_quant_core::{Error, Result};
@@ -64,7 +65,7 @@ pub(super) fn normalized_quote_weights(
             if gap.exponent() > 5 {
                 Ok(1e-8)
             } else {
-                Ok((-gap.to_f64()?).exp().max(1e-8))
+                Ok(exp(-gap.to_f64()?).max(1e-8))
             }
         })
         .collect::<Result<_>>()?;
@@ -257,7 +258,10 @@ impl<'a> PreparedSabrFit<'a> {
                     "SABR candidate violates observed ATM pin".into(),
                 ));
             }
-            norm = norm.hypot(self.weights[j].mul_scaled(Scale::new(e)).checked_value()?);
+            norm = hypot(
+                norm,
+                self.weights[j].mul_scaled(Scale::new(e)).checked_value()?,
+            );
         }
         for &(k, v) in &r.companion_quotes {
             self.candidate_reprices

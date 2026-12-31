@@ -159,7 +159,9 @@ impl StudentTTarget {
         let detachment = tranche_quote.detachment;
 
         let _ = context.get_discounting(&params.discount_curve_id)?;
-        let _ = context.get_credit_index(&index_id)?;
+        let exposure_fingerprint = context
+            .get_credit_index(&index_id)?
+            .get_exposure_fingerprint(&index_id)?;
         let as_of = params.base_date;
 
         if attachment == 0.0 && detachment == 1.0 {
@@ -181,6 +183,7 @@ impl StudentTTarget {
             id: params.fit_id.clone(),
             quote_id: tranche_quote.id().to_string(),
             index_id: tranche_quote.index,
+            exposure_fingerprint,
             series: tranche_quote.series,
             index_version: tranche_quote.index_version,
             maturity: tranche_quote.maturity,

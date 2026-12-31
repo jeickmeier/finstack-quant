@@ -219,6 +219,28 @@ fn test_compute_dynamic_survival() {
 }
 
 #[test]
+fn spread_conversion_retains_small_losses_and_rejects_full_recovery() {
+    let survival = |recovery| {
+        RevolvingCreditPricer::compute_dynamic_survival_at_dates(
+            &[1.192_092_895_507_812_5e-9; 2],
+            &[0., 1.],
+            &[time::macros::date!(2026 - 01 - 01)],
+            recovery,
+            time::macros::date!(2025 - 01 - 01),
+            DayCount::Act365F,
+        )
+    };
+    // Exact loss fraction 2^-24, flat 2% intensity for one year.
+    // Independent Decimal exponential of -0.02.
+    let actual = survival(0.999_999_940_395_355_2).unwrap();
+    assert!((actual[0] - 0.980_198_673_306_755_3).abs() < 1e-15);
+    assert!(matches!(
+        survival(1.0),
+        Err(finstack_quant_core::Error::Validation(reason)) if reason.contains("recovery_rate")
+    ));
+}
+
+#[test]
 fn dynamic_survival_uses_trapezoidal_hazard_integration() {
     // A rising spread path distinguishes trapezoidal integration from the
     // left-Riemann sum (which would understate cumulative hazard and
@@ -248,6 +270,16 @@ fn dynamic_survival_uses_trapezoidal_hazard_integration() {
         "trapezoidal survival mismatch: got {}, expected {expected}",
         survivals[0]
     );
+    let err = RevolvingCreditPricer::compute_dynamic_survival_at_dates(
+        &spreads,
+        &times,
+        &[time::macros::date!(2026 - 01 - 02)],
+        recovery,
+        start,
+        day_count,
+    )
+    .expect_err("a delayed payment must have spread coverage");
+    assert!(err.to_string().contains("spread path does not cover"));
 }
 
 #[test]

@@ -328,11 +328,12 @@ fn model_vega(
 #[cfg(test)]
 mod tests {
     use super::{Estimate, MAX_IMPLIED_VOL, model_vega, vega};
-    use crate::cds_option::{CdsOption, CdsOptionSpreadModel, pricer};
+    use crate::cds_option::{CdsOption, CdsOptionSpreadModel};
     use finstack_quant_core::Result;
     use finstack_quant_core::dates::DayCount;
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve};
+    use finstack_quant_valuations_core::instruments::Instrument;
     use rust_decimal::Decimal;
     use time::macros::date;
 
@@ -379,10 +380,10 @@ mod tests {
                     .instrument_pricing_overrides
                     .market_quotes
                     .implied_volatility = Some(vol);
-                pricer::live_context(&option, &curves, as_of)?
-                    .expect("live option")
-                    .estimate()?
-                    .scale(option.notional.amount())
+                // Exercise the complete public valuation path independently
+                // of the cached context used by vega. This is a repricing
+                // invariant, with zero extra uncertainty for the observed PV.
+                Estimate::new(option.value_raw(&curves, as_of)?, 0.0)
             })?;
             requested.sort_by(f64::total_cmp);
             assert_eq!(requested, endpoints);

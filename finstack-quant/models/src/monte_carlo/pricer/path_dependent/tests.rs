@@ -2027,7 +2027,11 @@ mod asian_pair_tests {
         // The independent worksheet places control variance on either
         // side of 1e-10. A joint lognormal integral at the seven equal-weight
         // levels (three already known) gives unit PV 3.3327937121408118.
-        // SE is measured across 65 groups after the fixed correction.
+        // Preset three-quarter hedge for both scales. NumPy 2.5.5 with
+        // Random123 key 0x12345678, streams 0..64, integrated drift
+        // interpolated at grid knots and the repeated fixing at 0.43.
+        // SE uses the 65 discounted residuals and the sample variance.
+        const FIXED_BETA: f64 = 0.75;
         for (quantity, expected, anchor, mean, se) in [
             (
                 1.3809003815297854e-6,
@@ -2039,8 +2043,8 @@ mod asian_pair_tests {
                     5.7635354949648076e-11,
                 ],
                 4.602256108655317e-6,
-                5.39171472967222e-6,
-                5.935246416860876e-8,
+                5.573768770320444e-6,
+                3.5814966476543997e-7,
             ),
             (
                 2.761800763059571e-6,
@@ -2052,8 +2056,8 @@ mod asian_pair_tests {
                     2.305414197985923e-10,
                 ],
                 9.204512217310634e-6,
-                1.078342945934444e-5,
-                1.1870492833721752e-7,
+                1.1147537540640889e-5,
+                7.162993295308799e-7,
             ),
         ] {
             let actual = PathDependentPricer::new(config.clone())
@@ -2068,8 +2072,6 @@ mod asian_pair_tests {
                 .expect("paired moments for small notionals")
                 .0;
             assert_moments_close(&actual, expected, 1e-17, 1e-22);
-            // Fixed independent worksheet coefficient, common to both
-            // notional scales. No observations are used to fit it in this run.
             use crate::monte_carlo::control_variate::{AsianControl, Coefficient};
             let controlled = PathDependentPricer::new(config.clone())
                 .price_controlled_asian(
@@ -2080,11 +2082,12 @@ mod asian_pair_tests {
                     Currency::USD,
                     AsianControl {
                         discount_factor: DISCOUNT_FACTOR,
-                        coefficient: Coefficient::Fixed(1.1527070989929615),
+                        coefficient: Coefficient::Fixed(FIXED_BETA),
                     },
                 )
                 .expect("fixed control");
             assert_eq!(controlled.pilot_groups, 0);
+            assert_eq!(controlled.beta, FIXED_BETA);
             assert!((controlled.expectation.amount() - anchor).abs() <= 1e-17);
             let adjusted = controlled.pricing.estimate;
             assert!((adjusted.mean.amount() - mean).abs() <= 1e-17);

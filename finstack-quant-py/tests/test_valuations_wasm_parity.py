@@ -432,6 +432,7 @@ def build_cases() -> dict[str, Any]:
             "credit_curve_id": "CDX.NA.IG.HAZARD",
         },
     )
+    index = index.to_builder().settlement({"as_of": AS_OF, "events": [], "earned": []}).build()
     tranche_params = ins.CdsTrancheParams.gaussian_mezzanine_tranche(
         "CDX.NA.IG", 42, Money(10_000_000.0, USD), "2029-12-20", Bps(100.0)
     )

@@ -393,9 +393,31 @@ fn base_correlation_step_builds_curve_and_reprices_settlement_quoted_trades() {
                 Money::new(cash, Currency::USD).expect("settlement"),
             )),
         );
-        let npv = CdsTranchePricer::gaussian()
+        let pricer = CdsTranchePricer::gaussian();
+        let npv = pricer
             .price_tranche(&tranche, &market, base_date)
             .expect("reprice complete quoted trade");
+        let prepared = pricer
+            .prepare(&tranche, &market, base_date)
+            .expect("prepared fit");
+        assert!(
+            prepared
+                .price(&curve)
+                .expect("fitted source")
+                .amount()
+                .abs()
+                < limit
+        );
+        let numeric = source_market
+            .get_base_correlation("CDX_CORR")
+            .expect("numeric source");
+        assert!(
+            prepared
+                .price(&numeric)
+                .expect_err("same ID, no fit")
+                .to_string()
+                .contains("fit identity")
+        );
         assert_eq!(npv.currency(), Currency::USD);
         let npv = npv.amount();
         assert!(
@@ -403,6 +425,51 @@ fn base_correlation_step_builds_curve_and_reprices_settlement_quoted_trades() {
             "complete quoted trade did not reprice: NPV={npv}"
         );
     }
+    check_fitted_pool_ownership(&market, maturity);
+}
+
+fn check_fitted_pool_ownership(market: &MarketContext, maturity: Date) {
+    use finstack_quant_core::market_data::context::{CreditCompositionState, MarketContextState};
+
+    // Use the actual solved curve. Clearing its election does not erase
+    // the original 125-name pool, even after a full wire round trip.
+    let mut state = MarketContextState::try_from(market).expect("fitted state");
+    let source = state.credit_indices[0].clone();
+    let mut selection = source.clone();
+    state.credit_indices[0].correlation_bindings.clear();
+    let unbound = MarketContext::try_from(state).expect("remove election");
+    let mut restored: MarketContext =
+        serde_json::from_slice(&serde_json::to_vec(&unbound).expect("serialize unbound market"))
+            .expect("restore unbound market");
+    assert!(restored.get_tranche_index("CDX", 40, 1, maturity).is_err());
+    selection.composition = CreditCompositionState::Homogeneous {
+        num_constituents: 100,
+        recovery_rate: 0.4,
+    };
+    let rejected = restored
+        .insert_credit_index_state(&selection)
+        .expect_err("changed original pool");
+    assert!(
+        rejected
+            .to_string()
+            .contains("does not match the original tranche fit")
+    );
+    assert_eq!(
+        restored
+            .get_credit_index("CDX")
+            .expect("unchanged index")
+            .num_constituents(),
+        125
+    );
+    assert!(restored.get_tranche_index("CDX", 40, 1, maturity).is_err());
+
+    let mut tampered = MarketContextState::try_from(market).expect("fitted state");
+    tampered.credit_indices[0] = selection;
+    assert!(MarketContext::try_from(tampered).is_err());
+    restored
+        .insert_credit_index_state(&source)
+        .expect("restore original pool");
+    assert!(restored.get_tranche_index("CDX", 40, 1, maturity).is_ok());
 }
 
 #[test]

@@ -444,6 +444,7 @@ pub fn price_bermudan_lmm(
                 for (step, &time) in time_grid.get_times()[..=last].iter().enumerate() {
                     path.point(time, path_slice(i, step), None);
                 }
+                Ok(())
             },
             |i, step, coefficients| {
                 let (inputs, bond) = terms(i, step)?;

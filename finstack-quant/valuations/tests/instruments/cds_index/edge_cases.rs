@@ -71,7 +71,8 @@ fn test_matured_position() {
     let end = date!(2030 - 01 - 01);
     let as_of = date!(2031 - 01 - 01); // After maturity
 
-    let idx = standard_single_curve_index("CDX-MATURED", start, end, 10_000_000.0);
+    let mut idx = standard_single_curve_index("CDX-MATURED", start, end, 10_000_000.0);
+    idx.settlement = Some(no_events_at(as_of));
     let ctx = standard_market_context(as_of);
 
     let npv = idx.value(&ctx, as_of).expect("fully settled index");
@@ -84,7 +85,8 @@ fn test_at_maturity_with_an_unpaid_rolled_coupon() {
     // New Year's Day is a scheduled termination date. Its final coupon
     // follows to the next business day and remains payable at termination.
     let end = date!(2030 - 01 - 01);
-    let idx = standard_single_curve_index("CDX-AT-MAT", start, end, 10_000_000.0);
+    let mut idx = standard_single_curve_index("CDX-AT-MAT", start, end, 10_000_000.0);
+    idx.settlement = Some(no_events_at(end));
     let ctx = standard_market_context(end);
 
     let principal = idx
@@ -96,6 +98,7 @@ fn test_at_maturity_with_an_unpaid_rolled_coupon() {
     let npv = idx.value(&ctx, end).expect("rolled final coupon");
     assert_eq!(npv.amount(), -premium.amount());
     let payment = end.next_day().expect("payment date");
+    idx.settlement = Some(no_events_at(payment));
     assert_eq!(idx.value(&ctx, payment).expect("settled").amount(), 0.0);
 }
 
@@ -174,7 +177,7 @@ fn test_constituents_weights_dont_sum_to_one() {
         // Sum = 0.9, not 1.0
     ];
 
-    let idx = CdsIndex::from_preset(
+    let mut idx = CdsIndex::from_preset(
         &CdsIndexParams::cdx_na_ig(42, 1, 100.0),
         finstack_quant_valuations::instruments::credit_derivatives::cds::CdsTradeParams {
             id: finstack_quant_core::types::InstrumentId::new("CDX-BAD-WEIGHTS"),
@@ -190,6 +193,7 @@ fn test_constituents_weights_dont_sum_to_one() {
     )
     .expect("valid test parameters")
     .with_constituents(constituents);
+    idx.settlement = Some(no_events_at(as_of));
 
     let ctx = multi_constituent_market_context(as_of, 3);
     let result = idx.value(&ctx, as_of);
@@ -210,7 +214,7 @@ fn test_negative_weights() {
         CdsIndexConstituent::active(CreditParams::new("N2", 0.40, "HZ2"), 1.5),
     ];
 
-    let idx = CdsIndex::from_preset(
+    let mut idx = CdsIndex::from_preset(
         &CdsIndexParams::cdx_na_ig(42, 1, 100.0),
         finstack_quant_valuations::instruments::credit_derivatives::cds::CdsTradeParams {
             id: finstack_quant_core::types::InstrumentId::new("CDX-NEG-WEIGHTS"),
@@ -226,6 +230,7 @@ fn test_negative_weights() {
     )
     .expect("valid test parameters")
     .with_constituents(constituents);
+    idx.settlement = Some(no_events_at(as_of));
 
     let ctx = multi_constituent_market_context(as_of, 2);
     let result = idx.value(&ctx, as_of);
@@ -240,7 +245,7 @@ fn test_recovery_rate_zero() {
     let end = date!(2030 - 01 - 01);
     let as_of = start;
 
-    let idx = CdsIndex::from_preset(
+    let mut idx = CdsIndex::from_preset(
         &standard_cdx_params(),
         finstack_quant_valuations::instruments::credit_derivatives::cds::CdsTradeParams {
             id: finstack_quant_core::types::InstrumentId::new("CDX-ZERO-REC"),
@@ -255,6 +260,7 @@ fn test_recovery_rate_zero() {
         },
     )
     .expect("valid test parameters");
+    idx.settlement = Some(no_events_at(as_of));
 
     // The hazard curve's bootstrap recovery must agree with the index trade
     // recovery (ISDA "same R in both legs"); build HZ-INDEX at 0.0 to match.
@@ -366,7 +372,7 @@ fn test_index_factor_greater_than_one() {
     let end = date!(2030 - 01 - 01);
     let as_of = start;
 
-    let idx = CdsIndex::from_preset(
+    let mut idx = CdsIndex::from_preset(
         &CdsIndexParams::cdx_na_ig(42, 1, 100.0),
         finstack_quant_valuations::instruments::credit_derivatives::cds::CdsTradeParams {
             id: finstack_quant_core::types::InstrumentId::new("CDX-BIG-FACTOR"),
@@ -382,6 +388,7 @@ fn test_index_factor_greater_than_one() {
     )
     .expect("valid test parameters")
     .with_index_factor(1.5);
+    idx.settlement = Some(no_events_at(as_of));
 
     let ctx = standard_market_context(as_of);
     let result = idx.value(&ctx, as_of);
@@ -400,7 +407,7 @@ fn test_par_spread_rejects_invalid_index_factor() {
     let end = date!(2030 - 01 - 01);
     let as_of = start;
 
-    let idx = CdsIndex::from_preset(
+    let mut idx = CdsIndex::from_preset(
         &CdsIndexParams::cdx_na_ig(42, 1, 100.0),
         finstack_quant_valuations::instruments::credit_derivatives::cds::CdsTradeParams {
             id: finstack_quant_core::types::InstrumentId::new("CDX-PAR-BAD-FACTOR"),
@@ -416,6 +423,7 @@ fn test_par_spread_rejects_invalid_index_factor() {
     )
     .expect("valid test parameters")
     .with_index_factor(1.5);
+    idx.settlement = Some(no_events_at(as_of));
 
     let ctx = standard_market_context(as_of);
     let err = idx
@@ -466,7 +474,7 @@ fn test_missing_constituent_hazard_curve() {
         1.0,
     )];
 
-    let idx = CdsIndex::from_preset(
+    let mut idx = CdsIndex::from_preset(
         &CdsIndexParams::cdx_na_ig(42, 1, 100.0),
         finstack_quant_valuations::instruments::credit_derivatives::cds::CdsTradeParams {
             id: finstack_quant_core::types::InstrumentId::new("CDX-MISSING-CONST"),
@@ -482,6 +490,7 @@ fn test_missing_constituent_hazard_curve() {
     )
     .expect("valid test parameters")
     .with_constituents(constituents);
+    idx.settlement = Some(no_events_at(as_of));
 
     let ctx = standard_market_context(as_of);
     let result = idx.value(&ctx, as_of);

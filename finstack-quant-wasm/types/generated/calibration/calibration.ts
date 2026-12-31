@@ -1742,6 +1742,10 @@ export type PriorMarketObject =
        */
       discount_curve_id: _common.Id;
       /**
+       * Canonical digest of the exact market ID, original exposures and hazard roles.
+       */
+      exposure_fingerprint: string;
+      /**
        * Authored identifier selected by trades using this fitted law.
        */
       id: string;
@@ -1951,6 +1955,10 @@ export type PriorMarketObject =
   | {
       correlations: number[];
       detachment_points: number[];
+      /**
+       * Canonical digest of the index, original exposures and fitted quote binding.
+       */
+      fit_fingerprint?: string | null;
       id: _common.Id;
       kind: "base_correlation_curve";
     }

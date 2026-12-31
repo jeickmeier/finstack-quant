@@ -415,6 +415,36 @@ fn replace_issuer_pool(
             },
         ))
         .base_correlation_curve(Arc::clone(&correlation))
+        .correlation_bindings(Vec::new())
+        .numeric_tranche(
+            42,
+            1,
+            time::macros::date!(2029 - 12 - 31),
+            time::macros::date!(2025 - 01 - 01),
+            CopulaSpec::Gaussian
+                .fingerprint()
+                .expect("copula fingerprint"),
+        )
+        .numeric_tranche(
+            42,
+            1,
+            time::macros::date!(2029 - 12 - 31),
+            time::macros::date!(2025 - 01 - 01),
+            CopulaSpec::StudentT {
+                degrees_of_freedom: 48.0,
+            }
+            .fingerprint()
+            .expect("copula fingerprint"),
+        )
+        .numeric_tranche(
+            42,
+            1,
+            time::macros::date!(2034 - 12 - 30),
+            time::macros::date!(2025 - 01 - 01),
+            CopulaSpec::Gaussian
+                .fingerprint()
+                .expect("copula fingerprint"),
+        )
         .build()
         .expect("control issuer pool");
     for (_, curve) in curves {
@@ -1000,7 +1030,15 @@ fn bench_cds_tranche_heterogeneous(c: &mut Criterion) {
     group.finish();
 }
 
+#[derive(Clone, Copy)]
+enum Workload {
+    Standard,
+    Senior125,
+    StudentT4,
+}
+
 struct TrancheControl {
+    workload: Workload,
     name: &'static str,
     market: fn() -> MarketContext,
     attach_pct: f64,
@@ -1016,6 +1054,7 @@ fn bench_cds_tranche_p5_controls(c: &mut Criterion) {
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let controls = [
         TrancheControl {
+            workload: Workload::Standard,
             name: "gaussian_heterogeneous_four_3_7",
             market: create_four_name_market,
             attach_pct: 3.0,
@@ -1026,6 +1065,7 @@ fn bench_cds_tranche_p5_controls(c: &mut Criterion) {
             exact_equal_exposure: false,
         },
         TrancheControl {
+            workload: Workload::Standard,
             name: "gaussian_concentrated_50_3_7",
             market: create_concentrated_market,
             attach_pct: 3.0,
@@ -1036,6 +1076,7 @@ fn bench_cds_tranche_p5_controls(c: &mut Criterion) {
             exact_equal_exposure: false,
         },
         TrancheControl {
+            workload: Workload::Standard,
             name: "gaussian_recovery_dispersion_50_3_7",
             market: create_recovery_dispersion_market,
             attach_pct: 3.0,
@@ -1046,7 +1087,8 @@ fn bench_cds_tranche_p5_controls(c: &mut Criterion) {
             exact_equal_exposure: false,
         },
         TrancheControl {
-            name: "gaussian_equal_exposure_125_40_80",
+            workload: Workload::Senior125,
+            name: "gaussian_equal_exposure_125_40_80_extended",
             market: create_high_hazard_equal_market,
             attach_pct: 40.0,
             detach_pct: 80.0,
@@ -1056,6 +1098,7 @@ fn bench_cds_tranche_p5_controls(c: &mut Criterion) {
             exact_equal_exposure: true,
         },
         TrancheControl {
+            workload: Workload::Standard,
             name: "gaussian_homogeneous_125_40_80",
             market: create_high_hazard_homogeneous_market,
             attach_pct: 40.0,
@@ -1066,6 +1109,7 @@ fn bench_cds_tranche_p5_controls(c: &mut Criterion) {
             exact_equal_exposure: true,
         },
         TrancheControl {
+            workload: Workload::Standard,
             name: "gaussian_homogeneous_125_60_100",
             market: create_high_hazard_homogeneous_market,
             attach_pct: 60.0,
@@ -1076,7 +1120,8 @@ fn bench_cds_tranche_p5_controls(c: &mut Criterion) {
             exact_equal_exposure: true,
         },
         TrancheControl {
-            name: "student_t_equal_exposure_4_3_7_df48",
+            workload: Workload::StudentT4,
+            name: "student_t_equal_exposure_4_3_7_df48_extended",
             market: create_student_t_equal_market,
             attach_pct: 3.0,
             detach_pct: 7.0,
@@ -1089,7 +1134,7 @@ fn bench_cds_tranche_p5_controls(c: &mut Criterion) {
     for control in controls {
         group.bench_function(control.name, |b| {
             let market = (control.market)();
-            let tranche = tranche_case(
+            let mut tranche = tranche_case(
                 control.attach_pct,
                 control.detach_pct,
                 5,
@@ -1120,6 +1165,29 @@ fn bench_cds_tranche_p5_controls(c: &mut Criterion) {
             }
             let pricer =
                 CdsTranchePricer::with_copula(control.copula.clone()).expect("control pricer");
+            // Only the explicitly named extended runs request more work.
+            // The senior default rejection also has a sealed-input regression.
+            match control.workload {
+                Workload::Standard => {}
+                Workload::Senior125 => {
+                    tranche.settlement.limits.max_state_visits = 200_000_000_000;
+                }
+                Workload::StudentT4 => {
+                    use finstack_quant_core::{Error, InputError};
+                    assert_eq!(tranche.settlement.limits.max_factor_evaluations, 100_000_000);
+                    let err = pricer.price_tranche(&tranche, &market, as_of)
+                        .expect_err("daily Student-t quadrature exceeds the standard factor budget");
+                    assert!(matches!(&err,
+                        Error::Input(InputError::SolverConvergenceFailed { reason, .. })
+                            if reason.contains("evaluation limit") && reason.contains("root comparison")
+                    ), "{err}");
+                    // Both loss caps integrate separately. Two caps × 1,825
+                    // closes × 96 scales × up to 32 panels × 24 evaluations
+                    // require up to 269,107,200 initial samples, plus marginal
+                    // checks and any adaptive panel subdivisions.
+                    tranche.settlement.limits.max_factor_evaluations = 300_000_000;
+                }
+            }
             support::bench(
                 b,
                 || {
@@ -1129,6 +1197,27 @@ fn bench_cds_tranche_p5_controls(c: &mut Criterion) {
                 },
                 |value| {
                     validate_price(value);
+                    match control.workload {
+                        Workload::Standard => {}
+                        Workload::Senior125 => {
+                            // Sealed daily reference and unchanged USD uncertainty allowance.
+                            assert!((value.amount() - 2_149_562.253_457_125_3).abs()
+                                + 1e-5 <= 0.380_647_087_448_275_36, "{value:?}");
+                        }
+                        Workload::StudentT4 => {
+                            // Each loss exceeds detachment. Offline SciPy integration of
+                            // the four conditional survivals (df 48, correlation 0.25)
+                            // gave USD 1,975,252.567649 in premium and 2,352,729.759879
+                            // in protection. Laguerre 80 × Hermite 96 and Laguerre 112 ×
+                            // Legendre 192 on [-11,11] agreed within USD 0.000001.
+                            // CREDIT-18 §4 uses the prior close for each accrual day.
+                            // Separate enumeration by first default date, with the default
+                            // day included in earned premium, reproduced the premium leg.
+                            // The 1e-8 loss allowance on USD 10m, including the full
+                            // 1,838 days of premium at 500 bp ACT/360, is below USD 0.13.
+                            assert!((value.amount() + 377_477.192_230).abs() <= 0.13, "{value:?}");
+                        }
+                    }
                     capture_case(
                         CaptureSpec {
                             case_id: &format!("cds_tranche_p5_controls/{}", control.name),

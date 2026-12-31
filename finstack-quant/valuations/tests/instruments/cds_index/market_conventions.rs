@@ -75,7 +75,7 @@ fn test_itraxx_europe_standard_conventions() {
     let start = date!(2025 - 03 - 20);
     let end = date!(2030 - 06 - 20);
 
-    let idx = CdsIndex::from_preset(
+    let mut idx = CdsIndex::from_preset(
         &CdsIndexParams::itraxx_europe(41, 1, 25.0),
         finstack_quant_valuations::instruments::credit_derivatives::cds::CdsTradeParams {
             id: finstack_quant_core::types::InstrumentId::new("iTraxx.Europe.41"),
@@ -97,6 +97,7 @@ fn test_itraxx_europe_standard_conventions() {
 
     // TARGET closes on Good Friday and Easter Monday. The third business day is Thursday.
     let trade = date!(2025 - 04 - 17);
+    idx.settlement = Some(no_events_at(trade));
     assert_spot_settlement(&idx, trade, date!(2025 - 04 - 24));
     let ctx = standard_market_context(trade)
         .insert(flat_discount_curve("EUR-OIS", trade, 0.03))
@@ -229,7 +230,7 @@ fn test_pricing_with_standard_conventions() {
     let end = date!(2030 - 03 - 20); // 5Y IMM
     let as_of = start;
 
-    let idx = CdsIndex::from_preset(
+    let mut idx = CdsIndex::from_preset(
         &CdsIndexParams::cdx_na_ig(42, 1, 100.0),
         finstack_quant_valuations::instruments::credit_derivatives::cds::CdsTradeParams {
             id: finstack_quant_core::types::InstrumentId::new("CDX.NA.IG.42"),
@@ -244,6 +245,7 @@ fn test_pricing_with_standard_conventions() {
         },
     )
     .expect("valid test parameters");
+    idx.settlement = Some(no_events_at(as_of));
 
     let ctx = standard_market_context(as_of);
     let result = idx.value(&ctx, as_of);

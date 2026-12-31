@@ -71,11 +71,15 @@ impl CreditIndexData {
     }
 
     /// Create a [`CreditIndexDataBuilder`] pre-populated with this index's fields.
+    /// Changing the original exposures or hazard IDs requires explicit new
+    /// correlation selections even for uncalibrated numeric sources.
     #[must_use]
     pub fn to_builder(&self) -> CreditIndexDataBuilder {
         CreditIndexDataBuilder {
             composition: Some(Ok(self.composition.clone())),
             numeric: Vec::new(),
+            inherited_exposures: (!self.correlation_bindings.is_empty())
+                .then(|| self.exposure_fingerprint()),
             index_credit_curve: Some(Arc::clone(&self.index_credit_curve)),
             correlation_bindings: self.correlation_bindings.clone(),
             base_correlation_curve: Some(Arc::clone(&self.base_correlation_curve)),
@@ -84,29 +88,43 @@ impl CreditIndexData {
 
     // Risk shocks can change hazard levels and recovery assumptions in
     // place. They must retain the original obligors, weights and hazard roles.
-    pub(crate) fn same_exposures(&self, other: &Self) -> bool {
-        match (&self.composition, &other.composition) {
-            (
-                Composition::Homogeneous {
-                    num_constituents: left,
-                    ..
-                },
-                Composition::Homogeneous {
-                    num_constituents: right,
-                    ..
-                },
-            ) => left == right && self.index_credit_curve.id() == other.index_credit_curve.id(),
-            (Composition::Named(left), Composition::Named(right)) => {
-                left.len() == right.len()
-                    && left.iter().all(|(id, member)| {
-                        right.get(id).is_some_and(|other| {
-                            member.weight.to_bits() == other.weight.to_bits()
-                                && member.curve.id() == other.curve.id()
-                        })
-                    })
-            }
-            _ => false,
-        }
+    fn exposure_fingerprint(&self) -> Result<String> {
+        let members = self.members().map(|roster| {
+            roster
+                .iter()
+                .map(|(issuer, member)| (issuer, member.curve.id(), member.weight))
+                .collect::<Vec<_>>()
+        });
+        crate::canonical::content_hash(&(
+            self.index_credit_curve.id(),
+            self.num_constituents(),
+            members,
+        ))
+    }
+
+    /// Identify a fitted dependence model's original pool. Hazard levels and
+    /// recoveries may be shocked without changing the portfolio identity.
+    ///
+    /// # Arguments
+    ///
+    /// * `index_id` - Exact credit index key in the owning market.
+    pub fn get_exposure_fingerprint(&self, index_id: &str) -> Result<String> {
+        crate::validation::validate_non_blank(index_id, "credit index ID")?;
+        crate::canonical::content_hash(&(index_id, self.exposure_fingerprint()?))
+    }
+
+    pub(super) fn fit_fingerprint(
+        &self,
+        index_id: &str,
+        binding: &TrancheCorrelationBinding,
+        detachment_points: &[f64],
+    ) -> Result<String> {
+        crate::canonical::content_hash(&(
+            index_id,
+            self.exposure_fingerprint()?,
+            binding,
+            detachment_points,
+        ))
     }
 
     /// Original number of constituents, including named zero-weight members.
@@ -250,6 +268,7 @@ impl CreditIndexData {
 pub struct CreditIndexDataBuilder {
     composition: Option<Result<Composition>>,
     numeric: Vec<NumericScope>,
+    inherited_exposures: Option<Result<String>>,
     index_credit_curve: Option<Arc<HazardCurve>>,
     base_correlation_curve: Option<Arc<BaseCorrelationCurve>>,
     correlation_bindings: Vec<TrancheCorrelationBinding>,
@@ -376,6 +395,7 @@ impl CreditIndexDataBuilder {
     /// * `bindings` - One market curve per series, version and contractual maturity.
     pub fn correlation_bindings(mut self, bindings: Vec<TrancheCorrelationBinding>) -> Self {
         self.numeric.clear();
+        self.inherited_exposures = None;
         self.correlation_bindings = bindings;
         self
     }
@@ -491,6 +511,13 @@ impl CreditIndexDataBuilder {
             index_credit_curve,
             base_correlation_curve,
         };
+        if let Some(original) = self.inherited_exposures
+            && original? != data.exposure_fingerprint()?
+        {
+            return Err(crate::Error::Validation(
+                "Changed credit pool cannot inherit tranche correlation bindings".into(),
+            ));
+        }
         Ok(data)
     }
 }

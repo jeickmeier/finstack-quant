@@ -6,7 +6,7 @@ use finstack_quant_cashflows::builder::RateSpec;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, Tenor};
 use finstack_quant_core::market_data::term_structures::HazardCurve;
-use finstack_quant_models::credit::pool::StochasticDefaultSpec;
+use finstack_quant_models::credit::pool::{CorrelationStructure, StochasticDefaultSpec};
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::results::structured_credit::{
     StochasticPricingResult, StructuredCreditPricingMode,
@@ -244,6 +244,77 @@ fn widening_hazard_curve() -> HazardCurve {
         .expect("hazard curve")
 }
 
+fn spread_linked_deal(spread_sensitivity: f64) -> StructuredCredit {
+    let mut deal = deal_with(DealSpec {
+        collateral: InstrumentCollateral {
+            bonds: vec![Bond::example().expect("fixed bond")],
+            revolvers: vec![stochastic_revolver(0.5, 0.25, spread_sensitivity, true)],
+            ..Default::default()
+        },
+        reserve: 40_000_000.0,
+        reserve_target: None,
+        closing: CLOSING,
+        maturity: MATURITY,
+        senior: 45_900_000.0,
+        senior_coupon: 0.05,
+        equity: 5_100_000.0,
+    });
+    deal.instrument_pricing_overrides
+        .model_config
+        .structured_credit_pool_granularity =
+        Some(finstack_quant_models::credit::pool::PoolGranularity::PerName);
+    deal.credit_model.correlation_structure =
+        Some(CorrelationStructure::flat(0.30).expect("spread correlation"));
+    deal.credit_model.stochastic_default_spec =
+        Some(StochasticDefaultSpec::gaussian_copula(0.02, 0.3));
+    deal
+}
+
+#[test]
+fn stochastic_revolver_requires_an_explicit_flat_spread_correlation() {
+    let market = market_with_curves(CLOSING)
+        .insert(widening_hazard_curve())
+        .expect("borrower hazard");
+    let mut deal = spread_linked_deal(3.0);
+    let flat = deal
+        .price_stochastic_with_mode(&market, CLOSING, monte_carlo(10), None)
+        .expect("market-anchored revolver with a flat spread factor");
+    assert!(flat.expected_collateral_draws.amount() > 0.0);
+
+    // Keep the Gaussian copula fixed and vary only the separate spread input.
+    // With the same draws, changing the systematic loading must change
+    // utilization. This comparison makes no claim about the direction.
+    deal.credit_model.correlation_structure =
+        Some(CorrelationStructure::flat(0.10).expect("lower spread correlation"));
+    let lower = deal
+        .price_stochastic_with_mode(&market, CLOSING, monte_carlo(10), None)
+        .expect("lower spread loading");
+    assert_ne!(
+        lower.expected_collateral_draws,
+        flat.expected_collateral_draws
+    );
+
+    for (correlation, reason) in [
+        (
+            Some(CorrelationStructure::sectored(0.30, 0.10).expect("sector inputs")),
+            "scalar pool pricing requires flat asset correlation",
+        ),
+        (
+            None,
+            "stochastic revolver utilization requires explicit flat spread correlation",
+        ),
+    ] {
+        deal.credit_model.correlation_structure = correlation;
+        let error = deal
+            .price_stochastic_with_mode(&market, CLOSING, monte_carlo(10), None)
+            .expect_err("no scalar spread correlation");
+        assert!(
+            matches!(&error, finstack_quant_core::Error::Validation(message) if message == reason),
+            "{error}"
+        );
+    }
+}
+
 /// Linking the utilization target to the simulated spread raises draws on a
 /// widening spread path, and the wide-spread paths are the paths where names
 /// default: exposure at default grows, so expected loss rises and the senior
@@ -251,41 +322,14 @@ fn widening_hazard_curve() -> HazardCurve {
 /// numbers.
 #[test]
 fn spread_sensitivity_raises_draws_and_losses_on_stress_paths() {
-    let build = |spread_sensitivity: f64| {
-        let mut deal = deal_with(DealSpec {
-            collateral: InstrumentCollateral {
-                bonds: vec![Bond::example().expect("fixed bond")],
-                revolvers: vec![stochastic_revolver(0.5, 0.25, spread_sensitivity, true)],
-                ..Default::default()
-            },
-            reserve: 40_000_000.0,
-            reserve_target: None,
-            closing: CLOSING,
-            maturity: MATURITY,
-            senior: 45_900_000.0,
-            senior_coupon: 0.05,
-            equity: 5_100_000.0,
-        });
-        deal.instrument_pricing_overrides
-            .model_config
-            .structured_credit_pool_granularity =
-            Some(finstack_quant_models::credit::pool::PoolGranularity::PerName);
-        deal.credit_model.correlation_structure = Some(
-            finstack_quant_models::credit::pool::CorrelationStructure::flat(0.30)
-                .expect("spread correlation"),
-        );
-        deal.credit_model.stochastic_default_spec =
-            Some(StochasticDefaultSpec::gaussian_copula(0.02, 0.3));
-        deal
-    };
     let market = market_with_curves(CLOSING)
         .insert(widening_hazard_curve())
         .expect("insert market curve");
 
-    let unlinked = build(0.0)
+    let unlinked = spread_linked_deal(0.0)
         .price_stochastic_with_mode(&market, CLOSING, monte_carlo(200), None)
         .expect("unlinked pricing");
-    let linked = build(3.0)
+    let linked = spread_linked_deal(3.0)
         .price_stochastic_with_mode(&market, CLOSING, monte_carlo(200), None)
         .expect("linked pricing");
 
@@ -337,10 +381,8 @@ fn same_seed_is_bit_identical_across_thread_counts() {
         .model_config
         .structured_credit_pool_granularity =
         Some(finstack_quant_models::credit::pool::PoolGranularity::PerName);
-    deal.credit_model.correlation_structure = Some(
-        finstack_quant_models::credit::pool::CorrelationStructure::flat(0.30)
-            .expect("spread correlation"),
-    );
+    deal.credit_model.correlation_structure =
+        Some(CorrelationStructure::flat(0.30).expect("spread correlation"));
     deal.credit_model.stochastic_default_spec =
         Some(StochasticDefaultSpec::gaussian_copula(0.02, 0.3));
     let market = market_with_curves(CLOSING)

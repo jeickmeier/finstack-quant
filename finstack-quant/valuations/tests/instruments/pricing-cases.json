@@ -649,7 +649,20 @@
         "path": "finstack-quant/valuations/tests/instruments/json_examples/cds_index.json",
         "pointer": []
       },
-      "instrumentPatches": [],
+      "instrumentPatches": [
+        {
+          "path": [
+            "instrument",
+            "spec",
+            "settlement"
+          ],
+          "value": {
+            "as_of": "2023-12-28",
+            "events": [],
+            "earned": []
+          }
+        }
+      ],
       "marketSource": {
         "path": "finstack-quant/valuations/tests/instruments/pricing-market.json",
         "pointer": []

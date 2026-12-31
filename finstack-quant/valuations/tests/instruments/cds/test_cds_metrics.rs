@@ -907,8 +907,15 @@ fn test_cds_dv01_uses_discount_quote_bump_when_calibration_exists() {
 
     // Match the separate index risk adapter on the same single-curve
     // contract and require a material distinction from direct zero-rate risk.
-    use finstack_quant_valuations::instruments::credit_derivatives::cds_index::CdsIndex;
+    use finstack_quant_valuations::instruments::credit_derivatives::cds_index::{
+        CdsIndex, CdsIndexSettlement,
+    };
     let mut index = CdsIndex::example().expect("single-curve index");
+    index.settlement = Some(CdsIndexSettlement {
+        as_of,
+        events: vec![],
+        earned: vec![],
+    });
     index.premium_leg = cds.premium_leg.clone();
     index.protection_leg = cds.protection_leg.clone();
     index.valuation_convention = cds.valuation_convention;

@@ -236,20 +236,28 @@ test('RevolvingCredit.price retains complete stochastic economics through shared
   inconsistent.capture.streamed_paths = 1;
   assert.throws(() => valuations.valuationResultToJson(inconsistent));
   // Offline Random123 Philox4x32-10 (seed 15116833557685656328), Box-Muller,
-  // bounded OU utilization on 160 steps. Independent 48-digit Decimal ledger:
-  // fund changes at midperiod, accrue on average balances ACT/360, discount at
-  // 3% to USNY payment dates, and apply 250 bp hazard to contractual maturity.
+  // bounded OU utilization on 160 steps through maturity, then one settlement
+  // step. Independent 48-digit Decimal ledger with midpoint funding, average
+  // balances, ACT/360 accrual and 3% ACT/365F discounting reproduces all eight
+  // former pins when hazard stops on Jan 1. Revolver decision 11 §7 applies
+  // 250 bp hazard until USNY settlement on Jan 4. No extra accrual or funding.
+  // Bounds cover binary64 path and ledger rounding for the same eight streams.
   assert.equal(paths.run.seed, '15116833557685656328');
-  assert.equal(paths.run.num_steps, 160);
-  assert.ok(Math.abs(Number(pv.mean.amount) - 10697023.62842485) < 1e-7);
-  assert.ok(Math.abs(pv.stderr - 19126.10833584104) < 1e-8);
+  assert.equal(paths.run.num_steps, 161);
+  assert.ok(Math.abs(Number(pv.mean.amount) - 10691464.351979317) < 1e-7);
+  assert.ok(Math.abs(pv.stderr - 18614.59642599248) < 1e-8);
   const referencePvs = [
-    10730374.141223077, 10732914.537359275, 10702070.086743042, 10759894.24651339,
-    10658253.473353807, 10607081.073762368, 10740119.863447748, 10645481.604996089,
+    10723120.222493567, 10725649.638330432, 10696211.55340592, 10751287.47199187, 10654343.85404288,
+    10601567.419799339, 10735412.48146934, 10644122.174301187,
   ];
   for (const [id, path] of paths.paths.entries()) {
     assert.equal(path.path_id, id);
     assert.ok(Math.abs(path.pv - referencePvs[id]) < 1e-7);
+    assert.deepEqual(path.dates.slice(-2), ['2027-01-01', '2027-01-04']);
+    const redemption = path.schedule.flows.at(-1);
+    assert.equal(redemption.kind, 'notional');
+    assert.equal(redemption.principal_date, '2027-01-01');
+    assert.equal(redemption.date, '2027-01-04');
   }
   const first = paths.paths[0];
   assert.deepEqual(first.dates.slice(0, 3), ['2024-01-01', '2024-04-01', '2024-07-01']);
@@ -261,7 +269,7 @@ test('RevolvingCredit.price retains complete stochastic economics through shared
   assert.equal(simulation.metadata.as_of, paths.as_of);
   assert.equal(paths.pointsTable().metadata.as_of, paths.as_of);
   assert.deepEqual(paths.simulation_factors, paths.factors);
-  assert.equal(first.simulation_times.length, 161);
+  assert.equal(first.simulation_times.length, 162);
   assert.equal(first.simulation_times[0], 0);
   assert.ok(first.simulation_times.length > first.times.length);
   assert.deepEqual(

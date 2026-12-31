@@ -18,6 +18,8 @@ pub struct StudentTFit {
     pub quote_id: String,
     /// Market identifier of the index pool.
     pub index_id: String,
+    /// Canonical digest of the exact market ID, original exposures and hazard roles.
+    pub exposure_fingerprint: String,
     /// Published index series.
     pub series: u16,
     /// Published version within the index series.
@@ -42,6 +44,21 @@ pub struct StudentTFit {
     pub correlation: f64,
 }
 
+impl StudentTFit {
+    pub(super) fn validate_pool(
+        &self,
+        pool: &crate::market_data::term_structures::CreditIndexData,
+    ) -> Result<()> {
+        if pool.get_exposure_fingerprint(&self.index_id)? != self.exposure_fingerprint {
+            return Err(Error::Validation(format!(
+                "Student-t fit {} does not match its original credit pool",
+                self.id
+            )));
+        }
+        Ok(())
+    }
+}
+
 impl MarketContext {
     /// Publish a validated set of Student-t parameters under the authored identifier.
     ///
@@ -52,7 +69,8 @@ impl MarketContext {
     ///
     /// # Errors
     ///
-    /// Returns a validation error for invalid tranche bounds, dates, model parameters or identifiers.
+    /// Requires the original pool to be registered. Rejects changed exposures, invalid
+    /// tranche bounds, dates, model parameters or identifiers.
     pub fn insert_student_t_fit_mut(&mut self, fit: StudentTFit) -> Result<()> {
         if [
             &fit.id,
@@ -78,6 +96,7 @@ impl MarketContext {
             f64_to_decimal(fit.attachment)?,
             f64_to_decimal(fit.detachment)?,
         )?;
+        fit.validate_pool(self.get_credit_index(&fit.index_id)?.as_ref())?;
         if let Some(previous) = self.student_t_fits.get(&fit.id)
             && (previous.index_id != fit.index_id
                 || previous.series != fit.series

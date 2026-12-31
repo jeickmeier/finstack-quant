@@ -796,16 +796,22 @@ mod tests {
     /// points that 400-point quoted panels cannot.
     #[test]
     fn coarse_grid_short_expiries_price_with_increasing_total_variance() {
+        // ACT/365F times for one, two and three days. The annual 1% bands
+        // imply disjoint integrated-variance bands, in units of 1e-6,
+        // of [108.49, 110.69], [216.98, 221.37] and [325.47, 332.06]
+        // (Decimal, rounded outwards). Check the native annual result.
+        let expiries = [
+            0.0027397260273972603,
+            0.005479452054794521,
+            0.00821917808219178,
+        ];
         for forward in [4700.5, 4790.0, 5100.5, 5500.5] {
-            let mut previous = 0.0;
-            for days in 1..=3 {
-                let t = f64::from(days) / 365.0;
+            for t in expiries {
                 let variance = coarse_flat_variance(forward, t).expect("short expiry strip");
                 assert!(
-                    variance * t > previous && (variance - 0.04).abs() < 4e-4,
-                    "forward={forward} days={days} variance={variance}"
+                    (variance - 0.04).abs() < 4e-4,
+                    "forward={forward} t={t} variance={variance}"
                 );
-                previous = variance * t;
             }
         }
     }

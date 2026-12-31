@@ -315,7 +315,21 @@ pub(crate) fn apply_output(
 ) -> Result<()> {
     match output {
         StepOutput::Curve(curve) => {
-            context.insert_mut(curve)?;
+            if let Some((id, data)) = credit_index_update {
+                // Publish the new fit and its binding atomically. A refit may
+                // change the quote set or replace a prior numeric selection.
+                let old = context.get_credit_index(&id)?;
+                let mut remaining = old.correlation_bindings().to_vec();
+                remaining.retain(|binding| &binding.curve_id != curve.id());
+                let detached = old.to_builder().correlation_bindings(remaining).build()?;
+                let mut next = context.clone();
+                next.insert_credit_index_mut(&id, detached)?;
+                next.insert_mut(curve)?;
+                next.insert_credit_index_mut(id, data)?;
+                *context = next;
+            } else {
+                context.insert_mut(curve)?;
+            }
         }
         StepOutput::Surface(surface) => {
             context.insert_surface_mut(surface);
@@ -332,9 +346,6 @@ pub(crate) fn apply_output(
         StepOutput::CapFloorHw1f(model) => context.insert_cap_floor_hw1f_mut(model)?,
     }
 
-    if let Some((id, data)) = credit_index_update {
-        context.insert_credit_index_mut(id, data)?;
-    }
     Ok(())
 }
 

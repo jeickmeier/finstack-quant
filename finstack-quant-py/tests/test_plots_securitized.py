@@ -195,7 +195,9 @@ def test_revolver_paths_use_native_observation_dates_and_selected_ids(market: Ma
     assert not ax.has_data()
     paths.plot.revolver_utilization(path_ids=[9433, 5666], ax=ax)
     assert ax.get_legend_handles_labels()[1] == ["Path 9433", "Path 5666"]
-    # Deterministic Philox4x32-10 + exact OU trajectory regression pin.
+    # Independent Philox4x32-10 and 48-digit OU replay, seed 15116833557685656328.
+    # Step 162 is the holiday maturity. The final 3/365 step carries the
+    # simulated factors through payment without creating a new draw.
     expected_dates = np.asarray(
         [
             "2024-01-01",
@@ -211,6 +213,7 @@ def test_revolver_paths_use_native_observation_dates_and_selected_ids(market: Ma
             "2026-07-01",
             "2026-10-01",
             "2027-01-01",
+            "2027-01-04",
         ],
         dtype="datetime64[D]",
     )
@@ -228,6 +231,7 @@ def test_revolver_paths_use_native_observation_dates_and_selected_ids(market: Ma
         0.7536360243225779,
         0.9243362520267554,
         0.886333717303154,
+        0.909242337857783,
     ]
     expected_u_5666 = [
         0.2,
@@ -243,6 +247,7 @@ def test_revolver_paths_use_native_observation_dates_and_selected_ids(market: Ma
         0.5170890794686432,
         0.4925733015691709,
         0.6083178244022198,
+        0.625444101330789,
     ]
     np.testing.assert_array_equal(ax.lines[0].get_xdata(), expected_dates)
     np.testing.assert_allclose(ax.lines[0].get_ydata(), expected_u_9433, rtol=0, atol=1e-12)

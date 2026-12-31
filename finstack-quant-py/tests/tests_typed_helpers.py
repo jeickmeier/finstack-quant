@@ -263,6 +263,7 @@ def build_cds_index() -> CdsIndex:
         .protection_leg(protection)
         .pricing("single_curve")
         .num_constituents(125)
+        .settlement({"as_of": "2024-01-01", "events": [], "earned": []})
         .build()
     )
 
