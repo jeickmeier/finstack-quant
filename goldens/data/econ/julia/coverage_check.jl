@@ -5,7 +5,7 @@ import MacroEconometricModels as M
 const REVISION = "6df1a43128650bef96b84d5391a6262bd93b30b9"
 const ROOT = normpath(joinpath(@__DIR__, "../../../.."))
 const GOLDEN = dirname(@__DIR__)
-const FROZEN = joinpath(ROOT, "docs/plans/todo/ECON-2026-12-13-COVERAGE.csv")
+const FROZEN = joinpath(ROOT, "docs/plans/complete/ECON-2026-12-13-COVERAGE.csv")
 const SUMMARY = joinpath(GOLDEN, "2026-12-30-coverage.csv")
 const API = pkgdir(M)
 const NAME_HEADER = "id\tname\tkind\tlocal_methods\tother_methods\tapi_pages\talias_of"

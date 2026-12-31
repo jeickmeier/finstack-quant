@@ -3,8 +3,8 @@
 29 December 2026 · **Open** · Extension to
 [Stage 9](../partial/ECON-2026-12-13-09-TIME-SERIES.md).
 Track these milestones separately from the
-[Julia parity work](ECON-2026-12-13-PARITY.md) and its
-[fixed inventory](ECON-2026-12-13-COVERAGE.csv).
+[remaining Econ validation](ECON-2026-12-31-VALIDATION.md) and its
+[fixed inventory](../complete/ECON-2026-12-13-COVERAGE.csv).
 
 ## Objective and delivery order
 

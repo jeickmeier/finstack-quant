@@ -115,7 +115,7 @@ SHA-256 digests of offline references
 | `quantile.R` | `4b75f42e041702ddc35d1a4818c5eeb2f44c8cead29add9a2415fbc75413b411` |
 | `quantile.json` | `a3235ba71379b66586a1b184cdd58368ef40790c784f8393aacdfcfe8e8ddaad` |
 
-The [frozen inventory](../../../../docs/plans/todo/ECON-2026-12-13-COVERAGE.csv)
+The [frozen inventory](../../../../docs/plans/complete/ECON-2026-12-13-COVERAGE.csv)
 sets the revision. Julia comparison remains open for constructor
 defaults, ties, scaling, kernel conventions, S search and random draws.
 The next check is to run the public operations with matched samples and

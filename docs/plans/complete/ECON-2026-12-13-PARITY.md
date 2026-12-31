@@ -1,20 +1,20 @@
-# Econ parity with Julia v2.1.0: remaining work
+# Econ parity with Julia v2.1.0
 
-**Status:** Open. The [comparison closeout](../complete/ECON-2026-12-13-PARITY-CLOSEOUT.md)
-records delivered software and the specific verified comparisons. No
-grouped inventory row is certified across all applicable variants and hosts.
+**Status:** Closed on 31 December 2026 with parity not claimed. Every one of the
+338 inventory rows now cites at least one case, and every row is still
+[partial](../../../finstack-quant/econ/tests/reference/INVENTORY.md). The
+remaining work is validation, and it moved to the
+[validation plan](../todo/ECON-2026-12-31-VALIDATION.md). That plan checks Econ
+against R and Python packages only. MacroEconometricModels.jl was the example
+that set this plan's scope, and no further comparisons with it are planned.
 
-Checked 2026-12-27: every milestone below is still open. All 338 inventory
-rows are `planned`, and that column is the frozen scope, not progress. No
-parity evidence has been added under `econ/tests/golden/` since the closeout.
-Recent Econ commits are numerical fixes outside this plan (`cd39be32f4`,
-`21979ab035`). For the Python exhibits in 13.7, plots belong on result
-classes as `.plot` methods. The
-[Pythonic results refactor](../complete/2026-12-27-pythonic-refactors.md)
-implemented typed results for those charts under decision D1.
+The original plan follows, with its status note removed. It names some files at
+the locations they had before the goldens harness moved them. Evidence records
+are now in [econ/tests/reference/](../../../finstack-quant/econ/tests/reference/)
+and external values in [goldens/data/econ/](../../../goldens/data/econ/).
 
-[First release, stages 0–7](../complete/ECON-2026-12-13-IMPLEMENTATION-PLAN.md) ·
-[Statistical and numerical audit](../complete/ECON-2026-12-13-NUMERICAL-AUDIT.md) ·
+[First release, stages 0–7](ECON-2026-12-13-IMPLEMENTATION-PLAN.md) ·
+[Statistical and numerical audit](ECON-2026-12-13-NUMERICAL-AUDIT.md) ·
 [Coverage inventory](ECON-2026-12-13-COVERAGE.csv)
 
 The comparison target is the [Julia v2.1.0 release](https://github.com/FriedmanJP/MacroEconometricModels.jl/releases/tag/v2.1.0)
@@ -22,14 +22,14 @@ at [`6df1a43128650bef96b84d5391a6262bd93b30b9`](https://github.com/FriedmanJP/Ma
 The six original stage plans below retain detailed acceptance cases and
 cross-stage dependencies. Compare each requested variant against the current
 [Econ public surface](../../../finstack-quant/econ/src/lib.rs) and
-[evidence reconciliation](../../../finstack-quant/econ/tests/golden/INVENTORY.md).
+[evidence reconciliation](../../../finstack-quant/econ/tests/reference/INVENTORY.md).
 Reuse a landed implementation and add missing evidence; implement only
 confirmed gaps. Do not treat an unrecorded comparison as a missing API.
 
 ## 8 · Empirical methods and causal inference
 
 [Original stage 8 plan](../partial/ECON-2026-12-13-08-EMPIRICAL.md) ·
-[Completed stage 8 cases](../complete/ECON-2026-12-13-PARITY-CLOSEOUT.md)
+[Completed stage 8 cases](ECON-2026-12-13-PARITY-CLOSEOUT.md)
 
 | Milestone | Remaining work or comparison |
 | --- | --- |
@@ -159,7 +159,7 @@ Each evidence record needs the following information.
 
 ## Rules for each increment
 
-1. **Independent methods.** Preserve the [first release's sourcing rules](../complete/ECON-2026-12-13-IMPLEMENTATION-PLAN.md#independent-references).
+1. **Independent methods.** Preserve the [first release's sourcing rules](ECON-2026-12-13-IMPLEMENTATION-PLAN.md#independent-references).
    Implement from published methods under Quant's `MIT OR Apache-2.0`
    target. Upstream is [GPL-3.0-only](https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/v2.1.0/README.md#license).
    Use public declarations and manuals for scope, and a separate pinned
@@ -169,12 +169,12 @@ Each evidence record needs the following information.
 2. **One implementation.** Keep `finstack-quant-econ` in the existing
    workspace, with Core as its only Quant production dependency. Keep
    algorithms, validation, economic defaults and output ordering in Rust.
-   Reuse [audited primitives](../complete/ECON-2026-12-13-NUMERICAL-AUDIT.md#reuse-map).
+   Reuse [audited primitives](ECON-2026-12-13-NUMERICAL-AUDIT.md#reuse-map).
    Check dependency support before extending them. Avoid introducing
    parallel Python, Julia or JS implementations.
 3. **One public change across hosts.** Add typed specifications and results
    through `finstack_quant::econ`, `finstack_quant.econ` and WASM `econ`.
-   Follow the [registration checklist](../complete/ECON-2026-12-13-IMPLEMENTATION-PLAN.md#registration-checklist-for-stage-1).
+   Follow the [registration checklist](ECON-2026-12-13-IMPLEMENTATION-PLAN.md#registration-checklist-for-stage-1).
    Extend `.pyi` fragments, runtime docs, explicit exports, JS facade,
    generated declarations, schemas and the [host parity ledger](../../../finstack-quant-py/parity_contract.toml)
    together. Provide runnable examples. That ledger verifies binding
@@ -191,7 +191,7 @@ Each evidence record needs the following information.
    Include an oversized failure test and a realistic workload per family.
    Record dimensions and hardware with the first working case, then assign
    budgets before scaling. Test serial and parallel deterministic paths.
-   Run the [repository checks](../complete/ECON-2026-12-13-IMPLEMENTATION-PLAN.md#repository-checks-to-run-during-implementation)
+   Run the [repository checks](ECON-2026-12-13-IMPLEMENTATION-PLAN.md#repository-checks-to-run-during-implementation)
    for each affected surface and requalify installed releases.
 
 ## When to claim parity

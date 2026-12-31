@@ -1,7 +1,7 @@
 # Stage 11 · Input-output economics and production networks
 
 Historical stage plan · 13 December 2026 ·
-[Remaining parity work](../todo/ECON-2026-12-13-PARITY.md) ·
+[Remaining validation](../todo/ECON-2026-12-31-VALIDATION.md) ·
 [Verified comparisons](../complete/ECON-2026-12-13-PARITY-CLOSEOUT.md) ·
 [Julia v2.1.0 workflow inventory](https://github.com/FriedmanJP/MacroEconometricModels.jl/blob/v2.1.0/docs/src/api/io.md)
 
