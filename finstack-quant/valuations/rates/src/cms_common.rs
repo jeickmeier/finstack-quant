@@ -322,21 +322,71 @@ impl CmsReferenceSwap<'_> {
             enforce_forward_tenor: convention.ois_compounding.is_none(),
         })
     }
+
+    /// Dated fixed-leg cash schedule `[(alpha_j, u_j), ...]` for the resolved
+    /// reference swap starting from `fixing_date`, where `alpha_j` is the
+    /// contractual accrual fraction and `u_j` is ACT/365F years from reference
+    /// swap start to the actual fixed payment date.
+    ///
+    /// Preserves stubs and payment lags for the dated flat-yield proxy.
+    pub(crate) fn fixed_schedule_times(
+        &self,
+        fixing_date: Date,
+        tenor_months: i32,
+    ) -> Result<(Date, Vec<(f64, f64)>)> {
+        let convention = self.market_convention()?;
+        let start = self.reference_swap_start(fixing_date)?;
+        let end = start.add_months(tenor_months)?;
+        let periods = finstack_quant_cashflows::builder::build_periods(
+            finstack_quant_cashflows::builder::BuildPeriodsParams {
+                start,
+                end,
+                frequency: self.resolved_fixed_frequency()?,
+                stub: StubKind::ShortFront,
+                business_day_convention: convention.market_business_day_convention,
+                calendar_id: Some(convention.market_calendar_id.as_str()),
+                grid: if start.end_of_month() == start && end.end_of_month() == end {
+                    finstack_quant_core::dates::GridMode::EndOfMonth
+                } else {
+                    finstack_quant_core::dates::GridMode::Natural
+                },
+                day_count: self.resolved_fixed_day_count()?,
+                payment_lag_days: convention.default_payment_lag_days,
+                end_is_termination_date: Some(true),
+                fixing_calendar_id: None,
+                reset_lag_days: None,
+                adjust_accrual_dates: true,
+            },
+        )?;
+        let mut schedule = Vec::with_capacity(periods.len());
+        for period in &periods {
+            let alpha = period.get_accrual_year_fraction();
+            let u = signed_act365f_year_fraction(start, period.get_payment_date())?;
+            schedule.push((alpha, u));
+        }
+        Ok((start, schedule))
+    }
 }
 
 /// CMS instruments whose PV can be re-run with the convexity adjustment
 /// scaled (0 = linear, 1 = full).
 pub(crate) trait CmsConvexityPricing {
-    /// PV with the Hagan convexity adjustment multiplied by `convexity_scale`.
-    fn pv_with_convexity_scale(
+    /// Raw signed PV (in instrument currency units, without `Money` rounding)
+    /// with the Hagan convexity adjustment multiplied by `convexity_scale`.
+    fn pv_with_convexity_scale_raw(
         &self,
         market: &MarketContext,
         as_of: Date,
         convexity_scale: f64,
-    ) -> Result<finstack_quant_core::money::Money>;
+    ) -> Result<f64>;
 }
 
 /// Dollar value of the convexity adjustment: `PV(full) - PV(linear)`.
+///
+/// Only valid for the adjusted-forward approximation (`ModelKey::Black76`).
+/// Returns `MetricNotApplicable` when the active pricing model is
+/// `StaticReplication` or any other model so two distinct pricing laws are
+/// never mixed.
 pub(crate) struct ConvexityAdjustmentRiskCalculator<I>(pub(crate) std::marker::PhantomData<I>);
 
 impl<I: CmsConvexityPricing + Send + Sync + 'static>
@@ -347,12 +397,279 @@ impl<I: CmsConvexityPricing + Send + Sync + 'static>
         &self,
         context: &mut finstack_quant_valuations_core::metrics::MetricContext,
     ) -> Result<f64> {
+        use finstack_quant_valuations_core::pricer::ModelKey;
+        if let Some(model) = context.pricing_model()
+            && model != ModelKey::Black76
+        {
+            return Err(finstack_quant_core::Error::MetricNotApplicable {
+                metric_id:
+                    finstack_quant_valuations_core::metrics::MetricId::ConvexityAdjustmentRisk
+                        .as_str()
+                        .to_string(),
+                instrument_type: context.instrument.key().to_string(),
+            });
+        }
         let inst: &I = context.instrument_as()?;
-        let linear_pv = inst
-            .pv_with_convexity_scale(&context.curves, context.as_of, 0.0)?
-            .amount();
-        Ok(context.base_value.amount() - linear_pv)
+        let full_pv = inst.pv_with_convexity_scale_raw(&context.curves, context.as_of, 1.0)?;
+        let linear_pv = inst.pv_with_convexity_scale_raw(&context.curves, context.as_of, 0.0)?;
+        Ok(full_pv - linear_pv)
     }
+}
+
+/// Instrument metadata needed for four-corner rates-by-vol cross-gamma.
+pub trait CmsCrossGammaTarget {
+    /// Projection curve identifier driving the CMS forward swap rate.
+    fn projection_curve_id(&self) -> &CurveId;
+    /// Black swaption volatility surface identifier.
+    fn vol_surface_id(&self) -> &CurveId;
+    /// Whether at least one period remains live (unfixed and unpaid) as of `as_of`.
+    fn has_live_option_period(&self, market: &MarketContext, as_of: Date) -> Result<bool>;
+}
+
+/// Four-corner central mixed derivative `d^2 PV / (dr_proj dsigma)` in native
+/// currency per positive bp times `0.01` Black sigma.
+///
+/// Reprices the active model at all four corners `(r +/- dr, sigma +/- dsigma)`,
+/// preserving any shared role of the bumped projection curve (for example,
+/// single-curve discounting). Ready for Wave 4 registration once
+/// `MetricId::CrossGammaRatesVol` lands in `finstack-quant-valuations-core`.
+pub struct CrossGammaRatesVolCalculator<I>(pub std::marker::PhantomData<I>);
+
+impl<I: CmsCrossGammaTarget + Send + Sync + 'static>
+    finstack_quant_valuations_core::metrics::MetricCalculator for CrossGammaRatesVolCalculator<I>
+{
+    fn calculate(
+        &self,
+        context: &mut finstack_quant_valuations_core::metrics::MetricContext,
+    ) -> Result<f64> {
+        use finstack_quant_core::market_data::bumps::BumpSpec;
+        use finstack_quant_valuations_core::metrics::{
+            VOL_POINTS_PER_ABSOLUTE_VOL, bump_surface_vol_absolute, sensitivities::bump_config,
+        };
+        let as_of = context.as_of;
+        let (forward_curve_id, vol_surface_id) = {
+            let inst: &I = context.instrument_as()?;
+            if !inst.has_live_option_period(&context.curves, as_of)? {
+                return Ok(0.0);
+            }
+            (
+                inst.projection_curve_id().clone(),
+                inst.vol_surface_id().clone(),
+            )
+        };
+        let cfg = bump_config::resolve(context)?;
+        let rate_bump_bp = cfg.rate_bump_bp;
+        let vol_bump = cfg.vol_bump_decimal;
+        if !rate_bump_bp.is_finite() || rate_bump_bp <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "cross_gamma_rates_vol requires positive finite rate_bump_bp, got {rate_bump_bp}"
+            )));
+        }
+        if !vol_bump.is_finite() || vol_bump <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "cross_gamma_rates_vol requires positive finite vol_bump_decimal, got {vol_bump}"
+            )));
+        }
+        let target = context.curves.curve_target(&forward_curve_id)?;
+        let curves_ru = context.curves.bump([target
+            .clone()
+            .into_bump(BumpSpec::parallel_bp(rate_bump_bp))])?;
+        let curves_rd = context
+            .curves
+            .bump([target.into_bump(BumpSpec::parallel_bp(-rate_bump_bp))])?;
+        let curves_uu = bump_surface_vol_absolute(&curves_ru, vol_surface_id.as_str(), vol_bump)?;
+        let curves_ud = bump_surface_vol_absolute(&curves_ru, vol_surface_id.as_str(), -vol_bump)?;
+        let curves_du = bump_surface_vol_absolute(&curves_rd, vol_surface_id.as_str(), vol_bump)?;
+        let curves_dd = bump_surface_vol_absolute(&curves_rd, vol_surface_id.as_str(), -vol_bump)?;
+        let pv_uu = context.reprice_raw(&curves_uu, as_of)?;
+        let pv_ud = context.reprice_raw(&curves_ud, as_of)?;
+        let pv_du = context.reprice_raw(&curves_du, as_of)?;
+        let pv_dd = context.reprice_raw(&curves_dd, as_of)?;
+        let vol_step = vol_bump * VOL_POINTS_PER_ABSOLUTE_VOL;
+        let mixed = (pv_uu - pv_ud - pv_du + pv_dd) / (4.0 * rate_bump_bp * vol_step);
+        if !mixed.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(
+                "cross_gamma_rates_vol produced a non-finite value".into(),
+            ));
+        }
+        Ok(mixed)
+    }
+}
+
+/// Dated flat-yield cash schedule evaluation for a CMS reference fixed leg.
+///
+/// With `q = 1 + r/m > 0`, `A_flat(r) = sum_j alpha_j * q^(-m * u_j)` and
+/// `w(r) = q^(-m * delta) / A_flat(r)`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct DatedFlatAnnuity {
+    /// Natural log of `A_flat(r)`, evaluated without overflow or underflow.
+    pub(crate) log_annuity: f64,
+    /// Natural log of `w(r) = q^(-m * delta) / A_flat(r)`.
+    pub(crate) log_weight: f64,
+    /// Logarithmic derivative `l(r) = w'(r) / w(r) = m * (u_bar - delta) / (m + r)`.
+    pub(crate) log_deriv: f64,
+}
+
+/// Evaluate the dated flat-yield annuity and payment-weight log ratio for an
+/// arbitrary fixed-leg schedule `[(alpha_j, u_j), ...]` (stubs and lags
+/// included) using scaled logarithms and ordered Neumaier summation.
+///
+/// # Arguments
+///
+/// * `rate` - Flat decimal par swap rate `r`; requires `1 + r / m > 0`.
+/// * `m` - Positive finite compounding frequency (fixed payments per year).
+/// * `schedule` - Non-empty slice of `(alpha_j, u_j)` pairs where `alpha_j` is
+///   positive contractual accrual and `u_j` is finite ACT/365F time from
+///   reference-swap start to the fixed payment date.
+/// * `delay` - Signed ACT/365F years from reference-swap start to CMS payment.
+///
+/// # Errors
+///
+/// Returns a validation error if any input is non-finite, `m <= 0`,
+/// `schedule` is empty, any `alpha_j <= 0`, or `1 + rate / m <= 0`.
+pub(crate) fn dated_flat_annuity(
+    rate: f64,
+    m: f64,
+    schedule: &[(f64, f64)],
+    delay: f64,
+) -> Result<DatedFlatAnnuity> {
+    if !rate.is_finite() || !m.is_finite() || m <= 0.0 || !delay.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "dated_flat_annuity requires finite inputs and m > 0, got rate={rate}, m={m}, delay={delay}"
+        )));
+    }
+    if schedule.is_empty() {
+        return Err(finstack_quant_core::Error::Validation(
+            "dated_flat_annuity requires a non-empty fixed-leg schedule".into(),
+        ));
+    }
+    let x = rate / m;
+    let q = 1.0 + x;
+    if !q.is_finite() || q <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "dated_flat_annuity requires 1 + rate / m > 0, got rate={rate}, m={m}"
+        )));
+    }
+    let ln_q = x.ln_1p();
+    let mut max_exp = f64::NEG_INFINITY;
+    for &(alpha, u) in schedule {
+        if !alpha.is_finite() || alpha <= 0.0 || !u.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "dated_flat_annuity requires positive finite alpha and finite u, got ({alpha}, {u})"
+            )));
+        }
+        let e = -m * u * ln_q;
+        if !e.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(
+                "dated_flat_annuity exponent overflow".into(),
+            ));
+        }
+        if e > max_exp {
+            max_exp = e;
+        }
+    }
+    let mut sum_scaled = finstack_quant_core::math::summation::NeumaierAccumulator::new();
+    let mut sum_u_scaled = finstack_quant_core::math::summation::NeumaierAccumulator::new();
+    for &(alpha, u) in schedule {
+        let term = alpha * (-m * u * ln_q - max_exp).exp();
+        sum_scaled.add(term)?;
+        sum_u_scaled.add(term * u)?;
+    }
+    let total_scaled = sum_scaled.get_total()?;
+    if !total_scaled.is_finite() || total_scaled <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(
+            "dated_flat_annuity produced non-positive annuity".into(),
+        ));
+    }
+    let u_bar = sum_u_scaled.get_total()? / total_scaled;
+    let log_annuity = max_exp + total_scaled.ln();
+    let log_weight = -m * delay * ln_q - log_annuity;
+    let log_deriv = m * (u_bar - delay) / (m + rate);
+    if !log_annuity.is_finite() || !log_weight.is_finite() || !log_deriv.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(
+            "dated_flat_annuity produced non-finite output".into(),
+        ));
+    }
+    Ok(DatedFlatAnnuity {
+        log_annuity,
+        log_weight,
+        log_deriv,
+    })
+}
+
+/// Dated flat-yield par annuity `A_flat(r) = sum_j alpha_j * (1 + r/m)^(-m * u_j)`.
+///
+/// # Arguments
+///
+/// * `rate` - Flat decimal par swap rate `r`; requires `1 + r / m > 0`.
+/// * `m` - Positive finite compounding frequency (fixed payments per year).
+/// * `schedule` - Non-empty slice of `(alpha_j, u_j)` pairs in decimal accrual
+///   and ACT/365F years from reference-swap start to payment date.
+///
+/// # Errors
+///
+/// Returns a validation error if any input is invalid or the annuity overflows.
+pub fn dated_par_annuity(rate: f64, m: f64, schedule: &[(f64, f64)]) -> Result<f64> {
+    let val = dated_flat_annuity(rate, m, schedule, 0.0)?;
+    let annuity = val.log_annuity.exp();
+    if !annuity.is_finite() || annuity <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(
+            "dated_par_annuity result is not finite and positive".into(),
+        ));
+    }
+    Ok(annuity)
+}
+
+/// Payment-measure weight ratio `h(r) = w(r) / w(ref_rate)` on a dated
+/// flat-yield fixed-leg schedule, computed in log space for numerical stability.
+///
+/// # Arguments
+///
+/// * `rate` - Evaluation swap rate `r`; requires `1 + r / m > 0`.
+/// * `ref_rate` - Normalization forward swap rate `F`; requires `1 + F / m > 0`.
+/// * `m` - Positive finite compounding frequency (fixed payments per year).
+/// * `schedule` - Non-empty slice of `(alpha_j, u_j)` pairs.
+/// * `delay` - Signed ACT/365F years from reference-swap start to CMS payment.
+///
+/// # Errors
+///
+/// Returns a validation error if any input is invalid or the ratio is not
+/// finite and positive.
+pub fn dated_weight_ratio(
+    rate: f64,
+    ref_rate: f64,
+    m: f64,
+    schedule: &[(f64, f64)],
+    delay: f64,
+) -> Result<f64> {
+    let num = dated_flat_annuity(rate, m, schedule, delay)?;
+    let den = dated_flat_annuity(ref_rate, m, schedule, delay)?;
+    let ratio = (num.log_weight - den.log_weight).exp();
+    if !ratio.is_finite() || ratio <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(
+            "dated_weight_ratio is not finite and positive".into(),
+        ));
+    }
+    Ok(ratio)
+}
+
+/// Regular-grid fixed-leg schedule `[(1/m, j/m) for j = 1..=round(tenor*m)]`
+/// for callers without explicit dated payment dates.
+pub(crate) fn regular_fixed_schedule(tenor_years: f64, m: f64) -> Result<Vec<(f64, f64)>> {
+    if !tenor_years.is_finite() || tenor_years <= 0.0 || !m.is_finite() || m <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "regular_fixed_schedule requires positive finite tenor and m, got tenor={tenor_years}, m={m}"
+        )));
+    }
+    let count_f = (tenor_years * m).round();
+    if count_f < 1.0 || !count_f.is_finite() || count_f > 10_000.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "regular_fixed_schedule period count out of range: {count_f}"
+        )));
+    }
+    let n = count_f as usize;
+    let alpha = 1.0 / m;
+    Ok((1..=n).map(|j| (alpha, j as f64 / m)).collect())
 }
 
 /// Closed-form par annuity of a bullet fixed-rate swap discounted at its own rate.
@@ -813,5 +1130,117 @@ mod tests {
         assert!(delay < 0.0);
         let forward = signed_act365f_year_fraction(payment, start).expect("forward");
         assert!((delay + forward).abs() < 1e-18);
+    }
+
+    #[test]
+    fn dated_flat_annuity_matches_rec11_regular_negative_delay_and_stub_references() {
+        // Rec 11 independent review evidence:
+        // Regular 10Y semiannual, F=0.04, sigma_ATM=0.20, T=2.0.
+        let reg = regular_fixed_schedule(10.0, 2.0).expect("regular schedule");
+        let a_reg = dated_par_annuity(0.04, 2.0, &reg).expect("regular annuity");
+        assert!((a_reg - 8.175_716_672_299).abs() < 1e-12, "a_reg={a_reg}");
+
+        let w_pos_delay = dated_flat_annuity(0.04, 2.0, &reg, 0.25).expect("delay 0.25");
+        let ca_pos = w_pos_delay.log_deriv * 0.04_f64.powi(2) * 0.20_f64.powi(2) * 2.0;
+        assert!(
+            (ca_pos * 1e4 - 5.862_451_372_367).abs() < 1e-9,
+            "ca_pos bp={}",
+            ca_pos * 1e4
+        );
+
+        let w_neg_delay = dated_flat_annuity(0.04, 2.0, &reg, -2.0 / 365.0).expect("delay -2/365");
+        let ca_neg = w_neg_delay.log_deriv * 0.04_f64.powi(2) * 0.20_f64.powi(2) * 2.0;
+        assert!(
+            (ca_neg * 1e4 - 6.183_053_037_690).abs() < 1e-9,
+            "ca_neg bp={}",
+            ca_neg * 1e4
+        );
+
+        let w_long_delay = dated_flat_annuity(0.04, 2.0, &reg, 20.0).expect("delay 20");
+        assert!(w_long_delay.log_deriv < 0.0);
+
+        // Stub schedule: accruals [0.25, 0.5, 0.5], payment times [0.25, 0.75, 1.25], delay 0.25.
+        let stub = vec![(0.25, 0.25), (0.5, 0.75), (0.5, 1.25)];
+        let a_stub = dated_par_annuity(0.04, 2.0, &stub).expect("stub annuity");
+        assert!(
+            (a_stub - 1.208_752_781_944).abs() < 1e-12,
+            "a_stub={a_stub}"
+        );
+        let w_stub = dated_flat_annuity(0.04, 2.0, &stub, 0.25).expect("stub weight");
+        let ca_stub = w_stub.log_deriv * 0.04_f64.powi(2) * 0.20_f64.powi(2) * 2.0;
+        assert!(
+            (ca_stub * 1e4 - 0.745_965_656_556).abs() < 1e-9,
+            "ca_stub bp={}",
+            ca_stub * 1e4
+        );
+
+        // Zero-yield limit is exact sum of accruals.
+        let a_zero = dated_par_annuity(0.0, 2.0, &stub).expect("zero yield");
+        assert_eq!(a_zero, 1.25);
+
+        // Weight ratio at reference rate is exact 1.0.
+        assert_eq!(
+            dated_weight_ratio(0.04, 0.04, 2.0, &stub, 0.25).expect("unit ratio"),
+            1.0
+        );
+    }
+
+    #[test]
+    fn cross_gamma_rates_vol_calculator_evaluates_four_matched_corners() {
+        use finstack_quant_core::market_data::surfaces::{
+            VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
+        };
+        use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
+        use finstack_quant_valuations_core::instruments::Instrument;
+        use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
+        use std::sync::Arc;
+
+        let as_of = Date::from_calendar_date(2025, time::Month::January, 1).expect("date");
+        let disc = DiscountCurve::builder("USD-OIS")
+            .base_date(as_of)
+            .day_count(DayCount::Act365F)
+            .knots([
+                (0.0, 1.0),
+                (1.0, 0.970_445_533_548_508_2),
+                (5.0, 0.860_707_976_425_057_8),
+                (10.0, 0.740_818_220_681_717_9),
+                (30.0, 0.406_569_659_740_599_1),
+            ])
+            .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .expect("disc");
+        let fwd = ForwardCurve::flat("USD-LIBOR-3M", as_of, 0.035, DayCount::Act365F).expect("fwd");
+        let mut vb = VolSurface::builder("USD-CMS10Y-VOL")
+            .secondary_axis(VolSurfaceAxis::Strike)
+            .quote_type(VolQuoteType::BlackLognormal)
+            .interpolation_mode(VolInterpolationMode::Vol)
+            .expiries(&[0.5, 1.0, 5.0, 10.0, 20.0])
+            .secondary_values(&[0.01, 0.02, 0.03, 0.04, 0.05]);
+        for _ in 0..5 {
+            vb = vb.row(&[0.20; 5]);
+        }
+        let market = Arc::new(
+            MarketContext::new()
+                .insert(disc)
+                .expect("disc")
+                .insert(fwd)
+                .expect("fwd")
+                .insert_surface(vb.build().expect("vol")),
+        );
+        let inst: Arc<dyn Instrument> =
+            Arc::new(crate::cms_option::CmsOption::example().expect("example"));
+        let base_value = inst.value(&market, as_of).expect("base");
+        let mut ctx = MetricContext::new(
+            inst,
+            market,
+            as_of,
+            base_value,
+            MetricContext::default_config(),
+        );
+        let calc =
+            CrossGammaRatesVolCalculator::<crate::cms_option::CmsOption>(std::marker::PhantomData);
+        let val = calc.calculate(&mut ctx).expect("cross gamma rates vol");
+        assert!(val.is_finite() && val.abs() > 0.0, "got {val}");
     }
 }

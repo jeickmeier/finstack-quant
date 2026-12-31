@@ -571,7 +571,10 @@ impl CmsSwap {
         &self,
         market: &finstack_quant_core::market_data::context::MarketContext,
         as_of: Date,
+        model: finstack_quant_valuations_core::pricer::ModelKey,
+        support: Option<crate::cms_option::replication_pricer::ReplicationSupport>,
     ) -> finstack_quant_core::Result<Vec<CashFlow>> {
+        use finstack_quant_valuations_core::pricer::ModelKey;
         let mut flows = Vec::new();
         let mut accrual_start = self.fixing_dates.first().copied().unwrap_or(as_of);
 
@@ -584,14 +587,31 @@ impl CmsSwap {
                 continue;
             }
 
-            let coupon_rate = super::pricer::cms_coupon_rate(
-                self,
-                market,
-                as_of,
-                fixing_date,
-                payment_date,
-                1.0,
-            )?;
+            let coupon_rate = match model {
+                ModelKey::Black76 => super::pricer::cms_coupon_rate(
+                    self,
+                    market,
+                    as_of,
+                    fixing_date,
+                    payment_date,
+                    1.0,
+                )?,
+                ModelKey::StaticReplication => {
+                    super::pricer::CmsSwapReplicationPricer::replicated_coupon_rate(
+                        self,
+                        market,
+                        as_of,
+                        fixing_date,
+                        payment_date,
+                        support,
+                    )?
+                }
+                other => {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "Unsupported CMS swap model '{other}' for cashflow export"
+                    )));
+                }
+            };
             let signed_amount = match self.side {
                 finstack_quant_valuations_core::instruments::PayReceive::Pay => {
                     -coupon_rate * accrual_fraction * self.notional.amount()
@@ -628,6 +648,116 @@ impl CmsSwap {
         }
 
         Ok(flows)
+    }
+
+    /// Build the CMS swap cashflow schedule using the explicitly selected
+    /// pricing model (and authored finite support when `model` is
+    /// `StaticReplication` and any live period remains).
+    ///
+    /// # Arguments
+    ///
+    /// * `market` - Market context supplying curves, volatility surface, and fixings.
+    /// * `as_of` - Valuation date.
+    /// * `model` - Active pricing model (`Black76` or `StaticReplication`).
+    /// * `support` - Optional authored finite support `[L, U]`, required for live
+    ///   `StaticReplication` coupons.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if `model` is unsupported, authored support is
+    /// missing for a live `StaticReplication` coupon, or pricing fails.
+    pub fn raw_cashflow_schedule_for_model(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+        model: finstack_quant_valuations_core::pricer::ModelKey,
+        support: Option<crate::cms_option::replication_pricer::ReplicationSupport>,
+    ) -> finstack_quant_core::Result<CashFlowSchedule> {
+        use finstack_quant_valuations_core::pricer::ModelKey;
+        self.validate()?;
+        if model != ModelKey::Black76 && model != ModelKey::StaticReplication {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Unsupported CMS swap model '{model}' for cashflow export"
+            )));
+        }
+        // Compute CMS leg flows with the selected model first so missing
+        // replication support or model errors fail without mixing methods.
+        let cms_flows = self.cms_leg_flows(market, as_of, model, support)?;
+        let mut projected_fixings = Vec::new();
+        if let Some(fixing_id) = &self.cms_fixing_index_id {
+            for (&fixing_date, &payment_date) in self.fixing_dates.iter().zip(&self.payment_dates) {
+                if payment_date >= as_of
+                    && fixing_date > as_of
+                    && !crate::cms_common::cms_fixing_published(
+                        market,
+                        as_of,
+                        fixing_date,
+                        Some(fixing_id),
+                    )
+                {
+                    let tenor_months =
+                        crate::cms_common::cms_tenor_months(self.cms_tenor, "CmsSwap cms_tenor")?;
+                    let (_, raw_fwd) = self.reference_swap().forward_at_fixing(
+                        market,
+                        as_of,
+                        fixing_date,
+                        tenor_months,
+                    )?;
+                    projected_fixings.push(
+                        finstack_quant_cashflows::fixings::ProjectedFixing::new(
+                            fixing_id.as_str(),
+                            fixing_date,
+                            raw_fwd,
+                            as_of,
+                            self.forward_curve_id.as_str(),
+                        )?,
+                    );
+                }
+            }
+        }
+        let funding_flows = self.funding_leg_flows(market, as_of, true)?;
+        if let FundingLeg::Floating {
+            forward_curve_id, ..
+        } = &self.funding_leg
+        {
+            for flow in &funding_flows {
+                if let Some(date) = flow.get_reset_date()
+                    && date >= as_of
+                {
+                    let raw = flow
+                        .get_accrual()
+                        .as_ref()
+                        .and_then(|a| a.get_projected_index_rate())
+                        .ok_or_else(|| {
+                            finstack_quant_core::Error::Validation(
+                                "missing raw funding projection".into(),
+                            )
+                        })?;
+                    projected_fixings.push(
+                        finstack_quant_cashflows::fixings::ProjectedFixing::new(
+                            forward_curve_id.as_str(),
+                            date,
+                            raw,
+                            as_of,
+                            forward_curve_id.as_str(),
+                        )?,
+                    );
+                }
+            }
+        }
+        let flows = cms_flows.into_iter().chain(funding_flows).collect();
+        finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
+            flows,
+            None,
+            finstack_quant_cashflows::builder::CashFlowMeta {
+                projected_fixings,
+                representation:
+                    finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
+                ..finstack_quant_cashflows::builder::CashFlowMeta::new(
+                    finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+                )
+            },
+        )
     }
 
     pub(super) fn funding_leg_flows(
@@ -852,77 +982,8 @@ impl finstack_quant_cashflows::CashflowScheduleSource for CmsSwap {
         market: &finstack_quant_core::market_data::context::MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<CashFlowSchedule> {
-        self.validate()?;
-        let mut projected_fixings = Vec::new();
-        if let Some(fixing_id) = &self.cms_fixing_index_id {
-            for &fixing_date in &self.fixing_dates {
-                if fixing_date > as_of
-                    && !crate::cms_common::cms_fixing_published(
-                        market,
-                        as_of,
-                        fixing_date,
-                        Some(fixing_id),
-                    )
-                {
-                    projected_fixings.push(
-                        finstack_quant_cashflows::fixings::ProjectedFixing::new(
-                            fixing_id.as_str(),
-                            fixing_date,
-                            super::pricer::cms_forward_and_ttf(self, market, as_of, fixing_date)?.0,
-                            as_of,
-                            self.forward_curve_id.as_str(),
-                        )?,
-                    );
-                }
-            }
-        }
-        let funding_flows = self.funding_leg_flows(market, as_of, true)?;
-        if let FundingLeg::Floating {
-            forward_curve_id, ..
-        } = &self.funding_leg
-        {
-            for flow in &funding_flows {
-                if let Some(date) = flow.get_reset_date()
-                    && date >= as_of
-                {
-                    let raw = flow
-                        .get_accrual()
-                        .as_ref()
-                        .and_then(|a| a.get_projected_index_rate())
-                        .ok_or_else(|| {
-                            finstack_quant_core::Error::Validation(
-                                "missing raw funding projection".into(),
-                            )
-                        })?;
-                    projected_fixings.push(
-                        finstack_quant_cashflows::fixings::ProjectedFixing::new(
-                            forward_curve_id.as_str(),
-                            date,
-                            raw,
-                            as_of,
-                            forward_curve_id.as_str(),
-                        )?,
-                    );
-                }
-            }
-        }
-        let flows = self
-            .cms_leg_flows(market, as_of)?
-            .into_iter()
-            .chain(funding_flows)
-            .collect();
-        finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
-            flows,
-            None,
-            finstack_quant_cashflows::builder::CashFlowMeta {
-                projected_fixings,
-                representation:
-                    finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
-                ..finstack_quant_cashflows::builder::CashFlowMeta::new(
-                    finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
-                )
-            },
-        )
+        use finstack_quant_valuations_core::instruments::Instrument;
+        self.raw_cashflow_schedule_for_model(market, as_of, self.default_model(), None)
     }
 }
 
@@ -1163,10 +1224,27 @@ mod tests {
             .expect("base_value")
             .amount();
 
-        let flows = swap.cms_leg_flows(&market, as_of).expect("cms_leg_flows");
+        let flows = swap
+            .cms_leg_flows(
+                &market,
+                as_of,
+                finstack_quant_valuations_core::pricer::ModelKey::Black76,
+                None,
+            )
+            .expect("cms_leg_flows");
+        // Dated flat-yield USD-SOFR-OIS schedule (ACT/360 with 2bd payment lag)
+        // shifts the convexity adjustment by +0.007 bp (+0.174 USD undiscounted
+        // vs the regular-grid proxy 7,682.872189 / 7,400.859928).
         assert_eq!(flows.len(), 1);
-        assert!((flows[0].get_amount().amount() - 7_682.872_189).abs() < 0.01);
-        assert!((base_pv - 7_400.859_928).abs() < 0.01);
+        let amt = flows[0].get_amount().amount();
+        assert!(
+            (amt - 7_683.046_562).abs() < 0.01,
+            "capped flow={amt:.6}, base_pv={base_pv:.6}"
+        );
+        assert!(
+            (base_pv - 7_401.027_900).abs() < 0.01,
+            "capped base_pv={base_pv:.6}"
+        );
     }
 
     /// C13 regression (floor variant): same reconciliation for an ITM floor.
@@ -1194,10 +1272,26 @@ mod tests {
             .amount();
 
         // Same assumptions as the capped case, with an embedded 4% floorlet.
-        let flows = swap.cms_leg_flows(&market, as_of).expect("cms_leg_flows");
+        let flows = swap
+            .cms_leg_flows(
+                &market,
+                as_of,
+                finstack_quant_valuations_core::pricer::ModelKey::Black76,
+                None,
+            )
+            .expect("cms_leg_flows");
+        // Dated flat-yield USD-SOFR-OIS schedule (+0.031 USD undiscounted vs
+        // the regular-grid proxy 10,164.152173 / 9,791.060513).
         assert_eq!(flows.len(), 1);
-        assert!((flows[0].get_amount().amount() - 10_164.152_173).abs() < 0.01);
-        assert!((base_pv - 9_791.060_513).abs() < 0.01);
+        let amt = flows[0].get_amount().amount();
+        assert!(
+            (amt - 10_164.183_165).abs() < 0.01,
+            "floored flow={amt:.6}, base_pv={base_pv:.6}"
+        );
+        assert!(
+            (base_pv - 9_791.090_368).abs() < 0.01,
+            "floored base_pv={base_pv:.6}"
+        );
     }
 
     #[test]
@@ -1231,7 +1325,12 @@ mod tests {
         let market = recon_market(as_of);
 
         let err = swap
-            .cms_leg_flows(&market, as_of)
+            .cms_leg_flows(
+                &market,
+                as_of,
+                finstack_quant_valuations_core::pricer::ModelKey::Black76,
+                None,
+            )
             .expect_err("seasoned flow without fixing should error");
         assert!(
             err.to_string().contains("FIXING:USD-CMS-10Y"),
@@ -1250,7 +1349,12 @@ mod tests {
         let market = market.insert_series(series);
 
         let flows = swap
-            .cms_leg_flows(&market, as_of)
+            .cms_leg_flows(
+                &market,
+                as_of,
+                finstack_quant_valuations_core::pricer::ModelKey::Black76,
+                None,
+            )
             .expect("seasoned CMS leg flows");
 
         assert_eq!(flows.len(), 1);

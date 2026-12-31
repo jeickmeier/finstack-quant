@@ -177,16 +177,24 @@ impl CmsOptionPricer {
                 forward_swap_rate,
             )?;
 
-            // Convexity adjustment using Hagan (2003) formula with the ATM vol.
+            // Convexity adjustment using the dated flat-yield proxy with ATM vol.
             let raw_convexity_adj = if time_to_fixing > 0.0 {
-                convexity_adjustment(
-                    atm_vol,
-                    time_to_fixing,
-                    inst.cms_tenor.to_years_approx(),
+                let (_, fixed_schedule) =
+                    reference_swap.fixed_schedule_times(fixing_date, swap_tenor_months)?;
+                let delay =
+                    crate::cms_common::signed_act365f_year_fraction(swap_start, payment_date)?;
+                let dated = crate::cms_common::dated_flat_annuity(
                     forward_swap_rate,
                     reference_swap.payments_per_year()?,
-                    crate::cms_common::signed_act365f_year_fraction(swap_start, payment_date)?,
-                )
+                    &fixed_schedule,
+                    delay,
+                )?;
+                dated.log_deriv
+                    * forward_swap_rate
+                    * forward_swap_rate
+                    * atm_vol
+                    * atm_vol
+                    * time_to_fixing
             } else {
                 0.0
             };
@@ -234,13 +242,13 @@ impl CmsOptionPricer {
 }
 
 impl crate::cms_common::CmsConvexityPricing for CmsOption {
-    fn pv_with_convexity_scale(
+    fn pv_with_convexity_scale_raw(
         &self,
         market: &MarketContext,
         as_of: Date,
         convexity_scale: f64,
-    ) -> Result<Money> {
-        CmsOptionPricer.price_internal_with_convexity(self, market, as_of, convexity_scale)
+    ) -> Result<f64> {
+        CmsOptionPricer.price_internal_with_convexity_raw(self, market, as_of, convexity_scale)
     }
 }
 
@@ -346,7 +354,10 @@ pub fn convexity_adjustment(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cms_option::replication_pricer::{CmsOptionletInputs, replicated_cms_optionlet};
+    use crate::cms_option::replication_pricer::{
+        CmsOptionletInputs, ReplicationSupport, evaluate_cms_optionlet_report,
+        replicated_cms_optionlet,
+    };
     use finstack_quant_core::market_data::surfaces::{
         VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
     };
@@ -373,271 +384,76 @@ mod tests {
     }
 
     #[test]
-    fn first_order_mean_converges_to_normalized_replication_at_variance_order() {
-        let f = 0.04;
-        // Offline first-order means for each delay. The approximation error
-        // should decay faster than the retained variance term.
-        for (delay, targets) in [
-            (0.0, [0.04001235235372513, 0.04000308808843128]),
-            (0.25, [0.04001172490274473, 0.040002931225686184]),
-            (5.0, [0.03999980333411728, 0.03999995083352932]),
-        ] {
-            let errors: Vec<f64> = [0.04, 0.02]
-                .into_iter()
-                .zip(targets)
-                .map(|(vol, approximate)| {
-                    let surface = VolSurface::builder("CMS-CONVERGENCE")
-                        .secondary_axis(VolSurfaceAxis::Strike)
-                        .quote_type(VolQuoteType::BlackLognormal)
-                        .interpolation_mode(VolInterpolationMode::Vol)
-                        .expiries(&[1.0, 2.0])
-                        .secondary_values(&[0.01, 0.08])
-                        .row(&[vol, vol])
-                        .row(&[vol, vol])
-                        .build()
-                        .expect("flat Black surface");
-                    let inputs = CmsOptionletInputs {
-                        forward_rate: f,
-                        time_to_fixing: 1.0,
-                        df_pay: 1.0,
-                        vol_surface: &surface,
-                        cms_tenor: 10.0,
-                        payments_per_year: 2.0,
-                        payment_delay: delay,
-                    };
-                    let mean = replicated_cms_optionlet(&inputs, 0.0, OptionType::Call)
-                        .expect("positive-rate mean");
-                    (mean - approximate).abs()
-                })
-                .collect();
-            // Halving volatility quarters the retained variance term; the
-            // omitted higher-order terms must decay materially faster.
-            assert!(
-                errors[1] < errors[0] * 0.15 + 1e-12,
-                "delay={delay}: {errors:?}"
-            );
-        }
+    fn chord_replication_matches_rec12_closed_form_references() {
+        // Rec 12 independent review evidence: F=0.05, support [0.02, 0.08],
+        // single ATM call quote 0.015 (Black sigma such that C(0.05)=0.015 at T=1).
+        // Two-point atom law puts mass 0.5 at 0.02 and 0.5 at 0.08.
+        // One reference payment (alpha=0.5, u=0.5), m=2, delay=1.0:
+        //   Z = 42025/42016, M = 254/5125, C(0.05) = 303/20500, P(0.05) = 78/5125.
+        let dist = crate::cms_option::replication_pricer::build_chord_distribution_from_calls(
+            0.05,
+            ReplicationSupport::new(0.02, 0.08).expect("support"),
+            &[(0.05, 0.015)],
+        )
+        .expect("chord distribution");
+        assert_eq!(dist.atoms.len(), 3);
+        assert!((dist.atoms[0].mass - 0.5).abs() < 1e-15);
+        assert!((dist.atoms[1].mass - 0.0).abs() < 1e-15);
+        assert!((dist.atoms[2].mass - 0.5).abs() < 1e-15);
+
+        let report = crate::cms_option::replication_pricer::normalize_payment_measure(
+            &dist,
+            &[(0.5, 0.5)],
+            2.0,
+            1.0,
+            0.97,
+        )
+        .expect("normalized report");
+        assert!((report.normalizer - 42_025.0 / 42_016.0).abs() < 1e-14);
+        assert!((report.payment_mean - 254.0 / 5_125.0).abs() < 1e-15);
+        let call = report
+            .option_price_undiscounted(0.05, OptionType::Call)
+            .expect("call");
+        let put = report
+            .option_price_undiscounted(0.05, OptionType::Put)
+            .expect("put");
+        assert!((call - 303.0 / 20_500.0).abs() < 1e-15);
+        assert!((put - 78.0 / 5_125.0).abs() < 1e-15);
+        assert!((call - put - (report.payment_mean - 0.05)).abs() < 1e-15);
+
+        // On notional 1,000,000, accrual 0.5, df_pay 0.97:
+        let pv = call * 0.97 * 0.5 * 1_000_000.0;
+        assert!((pv - 7_168.536_585_365_854).abs() < 1e-8, "pv={pv}");
     }
+
     #[test]
-    fn replication_matches_independent_lognormal_density_grid_and_tail_limits() {
-        // Independent Simpson integrals of the normalized payment-measure
-        // lognormal density, split at the strike. For each strike the three
-        // unit PVs use (steps, standard deviations) = (256,8), (512,10),
-        // (1024,12). Budget is 0.1 bp of coupon notional times accrual.
-        let budget = 1e-5;
-        for (vol, expiry, tenor, delay, rows) in [
-            (
-                0.2,
-                1.0,
-                2.0,
-                0.25,
-                [
-                    (
-                        0.01,
-                        [
-                            0.027357557111815846,
-                            0.027357557111815894,
-                            0.027357557111815933,
-                        ],
-                    ),
-                    (
-                        0.04,
-                        [
-                            0.002932830389426164,
-                            0.002932830352638281,
-                            0.002932830346811423,
-                        ],
-                    ),
-                    (
-                        0.08,
-                        [7.187943963886e-7, 7.187945202741997e-7, 7.18794558977669e-7],
-                    ),
-                ],
-            ),
-            (
-                0.2,
-                1.0,
-                30.0,
-                5.0,
-                [
-                    (
-                        0.01,
-                        [
-                            0.027723683446403944,
-                            0.027723683446404034,
-                            0.027723683446403986,
-                        ],
-                    ),
-                    (
-                        0.04,
-                        [
-                            0.003142858517001519,
-                            0.003142858480513566,
-                            0.003142858474734183,
-                        ],
-                    ),
-                    (
-                        0.08,
-                        [
-                            9.012522631003313e-7,
-                            9.012524084442744e-7,
-                            9.012524538449778e-7,
-                        ],
-                    ),
-                ],
-            ),
-            (
-                0.6,
-                5.0,
-                2.0,
-                0.25,
-                [
-                    (
-                        0.01,
-                        [
-                            0.035942433702134825,
-                            0.03594243376237217,
-                            0.03594243376521906,
-                        ],
-                    ),
-                    (
-                        0.04,
-                        [
-                            0.024622624208536215,
-                            0.02462262413631828,
-                            0.024622624117061936,
-                        ],
-                    ),
-                    (
-                        0.08,
-                        [
-                            0.017704510536728148,
-                            0.017704510502175017,
-                            0.017704510488355505,
-                        ],
-                    ),
-                ],
-            ),
-            (
-                0.6,
-                5.0,
-                30.0,
-                5.0,
-                [
-                    (
-                        0.01,
-                        [
-                            0.03805261907159938,
-                            0.03805261911240544,
-                            0.038052619118563294,
-                        ],
-                    ),
-                    (
-                        0.04,
-                        [
-                            0.02471385065283258,
-                            0.02471385059177344,
-                            0.024713850581415325,
-                        ],
-                    ),
-                    (
-                        0.08,
-                        [
-                            0.015564746512379074,
-                            0.015564746362180547,
-                            0.01556474633482917,
-                        ],
-                    ),
-                ],
-            ),
-            (
-                0.8,
-                10.0,
-                2.0,
-                0.25,
-                [
-                    (
-                        0.01,
-                        [
-                            0.20206135770044215,
-                            0.20206421532180202,
-                            0.20206421538082855,
-                        ],
-                    ),
-                    (
-                        0.04,
-                        [0.19726857635107714, 0.197271433952705, 0.19727143400818278],
-                    ),
-                    (
-                        0.08,
-                        [
-                            0.19343562547499918,
-                            0.19343848309865733,
-                            0.19343848315825335,
-                        ],
-                    ),
-                ],
-            ),
-            (
-                0.8,
-                10.0,
-                30.0,
-                5.0,
-                [
-                    (
-                        0.01,
-                        [
-                            0.023586281196292396,
-                            0.023586281241512748,
-                            0.023586281249234342,
-                        ],
-                    ),
-                    (
-                        0.04,
-                        [
-                            0.017811065558153427,
-                            0.017811065721294227,
-                            0.01781106575131446,
-                        ],
-                    ),
-                    (
-                        0.08,
-                        [
-                            0.013234710112673333,
-                            0.013234710130197336,
-                            0.013234710133374645,
-                        ],
-                    ),
-                ],
-            ),
-        ] {
-            let surface = VolSurface::builder("DENSITY-REFERENCE")
-                .secondary_axis(VolSurfaceAxis::Strike)
-                .quote_type(VolQuoteType::BlackLognormal)
-                .interpolation_mode(VolInterpolationMode::Vol)
-                .expiries(&[expiry])
-                .secondary_values(&[0.001, 1.0])
-                .row(&[vol, vol])
-                .build()
-                .unwrap();
-            let inputs = CmsOptionletInputs {
-                forward_rate: 0.04,
-                time_to_fixing: expiry,
-                df_pay: 0.91,
-                vol_surface: &surface,
-                cms_tenor: tenor,
-                payments_per_year: 2.0,
-                payment_delay: delay,
-            };
-            for (strike, references) in rows {
-                let actual = replicated_cms_optionlet(&inputs, strike, OptionType::Call).unwrap();
-                for reference in references {
-                    assert!(
-                        (actual - reference).abs() < budget,
-                        "vol={vol}, expiry={expiry}, tenor={tenor}, delay={delay}, strike={strike}: actual={actual}, reference={reference}"
-                    );
-                }
-            }
-        }
+    fn chord_replication_optionlet_honors_zero_vol_and_rejects_missing_support() {
+        let surface = VolSurface::builder("CMS-ZERO-VOL")
+            .secondary_axis(VolSurfaceAxis::Strike)
+            .quote_type(VolQuoteType::BlackLognormal)
+            .interpolation_mode(VolInterpolationMode::Vol)
+            .expiries(&[1.0, 2.0])
+            .secondary_values(&[0.02, 0.06])
+            .row(&[0.0, 0.0])
+            .row(&[0.0, 0.0])
+            .build()
+            .expect("zero-vol Black surface");
+        let inputs = CmsOptionletInputs {
+            forward_rate: 0.04,
+            time_to_fixing: 1.0,
+            df_pay: 0.95,
+            vol_surface: &surface,
+            cms_tenor: 10.0,
+            payments_per_year: 2.0,
+            payment_delay: 0.25,
+            fixed_schedule: None,
+            support: ReplicationSupport::new(0.01, 0.10).expect("support"),
+        };
+        let report = evaluate_cms_optionlet_report(&inputs).expect("report");
+        assert!(report.is_degenerate_zero_vol);
+        assert_eq!(report.atom_count, 1);
+        assert_eq!(report.payment_mean, 0.04);
+        let call = replicated_cms_optionlet(&inputs, 0.03, OptionType::Call).expect("call");
+        assert!((call - 0.95 * 0.01).abs() < 1e-15);
     }
 }

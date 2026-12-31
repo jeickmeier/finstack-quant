@@ -45,4 +45,7 @@ pub mod pricer;
 pub mod replication_pricer;
 pub(crate) mod types;
 
+pub use crate::cms_common::{
+    CmsCrossGammaTarget, CrossGammaRatesVolCalculator, dated_par_annuity, dated_weight_ratio,
+};
 pub use types::{CmsOption, CmsOptionBuilder};

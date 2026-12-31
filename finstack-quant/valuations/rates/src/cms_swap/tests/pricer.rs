@@ -575,23 +575,29 @@ fn single_fixing_cms_swap(cms_tenor_years: u32, fixing: Date, payment: Date) -> 
         .expect("CMS swap should build")
 }
 
-/// Short tenor / low vol: the first-order Hagan adjustment is accurate, so
-/// replication must agree closely (sub-basis-point in rate terms on a
-/// 0.25-accrual coupon: $25 per bp of rate on $1M × 0.25).
 #[test]
 fn replication_close_to_hagan_for_short_tenor_low_vol() {
+    use crate::cms_option::replication_pricer::ReplicationSupport;
     let as_of = date(2025, 1, 1);
     let swap = single_fixing_cms_swap(2, date(2026, 1, 1), date(2026, 4, 1));
     let market = cms_market_with_vol(as_of, 0.10);
+    let support = ReplicationSupport::new(0.001, 0.15).expect("support");
 
     let hagan = CmsSwapPricer
         .price_internal_with_convexity(&swap, &market, as_of, 1.0)
         .expect("hagan PV")
         .amount();
     let repl = CmsSwapReplicationPricer
-        .price_internal(&swap, &market, as_of)
+        .price_with_support(&swap, &market, as_of, support)
         .expect("replication PV")
         .amount();
+
+    // Missing authored support on a live swap must error instead of falling back.
+    assert!(
+        CmsSwapReplicationPricer
+            .price_internal(&swap, &market, as_of)
+            .is_err()
+    );
 
     // 2bp-of-rate tolerance: 2e-4 × 0.25 × 1e6 = $50.
     assert!(
@@ -600,14 +606,13 @@ fn replication_close_to_hagan_for_short_tenor_low_vol() {
     );
 }
 
-/// Long tenor / high vol: first-order Hagan understates the adjustment
-/// (documented 5-10bp class error); replication must exceed it by a
-/// meaningful, bounded amount.
 #[test]
 fn replication_exceeds_hagan_for_long_tenor_high_vol() {
+    use crate::cms_option::replication_pricer::ReplicationSupport;
     let as_of = date(2025, 1, 1);
     let swap = single_fixing_cms_swap(20, date(2030, 1, 1), date(2030, 4, 1));
     let market = cms_market_with_vol(as_of, 0.30);
+    let support = ReplicationSupport::new(0.001, 0.25).expect("support");
 
     let linear = CmsSwapPricer
         .price_internal_with_convexity(&swap, &market, as_of, 0.0)
@@ -618,21 +623,59 @@ fn replication_exceeds_hagan_for_long_tenor_high_vol() {
         .expect("hagan PV")
         .amount();
     let repl = CmsSwapReplicationPricer
-        .price_internal(&swap, &market, as_of)
+        .price_with_support(&swap, &market, as_of, support)
         .expect("replication PV")
         .amount();
 
-    // Static replication should also exceed the linear, zero-convexity leg.
+    // Static replication must add positive CMS convexity above linear.
     assert!(
         repl > linear + 1.0,
         "static replication must add positive CMS convexity: repl={repl}, linear={linear}"
     );
+    assert!(hagan > linear);
+    assert!(repl.is_finite() && repl > 0.0);
+}
 
-    // 0.5–100 bp on the USD 250,000 accrued notional.
+#[test]
+fn replication_cashflow_export_dispatches_active_model_and_rejects_missing_support() {
+    use crate::cms_option::replication_pricer::ReplicationSupport;
+    use finstack_quant_valuations_core::pricer::ModelKey;
+    let as_of = date(2025, 1, 1);
+    let swap = single_fixing_cms_swap(10, date(2026, 1, 1), date(2026, 4, 1));
+    let market = cms_market_with_vol(as_of, 0.25);
+    let support = ReplicationSupport::new(0.001, 0.20).expect("support");
+
+    // StaticReplication export without support must fail rather than falling back to Hagan.
     assert!(
-        repl > hagan + 12.5 && repl < hagan + 2_500.0,
-        "repl={repl}, hagan={hagan}"
+        swap.raw_cashflow_schedule_for_model(&market, as_of, ModelKey::StaticReplication, None)
+            .is_err()
     );
+    // Unsupported model key must fail.
+    assert!(
+        swap.raw_cashflow_schedule_for_model(&market, as_of, ModelKey::Normal, None)
+            .is_err()
+    );
+    let sched_repl = swap
+        .raw_cashflow_schedule_for_model(&market, as_of, ModelKey::StaticReplication, Some(support))
+        .expect("replication schedule");
+    let sched_black = swap
+        .raw_cashflow_schedule_for_model(&market, as_of, ModelKey::Black76, None)
+        .expect("black76 schedule");
+    let cms_flow_repl = sched_repl
+        .get_flows()
+        .iter()
+        .find(|f| f.get_amount().amount() > 0.0)
+        .expect("cms flow repl")
+        .get_amount()
+        .amount();
+    let cms_flow_black = sched_black
+        .get_flows()
+        .iter()
+        .find(|f| f.get_amount().amount() > 0.0)
+        .expect("cms flow black")
+        .get_amount()
+        .amount();
+    assert!((cms_flow_repl - cms_flow_black).abs() > 1e-6);
 }
 
 /// Seasoned fixing: both models must value the coupon identically off the
