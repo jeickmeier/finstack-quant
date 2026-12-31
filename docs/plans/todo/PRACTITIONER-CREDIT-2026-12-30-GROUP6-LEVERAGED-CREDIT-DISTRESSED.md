@@ -1,103 +1,40 @@
-# The Credit Investor's Handbook: leveraged credit, covenant capacity and distressed analytics
+# Group 6 · Leveraged credit, covenant capacity, Chapter 11 and cycle econometrics
 
-31 December 2026 · **Proposed** · Implementation and qualification open ·
-[Master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md)
+31 December 2026 · **Proposed** · [Roadmap and shared contracts](PRACTITIONER-CREDIT-2026-12-30.md)
+· [Group 1: Valuation and forensic](PRACTITIONER-CREDIT-2026-12-30-GROUP1-VALUATION-FORENSIC.md)
+· [Group 2: Scorecards](PRACTITIONER-CREDIT-2026-12-30-GROUP2-SCORECARDS.md)
+· [Group 3: Notching and distressed](PRACTITIONER-CREDIT-2026-12-30-GROUP3-CREDIT-NOTCHING-DISTRESSED.md)
+· [Group 4: Structured and CMBS](PRACTITIONER-CREDIT-2026-12-30-GROUP4-STRUCTURED-CMBS.md)
+· [Group 5: Portfolio and tail risk](PRACTITIONER-CREDIT-2026-12-30-GROUP5-PORTFOLIO-QUANT-TAIL.md)
 
-Synthesizes the remaining quantitative gaps from Michael A. Gatto, *The Credit
+## Objective
+
+Extend `statements`, `statements-analytics`, and post-split `econ/*` family
+crates with the remaining quantitative gaps from Michael A. Gatto, *The Credit
 Investor's Handbook: Leveraged Loans, High Yield Bonds, and Distressed Debt*
-(Wiley Finance, 2023) across `statements`, `statements-analytics`, `econ`, and
-the Python and WASM bindings.
+(Wiley Finance, 2023): dynamic ABL borrowing bases and many-to-many refinancing
+(`C1`), incurrence covenants and leakage DAGs (`C2`), liquidation floors,
+Chapter 11 restructuring timelines and distressed returns (`C3`), general
+transaction Sources & Uses, EBITDA add-back quality and liquidity runway (`C4`),
+and recovery regression, credit-cycle dating, $K$-state regimes and PD–LGD
+coupling (`C5`).
 
-| Slice | Specification scope | Owning crates | Handbook coverage | First deliverable |
-| --- | --- | --- | --- | --- |
-| C1 | Dynamic ABL borrowing base, multi-tranche refinancing and credit taxonomy | `statements` | Ch. 5, 7–10 | `StatementBorrowingBaseSpec` on `RevolverLiquiditySpec` |
-| C2 | Incurrence covenant and basket capacity / leakage engine | `statements-analytics` | Ch. 12, Ch. 18 (LMEs) | `covenant_capacity` (grower, ratio debt, builder basket, drop-down leakage) |
-| C3 | Liquidation floor, Chapter 11 restructuring timeline and distressed returns | `statements-analytics` | Ch. 11, 14–19, Quinn Case Study | `ValuationInput::Liquidation` and `distressed_return_analysis` |
-| C4 | General transaction Sources & Uses, EBITDA add-back quality and liquidity runway | `statements-analytics` | Ch. 5, 7–9 | `transaction_sources_uses`, `ebitda_quality_report`, `liquidity_runway` |
-| C5 | Recovery regression, credit-cycle dating, $K$-state regimes and PD–LGD coupling | `econ` | Ch. 2, Part Three | `fractional_response` and `beta_regression` in `econ::limited` |
+Cross-references:
 
-All new names, defaults, tolerances and policies below are proposals. Existing
-[financial decisions](../../decisions/financial/README.md) retain their
-status until updated through review. Approval, implementation and independent
-qualification are separate milestones; track delivery outside these dated
-plans.
-
-## Relationship to existing roadmaps
-
-In the [master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md), `C1.1`–`C1.2`
-run in **Wave 2** alongside `M2.1`, while `C1.3`, `C2`–`C4`, and `C5` run in
-**Wave 3** (`C5` targets post-split `econ/*` family crates after
-[ECON-CRATE-SPLIT-2026-12-31.md](ECON-CRATE-SPLIT-2026-12-31.md)).
-
-These five slices complement — and do not duplicate — the
-[Mauboussin roadmap](MAUBOUSSIN-2026-12-30.md) and the
-[practitioner credit roadmap](PRACTITIONER-CREDIT-2026-12-30.md). Shared
-extension points align as follows:
-
-| Companion roadmap slice | This plan | Relationship |
-| --- | --- | --- |
-| [`MAUBOUSSIN-2026-12-30-PHASE2-ACCOUNTING.md`](MAUBOUSSIN-2026-12-30-PHASE2-ACCOUNTING.md) (`M2.1`) | `C1.3` | `M2.1` adds `maintenance_capex`, `growth_capex`, `stock_based_compensation` and `lease_liabilities` to `corporate.json`. `C1.3` reuses those exact item IDs and adds only credit-specific items (`restricted_cash`, `restructuring_charges`, `rent_expense`, `ebitdar`) plus `fin.*` credit coverage/leverage metrics. |
-| [`PRACTITIONER-CREDIT-2026-12-30-GROUP3-CREDIT-NOTCHING-DISTRESSED.md`](PRACTITIONER-CREDIT-2026-12-30-GROUP3-CREDIT-NOTCHING-DISTRESSED.md) (`G3.4`) | `C3.1`–`C3.2` | `G3.4` specifies `reorg_plan` (rights offering, backstop fee, MIP dilution, exit debt/equity split) and `recovery_waterfall_with_lme`. `C3` extends `recovery_waterfall` and composes directly with `reorg_plan` by adding `ValuationInput::Liquidation`, DIP roll-up/priming, 11 U.S.C. § 506(b) post-petition interest accrual, adequate-protection payments and multi-horizon distressed XIRR/MOIC from secondary purchase prices. |
-| [`PRACTITIONER-CREDIT-2026-12-30-GROUP3-CREDIT-NOTCHING-DISTRESSED.md`](PRACTITIONER-CREDIT-2026-12-30-GROUP3-CREDIT-NOTCHING-DISTRESSED.md) (`G3.5`) | `C5.1`–`C5.4` | `G3.5` specifies point-in-time `credit_cycle_diagnostics` (distressed ratio and OAS/EDL decomposition). `C5` complements it with time-series turning-point dating (`cycle_dating`), $K$-state Markov switching (`markov_switching`), `[0, 1]` fractional/ZOIB recovery regression and Frye–Jacobs / empirical PD–LGD cycle coupling. |
-
-## Architectural boundaries and existing launchpads
-
-Follow the [crate map](../../../ARCHITECTURE.md) and its dependency direction.
-Extend existing crates rather than introducing parallel calculators or
-cross-layer shortcuts.
-
-- `statements` owns `WaterfallSpec`, `RevolverLiquiditySpec`, `EcfSweepSpec`,
-  `PikToggleSpec` and `StatementProceedsSweepSpec` in
-  [`waterfall_spec.rs`](../../../finstack-quant/statements/src/capital_structure/waterfall_spec.rs),
-  one-to-one `RefinancingSpec` in
-  [`refinancing.rs`](../../../finstack-quant/statements/src/capital_structure/refinancing.rs),
-  closed-loop maintenance covenants in
-  [`covenants.rs`](../../../finstack-quant/statements/src/capital_structure/covenants.rs),
-  EBITDA normalization bridges in
-  [`adjustments/`](../../../finstack-quant/statements/src/adjustments/),
-  the standard taxonomy in
-  [`corporate.json`](../../../finstack-quant/statements/data/taxonomy/corporate.json)
-  and bundled credit metrics in
-  [`fin_credit.json`](../../../finstack-quant/statements/data/metrics/fin_credit.json).
-- `statements-analytics` owns debt-stack summaries in
-  [`capital_structure.rs`](../../../finstack-quant/statements-analytics/src/analysis/credit/capital_structure.rs),
-  multi-entity APR recovery waterfalls (already providing `RecoveryGroup`,
-  fulcrum detection, attachment/detachment multiples and implied creation
-  multiples) in
-  [`recovery_waterfall.rs`](../../../finstack-quant/statements-analytics/src/analysis/credit/recovery_waterfall.rs),
-  three-path downside stress and reverse leverage boundaries in
-  [`downside/paths.rs`](../../../finstack-quant/statements-analytics/src/analysis/credit/downside/paths.rs),
-  point-in-time covenant evaluation in
-  [`verified_covenants.rs`](../../../finstack-quant/statements-analytics/src/analysis/credit/verified_covenants.rs),
-  covenant ratio attribution in
-  [`covenant_bridge.rs`](../../../finstack-quant/statements-analytics/src/analysis/credit/covenant_bridge.rs),
-  borrower triage in
-  [`watchlist.rs`](../../../finstack-quant/statements-analytics/src/analysis/credit/watchlist.rs),
-  point-in-time spreads in
-  [`financial_review/`](../../../finstack-quant/statements-analytics/src/analysis/financial_review/),
-  LBO funding and exit bridges in
-  [`lbo.rs`](../../../finstack-quant/statements-analytics/src/analysis/valuation/lbo.rs),
-  and `SpreadPerTurn` / `YieldPerCoverage` comps in
-  [`comps/types.rs`](../../../finstack-quant/statements-analytics/src/analysis/comps/types.rs).
-- `models` owns legal-entity recovery in
-  [`entity_recovery.rs`](../../../finstack-quant/models/src/credit/entity_recovery.rs),
-  LME structural transforms (`DropDown`, `Uptier`, `NewDebt`, `DoubleDip`) in
-  [`lme_recovery.rs`](../../../finstack-quant/models/src/credit/lme_recovery.rs)
-  and exchange-offer / issuer LME math in
-  [`liability_management.rs`](../../../finstack-quant/models/src/credit/liability_management.rs).
-- `covenants` owns `CovenantScope`, `CovenantType::Basket` and
-  `SpringingCondition` in
-  [`engine/types.rs`](../../../finstack-quant/covenants/src/engine/types.rs).
-- `econ` owns `censored`, `count_regression` and `heckman` in
-  [`limited/mod.rs`](../../../finstack-quant/econ/src/limited/mod.rs),
-  trend/cycle filters (`hamilton`, `hp`, `baxter_king`, `beveridge_nelson`) in
-  [`filters.rs`](../../../finstack-quant/econ/src/filters.rs),
-  two-state Gaussian regime switching in
-  [`switching/regime.rs`](../../../finstack-quant/econ/src/switching/regime.rs),
-  discrete survival/competing risks in
-  [`survival/mod.rs`](../../../finstack-quant/econ/src/survival/mod.rs)
-  and ordered rating migration in
-  [`migration/mod.rs`](../../../finstack-quant/econ/src/migration/mod.rs).
+- **`M2.1`** ([Mauboussin Phase 2](MAUBOUSSIN-2026-12-30-PHASE2-ACCOUNTING.md)):
+  `C1.3` reuses `M2.1`'s `maintenance_capex`, `growth_capex`,
+  `stock_based_compensation` and `lease_liabilities` IDs in `corporate.json`.
+- **`G3.4`** ([Group 3](PRACTITIONER-CREDIT-2026-12-30-GROUP3-CREDIT-NOTCHING-DISTRESSED.md)):
+  `C3.1`–`C3.2` extend `recovery_waterfall` and compose directly with `G3.4`'s
+  `reorg_plan` and `recovery_waterfall_with_lme`.
+- **`G3.5`** ([Group 3](PRACTITIONER-CREDIT-2026-12-30-GROUP3-CREDIT-NOTCHING-DISTRESSED.md)):
+  `C5` complements point-in-time `credit_cycle_diagnostics` with time-series
+  turning-point dating, $K$-state Markov switching, fractional/ZOIB recovery
+  regression and PD–LGD cycle coupling.
+- **`ECON-CRATE-SPLIT`** ([Econ crate split](ECON-CRATE-SPLIT-2026-12-31.md)):
+  `C5` targets post-split `econ/*` family crates in **Wave 3** alongside the
+  rest of Groups 1–6 in the
+  [master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md).
 
 ## Proposed public surface
 
@@ -522,127 +459,19 @@ Part Three (distressed recovery distributions) inside `finstack-quant-econ`.
   - `Phi(-1.5934207818) = 0.0555329133`
   - `cLGD = 0.5553291335` (`55.53%`)
 
-## Review order
+## Binding, schema and verification checklist
 
-Settle each methodology choice in its owning financial decision record before
-implementing the slice:
+Review order (Gate 6), shared cross-cutting contracts, delivery sequence
+(`C1.1`–`C5.4`), common acceptance criteria and method references live in
+[PRACTITIONER-CREDIT-2026-12-30.md](PRACTITIONER-CREDIT-2026-12-30.md).
 
-1. **C1 — ABL & refinancing mechanics:** confirm overadvance-cure waterfall
-   priority and arrears handling, multi-tranche refinancing allocation/fee
-   ordering, and `corporate.json` alias uniqueness with `M2.1`.
-2. **C2 — Incurrence & leakage rules:** confirm gross vs. net cash offsets,
-   never netting new debt proceeds by default, `CniDeficitPolicy`, and
-   DAG-validated basket stacking without double-counting.
-3. **C3 — Liquidation, § 506(b) & distressed IRR:** confirm liquidation line
-   hierarchy, DIP roll-up claim deduplication, collateral-cushion cap for
-   post-petition interest, adequate-protection accounting and ACT/365F XIRR
-   conventions.
-4. **C4 — General S&U, add-backs & runway:** confirm pro-forma EBITDA/synergy
-   caps, `AdjustmentCategory` labels, consecutive-period flag defaults and
-   minimum-cash breach semantics.
-5. **C5 — Recovery & cycle econometrics:** confirm fractional/ZOIB convergence
-   and separation guards, Harding–Pagan minimum phase/cycle defaults, $K$-state
-   canonical ordering with `train_rows` cutoffs, and Frye–Jacobs vs. empirical
-   PD–LGD modes.
-
-## Shared cross-cutting contracts
-
-- **Units and signs.** Rates, spreads, margins, advance rates, ineligible
-  fractions, haircuts, PDs and LGDs are decimals (`0.10` = 10%). Leverage,
-  coverage and MOIC are unitless scalars (`4.5` = 4.5x). Monetary values use
-  exact `Money` under the
-  [money policy](../../decisions/financial/core-conventions/012-money-decimal-precision.md).
-  Currencies are explicit everywhere; never default to USD.
-- **Missing data.** Absent or undefined observations remain unavailable with an
-  explicit status and reason. Never substitute zero or `NaN` for missing cells,
-  incomplete trailing windows or out-of-domain ratios.
-- **Zero embedded proprietary or market defaults.** Advance rates, liquidation
-  haircuts, basket sizes, agency grids and cycle thresholds are strictly
-  caller-supplied and validated on construction and deserialization.
-- **Point-in-time provenance.** Statement analyses, incurrence tests,
-  restructuring runs, add-back flags and `markov_switching` filtered paths
-  enforce explicit `as_of` / `observed_through` / `train_rows` cutoffs
-  following the
-  [dated replay convention](../../decisions/financial/econ/23-forecast-replay.md).
-- **Naming and parameter shape.** Rust `snake_case`, identical Python
-  `snake_case` and WASM `camelCase` triplets. Entry points with more than six
-  inputs take one params struct (respecting the `too_many_arguments` limit of
-  7). All inbound wire structs carry `#[serde(deny_unknown_fields)]` and
-  `schemars::JsonSchema`.
-- **Typed results and tabular exits.** Computation entry points return typed
-  structs or handles, never raw JSON strings (except paired `_json` twins).
-  Tabular outputs expose `to_table()` returning `TableEnvelope` in Rust and
-  `to_arrow()`, `to_pandas()`, `to_polars()` and `to_pyarrow()` in Python. WASM
-  uses `crate::utils::to_js_value`, never raw `serde_wasm_bindgen::to_value`.
-- **No backward-compatibility layers.** Replace superseded internal paths
-  directly rather than keeping shims or silent fallbacks.
-
-## Delivery sequence
-
-| Slice | Scope | Depends on | Owning crate(s) | Release evidence |
-| --- | --- | --- | --- | --- |
-| C1.1 | `StatementBorrowingBaseSpec` + `cs.borrowing_base` / `cs.excess_availability` | Review gate 1 | `statements` | ABL pin (`USD 76.20` base, `USD 3.80` overadvance cure) |
-| C1.2 | `RefinancingGroupSpec` many-to-many refinancing | Review gate 1 | `statements` | Refi pin (`USD 151.00` uses, `USD 33.40` residual 2L) |
-| C1.3 | `corporate.json` + `fin_credit.json` credit items & metrics | Review gate 1, `M2.1` | `statements` | Alias uniqueness and `fin.cfads` / `ebitdar` pins |
-| C2.1 | `covenant_capacity` (grower, ratio debt, builder, leakage DAG) | Review gate 2 | `statements-analytics` | `USD 220.00` 1L capacity and `USD 80.00` leakage pins |
-| C2.2 | `test_incurrence_action` pro-forma tester | C2.1 | `statements-analytics` | Basket draw order, pass/fail and headroom pins |
-| C3.1 | `liquidation_valuation` + `ValuationInput::Liquidation` | Review gate 3 | `statements-analytics` | Liquidation pin (`USD 123.00` gross, `USD 110.00` net) |
-| C3.2 | `distressed_return_analysis` (DIP, § 506(b), `G3.4` exit XIRR) | C3.1, `G3.4` | `statements-analytics` | MOIC `1.40x`, ACT/365F IRR `25.17%` (547d) pin |
-| C4.1 | `transaction_sources_uses` + pro-forma cap table | Review gate 4 | `statements-analytics` | Refi S&U pin (`USD 214.00` balanced, `USD 0.00` gap) |
-| C4.2 | `ebitda_quality_report` add-back load & persistence flags | Review gate 4 | `statements-analytics` | `25.0%` add-back load and recurring flag pin |
-| C4.3 | `liquidity_runway` cash/revolver burn bridge | Review gate 4, C1.1 (optional) | `statements-analytics` | Q3 min-cash breach, Q4 zero-liquidity pin |
-| C5.1 | `fractional_response` and `beta_regression` / ZOIB | Review gate 5 | `econ` | Constant-only `beta_0 = 0.0` and ZOIB `E[y] = 0.55` pins |
-| C5.2 | `cycle_dating` (BBQ/BB turning points & concordance) | Review gate 5 | `econ` | Triangular wave peaks/troughs and concordance pins |
-| C5.3 | `markov_switching` ($K$-state Gaussian + `train_rows`) | Review gate 5 | `econ` | 3-state expected durations `[10.0, 5.0, 4.0]` pin |
-| C5.4 | `pd_lgd_cycle` (Frye–Jacobs & empirical probit) | Review gate 5 | `econ` | Frye–Jacobs `cLGD = 0.5553291335` at `cDR = 0.10` pin |
-
-## Common acceptance criteria for every public slice
-
-1. Follow
-   [ADR 0039](../../decisions/standards/0039-behavior-and-invariant-tests.md),
-   [ADR 0014](../../decisions/project/0014-financial-reference-evidence.md),
-   [ADR 0048](../../decisions/project/0048-reference-provenance-and-version-pinning.md)
-   and
-   [ADR 0021](../../decisions/standards/0021-reproducibility-guarantees.md).
-   Prepare fixed reference values independently outside test execution. Call
-   real production code and assert unmodified outputs and errors against
-   declared tolerances.
-2. Register every new wire type in the owning crate's schema registry, enforce
-   strict JSON deserialization and replay checks, add Rustdoc `# Arguments`
-   and [`REFERENCES.md`](../../REFERENCES.md) citations, and update PyO3
-   wrappers, `.pyi` stub fragments, WASM exports, JS facades and
-   [`parity_contract.toml`](../../../finstack-quant-py/parity_contract.toml)
-   in the same slice.
-3. Run scoped checks during implementation:
-   - `mise run rust-lint-crate -- <package>`
-   - `mise run rust-test-crate -- <package>`
-   - `mise run gen-write && mise run gen-check` after schema or binding edits
-   - `mise run python-build`, focused `mise run python-test-file -- <target>`
-     and `mise run python-lint`
-   - `mise run wasm-test` and `mise run wasm-lint`
-4. Run `mise run slice-gate` before committing each slice, and `mise run all`
-   once at the end of an uncommitted batch. Record skipped checks and
-   blockers separately from passed gates.
-
-## Method references
-
-- Gatto, M. A. (2023). *The Credit Investor's Handbook: Leveraged Loans, High
-  Yield Bonds, and Distressed Debt*. Wiley Finance.
-- Moyer, S. G. (2005). *Distressed Debt Analysis: Strategies for Speculative
-  Investors*. J. Ross Publishing.
-- Papke, L. E., and Wooldridge, J. M. (1996). "Econometric Methods for
-  Fractional Response Variables with an Application to 401(k) Plan
-  Participation Rates." *Journal of Applied Econometrics*, 11(6), 619–632.
-- Ferrari, S. L. P., and Cribari-Neto, F. (2004). "Beta Regression for
-  Modelling Rates and Proportions." *Journal of Applied Statistics*, 31(7),
-  799–815.
-- Harding, D., and Pagan, A. (2002). "Dissecting the Cycle: A Methodological
-  Investigation." *Journal of Monetary Economics*, 49(2), 365–381.
-- Hamilton, J. D. (1989). "A New Approach to the Economic Analysis of
-  Nonstationary Time Series and the Business Cycle." *Econometrica*, 57(2),
-  357–384.
-- Frye, J., and Jacobs, M., Jr. (2012). "Credit Loss and Systematic Loss Given
-  Default." *Journal of Credit Risk*, 8(1), 109–140.
-- Altman, E. I., Brady, B., Resti, A., and Sironi, A. (2005). "The Link
-  between Default and Recovery Rates: Theory, Empirical Evidence, and
-  Implications." *Journal of Business*, 78(6), 2203–2228.
+- Register every new wire type in the owning crate's schema registry
+  (`statements`, `statements-analytics`, and post-split `econ/*`), run
+  `mise run gen-write && mise run gen-check`, and update
+  [`parity_contract.toml`](../../../finstack-quant-py/parity_contract.toml), PyO3
+  wrappers / `.pyi` stubs and WASM exports / JS facades in the same slice.
+- Scoped verification: `mise run rust-lint-crate` and `mise run rust-test-crate`
+  for touched packages, plus `mise run python-build`, focused pytest,
+  `mise run python-lint`, `mise run wasm-test` and `mise run wasm-lint`.
+- Run `mise run slice-gate` before committing each slice and `mise run all`
+  once at the end of the batch.

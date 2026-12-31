@@ -1,6 +1,6 @@
 # Econ 9.10–9.15 · Financial networks, bubbles and early warning
 
-29 December 2026 · **Open** · Extension to
+29 December 2026 · **Proposed** · Extension to
 [Stage 9](../partial/ECON-2026-12-13-09-TIME-SERIES.md) ·
 [Master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md) ·
 [Econ crate split](ECON-CRATE-SPLIT-2026-12-31.md).

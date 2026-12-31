@@ -1,6 +1,6 @@
 # Master implementation roadmap and parallelization plan
 
-31 December 2026 · **Proposed** · Coordinates all 12 initiatives (34 plan files) in `docs/plans/todo/`
+31 December 2026 · **Proposed** · Coordinates all 14 plan tracks (34 plan files) in `docs/plans/todo/`
 
 This roadmap sequences every open plan in `docs/plans/todo/` into six execution
 waves (**Waves 0–5**) to eliminate rework, minimize merge conflicts, and unlock
@@ -21,14 +21,13 @@ requirements remain governed by each owning plan.
 | 7 | **Backtesting engine** | [BACKTESTING-ENGINE-2026-12-31.md](BACKTESTING-ENGINE-2026-12-31.md) | Proposed | Wave 2 (BT1), Wave 3 (BT2–BT3) | New `finstack-quant/backtest` |
 | 8 | **Portfolio management** | [PORTFOLIO-MANAGEMENT-2026-12-31.md](PORTFOLIO-MANAGEMENT-2026-12-31.md) · [Phase 1: Convex opt](PORTFOLIO-MANAGEMENT-2026-12-31-PHASE1-CONVEX-OPTIMIZATION.md) · [Phase 2: Factor & alpha](PORTFOLIO-MANAGEMENT-2026-12-31-PHASE2-FACTOR-MODELS-AND-ALPHA.md) · [Phase 3: Sim & attribution](PORTFOLIO-MANAGEMENT-2026-12-31-PHASE3-DYNAMIC-SIMULATION-AND-ATTRIBUTION.md) · [Phase 4: TPA & endowment](PORTFOLIO-MANAGEMENT-2026-12-31-PHASE4-TPA-AND-ENDOWMENT.md) | Proposed | Wave 2 (PM1, PM2.1/2.3/2.4), Wave 3 (PM2.2/2.5, PM3, PM4) | `portfolio`, `factor`, `features`, `econ/*` |
 | 9 | **Structured credit desk** | [STRUCTURED-CREDIT-DESK-2026-12-30.md](STRUCTURED-CREDIT-DESK-2026-12-30.md) · [S0: Immediate fixes](STRUCTURED-CREDIT-DESK-2026-12-30-IMMEDIATE-FIXES.md) · [S1: Custom waterfalls](STRUCTURED-CREDIT-DESK-2026-12-30-PRIORITY1-CUSTOM-WATERFALLS.md) · [S2: Private structures](STRUCTURED-CREDIT-DESK-2026-12-30-PRIORITY2-PRIVATE-STRUCTURES.md) · [S3: Asset-class depth](STRUCTURED-CREDIT-DESK-2026-12-30-PRIORITY3-ASSET-CLASS-DEPTH.md) · [S4: Desk workflows](STRUCTURED-CREDIT-DESK-2026-12-30-PRIORITY4-DESK-WORKFLOWS.md) | Proposed | Wave 1 (S2.5), Wave 2 (S0, S4.2, S1), Wave 3 (S2.1–2.4, S3, S4.1/4.3–4.5) | `valuations/structured-credit`, `valuations`, `valuations/core`, `margin`, `scenarios`, `portfolio`, `covenants`, `core` |
-| 10 | **Practitioner credit** | [PRACTITIONER-CREDIT-2026-12-30.md](PRACTITIONER-CREDIT-2026-12-30.md) · [Group 1: Valuation & forensic](PRACTITIONER-CREDIT-2026-12-30-GROUP1-VALUATION-FORENSIC.md) · [Group 2: Scorecards](PRACTITIONER-CREDIT-2026-12-30-GROUP2-SCORECARDS.md) · [Group 3: Notching & distressed](PRACTITIONER-CREDIT-2026-12-30-GROUP3-CREDIT-NOTCHING-DISTRESSED.md) · [Group 4: Structured & CMBS](PRACTITIONER-CREDIT-2026-12-30-GROUP4-STRUCTURED-CMBS.md) · [Group 5: Portfolio, quant & tail](PRACTITIONER-CREDIT-2026-12-30-GROUP5-PORTFOLIO-QUANT-TAIL.md) | Proposed | Wave 1 (G3.1–3.2, G3.5), Wave 2 (G2, G3.4, G5.1), Wave 3 (G1, G3.3, G4, G5.2–5.6) | `statements`, `statements-analytics`, `models`, `valuations/{equity,structured-credit}`, `core/math`, `econ/*`, `features`, `portfolio`, `analytics` |
+| 10 | **Practitioner & leveraged credit** *(unified phase)* | [PRACTITIONER-CREDIT-2026-12-30.md](PRACTITIONER-CREDIT-2026-12-30.md) · [Group 1: Valuation & forensic](PRACTITIONER-CREDIT-2026-12-30-GROUP1-VALUATION-FORENSIC.md) · [Group 2: Scorecards](PRACTITIONER-CREDIT-2026-12-30-GROUP2-SCORECARDS.md) · [Group 3: Notching & distressed](PRACTITIONER-CREDIT-2026-12-30-GROUP3-CREDIT-NOTCHING-DISTRESSED.md) · [Group 4: Structured & CMBS](PRACTITIONER-CREDIT-2026-12-30-GROUP4-STRUCTURED-CMBS.md) · [Group 5: Portfolio, quant & tail](PRACTITIONER-CREDIT-2026-12-30-GROUP5-PORTFOLIO-QUANT-TAIL.md) · [Group 6: Leveraged credit & distressed](PRACTITIONER-CREDIT-2026-12-30-GROUP6-LEVERAGED-CREDIT-DISTRESSED.md) | Proposed | **Wave 3** *(single unified phase)* | `statements`, `statements-analytics`, `models`, `valuations/{equity,structured-credit}`, `core/math`, `econ/*`, `features`, `portfolio`, `analytics` |
 | 11 | **Mauboussin** | [MAUBOUSSIN-2026-12-30.md](MAUBOUSSIN-2026-12-30.md) · [Phase 1: Valuation](MAUBOUSSIN-2026-12-30-PHASE1-VALUATION.md) · [Phase 2: Accounting](MAUBOUSSIN-2026-12-30-PHASE2-ACCOUNTING.md) · [Phase 3: Econ](MAUBOUSSIN-2026-12-30-PHASE3-ECON.md) | Proposed | Wave 2 (M1, M2.1, M3.4, M3.6), Wave 3 (M2.2–2.4, M3.1–3.3, M3.5) | `valuations/equity`, `statements`, `statements-analytics`, `econ/*`, `analytics` |
-| 12 | **Credit Investor's Handbook** | [CREDIT-INVESTOR-HANDBOOK-2026-12-31.md](CREDIT-INVESTOR-HANDBOOK-2026-12-31.md) | Proposed | Wave 2 (C1.1–1.2), Wave 3 (C1.3, C2–C5) | `statements`, `statements-analytics`, `econ/*` |
-| 13 | **Shapley & SHAP** | [SHAPLEY-2026-12-30.md](SHAPLEY-2026-12-30.md) · [Predictions (P1–P7)](SHAPLEY-2026-12-30-PREDICTIONS.md) · [Changes (C1–C7)](SHAPLEY-2026-12-30-CHANGES.md) | Proposed | Wave 3 (A1–A3, P1–P6), Wave 4 (C1–C7, P7) | `core/math/shapley`, `econ/*`, `curve_fit`, `models`, `factor`, `statements-analytics`, `attribution`, `portfolio`, `scenarios`, `covenants`, `valuations/structured-credit` |
-| 14 | **Financial networks & early warning** | [ECON-2026-12-29-FINANCIAL-NETWORKS-AND-EARLY-WARNING.md](ECON-2026-12-29-FINANCIAL-NETWORKS-AND-EARLY-WARNING.md) | Open | Wave 4 (9.15 base → 9.10–9.14 → 9.15 comp) | `econ/{markets,time-series,latent}` |
-| 15 | **Pairs & baskets** | [ECON-2026-12-29-PAIRS-AND-BASKETS.md](ECON-2026-12-29-PAIRS-AND-BASKETS.md) | Deferred | Wave 5 (Items 1–6) | `econ/markets` (`baskets/`), `portfolio/allocation` |
+| 12 | **Shapley & SHAP** | [SHAPLEY-2026-12-30.md](SHAPLEY-2026-12-30.md) · [Predictions (P1–P7)](SHAPLEY-2026-12-30-PREDICTIONS.md) · [Changes (C1–C7)](SHAPLEY-2026-12-30-CHANGES.md) | Proposed | Wave 3 (A1–A3, P1–P6), Wave 4 (C1–C7, P7) | `core/math/shapley`, `econ/*`, `curve_fit`, `models`, `factor`, `statements-analytics`, `attribution`, `portfolio`, `scenarios`, `covenants`, `valuations/structured-credit` |
+| 13 | **Financial networks & early warning** | [ECON-2026-12-29-FINANCIAL-NETWORKS-AND-EARLY-WARNING.md](ECON-2026-12-29-FINANCIAL-NETWORKS-AND-EARLY-WARNING.md) | Proposed | Wave 4 (9.15 base → 9.10–9.14 → 9.15 comp) | `econ/{markets,time-series,latent}` |
+| 14 | **Pairs & baskets** | [ECON-2026-12-29-PAIRS-AND-BASKETS.md](ECON-2026-12-29-PAIRS-AND-BASKETS.md) | Proposed | Wave 4 (Items 1–6) | `econ/markets` (`baskets/`), `portfolio/allocation` |
 
-*(Count check: 15 rows above cover all 34 pre-existing plan files in `docs/plans/todo/`, grouping the three Econ-scoped initiatives — Validation, Networks, and Pairs & Baskets — alongside the other 9 initiatives.)*
+*(Count check: 14 tracks above cover all 34 plan files in `docs/plans/todo/`, with the former Credit Investor's Handbook merged into Practitioner & Leveraged Credit as Group 6.)*
 
 ## Core ordering strategy
 
@@ -46,20 +45,22 @@ requirements remain governed by each owning plan.
    (`ECON-CRATE-SPLIT` S1–S5), introduce Cargo profile features
    (`FEATURE-FLAGS` S1–S4), and ship `AI-CONTROLLABILITY` S1–S3 (against final
    `core/{base,schema,market-data}` paths) to unblock `AI-SKILLS` E2/K1/K2. Run
-   completely disjoint early domain wins (`S2.5` in `margin`, `G3.1`→`G3.2` and
-   `G3.5` in `models/credit`) in parallel.
-4. **Fan out across 6–8 parallel crate swimlanes (Waves 2–3).** Land
-   high-leverage foundations in Wave 2 (`PM1.1`, `M2.1`, `M1.1`, `G5.1`, `S0`,
-   `S4.2`, `S1`, `BT1`, `ECON-VALIDATION` S4–S6) and execute the main domain
-   fan-out in Wave 3.
+   the completely disjoint Basel RWA slice (`S2.5` in `margin`) in parallel.
+4. **Land upstream foundations (Wave 2), then execute the unified Practitioner
+   & Leveraged Credit phase alongside the main domain fan-out (Wave 3).**
+   Wave 2 lands `PM1`, `BT1`, `Mauboussin` core (`M1`, `M2.1`, `M3.4`, `M3.6`),
+   `Structured Credit` (`S0`, `S4.2`, `S1`), `PM2.1`/`2.3`/`2.4`,
+   `ECON-VALIDATION` S4–S6, and `AI-SKILLS` E2/K1/K2. Wave 3 runs **all six
+   groups of Practitioner & Leveraged Credit (`G1`–`G5` + `C1`–`C5`) together
+   as a single unified phase** alongside the remaining Wave 3 lanes.
 5. **Sequence late cross-crate consumers (Wave 4).** Execute `SHAPLEY` C1–C7
-   and P7, `FINANCIAL-NETWORKS`, and `ECON-VALIDATION` S7–S8 once their
-   underlying `statements-analytics`, `portfolio`, `valuations/structured-credit`,
-   and `econ/*` targets have stabilized.
-6. **Finish discovery docs and deferred extensions (Wave 5).** Run a final
-   `AI-CONTROLLABILITY` S7 `llms.txt` refresh capturing all new domains
-   (including `backtest`), and slot deferred `PAIRS-AND-BASKETS` cleanly behind
-   `econ/markets` and `portfolio/allocation`.
+   and P7, `FINANCIAL-NETWORKS`, `ECON-VALIDATION` S7–S8, and
+   `PAIRS-AND-BASKETS` (Items 1–6) once their underlying `statements-analytics`,
+   `portfolio`, `valuations/structured-credit`, and `econ/*` targets have
+   stabilized.
+6. **Finish discovery docs (Wave 5).** Run a final `AI-CONTROLLABILITY` S7
+   discovery/docs (`llms.txt`) refresh after all Wave 2–4 domains (including
+   `backtest`) land.
 
 ## Wave-by-wave execution and parallel swimlanes
 
@@ -85,30 +86,31 @@ requirements remain governed by each owning plan.
 | **1A** | `ECON-CRATE-SPLIT` S1–S5 | `econ/{core,io,empirical,time-series,forecast,markets,latent,structural}`, umbrella | 0B (S2), 0A + Core S5 | Prerequisite for all 7 plans touching `econ`; turns one 176k LOC hotspot into 7 parallel family crates. |
 | **1B** | `FEATURE-FLAGS` S1–S4 | `finstack-quant/`, `valuations/`, `finstack-quant-wasm/` | 0A (S1–S2); coordinate S3–S4 with 1A S5 | Sets assembly-boundary gating rules before `backtest` and `valuations/structured-credit` → `covenants` land. |
 | **1C** | `AI-CONTROLLABILITY` S1, S2 → S3 | `core/{base,schema}`, `valuations`, `portfolio`, `scenarios` | 0A | Edits `core` at final paths; unblocks `AI-SKILLS` E2/K1/K2. Defer S4 `econ` named metrics until 1A lands. |
-| **1D** | `STRUCTURED-CREDIT` `S2.5` (Basel RWA); `PRACTITIONER-CREDIT` `G3.1` → `G3.2`, `G3.5` | `margin` (`S2.5`); `models/src/credit` (`G3.1`, `G3.2`, `G3.5`) | SC Gate 3 (`S2.5`); PC Gate 3 (`G3`) | Completely disjoint from `core`, `econ`, and `valuations` splits. |
+| **1D** | `STRUCTURED-CREDIT` `S2.5` (Basel RWA) | `margin` | SC Gate 3 (`S2.5`) | Completely disjoint from `core`, `econ`, and `valuations` splits. |
 
-### Wave 2 · High-leverage domain foundations (7 parallel swimlanes)
+### Wave 2 · Upstream domain foundations (6 parallel swimlanes)
 
 | Lane | Plan & slices | Owning crate(s) / paths | Prerequisites | Unblocks / notes |
 | --- | --- | --- | --- | --- |
-| **2A** | `PM1.1` → (`PM1.2`, `PM1.3`, `PM1.4`); `G5.1` | `portfolio`, `core/math` | PM Gate 1; PC Gate 5 (`G5.1`); 0A | **`PM1.1` is the #1 domain unblocker** (8 downstream slices). **`G5.1`** unlocks `PM2.2`. Coordinate `AllocationScheme` with `G5.5`. |
+| **2A** | `PM1.1` → (`PM1.2`, `PM1.3`, `PM1.4`) | `portfolio` | PM Gate 1 | **`PM1.1` is the #1 domain unblocker** (8 downstream slices across Waves 2–3). |
 | **2B** | `BACKTESTING-ENGINE` `BT1` | New `finstack-quant/backtest` | Backtest ADR; 1B | Read-only consumer of `portfolio`/`scenarios`/`valuations`; align `NavStep`/`FillRecord`/`TableEnvelope` schemas with `PM3` Gate 4. |
-| **2C** | `M2.1` (first); `M1.1` → `M1.2` → (`M1.3`, `M1.4`); `C1.1`, `C1.2` | `statements`, `valuations/equity`, `statements-analytics/valuation` | Mauboussin Gates 1–2; CIH Gate 1 | **`M2.1`** resolves `opex`/`sga_expense` and unblocks `C1.3`, `M2.2–2.4`, `G1.3–1.5`. **`M1.1`** unblocks `G1.2`. **`M1.4`** unblocks `M2.4`. |
-| **2D** | `G2.1` → `G2.2` → `G2.3` → `G2.4` → `G2.5`; `G3.4` | `statements-analytics/extensions/scorecards`, `statements/data/taxonomy/{banking,insurance}.json`, `models/credit` | PC Gates 2–3 | **`G2.3`** unblocks `G3.3`. **`G3.4`** (`reorg_plan`) unblocks `C3.2`. Disjoint files from Lane 2C. |
-| **2E** | `S0.1–S0.3` → pull-forward **`S4.2`** + `S1.1` → (`S1.2`, `S1.4`), `S1.3`, `S1.5` → `S1.6` | `valuations/structured-credit`, `covenants`, `core` (`expr`) | SC Gates 1, 2, 5 (`S4.2`) | `S0` fixes base indenture bugs; **`S4.2` is pulled forward** to unblock `S3.2`, `S4.1`, and `S4.3`; `S1` unlocks `S2`/`S3`. |
-| **2F** | `PM2.1`, `PM2.3`, `PM2.4`, `M3.4`, `M3.6` | `factor`, `features`, `econ/*`, `analytics` | PM Gates 2–3; Mauboussin Gate 5; 1A | **`M3.4`** unblocks `G5.5` and aligns HHI for `G4.1`/`G4.5`. **`PM2.1`** + `G5.1` unblocks `PM2.2`. |
-| **2G** | `ECON-VALIDATION` S4 → S5–S6; `AI-SKILLS` E2 → K1 → K2 | `docs/decisions/financial/econ/`, `goldens/data/econ/`, `agent-evals/`, `plugins/finstack-quant/` | 1A (`VALIDATION`); 1C (`AI-SKILLS`) | Records final post-split crate paths once in `coverage.json`; stabilizes `exuber`, DCC, and regimes before Wave 3–4 consumers. |
+| **2C** | `M2.1` (first); `M1.1` → `M1.2` → (`M1.3`, `M1.4`) | `statements`, `valuations/equity`, `statements-analytics/valuation` | Mauboussin Gates 1–2 | **`M2.1`** resolves `opex`/`sga_expense` and unblocks `C1.3`, `M2.2–2.4`, `G1.3–1.5`. **`M1.1`** unblocks `G1.2`. **`M1.4`** unblocks `M2.4`. |
+| **2D** | `S0.1–S0.3` → pull-forward **`S4.2`** + `S1.1` → (`S1.2`, `S1.4`), `S1.3`, `S1.5` → `S1.6` | `valuations/structured-credit`, `covenants`, `core` (`expr`) | SC Gates 1, 2, 5 (`S4.2`) | `S0` fixes base indenture bugs; **`S4.2` is pulled forward** to unblock `S3.2`, `S4.1`, and `S4.3`; `S1` unlocks `S2`/`S3`. |
+| **2E** | `PM2.1`, `PM2.3`, `PM2.4`, `M3.4`, `M3.6` | `factor`, `features`, `econ/*`, `analytics` | PM Gates 2–3; Mauboussin Gate 5; 1A | **`M3.4`** unblocks `G5.5` and aligns HHI for `G4.1`/`G4.5`. **`PM2.1`** + Wave 3 `G5.1` unblocks `PM2.2`. |
+| **2F** | `ECON-VALIDATION` S4 → S5–S6; `AI-SKILLS` E2 → K1 → K2 | `docs/decisions/financial/econ/`, `goldens/data/econ/`, `agent-evals/`, `plugins/finstack-quant/` | 1A (`VALIDATION`); 1C (`AI-SKILLS`) | Records final post-split crate paths once in `coverage.json`; stabilizes `exuber`, DCC, and regimes before Wave 3–4 consumers. |
 
-### Wave 3 · Main domain fan-out (8 parallel swimlanes)
+### Wave 3 · Unified Practitioner & Leveraged Credit phase + domain fan-out (8 parallel swimlanes)
+
+*All six groups of `PRACTITIONER-CREDIT-2026-12-30.md` (`G1`–`G5` + `C1`–`C5`) execute together as a **single unified phase** in Lanes **3C** and **3D** (split strictly by crate ownership to keep builds parallel).*
 
 | Lane | Plan & slices | Owning crate(s) / paths | Prerequisites | Notes |
 | --- | --- | --- | --- | --- |
-| **3A** | `PM2.2`, `PM2.5`, `PM3.1` → `PM3.2`, `PM3.3`, `PM4.1`, `PM4.2` → `PM4.5`, `PM4.3`, `PM4.4` → `PM4.7`, `PM4.6` | `portfolio`, `factor`, `econ/markets` | `PM1.1`/`PM1.2`, `PM2.1`, `G5.1`, PM Gates 4–5 | `PM4.6` boxed mode reuses `PM1.1` QP engine. |
+| **3A** | `PM2.2`, `PM2.5`, `PM3.1` → `PM3.2`, `PM3.3`, `PM4.1`, `PM4.2` → `PM4.5`, `PM4.3`, `PM4.4` → `PM4.7`, `PM4.6` | `portfolio`, `factor`, `econ/markets` | `PM1.1`/`PM1.2`, `PM2.1`, `G5.1` (`PM2.2`), PM Gates 4–5 | `PM4.6` boxed mode reuses `PM1.1` QP engine. Start `PM2.2` once `G5.1` lands early in Wave 3. |
 | **3B** | `BACKTESTING-ENGINE` `BT2` → `BT3` | `finstack-quant/backtest` | `BT1`, `PM1.1`/`PM1.2` | `Size::Optimize` delegates to `PM1.1`/`PM1.2`. |
-| **3C** | `G1.1` → `G1.2`, `G1.3–G1.5`, `M2.2–M2.4`, `G3.3` | `statements`, `statements-analytics`, `models/credit`, `valuations/equity` | `M1.1`/`M1.4`, `M2.1`, `G2.3`, PC Gate 1 | Batch `corporate.json` + `fin_*.json` edits for `C1.3` and `G1.3–1.5` together. |
-| **3D** | `C1.3`, `C2.1` → `C2.2`, `C3.1` → `C3.2`, `C4.1–C4.3`, `C5.1–C5.4` | `statements`, `statements-analytics/credit`, `econ/{empirical,time-series,latent}` | `M2.1` (`C1.3`), `G3.4` (`C3.2`), `C1.1` (`C4.3`), CIH Gates 2–5 | `C5` targets post-split `econ/*` family crates. |
-| **3E** | `G4.1` → (`G4.2`, `G4.3`), `G4.4` → `G4.5`, `S2.1–S2.4`, `S3.1–S3.4`, `S4.1`, `S4.3–S4.5` | `valuations/structured-credit`, `valuations`, `valuations/core`, `scenarios`, `portfolio` (`S4.4`) | `S0`, `S1`, `S4.2`, `M3.4`, PC Gate 4, SC Gates 3–5 | Run `G4.1` + `G4.3` early (feeds `S3.2`/`S4.1`), pair `G4.2` with `S4.2`, and pair `G4.4`–`G4.5` with `S3.3`. |
-| **3F** | `G5.2`, `G5.3`, `G5.4`, `G5.5`, `G5.6`, `M3.1`, `M3.2`, `M3.3`, `M3.5` | `econ/{empirical,forecast,markets}`, `features`, `analytics`, `portfolio`, `valuations/equity`, `statements-analytics/templates` | `M3.4` (`G5.5`), `PM1.1` (`G5.5`), Mauboussin Gate 4 | Pair `G5.5` `AllocationScheme` edit cleanly with `G5.1`. |
+| **3C** | **Practitioner & Leveraged Credit (Track 1 — Corporate, Scorecards, Notching, Distressed):** `G1.1` → `G1.2`, `G1.3–G1.5`, `G2.1` → `G2.5`, `G3.1` → `G3.2`, `G3.3`, `G3.4`, `G3.5`, `C1.1–C1.3`, `C2.1` → `C2.2`, `C3.1` → `C3.2`, `C4.1–C4.3` | `statements`, `statements-analytics`, `models/credit`, `valuations/equity` | `M1.1`, `M2.1`, `PC` Gates 1–3, 6 | Single unified phase with **3D**. Land `G2.3` before `G3.3`, `G3.4` before `C3.2`, and `C1.1` before optional `C4.3` hook; batch `corporate.json` + `fin_*.json` edits for `C1.3` and `G1.3–1.5`. |
+| **3D** | **Practitioner & Leveraged Credit (Track 2 — Structured-CMBS, Quant/Tail, Credit Econ):** `G4.1` → (`G4.2`, `G4.3`), `G4.4` → `G4.5`, `G5.1`, `G5.2`, `G5.3`, `G5.4`, `G5.5`, `G5.6`, `C5.1–C5.4` | `valuations/structured-credit`, `statements-analytics/templates/real_estate`, `core/math`, `econ/{empirical,time-series,forecast,markets,latent}`, `features`, `analytics`, `portfolio`, `valuations/equity` | `M3.4` (`G5.5`), `PM1.1` (`G5.5`), 0A, 1A, `PC` Gates 4–6 | Single unified phase with **3C**. Prioritize **`G5.1`** first (unblocks `PM2.2` in **3A**) and **`G4.1` → `G4.3`** early (feeds `S3.2`/`S4.1` in **3F**); pair `G5.5` `AllocationScheme` edit cleanly with `G5.1`. |
+| **3E** | `MAUBOUSSIN` completion: `M2.2–M2.4`, `M3.1`, `M3.2`, `M3.3`, `M3.5` | `statements-analytics`, `econ/*` | `M1.4`, `M2.1`, 1A, Mauboussin Gates 3–4 | Coordinate `templates/mod.rs` (`M2.2`, `M3.5`) with `G4.4` in **3C/3D**. |
+| **3F** | `STRUCTURED-CREDIT` completion: `S2.1–S2.4`, `S3.1–S3.4`, `S4.1`, `S4.3–S4.5` | `valuations/structured-credit`, `valuations`, `valuations/core`, `scenarios`, `portfolio` (`S4.4`) | `S0`, `S1`, `S4.2`, SC Gates 3–5 | Pair `G4.2` with `S4.2`, `G4.3` with `S3.2`/`S4.1`, and `G4.4`–`G4.5` with `S3.3`. |
 | **3G** | `SHAPLEY` `A1` → `A2` → `A3`; `P1` → (`P2`, `P3`, `P4`, `P5`, `P6`) | `core/math/shapley`, `econ/*`, `curve_fit`, `models/credit`, `factor` | 0A, 1A, Shapley review + `shap-rs` bake-off, `ECON-VALIDATION` S5–S6 (`P6`) | `A1` + `P1` ship first; `P2`/`P3`/`P5`/`P6` parallelize after. |
 | **3H** | `AI-CONTROLLABILITY` S4, S5 → S6 | `core`, `models`, `valuations`, `econ/*`, `calibration`, `portfolio`, `scenarios`, `statements`, `cashflows` | 1C (`S2`), 1A (`S4` `econ`) | Land `S5`/`S6` once major Wave 2–3 result types settle so new types adopt them once. |
 
@@ -119,13 +121,13 @@ requirements remain governed by each owning plan.
 | **4A** | `SHAPLEY` `C1` → (`C2`, `C3` → `C4`, `C5`, `C6`) → `C7`; `P7` | `core/math/shapley`, `statements-analytics`, `attribution`, `portfolio`, `scenarios`, `covenants`, `valuations/structured-credit` | `A2`/`A3`, Wave 3 stabilization of `statements-analytics`, `portfolio`, `structured-credit` | `C3` adds 5th `AttributionMethod::Shapley`; `C7` touches `pricing_methods.rs` + CRN after `S0`–`S4` settle. |
 | **4B** | `FINANCIAL-NETWORKS` `9.15` Baseline → parallel (`9.10` → `9.11`, `9.13`, `9.12`, `9.14`) → `9.15` Comparison | `econ/{markets,time-series,latent}` | 1A, `ECON-VALIDATION` S5–S6, `9.15` event review | 4-way parallel after `9.15` baseline calendar is frozen. |
 | **4C** | `ECON-VALIDATION` S7–S8 | Browser/release replay, `INVENTORY.md`, final report | Wave 2 `S4`–`S6` | Closes full qualification across release wheel, npm package, and all 338 inventory rows. |
+| **4D** | `PAIRS-AND-BASKETS` Items 1 → 2, 3, 4–6 | `econ/markets` (`baskets/`), `portfolio/allocation` | 1A, `G5.1`/`G5.5`, Pairs & Baskets open-choice review | Independent of `backtest`; disjoint from `4A`–`4C`. |
 
-### Wave 5 · Final discovery docs and deferred extensions
+### Wave 5 · Final discovery docs and `llms.txt` refresh
 
 | Lane | Plan & slices | Owning crate(s) / paths | Prerequisites | Notes |
 | --- | --- | --- | --- | --- |
 | **5A** | `AI-CONTROLLABILITY` S7 (final refresh) | `finstack-quant/src/schema.rs`, `docs-site/gen/build_llms.py` | S1 + S3 (final refresh after Waves 3–4) | Emits complete `capabilities()` and `llms.txt` including `backtest` and new domains. |
-| **5B** | `PAIRS-AND-BASKETS` Items 1 → 2, 3, 4–6 (**Deferred**) | `econ/markets` (`baskets/`), `portfolio/allocation` | 1A, `G5.1`/`G5.5` | Explicitly deferred; independent of `backtest`. |
 
 ## Cross-plan dependency graph and hidden unblockers
 
@@ -133,7 +135,7 @@ requirements remain governed by each owning plan.
 CORE-SPLIT S1-S4 (0A) ──┐
 ECON-VALID S1-S3 (0B) ──┴──> CORE-SPLIT S5 ──> ECON-SPLIT S1-S5 (1A) ──> all econ/* work
                                             ├──> FEATURE-FLAGS S1-S4 (1B) ──> BACKTEST BT1 (2B)
-                                            └──> AI-CONTROL S1-S3 (1C) ──> AI-SKILLS E2/K1/K2 (2G)
+                                            └──> AI-CONTROL S1-S3 (1C) ──> AI-SKILLS E2/K1/K2 (2F)
 ```
 
 Hard cross-plan edges and hidden dependencies reconciled across individual specs:
@@ -180,6 +182,6 @@ Close each methodology review gate one wave ahead of the code lane that needs it
 | Target wave to close | Review gates required | Unlocks |
 | --- | --- | --- |
 | **Wave 0** | Mauboussin Gates 1–2 (`opex`/`sga_expense` alias collision); PM Gates 1–3; Structured Credit Gates 1–2; Shapley 6-step review + `shap-rs` bake-off; Backtest 5-item ADR | Waves 2A–2E, 3G |
-| **Wave 1** | Practitioner Credit Gates 1–3, 5; Credit Investor's Handbook Gate 1; Structured Credit Gate 3 (`S2.5`) & Gate 5 (`S4.2`) | Wave 1D, 2A (`G5.1`), 2C (`C1.1–1.2`), 2D, 2E (`S4.2`) |
-| **Wave 2** | PM Gates 4–5; Mauboussin Gates 3–5; Practitioner Credit Gate 4; Credit Investor's Handbook Gates 2–5; Structured Credit Gates 3–5 | Wave 3A–3F |
-| **Wave 3** | `FINANCIAL-NETWORKS` `9.15` event definition; `SHAPLEY` C1–C7 dated-P&L carry/cash/FX decision; `ECON-VALIDATION` S4 decision records | Wave 4A–4C |
+| **Wave 1** | Structured Credit Gate 3 (`S2.5`) & Gate 5 (`S4.2`); Mauboussin Gate 5 (`M3.4`) | Wave 1D, 2D (`S4.2`), 2E (`M3.4`) |
+| **Wave 2** | **Practitioner & Leveraged Credit Gates 1–6** (entire unified Groups 1–6 phase); PM Gates 4–5; Mauboussin Gates 3–4; Structured Credit Gates 3–5 | Wave 3A–3F |
+| **Wave 3** | `FINANCIAL-NETWORKS` `9.15` event definition; `SHAPLEY` C1–C7 dated-P&L carry/cash/FX decision; `ECON-VALIDATION` S4 decision records; `PAIRS-AND-BASKETS` open financial-choice review (sizing/risk budgets, optimal stopping, copula extensions) | Wave 4A–4D |

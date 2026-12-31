@@ -2,7 +2,7 @@
 
 Use an aligned security panel to estimate a hedge, score later observations and generate direction targets. The [worked example](README.md#pairs-and-baskets) follows a three-leg basket from exposure limits to holdout spreads. The [coverage matrix](#coverage-matrix) compares the choices available in Rust, Python and WASM.
 
-The [deferred specifications](../../docs/plans/todo/ECON-2026-12-29-PAIRS-AND-BASKETS.md) cover sizing, portfolio risk budgets, stopping policies and copula extensions. Backtesting belongs to a future crate.
+The [proposed specifications](../../docs/plans/todo/ECON-2026-12-29-PAIRS-AND-BASKETS.md) cover sizing, portfolio risk budgets, stopping policies and copula extensions. Backtesting belongs to a future crate.
 
 **Recommendation.** Use similarity to narrow a universe. Test the proposed economic relationship separately. Start with cointegration rank for integrated levels and minimum predictability for stationary candidate spreads. Freeze weights before testing later observations. A fast-reverting spread can be too small to cover costs.
 
