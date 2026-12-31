@@ -304,7 +304,7 @@ fn test_irs_marginable() {
     let sens = swap
         .simm_sensitivities(&flat_usd_market(start), start)
         .expect("sensitivities");
-    assert!(!sens.ir_delta.is_empty());
+    assert!(!sens.ir_subcurve_delta.is_empty());
     assert!(sens.total_ir_delta().abs() > 0.0);
 }
 
@@ -336,7 +336,7 @@ fn test_irs_multi_tenor_decomposition() {
         .simm_sensitivities(&flat_usd_market(start), start)
         .expect("sensitivities");
     assert!(
-        sens.ir_delta.len() > 1,
+        sens.ir_subcurve_delta.len() > 1,
         "Expected multi-tenor decomposition"
     );
     assert!(
