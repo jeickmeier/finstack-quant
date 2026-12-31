@@ -126,6 +126,21 @@ where
                 "Heston Monte Carlo requires an explicit mc_seed_scenario label".into(),
             )
         })?;
+    // Preflight trajectory-step budget before allocating paths or RNG state.
+    const MAX_HESTON_TRAJECTORY_STEPS: usize = 50_000_000;
+    let total_steps = num_paths
+        .checked_mul(req.time_grid.get_num_steps())
+        .ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "Heston Monte Carlo trajectory step count overflows usize".into(),
+            )
+        })?;
+    if total_steps > MAX_HESTON_TRAJECTORY_STEPS {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Heston Monte Carlo trajectory budget exceeded: {num_paths} paths × {} steps = {total_steps} > {MAX_HESTON_TRAJECTORY_STEPS}",
+            req.time_grid.get_num_steps()
+        )));
+    }
     let payoff = build_payoff(&req.time_grid)?;
     let mut process = HestonProcess::new(HestonProcessParams {
         r: req.r,

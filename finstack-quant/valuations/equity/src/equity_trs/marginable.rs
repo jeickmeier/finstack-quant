@@ -45,15 +45,15 @@ impl Marginable for EquityTotalReturnSwap {
             &[MetricId::Delta, MetricId::BucketedDv01],
             PricingOptions::default(),
         )?;
-        if as_of < self.schedule.reset_date_for(self.schedule.end)?
-            && let Some(&spot_delta) = result.get_measures().get(&MetricId::Delta)
-        {
-            let scalar = market.get_price(&self.underlying.spot_id)?;
-            let spot = finstack_quant_valuations_core::instruments::pricing::market_inputs::scalar_price_amount(
-                scalar,
-                currency,
+        if as_of < self.schedule.reset_date_for(self.schedule.end)? {
+            let bumped = finstack_quant_valuations_core::metrics::bump_scalar_price(
+                market,
+                &self.underlying.spot_id,
+                0.01,
             )?;
-            let eq_delta_1pct = spot_delta * spot * 0.01;
+            let base_pv = self.value(market, as_of)?.amount();
+            let up_pv = self.value(&bumped, as_of)?.amount();
+            let eq_delta_1pct = up_pv - base_pv;
             if eq_delta_1pct.is_finite() && eq_delta_1pct != 0.0 {
                 sens.add_equity_delta(underlier, eq_delta_1pct);
             }

@@ -57,9 +57,15 @@ pub(crate) fn resolve_lifecycle_value(
     let unit_value = match inst.settlement {
         SettlementType::Cash => {
             let intrinsic = match inst.option_type {
-                OptionType::Call => (exercise.spot - inst.strike).max(0.0),
-                OptionType::Put => (inst.strike - exercise.spot).max(0.0),
+                OptionType::Call => exercise.spot - inst.strike,
+                OptionType::Put => inst.strike - exercise.spot,
             };
+            if intrinsic < 0.0 {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "EquityOption '{}' records an exercised cash settlement with negative intrinsic ({intrinsic}) on {}",
+                    inst.id, exercise.date
+                )));
+            }
             intrinsic * settlement_df
         }
         SettlementType::Physical => {
@@ -77,20 +83,21 @@ pub(crate) fn resolve_lifecycle_value(
                 .iter()
                 .filter(|(date, _)| *date > as_of && *date <= exercise.settlement_date)
                 .collect::<Vec<_>>();
-            let prepaid_forward = if future_dividends.is_empty() {
-                let q = finstack_quant_valuations_core::instruments::pricing::market_inputs::resolve_optional_dividend_yield(
-                    market,
-                    inst.div_yield_id.as_ref(),
-                )?;
-                spot * (-q * t).exp()
-            } else {
-                let mut dividend_pv =
-                    finstack_quant_core::math::summation::NeumaierAccumulator::new();
-                for (date, amount) in future_dividends {
-                    dividend_pv.add(*amount * discount_curve.df_between_dates(as_of, *date)?)?;
-                }
-                spot - dividend_pv.get_total()?
-            };
+            let q = finstack_quant_valuations_core::instruments::pricing::market_inputs::resolve_optional_dividend_yield(
+                market,
+                inst.div_yield_id.as_ref(),
+            )?;
+            let mut dividend_pv = finstack_quant_core::math::summation::NeumaierAccumulator::new();
+            for (date, amount) in future_dividends {
+                dividend_pv.add(*amount * discount_curve.df_between_dates(as_of, *date)?)?;
+            }
+            let prepaid_forward = spot * (-q * t).exp() - dividend_pv.get_total()?;
+            if !prepaid_forward.is_finite() || prepaid_forward < 0.0 {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "EquityOption '{}' physical delivery prepaid forward must be finite and non-negative, got {prepaid_forward}",
+                    inst.id
+                )));
+            }
             match inst.option_type {
                 OptionType::Call => prepaid_forward - inst.strike * settlement_df,
                 OptionType::Put => inst.strike * settlement_df - prepaid_forward,

@@ -82,43 +82,9 @@ pub(crate) fn selected_equity_greek(
     }
 }
 
-fn selected_equity_theta(context: &MetricContext) -> Result<f64> {
-    use std::sync::Arc;
-    let option: &crate::equity_option::EquityOption = context.instrument_as()?;
-    if context.as_of >= option.expiry
-        || option
-            .exercise
-            .as_ref()
-            .is_some_and(|exercise| exercise.date <= context.as_of)
-    {
-        return Ok(0.0);
-    }
-    // Equity theta is per reporting day, rather than period-total carry.
-    // Estimate one calendar day's selected-model roll in an isolated context
-    // and normalize to the same 365/252 reporting basis as the native provider.
-    // A separate context also prevents the period-carry component metrics from
-    // being cached with the units of this per-day sensitivity.
-    let mut overrides = context
-        .get_metric_pricing_overrides()
-        .cloned()
-        .unwrap_or_else(|| option.metric_pricing_overrides.clone());
-    let days_per_year = overrides.theta_days_per_year();
-    overrides.theta_period = Some(finstack_quant_core::dates::Tenor::daily());
-    let mut daily = MetricContext::new(
-        Arc::clone(&context.instrument),
-        Arc::clone(&context.curves),
-        context.as_of,
-        context.base_value,
-        context.config_arc(),
-    );
-    daily.set_pricer_dispatch(context.clone_pricer_dispatch());
-    daily.set_metric_pricing_overrides(Some(overrides));
-    Ok(
-        finstack_quant_valuations_core::metrics::sensitivities::theta::GenericThetaAny
-            .calculate(&mut daily)?
-            * 365.0
-            / days_per_year,
-    )
+fn selected_equity_theta(context: &mut MetricContext) -> Result<f64> {
+    finstack_quant_valuations_core::metrics::sensitivities::theta::GenericThetaAny
+        .calculate(context)
 }
 
 #[cfg(test)]
@@ -412,9 +378,10 @@ mod tests {
         option.metric_pricing_overrides.theta_day_basis =
             Some(finstack_quant_valuations_core::instruments::pricing_overrides::ThetaDayBasis::Trading252);
         let trading = theta(&option);
+        // Record 08 §4: no hidden 365/252 reporting-day rescaling on selected-model theta.
         assert!(
-            (trading - (-0.013553306037782023)).abs() < 1e-6,
-            "trading {trading}"
+            (trading - calendar).abs() < 1e-12,
+            "trading {trading} vs calendar {calendar}"
         );
         // A longer theta period reports the roll-forward PV change over that
         // horizon instead of the analytic per-day rate.

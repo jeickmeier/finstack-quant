@@ -63,7 +63,7 @@ impl MetricCalculator for LpIrrCalculator {
         // Add Residual NAV as a terminal positive flow at as_of date
         // This aligns IRR with TVPI (mark-to-market performance)
         let nav = context.base_value;
-        if nav.amount().abs() > 1e-6 {
+        if nav.amount() != 0.0 {
             flows.push((context.as_of, nav));
         }
 
@@ -101,8 +101,10 @@ impl MetricCalculator for DpiLpCalculator {
         let total_contributions = paid_in_to_date(pe, context.as_of);
         let total_lp_distributions = ledger.realized_lp_to_date(context.as_of);
 
-        if total_contributions <= 1e-6 {
-            return Ok(0.0);
+        if total_contributions <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "DpiLp requires positive paid-in capital to date".into(),
+            ));
         }
 
         Ok(total_lp_distributions / total_contributions)
@@ -127,8 +129,10 @@ impl MetricCalculator for TvpiLpCalculator {
         // This correctly captures the NPV of future flows or the explicit valuation.
         let residual_nav = context.base_value.amount();
 
-        if total_contributions <= 1e-6 {
-            return Ok(0.0);
+        if total_contributions <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "TvpiLp requires positive paid-in capital to date".into(),
+            ));
         }
 
         Ok((realized_lp_distributions + residual_nav) / total_contributions)
@@ -328,7 +332,11 @@ impl MetricCalculator for Carry01Calculator {
             }
             // Shares pinned at opposite boundaries across tranches: no
             // consistent bump direction exists.
-            (false, false) => 0.0,
+            (false, false) => {
+                return Err(finstack_quant_core::Error::Validation(
+                    "Carry01 cannot bump GP share consistently across tranches pinned at opposite boundaries".into(),
+                ));
+            }
         };
 
         Ok(carry01)
@@ -419,18 +427,22 @@ impl MetricCalculator for Hurdle01Calculator {
 /// Standard NAV bump: 1% (0.01)
 const NAV_BUMP_FRACTION: f64 = 0.01;
 
-/// Return a copy of the fund with all distribution/proceeds events and the
-/// stated `unrealized_nav` scaled by `1 + bump`.
+/// Return a copy of the fund with future (after `as_of`) distribution/proceeds
+/// events and the stated `unrealized_nav` scaled by `1 + bump`. Historical
+/// distributions on or before `as_of` are left fixed.
 fn scaled_fund(
     fund: &PrivateMarketsFund,
+    as_of: Date,
     bump: f64,
 ) -> finstack_quant_core::Result<PrivateMarketsFund> {
     let mut scaled = fund.clone();
     for event in &mut scaled.events {
-        if matches!(
-            event.kind,
-            FundEventKind::Distribution | FundEventKind::Proceeds
-        ) {
+        if event.date > as_of
+            && matches!(
+                event.kind,
+                FundEventKind::Distribution | FundEventKind::Proceeds
+            )
+        {
             event.amount = Money::from_model_value(
                 event.amount.amount() * (1.0 + bump),
                 event.amount.currency(),
@@ -454,10 +466,10 @@ impl MetricCalculator for Nav01Calculator {
         let fund: &PrivateMarketsFund = context.instrument_as()?;
         let as_of = context.as_of;
 
-        let pv_up = scaled_fund(fund, NAV_BUMP_FRACTION)?
+        let pv_up = scaled_fund(fund, as_of, NAV_BUMP_FRACTION)?
             .value(context.curves.as_ref(), as_of)?
             .amount();
-        let pv_down = scaled_fund(fund, -NAV_BUMP_FRACTION)?
+        let pv_down = scaled_fund(fund, as_of, -NAV_BUMP_FRACTION)?
             .value(context.curves.as_ref(), as_of)?
             .amount();
 

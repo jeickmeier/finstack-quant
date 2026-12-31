@@ -137,12 +137,12 @@ pub fn with_flat_surface(ctx: MarketContext, value: f64) -> MarketContext {
         2_500.0, 3_500.0, 4_500.0, 5_000.0, 5_500.0, 6_500.0, 7_500.0,
     ];
     let mut surface = VolSurface::builder(VOL_SURFACE_ID)
-        .expiries(&[0.25, 0.5, 1.0, 2.0])
+        .expiries(&[0.001, 0.25, 0.5, 1.0, 2.0])
         .secondary_values(&strikes)
         .secondary_axis(VolSurfaceAxis::Strike)
         .quote_type(VolQuoteType::BlackLognormal)
         .interpolation_mode(VolInterpolationMode::Vol);
-    for _ in 0..4 {
+    for _ in 0..5 {
         surface = surface.row(&[value; 7]);
     }
     ctx.insert_surface(surface.build().expect("flat test surface"))
@@ -187,11 +187,12 @@ pub fn add_surface(ctx: MarketContext, surface: VolSurface) -> MarketContext {
 /// Create a sample volatility surface for testing.
 pub fn sample_surface() -> VolSurface {
     VolSurface::builder(VOL_SURFACE_ID)
-        .expiries(&[0.25, 0.50, 0.75, 1.0])
+        .expiries(&[0.001, 0.25, 0.50, 0.75, 1.0])
         .secondary_values(&[4_500.0, 4_800.0, 5_000.0, 5_200.0, 5_500.0])
         .secondary_axis(VolSurfaceAxis::Strike)
         .quote_type(VolQuoteType::BlackLognormal)
         .interpolation_mode(VolInterpolationMode::Vol)
+        .row(&[0.32, 0.30, 0.29, 0.28, 0.27])
         .row(&[0.32, 0.30, 0.29, 0.28, 0.27])
         .row(&[0.30, 0.28, 0.27, 0.26, 0.25])
         .row(&[0.29, 0.27, 0.26, 0.25, 0.24])

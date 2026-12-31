@@ -325,7 +325,14 @@ impl Equity {
                     }
                 }
             }
-            (s0.amount() - pv_dividends) / df_horizon
+            let prepaid = s0.amount() - pv_dividends;
+            if !prepaid.is_finite() || prepaid < 0.0 {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "Equity '{}' prepaid spot after discrete dividends must be finite and non-negative, got {prepaid}",
+                    self.id
+                )));
+            }
+            prepaid / df_horizon
         } else {
             let dy = self.dividend_yield(market)?;
             s0.amount() / df_horizon * (-dy * t).exp()

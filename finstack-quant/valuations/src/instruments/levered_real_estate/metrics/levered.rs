@@ -61,8 +61,9 @@ impl MetricCalculator for LoanToValue {
                 "LoanToValue: asset PV must be positive".into(),
             ));
         }
-        let financing_pv = levered_pricer::financing_pv(inst, &context.curves, context.as_of)?;
-        Ok(financing_pv.abs() / denom)
+        let gross_debt_pv =
+            levered_pricer::gross_liability_pv(inst, &context.curves, context.as_of)?;
+        Ok(gross_debt_pv / denom)
     }
 }
 

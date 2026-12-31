@@ -36,9 +36,13 @@ impl MetricCalculator for WeightRiskCalculator {
         let total_weight: f64 = basket.constituents.iter().map(|c| c.weight).sum();
         for constituent in &basket.constituents {
             let total_other_weight = total_weight - constituent.weight;
-            if total_other_weight.abs() <= f64::EPSILON {
+            let donor_remaining = total_other_weight - WEIGHT_BUMP;
+            if total_other_weight == 0.0
+                || !donor_remaining.is_finite()
+                || (donor_remaining / total_other_weight) <= 0.0
+            {
                 return Err(finstack_quant_core::Error::Validation(format!(
-                    "WeightRisk cannot fund a {WEIGHT_BUMP} reallocation into '{}' from the other weights",
+                    "WeightRisk cannot fund a {WEIGHT_BUMP} reallocation into '{}' from the other weights without zeroing or reversing donor weights",
                     constituent.id
                 )));
             }

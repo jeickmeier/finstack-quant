@@ -60,7 +60,7 @@ impl ObservedHistory {
 }
 
 fn observed_level(inst: &Autocallable, date: Date, through: Date) -> Result<f64> {
-    fixing_on(&inst.past_fixings, date).ok_or_else(|| {
+    fixing_on(&inst.past_fixings, date)?.ok_or_else(|| {
         finstack_quant_core::Error::Validation(format!(
             "Autocallable '{}': observation date {date} is on or before {through} but has \
              no entry in past_fixings; provide the observed fixing to price this \

@@ -76,7 +76,7 @@ fn npv_and_greeks_match_pricer_outputs() {
 }
 
 #[test]
-fn m13_discrete_dividend01_measures_equivalent_yield() {
+fn m13_discrete_dividend01_rejects_discrete_only_synthetic_yield() {
     use finstack_quant_valuations_core::metrics::{MetricContext, MetricId};
     let as_of = date(2025, 1, 3);
     let expiry = date(2026, 1, 3);
@@ -93,14 +93,13 @@ fn m13_discrete_dividend01_measures_equivalent_yield() {
         MetricContext::default_config(),
     );
     let registry = crate::EQUITY.metrics();
-    let results = registry
+    let err = registry
         .compute(&[MetricId::Dividend01], &mut context)
-        .expect("dividend risk");
-    let actual = results[&MetricId::Dividend01];
-    // QuantLib 1.43 equivalent yield risk for 100 calls per bp, with
-    // the two-dollar payment on day 181 escrowed at 2%.
-    let expected = -0.548534087341686;
-    assert!((actual - expected).abs() < 1e-5, "{actual} vs {expected}");
+        .expect_err("discrete-only Dividend01 must reject synthetic yield");
+    assert!(
+        err.to_string().contains("synthetic yield"),
+        "unexpected error: {err}"
+    );
 }
 
 #[test]

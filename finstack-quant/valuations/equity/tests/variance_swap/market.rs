@@ -18,12 +18,12 @@ pub(super) fn build_market(as_of: Date) -> MarketContext {
         .expect("curve");
     let strikes = [50.0, 75.0, 90.0, 100.0, 110.0, 125.0, 150.0];
     let mut surface = VolSurface::builder("SPX-VOL")
-        .expiries(&[0.25, 0.5, 1.0, 2.0])
+        .expiries(&[0.001, 0.25, 0.5, 1.0, 2.0])
         .secondary_values(&strikes)
         .secondary_axis(VolSurfaceAxis::Strike)
         .quote_type(VolQuoteType::BlackLognormal)
         .interpolation_mode(VolInterpolationMode::Vol);
-    for _ in 0..4 {
+    for _ in 0..5 {
         surface = surface.row(&[0.20; 7]);
     }
     MarketContext::new()

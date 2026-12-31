@@ -308,9 +308,12 @@ impl finstack_quant_valuations_core::instruments::Instrument for CliquetOption {
     }
 
     fn has_settlement_record(&self) -> bool {
-        self.reset_dates
-            .iter()
-            .all(|&date| crate::past_fixings::fixing_on(&self.past_fixings, date).is_some())
+        self.reset_dates.iter().all(|&date| {
+            matches!(
+                crate::past_fixings::fixing_on(&self.past_fixings, date),
+                Ok(Some(_))
+            )
+        })
     }
 
     /// Record the held `as_of` spot for observations the roll passes.

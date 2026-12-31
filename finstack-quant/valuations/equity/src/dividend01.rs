@@ -45,12 +45,13 @@ pub(crate) fn dividend01_central_diff(
     let current_scalar = context.curves.get_price(div_yield_id)?;
     let q0 = scalar_numeric_value(current_scalar);
     let q_up_val = q0 + ONE_BASIS_POINT;
-    let q_down_val = if q0 >= 0.0 {
-        (q0 - ONE_BASIS_POINT).max(0.0)
-    } else {
-        q0 - ONE_BASIS_POINT
-    };
+    let q_down_val = q0 - ONE_BASIS_POINT;
     let actual_width = q_up_val - q_down_val;
+    if !(q_up_val > q0 && q0 > q_down_val) {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "dividend01 bump around {q0} is not strictly ordered in f64 ({q_down_val}, {q0}, {q_up_val})"
+        )));
+    }
 
     let curves_up = replace_scalar_value(
         &context.curves,
@@ -121,13 +122,10 @@ mod tests {
             )
             .insert_price("EQ-SPOT", MarketScalar::unitless(100.0).expect("spot"));
 
-        // Offline QuantLib 1.43 BlackCalculator USD changes per bp for yield
-        // endpoints [199,201], [0,1.3], [0,1] and [-51,-49] bp, respectively.
-        // Allow cancellation of the two premiums at binary64 precision.
+        // Offline QuantLib 1.43 BlackCalculator USD changes per bp for signed
+        // two-sided yield endpoints [q-1bp, q+1bp]. Zero is not floored.
         for (q, expected) in [
             (0.02, -0.004900993439876296),
-            (0.00003, -0.005396637488008612),
-            (0.0, -0.005397016136124754),
             (-0.005, -0.005524938046280944),
         ] {
             let curves = market

@@ -10,27 +10,15 @@ use finstack_quant_valuations_core::metrics::{MetricContext, MetricRegistry};
 
 /// Relative spot bump shared by the charm, speed and color stencils.
 ///
-/// Starts from the resolved spot bump (`valuations.sensitivities.v1` layered
-/// with `metric_pricing_overrides.bump_config`). When
-/// `bump_config.adaptive_bumps` is set and no explicit
-/// `bump_config.spot_bump_decimal` is given, the bump widens with moneyness,
-/// capped at 5× the resolved bump, so deep ITM/OTM stencils stay out of the
-/// noise floor.
+/// Always uses the resolved spot bump (`valuations.sensitivities.v1` layered
+/// with `metric_pricing_overrides.bump_config`) without hidden adaptive
+/// moneyness widening.
 pub(super) fn spot_bump_decimal(
     context: &MetricContext,
-    option: &EquityOption,
-    spot: f64,
+    _option: &EquityOption,
+    _spot: f64,
 ) -> finstack_quant_core::Result<f64> {
-    let resolved = bump_config::resolve(context)?.spot_bump_decimal;
-    let adaptive = context.get_metric_pricing_overrides().is_some_and(|po| {
-        po.bump_config.adaptive_bumps && po.bump_config.spot_bump_decimal.is_none()
-    });
-    if adaptive {
-        let moneyness = (spot - option.strike).abs() / option.strike;
-        Ok(resolved * (1.0 + 2.0 * moneyness).min(5.0))
-    } else {
-        Ok(resolved)
-    }
+    Ok(bump_config::resolve(context)?.spot_bump_decimal)
 }
 
 /// Register equity option metrics with the registry.
@@ -135,6 +123,43 @@ impl MetricCalculator for ImpliedVolCalculator {
 /// takes it from reprices at S, S±h and S±2h.
 pub(crate) struct SpeedCalculator;
 
+/// Compute Fornberg finite-difference weights for the `m`-th derivative at `x0`
+/// on strictly ordered nodes `nodes` (length 5 for Speed).
+pub(super) fn fornberg_weights_5(nodes: [f64; 5], x0: f64, order: usize) -> [f64; 5] {
+    let mut c = [[0.0_f64; 4]; 5];
+    c[0][0] = 1.0;
+    let mut c1 = 1.0;
+    let mut c4 = nodes[0] - x0;
+    for i in 1..5 {
+        let mn = i.min(order);
+        let mut c2 = 1.0;
+        let c5 = c4;
+        c4 = nodes[i] - x0;
+        for j in 0..i {
+            let c3 = nodes[i] - nodes[j];
+            c2 *= c3;
+            if j == i - 1 {
+                for k in (1..=mn).rev() {
+                    c[i][k] = c1 * (k as f64 * c[i - 1][k - 1] - c5 * c[i - 1][k]) / c2;
+                }
+                c[i][0] = -c1 * c5 * c[i - 1][0] / c2;
+            }
+            for k in (1..=mn).rev() {
+                c[j][k] = (c4 * c[j][k] - k as f64 * c[j][k - 1]) / c3;
+            }
+            c[j][0] = c4 * c[j][0] / c3;
+        }
+        c1 = c2;
+    }
+    [
+        c[0][order],
+        c[1][order],
+        c[2][order],
+        c[3][order],
+        c[4][order],
+    ]
+}
+
 impl MetricCalculator for SpeedCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let option: &EquityOption = context.instrument_as()?;
@@ -160,29 +185,92 @@ impl MetricCalculator for SpeedCalculator {
 
         let up = bump_scalar_price(&context.curves, &option.spot_id, bump_fraction)?;
         let down = bump_scalar_price(&context.curves, &option.spot_id, -bump_fraction)?;
-        if let (Some(up), Some(down)) = (
+        let s_up =
+            finstack_quant_valuations_core::instruments::pricing::market_inputs::scalar_price_amount(
+                up.get_price(&option.spot_id)?,
+                option.currency,
+            )?;
+        let s_down =
+            finstack_quant_valuations_core::instruments::pricing::market_inputs::scalar_price_amount(
+                down.get_price(&option.spot_id)?,
+                option.currency,
+            )?;
+        if let (Some(up_g), Some(down_g)) = (
             spot_greeks(context, option, &up, as_of)?,
             spot_greeks(context, option, &down, as_of)?,
         ) {
-            return Ok((up.gamma - down.gamma) / (2.0 * spot_bump));
+            if !(s_up > current_spot && current_spot > s_down && s_down > 0.0) {
+                return Err(finstack_quant_core::Error::Validation(
+                    "Speed spot stencil must produce positive strictly ordered represented spots"
+                        .into(),
+                ));
+            }
+            return Ok((up_g.gamma - down_g.gamma) / (s_up - s_down));
+        }
+
+        let curves_up_up =
+            bump_scalar_price(&context.curves, &option.spot_id, 2.0 * bump_fraction)?;
+        let curves_down_down =
+            bump_scalar_price(&context.curves, &option.spot_id, -2.0 * bump_fraction)?;
+        let s_uu =
+            finstack_quant_valuations_core::instruments::pricing::market_inputs::scalar_price_amount(
+                curves_up_up.get_price(&option.spot_id)?,
+                option.currency,
+            )?;
+        let s_dd =
+            finstack_quant_valuations_core::instruments::pricing::market_inputs::scalar_price_amount(
+                curves_down_down.get_price(&option.spot_id)?,
+                option.currency,
+            )?;
+        if !(s_dd > 0.0
+            && s_dd < s_down
+            && s_down < current_spot
+            && current_spot < s_up
+            && s_up < s_uu)
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Speed 5-node spot stencil must be positive and strictly ordered (got [{s_dd}, {s_down}, {current_spot}, {s_up}, {s_uu}], h={spot_bump})"
+            )));
         }
 
         let base_pv = context.reprice_instrument_raw(option, &context.curves, as_of)?;
-        let curves_up_up =
-            bump_scalar_price(&context.curves, &option.spot_id, 2.0 * bump_fraction)?;
         let pv_up_up = context.reprice_instrument_raw(option, &curves_up_up, as_of)?;
         let pv_up = context.reprice_instrument_raw(option, &up, as_of)?;
-        let gamma_up = (pv_up_up - 2.0 * pv_up + base_pv) / (spot_bump * spot_bump);
-
         let pv_down = context.reprice_instrument_raw(option, &down, as_of)?;
-        let curves_down_down =
-            bump_scalar_price(&context.curves, &option.spot_id, -2.0 * bump_fraction)?;
         let pv_down_down = context.reprice_instrument_raw(option, &curves_down_down, as_of)?;
-        let gamma_down = (base_pv - 2.0 * pv_down + pv_down_down) / (spot_bump * spot_bump);
 
-        // Speed = (Gamma(S+h) - Gamma(S-h)) / (2h)
-        let speed = (gamma_up - gamma_down) / (2.0 * spot_bump);
-
+        let weights = fornberg_weights_5([s_dd, s_down, current_spot, s_up, s_uu], current_spot, 3);
+        let speed = weights[0] * pv_down_down
+            + weights[1] * pv_down
+            + weights[2] * base_pv
+            + weights[3] * pv_up
+            + weights[4] * pv_up_up;
+        if !speed.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(
+                "Speed computation produced a non-finite value".into(),
+            ));
+        }
         Ok(speed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fornberg_weights_5;
+
+    #[test]
+    fn fornberg_five_node_weights_recover_exact_third_derivative() {
+        // Record 08 independent check: offsets -2.25, -1, 0, 1.25, 2.6 recover
+        // Speed = 18 at z = 0 for P(z) = 2z^4/17 + 3z^3 + 7z^2 + 2z + 11.
+        let nodes = [-2.25, -1.0, 0.0, 1.25, 2.6];
+        let poly =
+            |z: f64| 2.0 * z.powi(4) / 17.0 + 3.0 * z.powi(3) + 7.0 * z.powi(2) + 2.0 * z + 11.0;
+        let w = fornberg_weights_5(nodes, 0.0, 3);
+        let speed: f64 = w
+            .iter()
+            .zip(nodes.iter())
+            .map(|(wi, &z)| wi * poly(z))
+            .sum();
+        assert!((speed - 18.0).abs() < 1e-11, "expected 18.0, got {speed}");
     }
 }

@@ -207,6 +207,7 @@ fn cadence_dates(
     calendar: &dyn HolidayCalendar,
     business_day_convention: BusinessDayConvention,
 ) -> Result<Vec<Date>> {
+    const MAX_CADENCE_DATES: usize = 100_000;
     let overflow = || Error::Validation("composite rebalance cadence overflows".to_string());
     let mut dates: Vec<Date> = Vec::new();
     for k in 0_i64.. {
@@ -227,6 +228,11 @@ fn cadence_dates(
         }
         let adjusted = adjust(raw, business_day_convention, calendar)?;
         if dates.last() != Some(&adjusted) {
+            if dates.len() >= MAX_CADENCE_DATES {
+                return Err(Error::Validation(format!(
+                    "composite rebalance cadence exceeds maximum of {MAX_CADENCE_DATES} dates"
+                )));
+            }
             dates.push(adjusted);
         }
     }

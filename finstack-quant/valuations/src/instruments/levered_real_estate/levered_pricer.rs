@@ -43,6 +43,29 @@ pub(crate) fn financing_pv(
     Ok(total)
 }
 
+/// Gross liability PV of the financing instruments (summing only positive
+/// liability positions without netting offsetting assets/hedges).
+pub(crate) fn gross_liability_pv(
+    inst: &LeveredRealEstateEquity,
+    market: &MarketContext,
+    as_of: Date,
+) -> finstack_quant_core::Result<f64> {
+    let mut total = 0.0;
+    for financing in &inst.financing {
+        let pv = financing.as_instrument().value(market, as_of)?;
+        if pv.currency() != inst.currency {
+            return Err(Error::CurrencyMismatch {
+                expected: inst.currency,
+                actual: pv.currency(),
+            });
+        }
+        if pv.amount() > 0.0 {
+            total += pv.amount();
+        }
+    }
+    Ok(total)
+}
+
 pub(crate) fn validate_currency(inst: &LeveredRealEstateEquity) -> finstack_quant_core::Result<()> {
     if inst.asset.currency != inst.currency {
         return Err(Error::CurrencyMismatch {

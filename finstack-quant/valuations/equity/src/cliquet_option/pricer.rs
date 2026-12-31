@@ -79,7 +79,7 @@ impl CliquetOptionMcPricer {
         let history = inst.reset_dates[..n_past]
             .iter()
             .map(|&d| {
-                crate::past_fixings::fixing_on(&inst.past_fixings, d).ok_or_else(|| {
+                crate::past_fixings::fixing_on(&inst.past_fixings, d)?.ok_or_else(|| {
                     finstack_quant_core::Error::Validation(format!(
                         "CliquetOption '{}': missing reset {} in past_fixings",
                         inst.id, d

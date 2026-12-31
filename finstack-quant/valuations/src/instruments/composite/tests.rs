@@ -117,7 +117,7 @@ fn replacement_composite_model_owns_the_headline_only() -> Result<()> {
         result
             .get_measures()
             .get(&MetricId::composite(&MetricId::Delta, &["SHORT"])),
-        Some(&-1.0)
+        Some(&0.0)
     );
     let Some(crate::results::ValuationDetails::Composite(details)) = result.details else {
         return Err(Error::Internal("replacement lost leg details".into()));
@@ -356,7 +356,7 @@ fn registered_child_valuation_counts_by_depth() -> Result<()> {
                 if !menu.is_empty() {
                     let delta =
                         MetricId::composite(&MetricId::Delta, &[path.instrument_id.as_str()]);
-                    assert_eq!(result.get_measures().get(&delta), Some(&1.0));
+                    assert_eq!(result.get_measures().get(&delta), Some(&0.0));
                 }
             }
         }
@@ -428,7 +428,7 @@ fn identical_leaf_quotes_share_only_with_matching_inherited_settings() -> Result
         assert_eq!(calls.load(Ordering::Relaxed), expected);
         assert_eq!(result.value.amount(), -98.0);
         let delta = MetricId::composite(&MetricId::Delta, &["LEAF"]);
-        assert_eq!(result.get_measures().get(&delta), Some(&-1.0));
+        assert_eq!(result.get_measures().get(&delta), Some(&0.0));
         let Some(crate::results::ValuationDetails::Composite(details)) = result.details else {
             return Err(Error::Internal("missing details".into()));
         };
@@ -714,7 +714,7 @@ fn cross_currency_values_and_dependencies_use_reporting_fx() -> Result<()> {
         "reporting translation contributes to FX01"
     );
     let eur_delta = MetricId::composite(&MetricId::Delta, &["EUR-LEG"]);
-    assert_eq!(result.get_measures().get(&eur_delta), Some(&1.0));
+    assert_eq!(result.get_measures().get(&eur_delta), Some(&0.0));
     let registry = composite.family().metrics();
     assert_eq!(
         registry
@@ -821,23 +821,38 @@ fn notional_weighting_normalizes_requested_gross() -> Result<()> {
 
 #[test]
 fn delta_neutral_weighting_uses_unit_metrics_and_anchor_scale() -> Result<()> {
+    let as_of = date!(2025 - 01 - 01);
+    let market = MarketContext::new()
+        .insert_price("A-SPOT", MarketScalar::unitless(100.0)?)
+        .insert_price("B-SPOT", MarketScalar::unitless(100.0)?);
     let spec = CompositeSpec::new(
         "DELTA",
         Currency::USD,
         Money::from((100_i64, Currency::USD)),
         vec![
-            equity_leg("A", 2.0, 100.0, 1.0),
-            equity_leg("B", 4.0, 100.0, -1.0),
+            CompositeLegSpec::new(
+                "A",
+                InstrumentJson::Equity(
+                    crate::instruments::equity::spot::Equity::new("A", "A", Currency::USD, "USD")
+                        .with_quantity(2.0)
+                        .with_spot_id("A-SPOT"),
+                ),
+                1.0,
+            ),
+            CompositeLegSpec::new(
+                "B",
+                InstrumentJson::Equity(
+                    crate::instruments::equity::spot::Equity::new("B", "B", Currency::USD, "USD")
+                        .with_quantity(4.0)
+                        .with_spot_id("B-SPOT"),
+                ),
+                -1.0,
+            ),
         ],
         WeightingMethod::delta_neutral("A", 1.0),
         RebalanceRule::Manual,
     );
-    let resolved = spec.initialize(
-        &MarketContext::new(),
-        date!(2025 - 01 - 01),
-        &[],
-        PricingOptions::default(),
-    )?;
+    let resolved = spec.initialize(&market, as_of, &[], PricingOptions::default())?;
     assert_eq!(resolved.instrument.state.resolved_legs[0].quantity, 1.0);
     assert_eq!(resolved.instrument.state.resolved_legs[1].quantity, -0.5);
     assert_eq!(

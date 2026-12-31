@@ -244,7 +244,7 @@ impl EquityTotalReturnFuture {
         as_of: Date,
     ) -> finstack_quant_core::Result<f64> {
         self.validate()?;
-        if as_of > self.terms.last_trading_date {
+        if as_of > self.terms.last_trading_date || self.terms.quoted_price.is_some() {
             return Ok(0.0);
         }
         Ok(self.terms.point_delta()? * self.projection(market, as_of)?.spot_derivative)
@@ -262,7 +262,7 @@ impl EquityTotalReturnFuture {
         as_of: Date,
     ) -> finstack_quant_core::Result<f64> {
         self.validate()?;
-        if as_of > self.terms.last_trading_date {
+        if as_of > self.terms.last_trading_date || self.terms.quoted_price.is_some() {
             return Ok(0.0);
         }
         Ok(self.terms.point_delta()? * self.projection(market, as_of)?.spread_bp_derivative)
