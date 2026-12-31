@@ -47,6 +47,7 @@ extension points align as follows:
 | [`PRACTITIONER-CREDIT-2026-12-30-GROUP5-PORTFOLIO-QUANT-TAIL.md`](PRACTITIONER-CREDIT-2026-12-30-GROUP5-PORTFOLIO-QUANT-TAIL.md) (`G5.4`) | `PM4.4`, `PM4.7` | `G5.4` adds `cma_expected_returns` and `macro_quadrant_attribution`. `PM4.4` and `PM4.7` consume CMA inputs for surplus/TPA optimization and macro-factor rebalancing analysis. |
 | [`PRACTITIONER-CREDIT-2026-12-30-GROUP5-PORTFOLIO-QUANT-TAIL.md`](PRACTITIONER-CREDIT-2026-12-30-GROUP5-PORTFOLIO-QUANT-TAIL.md) (`G5.5`) | `PM1.1` | `G5.5` adds `AllocationScheme::FractionalKelly`; its box/leverage-constrained QP projection reuses the `clarabel` solver kernel introduced in `PM1.1`. |
 | [`MAUBOUSSIN-2026-12-30-PHASE3-ECON.md`](MAUBOUSSIN-2026-12-30-PHASE3-ECON.md) (`M3.6`) | `PM2.5` | `M3.6` adds historical panel `drawdown_base_rates`; `PM2.5` adds stop-loss/de-risking ladder policy evaluation and sustainable leverage sizing under drawdown ceilings. |
+| [`BACKTESTING-ENGINE-2026-12-31.md`](BACKTESTING-ENGINE-2026-12-31.md) (`BT1`–`BT3`) | `PM1.1`, `PM3.1`–`PM3.3` | `BT1`–`BT3` adds a separate `finstack-quant-backtest` crate for multi-instrument `MarketContext` backtesting (cashflows, rolls, `Decimal` cash ledger, in-loop `ScenarioSpec` stress gates, NautilusTrader seam). `PM3.1` stays strictly return-panel-based; both share cost/financing conventions and `TableEnvelope` schemas, and `BT2` reuses `PM1.1`/`PM1.2` optimizers while feeding `PM3.2`/`PM3.3` analytics. |
 
 ## Architectural boundaries and existing launchpads
 

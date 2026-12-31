@@ -29,6 +29,41 @@ decision skill.
 All new inbound wire structs carry `#[serde(deny_unknown_fields)]` and
 `schemars::JsonSchema`.
 
+## Relationship to the multi-instrument backtesting engine
+
+Phase 3 works alongside the standalone multi-instrument backtesting engine plan
+in [`BACKTESTING-ENGINE-2026-12-31.md`](BACKTESTING-ENGINE-2026-12-31.md)
+(`finstack-quant-backtest`, slices `BT1`–`BT3`). The two engines are
+complementary layers with a strict non-overlapping boundary:
+
+| Dimension | `portfolio::simulate_strategy` (`PM3.1`) | `finstack-quant-backtest` (`BT1`–`BT3`) |
+| --- | --- | --- |
+| Primary input | Dated asset **return panel** + weight matrix | Dated **`MarketContext`** snapshots + `Instrument`s |
+| Instruments & lifecycle | Abstract asset tickers; no pricing, coupons, or maturities | Full `valuations` universe; contractual cashflows, maturities, expiry, and rolling |
+| Cash ledger | Single-currency return-space accounting | Multi-currency `Decimal` `CashLedger` + explicit `FxSweepPolicy` |
+| Stress tests & margin | Out of scope (return-panel only) | In-loop `ScenarioSpec` stress gates/monitors and `portfolio_margin` |
+| Best fit | Fast alpha research, `PM3.2` AUM capacity sweeps, `PM3.3` PM skill attribution | Multi-asset desk strategies, rates/credit/FX/options books, risk-gated rebalancing, NautilusTrader migration seam |
+
+### Shared contracts and anti-duplication boundary
+
+- **No scope creep in `PM3.1`**: `portfolio::simulate_strategy` remains
+  strictly return-panel-based and never grows `MarketContext`, `Instrument`
+  pricing, contractual cashflow schedules, or `ScenarioSpec` evaluation.
+- **Shared cost and financing conventions**: both engines adopt the same
+  decimal definitions for linear half-spread,
+  [`AlmgrenChrissModel`](../../../finstack-quant/models/src/liquidity/almgren_chriss.rs)
+  impact parameters, short-borrow fees, cash yields, and margin financing
+  spreads.
+- **Shared downstream analytics**: `BacktestResult` emits `NavStep`,
+  `FillRecord`, and `TableEnvelope` views compatible with
+  `StrategySimulationResult`, so `analytics::Performance`,
+  [`portfolio::performance::twrr_linked`](../../../finstack-quant/portfolio/src/performance.rs),
+  `PM3.2` (`capacity_curve`), and `PM3.3` (`attribute_pm_skill`) consume
+  outputs from either engine.
+- **Optimizer reuse**: `finstack-quant-backtest`'s `Size::Optimize` step
+  delegates to `portfolio::optimization` and `PM1.1`/`PM1.2` convex optimizers
+  rather than duplicating solver logic.
+
 ## PM3.1 · Dynamic multi-period rebalanced portfolio simulator (`simulate_strategy`)
 
 ### Specification
