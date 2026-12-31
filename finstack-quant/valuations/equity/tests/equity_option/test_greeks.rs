@@ -432,10 +432,11 @@ fn theta_horizon_follows_theta_period() {
     let options = finstack_quant_valuations_core::instruments::PricingOptions::default;
 
     let daily_call = create_call(as_of, expiry, 100.0);
+    // Native daily analytic theta does not publish synthetic ThetaPeriodDays (Record 11 Cl. 9).
     let daily = daily_call
-        .price_with_metrics(&market, as_of, &metrics, options())
+        .price_with_metrics(&market, as_of, &[MetricId::Theta], options())
         .expect("daily theta");
-    assert_eq!(daily.metric(MetricId::ThetaPeriodDays), Some(1.0));
+    assert_eq!(daily.metric(MetricId::ThetaPeriodDays), None);
     let daily_theta = daily.metric(MetricId::Theta).expect("daily theta");
 
     let mut weekly_call = daily_call;

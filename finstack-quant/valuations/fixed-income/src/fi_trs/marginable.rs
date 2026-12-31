@@ -45,7 +45,7 @@ impl Marginable for FiIndexTotalReturnSwap {
         };
 
         // Split the duration-tenor DV01 between its bracketing SIMM vertices.
-        for (vertex, weight) in split_ir_tenor(duration) {
+        for (vertex, weight) in split_ir_tenor(duration)? {
             if weight > 0.0 {
                 sens.add_ir_delta(currency, vertex, weight * signed_dv01);
             }

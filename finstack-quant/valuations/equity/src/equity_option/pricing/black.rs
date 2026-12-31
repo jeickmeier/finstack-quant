@@ -410,7 +410,6 @@ fn eval_european_fd_second_order(
     use finstack_quant_models::closed_form::checked_closed_form_value;
     use finstack_quant_valuations_core::instruments::pricing::volatility::validate_sigma;
     use finstack_quant_valuations_core::metrics::VOL_POINTS_PER_ABSOLUTE_VOL;
-    use finstack_quant_valuations_core::metrics::sensitivities::fd_greeks::MIN_ABSOLUTE_BUMP;
 
     let EuropeanFdInputs {
         raw_spot,
@@ -424,22 +423,19 @@ fn eval_european_fd_second_order(
         unit_base_pv,
     } = inputs;
 
-    if !min_vol.is_finite() || min_vol <= 0.0 {
-        return Err(finstack_quant_core::Error::Validation(
-            "Central volatility Greeks require positive active volatility".into(),
-        ));
+    if !min_vol.is_finite() || min_vol < bumps.vol_bump_decimal {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Central volatility Greeks require active minimum volatility ({min_vol}) >= bump ({})",
+            bumps.vol_bump_decimal
+        )));
     }
-    let k_abs = bumps.vol_bump_decimal.min(min_vol * 0.5);
+    let k_abs = bumps.vol_bump_decimal;
     let sigma_up = validate_sigma((source_sigma + k_abs) * scale)?;
     let sigma_down = validate_sigma((source_sigma - k_abs) * scale)?;
 
     let value = match kind {
         OptionGreekKind::Vanna => {
-            let signed_relative = bumps.spot_bump_decimal.signum()
-                * (raw_spot * bumps.spot_bump_decimal)
-                    .abs()
-                    .max(MIN_ABSOLUTE_BUMP)
-                / raw_spot;
+            let signed_relative = bumps.spot_bump_decimal;
             let h_abs = (raw_spot * signed_relative).abs();
             let spot_up = raw_spot * (1.0 + signed_relative) - div_pv;
             let spot_down = raw_spot * (1.0 - signed_relative) - div_pv;

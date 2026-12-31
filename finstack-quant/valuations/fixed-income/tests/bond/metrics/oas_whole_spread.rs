@@ -99,7 +99,9 @@ fn price(
 fn no_volatility() -> ModelConfig {
     ModelConfig {
         hw1f_sigma: Some(0.0),
+        hw1f_mean_reversion: Some(0.0),
         hazard_sigma: Some(0.0),
+        hazard_mean_reversion: Some(0.0),
         ..Default::default()
     }
 }

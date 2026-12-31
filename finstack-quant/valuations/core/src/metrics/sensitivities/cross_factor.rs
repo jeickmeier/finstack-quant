@@ -226,10 +226,13 @@ impl FactorBumper {
     /// * `as_of` - Valuation date used to probe FX pair availability.
     pub fn is_applicable(&self, market: &MarketContext, as_of: Date) -> bool {
         match self {
-            Self::ParallelCurve { curve_ids, .. } => curve_ids.iter().any(|curve_id| {
-                market.get_discount(curve_id.as_str()).is_ok()
-                    || market.get_forward(curve_id.as_str()).is_ok()
-            }),
+            Self::ParallelCurve { curve_ids, .. } => {
+                !curve_ids.is_empty()
+                    && curve_ids.iter().all(|curve_id| {
+                        market.get_discount(curve_id.as_str()).is_ok()
+                            || market.get_forward(curve_id.as_str()).is_ok()
+                    })
+            }
             Self::CreditQuote { curve_ids, .. } => curve_ids
                 .iter()
                 .all(|id| market.get_hazard(id.as_str()).is_ok()),
@@ -250,26 +253,30 @@ impl FactorBumper {
                         }))
             }
             Self::Spot { price_id, .. } => market.get_price(price_id).is_ok(),
-            Self::Fx { pairs, .. } => pairs.iter().any(|pair| {
-                market
-                    .fx()
-                    .and_then(|fx| {
-                        fx.rate(FxQuery::new(
-                            pair.base,
-                            pair.quote,
-                            as_of,
-                            FxConversionPolicy::CashflowDate,
-                        ))
-                        .ok()
+            Self::Fx { pairs, .. } => {
+                !pairs.is_empty()
+                    && pairs.iter().all(|pair| {
+                        market
+                            .fx()
+                            .and_then(|fx| {
+                                fx.rate(FxQuery::new(
+                                    pair.base,
+                                    pair.quote,
+                                    as_of,
+                                    FxConversionPolicy::CashflowDate,
+                                ))
+                                .ok()
+                            })
+                            .is_some()
                     })
-                    .is_some()
-            }),
+            }
         }
     }
 
     fn bump_instrument(
         &self,
         instrument: &dyn crate::instruments::Instrument,
+        as_of: Date,
         direction: f64,
     ) -> Result<Option<Box<dyn crate::instruments::Instrument>>> {
         match self {
@@ -278,6 +285,9 @@ impl FactorBumper {
                 bump_abs,
                 ..
             } => bumped_volatility_override_dyn(instrument, bump_abs * direction, true),
+            Self::Fx { bump_fraction, .. } => {
+                Ok(instrument.with_bumped_fx_quote(bump_fraction * direction, as_of))
+            }
             _ => Ok(None),
         }
     }
@@ -467,51 +477,65 @@ impl CrossFactorCalculator {
 
 impl MetricCalculator for CrossFactorCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
+        let not_applicable = |reason: &str| finstack_quant_core::Error::MetricNotApplicable {
+            metric_id: format!("cross_factor ({reason})"),
+            instrument_type: context.instrument.key().to_string(),
+        };
         let Some(bumper_a) = (self.factory_a)(context)? else {
-            return Ok(0.0);
+            return Err(not_applicable("first risk factor unavailable"));
         };
         let Some(bumper_b) = (self.factory_b)(context)? else {
-            return Ok(0.0);
+            return Err(not_applicable("second risk factor unavailable"));
         };
 
         let market = context.curves.as_ref();
         let as_of = context.as_of;
         if !bumper_a.is_applicable(market, as_of) || !bumper_b.is_applicable(market, as_of) {
-            return Ok(0.0);
+            return Err(not_applicable("required market inputs missing"));
         }
 
         let h_abs = bumper_a.bump_size();
         let k_abs = bumper_b.bump_size();
 
-        if bumper_a.stencil().len() == 2 && bumper_b.stencil().len() == 2 {
-            return central_mixed(
+        let result = if bumper_a.stencil().len() == 2 && bumper_b.stencil().len() == 2 {
+            central_mixed(
                 || reprice_corner(context, market, as_of, &bumper_a, &bumper_b, 1.0, 1.0),
                 || reprice_corner(context, market, as_of, &bumper_a, &bumper_b, 1.0, -1.0),
                 || reprice_corner(context, market, as_of, &bumper_a, &bumper_b, -1.0, 1.0),
                 || reprice_corner(context, market, as_of, &bumper_a, &bumper_b, -1.0, -1.0),
                 h_abs,
                 k_abs,
-            );
-        }
-        let mut value = finstack_quant_core::math::summation::NeumaierAccumulator::new();
-        for &(direction_a, weight_a) in bumper_a.stencil() {
-            for &(direction_b, weight_b) in bumper_b.stencil() {
-                value.add(
-                    weight_a
-                        * weight_b
-                        * reprice_corner(
-                            context,
-                            market,
-                            as_of,
-                            &bumper_a,
-                            &bumper_b,
-                            direction_a,
-                            direction_b,
-                        )?,
-                )?;
+            )?
+        } else {
+            let mut value = finstack_quant_core::math::summation::NeumaierAccumulator::new();
+            for &(direction_a, weight_a) in bumper_a.stencil() {
+                for &(direction_b, weight_b) in bumper_b.stencil() {
+                    value.add(
+                        weight_a
+                            * weight_b
+                            * reprice_corner(
+                                context,
+                                market,
+                                as_of,
+                                &bumper_a,
+                                &bumper_b,
+                                direction_a,
+                                direction_b,
+                            )?,
+                    )?;
+                }
             }
+            finstack_quant_core::math::scaled::ScaledFloat::new(value.get_total()?)
+                .div_scaled(finstack_quant_core::math::scaled::ScaledFloat::new(h_abs))
+                .div_scaled(finstack_quant_core::math::scaled::ScaledFloat::new(k_abs))
+                .checked_value()?
+        };
+        if !result.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "cross-factor sensitivity produced non-finite result: {result}"
+            )));
         }
-        Ok(value.get_total()? / (h_abs * k_abs))
+        Ok(result)
     }
 
     fn dependencies(&self) -> &[MetricId] {
@@ -535,11 +559,11 @@ fn reprice_corner(
         let other = bumper_a.bump_market(market, as_of, direction_a)?;
         bumper_b.bump_market(&other, as_of, direction_b)?
     };
-    let instrument_a = bumper_a.bump_instrument(context.instrument.as_ref(), direction_a)?;
+    let instrument_a = bumper_a.bump_instrument(context.instrument.as_ref(), as_of, direction_a)?;
     let instrument_a = instrument_a
         .as_deref()
         .unwrap_or(context.instrument.as_ref());
-    let instrument_ab = bumper_b.bump_instrument(instrument_a, direction_b)?;
+    let instrument_ab = bumper_b.bump_instrument(instrument_a, as_of, direction_b)?;
     context.reprice_instrument_raw(
         instrument_ab.as_deref().unwrap_or(instrument_a),
         &bumped_ab,

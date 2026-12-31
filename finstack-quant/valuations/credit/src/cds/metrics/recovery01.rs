@@ -12,7 +12,7 @@ use crate::cds::CreditDefaultSwap;
 use finstack_quant_core::Result;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::sensitivities::recovery01::{
-    RECOVERY_BUMP, RecoveryReplayTerms, market_with_recovery,
+    RecoveryReplayTerms, market_with_recovery,
 };
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 
@@ -47,28 +47,7 @@ pub(crate) fn recovery_scenarios(
 pub(crate) fn recovery_stencil(
     recoveries: impl IntoIterator<Item = f64>,
 ) -> Result<Option<(f64, f64, f64)>> {
-    let mut up = true;
-    let mut down = true;
-    let mut live = false;
-    for recovery in recoveries {
-        crate::legs::validate_positive_lgd_recovery(recovery)?;
-        live = true;
-        up &= recovery + RECOVERY_BUMP < 1.0;
-        down &= recovery - RECOVERY_BUMP >= 0.0;
-    }
-    if !live {
-        return Ok(None);
-    }
-    Ok(Some(match (up, down) {
-        (true, true) => (RECOVERY_BUMP, -RECOVERY_BUMP, 2.0),
-        (true, false) => (RECOVERY_BUMP, 0.0, 1.0),
-        (false, true) => (0.0, -RECOVERY_BUMP, 1.0),
-        (false, false) => {
-            return Err(finstack_quant_core::Error::Validation(
-                "No common one-point recovery shock is admissible for every live source".into(),
-            ));
-        }
-    }))
+    finstack_quant_valuations_core::metrics::sensitivities::recovery01::recovery_stencil(recoveries)
 }
 
 /// Recovery01 calculator for CDS.

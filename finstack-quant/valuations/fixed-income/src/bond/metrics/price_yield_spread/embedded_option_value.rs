@@ -450,6 +450,12 @@ mod tests {
             .with_hazard_sigma(0.0);
         bond.instrument_pricing_overrides
             .model_config
+            .hw1f_mean_reversion = Some(0.0);
+        bond.instrument_pricing_overrides
+            .model_config
+            .hazard_mean_reversion = Some(0.0);
+        bond.instrument_pricing_overrides
+            .model_config
             .oas_quote_compounding = Some(finstack_quant_core::math::Compounding::Continuous);
         let market = create_test_market()
             .insert(

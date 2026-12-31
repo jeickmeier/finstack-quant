@@ -102,6 +102,11 @@ fn term_loan() -> TermLoan {
     loan.issue_date = AS_OF;
     loan.maturity = date!(2030 - 01 - 01);
     loan.credit_curve_id = Some(CurveId::new("USD-CREDIT"));
+    let model = &mut loan.instrument_pricing_overrides.model_config;
+    model.hw1f_sigma = Some(0.0);
+    model.hw1f_mean_reversion = Some(0.0);
+    model.hazard_sigma = Some(0.0);
+    model.hazard_mean_reversion = Some(0.0);
     loan
 }
 
@@ -256,7 +261,11 @@ fn rates_credit_callable_is_hazard_priced() {
     });
     bond.instrument_pricing_overrides = InstrumentPricingOverrides::default()
         .with_hw1f_sigma(0.01)
-        .with_hw1f_mean_reversion(0.03);
+        .with_hw1f_mean_reversion(0.03)
+        .with_hazard_sigma(0.0);
+    bond.instrument_pricing_overrides
+        .model_config
+        .hazard_mean_reversion = Some(0.0);
     let market = market();
     let pv = bond.value_raw(&market, AS_OF).expect("pv");
     let jump = measure(&bond, &market, MetricId::JumpToDefault);

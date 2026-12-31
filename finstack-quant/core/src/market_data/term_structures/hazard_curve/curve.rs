@@ -791,6 +791,48 @@ impl HazardCurve {
         }
     }
 
+    /// Integrated hazard `∫_{start_t}^{end_t} λ(u) du` between two native
+    /// source-clock coordinates (measured from [`source_base_date`](Self::source_base_date)).
+    ///
+    /// For unconditioned curves this coincides with [`integrated_hazard`](Self::integrated_hazard).
+    /// For conditioned curves it integrates on the retained unshifted source
+    /// curve so fractional-day native-clock mapping preserves exact piece
+    /// boundaries and plateaus.
+    ///
+    /// # Arguments
+    ///
+    /// * `start_t` - Finite start coordinate on the curve's native source clock.
+    /// * `end_t` - Finite end coordinate on the curve's native source clock with `end_t >= start_t`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if either coordinate is non-finite, `end_t < start_t`,
+    /// `start_t` precedes the curve's admitted domain (`offset` when conditioned,
+    /// `0.0` otherwise), a positive contribution underflows to zero, or the
+    /// integral overflows `f64`.
+    #[must_use = "computed integrated hazard should not be discarded"]
+    pub fn integrated_hazard_on_source(&self, start_t: f64, end_t: f64) -> crate::Result<f64> {
+        let min_t = self.source.as_ref().map_or(0.0, |src| src.offset);
+        if !start_t.is_finite() || !end_t.is_finite() || start_t < min_t || end_t < start_t {
+            return Err(crate::Error::Validation(format!(
+                "integrated_hazard_on_source requires finite {min_t} <= start_t <= end_t (got start_t={start_t}, end_t={end_t})"
+            )));
+        }
+        if exact_f64_eq(start_t, end_t) {
+            return Ok(0.0);
+        }
+        let integral = match &self.source {
+            Some(src) => self.integrate_source(src, start_t, end_t)?,
+            None => self.integrate_local(start_t, end_t)?,
+        };
+        match integral {
+            HazardIntegral::Finite(val) => Ok(val),
+            HazardIntegral::Overflow => Err(crate::Error::Validation(format!(
+                "integrated_hazard_on_source overflowed f64 over [{start_t}, {end_t}]"
+            ))),
+        }
+    }
+
     /// Integrated hazard `∫_{start}^{end} λ(u) du` between two chronological dates.
     ///
     /// Conditioned curves map both dates onto their retained source clock.

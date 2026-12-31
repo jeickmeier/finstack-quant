@@ -49,6 +49,7 @@ fn loan(maturity: Date, calls: Vec<LoanCall>, friction_cents: Option<f64>) -> Te
     let model = &mut loan.instrument_pricing_overrides.model_config;
     model.tree_steps = Some(28);
     model.hw1f_sigma = Some(0.0);
+    model.hw1f_mean_reversion = Some(0.0);
     model.hazard_sigma = Some(0.04);
     model.hazard_mean_reversion = Some(0.15);
     model.call_friction_cents = friction_cents;

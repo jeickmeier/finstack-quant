@@ -9,13 +9,19 @@ use crate::metrics::sensitivities::bump_config;
 use crate::metrics::{MetricCalculator, MetricContext};
 use finstack_quant_core::Result;
 
-fn symmetric_step_from_min(min_vol: Option<f64>, requested: f64) -> Result<f64> {
+fn validate_symmetric_vol_step(min_vol: Option<f64>, requested: f64) -> Result<f64> {
+    if !requested.is_finite() || requested <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "volatility bump must be finite and positive, got {requested}"
+        )));
+    }
     match min_vol {
-        Some(volatility) if volatility.is_finite() && volatility > 0.0 => {
-            Ok(requested.min(volatility * 0.5))
-        }
-        _ => Err(finstack_quant_core::Error::Validation(
-            "Central volatility Greeks require positive active volatility".into(),
+        Some(volatility) if volatility.is_finite() && volatility >= requested => Ok(requested),
+        Some(volatility) => Err(finstack_quant_core::Error::Validation(format!(
+            "full downward volatility bump ({requested}) exceeds active minimum volatility ({volatility}); refusing implicit step shrink"
+        ))),
+        None => Err(finstack_quant_core::Error::Validation(
+            "Central volatility Greeks require active volatility".into(),
         )),
     }
 }
@@ -43,16 +49,11 @@ impl MetricCalculator for GenericFdGamma {
         // Fixed bump size from `FinstackConfig` (user-facing, reproducible).
         let bump_fraction = defaults.spot_bump_decimal;
 
-        // Use the same effective bump in the market and denominator.
-        let bump = effective_spot_bump(current_spot, bump_fraction);
+        // Use the actual represented upper and lower widths in the denominator.
+        let bump = effective_spot_bump(current_spot, bump_fraction)?;
 
-        // Use the 3-point central difference formula directly:
-        //
-        //   Γ ≈ (PV(S+h) - 2 PV(S) + PV(S-h)) / h²
-        //
-        // This avoids "bump-of-bump" scaling artifacts when bumps are applied multiplicatively
-        // (percentage bumps) and yields exact results for quadratic payoffs.
-
+        // Three-node curvature over represented nodes S-c, S0, S+a:
+        //   Γ = 2 * ((V+ - V0)/a - (V0 - V-)/c) / (a + c)
         let base_pv = seeded_base(context, seeded_instrument.as_ref())?;
         let (pv_up, pv_down) = central_prices(
             context,
@@ -61,7 +62,13 @@ impl MetricCalculator for GenericFdGamma {
             bump.relative,
         )?;
 
-        let gamma = (pv_up - 2.0 * base_pv + pv_down) / (bump.absolute * bump.absolute);
+        let gamma = crate::metrics::finite_difference::unequal_three_node_curvature(
+            pv_down,
+            base_pv,
+            pv_up,
+            bump.down_width,
+            bump.up_width,
+        )?;
 
         ensure_finite(gamma, "fd_gamma")
     }
@@ -88,8 +95,8 @@ impl MetricCalculator for GenericFdVolga {
         let vol_surface_ids = setup.vol_surface_ids.unwrap_or_default();
         let min_vol = setup.min_vol.flatten();
 
-        // Absolute implied vol bump (vol points).
-        let bump_abs = symmetric_step_from_min(min_vol, defaults.vol_bump_decimal)?;
+        // Absolute implied vol bump (no implicit shrinking).
+        let bump_abs = validate_symmetric_vol_step(min_vol, defaults.vol_bump_decimal)?;
 
         let base_pv = seeded_base(context, seeded_instrument.as_ref())?;
         let (pv_up, pv_down) = central_prices(
@@ -143,9 +150,9 @@ impl MetricCalculator for GenericFdVanna {
         let (spot_bump_decimal, vol_bump_abs) =
             (defaults.spot_bump_decimal, defaults.vol_bump_decimal);
 
-        let spot_bump = effective_spot_bump(current_spot, spot_bump_decimal);
-        let h_abs = spot_bump.absolute; // absolute spot change
-        let k_abs = symmetric_step_from_min(min_vol, vol_bump_abs)?;
+        let spot_bump = effective_spot_bump(current_spot, spot_bump_decimal)?;
+        let spot_span = spot_bump.up_width + spot_bump.down_width;
+        let k_abs = validate_symmetric_vol_step(min_vol, vol_bump_abs)?;
 
         let (v_pp, v_pm, v_mp, v_mm) = context.with_market_scratch(|context, scratch| {
             let v_pp = eval_raw_with_scratch_bumps(
@@ -183,12 +190,12 @@ impl MetricCalculator for GenericFdVanna {
             Ok((v_pp, v_pm, v_mp, v_mm))
         })?;
 
-        // Report vanna per **vol point** on the σ axis (consistent with vega
-        // and `MetricId::Vanna`). The mixed difference is taken in absolute-vol
-        // units, so the vol-axis width is the bump expressed in vol points
-        // (`k_abs * VOL_POINTS_PER_ABSOLUTE_VOL`); the spot axis is unchanged.
-        let vanna =
-            (v_pp - v_pm - v_mp + v_mm) / (4.0 * h_abs * k_abs * VOL_POINTS_PER_ABSOLUTE_VOL);
+        // Report vanna per **vol point** on the σ axis using actual represented
+        // rectangle spans and exponent-scaled division.
+        let vol_span = 2.0 * k_abs * VOL_POINTS_PER_ABSOLUTE_VOL;
+        let vanna = crate::metrics::finite_difference::central_mixed_spans(
+            v_pp, v_pm, v_mp, v_mm, spot_span, vol_span,
+        )?;
 
         ensure_finite(vanna, "fd_vanna")
     }

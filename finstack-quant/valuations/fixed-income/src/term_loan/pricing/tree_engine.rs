@@ -433,6 +433,7 @@ impl TermLoanValuator {
                 loan.maturity,
                 dc_curve,
                 &time_steps,
+                &exercise_dates,
             )?
         } else {
             Vec::new()
@@ -1044,7 +1045,7 @@ impl TermLoanTreePricer {
             tree.price_with_outcomes(valuator.lattice_spread(spread_bp), valuator, node_coupons)
         })?;
 
-        // Tree time follows the discount curve's day count. Report actual days.
+        // Tree time is already ACT/365F from settlement; keep the scale explicit.
         let actual_years = |from: Date, to: Date| (to - from).whole_days() as f64 / 365.0;
         let lag = actual_years(as_of, valuator.origin);
         let tree_years = valuator.time_steps.last().copied().unwrap_or(0.0);

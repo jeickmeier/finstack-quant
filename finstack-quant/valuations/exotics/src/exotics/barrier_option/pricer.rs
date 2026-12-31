@@ -572,7 +572,6 @@ pub(in crate::exotics::barrier_option) fn compute_continuous_fd_greeks(
         resolve_sigma_at, validate_sigma,
     };
     use finstack_quant_valuations_core::metrics::VOL_POINTS_PER_ABSOLUTE_VOL;
-    use finstack_quant_valuations_core::metrics::sensitivities::fd_greeks::MIN_ABSOLUTE_BUMP;
 
     if !matches!(inst.monitoring, Monitoring::Continuous)
         || inst.observed_barrier_breached == Some(true)
@@ -652,11 +651,7 @@ pub(in crate::exotics::barrier_option) fn compute_continuous_fd_greeks(
     let sigma_up = validate_sigma(sigma + k_abs)?;
     let sigma_dn = validate_sigma(sigma - k_abs)?;
 
-    let signed_relative = bumps.spot_bump_decimal.signum()
-        * (spot * bumps.spot_bump_decimal)
-            .abs()
-            .max(MIN_ABSOLUTE_BUMP)
-        / spot;
+    let signed_relative = bumps.spot_bump_decimal;
     let h_abs = (spot * signed_relative).abs();
     let spot_up = spot * (1.0 + signed_relative);
     let spot_dn = spot * (1.0 - signed_relative);

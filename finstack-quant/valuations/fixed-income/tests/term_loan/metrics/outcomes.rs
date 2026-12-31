@@ -63,11 +63,6 @@ fn a_callable_floater_above_par_matches_an_independent_calculation() {
 fn a_loan_without_calls_defaults_or_matures() {
     let mut never_callable = loan(99.0);
     never_callable.call_schedule = None;
-    // Without a call there is no volatility to choose.
-    never_callable
-        .instrument_pricing_overrides
-        .model_config
-        .hw1f_sigma = None;
     let without_call_time = [
         MetricId::CallProbability,
         MetricId::DefaultProbability,
@@ -114,6 +109,14 @@ fn unusable_loans_are_rejected_with_the_reason() {
 
     let mut no_curve = value_blind(loan(99.0));
     no_curve.credit_curve_id = None;
+    no_curve
+        .instrument_pricing_overrides
+        .model_config
+        .hazard_sigma = None;
+    no_curve
+        .instrument_pricing_overrides
+        .model_config
+        .hazard_mean_reversion = None;
     assert!(rejection(&no_curve).contains("need a credit_curve_id"));
 
     let mut no_volatility = loan(99.0);
@@ -121,9 +124,10 @@ fn unusable_loans_are_rejected_with_the_reason() {
     model.hw1f_sigma = None;
     model.tree_steps = Some(28);
     let error = rejection(&no_volatility);
-    assert!(error.contains("Set hazard_sigma or hw1f_sigma"), "{error}");
-    metrics(&no_volatility, &[MetricId::Oas]).expect("the OAS keeps its default volatility");
+    assert!(error.contains("hw1f_sigma is required"), "{error}");
+    assert!(metrics(&no_volatility, &[MetricId::Oas]).is_err());
     let mut zero = no_volatility;
+    zero.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.0);
     zero.instrument_pricing_overrides.model_config.hazard_sigma = Some(0.0);
     metrics(&zero, &[MetricId::ExpectedLife]).expect("an explicit zero is a choice");
 

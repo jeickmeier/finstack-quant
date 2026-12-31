@@ -9,8 +9,8 @@
 //! # Numerical Stability
 //!
 //! These calculators implement guards against numerical instability:
-//! - **Minimum bump size**: Absolute bump sizes are floored at [`MIN_ABSOLUTE_BUMP`] to
-//!   prevent division by zero or explosive greeks at low spot levels.
+//! - **Represented spot nodes**: Validates `0 < bump_fraction < 1` and distinct
+//!   ordered represented nodes `0 < S- < S0 < S+` with no absolute bump floor.
 //! - **Common random numbers (CRN)**: For Monte Carlo priced instruments, all bump
 //!   scenarios use the same seed ("greeks_crn") to ensure variance reduction and
 //!   stable finite differences.
@@ -22,7 +22,6 @@ mod second_order;
 #[cfg(test)]
 mod tests;
 
-pub use bump::MIN_ABSOLUTE_BUMP;
 pub use first_order::{GenericFdDelta, GenericFdVega};
 pub use second_order::{GenericFdGamma, GenericFdVanna, GenericFdVolga};
 

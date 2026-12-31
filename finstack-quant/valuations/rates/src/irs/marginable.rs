@@ -98,7 +98,7 @@ impl Marginable for InterestRateSwap {
         let mut bucket_totals: std::collections::BTreeMap<&'static str, f64> =
             std::collections::BTreeMap::new();
         for (tenor, dv01) in repriced_bucketed_dv01(self, market, as_of, &rate_curves)? {
-            for (vertex, weight) in split_ir_tenor(tenor) {
+            for (vertex, weight) in split_ir_tenor(tenor)? {
                 if weight > 0.0 {
                     *bucket_totals.entry(vertex).or_insert(0.0) += weight * dv01;
                 }

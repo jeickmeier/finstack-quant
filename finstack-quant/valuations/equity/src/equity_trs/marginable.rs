@@ -61,10 +61,12 @@ impl Marginable for EquityTotalReturnSwap {
 
         let mut bucket_totals: std::collections::BTreeMap<&'static str, f64> =
             std::collections::BTreeMap::new();
-        let curves = [
+        let mut curves = vec![
             &self.financing_leg.discount_curve_id,
             &self.financing_leg.forward_curve_id,
         ];
+        curves.sort();
+        curves.dedup();
         for curve_id in curves {
             for (&tenor, label) in STANDARD_BUCKETS_YEARS
                 .iter()
@@ -72,7 +74,7 @@ impl Marginable for EquityTotalReturnSwap {
             {
                 let key = MetricId::composite(&MetricId::BucketedDv01, &[curve_id.as_str(), label]);
                 if let Some(&dv01) = result.get_measures().get(&key) {
-                    for (vertex, weight) in split_ir_tenor(tenor) {
+                    for (vertex, weight) in split_ir_tenor(tenor)? {
                         if weight > 0.0 {
                             *bucket_totals.entry(vertex).or_insert(0.0) += weight * dv01;
                         }
@@ -203,5 +205,46 @@ mod tests {
             .expect("expired simm");
         assert!(expired_sens.equity_delta.is_empty());
         assert!(expired_sens.ir_delta.is_empty());
+    }
+
+    #[test]
+    fn trs_ir_delta_reconciles_with_deduplicated_bucketed_dv01() {
+        let mut trs = EquityTotalReturnSwap::example().expect("example");
+        trs.initial_level = Some(100.0);
+        trs.underlying.div_yield_id = None;
+        let as_of = trs.schedule.start;
+        let market = simm_market(as_of);
+
+        let dv01_result = trs
+            .price_with_metrics(
+                &market,
+                as_of,
+                &[MetricId::BucketedDv01],
+                PricingOptions::default(),
+            )
+            .expect("bucketed dv01");
+        let mut curves = vec![
+            &trs.financing_leg.discount_curve_id,
+            &trs.financing_leg.forward_curve_id,
+        ];
+        curves.sort();
+        curves.dedup();
+        let expected_total: f64 = curves
+            .into_iter()
+            .flat_map(|curve_id| {
+                STANDARD_BUCKET_LABELS.iter().filter_map(|label| {
+                    let key =
+                        MetricId::composite(&MetricId::BucketedDv01, &[curve_id.as_str(), label]);
+                    dv01_result.get_measures().get(&key).copied()
+                })
+            })
+            .sum();
+
+        let simm = trs.simm_sensitivities(&market, as_of).expect("simm");
+        let simm_total: f64 = simm.ir_delta.values().copied().sum();
+        assert!(
+            (simm_total - expected_total).abs() < 1e-8,
+            "TRS IR delta mismatch: simm_total={simm_total}, expected={expected_total}"
+        );
     }
 }

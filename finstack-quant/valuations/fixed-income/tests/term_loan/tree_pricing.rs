@@ -241,10 +241,13 @@ fn captured_joint_term_loan_is_the_same_rollback() {
     let as_of = date!(2025 - 01 - 01);
     let mut loan = build_callable_loan(as_of);
     loan.credit_curve_id = Some(CurveId::from("USD-HAZ"));
-    loan.instrument_pricing_overrides
-        .model_config
-        .call_friction_cents = Some(50.);
-    loan.instrument_pricing_overrides.model_config.tree_steps = Some(40);
+    let model = &mut loan.instrument_pricing_overrides.model_config;
+    model.hw1f_sigma = Some(0.0);
+    model.hw1f_mean_reversion = Some(0.0);
+    model.hazard_sigma = Some(0.0);
+    model.hazard_mean_reversion = Some(0.0);
+    model.call_friction_cents = Some(50.);
+    model.tree_steps = Some(40);
     let market = base_market(as_of)
         .insert(
             HazardCurve::builder("USD-HAZ")
@@ -345,6 +348,11 @@ fn credit_tree_higher_hazard_lowers_price() {
 
     let mut loan = build_callable_loan(as_of);
     loan.credit_curve_id = Some(CurveId::from("USD-HAZ"));
+    let model = &mut loan.instrument_pricing_overrides.model_config;
+    model.hw1f_sigma = Some(0.0);
+    model.hw1f_mean_reversion = Some(0.0);
+    model.hazard_sigma = Some(0.0);
+    model.hazard_mean_reversion = Some(0.0);
 
     let pricer = finstack_quant_valuations_fixed_income::term_loan::TermLoanTreePricer;
 
@@ -727,6 +735,11 @@ fn term_loan_tree_prices_are_bit_pinned() {
         .build()
         .unwrap();
     loan.credit_curve_id = Some(CurveId::from("USD-HAZ"));
+    let model = &mut loan.instrument_pricing_overrides.model_config;
+    model.hw1f_sigma = Some(0.0);
+    model.hw1f_mean_reversion = Some(0.0);
+    model.hazard_sigma = Some(0.0);
+    model.hazard_mean_reversion = Some(0.0);
     let rates_credit = pricer
         .price_callable(
             &loan,

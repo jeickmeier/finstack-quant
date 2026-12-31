@@ -48,6 +48,7 @@ pub(crate) fn build_node_coupons(
     end: Date,
     day_count: DayCount,
     grid: &[f64],
+    exercise_dates: &std::collections::BTreeSet<Date>,
 ) -> Result<Vec<NodeCoupon>> {
     if grid.len() < 2 {
         return Err(Error::Validation(
@@ -90,8 +91,41 @@ pub(crate) fn build_node_coupons(
                 "folded coupon requires one matching cash settlement".into(),
             ));
         }
+        if exercise_dates
+            .range((
+                std::ops::Bound::Excluded(term.fixing_date),
+                std::ops::Bound::Excluded(c.payment_date),
+            ))
+            .next()
+            .is_some()
+        {
+            return Err(Error::Validation(format!(
+                "cannot fold floating coupon fixing {} paying {}: intervening exercise date",
+                term.fixing_date, c.payment_date
+            )));
+        }
+        if schedule.get_flows().iter().any(|flow| {
+            let d = flow.get_date();
+            d > term.fixing_date
+                && d < c.payment_date
+                && (flow.get_kind().is_principal_like()
+                    || flow.get_kind().is_repayment_like()
+                    || flow.get_kind() == CFKind::Pik)
+        }) {
+            return Err(Error::Validation(format!(
+                "cannot fold floating coupon fixing {} paying {}: intervening balance or entitlement change",
+                term.fixing_date, c.payment_date
+            )));
+        }
         let reset_step = node(term.fixing_date)?;
+        let index_start = node(term.start)?;
+        let index_end = node(term.end)?;
         let payment_step = node(c.payment_date)?;
+        if reset_step > index_start || index_start >= index_end {
+            return Err(Error::Validation(format!(
+                "a folded term coupon requires 0 <= reset_step ({reset_step}) <= index_start ({index_start}) < index_end ({index_end})"
+            )));
+        }
         if reset_step >= payment_step {
             return Err(Error::Validation(
                 "a folded term coupon must fix before payment".into(),
@@ -100,8 +134,8 @@ pub(crate) fn build_node_coupons(
         coupons.push(NodeCoupon {
             parent,
             reset_step,
-            index_start: node(term.start)?,
-            index_end: node(term.end)?,
+            index_start,
+            index_end,
             payment_step,
             index_accrual: term.alpha,
             accrual: c.accrual.year_fraction()?,
@@ -174,10 +208,87 @@ mod tests {
             .build(None, None)
             .expect("schedule");
         for time_steps in [&[][..], &[0.0][..]] {
-            let err =
-                build_node_coupons(&schedule, origin, maturity, DayCount::Act365F, time_steps)
-                    .expect_err("degenerate time grid must error");
+            let err = build_node_coupons(
+                &schedule,
+                origin,
+                maturity,
+                DayCount::Act365F,
+                time_steps,
+                &std::collections::BTreeSet::new(),
+            )
+            .expect_err("degenerate time grid must error");
             assert!(err.to_string().contains("at least two time steps"));
         }
+    }
+
+    #[test]
+    fn build_node_coupons_rejects_intervening_exercise_and_balance_change() {
+        use crate::term_loan::TermLoan;
+        use crate::term_loan::pricing::discounting::TermLoanDiscountingPricer;
+        use finstack_quant_core::market_data::context::MarketContext;
+        use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
+        use time::Duration;
+
+        let loan = TermLoan::example_floating_with_ddtl().expect("floating loan example");
+        let as_of = loan.issue_date;
+        let disc = DiscountCurve::flat("USD-OIS", as_of, 0.04, DayCount::Act365F).expect("disc");
+        let fwd = ForwardCurve::from_discount_curve(
+            "USD-SOFR-3M",
+            &disc,
+            Some(finstack_quant_core::dates::Tenor::quarterly()),
+        );
+        let market = MarketContext::new()
+            .insert(disc)
+            .expect("disc")
+            .insert(fwd)
+            .expect("fwd")
+            .insert_series(
+                finstack_quant_core::market_data::scalars::ScalarTimeSeries::new(
+                    "FIXING:USD-SOFR-3M",
+                    (1..=14)
+                        .rev()
+                        .map(|days| (as_of - Duration::days(days), 0.04))
+                        .collect(),
+                    None,
+                    finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
+                    finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
+                )
+                .expect("fixing series"),
+            );
+        let schedule = TermLoanDiscountingPricer::pricing_schedule(&loan, &market, as_of)
+            .expect("loan pricing schedule");
+        let first_future = schedule
+            .get_meta()
+            .coupon_calculations
+            .iter()
+            .find(|c| c.payment_date > as_of && c.term.as_ref().is_some_and(|t| !t.published))
+            .expect("at least one unpublished floating coupon");
+        let fixing = first_future.term.as_ref().expect("term").fixing_date;
+        let payment = first_future.payment_date;
+        assert!(payment > fixing + Duration::DAY);
+        let intervening = fixing + Duration::DAY;
+
+        let span_days = (loan.maturity - as_of).whole_days() as usize;
+        let horizon = span_days as f64 / 365.0;
+        let grid: Vec<f64> = (0..=span_days)
+            .map(|k| horizon * (k as f64 / span_days as f64))
+            .collect();
+
+        // Intervening exercise date strictly between fixing and payment declines fold.
+        let mut exercise_dates = std::collections::BTreeSet::new();
+        exercise_dates.insert(intervening);
+        let err = build_node_coupons(
+            &schedule,
+            as_of,
+            loan.maturity,
+            DayCount::Act365F,
+            &grid,
+            &exercise_dates,
+        )
+        .expect_err("intervening exercise date must decline fold");
+        assert!(
+            err.to_string().contains("intervening exercise date"),
+            "unexpected error: {err}"
+        );
     }
 }
