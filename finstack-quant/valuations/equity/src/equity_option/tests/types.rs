@@ -83,7 +83,19 @@ fn m13_discrete_dividend01_rejects_discrete_only_synthetic_yield() {
     let curves = build_market_context(as_of, 100.0, 0.3, 0.02, 0.0);
     let mut option = base_option(expiry);
     option.div_yield_id = None;
-    option.discrete_dividends = vec![(date(2025, 7, 3), 2.0)];
+    option.discrete_dividends = vec![
+        finstack_quant_core::market_data::dividends::DividendEvent::new(
+            "div-0",
+            date(2025, 7, 3),
+            date(2025, 7, 3),
+            finstack_quant_core::money::Money::new(
+                2.0,
+                finstack_quant_core::currency::Currency::USD,
+            )
+            .expect("div money"),
+        )
+        .expect("div event"),
+    ];
     let pv = option.value(&curves, as_of).expect("pv");
     let mut context = MetricContext::new(
         std::sync::Arc::new(option),
@@ -137,8 +149,10 @@ fn implied_volatility_recovers_surface_value_and_respects_override() {
         premium,
         5e-3,
     );
+    let controls = finstack_quant_models::closed_form::IvControls::new(20.0, 1e-14, 150, 0.0, 1e-8)
+        .expect("iv controls");
     let implied = option
-        .implied_vol(&curves, as_of, premium)
+        .implied_vol(&curves, as_of, premium, &controls)
         .expect("should succeed");
     approx_eq(implied, 0.30, 1e-5);
 
@@ -171,7 +185,13 @@ fn expired_options_return_intrinsic_value_and_static_greeks() {
     assert_eq!(greeks.theta, 0.0);
     assert_eq!(greeks.rho, 0.0);
 
-    assert!(option.implied_vol(&curves, as_of, pv.amount()).is_err());
+    let controls = finstack_quant_models::closed_form::IvControls::new(20.0, 1e-14, 150, 0.0, 1e-8)
+        .expect("iv controls");
+    assert!(
+        option
+            .implied_vol(&curves, as_of, pv.amount(), &controls)
+            .is_err()
+    );
 }
 
 /// Tests that separate day count handling works correctly when the discount curve
@@ -271,8 +291,28 @@ fn discrete_dividends_adjusts_spot_and_zeroes_yield() {
     // Build option with two discrete dividends
     let mut option = base_option(expiry);
     option.discrete_dividends = vec![
-        (date(2025, 3, 15), 1.50), // $1.50 div in ~2.5 months
-        (date(2025, 6, 15), 1.50), // $1.50 div in ~5.5 months
+        finstack_quant_core::market_data::dividends::DividendEvent::new(
+            "div-0",
+            date(2025, 3, 15),
+            date(2025, 3, 15),
+            finstack_quant_core::money::Money::new(
+                1.50,
+                finstack_quant_core::currency::Currency::USD,
+            )
+            .expect("div money"),
+        )
+        .expect("div event"),
+        finstack_quant_core::market_data::dividends::DividendEvent::new(
+            "div-1",
+            date(2025, 6, 15),
+            date(2025, 6, 15),
+            finstack_quant_core::money::Money::new(
+                1.50,
+                finstack_quant_core::currency::Currency::USD,
+            )
+            .expect("div money"),
+        )
+        .expect("div event"),
     ];
 
     let curves = build_market_context(as_of, 100.0, 0.25, 0.05, 0.02);
@@ -291,8 +331,8 @@ fn discrete_dividends_adjusts_spot_and_zeroes_yield() {
         spot
     );
     assert!(
-        (q - 0.0).abs() < 1e-12,
-        "Dividend yield should be 0 when discrete dividends are present, got {}",
+        (q - 0.02).abs() < 1e-12,
+        "Dividend yield must not be suppressed when discrete dividends are present, got {}",
         q
     );
     // PV of two $1.50 dividends at 5% rate should reduce spot by ~$2.97
@@ -341,7 +381,19 @@ fn discrete_dividends_after_expiry_are_excluded() {
 
     let mut option = base_option(expiry);
     // Only dividend is after expiry — should be excluded
-    option.discrete_dividends = vec![(date(2025, 9, 15), 2.00)];
+    option.discrete_dividends = vec![
+        finstack_quant_core::market_data::dividends::DividendEvent::new(
+            "div-0",
+            date(2025, 9, 15),
+            date(2025, 9, 15),
+            finstack_quant_core::money::Money::new(
+                2.00,
+                finstack_quant_core::currency::Currency::USD,
+            )
+            .expect("div money"),
+        )
+        .expect("div event"),
+    ];
     // Also clear div_yield_id to ensure we get q=0 from the discrete path
     option.div_yield_id = None;
 
@@ -377,8 +429,28 @@ fn discrete_dividends_past_dates_are_excluded() {
     let mut option = base_option(expiry);
     option.div_yield_id = None;
     option.discrete_dividends = vec![
-        (date(2025, 3, 15), 1.00), // Already past as_of
-        (date(2025, 9, 15), 1.50), // Future — should be included
+        finstack_quant_core::market_data::dividends::DividendEvent::new(
+            "div-0",
+            date(2025, 3, 15),
+            date(2025, 3, 15),
+            finstack_quant_core::money::Money::new(
+                1.00,
+                finstack_quant_core::currency::Currency::USD,
+            )
+            .expect("div money"),
+        )
+        .expect("div event"),
+        finstack_quant_core::market_data::dividends::DividendEvent::new(
+            "div-1",
+            date(2025, 9, 15),
+            date(2025, 9, 15),
+            finstack_quant_core::money::Money::new(
+                1.50,
+                finstack_quant_core::currency::Currency::USD,
+            )
+            .expect("div money"),
+        )
+        .expect("div event"),
     ];
 
     let curves = build_market_context(as_of, 100.0, 0.25, 0.05, 0.0);
@@ -412,7 +484,19 @@ fn discrete_dividend_greeks_are_computed() {
     let expiry = date(2025, 7, 3);
 
     let mut option = base_option(expiry);
-    option.discrete_dividends = vec![(date(2025, 4, 15), 1.00)];
+    option.discrete_dividends = vec![
+        finstack_quant_core::market_data::dividends::DividendEvent::new(
+            "div-0",
+            date(2025, 4, 15),
+            date(2025, 4, 15),
+            finstack_quant_core::money::Money::new(
+                1.00,
+                finstack_quant_core::currency::Currency::USD,
+            )
+            .expect("div money"),
+        )
+        .expect("div event"),
+    ];
 
     let curves = build_market_context(as_of, 105.0, 0.22, 0.03, 0.0);
 

@@ -272,10 +272,19 @@ fn test_equity_forward_price_high_dividend() {
 fn test_equity_forward_price_with_discrete_dividend() {
     let base_date = Date::from_calendar_date(2024, time::Month::January, 1).unwrap();
     let mut equity = Equity::new("AAPL", "AAPL", Currency::USD, "USD").with_quoted_spot(100.0);
-    equity.discrete_dividends = vec![(
-        Date::from_calendar_date(2024, time::Month::April, 1).unwrap(),
-        2.50,
-    )];
+    equity.discrete_dividends = vec![
+        finstack_quant_core::market_data::dividends::DividendEvent::new(
+            "div-0",
+            Date::from_calendar_date(2024, time::Month::April, 1).unwrap(),
+            Date::from_calendar_date(2024, time::Month::April, 1).unwrap(),
+            finstack_quant_core::money::Money::new(
+                2.50,
+                finstack_quant_core::currency::Currency::USD,
+            )
+            .expect("div money"),
+        )
+        .expect("div event"),
+    ];
 
     let curve = build_flat_curve(0.05, base_date, "USD");
     let market = MarketContext::new()

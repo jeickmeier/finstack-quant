@@ -39,7 +39,7 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionHestonFourie
             instrument,
             finstack_quant_valuations_core::pricer::InstrumentType::EquityOption,
         )?;
-        let (spot, r, q, t) = match stochastic_vol_inputs(
+        let (spot, r, q, t, payment_scale) = match stochastic_vol_inputs(
             equity_option,
             market,
             as_of,
@@ -55,7 +55,13 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionHestonFourie
                     ),
                 );
             }
-            ModelInputs::Live(inputs) => (inputs.spot, inputs.r, inputs.q, inputs.t_vol),
+            ModelInputs::Live(inputs) => (
+                inputs.spot,
+                inputs.r,
+                inputs.q,
+                inputs.t_vol,
+                inputs.payment_scale(),
+            ),
         };
 
         // Source production Heston parameters from explicit market scalars.
@@ -80,7 +86,7 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionHestonFourie
         };
         let price = heston_price(&contract, &params).map_err(|error| {
             finstack_quant_valuations_core::pricer::PricingError::from_core(error, err_ctx.clone())
-        })?;
+        })? * payment_scale;
 
         let pv = Money::from_model_value(price * equity_option.quantity, equity_option.currency)
             .map_err(|error| {
@@ -108,7 +114,19 @@ mod tests {
         let as_of = date(2025, 1, 1);
         let expiry = date(2026, 1, 1);
         let mut opt = option(expiry, OptionType::Call, ExerciseStyle::European);
-        opt.discrete_dividends = vec![(date(2025, 7, 1), 2.0)];
+        opt.discrete_dividends = vec![
+            finstack_quant_core::market_data::dividends::DividendEvent::new(
+                "div-0",
+                date(2025, 7, 1),
+                date(2025, 7, 1),
+                finstack_quant_core::money::Money::new(
+                    2.0,
+                    finstack_quant_core::currency::Currency::USD,
+                )
+                .expect("div money"),
+            )
+            .expect("div event"),
+        ];
 
         let err = EquityOptionHestonFourierPricer
             .price_dyn(&opt, &market(as_of, 100.0, 0.20, 0.03, 0.0), as_of)

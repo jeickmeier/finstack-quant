@@ -27,15 +27,22 @@ impl MetricCalculator for WeightRiskCalculator {
         let basket: &Basket = context.instrument_as()?;
         basket.validate()?;
 
-        if basket.constituents.iter().any(|c| c.units.is_some()) {
-            return Err(finstack_quant_core::Error::Validation(
-                "WeightRisk requires weight-based constituents; explicit units do not define a financed weight direction".into(),
-            ));
-        }
+        let weights: Vec<f64> = basket
+            .constituents
+            .iter()
+            .map(|c| match c.sizing {
+                super::super::types::ConstituentSizing::Weight(w) => Ok(w),
+                super::super::types::ConstituentSizing::Units(_) => {
+                    Err(finstack_quant_core::Error::Validation(
+                        "WeightRisk requires weight-based constituents; explicit units do not define a financed weight direction".into(),
+                    ))
+                }
+            })
+            .collect::<Result<Vec<_>>>()?;
 
-        let total_weight: f64 = basket.constituents.iter().map(|c| c.weight).sum();
-        for constituent in &basket.constituents {
-            let total_other_weight = total_weight - constituent.weight;
+        let total_weight: f64 = weights.iter().sum();
+        for (constituent, &weight) in basket.constituents.iter().zip(&weights) {
+            let total_other_weight = total_weight - weight;
             let donor_remaining = total_other_weight - WEIGHT_BUMP;
             if total_other_weight == 0.0
                 || !donor_remaining.is_finite()
@@ -57,35 +64,34 @@ impl MetricCalculator for WeightRiskCalculator {
             })
             .collect::<Result<Vec<_>>>()?;
 
-        let total_weighted_mark: f64 = basket
-            .constituents
+        let total_weighted_mark: f64 = weights
             .iter()
             .zip(&marks)
-            .map(|(constituent, mark)| constituent.weight * mark.amount())
+            .map(|(&weight, mark)| weight * mark.amount())
             .sum();
-        let notional = basket.notional.amount();
+        let unit_count = basket.unit_count;
 
         let mut series: Vec<(String, f64)> = Vec::with_capacity(basket.constituents.len());
-        let mut total_risk = 0.0;
 
-        for (constituent, mark) in basket.constituents.iter().zip(&marks) {
-            let total_other_weight = total_weight - constituent.weight;
+        for ((constituent, &weight), mark) in basket.constituents.iter().zip(&weights).zip(&marks) {
+            let total_other_weight = total_weight - weight;
             let mark_amount = mark.amount();
-            let other_weighted_mark = total_weighted_mark - constituent.weight * mark_amount;
+            let other_weighted_mark = total_weighted_mark - weight * mark_amount;
             // Bumping w_i by WEIGHT_BUMP and scaling w_{j != i} by
             // (total_other_weight - WEIGHT_BUMP) / total_other_weight shifts NAV by
             // WEIGHT_BUMP * (mark_i - other_weighted_mark / total_other_weight);
             // fixed accrued expenses cancel out.
             let risk =
-                notional * WEIGHT_BUMP * (mark_amount - other_weighted_mark / total_other_weight);
+                unit_count * WEIGHT_BUMP * (mark_amount - other_weighted_mark / total_other_weight);
 
             series.push((constituent.id.clone(), risk));
-            total_risk += risk;
         }
 
         context.store_bucketed_series(MetricId::WeightRisk, series);
 
-        Ok(total_risk)
+        // Separate reallocation directions are not summed into a scalar total_risk;
+        // read per-direction sensitivities from `weight_risk::<constituent_id>`.
+        Ok(0.0)
     }
 }
 
@@ -112,8 +118,7 @@ mod tests {
                     price_id: PriceId::new("AAPL"),
                     asset_type: BasketAssetType::Equity,
                 },
-                weight: 0.5,
-                units: None,
+                sizing: crate::instruments::basket::ConstituentSizing::Weight(0.5),
                 ticker: Some("AAPL".to_string()),
             },
             BasketConstituent {
@@ -122,8 +127,7 @@ mod tests {
                     price_id: PriceId::new("MSFT"),
                     asset_type: BasketAssetType::Equity,
                 },
-                weight: 0.3,
-                units: None,
+                sizing: crate::instruments::basket::ConstituentSizing::Weight(0.3),
                 ticker: Some("MSFT".to_string()),
             },
             BasketConstituent {
@@ -132,8 +136,7 @@ mod tests {
                     price_id: PriceId::new("GOOGL"),
                     asset_type: BasketAssetType::Equity,
                 },
-                weight: 0.2,
-                units: None,
+                sizing: crate::instruments::basket::ConstituentSizing::Weight(0.2),
                 ticker: Some("GOOGL".to_string()),
             },
         ];
@@ -141,12 +144,11 @@ mod tests {
         let basket = Basket::builder()
             .id(InstrumentId::new("BASKET-3"))
             .constituents(constituents)
-            .expense_ratio(0.0025)
             .expense(BasketExpense::Accrued {
                 amount: Money::new(2.5, Currency::USD).expect("valid expense"),
             })
             .reporting_currency(Currency::USD)
-            .notional(Money::from((100_000_i64, Currency::USD)))
+            .unit_count(100_000.0)
             .attributes(Attributes::new())
             .pricing_config(BasketPricingConfig::default())
             .build()
@@ -154,11 +156,17 @@ mod tests {
 
         let market = Arc::new(
             MarketContext::new()
-                .insert_price("AAPL", MarketScalar::unitless(150.0).expect("valid scalar"))
-                .insert_price("MSFT", MarketScalar::unitless(300.0).expect("valid scalar"))
+                .insert_price(
+                    "AAPL",
+                    MarketScalar::price(Money::new(150.0, Currency::USD).expect("valid money")),
+                )
+                .insert_price(
+                    "MSFT",
+                    MarketScalar::price(Money::new(300.0, Currency::USD).expect("valid money")),
+                )
                 .insert_price(
                     "GOOGL",
-                    MarketScalar::unitless(2800.0).expect("valid scalar"),
+                    MarketScalar::price(Money::new(2800.0, Currency::USD).expect("valid money")),
                 ),
         );
         let as_of = time::macros::date!(2025 - 01 - 01);
@@ -188,7 +196,7 @@ mod tests {
                 "{id}: {actual} vs {expected}"
             );
         }
-        assert!((total_risk - 8_366.071_428_571_428).abs() < 1e-6);
+        assert_eq!(total_risk, 0.0);
     }
 
     #[test]
@@ -200,8 +208,7 @@ mod tests {
                     price_id: PriceId::new("AAPL"),
                     asset_type: BasketAssetType::Equity,
                 },
-                weight: 1.0,
-                units: None,
+                sizing: crate::instruments::basket::ConstituentSizing::Weight(1.0),
                 ticker: Some("AAPL".to_string()),
             },
             BasketConstituent {
@@ -210,26 +217,30 @@ mod tests {
                     price_id: PriceId::new("MSFT"),
                     asset_type: BasketAssetType::Equity,
                 },
-                weight: 0.000_05, // Less than WEIGHT_BUMP = 0.0001 -> donor reverses sign.
-                units: None,
+                sizing: crate::instruments::basket::ConstituentSizing::Weight(0.000_05), // Less than WEIGHT_BUMP = 0.0001 -> donor reverses sign.
                 ticker: Some("MSFT".to_string()),
             },
         ];
         let basket = Basket::builder()
             .id(InstrumentId::new("BASKET-REVERSAL"))
             .constituents(constituents)
-            .expense_ratio(0.0)
             .expense(BasketExpense::None)
             .reporting_currency(Currency::USD)
-            .notional(Money::from((1_000_i64, Currency::USD)))
+            .unit_count(1_000.0)
             .attributes(Attributes::new())
             .pricing_config(BasketPricingConfig::default())
             .build()
             .expect("valid basket");
         let market = Arc::new(
             MarketContext::new()
-                .insert_price("AAPL", MarketScalar::unitless(100.0).expect("scalar"))
-                .insert_price("MSFT", MarketScalar::unitless(200.0).expect("scalar")),
+                .insert_price(
+                    "AAPL",
+                    MarketScalar::price(Money::new(100.0, Currency::USD).expect("money")),
+                )
+                .insert_price(
+                    "MSFT",
+                    MarketScalar::price(Money::new(200.0, Currency::USD).expect("money")),
+                ),
         );
         let as_of = time::macros::date!(2025 - 01 - 01);
         let base_pv = basket.value(market.as_ref(), as_of).expect("base pv");

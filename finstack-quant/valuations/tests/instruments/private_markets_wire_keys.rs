@@ -92,6 +92,7 @@ fn retired_waterfall_spec_keys_are_rejected() {
 fn retired_clawback_enable_is_rejected() {
     let clawback = ClawbackSpec {
         holdback_decimal: Some(0.2),
+        ..Default::default()
     };
     assert_rejected(&clawback, |w| {
         object(w).insert("enable".into(), json!(true));

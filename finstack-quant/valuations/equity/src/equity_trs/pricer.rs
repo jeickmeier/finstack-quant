@@ -153,23 +153,26 @@ impl TrsReturnModel for EquityReturnModel<'_> {
             t_end,
         } = *inputs;
         let disc = context.get_discount(self.trs.financing_leg.discount_curve_id.as_str())?;
+        let carry_disc = match &self.trs.carry_curve_id {
+            Some(id) => context.get_discount(id.as_str())?,
+            None => std::sync::Arc::clone(&disc),
+        };
 
         let uses_discrete_dividends = !self.trs.discrete_dividends.is_empty();
-        let carry_div_yield = if uses_discrete_dividends {
-            0.0
-        } else {
-            self.div_yield
-        };
+        let carry_div_yield = self.div_yield;
 
         let pv_discrete_dividends_to = |target: Date| -> Result<f64> {
             if !uses_discrete_dividends {
                 return Ok(0.0);
             }
             let mut values = Vec::new();
-            for (div_date, amount) in &self.trs.discrete_dividends {
-                if *div_date > as_of && *div_date <= target {
-                    let df = disc.as_ref().df_between_dates(as_of, *div_date)?;
-                    values.push(*amount * df);
+            for event in &self.trs.discrete_dividends {
+                let ex_date = event.get_ex_date();
+                if ex_date > as_of && ex_date <= target {
+                    let df = carry_disc
+                        .as_ref()
+                        .df_between_dates(as_of, event.get_pay_date())?;
+                    values.push(event.get_amount().amount() * df);
                 }
             }
             neumaier_sum(values)
@@ -198,23 +201,33 @@ impl TrsReturnModel for EquityReturnModel<'_> {
         }
 
         if uses_discrete_dividends {
-            let (fwd_start, fwd_end) = if completed {
+            let (fwd_start, fwd_end, q_carry_dt) = if completed {
                 (
                     self.period_start_level(period_start)?,
                     self.period_end_level(period_end, as_of)?,
+                    0.0,
                 )
             } else if has_locked_start {
-                let df_end = disc.as_ref().df_between_dates(as_of, period_end)?;
+                let df_end = carry_disc.as_ref().df_between_dates(as_of, period_end)?;
                 let start_level = self.period_start_level(period_start)?;
-                let ex_div_spot = self.spot - pv_discrete_dividends_to(period_end)?;
-                (start_level, ex_div_spot * df_end.recip())
+                let q_factor_end = (-carry_div_yield * t_end).exp();
+                let ex_div_spot = self.spot * q_factor_end - pv_discrete_dividends_to(period_end)?;
+                (
+                    start_level,
+                    ex_div_spot * df_end.recip(),
+                    t_end - t_start.max(0.0),
+                )
             } else {
-                let df_start = disc.as_ref().df_between_dates(as_of, period_start)?;
-                let df_end = disc.as_ref().df_between_dates(as_of, period_end)?;
-                let fwd_start =
-                    (self.spot - pv_discrete_dividends_to(period_start)?) * df_start.recip();
-                let fwd_end = (self.spot - pv_discrete_dividends_to(period_end)?) * df_end.recip();
-                (fwd_start, fwd_end)
+                let df_start = carry_disc.as_ref().df_between_dates(as_of, period_start)?;
+                let df_end = carry_disc.as_ref().df_between_dates(as_of, period_end)?;
+                let q_factor_start = (-carry_div_yield * t_start).exp();
+                let q_factor_end = (-carry_div_yield * t_end).exp();
+                let fwd_start = (self.spot * q_factor_start
+                    - pv_discrete_dividends_to(period_start)?)
+                    * df_start.recip();
+                let fwd_end = (self.spot * q_factor_end - pv_discrete_dividends_to(period_end)?)
+                    * df_end.recip();
+                (fwd_start, fwd_end, t_end - t_start)
             };
             if !fwd_start.is_finite() || fwd_start <= 0.0 {
                 return Err(finstack_quant_core::Error::Validation(format!(
@@ -224,22 +237,26 @@ impl TrsReturnModel for EquityReturnModel<'_> {
             }
             let mut payment_df_cache: Option<f64> = None;
             let mut net_dividends = Vec::new();
-            for (dividend_date, amount) in &self.trs.discrete_dividends {
-                let in_period = *dividend_date > period_start && *dividend_date <= period_end;
+            for event in &self.trs.discrete_dividends {
+                let ex_date = event.get_ex_date();
+                let pay_date = event.get_pay_date();
+                let amount = event.get_amount().amount();
+                let in_period = ex_date > period_start && ex_date <= period_end;
                 let still_unpaid = matches!(
                     self.trs.dividend_settlement,
                     TrsDividendSettlement::AtPeriodEnd
-                ) || *dividend_date > as_of;
+                ) || pay_date > as_of;
                 if !in_period || !still_unpaid {
                     continue;
                 }
-                if !amount.is_finite() || *amount < 0.0 {
+                if !amount.is_finite() || amount < 0.0 {
                     return Err(finstack_quant_core::Error::Validation(format!(
-                        "EquityTRS '{}': discrete dividend on {dividend_date} must be finite and non-negative, got {amount}",
-                        self.trs.id.as_str()
+                        "EquityTRS '{}': discrete dividend '{}' amount = {amount} on {ex_date} must be finite and non-negative",
+                        self.trs.id.as_str(),
+                        event.get_event_id()
                     )));
                 }
-                if *amount == 0.0 {
+                if amount == 0.0 {
                     continue;
                 }
                 let settlement_ratio = match self.trs.dividend_settlement {
@@ -254,23 +271,32 @@ impl TrsReturnModel for EquityReturnModel<'_> {
                                 df
                             }
                         };
-                        disc.as_ref().df_between_dates(as_of, *dividend_date)? / payment_df
+                        disc.as_ref().df_between_dates(as_of, pay_date)? / payment_df
                     }
                     TrsDividendSettlement::AtPeriodEnd => 1.0,
                 };
-                net_dividends.push(*amount * (1.0 - tax_rate) * settlement_ratio);
+                net_dividends.push(amount * (1.0 - tax_rate) * settlement_ratio);
             }
+            let q_factor = (-carry_div_yield * q_carry_dt).exp();
+            let price_ratio = fwd_end / fwd_start;
+            let cont_div_return = if carry_div_yield != 0.0 && q_carry_dt > 0.0 {
+                let gross_ratio = price_ratio / q_factor;
+                gross_ratio * (1.0 - q_factor) * (1.0 - tax_rate)
+            } else {
+                0.0
+            };
             Ok(neumaier_sum(
                 std::iter::once(fwd_end)
                     .chain(std::iter::once(-fwd_start))
                     .chain(net_dividends),
-            )? / fwd_start)
+            )? / fwd_start
+                + cont_div_return)
         } else if !has_locked_start {
             // Spot cancels analytically for a fully future proportional
             // return. Evaluate the carry ratio directly to avoid numerical
             // spot sensitivity from dividing two projected spot levels.
-            let df_start = disc.as_ref().df_between_dates(as_of, period_start)?;
-            let df_end = disc.as_ref().df_between_dates(as_of, period_end)?;
+            let df_start = carry_disc.as_ref().df_between_dates(as_of, period_start)?;
+            let df_end = carry_disc.as_ref().df_between_dates(as_of, period_end)?;
             let gross_ratio = df_start / df_end;
             let carry_factor = (-carry_div_yield * (t_end - t_start)).exp();
             let price_return = gross_ratio * carry_factor - 1.0;
@@ -288,7 +314,7 @@ impl TrsReturnModel for EquityReturnModel<'_> {
                     unpaid_dt,
                 )
             } else {
-                let df_end = disc.as_ref().df_between_dates(as_of, period_end)?;
+                let df_end = carry_disc.as_ref().df_between_dates(as_of, period_end)?;
                 let start_level = self.period_start_level(period_start)?;
                 let fwd_spot_end = self.spot * df_end.recip() * (-carry_div_yield * t_end).exp();
                 // Dividends still to pass through run from the later of
@@ -450,7 +476,19 @@ mod tests {
             .expect("insert market curve");
         let mut trs = EquityTotalReturnSwap::example().expect("TRS");
         trs.financing_leg.discount_curve_id = CurveId::new("DISC");
-        trs.discrete_dividends = vec![(date(2025, 2, 15), 5.0)];
+        trs.discrete_dividends = vec![
+            finstack_quant_core::market_data::dividends::DividendEvent::new(
+                "div-0",
+                date(2025, 2, 15),
+                date(2025, 2, 15),
+                finstack_quant_core::money::Money::new(
+                    5.0,
+                    finstack_quant_core::currency::Currency::USD,
+                )
+                .expect("div money"),
+            )
+            .expect("div event"),
+        ];
         trs.dividend_tax_rate = 0.3;
         let actual = EquityReturnModel::new(&trs, as_of, 120.0, 0.0)
             .expect("model")
@@ -490,9 +528,39 @@ mod tests {
         trs.underlying.div_yield_id = None;
         trs.dividend_tax_rate = 0.0;
         trs.discrete_dividends = vec![
-            (date(2025, 1, 10), 1e16),
-            (date(2025, 1, 11), 1.0),
-            (date(2025, 1, 12), 1.0),
+            finstack_quant_core::market_data::dividends::DividendEvent::new(
+                "div-0",
+                date(2025, 1, 10),
+                date(2025, 1, 10),
+                finstack_quant_core::money::Money::new(
+                    1e16,
+                    finstack_quant_core::currency::Currency::USD,
+                )
+                .expect("div money"),
+            )
+            .expect("div event"),
+            finstack_quant_core::market_data::dividends::DividendEvent::new(
+                "div-1",
+                date(2025, 1, 11),
+                date(2025, 1, 11),
+                finstack_quant_core::money::Money::new(
+                    1.0,
+                    finstack_quant_core::currency::Currency::USD,
+                )
+                .expect("div money"),
+            )
+            .expect("div event"),
+            finstack_quant_core::market_data::dividends::DividendEvent::new(
+                "div-2",
+                date(2025, 1, 12),
+                date(2025, 1, 12),
+                finstack_quant_core::money::Money::new(
+                    1.0,
+                    finstack_quant_core::currency::Currency::USD,
+                )
+                .expect("div money"),
+            )
+            .expect("div event"),
         ];
 
         let model = EquityReturnModel::new(&trs, period_start, 100.0, 0.0).expect("model");
@@ -544,10 +612,34 @@ mod tests {
         with_div.underlying.div_yield_id = None;
         with_div.dividend_tax_rate = 0.0;
         with_div.dividend_settlement = TrsDividendSettlement::AtPeriodEnd;
-        with_div.discrete_dividends = vec![(div_date, dividend)];
+        with_div.discrete_dividends = vec![
+            finstack_quant_core::market_data::dividends::DividendEvent::new(
+                "div-0",
+                div_date,
+                div_date,
+                finstack_quant_core::money::Money::new(
+                    dividend,
+                    finstack_quant_core::currency::Currency::USD,
+                )
+                .expect("div money"),
+            )
+            .expect("div event"),
+        ];
 
         let mut no_div = with_div.clone();
-        no_div.discrete_dividends = vec![(div_date, 0.0)];
+        no_div.discrete_dividends = vec![
+            finstack_quant_core::market_data::dividends::DividendEvent::new(
+                "div-0",
+                div_date,
+                div_date,
+                finstack_quant_core::money::Money::new(
+                    0.0,
+                    finstack_quant_core::currency::Currency::USD,
+                )
+                .expect("div money"),
+            )
+            .expect("div event"),
+        ];
 
         let inputs = super::PeriodReturnInputs {
             as_of: period_start,
@@ -700,7 +792,19 @@ mod tests {
         let as_of = date(2024, 2, 15);
         let mut trs = mid_period_trs();
         trs.past_fixings = vec![(date(2024, 1, 1), 100.0)];
-        trs.discrete_dividends = vec![(date(2024, 3, 15), 2.0)];
+        trs.discrete_dividends = vec![
+            finstack_quant_core::market_data::dividends::DividendEvent::new(
+                "div-0",
+                date(2024, 3, 15),
+                date(2024, 3, 15),
+                finstack_quant_core::money::Money::new(
+                    2.0,
+                    finstack_quant_core::currency::Currency::USD,
+                )
+                .expect("div money"),
+            )
+            .expect("div event"),
+        ];
 
         let err = super::pv_total_return_leg(&trs, &flat_market(as_of, 105.0), as_of)
             .expect_err("seasoned discrete-dividend trade without initial_level");
@@ -828,7 +932,19 @@ mod tests {
             .expect("insert curve");
         let mut trs = EquityTotalReturnSwap::example().expect("TRS");
         trs.financing_leg.discount_curve_id = CurveId::new("DISC");
-        trs.discrete_dividends = vec![(date(2025, 1, 15), 200.0)];
+        trs.discrete_dividends = vec![
+            finstack_quant_core::market_data::dividends::DividendEvent::new(
+                "div-0",
+                date(2025, 1, 15),
+                date(2025, 1, 15),
+                finstack_quant_core::money::Money::new(
+                    200.0,
+                    finstack_quant_core::currency::Currency::USD,
+                )
+                .expect("div money"),
+            )
+            .expect("div event"),
+        ];
 
         let err = EquityReturnModel::new(&trs, as_of, 100.0, 0.0)
             .expect("model")

@@ -95,6 +95,9 @@ pub struct RealEstateAsset {
     /// Optional terminal cap rate for DCF (uses last NOI).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terminal_cap_rate: Option<f64>,
+    /// Optional explicit post-exit annual NOI used for exit-cap terminal value (`terminal_noi / terminal_cap_rate`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal_noi: Option<Money>,
     /// Optional terminal growth rate used to project `NOI_{N+1}` for exit valuation.
     ///
     /// Market convention for exit-cap terminal value is \(TV = NOI_{N+1} / cap\_rate\_exit\).
@@ -295,6 +298,21 @@ impl RealEstateAsset {
                 tcr
             )));
         }
+        if let Some(tnoi) = self.terminal_noi {
+            if tnoi.currency() != self.currency {
+                return Err(finstack_quant_core::Error::CurrencyMismatch {
+                    expected: self.currency,
+                    actual: tnoi.currency(),
+                });
+            }
+            if !tnoi.amount().is_finite() {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "RealEstateAsset '{}' terminal_noi must be finite, got {}",
+                    self.id.as_str(),
+                    tnoi.amount()
+                )));
+            }
+        }
         if let Some(g) = self.terminal_growth_rate
             && (!g.is_finite() || !(-1.0..=0.20).contains(&g))
         {
@@ -421,6 +439,7 @@ impl RealEstateAsset {
             .noi_schedule(noi_schedule)
             .discount_rate_opt(Some(0.08))
             .terminal_cap_rate_opt(Some(0.055))
+            .terminal_noi_opt(Some(Money::from((100_000_i64, Currency::USD))))
             .day_count(DayCount::Act365F)
             .attributes(Attributes::default())
             .build()
@@ -462,6 +481,15 @@ impl finstack_quant_cashflows::CashflowScheduleSource for RealEstateAsset {
         _curves: &MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
+        if self.appraisal_value.is_some()
+            || self.valuation_method == RealEstateValuationMethod::DirectCap
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "RealEstateAsset '{}' cashflow schedule is not reconciled to {:?} / appraisal valuation; use Dcf for projected cashflow export",
+                self.id.as_str(),
+                self.valuation_method
+            )));
+        }
         let mut flows: Vec<(Date, Money)> = pricer::unlevered_flows(self, as_of)?
             .into_iter()
             .map(|(date, amount)| {
@@ -503,6 +531,7 @@ mod tests {
             .noi_schedule(vec![(noi1, 100.0), (noi2, 100.0)])
             .discount_rate_opt(Some(0.10))
             .terminal_cap_rate_opt(Some(0.08))
+            .terminal_noi_opt(Some(Money::from((100_i64, Currency::USD))))
             .day_count(DayCount::Act365F)
             .attributes(Default::default())
             .build()
@@ -533,6 +562,7 @@ mod tests {
             .noi_schedule(vec![(n1, 100.0), (n2, 100.0)])
             .discount_rate_opt(Some(0.08))
             .terminal_cap_rate_opt(Some(0.055))
+            .terminal_noi_opt(Some(Money::from((100_000_i64, Currency::USD))))
             .day_count(DayCount::Act365F)
             .attributes(Default::default())
             .build()

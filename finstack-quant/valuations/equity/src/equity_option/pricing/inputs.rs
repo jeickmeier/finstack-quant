@@ -48,7 +48,16 @@ pub(crate) fn resolve_lifecycle_value(
         return Ok(None);
     }
     let currency = inst.currency;
-    if !exercise.exercised || as_of > exercise.settlement_date {
+    if !exercise.exercised {
+        return Ok(Some(Money::from((0_i64, currency))));
+    }
+    if as_of > exercise.settlement_date {
+        if !exercise.discharged {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "EquityOption '{}' exercised settlement {} is past due on {as_of} without discharge proof (set exercise.discharged = true)",
+                inst.id, exercise.settlement_date
+            )));
+        }
         return Ok(Some(Money::from((0_i64, currency))));
     }
 
@@ -81,15 +90,20 @@ pub(crate) fn resolve_lifecycle_value(
             let future_dividends = inst
                 .discrete_dividends
                 .iter()
-                .filter(|(date, _)| *date > as_of && *date <= exercise.settlement_date)
+                .filter(|event| {
+                    event.get_ex_date() > as_of && event.get_ex_date() <= exercise.settlement_date
+                })
                 .collect::<Vec<_>>();
             let q = finstack_quant_valuations_core::instruments::pricing::market_inputs::resolve_optional_dividend_yield(
                 market,
                 inst.div_yield_id.as_ref(),
             )?;
             let mut dividend_pv = finstack_quant_core::math::summation::NeumaierAccumulator::new();
-            for (date, amount) in future_dividends {
-                dividend_pv.add(*amount * discount_curve.df_between_dates(as_of, *date)?)?;
+            for event in future_dividends {
+                dividend_pv.add(
+                    event.get_amount().amount()
+                        * discount_curve.df_between_dates(as_of, event.get_pay_date())?,
+                )?;
             }
             let prepaid_forward = spot * (-q * t).exp() - dividend_pv.get_total()?;
             if !prepaid_forward.is_finite() || prepaid_forward < 0.0 {
@@ -214,17 +228,30 @@ pub(crate) struct EquityOptionInputs {
     pub(crate) quote_to_model_scale: f64,
     /// Time to expiry for vol calculations (instrument day count; ACT/365F by default)
     pub(crate) t_vol: f64,
+    /// Contractual cash payment date (`inst.payment_date.unwrap_or(inst.expiry)`).
+    pub(crate) payment_date: Date,
+    /// Discount factor `D(as_of, payment_date)` for cash payoff settlement.
+    pub(crate) payment_df: f64,
+    /// Exact ratio `D(as_of, payment_date) / D(as_of, expiry)` (`1.0` when `payment_date == expiry`).
+    pub(crate) payment_scale: f64,
+}
+
+impl EquityOptionInputs {
+    /// Ratio converting an expiry-discounted European payoff into payment-date PV: `D(V,P) / D(V,E)`.
+    pub(crate) fn payment_scale(&self) -> f64 {
+        self.payment_scale
+    }
 }
 
 /// Discrete dividends that affect a live option: ex-date strictly after
-/// `as_of` and on or before `inst.expiry`, as `(ex_date, cash_amount)` pairs.
+/// `as_of` and on or before `inst.expiry`.
 pub(crate) fn future_discrete_dividends(
     inst: &EquityOption,
     as_of: Date,
-) -> impl Iterator<Item = &(Date, f64)> {
+) -> impl Iterator<Item = &finstack_quant_core::market_data::dividends::DividendEvent> {
     inst.discrete_dividends
         .iter()
-        .filter(move |(ex_date, _)| *ex_date > as_of && *ex_date <= inst.expiry)
+        .filter(move |event| event.get_ex_date() > as_of && event.get_ex_date() <= inst.expiry)
 }
 
 /// Whether any discrete dividend falls in `(as_of, expiry]`.
@@ -265,12 +292,14 @@ pub(crate) fn future_dividends(
     as_of: Date,
 ) -> Result<Vec<(f64, f64)>> {
     let divs = future_discrete_dividends(inst, as_of)
-        .map(|(ex_date, amount)| {
-            let t_div =
-                inst.day_count
-                    .year_fraction(as_of, *ex_date, DayCountContext::default())?;
-            let df = disc_curve.df_between_dates(as_of, *ex_date)?;
-            Ok((t_div, *amount * df))
+        .map(|event| {
+            let t_div = inst.day_count.year_fraction(
+                as_of,
+                event.get_ex_date(),
+                DayCountContext::default(),
+            )?;
+            let df = disc_curve.df_between_dates(as_of, event.get_pay_date())?;
+            Ok((t_div, event.get_amount().amount() * df))
         })
         .collect::<finstack_quant_core::Result<Vec<_>>>()?
         .into_iter()
@@ -308,6 +337,13 @@ fn collect_base_inputs_detailed(
     // clocks with an effective rate satisfying exp(-r * t_vol) = df.
     let disc_curve = curves.get_discount(inst.discount_curve_id.as_str())?;
     let df = disc_curve.df_between_dates(as_of, inst.expiry)?;
+    let payment_date = inst.payment_date.unwrap_or(inst.expiry);
+    let (payment_df, payment_scale) = if payment_date == inst.expiry {
+        (df, 1.0)
+    } else {
+        let p_df = disc_curve.df_between_dates(as_of, payment_date)?;
+        (p_df, p_df / df)
+    };
 
     // The instrument declares the model time for discounting, carry and exercise.
     let model_clock = VolatilityClock::new(as_of, inst.day_count, DayCountContextState::default())?;
@@ -346,6 +382,9 @@ fn collect_base_inputs_detailed(
                 sigma: 0.0,
                 quote_to_model_scale: 1.0,
                 t_vol,
+                payment_date,
+                payment_df,
+                payment_scale,
             },
             raw_spot,
             0.0,
@@ -369,22 +408,15 @@ fn collect_base_inputs_detailed(
         0.0
     };
 
-    let (spot, q) = if has_divs {
-        // Escrowed dividend model: adjust spot, set q=0
-        // Dividend amounts are already discounted with their own ex-date DFs.
-        let s_adj = adjust_spot_for_discrete_dividends(raw_spot, 0.0, &future_divs)?;
-        (s_adj, 0.0)
+    let q = finstack_quant_valuations_core::instruments::pricing::market_inputs::resolve_optional_dividend_yield(
+        curves,
+        inst.div_yield_id.as_ref(),
+    )?;
+    // Apply discrete cash dividends without suppressing continuous yield `q`.
+    let spot = if has_divs {
+        adjust_spot_for_discrete_dividends(raw_spot, 0.0, &future_divs)?
     } else {
-        // Continuous dividend yield from scalar id if provided
-        //
-        // When a dividend yield ID is explicitly provided, we require the lookup to succeed
-        // and return a unitless scalar. Silent fallback to 0.0 would mask market data
-        // configuration errors.
-        let q = finstack_quant_valuations_core::instruments::pricing::market_inputs::resolve_optional_dividend_yield(
-            curves,
-            inst.div_yield_id.as_ref(),
-        )?;
-        (raw_spot, q)
+        raw_spot
     };
 
     Ok((
@@ -395,6 +427,9 @@ fn collect_base_inputs_detailed(
             sigma: 0.0,
             quote_to_model_scale: 1.0,
             t_vol,
+            payment_date,
+            payment_df,
+            payment_scale,
         },
         raw_spot,
         div_pv,
@@ -507,6 +542,15 @@ pub(crate) fn collect_detailed_inputs(
     })
 }
 
+/// Collect market inputs without requiring a volatility surface (for `implied_vol`).
+pub(crate) fn collect_base_inputs_for_iv(
+    inst: &EquityOption,
+    curves: &MarketContext,
+    as_of: Date,
+) -> Result<EquityOptionInputs> {
+    collect_base_inputs_detailed(inst, curves, as_of).map(|(inputs, _, _, _, _)| inputs)
+}
+
 /// Collect market inputs for equity option pricing.
 ///
 /// Fetches discount curve, spot, dividend yield (with discrete dividend
@@ -594,30 +638,4 @@ pub(crate) fn adjust_spot_for_discrete_dividends(
         )));
     }
     Ok(adjusted)
-}
-
-/// Sensitivity of the escrowed (dividend-adjusted) spot to the risk-free rate.
-///
-/// With the escrowed-dividend model `S* = S − Σ D_i · e^{−r·t_i}`, the adjusted
-/// spot itself depends on `r`:
-///
-/// ```text
-/// ∂S*/∂r = Σ D_i · t_i · e^{−r·t_i}
-/// ```
-///
-/// This term is required to obtain a correct rho: the Black–Scholes `rho`
-/// computed from `S*` holds `S*` fixed and therefore misses the
-/// `∂V/∂S* · ∂S*/∂r` contribution. Total rho is
-/// `rho_total = rho_BS(S*) + delta(S*) · ∂S*/∂r`.
-///
-/// Returns `0.0` when no future dividends are present (the adjusted spot is
-/// then rate-independent). Invalid non-positive adjusted spots are rejected by
-/// [`adjust_spot_for_discrete_dividends`] before this derivative is used.
-#[must_use]
-pub(crate) fn escrowed_spot_drho(rate: f64, dividends: &[(f64, f64)]) -> f64 {
-    dividends
-        .iter()
-        .filter(|(t, _)| *t > 0.0)
-        .map(|(t, d)| d * t * (-rate * t).exp())
-        .sum()
 }

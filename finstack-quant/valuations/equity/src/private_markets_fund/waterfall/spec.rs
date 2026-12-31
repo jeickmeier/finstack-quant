@@ -82,13 +82,21 @@ pub enum PeFundWaterfallTranche {
 }
 
 /// Clawback specification for GP carry reconciliation, settled at fund end
-/// (the date of the last fund event).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+/// (or at the explicit `settlement_date` following `liquidation_date`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ClawbackSpec {
     /// Optional share of GP carry held back until settlement, as a decimal
     /// fraction in `[0, 1]` (`0.2` = 20%)
     pub holdback_decimal: Option<f64>,
+    /// Optional fund liquidation cutoff date for events included in clawback reconciliation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
+    pub liquidation_date: Option<finstack_quant_core::dates::Date>,
+    /// Optional cash settlement date for the clawback/escrow release row (must be >= `liquidation_date`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
+    pub settlement_date: Option<finstack_quant_core::dates::Date>,
 }
 
 /// Complete waterfall specification.
@@ -202,12 +210,21 @@ impl PeFundWaterfallSpec {
             }
         }
 
-        if let Some(holdback_decimal) = self.clawback.as_ref().and_then(|c| c.holdback_decimal)
-            && (!holdback_decimal.is_finite() || !(0.0..=1.0).contains(&holdback_decimal))
-        {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "clawback holdback percentage must be in [0, 1], got {holdback_decimal}"
-            )));
+        if let Some(clawback) = &self.clawback {
+            if let Some(holdback_decimal) = clawback.holdback_decimal
+                && (!holdback_decimal.is_finite() || !(0.0..=1.0).contains(&holdback_decimal))
+            {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "clawback holdback percentage must be in [0, 1], got {holdback_decimal}"
+                )));
+            }
+            if let (Some(liq), Some(settle)) = (clawback.liquidation_date, clawback.settlement_date)
+                && settle < liq
+            {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "clawback.settlement_date ({settle}) must be on or after liquidation_date ({liq})"
+                )));
+            }
         }
 
         Ok(())

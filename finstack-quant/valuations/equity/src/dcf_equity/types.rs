@@ -259,8 +259,8 @@ pub struct DilutionSecurity {
     pub name: String,
     /// Number of shares issuable upon exercise/conversion.
     pub quantity: f64,
-    /// Exercise or strike price per share (0.0 for RSUs/convertibles with no cost).
-    pub exercise_price: f64,
+    /// Exercise or strike price per share in the DCF currency (zero for RSUs/convertibles with no cost).
+    pub exercise_price: Money,
 }
 
 /// Discounted Cash Flow instrument for corporate valuation.
@@ -460,7 +460,13 @@ impl DiscountedCashFlow {
                     sec.quantity
                 )));
             }
-            if !sec.exercise_price.is_finite() || sec.exercise_price < 0.0 {
+            if sec.exercise_price.currency() != self.currency {
+                return Err(Error::CurrencyMismatch {
+                    expected: self.currency,
+                    actual: sec.exercise_price.currency(),
+                });
+            }
+            if !sec.exercise_price.amount().is_finite() || sec.exercise_price.amount() < 0.0 {
                 return Err(Error::Validation(format!(
                     "DCF '{}' dilution_securities[{}] exercise_price must be finite and non-negative, got {}",
                     self.id.as_str(),
@@ -742,26 +748,32 @@ impl DiscountedCashFlow {
         if securities.iter().any(|security| {
             !security.quantity.is_finite()
                 || security.quantity < 0.0
-                || !security.exercise_price.is_finite()
-                || security.exercise_price < 0.0
+                || security.exercise_price.currency() != self.currency
+                || !security.exercise_price.amount().is_finite()
+                || security.exercise_price.amount() < 0.0
         }) {
             return None;
         }
         if equity_value == 0.0 {
             return Some(basic);
         }
-        securities.sort_by(|left, right| left.exercise_price.total_cmp(&right.exercise_price));
+        securities.sort_by(|left, right| {
+            left.exercise_price
+                .amount()
+                .total_cmp(&right.exercise_price.amount())
+        });
         let mut shares = basic;
         let mut proceeds = 0.0;
         let mut price = equity_value / basic;
         for security in securities {
-            if price <= security.exercise_price {
+            let strike = security.exercise_price.amount();
+            if price <= strike {
                 break;
             }
             shares += security.quantity;
-            proceeds += security.quantity * security.exercise_price;
+            proceeds += security.quantity * strike;
             price = (equity_value + proceeds) / shares;
-            if !price.is_finite() || price < security.exercise_price {
+            if !price.is_finite() || price < strike {
                 return None;
             }
         }
@@ -775,8 +787,9 @@ impl DiscountedCashFlow {
     pub(super) fn diluted_shares_at_price(&self, basic: f64, price_per_share: f64) -> f64 {
         let mut diluted = basic;
         for sec in &self.dilution_securities {
-            if sec.exercise_price < price_per_share && sec.quantity > 0.0 {
-                let proceeds = sec.quantity * sec.exercise_price;
+            let strike = sec.exercise_price.amount();
+            if strike < price_per_share && sec.quantity > 0.0 {
+                let proceeds = sec.quantity * strike;
                 let shares_repurchased = proceeds / price_per_share;
                 diluted += sec.quantity - shares_repurchased;
             }

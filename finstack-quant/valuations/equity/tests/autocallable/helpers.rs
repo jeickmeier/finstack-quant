@@ -89,8 +89,16 @@ pub fn create_quarterly_autocallable(
         initial_level: Some(100.),
         past_fixings: vec![],
         instrument_pricing_overrides: seed_scenario
-            .map(|scenario| InstrumentPricingOverrides::default().with_mc_seed_scenario(scenario))
-            .unwrap_or_default(),
+            .map(|scenario| {
+                InstrumentPricingOverrides::default()
+                    .with_mc_paths(100_000)
+                    .with_mc_seed_scenario(scenario)
+            })
+            .unwrap_or_else(|| {
+                InstrumentPricingOverrides::default()
+                    .with_mc_paths(100_000)
+                    .with_mc_seed_scenario("base")
+            }),
         metric_pricing_overrides: Default::default(),
         scenario_pricing_overrides: Default::default(),
         attributes: Attributes::new(),

@@ -648,6 +648,7 @@ fn clawback_preserves_early_return_dates_with_every_holdback() {
             let spec = PeFundWaterfallSpec {
                 clawback: Some(ClawbackSpec {
                     holdback_decimal: Some(holdback),
+                    ..Default::default()
                 }),
                 tranches: smallvec::smallvec![
                     PeFundWaterfallTranche::ReturnOfCapital,
@@ -703,6 +704,7 @@ fn clawback_reconciles_later_capital_and_releases_escrow_to_lp() {
                 let spec = PeFundWaterfallSpec {
                     clawback: Some(ClawbackSpec {
                         holdback_decimal: Some(holdback),
+                        ..Default::default()
                     }),
                     tranches: smallvec::smallvec![
                         PeFundWaterfallTranche::ReturnOfCapital,
@@ -823,6 +825,7 @@ fn clawback_preserves_dated_partial_capital_and_catchup_modes() {
             let mut reconciled = plain.clone();
             reconciled.clawback = Some(ClawbackSpec {
                 holdback_decimal: Some(holdback),
+                ..Default::default()
             });
             let ledger = EquityWaterfallEngine::new(&reconciled)
                 .run(&events)
@@ -845,6 +848,7 @@ fn american_deal_carry_is_reconciled_against_whole_fund_capital() {
             style: WaterfallStyle::American,
             clawback: Some(ClawbackSpec {
                 holdback_decimal: Some(0.5),
+                ..Default::default()
             }),
             tranches: smallvec::smallvec![
                 PeFundWaterfallTranche::ReturnOfCapital,
@@ -895,6 +899,7 @@ fn american_deal_carry_is_reconciled_against_whole_fund_capital() {
 fn clawback_fund_end_overdistribution() {
     let claw = ClawbackSpec {
         holdback_decimal: None,
+        ..Default::default()
     };
 
     let spec = {
@@ -949,6 +954,7 @@ fn clawback_no_catchup_does_not_over_release() {
     // catch-up-aware replay releases only (50 − pref) × 0.2.
     let claw = ClawbackSpec {
         holdback_decimal: Some(1.0), // all carry held back until settlement
+        ..Default::default()
     };
 
     let spec = {
@@ -1051,6 +1057,7 @@ fn clawback_partial_catchup_does_not_over_release() {
     // profit × promote-share figure the old settlement formula used.
     let claw = ClawbackSpec {
         holdback_decimal: Some(1.0),
+        ..Default::default()
     };
 
     let spec = {
@@ -1114,6 +1121,7 @@ fn clawback_partial_catchup_does_not_over_release() {
 fn clawback_settles_on_the_last_event_date() {
     let claw = ClawbackSpec {
         holdback_decimal: Some(0.1),
+        ..Default::default()
     };
 
     let spec = {
@@ -1273,6 +1281,7 @@ fn out_of_range_holdback_pct_rejected_at_build() {
             let spec = PeFundWaterfallSpec {
                 clawback: Some(ClawbackSpec {
                     holdback_decimal: Some(bad),
+                    ..Default::default()
                 }),
                 tranches: smallvec::smallvec![
                     PeFundWaterfallTranche::ReturnOfCapital,
@@ -1560,4 +1569,94 @@ fn partial_catchup_credits_lp_share_toward_subsequent_promote_hurdle() {
         "promote GP split must credit Catch-Up LP allocation toward 15% hurdle: got {}, expected {expected_promote_gp}",
         promote.to_gp.amount()
     );
+}
+
+#[test]
+fn american_run_from_frozen_prefix_preserves_historical_rows() {
+    let base_spec = PeFundWaterfallSpec {
+        style: WaterfallStyle::American,
+        tranches: smallvec::smallvec![
+            PeFundWaterfallTranche::ReturnOfCapital,
+            PeFundWaterfallTranche::PromoteTier {
+                hurdle_irr: 0.0,
+                lp_share: 0.80,
+                gp_share: 0.20,
+            },
+        ],
+        ..Default::default()
+    };
+    let bumped_spec = PeFundWaterfallSpec {
+        style: WaterfallStyle::American,
+        tranches: smallvec::smallvec![
+            PeFundWaterfallTranche::ReturnOfCapital,
+            PeFundWaterfallTranche::PromoteTier {
+                hurdle_irr: 0.0,
+                lp_share: 0.70,
+                gp_share: 0.30,
+            },
+        ],
+        ..Default::default()
+    };
+    let events = vec![
+        FundEvent::contribution(
+            test_date(2022, 1, 1),
+            Money::from((1_000_i64, test_currency())),
+        )
+        .with_deal_id("DEAL-A")
+        .with_event_id("c-a1"),
+        FundEvent::distribution(
+            test_date(2023, 1, 1),
+            Money::from((1_500_i64, test_currency())),
+        )
+        .with_deal_id("DEAL-A")
+        .with_event_id("d-a1"),
+        FundEvent::contribution(
+            test_date(2022, 6, 1),
+            Money::from((1_000_i64, test_currency())),
+        )
+        .with_deal_id("DEAL-B")
+        .with_event_id("c-b1"),
+        FundEvent::distribution(
+            test_date(2024, 1, 1),
+            Money::from((1_500_i64, test_currency())),
+        )
+        .with_deal_id("DEAL-B")
+        .with_event_id("d-b1"),
+    ];
+
+    let freeze_through = test_date(2023, 6, 30);
+    let base_ledger = EquityWaterfallEngine::new(&base_spec)
+        .run(&events)
+        .expect("base american ledger");
+    let frozen_ledger = EquityWaterfallEngine::new(&bumped_spec)
+        .run_from_frozen_prefix(&events, &base_ledger, freeze_through)
+        .expect("frozen american ledger");
+
+    let frozen_base: Vec<_> = base_ledger
+        .rows
+        .iter()
+        .filter(|r| r.date <= freeze_through)
+        .collect();
+    let frozen_bumped: Vec<_> = frozen_ledger
+        .rows
+        .iter()
+        .filter(|r| r.date <= freeze_through)
+        .collect();
+    assert_eq!(frozen_base.len(), frozen_bumped.len());
+    for (b, n) in frozen_base.iter().zip(frozen_bumped.iter()) {
+        assert_eq!(b.date, n.date);
+        assert_eq!(b.deal_id, n.deal_id);
+        assert_eq!(b.tranche, n.tranche);
+        assert_eq!(b.to_lp, n.to_lp);
+        assert_eq!(b.to_gp, n.to_gp);
+    }
+
+    // Future deal B profit of 500 uses bumped 70/30 split (GP = 150, LP = 350).
+    let deal_b_promote = frozen_ledger
+        .rows
+        .iter()
+        .find(|r| r.deal_id.as_deref() == Some("DEAL-B") && r.tranche.contains("Promote"))
+        .expect("deal B promote row");
+    assert!((deal_b_promote.to_gp.amount() - 150.0).abs() < 1e-9);
+    assert!((deal_b_promote.to_lp.amount() - 350.0).abs() < 1e-9);
 }

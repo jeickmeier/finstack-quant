@@ -285,6 +285,7 @@ fn expired_first_and_second_order_greeks_are_zero_against_live_market() {
             spot: 95.0,
             settlement_date: date!(2026 - 01 - 01),
             exercised: false,
+            discharged: false,
         },
     );
     let quotes = market(0.25);

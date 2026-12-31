@@ -406,7 +406,12 @@ def build_cliquet_option() -> dict[str, Any]:
                     "initial_level": SPOT,
                     "past_fixings": [],
                     "payoff_type": "additive",
-                    "instrument_pricing_overrides": {"model_config": {"mc_paths": CLIQUET_PATHS}},
+                    "instrument_pricing_overrides": {
+                        "model_config": {
+                            "mc_paths": CLIQUET_PATHS,
+                            "mc_seed_scenario": "base",
+                        }
+                    },
                     "attributes": {"tags": ["golden", "quantlib"], "meta": {}},
                 },
             },

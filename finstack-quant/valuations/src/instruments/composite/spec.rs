@@ -5,7 +5,7 @@ use super::instrument::CompositeInstrument;
 use super::reporting::CompositeRebalanceResult;
 use super::spec_support::{
     CompositeLegSpec, CompositeMarketObservation, CompositeState, MAX_COMPOSITE_DEPTH,
-    MAX_COMPOSITE_LEGS, MIN_ABS_INPUT, RebalanceRule, WeightingMethod, convert_amount, leg_index,
+    MAX_COMPOSITE_LEGS, RebalanceRule, WeightingMethod, convert_amount, leg_index,
     normalized_scores, unit_pnl_series, validate_history,
 };
 use crate::instruments::json_loader::InstrumentJson;
@@ -237,7 +237,7 @@ impl CompositeSpec {
                     self.id
                 )));
             }
-            if !leg.score.is_finite() || leg.score.abs() <= MIN_ABS_INPUT {
+            if !leg.score.is_finite() || leg.score == 0.0 {
                 return Err(Error::Validation(format!(
                     "composite leg '{}' score must be finite and non-zero",
                     leg.instrument_id
@@ -304,7 +304,7 @@ impl CompositeSpec {
 
     fn validate_weighting(&self) -> Result<()> {
         let validate_anchor = |anchor: &InstrumentId, quantity: f64| -> Result<()> {
-            if !quantity.is_finite() || quantity.abs() <= MIN_ABS_INPUT {
+            if !quantity.is_finite() || quantity == 0.0 {
                 return Err(Error::Validation(
                     "composite anchor quantity must be finite and non-zero".to_string(),
                 ));
@@ -493,7 +493,7 @@ impl CompositeSpec {
             .collect();
         if resolved_legs
             .iter()
-            .any(|leg| !leg.quantity.is_finite() || leg.quantity.abs() <= MIN_ABS_INPUT)
+            .any(|leg| !leg.quantity.is_finite() || leg.quantity == 0.0)
         {
             return Err(Error::Validation(
                 "composite resolved quantities must be finite and non-zero".to_string(),
@@ -594,7 +594,7 @@ impl CompositeSpec {
         gross_notional: Money,
     ) -> Result<(Vec<f64>, IndexMap<String, f64>)> {
         let score_total = self.legs.iter().map(|leg| leg.score.abs()).sum::<f64>();
-        if !score_total.is_finite() || score_total <= MIN_ABS_INPUT {
+        if !score_total.is_finite() || score_total <= 0.0 {
             return Err(Error::Validation(
                 "composite absolute score total must be finite and non-zero".to_string(),
             ));
@@ -616,7 +616,7 @@ impl CompositeSpec {
                 self.reporting_currency,
                 as_of,
             )?;
-            if !converted.is_finite() || converted.abs() <= MIN_ABS_INPUT {
+            if !converted.is_finite() || converted == 0.0 {
                 return Err(Error::Validation(format!(
                     "instrument '{}' has zero or non-finite weighting notional",
                     leg.instrument_id
@@ -677,7 +677,7 @@ impl CompositeSpec {
                     as_of,
                 )?;
             }
-            if !value.is_finite() || value.abs() <= MIN_ABS_INPUT {
+            if !value.is_finite() || value == 0.0 {
                 return Err(Error::Validation(format!(
                     "metric '{}' is zero or non-finite for composite leg '{}'",
                     metric, leg.instrument_id
@@ -735,7 +735,7 @@ impl CompositeSpec {
                 )));
             }
             let volatility = annualized_volatility(sample, config.annualization_factor)?;
-            if !volatility.is_finite() || volatility <= MIN_ABS_INPUT {
+            if !volatility.is_finite() || volatility <= 0.0 {
                 return Err(Error::Validation(format!(
                     "leg '{}' has zero or non-finite unit-P&L volatility",
                     leg.instrument_id

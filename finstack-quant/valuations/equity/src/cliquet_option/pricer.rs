@@ -141,13 +141,27 @@ impl CliquetOptionMcPricer {
             &format!("CliquetOption {}", inst.id),
         )?;
 
-        let merged_cfg =
-            finstack_quant_valuations_core::instruments::pricing::monte_carlo::merged_path_config(
-                &self.config,
-                &inst.instrument_pricing_overrides,
-                &inst.id,
-                Some("base"),
-            )?;
+        let model_cfg = &inst.instrument_pricing_overrides.model_config;
+        let num_paths = model_cfg.mc_paths.ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "CliquetOption '{}' requires explicit model_config.mc_paths",
+                inst.id
+            ))
+        })?;
+        let scenario = model_cfg.mc_seed_scenario.as_deref().ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "CliquetOption '{}' requires explicit model_config.mc_seed_scenario",
+                inst.id
+            ))
+        })?;
+        let seed = finstack_quant_models::monte_carlo::seed::derive_seed(&inst.id, scenario);
+        let mut merged_cfg = self.config.clone();
+        merged_cfg.num_paths = num_paths;
+        merged_cfg.seed = seed;
+        if let Some(antithetic) = model_cfg.mc_antithetic {
+            merged_cfg.antithetic = antithetic;
+        }
+        merged_cfg.validate()?;
 
         // PiecewiseExactGbm is exact across each constant-parameter checkpoint
         // interval and CliquetCallPayoff observes only at reset_times, so
@@ -157,6 +171,20 @@ impl CliquetOptionMcPricer {
             .chain(payoff.event_times().iter().copied())
             .collect();
         let time_grid = finstack_quant_core::math::time_grid::TimeGrid::from_times(grid_times)?;
+        const MAX_TRAJECTORY_STEPS: usize = 50_000_000;
+        let trajectory_steps = num_paths
+            .checked_mul(time_grid.get_num_steps())
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(
+                    "CliquetOption MC trajectory-step budget overflow".into(),
+                )
+            })?;
+        if trajectory_steps > MAX_TRAJECTORY_STEPS {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "CliquetOption '{}' MC trajectory steps ({trajectory_steps}) exceed maximum budget {MAX_TRAJECTORY_STEPS}",
+                inst.id
+            )));
+        }
         let dates =
             finstack_quant_valuations_core::instruments::pricing::monte_carlo::observation_dates(
                 &time_grid,

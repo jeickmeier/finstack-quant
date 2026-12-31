@@ -103,7 +103,19 @@ fn m13_tiny_discrete_dividend_risk_reaches_zero_cash_schedule() {
     let curves = build_market_context(as_of, 100.0, 0.3, 0.02, 0.1);
     let mut option = base_option(date(2026, 1, 3));
     option.exercise_style = ExerciseStyle::American;
-    option.discrete_dividends = vec![(date(2025, 7, 3), 1e-6)];
+    option.discrete_dividends = vec![
+        finstack_quant_core::market_data::dividends::DividendEvent::new(
+            "div-0",
+            date(2025, 7, 3),
+            date(2025, 7, 3),
+            finstack_quant_core::money::Money::new(
+                1e-6,
+                finstack_quant_core::currency::Currency::USD,
+            )
+            .expect("div money"),
+        )
+        .expect("div event"),
+    ];
     let pv = option.value(&curves, as_of).expect("pv");
     let mut context = MetricContext::new(
         std::sync::Arc::new(option),
@@ -135,14 +147,38 @@ fn m13_implied_vol_uses_exercise_engine_and_model_clock() {
         option.exercise_style = style;
         option.day_count = DayCount::Act360;
         option.exercise_dates = Some(vec![date(2025, 7, 3), expiry]);
-        option.discrete_dividends = vec![(date(2025, 4, 3), 2.0)];
+        option.discrete_dividends = vec![
+            finstack_quant_core::market_data::dividends::DividendEvent::new(
+                "div-0",
+                date(2025, 4, 3),
+                date(2025, 4, 3),
+                finstack_quant_core::money::Money::new(
+                    2.0,
+                    finstack_quant_core::currency::Currency::USD,
+                )
+                .expect("div money"),
+            )
+            .expect("div event"),
+        ];
         option.instrument_pricing_overrides =
             InstrumentPricingOverrides::default().with_implied_volatility(0.45);
         let pv = option.value(&curves, as_of).expect("price");
-        let iv = option
-            .implied_vol(&curves, as_of, pv.amount())
-            .expect("invert");
-        assert!((iv - 0.45).abs() < 1e-7, "{style:?}: {iv}");
+        let controls =
+            finstack_quant_models::closed_form::IvControls::new(20.0, 1e-14, 150, 0.0, 1e-8)
+                .expect("iv controls");
+        if style == ExerciseStyle::European {
+            let iv = option
+                .implied_vol(&curves, as_of, pv.amount(), &controls)
+                .expect("European implied_vol round-trip");
+            assert!((iv - 0.45).abs() < 1e-7, "{style:?}: {iv}");
+        } else {
+            assert!(
+                option
+                    .implied_vol(&curves, as_of, pv.amount(), &controls)
+                    .is_err(),
+                "{style:?} implied_vol must reject non-European exercise"
+            );
+        }
     }
 }
 
@@ -157,10 +193,14 @@ fn implied_vol_uses_zero_volatility_for_the_deterministic_tree_endpoint() {
     // positive put tail is too small to represent, even though the
     // market premium has a well-resolved implied volatility.
     let price = option.value(&curves, as_of).expect("market premium");
-    let iv = option
-        .implied_vol(&curves, as_of, price.amount())
-        .expect("invert put");
-    assert!((iv - 0.20).abs() < 1e-9, "volatility {iv}");
+    let controls = finstack_quant_models::closed_form::IvControls::new(20.0, 1e-14, 150, 0.0, 1e-8)
+        .expect("iv controls");
+    assert!(
+        option
+            .implied_vol(&curves, as_of, price.amount(), &controls)
+            .is_err(),
+        "American implied_vol must reject non-European exercise"
+    );
 }
 
 #[test]
@@ -168,13 +208,19 @@ fn m13_implied_vol_rejects_invalid_inputs() {
     let as_of = date(2025, 1, 3);
     let curves = build_market_context(as_of, 100.0, 0.30, 0.02, 0.01);
     let mut option = base_option(date(2026, 1, 3));
+    let controls = finstack_quant_models::closed_form::IvControls::new(20.0, 1e-14, 150, 0.0, 1e-8)
+        .expect("iv controls");
     for price in [-1.0, f64::NAN, f64::INFINITY] {
-        assert!(option.implied_vol(&curves, as_of, price).is_err());
+        assert!(
+            option
+                .implied_vol(&curves, as_of, price, &controls)
+                .is_err()
+        );
     }
     option.quantity = -10.0;
-    assert!(option.implied_vol(&curves, as_of, 10.0).is_err());
+    assert!(option.implied_vol(&curves, as_of, 10.0, &controls).is_err());
     option.quantity = 0.0;
-    assert!(option.implied_vol(&curves, as_of, 10.0).is_err());
+    assert!(option.implied_vol(&curves, as_of, 10.0, &controls).is_err());
 }
 
 #[test]
@@ -191,8 +237,10 @@ fn implied_vol_recovers_short_position_volatility() {
         pv.amount() < 0.0,
         "short option PV should be negative, got {pv}"
     );
+    let controls = finstack_quant_models::closed_form::IvControls::new(20.0, 1e-14, 150, 0.0, 1e-8)
+        .expect("iv controls");
     let iv = option
-        .implied_vol(&curves, as_of, pv.amount())
+        .implied_vol(&curves, as_of, pv.amount(), &controls)
         .expect("short option implied vol");
     assert!((iv - 0.35).abs() < 1e-7, "short option IV: {iv}");
 }
@@ -313,7 +361,30 @@ fn discrete_vs_continuous_pricing_comparison() {
     // Create a discrete dividend option with roughly equivalent total yield
     // 2% annual on $100 over ~6 months ≈ $1 total dividends
     let mut discrete_option = base_option(expiry);
-    discrete_option.discrete_dividends = vec![(date(2025, 3, 15), 0.50), (date(2025, 6, 15), 0.50)];
+    discrete_option.discrete_dividends = vec![
+        finstack_quant_core::market_data::dividends::DividendEvent::new(
+            "div-0",
+            date(2025, 3, 15),
+            date(2025, 3, 15),
+            finstack_quant_core::money::Money::new(
+                0.50,
+                finstack_quant_core::currency::Currency::USD,
+            )
+            .expect("div money"),
+        )
+        .expect("div event"),
+        finstack_quant_core::market_data::dividends::DividendEvent::new(
+            "div-1",
+            date(2025, 6, 15),
+            date(2025, 6, 15),
+            finstack_quant_core::money::Money::new(
+                0.50,
+                finstack_quant_core::currency::Currency::USD,
+            )
+            .expect("div money"),
+        )
+        .expect("div event"),
+    ];
 
     let discrete_curves = build_market_context(as_of, 100.0, 0.25, 0.05, 0.0);
     let discrete_pv = discrete_option
@@ -341,7 +412,18 @@ fn live_american_option_rejects_zero_model_time_before_expiry() {
     option.exercise_style = ExerciseStyle::American;
     option.day_count = finstack_quant_core::dates::DayCount::ThirtyE360;
     let market = build_market_context(as_of, 105.0, 0.22, 0.03, 0.0);
-    for dividends in [vec![(expiry, 1.0)], vec![]] {
+    for dividends in [
+        vec![
+            finstack_quant_core::market_data::dividends::DividendEvent::new(
+                "div-0",
+                expiry,
+                expiry,
+                finstack_quant_core::money::Money::new(1.0, Currency::USD).expect("div money"),
+            )
+            .expect("div event"),
+        ],
+        vec![],
+    ] {
         option.discrete_dividends = dividends;
         let error = option.value(&market, as_of).expect_err("zero model time");
         assert!(error.to_string().contains("positive model time"), "{error}");

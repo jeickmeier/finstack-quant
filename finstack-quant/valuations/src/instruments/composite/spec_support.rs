@@ -23,7 +23,6 @@ use serde::{Deserialize, Serialize};
 pub const MAX_COMPOSITE_DEPTH: usize = 8;
 /// Maximum number of leg nodes permitted across one composite tree.
 pub const MAX_COMPOSITE_LEGS: usize = 64;
-pub(super) const MIN_ABS_INPUT: f64 = 1.0e-12;
 
 /// One self-contained leg in a composite specification.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
@@ -495,11 +494,7 @@ pub(super) fn normalized_scores(legs: &[CompositeLegSpec], neutralize: bool) -> 
         .filter(|leg| leg.score < 0.0)
         .map(|leg| leg.score.abs())
         .sum::<f64>();
-    if !positive.is_finite()
-        || !negative.is_finite()
-        || positive <= MIN_ABS_INPUT
-        || negative <= MIN_ABS_INPUT
-    {
+    if !positive.is_finite() || !negative.is_finite() || positive <= 0.0 || negative <= 0.0 {
         return Err(Error::Validation(
             "neutral weighting requires non-zero positive and negative score totals".to_string(),
         ));

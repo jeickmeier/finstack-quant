@@ -234,7 +234,19 @@ fn rbergomi_rejects_in_window_discrete_dividend() {
     let market = rbergomi_market(as_of, 100.0, 0.20, 0.0, 1.9, 0.1, -0.9);
 
     let mut call = rough_call(as_of, expiry, 100.0);
-    call.discrete_dividends = vec![(ex_date, 2.0)];
+    call.discrete_dividends = vec![
+        finstack_quant_core::market_data::dividends::DividendEvent::new(
+            "div-0",
+            ex_date,
+            ex_date,
+            finstack_quant_core::money::Money::new(
+                2.0,
+                finstack_quant_core::currency::Currency::USD,
+            )
+            .expect("div money"),
+        )
+        .expect("div event"),
+    ];
 
     let registry = EQUITY.pricers();
     let result = registry.price_with_metrics(
@@ -275,7 +287,19 @@ fn rbergomi_accepts_out_of_window_discrete_dividend() {
 
     for ex_date in [ex_date_past, ex_date_future] {
         let mut call = rough_call(as_of, expiry, 100.0);
-        call.discrete_dividends = vec![(ex_date, 2.0)];
+        call.discrete_dividends = vec![
+            finstack_quant_core::market_data::dividends::DividendEvent::new(
+                "div-0",
+                ex_date,
+                ex_date,
+                finstack_quant_core::money::Money::new(
+                    2.0,
+                    finstack_quant_core::currency::Currency::USD,
+                )
+                .expect("div money"),
+            )
+            .expect("div event"),
+        ];
         call.instrument_pricing_overrides.model_config.mc_paths = Some(500);
         let result = registry
             .price_with_metrics(

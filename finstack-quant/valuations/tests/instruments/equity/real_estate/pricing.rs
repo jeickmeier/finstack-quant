@@ -40,6 +40,7 @@ fn test_real_estate_dcf_pricing() {
         .noi_schedule(vec![(noi1, 100.0), (noi2, 100.0)])
         .discount_rate_opt(Some(0.10))
         .terminal_cap_rate_opt(Some(0.08))
+        .terminal_noi_opt(Some(Money::from((100_i64, Currency::USD))))
         .day_count(DayCount::Act365F)
         .attributes(Attributes::new())
         .build()
@@ -124,6 +125,7 @@ fn test_real_estate_terminal_growth_applies_to_exit_value() {
         .noi_schedule(vec![(noi1, 100.0)])
         .discount_rate_opt(Some(0.10))
         .terminal_cap_rate_opt(Some(0.08))
+        .terminal_noi_opt(Some(Money::from((102_i64, Currency::USD))))
         .terminal_growth_rate_opt(Some(0.02))
         .day_count(DayCount::Act365F)
         .attributes(Attributes::new())
@@ -153,6 +155,7 @@ fn test_real_estate_dcf_pv_identical_with_and_without_curve() {
         .noi_schedule(vec![(noi1, 100.0)])
         .discount_rate_opt(Some(0.10))
         .terminal_cap_rate_opt(Some(0.08))
+        .terminal_noi_opt(Some(Money::from((100_i64, Currency::USD))))
         .day_count(DayCount::Act365F)
         .attributes(Attributes::new())
         .build()
@@ -247,6 +250,7 @@ fn test_real_estate_custom_metrics_compute() {
         ))
         .discount_rate_opt(Some(0.10))
         .terminal_cap_rate_opt(Some(0.10))
+        .terminal_noi_opt(Some(Money::from((100_i64, Currency::USD))))
         .day_count(DayCount::Act365F)
         .attributes(Attributes::new())
         .build()
@@ -306,6 +310,7 @@ fn test_real_estate_unlevered_metrics_include_acquisition_cost_line_items() {
         ])
         .discount_rate_opt(Some(0.0))
         .terminal_cap_rate_opt(Some(0.10))
+        .terminal_noi_opt(Some(Money::from((100_i64, Currency::USD))))
         .day_count(DayCount::Act365F)
         .attributes(Attributes::new())
         .build()
@@ -378,6 +383,7 @@ fn test_real_estate_unlevered_irr_with_capex_between_noi_dates() {
         ))
         .discount_rate_opt(Some(0.08))
         .terminal_cap_rate_opt(Some(0.055))
+        .terminal_noi_opt(Some(Money::from((265_000_i64, Currency::USD))))
         .day_count(DayCount::Act365F)
         .attributes(Attributes::new())
         .build()
@@ -452,6 +458,7 @@ fn test_real_estate_sensitivities_metrics_compute_and_have_expected_signs() {
         .noi_schedule(vec![(noi1, 100.0), (noi2, 100.0)])
         .discount_rate_opt(Some(0.10))
         .terminal_cap_rate_opt(Some(0.08))
+        .terminal_noi_opt(Some(Money::from((100_i64, Currency::USD))))
         .day_count(DayCount::Act365F)
         .attributes(Attributes::new())
         .build()
@@ -502,6 +509,7 @@ fn test_levered_real_estate_equity_value_is_asset_minus_debt() {
         ))
         .discount_rate_opt(Some(0.10))
         .terminal_cap_rate_opt(Some(0.10))
+        .terminal_noi_opt(Some(Money::from((100_i64, Currency::USD))))
         .day_count(DayCount::Act365F)
         .attributes(Attributes::new())
         .build()
@@ -606,6 +614,7 @@ fn financed_property() -> (LeveredRealEstateEquity, MarketContext) {
         ))
         .discount_rate_opt(Some(0.10))
         .terminal_cap_rate_opt(Some(0.10))
+        .terminal_noi_opt(Some(Money::from((120_i64, Currency::USD))))
         .day_count(DayCount::Act365F)
         .attributes(Attributes::new())
         .build()
@@ -802,6 +811,7 @@ fn test_levered_real_estate_sensitivities_metrics_compute() {
         ))
         .discount_rate_opt(Some(0.10))
         .terminal_cap_rate_opt(Some(0.09))
+        .terminal_noi_opt(Some(Money::from((100_i64, Currency::USD))))
         .day_count(DayCount::Act365F)
         // Keep the asset curve ID distinct so the asset remains curve-free (discount_rate is used),
         // while the financing instruments can still use USD-OIS from the market.
@@ -884,6 +894,7 @@ fn build_mid_sale_dcf_asset() -> RealEstateAsset {
         ))
         .discount_rate_opt(Some(0.10))
         .terminal_cap_rate_opt(Some(0.10))
+        .terminal_noi_opt(Some(Money::from((100_i64, Currency::USD))))
         .sale_date_opt(Some(noi2))
         .day_count(DayCount::Act365F)
         .attributes(Attributes::new())
@@ -1008,6 +1019,7 @@ fn test_dscr_min_excludes_balloon_principal_at_maturity() {
         ))
         .discount_rate_opt(Some(0.10))
         .terminal_cap_rate_opt(Some(0.10))
+        .terminal_noi_opt(Some(Money::from((120_i64, Currency::USD))))
         .day_count(DayCount::Act365F)
         .attributes(Attributes::new())
         .build()
@@ -1090,6 +1102,7 @@ fn test_real_estate_validate_rejects_bad_cost_inputs() {
         .noi_schedule(vec![(noi1, 100.0)])
         .discount_rate_opt(Some(0.10))
         .terminal_cap_rate_opt(Some(0.10))
+        .terminal_noi_opt(Some(Money::from((100_i64, Currency::USD))))
         .day_count(DayCount::Act365F)
         .attributes(Attributes::new())
         .build()
@@ -1201,6 +1214,7 @@ fn cap_rate01_errors_for_dcf_without_cap_rate_dependence() {
     };
     let with_sale_price = base()
         .terminal_cap_rate_opt(Some(0.08))
+        .terminal_noi_opt(Some(Money::from((100_i64, Currency::USD))))
         .sale_date_opt(Some(date(2027, 1, 1)))
         .sale_price_opt(Some(
             Money::new(1_000.0, Currency::USD).expect("valid money fixture"),
@@ -1243,6 +1257,7 @@ fn levered_discount_rate01_equals_asset_discount_rate01() {
         .purchase_price_opt(Some(Money::new(1_000.0, Currency::USD).expect("money")))
         .discount_rate_opt(Some(0.10))
         .terminal_cap_rate_opt(Some(0.08))
+        .terminal_noi_opt(Some(Money::from((100_i64, Currency::USD))))
         .day_count(DayCount::Act365F)
         .attributes(Attributes::new())
         .build()
@@ -1358,7 +1373,11 @@ fn levered_exit_date_prepayment_sweep_is_not_double_counted() {
     let payoff = levered
         .financing_payoff_at_exit(&market, as_of)
         .expect("payoff at exit");
-    assert_eq!(payoff.amount(), 700.0);
+    assert!(
+        (payoff.amount() - 742.583_333_333_333_4).abs() < 1e-6,
+        "payoff={}",
+        payoff.amount()
+    );
 
     let equity_schedule = levered
         .cashflow_schedule(&market, as_of)
@@ -1400,6 +1419,7 @@ fn levered_exit_date_revolver_draw_and_repayment_do_not_distort_exit_flow() {
         ))
         .discount_rate_opt(Some(0.10))
         .terminal_cap_rate_opt(Some(0.10))
+        .terminal_noi_opt(Some(Money::from((120_i64, Currency::USD))))
         .day_count(DayCount::Act365F)
         .attributes(Attributes::new())
         .build()
@@ -1463,7 +1483,11 @@ fn levered_exit_date_revolver_draw_and_repayment_do_not_distort_exit_flow() {
         let payoff = levered
             .financing_payoff_at_exit(&market, as_of)
             .expect("payoff at exit");
-        assert_eq!(payoff.amount(), 500.0);
+        assert!(
+            (payoff.amount() - 530.416_666_666_666_6).abs() < 1e-6,
+            "payoff={}",
+            payoff.amount()
+        );
 
         let equity_schedule = levered
             .cashflow_schedule(&market, as_of)

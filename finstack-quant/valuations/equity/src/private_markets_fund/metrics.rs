@@ -305,10 +305,33 @@ impl MetricCalculator for Carry01Calculator {
         let fund: &PrivateMarketsFund = context.instrument_as()?;
         let as_of = context.as_of;
 
+        let base_ledger =
+            super::waterfall::EquityWaterfallEngine::new(&fund.waterfall_spec).run(&fund.events)?;
         let pv_for = |spec: PeFundWaterfallSpec| -> Result<f64> {
-            let mut bumped_fund = fund.clone();
-            bumped_fund.waterfall_spec = spec;
-            Ok(bumped_fund.value(context.curves.as_ref(), as_of)?.amount())
+            let bumped_ledger = super::waterfall::EquityWaterfallEngine::new(&spec)
+                .run_from_frozen_prefix(&fund.events, &base_ledger, as_of)?;
+            let future_flows: Vec<(
+                finstack_quant_core::dates::Date,
+                finstack_quant_core::money::Money,
+            )> = bumped_ledger
+                .lp_cashflows()?
+                .into_iter()
+                .filter(|(d, _)| *d > as_of)
+                .collect();
+            let nav = fund
+                .unrealized_nav
+                .unwrap_or_else(|| finstack_quant_core::money::Money::from((0_i64, fund.currency)));
+            let future_pv = if let Some(ref discount_curve_id) = fund.discount_curve_id {
+                let disc = context.curves.get_discount(discount_curve_id.as_str())?;
+                if future_flows.is_empty() {
+                    return Ok(nav.amount());
+                }
+                finstack_quant_core::cashflow::npv(disc.as_ref(), as_of, &future_flows, false)?
+            } else {
+                let total: f64 = future_flows.iter().map(|(_, m)| m.amount()).sum();
+                finstack_quant_core::money::Money::new(total, fund.currency)?
+            };
+            Ok(future_pv.checked_add(nav)?.amount())
         };
 
         let can_up = can_bump(&fund.waterfall_spec, CARRY_BUMP);
@@ -391,13 +414,37 @@ impl MetricCalculator for Hurdle01Calculator {
         let fund: &PrivateMarketsFund = context.instrument_as()?;
         let as_of = context.as_of;
 
-        let mut fund_up = fund.clone();
-        fund_up.waterfall_spec = hurdle_bumped_spec(&fund.waterfall_spec, HURDLE_BUMP);
-        let pv_up = fund_up.value(context.curves.as_ref(), as_of)?.amount();
+        let base_ledger =
+            super::waterfall::EquityWaterfallEngine::new(&fund.waterfall_spec).run(&fund.events)?;
+        let pv_for = |spec: PeFundWaterfallSpec| -> Result<f64> {
+            let bumped_ledger = super::waterfall::EquityWaterfallEngine::new(&spec)
+                .run_from_frozen_prefix(&fund.events, &base_ledger, as_of)?;
+            let future_flows: Vec<(
+                finstack_quant_core::dates::Date,
+                finstack_quant_core::money::Money,
+            )> = bumped_ledger
+                .lp_cashflows()?
+                .into_iter()
+                .filter(|(d, _)| *d > as_of)
+                .collect();
+            let nav = fund
+                .unrealized_nav
+                .unwrap_or_else(|| finstack_quant_core::money::Money::from((0_i64, fund.currency)));
+            let future_pv = if let Some(ref discount_curve_id) = fund.discount_curve_id {
+                let disc = context.curves.get_discount(discount_curve_id.as_str())?;
+                if future_flows.is_empty() {
+                    return Ok(nav.amount());
+                }
+                finstack_quant_core::cashflow::npv(disc.as_ref(), as_of, &future_flows, false)?
+            } else {
+                let total: f64 = future_flows.iter().map(|(_, m)| m.amount()).sum();
+                finstack_quant_core::money::Money::new(total, fund.currency)?
+            };
+            Ok(future_pv.checked_add(nav)?.amount())
+        };
 
-        let mut fund_down = fund.clone();
-        fund_down.waterfall_spec = hurdle_bumped_spec(&fund.waterfall_spec, -HURDLE_BUMP);
-        let pv_down = fund_down.value(context.curves.as_ref(), as_of)?.amount();
+        let pv_up = pv_for(hurdle_bumped_spec(&fund.waterfall_spec, HURDLE_BUMP))?;
+        let pv_down = pv_for(hurdle_bumped_spec(&fund.waterfall_spec, -HURDLE_BUMP))?;
 
         // Scenarios are ±1bp; return the PV change for one basis point.
         // Higher hurdle typically benefits LPs (more preferred return before GP carry)

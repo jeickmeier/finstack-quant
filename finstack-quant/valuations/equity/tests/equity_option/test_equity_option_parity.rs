@@ -66,6 +66,7 @@ fn create_option(expiry: Date, option_type: OptionType) -> EquityOption {
         option_type,
         exercise_style: ExerciseStyle::European,
         expiry,
+        payment_date: None,
         quantity: 1.0,
         currency: Currency::USD,
         day_count: DayCount::Act365F,

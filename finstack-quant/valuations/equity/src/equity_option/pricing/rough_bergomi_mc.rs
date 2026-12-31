@@ -7,7 +7,6 @@ use super::{ModelInputs, stochastic_vol_inputs};
 use crate::equity_option::types::EquityOption;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::{scale_mul_exp, summation::scaled_sum};
 use finstack_quant_core::money::Money;
 use finstack_quant_models::monte_carlo::{
@@ -211,7 +210,7 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughBergomi
             instrument,
             finstack_quant_valuations_core::pricer::InstrumentType::EquityOption,
         )?;
-        let (spot, r, q, t) = match stochastic_vol_inputs(
+        let (spot, r, q, t, payment_date, payment_df) = match stochastic_vol_inputs(
             equity_option,
             market,
             as_of,
@@ -227,7 +226,14 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughBergomi
                     ),
                 );
             }
-            ModelInputs::Live(inputs) => (inputs.spot, inputs.r, inputs.q, inputs.t_vol),
+            ModelInputs::Live(inputs) => (
+                inputs.spot,
+                inputs.r,
+                inputs.q,
+                inputs.t_vol,
+                inputs.payment_date,
+                inputs.payment_df,
+            ),
         };
 
         let err_ctx = finstack_quant_valuations_core::pricer::PricingErrorContext::from_instrument(
@@ -307,10 +313,7 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughBergomi
 
         let quantity = equity_option.quantity;
         let strike = equity_option.strike;
-        let df = market
-            .get_discount(equity_option.discount_curve_id.as_str())
-            .and_then(|c| c.df_between_dates(as_of, equity_option.expiry))
-            .map_err(map_error)?;
+        let df = payment_df;
         let shift = if parity {
             finstack_quant_core::math::summation::scaled_dot(&[df, -df], &[forward, strike])
                 .map_err(map_error)?
@@ -351,7 +354,7 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughBergomi
         let mut config =
             McEngineConfig::new(num_paths, time_grid, parallel, paired).process_params(metadata);
         config.seed = Some(seed_val);
-        config.settlement_date = Some(equity_option.expiry);
+        config.settlement_date = Some(payment_date);
         let estimate = McEngine::new(config)
             .price(McPricingInputs {
                 rng: &PhiloxRng::with_stream(seed_val, 0),

@@ -156,26 +156,44 @@ fn rolled_asian_rejects_an_unrepresentable_positive_premium() {
 }
 
 #[test]
-fn autocallable_theta_records_strike_level_and_fixing_inside_the_roll() {
+fn autocallable_theta_rejects_synthesizing_unrecorded_fixings_on_roll() {
     let as_of = date!(2024 - 03 - 28);
+    let rolled = date!(2024 - 03 - 29);
     let mut note = Autocallable::example().expect("example autocallable");
     note.initial_level = None;
     note.strike_setting_date = Some(as_of);
-    let (observed, theta, pv) = check_one_day_roll(&note, as_of, date!(2024 - 03 - 29), 102_000.0);
-    // The held spot meets the first call barrier exactly. USD 100,000 par and
-    // the 2% coupon settle on March 29, leaving no note value after the roll.
-    assert_eq!(pv, 0.0);
-    // Converged 2M-path GBM regression pin
-    // (100k-path production MC SE ~ 2.49 USD; 6-SE tolerance = 15 USD) of the
-    // opening value 103,140.0954: the holder receives 102,000 for it.
-    let expected = -1_140.095_400_504_01_f64;
-    assert!((theta - expected).abs() <= 15.0, "{theta}");
-    let rolled = observed
-        .as_any()
-        .downcast_ref::<Autocallable>()
-        .expect("autocall state");
-    assert_eq!(rolled.initial_level, Some(SPOT));
-    assert_eq!(rolled.past_fixings, [(date!(2024 - 03 - 29), SPOT)]);
+    note.instrument_pricing_overrides = note
+        .instrument_pricing_overrides
+        .with_mc_paths(100_000)
+        .with_mc_seed_scenario("base");
+    let opening = market(as_of);
+    assert!(
+        note.theta_observed_state(&opening, as_of, rolled, note.default_model())
+            .expect("no synthetic observation")
+            .is_none(),
+        "autocallable must not fabricate unrecorded fixings from held spot"
+    );
+    let mut rolled_market = opening.condition(rolled).expect("roll market");
+    rolled_market
+        .roll_volatility_clocks(as_of, rolled)
+        .expect("hold quoted tenors");
+    assert!(
+        note.value(&rolled_market, rolled).is_err(),
+        "missing fixing must fail ordinary pricing"
+    );
+    // Explicitly recorded strike and call-barrier fixing settle at par + 2% coupon.
+    note.initial_level = Some(SPOT);
+    note.past_fixings = vec![(rolled, SPOT)];
+    note.observations[0].coupon_status =
+        Some(finstack_quant_valuations::instruments::PaymentDisposition::Discharged);
+    note.principal_status =
+        Some(finstack_quant_valuations::instruments::PaymentDisposition::Discharged);
+    assert_eq!(
+        note.value(&rolled_market, rolled)
+            .expect("settled")
+            .amount(),
+        0.0
+    );
 }
 
 fn cliquet_roll_after_observation(option: &CliquetOption) -> (f64, f64) {
@@ -211,37 +229,28 @@ fn cliquet_roll_after_observation(option: &CliquetOption) -> (f64, f64) {
 }
 
 #[test]
-fn cliquet_theta_records_crossed_resets_and_requires_opening_history() {
+fn cliquet_theta_requires_opening_history_and_does_not_synthesize_resets() {
     let as_of = date!(2024 - 03 - 29);
     let mut option = CliquetOption::example().expect("example cliquet");
     option.initial_level = Some(95.0);
     option.past_fixings.clear();
-    assert!(option.value(&market(as_of), as_of).is_err());
+    option.instrument_pricing_overrides = option
+        .instrument_pricing_overrides
+        .with_mc_paths(100_000)
+        .with_mc_seed_scenario("base");
     let before = date!(2024 - 03 - 28);
-    let (observed, reset_theta, reset_pv) = check_one_day_roll(&option, before, as_of, 0.0);
-    // Independent call spreads on gross returns with strikes 1 and 1.05.
-    // On Mar 28 the first forward includes spot / initial level = 100 / 95.
-    // Reset days are 1, 92, 186 and 278 ACT/365F. After fixing at spot,
-    // the first return locks 5% and the remaining forwards are unchanged.
-    // Hagan–West discounting gives opening USD 10,506.86072199704.
-    // Integrating paired payoff differences over the shared GBM normals
-    // gives USD 3.843 standard error for this roll (100,000 pairs).
+    let opening = market(before);
+    assert!(option.value(&market(as_of), as_of).is_err());
     assert!(
-        (reset_pv - 10_818.123_186_370_18).abs() <= 30.0,
-        "{reset_pv}"
+        option
+            .theta_observed_state(&opening, before, as_of, option.default_model())
+            .expect("no synthetic observation")
+            .is_none(),
+        "cliquet must not fabricate unrecorded reset fixings from held spot"
     );
-    assert!(
-        (reset_theta - 311.262_464_373_14).abs() <= 24.0,
-        "{reset_theta}"
-    );
-    let rolled = observed
-        .as_any()
-        .downcast_ref::<CliquetOption>()
-        .expect("cliquet state");
-    assert_eq!(rolled.initial_level, Some(95.0));
-    assert_eq!(rolled.past_fixings, [(as_of, SPOT)]);
 
-    let (theta, pv) = cliquet_roll_after_observation(rolled);
+    option.past_fixings = vec![(as_of, SPOT)];
+    let (theta, pv) = cliquet_roll_after_observation(&option);
     // Fresh Mar 29 close. The first live period shortens from 91 to 90
     // days. Closed-form spreads give opening USD 10,818.11431948239.
     // The paired PV standard error is USD 4.062. For theta, 36- and
@@ -259,21 +268,12 @@ fn cliquet_theta_after_the_first_reset_locks_the_global_cap() {
     let mut option = CliquetOption::example().expect("example cliquet");
     option.initial_level = Some(95.0);
     option.global_cap = 0.025;
-    let before = date!(2024 - 03 - 28);
-    let observed = option
-        .theta_observed_state(
-            &market(before),
-            before,
-            date!(2024 - 03 - 29),
-            option.default_model(),
-        )
-        .expect("roll into reset date")
-        .expect("first reset");
-    let rolled = observed
-        .as_any()
-        .downcast_ref::<CliquetOption>()
-        .expect("cliquet state");
-    let (theta, pv) = cliquet_roll_after_observation(rolled);
+    option.past_fixings = vec![(date!(2024 - 03 - 29), SPOT)];
+    option.instrument_pricing_overrides = option
+        .instrument_pricing_overrides
+        .with_mc_paths(100_000)
+        .with_mc_seed_scenario("base");
+    let (theta, pv) = cliquet_roll_after_observation(&option);
     // The first 5% locked gain exceeds the 2.5% global cap. The 0% local
     // floor guarantees USD 2,500 on Dec 31 on every remaining path.
     // Offline Hagan–West discounting at 277 and 276 ACT/365F days.

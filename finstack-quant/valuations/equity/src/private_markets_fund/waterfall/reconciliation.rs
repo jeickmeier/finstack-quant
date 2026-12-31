@@ -189,10 +189,12 @@ impl<'a> EquityWaterfallEngine<'a> {
             total_amount: Money::new(total_distributions, currency)?,
             initial_lp_unreturned: total_contributions,
             initial_gp_carry: 0.0,
+            initial_escrow: 0.0,
             lp_distributed_cum_before: 0.0,
             all_events: &history,
             prior_rows: &timing_rows,
             allocation_date: as_of,
+            event_id: None,
             currency,
         })?;
         let reconciled_carry: f64 = reconciled.iter().map(|row| row.to_gp.amount()).sum();
@@ -200,19 +202,22 @@ impl<'a> EquityWaterfallEngine<'a> {
     }
 
     /// Settle from existing escrow first, then recover overpaid carry from GP.
-    /// A positive GP release cannot exceed the cash actually held: this clause
-    /// does not authorize recalling distributions already paid to LPs.
-    pub(super) fn settle_clawback_as_of(
+    /// `liquidation_date` bounds the events included in the reconciliation;
+    /// `settlement_date` stamps the cash release/recovery row. A positive GP
+    /// release cannot exceed the cash actually held: this clause does not
+    /// authorize recalling distributions already paid to LPs.
+    pub(super) fn settle_clawback_split(
         &self,
         events: &[FundEvent],
         ledger_rows: &mut Vec<AllocationRow>,
+        liquidation_date: Date,
         settlement_date: Date,
         lp_unreturned: f64,
     ) -> finstack_quant_core::Result<()> {
         let last_row = ledger_rows
             .iter()
             .enumerate()
-            .filter(|(_, row)| row.date <= settlement_date)
+            .filter(|(_, row)| row.date <= liquidation_date)
             .max_by_key(|(index, row)| (row.date, *index))
             .map(|(_, row)| row.clone());
         let Some(last_row) = last_row else {
@@ -221,28 +226,28 @@ impl<'a> EquityWaterfallEngine<'a> {
         let currency = last_row.to_gp.currency();
         let paid_lp: f64 = ledger_rows
             .iter()
-            .filter(|row| row.date <= settlement_date)
+            .filter(|row| row.date <= liquidation_date)
             .map(|row| row.to_lp.amount())
             .sum();
         let paid_gp: f64 = ledger_rows
             .iter()
-            .filter(|row| row.date <= settlement_date)
+            .filter(|row| row.date <= liquidation_date)
             .map(|row| row.to_gp.amount())
             .sum();
         let proceeds: f64 = events
             .iter()
             .filter(|event| {
-                event.date <= settlement_date && event.kind != FundEventKind::Contribution
+                event.date <= liquidation_date && event.kind != FundEventKind::Contribution
             })
             .map(|event| event.amount.amount())
             .sum();
         let escrow = (proceeds - paid_lp - paid_gp).max(0.0);
         let allowed_gp = self
-            .allowed_gp_total_as_of(events, ledger_rows, settlement_date)?
+            .allowed_gp_total_as_of(events, ledger_rows, liquidation_date)?
             .min(paid_gp + escrow);
         let delta_gp = allowed_gp - paid_gp;
         let delta_lp = escrow - delta_gp;
-        if delta_gp.abs() <= 1e-9 && delta_lp.abs() <= 1e-9 {
+        if delta_gp == 0.0 && delta_lp == 0.0 && escrow == 0.0 {
             return Ok(());
         }
         let mut flows = self.lp_net_history(events, ledger_rows, settlement_date)?;
@@ -250,16 +255,23 @@ impl<'a> EquityWaterfallEngine<'a> {
             settlement_date,
             Money::from_model_value(delta_lp, currency)?,
         ));
+        let note = if delta_gp < 0.0 {
+            "Recovery due: fund-level clawback exceeds escrow"
+        } else {
+            "Fund-level clawback and escrow release"
+        };
         let settlement_row = AllocationRow {
             date: settlement_date,
+            event_id: None,
             deal_id: None,
             tranche: Arc::from("Clawback Settlement"),
             to_lp: Money::from_model_value(delta_lp, currency)?,
             to_gp: Money::from_model_value(delta_gp, currency)?,
+            escrow_balance: Money::from((0_i64, currency)),
             lp_unreturned: Money::from_model_value((lp_unreturned - delta_lp).max(0.0), currency)?,
             gp_carry_cum: Money::from_model_value(allowed_gp, currency)?,
             lp_irr_to_date: self.calculate_lp_irr_to_date(&flows)?,
-            note: Some(Arc::from("Fund-level clawback and escrow release")),
+            note: Some(Arc::from(note)),
         };
         ledger_rows.push(settlement_row);
         Ok(())

@@ -98,6 +98,9 @@ pub struct EquityOptionExercise {
     pub settlement_date: Date,
     /// Whether the option was exercised or automatically assigned.
     pub exercised: bool,
+    /// Proof that an exercised obligation has been settled/discharged (required when `as_of > settlement_date`).
+    #[serde(default)]
+    pub discharged: bool,
 }
 
 impl EquityOptionExercise {
@@ -116,7 +119,15 @@ impl EquityOptionExercise {
             spot,
             settlement_date,
             exercised,
+            discharged: false,
         }
+    }
+
+    /// Mark this exercise record as discharged after settlement completed.
+    #[must_use]
+    pub fn with_discharged(mut self, discharged: bool) -> Self {
+        self.discharged = discharged;
+        self
     }
 }
 
@@ -147,6 +158,12 @@ pub struct EquityOption {
     /// Option expiry date
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub expiry: Date,
+    /// Optional contractual cash payment date `P >= expiry` (defaults to `expiry` when unset).
+    ///
+    /// European models discount the payoff fixed at `expiry` using `D(as_of, P)` instead of `D(as_of, expiry)`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
+    pub payment_date: Option<Date>,
     /// Number of underlying units the option is written on; PV and Greeks scale linearly with it.
     pub quantity: f64,
     /// Currency of the strike, premium and present value.
@@ -192,18 +209,7 @@ pub struct EquityOption {
     /// this yield to exclude the scheduled cash. European Black pricing uses
     /// the discounted-cash adjustment and sets the yield to zero.
     pub div_yield_id: Option<PriceId>,
-    /// Optional discrete dividend schedule for more accurate pricing.
-    ///
-    /// Positive per-share cash amounts in increasing ex-date order.
-    /// This dated pair represents payment on the ex date. Spot at the
-    /// valuation date and the expiry payoff both use the ex phase.
-    ///
-    /// European Black subtracts the present value of future cash through
-    /// expiry from spot and uses zero yield for that cash approximation.
-    /// American and Bermudan trees keep every supplied future amount in
-    /// the reserve, through the later of expiry and the final ex date.
-    /// Cash after expiry remains in terminal spot and reduces the
-    /// effective Leisen–Reimer strike. Yield is residual to these amounts.
+    /// Optional explicit discrete cash dividend events (`event_id`, `ex_date`, `pay_date`, `amount`).
     ///
     /// # Reference
     ///
@@ -211,8 +217,7 @@ pub struct EquityOption {
     ///   discrete dividend problem"
     #[builder(default)]
     #[serde(default)]
-    #[schemars(with = "Vec<(finstack_quant_core::wire::DateWire, f64)>")]
-    pub discrete_dividends: Vec<(Date, f64)>,
+    pub discrete_dividends: Vec<finstack_quant_core::market_data::dividends::DividendEvent>,
     /// Exercise schedule for Bermudan options.
     ///
     /// Required when `exercise_style` is `Bermudan`. Each date represents a time
@@ -294,17 +299,24 @@ impl EquityOption {
                 "EquityOption.quantity must be non-zero".into(),
             ));
         }
-        for (_, amount) in &self.discrete_dividends {
-            validation::validate_f64_positive(*amount, "equity option discrete dividend")?;
-        }
-        if self
-            .discrete_dividends
-            .windows(2)
-            .any(|window| window[0].0 >= window[1].0)
+        if let Some(payment_date) = self.payment_date
+            && payment_date < self.expiry
         {
-            return Err(finstack_quant_core::Error::Validation(
-                "Equity option discrete dividend dates must be strictly increasing".into(),
-            ));
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "EquityOption '{}' payment_date ({payment_date}) must be on or after expiry ({})",
+                self.id, self.expiry
+            )));
+        }
+        crate::underlying::validate_dividend_events(
+            &self.discrete_dividends,
+            self.currency,
+            &format!("EquityOption '{}'", self.id),
+        )?;
+        for event in &self.discrete_dividends {
+            validation::validate_f64_positive(
+                event.get_amount().amount(),
+                "equity option discrete dividend",
+            )?;
         }
         if self.exercise_style == ExerciseStyle::Bermudan {
             let Some(dates) = self.exercise_dates.as_deref() else {
@@ -474,31 +486,41 @@ impl EquityOption {
         })
     }
 
-    /// Recover decimal volatility annualized on the option's model day count using its exercise and dividend model.
+    /// Recover decimal annual volatility for a live European Black–Scholes option
+    /// using the shared bounded solver with explicit [`IvControls`].
     ///
     /// # Arguments
     ///
-    /// * `market` - Spot, dividend and discount inputs; trial volatility replaces any surface or scalar volatility override.
+    /// * `market` - Spot, dividend and discount inputs; the solver uses `black_scholes` carry and payment discounting.
     /// * `as_of` - Valuation date, strictly before expiry and any observed exercise.
     /// * `target_price` - Observed option premium: finite total trade PV in the notional currency, including the signed contract multiplier (non-negative for long positions, non-positive for short positions).
+    /// * `controls` - Explicit volatility search bounds, iteration budget, and paired gross + OTM time-value replay tolerances.
     ///
     /// # Errors
-    /// Returns a validation error for non-finite or zero quantity, settled exercise, non-finite or sign-mismatched prices, or an unidentifiable deterministic limit; propagates market, pricing and convergence errors.
+    ///
+    /// Returns a validation error for non-European exercise, non-finite or zero quantity, settled exercise, non-finite or sign-mismatched prices, or replay failures; propagates market and convergence errors.
     pub fn implied_vol(
         &self,
         market: &finstack_quant_core::market_data::context::MarketContext,
         as_of: finstack_quant_core::dates::Date,
         target_price: f64,
+        controls: &finstack_quant_models::closed_form::IvControls,
     ) -> finstack_quant_core::Result<f64> {
-        use finstack_quant_core::{Error, math::solver::BrentSolver};
+        use finstack_quant_core::Error;
+        use finstack_quant_models::closed_form::{OptionModel, implied_vol as solve_iv};
+        if self.exercise_style != ExerciseStyle::European {
+            return Err(Error::Validation(
+                "equity implied_vol requires a live European Black-Scholes option".into(),
+            ));
+        }
         let quantity = self.quantity;
         if !target_price.is_finite() || !quantity.is_finite() || quantity == 0.0 {
             return Err(Error::Validation(
                 "equity implied vol requires finite PV and finite non-zero quantity".into(),
             ));
         }
-        let target = target_price / quantity;
-        if !target.is_finite() || target < 0.0 {
+        let target_unit = target_price / quantity;
+        if !target_unit.is_finite() || target_unit < 0.0 {
             return Err(Error::Validation(
                 "equity implied vol requires target_price to match the sign of quantity".into(),
             ));
@@ -508,49 +530,25 @@ impl EquityOption {
                 "equity implied vol requires a live, unexercised option".into(),
             ));
         }
-        let price = |sigma: f64| {
-            let mut trial = self.clone();
-            trial.instrument_pricing_overrides = trial
-                .instrument_pricing_overrides
-                .with_implied_volatility(sigma);
-            super::pricing::compute_pv(&trial, market, as_of).map(|pv| pv.amount() / quantity)
+        let inputs = super::pricing::collect_base_inputs_for_iv(self, market, as_of)?;
+        let payment_scale = inputs.payment_scale();
+        if !payment_scale.is_finite() || payment_scale <= 0.0 {
+            return Err(Error::Validation(
+                "equity implied vol requires positive finite payment_scale (D(V,P) / D(V,E))"
+                    .into(),
+            ));
+        }
+        // Convert observed payment-date premium back to expiry-date Black-Scholes premium.
+        let target_fixing = target_unit / payment_scale;
+        let model = OptionModel::BlackScholes {
+            spot: inputs.spot,
+            strike: self.strike,
+            rate: inputs.r,
+            div_yield: inputs.q,
+            expiry: inputs.t_vol,
+            is_call: self.option_type == OptionType::Call,
         };
-        // A tiny positive volatility can have an unrepresentable tail.
-        // Evaluate the deterministic endpoint on its own pricing branch.
-        let low = price(0.0)?;
-        let tolerance = 1e-10 * target.abs().max(1.0);
-        if target <= low + tolerance {
-            return Err(Error::Validation("equity implied vol target is below or indistinguishable from the deterministic price".into()));
-        }
-        const VOL_TOL: f64 = 1e-12;
-        let mut lower = 0.0;
-        let mut upper = 1.0;
-        while upper < 8.0 && price(upper)? < target {
-            lower = upper;
-            upper *= 2.0;
-        }
-        // Keep the first secant inside a factor-of-two bracket. For a deep
-        // OTM quote a secant from zero can probe a premium below f64 range.
-        while lower == 0.0 && upper > VOL_TOL {
-            let mid = upper * 0.5;
-            if price(mid)? <= target {
-                lower = mid;
-            } else {
-                upper = mid;
-            }
-        }
-        let sigma = BrentSolver::new(VOL_TOL, 100)?.solve_in_bracket(
-            |sigma| price(sigma).map(|pv| pv - target),
-            lower,
-            upper,
-        )?;
-        let residual = price(sigma)? - target;
-        if residual.abs() > tolerance {
-            return Err(Error::Validation(format!(
-                "equity implied vol residual {residual} exceeds {tolerance}"
-            )));
-        }
-        Ok(sigma)
+        solve_iv(&model, target_fixing, controls)
     }
 }
 
@@ -863,28 +861,8 @@ impl finstack_quant_valuations_core::instruments::Instrument for EquityOption {
             }
             return Ok(Some(Box::new(held)));
         }
-        if !hold.observations {
-            return Ok(None);
-        }
-        let spot =
-            finstack_quant_valuations_core::instruments::pricing::market_inputs::scalar_price_amount(
-                market.get_price(&self.spot_id)?,
-                self.currency,
-            )?;
-        let in_the_money = match self.option_type {
-            OptionType::Call => spot > self.strike,
-            OptionType::Put => spot < self.strike,
-        };
-        let settlement_date = self
-            .exercise
-            .map_or(self.expiry, |state| state.settlement_date.max(self.expiry));
-        held.exercise = Some(EquityOptionExercise::new(
-            self.expiry,
-            spot,
-            settlement_date,
-            in_the_money,
-        ));
-        Ok(Some(Box::new(held)))
+        // Do not synthesize an exercise decision or same-day settlement from held spot.
+        Ok(None)
     }
 
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();

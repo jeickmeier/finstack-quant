@@ -137,7 +137,7 @@ impl Default for EquityOptionHestonPdePricer {
 /// A settled value, or the unit option and its Heston parameters.
 enum UnitProblem {
     Settled(Money),
-    Live(OptionContractParams, HestonParams),
+    Live(OptionContractParams, HestonParams, f64),
 }
 
 /// Unit value of the option: known without a grid, or a solved one.
@@ -185,13 +185,14 @@ impl EquityOptionHestonPdePricer {
         as_of: Date,
     ) -> std::result::Result<Money, PricingError> {
         let context = PricingErrorContext::from_instrument(inst).model(ModelKey::PdeAdi2D);
-        let (contract, params) = match Self::unit_problem(inst, market, as_of)? {
+        let (contract, params, payment_scale) = match Self::unit_problem(inst, market, as_of)? {
             UnitProblem::Settled(value) => return Ok(value),
-            UnitProblem::Live(contract, params) => (contract, params),
+            UnitProblem::Live(contract, params, payment_scale) => (contract, params, payment_scale),
         };
         let price = self
             .price_unit(&contract, &params)
-            .map_err(|error| PricingError::from_core(error, context.clone()))?;
+            .map_err(|error| PricingError::from_core(error, context.clone()))?
+            * payment_scale;
         Money::from_model_value(price * inst.quantity, inst.currency)
             .map_err(|error| PricingError::from_core(error, context))
     }
@@ -204,15 +205,18 @@ impl EquityOptionHestonPdePricer {
         market: &MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<Option<PdeGreeks>> {
-        let UnitProblem::Live(contract, params) = Self::unit_problem(inst, market, as_of)? else {
+        let UnitProblem::Live(contract, params, payment_scale) =
+            Self::unit_problem(inst, market, as_of)?
+        else {
             return Ok(None);
         };
         let UnitSolution::Solved(solved) = self.solve_unit(&contract, &params)? else {
             return Ok(None);
         };
+        let (d1, d2) = solved.log_spot_derivatives()?;
         Ok(Some(PdeGreeks::from_log_spot(
-            checked_pde_value(solved.unit_price(), &contract)?,
-            solved.log_spot_derivatives()?,
+            checked_pde_value(solved.unit_price(), &contract)? * payment_scale,
+            (d1 * payment_scale, d2 * payment_scale),
             contract.spot,
             inst.quantity,
         )))
@@ -223,10 +227,16 @@ impl EquityOptionHestonPdePricer {
         market: &MarketContext,
         as_of: Date,
     ) -> std::result::Result<UnitProblem, PricingError> {
-        let (spot, r, q, t) =
+        let (spot, r, q, t, payment_scale) =
             match stochastic_vol_inputs(inst, market, as_of, ModelKey::PdeAdi2D, "Heston PDE")? {
                 ModelInputs::Settled(pv) => return Ok(UnitProblem::Settled(pv)),
-                ModelInputs::Live(inputs) => (inputs.spot, inputs.r, inputs.q, inputs.t_vol),
+                ModelInputs::Live(inputs) => (
+                    inputs.spot,
+                    inputs.r,
+                    inputs.q,
+                    inputs.t_vol,
+                    inputs.payment_scale(),
+                ),
             };
         let context = PricingErrorContext::from_instrument(inst).model(ModelKey::PdeAdi2D);
         let contract = OptionContractParams {
@@ -242,7 +252,7 @@ impl EquityOptionHestonPdePricer {
             &inst.underlying_ticker,
         )
             .map_err(|error| PricingError::from_core(error, context))?;
-        Ok(UnitProblem::Live(contract, params))
+        Ok(UnitProblem::Live(contract, params, payment_scale))
     }
 
     fn price_unit(
@@ -475,7 +485,19 @@ mod tests {
     fn heston_pde_rejects_future_discrete_dividend() {
         let as_of = date(2025, 1, 1);
         let mut inst = option(date(2026, 1, 1));
-        inst.discrete_dividends = vec![(date(2025, 7, 1), 2.0)];
+        inst.discrete_dividends = vec![
+            finstack_quant_core::market_data::dividends::DividendEvent::new(
+                "div-0",
+                date(2025, 7, 1),
+                date(2025, 7, 1),
+                finstack_quant_core::money::Money::new(
+                    2.0,
+                    finstack_quant_core::currency::Currency::USD,
+                )
+                .expect("div money"),
+            )
+            .expect("div event"),
+        ];
 
         let err = EquityOptionHestonPdePricer::default()
             .price_internal(&inst, &market(as_of), as_of)

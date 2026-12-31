@@ -290,8 +290,23 @@ fn pde_greeks_cover_position_size_sign_and_cash_dividends() {
     let mut option = share_call(365);
     option.quantity = -250.0;
     option.discrete_dividends = [120, 300]
-        .map(|days| (AS_OF + Duration::days(days), 3.0))
-        .to_vec();
+        .into_iter()
+        .enumerate()
+        .map(|(i, days)| {
+            let d = AS_OF + Duration::days(days);
+            finstack_quant_core::market_data::dividends::DividendEvent::new(
+                format!("div-{i}"),
+                d,
+                d,
+                finstack_quant_core::money::Money::new(
+                    3.0,
+                    finstack_quant_core::currency::Currency::USD,
+                )
+                .expect("div money"),
+            )
+            .expect("div event")
+        })
+        .collect();
     assert_greeks(
         "cash dividends",
         &option,

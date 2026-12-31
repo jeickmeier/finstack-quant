@@ -16,11 +16,13 @@ struct Basis;
 impl MetricCalculator for Basis {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let future: &crate::equity_future::EquityFuture = context.instrument_as()?;
-        let futures_price = future
-            .terms
-            .resolve_mark(future.id.as_str(), context.as_of, || {
-                future.fair_price(&context.curves, context.as_of)
-            })?;
+        if future.terms.quoted_price.is_some() || future.terms.settlement_price.is_some() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "EquityFuture '{}' basis requires an unquoted live model mark; quoted/settlement marks cannot be subtracted from live spot without timestamp alignment",
+                future.id
+            )));
+        }
+        let futures_price = future.fair_price(&context.curves, context.as_of)?;
         let spot =
             finstack_quant_valuations_core::instruments::pricing::market_inputs::scalar_price_amount(
                 context.curves.get_price(&future.spot_id)?,

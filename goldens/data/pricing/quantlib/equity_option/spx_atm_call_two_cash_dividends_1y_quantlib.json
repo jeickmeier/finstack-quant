@@ -19,14 +19,24 @@
         "currency": "USD",
         "discount_curve_id": "USD-OIS",
         "discrete_dividends": [
-          [
-            "2026-07-30",
-            1.5
-          ],
-          [
-            "2027-01-29",
-            1.5
-          ]
+          {
+            "amount": {
+              "amount": "1.5",
+              "currency": "USD"
+            },
+            "event_id": "DIV-1",
+            "ex_date": "2026-07-30",
+            "pay_date": "2026-07-30"
+          },
+          {
+            "amount": {
+              "amount": "1.5",
+              "currency": "USD"
+            },
+            "event_id": "DIV-2",
+            "ex_date": "2027-01-29",
+            "pay_date": "2027-01-29"
+          }
         ],
         "expiry": "2027-04-30",
         "id": "SPX-ATM-CALL-TWO-CASH-DIVIDENDS-1Y-QUANTLIB",

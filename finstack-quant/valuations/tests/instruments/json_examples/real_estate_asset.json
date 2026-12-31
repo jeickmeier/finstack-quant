@@ -30,6 +30,10 @@
       ],
       "property_type": "office",
       "terminal_cap_rate": 0.055,
+      "terminal_noi": {
+        "amount": "100000",
+        "currency": "USD"
+      },
       "valuation_method": "dcf"
     },
     "type": "real_estate_asset"

@@ -6,7 +6,6 @@ use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CurveId, InstrumentId, PriceId};
 pub(crate) use finstack_quant_models::monte_carlo::payoff::cliquet::CliquetPayoffType;
 use finstack_quant_valuations_core::impl_instrument_base;
-use finstack_quant_valuations_core::instruments::pricing::observations::hold_observations;
 use time::macros::date;
 
 /// Cliquet option instrument.
@@ -329,21 +328,15 @@ impl finstack_quant_valuations_core::instruments::Instrument for CliquetOption {
     /// * `_model` - Selected pricing model. This observation rule uses the instrument's lifecycle terms.
     fn theta_observed_state(
         &self,
-        market: &finstack_quant_core::market_data::context::MarketContext,
-        as_of: Date,
-        rolled_date: Date,
+        _market: &finstack_quant_core::market_data::context::MarketContext,
+        _as_of: Date,
+        _rolled_date: Date,
         _model: finstack_quant_valuations_core::pricer::ModelKey,
     ) -> finstack_quant_core::Result<
         Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
     > {
-        let Some(mut observed) = self.held_over(market, as_of, rolled_date)? else {
-            return Ok(None);
-        };
-        if self.expiry > as_of && self.expiry <= rolled_date {
-            observed.payment_status =
-                Some(finstack_quant_valuations_core::instruments::PaymentDisposition::Discharged);
-        }
-        Ok(Some(Box::new(observed)))
+        // Do not synthesize unrecorded reset fixings or discharge status from held spot.
+        Ok(None)
     }
 
     fn period_cash_override(
@@ -358,15 +351,13 @@ impl finstack_quant_valuations_core::instruments::Instrument for CliquetOption {
         if self.expiry <= start_date || self.expiry > end_date {
             return Ok(Some(PeriodCash::zero(base_currency)));
         }
-        let mut at_payment = if curves
+        if !curves
             .get_fixings_known_through()
             .is_some_and(|d| d >= self.expiry)
         {
-            self.clone()
-        } else {
-            self.held_over(curves, start_date, self.expiry)?
-                .unwrap_or_else(|| self.clone())
-        };
+            return Ok(None);
+        }
+        let mut at_payment = self.clone();
         at_payment.payment_status =
             Some(finstack_quant_valuations_core::instruments::PaymentDisposition::Pending);
         let amount = at_payment.base_value(curves, self.expiry)?;
@@ -376,36 +367,48 @@ impl finstack_quant_valuations_core::instruments::Instrument for CliquetOption {
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 
-impl CliquetOption {
-    fn held_over(
+impl finstack_quant_cashflows::CashflowScheduleSource for CliquetOption {
+    fn notional(&self) -> finstack_quant_core::Result<Option<finstack_quant_core::money::Money>> {
+        Ok(Some(self.notional))
+    }
+
+    fn raw_cashflow_schedule(
         &self,
-        market: &finstack_quant_core::market_data::context::MarketContext,
+        curves: &finstack_quant_core::market_data::context::MarketContext,
         as_of: Date,
-        rolled_date: Date,
-    ) -> finstack_quant_core::Result<Option<Self>> {
-        let crossed = self
-            .reset_dates
-            .iter()
-            .copied()
-            .filter(|date| *date > as_of && *date <= rolled_date);
-        let spot = || {
-            finstack_quant_valuations_core::instruments::pricing::market_inputs::scalar_price_amount(
-                market.get_price(&self.spot_id)?,
-                self.notional.currency(),
-            )
-        };
-        let mut observed = self.clone();
-        let mut changed =
-            hold_observations(&mut observed.past_fixings, crossed, as_of, |_| spot())?;
-        if self.initial_level.is_none() && self.strike_setting_date == Some(as_of) {
-            observed.initial_level = Some(spot()?);
-            changed = true;
+    ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
+        let mut flows = Vec::new();
+        if as_of <= self.expiry {
+            use finstack_quant_core::market_data::traits::Discounting;
+            use finstack_quant_valuations_core::instruments::Instrument;
+            let pv = self.base_value(curves, as_of)?;
+            if pv.amount() != 0.0 {
+                let disc = curves.get_discount(self.discount_curve_id.as_str())?;
+                let df = disc.as_ref().df_between_dates(as_of, self.expiry)?;
+                let expected = if df > 0.0 {
+                    pv.amount() / df
+                } else {
+                    pv.amount()
+                };
+                flows.push((
+                    self.expiry,
+                    finstack_quant_core::money::Money::from_model_value(
+                        expected,
+                        self.notional.currency(),
+                    )?,
+                ));
+            }
         }
-        Ok((changed || (self.expiry > as_of && self.expiry <= rolled_date)).then_some(observed))
+        finstack_quant_cashflows::schedule_from_dated_flows(
+            flows,
+            finstack_quant_core::cashflow::CFKind::Fixed,
+            None,
+            finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
+            ),
+        )
     }
 }
-
-impl finstack_quant_cashflows::CashflowScheduleSource for CliquetOption {}
 
 #[cfg(test)]
 #[allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]

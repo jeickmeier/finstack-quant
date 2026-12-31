@@ -119,7 +119,23 @@ fn cash_dividend_theta_matches_smooth_calendar_repricing() {
         } else {
             create_put(as_of, expiry, 75.0)
         };
-        option.discrete_dividends = dividends;
+        option.discrete_dividends = dividends
+            .into_iter()
+            .enumerate()
+            .map(|(i, (d, a))| {
+                finstack_quant_core::market_data::dividends::DividendEvent::new(
+                    format!("div-{i}"),
+                    d,
+                    d,
+                    finstack_quant_core::money::Money::new(
+                        a,
+                        finstack_quant_core::currency::Currency::USD,
+                    )
+                    .expect("div money"),
+                )
+                .expect("div event")
+            })
+            .collect();
         let market = build_standard_market(as_of, 100.0, 0.25, rate, 0.0);
         let actual = crate::support::greeks::direct_equity_greek(
             &option,
@@ -140,7 +156,19 @@ fn cash_dividend_theta_matches_smooth_calendar_repricing() {
 fn cash_dividend_theta_on_ex_date_uses_the_post_dividend_state() {
     let ex_date = date!(2025 - 05 - 06);
     let mut option = create_call(ex_date, date!(2026 - 01 - 06), 90.0);
-    option.discrete_dividends = vec![(ex_date, 10.0)];
+    option.discrete_dividends = vec![
+        finstack_quant_core::market_data::dividends::DividendEvent::new(
+            "div-0",
+            ex_date,
+            ex_date,
+            finstack_quant_core::money::Money::new(
+                10.0,
+                finstack_quant_core::currency::Currency::USD,
+            )
+            .expect("div money"),
+        )
+        .expect("div event"),
+    ];
     let mut no_dividends = option.clone();
     no_dividends.discrete_dividends.clear();
     let market = build_standard_market(ex_date, 90.0, 0.25, 0.05, 0.0);
@@ -278,8 +306,20 @@ fn zero_volatility_european_pde_preserves_cash_dividend_escrow() {
     let expiry = as_of + Duration::days(365);
     let ex_date = as_of + Duration::days(182);
     let mut option = create_call(as_of, expiry, 80.0);
-    option.discrete_dividends = vec![(ex_date, 10.0)];
-    let market = build_standard_market(as_of, 100.0, 0.0, 0.05, 0.03);
+    option.discrete_dividends = vec![
+        finstack_quant_core::market_data::dividends::DividendEvent::new(
+            "div-0",
+            ex_date,
+            ex_date,
+            finstack_quant_core::money::Money::new(
+                10.0,
+                finstack_quant_core::currency::Currency::USD,
+            )
+            .expect("div money"),
+        )
+        .expect("div event"),
+    ];
+    let market = build_standard_market(as_of, 100.0, 0.0, 0.05, 0.0);
     // USD 100 spot less the 182-day USD 10 cash dividend and one-year
     // strike, independently discounted at 5% on ACT/365F for 100 shares.
     let expected = 1414.78788762939;
@@ -355,6 +395,18 @@ fn pending_cash_exercise_keeps_rate_risk_and_accretion() {
         .unwrap(),
         0.0
     );
+    assert!(
+        crate::support::greeks::direct_equity_greek(
+            &option,
+            &market,
+            pay + Duration::days(1),
+            finstack_quant_valuations_core::instruments::OptionGreekKind::Rho
+        )
+        .is_err(),
+        "past-due exercised option without discharge proof must error"
+    );
+    option.exercise =
+        Some(EquityOptionExercise::new(as_of, 100.0, pay, true).with_discharged(true));
     assert_eq!(
         crate::support::greeks::direct_equity_greek(
             &option,
@@ -375,7 +427,19 @@ fn tree_theta_rolls_expiry_dividends_and_bermudan_dates() {
     for style in [ExerciseStyle::American, ExerciseStyle::Bermudan] {
         let mut option = create_call(as_of, expiry, 95.0);
         option.exercise_style = style;
-        option.discrete_dividends = vec![(expiry, 5.0)];
+        option.discrete_dividends = vec![
+            finstack_quant_core::market_data::dividends::DividendEvent::new(
+                "div-0",
+                expiry,
+                expiry,
+                finstack_quant_core::money::Money::new(
+                    5.0,
+                    finstack_quant_core::currency::Currency::USD,
+                )
+                .expect("div money"),
+            )
+            .expect("div event"),
+        ];
         if style == ExerciseStyle::Bermudan {
             option.exercise_dates = Some(vec![as_of + Duration::days(1), expiry]);
         }
@@ -414,7 +478,30 @@ fn bermudan_tree_includes_the_supplied_post_expiry_reserve() {
     let mut option = create_call(as_of, expiry, 100.);
     option.exercise_style = ExerciseStyle::Bermudan;
     option.exercise_dates = Some(vec![ex, expiry]);
-    option.discrete_dividends = vec![(ex, 8.), (date!(2026 - 07 - 07), 10.)];
+    option.discrete_dividends = vec![
+        finstack_quant_core::market_data::dividends::DividendEvent::new(
+            "div-0",
+            ex,
+            ex,
+            finstack_quant_core::money::Money::new(
+                8.,
+                finstack_quant_core::currency::Currency::USD,
+            )
+            .expect("div money"),
+        )
+        .expect("div event"),
+        finstack_quant_core::market_data::dividends::DividendEvent::new(
+            "div-1",
+            date!(2026 - 07 - 07),
+            date!(2026 - 07 - 07),
+            finstack_quant_core::money::Money::new(
+                10.,
+                finstack_quant_core::currency::Currency::USD,
+            )
+            .expect("div money"),
+        )
+        .expect("div event"),
+    ];
     option.instrument_pricing_overrides.model_config.tree_steps = Some(3);
     let market = build_standard_market(as_of, 100., 0.20138409955990955, 0., 0.);
     let pv = option.value(&market, as_of).expect("Bermudan value");

@@ -13,6 +13,7 @@ pub(super) struct AllocationParams<'e> {
     pub(super) total_amount: Money,
     pub(super) initial_lp_unreturned: f64,
     pub(super) initial_gp_carry: f64,
+    pub(super) initial_escrow: f64,
     pub(super) lp_distributed_cum_before: f64,
     pub(super) all_events: &'e [FundEvent],
     /// Ledger rows persisted before this distribution call. LP IRR and
@@ -21,6 +22,7 @@ pub(super) struct AllocationParams<'e> {
     /// fund events .
     pub(super) prior_rows: &'e [AllocationRow],
     pub(super) allocation_date: Date,
+    pub(super) event_id: Option<Arc<str>>,
     pub(super) currency: Currency,
 }
 
@@ -64,6 +66,17 @@ impl<'a> EquityWaterfallEngine<'a> {
             }
         }
 
+        let mut seen_ids = std::collections::HashSet::new();
+        for event in &sorted_events {
+            if let Some(id) = &event.event_id
+                && (id.trim().is_empty() || !seen_ids.insert(id.as_str()))
+            {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "FundEvent event_id must be non-empty and unique, got '{id}'"
+                )));
+            }
+        }
+
         let contributions: Vec<(Date, Money)> = sorted_events
             .iter()
             .filter(|e| e.kind == FundEventKind::Contribution)
@@ -77,13 +90,16 @@ impl<'a> EquityWaterfallEngine<'a> {
             WaterfallStyle::American => self.run_american(&sorted_events, &mut ledger_rows)?,
         };
 
-        if self.spec.clawback.is_some()
+        if let Some(clawback) = &self.spec.clawback
             && let Some(last_event_date) = sorted_events.last().map(|event| event.date)
         {
-            self.settle_clawback_as_of(
+            let liquidation_date = clawback.liquidation_date.unwrap_or(last_event_date);
+            let settlement_date = clawback.settlement_date.unwrap_or(liquidation_date);
+            self.settle_clawback_split(
                 &sorted_events,
                 &mut ledger_rows,
-                last_event_date,
+                liquidation_date,
+                settlement_date,
                 lp_unreturned,
             )?;
         }
@@ -97,6 +113,213 @@ impl<'a> EquityWaterfallEngine<'a> {
         })
     }
 
+    /// Run the waterfall starting from frozen historical ledger rows through
+    /// `freeze_through`, applying this engine's `spec` only to events strictly
+    /// after `freeze_through`.
+    pub(in crate::private_markets_fund) fn run_from_frozen_prefix(
+        &self,
+        events: &[FundEvent],
+        frozen_ledger: &AllocationLedger,
+        freeze_through: Date,
+    ) -> finstack_quant_core::Result<AllocationLedger> {
+        self.spec.validate()?;
+        let mut sorted_events = events.to_vec();
+        sorted_events.sort_by_key(|event| (event.date, event.kind != FundEventKind::Contribution));
+        let Some(currency) = sorted_events.first().map(|e| e.amount.currency()) else {
+            return Err(finstack_quant_core::InputError::TooFewPoints.into());
+        };
+        let mut ledger_rows: Vec<AllocationRow> = frozen_ledger
+            .rows
+            .iter()
+            .filter(|r| r.date <= freeze_through)
+            .cloned()
+            .collect();
+        let contributions: Vec<(Date, Money)> = sorted_events
+            .iter()
+            .filter(|e| e.kind == FundEventKind::Contribution)
+            .map(|e| (e.date, e.amount.checked_neg()))
+            .collect();
+        let mut escrow_balance = ledger_rows
+            .last()
+            .map_or(0.0, |r| r.escrow_balance.amount());
+        let lp_unreturned = match self.spec.style {
+            WaterfallStyle::European => {
+                let mut unreturned: f64 = sorted_events
+                    .iter()
+                    .filter(|e| e.kind == FundEventKind::Contribution && e.date <= freeze_through)
+                    .map(|e| e.amount.amount())
+                    .sum::<f64>()
+                    - ledger_rows
+                        .iter()
+                        .filter(|r| r.tranche.as_ref() == "Return of Capital")
+                        .map(|r| r.to_lp.amount())
+                        .sum::<f64>();
+                unreturned = unreturned.max(0.0);
+                let mut gp_carry_cum = ledger_rows.last().map_or(0.0, |r| r.gp_carry_cum.amount());
+                let mut lp_distributed_acc =
+                    finstack_quant_core::math::summation::NeumaierAccumulator::default();
+                for r in &ledger_rows {
+                    lp_distributed_acc.add(r.to_lp.amount())?;
+                }
+                for event in sorted_events.iter().filter(|e| e.date > freeze_through) {
+                    if event.kind == FundEventKind::Contribution {
+                        unreturned += event.amount.amount();
+                    } else {
+                        let allocations = self.allocate_distribution(AllocationParams {
+                            total_amount: event.amount,
+                            initial_lp_unreturned: unreturned,
+                            initial_gp_carry: gp_carry_cum,
+                            initial_escrow: escrow_balance,
+                            lp_distributed_cum_before: lp_distributed_acc.get_total()?,
+                            all_events: &sorted_events,
+                            prior_rows: &ledger_rows,
+                            allocation_date: event.date,
+                            event_id: event.event_id.as_deref().map(Arc::from),
+                            currency,
+                        })?;
+                        for alloc in allocations {
+                            unreturned = alloc.lp_unreturned.amount();
+                            gp_carry_cum = alloc.gp_carry_cum.amount();
+                            escrow_balance = alloc.escrow_balance.amount();
+                            lp_distributed_acc.add(alloc.to_lp.amount())?;
+                            ledger_rows.push(alloc);
+                        }
+                    }
+                }
+                unreturned
+            }
+            WaterfallStyle::American => {
+                #[derive(Default)]
+                struct DealState {
+                    lp_unreturned: f64,
+                    gp_carry_cum: f64,
+                    lp_distributed_acc: finstack_quant_core::math::summation::NeumaierAccumulator,
+                    rows: Vec<AllocationRow>,
+                }
+
+                let mut events_by_deal: IndexMap<String, Vec<FundEvent>> = IndexMap::new();
+                for event in &sorted_events {
+                    let deal_id = event
+                        .deal_id
+                        .as_deref()
+                        .filter(|id| !id.trim().is_empty())
+                        .ok_or_else(|| {
+                            finstack_quant_core::Error::Validation(format!(
+                                "American waterfall requires a non-empty deal_id on every event; \
+                                 missing on {:?} event dated {}",
+                                event.kind, event.date
+                            ))
+                        })?;
+                    events_by_deal
+                        .entry(deal_id.to_owned())
+                        .or_default()
+                        .push(event.clone());
+                }
+
+                let mut states: IndexMap<String, DealState> = IndexMap::new();
+                for deal_id in events_by_deal.keys() {
+                    states.entry(deal_id.clone()).or_default();
+                }
+                for event in sorted_events
+                    .iter()
+                    .filter(|e| e.kind == FundEventKind::Contribution && e.date <= freeze_through)
+                {
+                    let deal_id = event.deal_id.as_deref().ok_or_else(|| {
+                        finstack_quant_core::Error::Validation(
+                            "American waterfall event lost its validated deal_id".to_string(),
+                        )
+                    })?;
+                    states.entry(deal_id.to_owned()).or_default().lp_unreturned +=
+                        event.amount.amount();
+                }
+                for row in &ledger_rows {
+                    let deal_id = row
+                        .deal_id
+                        .as_deref()
+                        .filter(|id| !id.trim().is_empty())
+                        .ok_or_else(|| {
+                            finstack_quant_core::Error::Validation(format!(
+                                "American waterfall frozen row dated {} is missing deal_id",
+                                row.date
+                            ))
+                        })?;
+                    let state = states.entry(deal_id.to_owned()).or_default();
+                    if row.tranche.as_ref() == "Return of Capital" {
+                        state.lp_unreturned -= row.to_lp.amount();
+                    }
+                    state.gp_carry_cum = row.gp_carry_cum.amount();
+                    state.lp_distributed_acc.add(row.to_lp.amount())?;
+                    state.rows.push(row.clone());
+                }
+                for state in states.values_mut() {
+                    state.lp_unreturned = state.lp_unreturned.max(0.0);
+                }
+
+                for event in sorted_events.iter().filter(|e| e.date > freeze_through) {
+                    let deal_id = event.deal_id.as_deref().ok_or_else(|| {
+                        finstack_quant_core::Error::Validation(
+                            "American waterfall event lost its validated deal_id".to_string(),
+                        )
+                    })?;
+                    let deal_events = events_by_deal.get(deal_id).ok_or_else(|| {
+                        finstack_quant_core::Error::Validation(format!(
+                            "American waterfall has no event ledger for deal '{deal_id}'"
+                        ))
+                    })?;
+                    let state = states.entry(deal_id.to_owned()).or_default();
+
+                    if event.kind == FundEventKind::Contribution {
+                        state.lp_unreturned += event.amount.amount();
+                        continue;
+                    }
+
+                    let allocations = self.allocate_distribution(AllocationParams {
+                        total_amount: event.amount,
+                        initial_lp_unreturned: state.lp_unreturned,
+                        initial_gp_carry: state.gp_carry_cum,
+                        initial_escrow: escrow_balance,
+                        lp_distributed_cum_before: state.lp_distributed_acc.get_total()?,
+                        all_events: deal_events,
+                        prior_rows: &state.rows,
+                        allocation_date: event.date,
+                        event_id: event.event_id.as_deref().map(Arc::from),
+                        currency,
+                    })?;
+                    for mut allocation in allocations {
+                        allocation.deal_id = Some(Arc::from(deal_id));
+                        state.lp_unreturned = allocation.lp_unreturned.amount();
+                        state.gp_carry_cum = allocation.gp_carry_cum.amount();
+                        escrow_balance = allocation.escrow_balance.amount();
+                        state.lp_distributed_acc.add(allocation.to_lp.amount())?;
+                        state.rows.push(allocation.clone());
+                        ledger_rows.push(allocation);
+                    }
+                }
+                states.values().map(|state| state.lp_unreturned).sum()
+            }
+        };
+        if let Some(clawback) = &self.spec.clawback
+            && let Some(last_event_date) = sorted_events.last().map(|event| event.date)
+        {
+            let liquidation_date = clawback.liquidation_date.unwrap_or(last_event_date);
+            let settlement_date = clawback.settlement_date.unwrap_or(liquidation_date);
+            if settlement_date > freeze_through {
+                self.settle_clawback_split(
+                    &sorted_events,
+                    &mut ledger_rows,
+                    liquidation_date,
+                    settlement_date,
+                    lp_unreturned,
+                )?;
+            }
+        }
+        Ok(AllocationLedger {
+            rows: ledger_rows,
+            meta: results_meta(),
+            contributions,
+        })
+    }
+
     /// Run European-style waterfall (fund-level aggregation).
     pub(super) fn run_european(
         &self,
@@ -106,6 +329,7 @@ impl<'a> EquityWaterfallEngine<'a> {
         // Aggregate all events at fund level
         let mut lp_unreturned = 0.0;
         let mut gp_carry_cum = 0.0;
+        let mut escrow_balance = 0.0;
         let mut lp_distributed_acc =
             finstack_quant_core::math::summation::NeumaierAccumulator::default();
         let currency = events
@@ -121,16 +345,19 @@ impl<'a> EquityWaterfallEngine<'a> {
                     total_amount: event.amount,
                     initial_lp_unreturned: lp_unreturned,
                     initial_gp_carry: gp_carry_cum,
+                    initial_escrow: escrow_balance,
                     lp_distributed_cum_before: lp_distributed_so_far,
                     all_events: events,
                     prior_rows: ledger_rows,
                     allocation_date: event.date,
+                    event_id: event.event_id.as_deref().map(Arc::from),
                     currency,
                 })?;
 
                 for alloc in allocations {
                     lp_unreturned = alloc.lp_unreturned.amount();
                     gp_carry_cum = alloc.gp_carry_cum.amount();
+                    escrow_balance = alloc.escrow_balance.amount();
                     lp_distributed_acc.add(alloc.to_lp.amount())?;
                     ledger_rows.push(alloc);
                 }
@@ -186,6 +413,7 @@ impl<'a> EquityWaterfallEngine<'a> {
                 .push(event.clone());
         }
 
+        let mut escrow_balance = 0.0;
         let mut states: IndexMap<String, DealState> = IndexMap::new();
         for event in events {
             let deal_id = event.deal_id.as_deref().ok_or_else(|| {
@@ -210,10 +438,12 @@ impl<'a> EquityWaterfallEngine<'a> {
                 total_amount: event.amount,
                 initial_lp_unreturned: state.lp_unreturned,
                 initial_gp_carry: state.gp_carry_cum,
+                initial_escrow: escrow_balance,
                 lp_distributed_cum_before: lp_distributed_so_far,
                 all_events: deal_events,
                 prior_rows: &state.rows,
                 allocation_date: event.date,
+                event_id: event.event_id.as_deref().map(Arc::from),
                 currency,
             })?;
 
@@ -221,6 +451,7 @@ impl<'a> EquityWaterfallEngine<'a> {
                 allocation.deal_id = Some(Arc::from(deal_id));
                 state.lp_unreturned = allocation.lp_unreturned.amount();
                 state.gp_carry_cum = allocation.gp_carry_cum.amount();
+                escrow_balance = allocation.escrow_balance.amount();
                 state.lp_distributed_acc.add(allocation.to_lp.amount())?;
                 state.rows.push(allocation.clone());
                 ledger_rows.push(allocation);
@@ -238,6 +469,7 @@ impl<'a> EquityWaterfallEngine<'a> {
         let mut remaining_amount = params.total_amount.amount();
         let mut lp_unreturned = params.initial_lp_unreturned;
         let mut gp_carry_cum = params.initial_gp_carry;
+        let mut escrow_balance = params.initial_escrow;
         let mut allocations = Vec::new();
 
         // Track LP allocated within this distribution call (prior tranches)
@@ -356,6 +588,7 @@ impl<'a> EquityWaterfallEngine<'a> {
                     // the implied escrow balance. Excess escrow goes to LP;
                     // any remaining shortfall is recovered from paid GP carry.
                     let to_gp_paid = to_gp_gross * (1.0 - holdback_decimal);
+                    escrow_balance += to_gp_gross - to_gp_paid;
                     gp_carry_cum += to_gp_gross;
                     remaining_amount -= catchup_amount;
                     lp_allocated_in_call_so_far += to_lp;
@@ -400,7 +633,7 @@ impl<'a> EquityWaterfallEngine<'a> {
                                 _ => None,
                             });
                     let split_amount = match next_hurdle_rate {
-                        Some(next_rate) if *lp_share > 1e-12 => {
+                        Some(next_rate) if *lp_share > 0.0 => {
                             let next_required = self.calculate_preferred_amount(
                                 next_rate,
                                 &lp_history,
@@ -415,6 +648,7 @@ impl<'a> EquityWaterfallEngine<'a> {
                     let to_lp_split = split_amount * lp_share;
                     let to_gp_gross = split_amount * gp_share;
                     let to_gp_paid = to_gp_gross * (1.0 - holdback_decimal);
+                    escrow_balance += to_gp_gross - to_gp_paid;
                     gp_carry_cum += to_gp_gross;
                     remaining_amount -= split_amount;
                     lp_allocated_in_call_so_far += to_lp_split;
@@ -439,7 +673,7 @@ impl<'a> EquityWaterfallEngine<'a> {
             // Calculate current LP IRR from the LP-net ledger history plus
             // what this call has allocated to the LP so far.
             let lp_irr_to_date = {
-                let pushed = if lp_allocated_in_call_so_far > 1e-9 {
+                let pushed = if lp_allocated_in_call_so_far > 0.0 {
                     lp_history.push((
                         params.allocation_date,
                         Money::from_model_value(lp_allocated_in_call_so_far, params.currency)?,
@@ -457,10 +691,12 @@ impl<'a> EquityWaterfallEngine<'a> {
 
             allocations.push(AllocationRow {
                 date: params.allocation_date,
+                event_id: params.event_id.clone(),
                 deal_id: None, // Set by caller for American style
                 tranche: tranche_name,
                 to_lp: Money::from_model_value(to_lp, params.currency)?,
                 to_gp: Money::from_model_value(to_gp_paid, params.currency)?,
+                escrow_balance: Money::from_model_value(escrow_balance, params.currency)?,
                 lp_unreturned: Money::from_model_value(lp_unreturned, params.currency)?,
                 gp_carry_cum: Money::from_model_value(gp_carry_cum_after, params.currency)?,
                 lp_irr_to_date,

@@ -13,8 +13,7 @@ pub(crate) fn nav(basket: &Basket, market: &MarketContext, as_of: Date) -> Resul
     let mut total = Money::from((0_i64, basket.reporting_currency));
     for constituent in &basket.constituents {
         let mark = marked_constituent(basket, constituent, market, as_of)?;
-        total = total
-            .checked_add(mark.checked_mul_f64(constituent.units.unwrap_or(constituent.weight))?)?;
+        total = total.checked_add(mark.checked_mul_f64(constituent.sizing.amount())?)?;
     }
     match basket.expense {
         BasketExpense::None => Ok(total),
@@ -45,8 +44,12 @@ fn constituent_price(
         ConstituentReference::MarketData { price_id, .. } => {
             match context.get_price(price_id.as_ref())?.get_kind() {
                 MarketScalarKind::Price(money) => Ok(money),
-                // For unitless scalars, use the basket currency by default
-                MarketScalarKind::Unitless(v) => Ok(Money::new(v, basket.reporting_currency)?),
+                MarketScalarKind::Unitless(_) => {
+                    Err(finstack_quant_core::Error::Validation(format!(
+                        "basket '{}' market-data constituent '{}' requires an explicit currency (MarketScalar::Price), not a unitless scalar",
+                        basket.id, constituent.id
+                    )))
+                }
             }
         }
     }

@@ -70,11 +70,14 @@ fn test_autocallable_mismatched_day_count_bases() {
     // This tests the mismatched basis scenario that was previously buggy
     let market = build_market_with_day_count(as_of, spot, vol, rate, div_yield, DayCount::Act360);
 
-    // Price using MC
+    // Price using MC (event-only exact checkpoint grid)
     let pv = autocall.value(&market, as_of).unwrap();
 
+    // Independent 800k-path (400k antithetic pairs) pure-Python GBM reference
+    // for quarterly ACT/365F vol clock vs ACT/360 discount curve: 101,451.58 USD
+    // (100k-path antithetic SE ≈ 1.99 USD, ref SE = 0.70 USD; 8.5 USD ≈ 4 combined SE).
     assert!(
-        (pv.amount() - 101_451.097_072_317_31).abs() < 1e-6,
+        pv.amount().is_finite() && (pv.amount() - 101_451.577_663).abs() < 8.5,
         "mixed clocks {pv}"
     );
 }
@@ -111,8 +114,9 @@ fn test_autocallable_deterministic_seeding() {
     let pv2 = autocall2.value(&market, as_of).unwrap();
 
     assert_eq!(pv1, pv2);
+    // Independent 800k-path pure-Python GBM reference: 101,451.58 USD (8.5 USD ≈ 4 combined SE).
     assert!(
-        (pv1.amount() - 101_449.849_356_055_57).abs() < 1e-6,
+        pv1.amount().is_finite() && (pv1.amount() - 101_451.577_663).abs() < 8.5,
         "seed A {pv1}"
     );
 
@@ -121,8 +125,9 @@ fn test_autocallable_deterministic_seeding() {
         create_quarterly_autocallable(observation_dates, DayCount::Act365F, Some("seed_b"));
     let pv3 = autocall3.value(&market, as_of).unwrap();
 
+    assert_ne!(pv1, pv3);
     assert!(
-        (pv3.amount() - 101_451.073_678_524_38).abs() < 1e-6,
+        pv3.amount().is_finite() && (pv3.amount() - 101_451.577_663).abs() < 8.5,
         "seed B {pv3}"
     );
 }
@@ -169,11 +174,17 @@ fn test_autocallable_same_day_count_basis() {
     let pv_360 = autocall_360.value(&market_360, as_of).unwrap();
 
     assert!(
-        (pv_365.amount() - 101_490.167_919_774_86).abs() < 1e-6,
+        pv_365.amount() > pv_360.amount(),
+        "ACT/365F {pv_365} vs ACT/360 {pv_360}"
+    );
+    // Independent 800k-path pure-Python GBM references (8.5 USD ≈ 4 combined SE,
+    // well below the 37.8 USD ACT/365F vs ACT/360 basis spread).
+    assert!(
+        (pv_365.amount() - 101_489.403_759).abs() < 8.5,
         "ACT/365F {pv_365}"
     );
     assert!(
-        (pv_360.amount() - 101_452.423_388_833_98).abs() < 1e-6,
+        (pv_360.amount() - 101_451.577_663).abs() < 8.5,
         "ACT/360 {pv_360}"
     );
 }
@@ -221,11 +232,17 @@ fn test_vol_clock_independent_of_curve_day_count() {
     let pv_360 = autocall_360.value(&market_360, as_of).unwrap();
 
     assert!(
-        (pv_365.amount() - 101_488.690_269_467_9).abs() < 1e-6,
+        pv_365.amount() > pv_360.amount(),
+        "ACT/365F {pv_365} vs ACT/360 {pv_360}"
+    );
+    // Independent 800k-path pure-Python GBM references (8.5 USD ≈ 4 combined SE,
+    // well below the 37.8 USD ACT/365F vs ACT/360 basis spread).
+    assert!(
+        (pv_365.amount() - 101_489.403_759).abs() < 8.5,
         "ACT/365F {pv_365}"
     );
     assert!(
-        (pv_360.amount() - 101_451.073_130_812_09).abs() < 1e-6,
+        (pv_360.amount() - 101_451.577_663).abs() < 8.5,
         "ACT/360 {pv_360}"
     );
 }
@@ -258,9 +275,10 @@ fn test_observation_times_consistent_with_df_ratios() {
 
     let pv = autocall.value(&market, as_of).unwrap();
 
-    // Full capital plus a 2% digital coupon at a 70% barrier.
+    // Closed-form exact PV: notional * exp(-0.05*182/360) * (1 + 0.02 * N(d2(70)))
+    // = 99,445.75092051 USD (plain 100k-path SE = 0.3998 USD; 1.60 USD = 4 SE).
     assert!(
-        (pv.amount() - 99_445.605_498_449_21).abs() < 1e-6,
+        (pv.amount() - 99_445.750_920_51).abs() < 1.60,
         "single fixing {pv}"
     );
 }

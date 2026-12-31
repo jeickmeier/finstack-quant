@@ -49,11 +49,10 @@ pub struct Equity {
     /// Market-scalar id of the unitless continuous dividend yield (decimal,
     /// 0.02 = 2%). `None` means a zero dividend yield.
     pub div_yield_id: Option<PriceId>,
-    /// Optional discrete cash dividends `(ex_date, amount)` for single-name forwards.
+    /// Optional explicit discrete cash dividend events (`event_id`, `ex_date`, `pay_date`, `amount`).
     #[serde(default)]
     #[builder(default)]
-    #[schemars(with = "Vec<(finstack_quant_core::wire::DateWire, f64)>")]
-    pub discrete_dividends: Vec<(Date, f64)>,
+    pub discrete_dividends: Vec<finstack_quant_core::market_data::dividends::DividendEvent>,
     /// Discount curve ID for pricing
     pub discount_curve_id: CurveId,
     /// Instrument-owned pricing inputs.
@@ -112,15 +111,11 @@ impl Equity {
                 "Equity spot_id must not be empty when supplied".to_string(),
             ));
         }
-        for (date, amount) in &self.discrete_dividends {
-            validation::validate_f64_non_negative(*amount, "Equity discrete-dividend amount")
-                .map_err(|error| {
-                    finstack_quant_core::Error::Validation(format!(
-                        "Equity '{}' dividend on {date} is invalid: {error}",
-                        self.id
-                    ))
-                })?;
-        }
+        crate::underlying::validate_dividend_events(
+            &self.discrete_dividends,
+            self.currency,
+            &format!("Equity '{}'", self.id),
+        )?;
         Ok(())
     }
 
@@ -311,32 +306,28 @@ impl Equity {
             )));
         }
         let df_horizon = df_terminal / df_as_of;
-        let fwd = if !self.discrete_dividends.is_empty() {
-            let mut pv_dividends = 0.0;
-            for (ex_date, amount) in &self.discrete_dividends {
-                if *ex_date > as_of {
-                    let t_div = disc.day_count().year_fraction(
-                        as_of,
-                        *ex_date,
-                        finstack_quant_core::dates::DayCountContext::default(),
-                    )?;
-                    if t_div <= t {
-                        pv_dividends += amount * disc.df_between_dates(as_of, *ex_date)?;
-                    }
-                }
+        let dy = self.dividend_yield(market)?;
+        let delivery_date = as_of + time::Duration::days((t * 365.0).round() as i64);
+        let t_act365f = finstack_quant_core::dates::DayCount::Act365F.year_fraction(
+            as_of,
+            delivery_date,
+            finstack_quant_core::dates::DayCountContext::default(),
+        )?;
+        let mut pv_dividends = 0.0;
+        for event in &self.discrete_dividends {
+            if event.get_ex_date() > as_of && event.get_ex_date() <= delivery_date {
+                pv_dividends += event.get_amount().amount()
+                    * disc.df_between_dates(as_of, event.get_pay_date())?;
             }
-            let prepaid = s0.amount() - pv_dividends;
-            if !prepaid.is_finite() || prepaid < 0.0 {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "Equity '{}' prepaid spot after discrete dividends must be finite and non-negative, got {prepaid}",
-                    self.id
-                )));
-            }
-            prepaid / df_horizon
-        } else {
-            let dy = self.dividend_yield(market)?;
-            s0.amount() / df_horizon * (-dy * t).exp()
-        };
+        }
+        let prepaid = s0.amount() * (-dy * t_act365f).exp() - pv_dividends;
+        if !prepaid.is_finite() || prepaid < 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Equity '{}' prepaid spot after discrete dividends must be finite and non-negative, got {prepaid}",
+                self.id
+            )));
+        }
+        let fwd = prepaid / df_horizon;
         Money::from_model_value(fwd, self.currency)
     }
 }
@@ -675,8 +666,28 @@ mod lifecycle_tests {
         let mut equity =
             Equity::new("AAPL", "Apple Inc.", Currency::USD, "USD-OIS").with_quoted_spot(150.0);
         equity.discrete_dividends = vec![
-            (create_date(2024, Month::December, 15).expect("valid"), 2.0),
-            (create_date(2025, Month::June, 1).expect("valid"), 1.5),
+            finstack_quant_core::market_data::dividends::DividendEvent::new(
+                "div-0",
+                create_date(2024, Month::December, 15).expect("valid"),
+                create_date(2024, Month::December, 15).expect("valid"),
+                finstack_quant_core::money::Money::new(
+                    2.0,
+                    finstack_quant_core::currency::Currency::USD,
+                )
+                .expect("div money"),
+            )
+            .expect("div event"),
+            finstack_quant_core::market_data::dividends::DividendEvent::new(
+                "div-1",
+                create_date(2025, Month::June, 1).expect("valid"),
+                create_date(2025, Month::June, 1).expect("valid"),
+                finstack_quant_core::money::Money::new(
+                    1.5,
+                    finstack_quant_core::currency::Currency::USD,
+                )
+                .expect("div money"),
+            )
+            .expect("div event"),
         ];
         let fwd = equity
             .forward_price_per_share(&market, as_of, 0.5)

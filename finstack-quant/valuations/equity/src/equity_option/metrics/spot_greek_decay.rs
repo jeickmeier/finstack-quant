@@ -94,10 +94,11 @@ fn spot_greek_decay(context: &MetricContext, greek: SpotGreek) -> Result<f64> {
             .unwrap_or_else(|| option.default_model()),
     )?;
     let rolled = held.as_deref().unwrap_or(option);
+    let rolled_curves = context.curves.condition_from(as_of, rolled_date)?;
     if let Some(rolled) = rolled.as_any().downcast_ref::<EquityOption>()
         && let (Some(now), Some(later)) = (
             spot_greeks(context, option, &context.curves, as_of)?,
-            spot_greeks(context, rolled, &context.curves, rolled_date)?,
+            spot_greeks(context, rolled, &rolled_curves, rolled_date)?,
         )
     {
         return Ok(match greek {
@@ -105,10 +106,14 @@ fn spot_greek_decay(context: &MetricContext, greek: SpotGreek) -> Result<f64> {
             SpotGreek::Gamma => (later.gamma - now.gamma) / h_years,
         });
     }
-    let spot_greek_at = |instrument: &dyn Instrument, date, base_pv: f64| -> Result<f64> {
-        let curves_up = bump_scalar_price(&context.curves, &option.spot_id, bump_fraction)?;
+    let spot_greek_at = |instrument: &dyn Instrument,
+                         curves: &finstack_quant_core::market_data::context::MarketContext,
+                         date,
+                         base_pv: f64|
+     -> Result<f64> {
+        let curves_up = bump_scalar_price(curves, &option.spot_id, bump_fraction)?;
         let pv_up = context.reprice_instrument_raw(instrument, &curves_up, date)?;
-        let curves_down = bump_scalar_price(&context.curves, &option.spot_id, -bump_fraction)?;
+        let curves_down = bump_scalar_price(curves, &option.spot_id, -bump_fraction)?;
         let pv_down = context.reprice_instrument_raw(instrument, &curves_down, date)?;
         Ok(match greek {
             SpotGreek::Delta => (pv_up - pv_down) / (2.0 * spot_bump),
@@ -120,13 +125,13 @@ fn spot_greek_decay(context: &MetricContext, greek: SpotGreek) -> Result<f64> {
         SpotGreek::Delta => 0.0,
         SpotGreek::Gamma => context.reprice_instrument_raw(option, &context.curves, as_of)?,
     };
-    let greek_t = spot_greek_at(option, as_of, base_pv)?;
+    let greek_t = spot_greek_at(option, &context.curves, as_of, base_pv)?;
 
     let base_pv_future = match greek {
         SpotGreek::Delta => 0.0,
-        SpotGreek::Gamma => context.reprice_instrument_raw(rolled, &context.curves, rolled_date)?,
+        SpotGreek::Gamma => context.reprice_instrument_raw(rolled, &rolled_curves, rolled_date)?,
     };
-    let greek_t_future = spot_greek_at(rolled, rolled_date, base_pv_future)?;
+    let greek_t_future = spot_greek_at(rolled, &rolled_curves, rolled_date, base_pv_future)?;
 
     Ok((greek_t_future - greek_t) / h_years)
 }

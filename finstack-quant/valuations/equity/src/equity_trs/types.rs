@@ -175,14 +175,16 @@ pub struct EquityTotalReturnSwap {
     /// This field is mandatory because dividend-date and period-end settlement
     /// differ by the funding carry between the two dates.
     pub dividend_settlement: TrsDividendSettlement,
-    /// Optional discrete cash dividends `(ex_date, amount)` for the underlying.
+    /// Optional explicit discrete cash dividend events for the underlying.
     ///
-    /// When non-empty, pricing uses explicit period dividend pass-through and does
-    /// not add continuous-yield dividend return to avoid double counting.
+    /// Both `underlying.div_yield_id` (if set) and `discrete_dividends` are
+    /// applied independently without suppressing either source.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[builder(default)]
-    #[schemars(with = "Vec<(finstack_quant_core::wire::DateWire, f64)>")]
-    pub discrete_dividends: Vec<(Date, f64)>,
+    pub discrete_dividends: Vec<finstack_quant_core::market_data::dividends::DividendEvent>,
+    /// Optional separate equity carry curve ID (defaults to `financing_leg.discount_curve_id` when unset).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub carry_curve_id: Option<finstack_quant_core::types::CurveId>,
     /// Instrument-owned pricing inputs.
     #[builder(default)]
     #[serde(
@@ -309,27 +311,11 @@ impl EquityTotalReturnSwap {
                 self.dividend_tax_rate * 100.0
             )));
         }
-        for (i, (date, amount)) in self.discrete_dividends.iter().enumerate() {
-            if !amount.is_finite() || *amount < 0.0 {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "EquityTRS '{}' discrete_dividends[{}] amount = {} on {} must be finite and non-negative",
-                    self.id.as_str(),
-                    i,
-                    amount,
-                    date
-                )));
-            }
-        }
-        for window in self.discrete_dividends.windows(2) {
-            if window[0].0 >= window[1].0 {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "EquityTRS '{}' discrete_dividends ex-dates must be strictly increasing; got {} >= {}",
-                    self.id.as_str(),
-                    window[0].0,
-                    window[1].0
-                )));
-            }
-        }
+        crate::underlying::validate_dividend_events(
+            &self.discrete_dividends,
+            self.underlying.currency,
+            &format!("EquityTRS '{}'", self.id.as_str()),
+        )?;
         crate::past_fixings::validate_positive_fixings(
             &format_args!("EquityTRS '{}'", self.id.as_str()),
             &self.past_fixings,
@@ -444,6 +430,9 @@ impl finstack_quant_valuations_core::instruments::Instrument for EquityTotalRetu
     {
         let mut deps = finstack_quant_valuations_core::instruments::MarketDependencies::new();
         deps.add_discount_curve(self.financing_leg.discount_curve_id.clone());
+        if let Some(carry_curve_id) = &self.carry_curve_id {
+            deps.add_discount_curve(carry_curve_id.clone());
+        }
         deps.add_forward_curve(self.financing_leg.forward_curve_id.clone());
         deps.add_market_scalar_id(self.underlying.spot_id.as_str());
         if let Some(dividend_yield) = &self.underlying.div_yield_id {
@@ -624,17 +613,48 @@ mod validation_tests {
     #[test]
     fn validate_rejects_unsorted_discrete_dividends() {
         let mut trs = base();
-        trs.discrete_dividends = vec![(date!(2024 - 06 - 15), 1.0), (date!(2024 - 03 - 15), 1.0)];
+        trs.discrete_dividends = vec![
+            finstack_quant_core::market_data::dividends::DividendEvent::new(
+                "div-0",
+                date!(2024 - 06 - 15),
+                date!(2024 - 06 - 15),
+                finstack_quant_core::money::Money::new(
+                    1.0,
+                    finstack_quant_core::currency::Currency::USD,
+                )
+                .expect("div money"),
+            )
+            .expect("div event"),
+            finstack_quant_core::market_data::dividends::DividendEvent::new(
+                "div-1",
+                date!(2024 - 03 - 15),
+                date!(2024 - 03 - 15),
+                finstack_quant_core::money::Money::new(
+                    1.0,
+                    finstack_quant_core::currency::Currency::USD,
+                )
+                .expect("div money"),
+            )
+            .expect("div event"),
+        ];
         let err = trs.validate().expect_err("unsorted dividends");
-        assert!(err.to_string().contains("strictly increasing"));
+        assert!(err.to_string().contains("ascending (ex_date, event_id)"));
     }
 
     #[test]
     fn validate_rejects_negative_dividend_amount() {
-        let mut trs = base();
-        trs.discrete_dividends = vec![(date!(2024 - 06 - 15), -0.5)];
-        let err = trs.validate().expect_err("negative dividend");
-        assert!(err.to_string().contains("non-negative"));
+        let err = finstack_quant_core::market_data::dividends::DividendEvent::new(
+            "div-0",
+            date!(2024 - 06 - 15),
+            date!(2024 - 06 - 15),
+            finstack_quant_core::money::Money::new(
+                -0.5,
+                finstack_quant_core::currency::Currency::USD,
+            )
+            .expect("div money"),
+        )
+        .expect_err("negative dividend");
+        assert!(err.to_string().contains("nonnegative"));
     }
 
     #[test]
