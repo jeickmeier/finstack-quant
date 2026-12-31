@@ -59,12 +59,14 @@ getters!(JsStructuredCredit, "StructuredCredit", |i| {
         /// Whether a stochastic prepayment, default, recovery or correlation spec is set (mirrors Rust `StructuredCredit::is_stochastic`).
         /// @returns `true` when `priceStochastic` has specs to simulate.
         is_stochastic as isStochastic: "boolean" => json(i.is_stochastic()),
-        /// Loss-allocation policy in force for pricing: `lossAllocation` when set, otherwise the deal-type convention.
+        /// Loss-allocation policy in force for pricing (`lossAllocation`).
         /// @returns `"write_down"` or `"par_preserving"`.
-        effective_loss_allocation as effectiveLossAllocation: "NonNullable< generated.valuations.StructuredCredit['loss_allocation'] >" => json(i.effective_loss_allocation()),
-        /// Loss-recognition timing in force: `lossRecognition` when set, otherwise the deal-type convention.
-        /// @returns `"at_liquidation"` for RMBS and CMBS by default, `"at_default"` otherwise.
-        effective_loss_recognition as effectiveLossRecognition: "NonNullable< generated.valuations.StructuredCredit['loss_recognition'] >" => json(i.effective_loss_recognition()),
+        /// @throws Error - Throws if `lossAllocation` is unset on the deal.
+        effective_loss_allocation as effectiveLossAllocation: "NonNullable< generated.valuations.StructuredCredit['loss_allocation'] >" => json(i.effective_loss_allocation().map_err(to_js_err)?),
+        /// Loss-recognition timing in force (`lossRecognition`).
+        /// @returns `"at_liquidation"` or `"at_default"`.
+        /// @throws Error - Throws if `lossRecognition` is unset on the deal.
+        effective_loss_recognition as effectiveLossRecognition: "NonNullable< generated.valuations.StructuredCredit['loss_recognition'] >" => json(i.effective_loss_recognition().map_err(to_js_err)?),
         /// Whether the template waterfall pays senior fees and senior note interest from principal when interest proceeds fall short: `principalCoversSeniorInterest` when set, otherwise `true` for CLO/CBO and `false` for every other deal type.
         /// @returns The flag in force.
         effective_principal_covers_senior_interest as effectivePrincipalCoversSeniorInterest: "boolean" => json(i.effective_principal_covers_senior_interest()),

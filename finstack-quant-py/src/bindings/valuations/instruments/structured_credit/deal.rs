@@ -187,10 +187,10 @@ py_getters!(PyStructuredCredit("StructuredCredit", module = "finstack_quant.valu
     is_stochastic -> bool = s.inner.is_stochastic();
 
     effective_loss_allocation -> PyResult<String> =
-        label(&s.inner.effective_loss_allocation());
+        label(&s.inner.effective_loss_allocation().map_err(core_to_py)?);
 
     effective_loss_recognition -> PyResult<String> =
-        label(&s.inner.effective_loss_recognition());
+        label(&s.inner.effective_loss_recognition().map_err(core_to_py)?);
 
     effective_principal_covers_senior_interest -> bool =
         s.inner.effective_principal_covers_senior_interest();

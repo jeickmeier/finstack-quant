@@ -106,3 +106,23 @@ fn effective_recovery(
         finstack_quant_cashflows::builder::RecoveryCurve::Constant { rate, .. } => *rate,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use finstack_quant_cashflows::builder::{DefaultModelSpec, RecoveryModelSpec};
+
+    #[test]
+    fn effective_recovery_weights_severity_vector_by_default_mass() {
+        let spec = RecoveryModelSpec::vector(vec![0.2, 0.8], 0).expect("vector recovery");
+        let default_spec = DefaultModelSpec::constant_cdr(0.50).expect("cdr");
+        let actual = effective_recovery(&spec, &default_spec);
+        // Independent 58-digit Python Decimal: 1 - (w1*0.2 + w2*0.8)/(w1+w2)
+        // for mdr = 1 - 0.5^(1/12). Unweighted mean would be 0.5.
+        assert!(
+            (actual - 0.508_661_931_528_002_6).abs() < 1e-12,
+            "actual={actual}"
+        );
+        assert!((actual - 0.5).abs() > 0.008);
+    }
+}

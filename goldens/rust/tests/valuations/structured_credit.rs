@@ -235,7 +235,7 @@ fn clo_writedown_accrues_coupon_on_opening_balance() {
     let a_first = run.tranches["A"].interest_flows[0].1.amount();
     let b_first = run.tranches["B"].interest_flows[0].1.amount();
     assert!(
-        (a_first - refs.coupon_a).abs() < 0.05,
+        (a_first - refs.coupon_a).abs() < 1e-6,
         "A first coupon {a_first} vs {}",
         refs.coupon_a
     );
@@ -245,7 +245,7 @@ fn clo_writedown_accrues_coupon_on_opening_balance() {
         "B must experience a writedown in period 1"
     );
     assert!(
-        (b_first - refs.coupon_b_opening_balance).abs() < 0.05,
+        (b_first - refs.coupon_b_opening_balance).abs() < 1e-6,
         "B first coupon {b_first} vs opening-balance {}",
         refs.coupon_b_opening_balance
     );

@@ -1135,4 +1135,19 @@ mod water_fill_tests {
             "B total interest with deferred carry should be 5,500, got {b_total}"
         );
     }
+
+    #[test]
+    fn water_fill_rejects_all_zero_weights_even_when_cash_exceeds_caps() {
+        let err = super::super::allocation::water_fill_allocation(25, &[0.0, 0.0], &[10, 10])
+            .expect_err("all-zero weights must fail even when total_units >= sum(caps)");
+        assert!(err.to_string().contains("positive total weight"), "{err}");
+    }
+
+    #[test]
+    fn water_fill_excludes_zero_weight_recipients_in_fast_path() {
+        let alloc =
+            super::super::allocation::water_fill_allocation(35, &[1.0, 1.0, 0.0], &[10, 10, 10])
+                .expect("positive weights fill caps while zero-weight stays locked out");
+        assert_eq!(alloc, vec![10, 10, 0]);
+    }
 }

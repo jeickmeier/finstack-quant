@@ -896,6 +896,8 @@
       "spec": {
         "id": "ABS-CREDIT-CARD-SENIOR-GOLDEN",
         "deal_type": "abs",
+        "loss_allocation": "par_preserving",
+        "loss_recognition": "at_default",
         "pool": {
           "id": "POOL-FULL",
           "deal_type": "abs",

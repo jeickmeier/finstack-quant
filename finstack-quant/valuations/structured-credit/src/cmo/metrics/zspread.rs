@@ -167,9 +167,8 @@ mod tests {
         assert!(spread.abs() < 1e-8, "spread {spread}");
         // The same cash at discounted clean prices, bisected on a spread that
         // compounds semiannually over the discount curve's ACT/365F clock
-        // (Decision #17 Option A, 2026-12-22 semiannual compounding).
-        // Independently verified with 58-digit Python Decimal bisection
-        // (scratch/verify_sc_refs.py).
+        // (Decision #17 Option A, 2026-12-22 semiannual compounding),
+        // independently verified with 58-digit Python Decimal bisection.
         for (clean_pct, expected) in [(95.0, 0.004_579_702_726_465), (92.0, 0.013_998_557_479_335)]
         {
             let spread =

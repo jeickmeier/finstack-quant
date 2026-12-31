@@ -376,6 +376,19 @@ pub(super) fn water_fill_allocation(
         }
     }
 
+    // Reject genuinely degenerate weight vectors (all-zero weights on the
+    // initial open set) rather than mapping them to equal weights (Rec 11),
+    // and exclude explicitly zero-weighted recipients BEFORE the fast-path so
+    // they can never receive cash even when total remaining exceeds all caps.
+    let initial_weight: f64 = open.iter().map(|&i| weights[i]).sum();
+    if !initial_weight.is_finite() || initial_weight <= 0.0 {
+        return Err(Error::Validation(
+            "water-fill allocation requires positive total weight across open recipients"
+                .to_string(),
+        ));
+    }
+    open.retain(|&i| weights[i] > 0.0);
+
     let mut remaining = total_units;
     let total_open_cap: i128 = open.iter().map(|&i| i128::from(caps[i])).sum();
     if total_open_cap <= i128::from(remaining) {
@@ -383,16 +396,6 @@ pub(super) fn water_fill_allocation(
             alloc[i] = caps[i];
         }
         return Ok(alloc);
-    }
-
-    // Reject genuinely degenerate weight vectors (all-zero weights on the
-    // initial open set) rather than mapping them to equal weights (Rec 11).
-    let initial_weight: f64 = open.iter().map(|&i| weights[i]).sum();
-    if !initial_weight.is_finite() || initial_weight <= 0.0 {
-        return Err(Error::Validation(
-            "water-fill allocation requires positive total weight across open recipients"
-                .to_string(),
-        ));
     }
 
     loop {

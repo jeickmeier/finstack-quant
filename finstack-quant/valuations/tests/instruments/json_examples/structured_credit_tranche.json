@@ -13,6 +13,8 @@
           "trustee_id": null
         },
         "deal_type": "clo",
+        "loss_allocation": "par_preserving",
+        "loss_recognition": "at_default",
         "default_spec": {
           "cdr": 0.02,
           "curve": "constant"

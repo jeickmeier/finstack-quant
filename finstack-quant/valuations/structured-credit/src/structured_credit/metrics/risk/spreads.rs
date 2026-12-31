@@ -804,4 +804,71 @@ mod zspread_quote_tests {
             "an unset quote must be skipped on the wire; got {empty_json}"
         );
     }
+
+    #[test]
+    fn analytic_spread_convexity_matches_independent_decimal_references() {
+        let as_of = Date::from_calendar_date(2024, Month::January, 1).expect("date");
+        let pay = as_of + time::Duration::days(730); // exact t = 2.0 on Act/365F
+        let curve = DiscountCurve::flat(
+            "USD-OIS",
+            as_of,
+            0.04,
+            finstack_quant_core::dates::DayCount::Act365F,
+        )
+        .expect("curve");
+        let flows = vec![(pay, Money::from((100_i64, Currency::USD)))];
+        let z = 0.02;
+
+        // 58-digit Python Decimal closed forms at t = 2.0, df = exp(-0.08), z = 0.02.
+        for (comp, expected) in [
+            (Compounding::SEMI_ANNUAL, 4.711_137_539_325_939),
+            (Compounding::Continuous, 4.0),
+            (Compounding::Simple, 6.340_280_460_076_896),
+        ] {
+            let actual =
+                calculate_tranche_spread_convexity(&flows, &curve, z, as_of, comp).expect("conv");
+            assert!(
+                (actual - expected).abs() < 1e-12,
+                "{comp:?}: {actual} vs {expected}"
+            );
+        }
+
+        let err =
+            calculate_tranche_spread_convexity(&[], &curve, z, as_of, Compounding::SEMI_ANNUAL)
+                .expect_err("zero PV must error");
+        assert!(err.to_string().contains("positive"), "{err}");
+    }
+
+    #[test]
+    fn z_spread_rejects_negative_cashflows_and_accepts_wide_spreads() {
+        let as_of = Date::from_calendar_date(2024, Month::January, 1).expect("date");
+        let pay = as_of + time::Duration::days(365); // exact t = 1.0 on Act/365F
+        let curve = DiscountCurve::flat(
+            "USD-OIS",
+            as_of,
+            0.04,
+            finstack_quant_core::dates::DayCount::Act365F,
+        )
+        .expect("curve");
+
+        let neg = vec![(pay, Money::new(-10.0, Currency::USD).expect("money"))];
+        assert!(
+            calculate_tranche_z_spread(
+                &neg,
+                &curve,
+                Money::from((50_i64, Currency::USD)),
+                as_of,
+                Compounding::SEMI_ANNUAL,
+            )
+            .is_err()
+        );
+
+        // 58-digit Python Decimal PV at z = 10_000 bp (1.0 decimal), Periodic(2), t = 1.0.
+        let pos = vec![(pay, Money::from((100_i64, Currency::USD)))];
+        let target = Money::new(43.271_084_294_505_52, Currency::USD).expect("money");
+        let z_bp =
+            calculate_tranche_z_spread(&pos, &curve, target, as_of, Compounding::SEMI_ANNUAL)
+                .expect("wide spread must not be capped at 5000bp");
+        assert!((z_bp - 10_000.0).abs() < 1e-4, "z_bp={z_bp}");
+    }
 }

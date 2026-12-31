@@ -215,3 +215,58 @@ pub(super) fn early_amortization_event(
     });
     Ok(loss_breached || spread_breached)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::structured_credit::types::{LossRecognition, TrancheStructure, WaterfallRules};
+    use crate::structured_credit::{AssetPool, EarlyAmortizationSpec};
+    use finstack_quant_core::currency::Currency;
+    use finstack_quant_core::money::Money;
+
+    fn test_state(
+        orig_balance: f64,
+        history: Vec<(f64, f64)>,
+    ) -> (StructuredCredit, SimulationState<'static>) {
+        let mut deal = StructuredCredit::example().expect("deal");
+        deal.waterfall_rules = Some(WaterfallRules {
+            early_amortization: Some(EarlyAmortizationSpec {
+                max_cumulative_loss: Some(0.05),
+                min_excess_spread_3m: Some(0.02),
+            }),
+            ..WaterfallRules::default()
+        });
+        let pool: &'static AssetPool = Box::leak(Box::new(deal.pool.clone()));
+        let tranches: &'static TrancheStructure = Box::leak(Box::new(deal.tranches.clone()));
+        let mut state =
+            SimulationState::new(pool, tranches, deal.closing_date, deal.closing_date, 12)
+                .expect("state");
+        state.original_pool_balance = Money::new(orig_balance, Currency::USD).expect("money");
+        state.loss_recognition = LossRecognition::AtDefault;
+        state.excess_spread_history = history;
+        (deal, state)
+    }
+
+    #[test]
+    fn early_amortization_excess_spread_requires_three_completed_calendar_months() {
+        // Two 1-month periods (2 months total) must NOT trigger even below floor.
+        let (deal, state_2m) = test_state(1_000_000.0, vec![(1.0, 0.0), (1.0, 0.0)]);
+        assert!(!early_amortization_event(&state_2m, &deal).expect("eval"));
+
+        // One quarterly period (3 months total) satisfies the 3-month window.
+        let (deal, state_3m) = test_state(1_000_000.0, vec![(3.0, 0.01)]);
+        assert!(early_amortization_event(&state_3m, &deal).expect("eval"));
+
+        // Duration-weighted trailing 3 months: 1m at 0.03 + 2m at 0.018 => 0.022 >= 0.02.
+        let (deal, state_weighted) = test_state(1_000_000.0, vec![(1.0, 0.03), (2.0, 0.018)]);
+        assert!(!early_amortization_event(&state_weighted, &deal).expect("eval"));
+    }
+
+    #[test]
+    fn early_amortization_rejects_zero_original_pool_balance() {
+        let (deal, state) = test_state(0.0, Vec::new());
+        let err = early_amortization_event(&state, &deal)
+            .expect_err("zero original pool balance must error");
+        assert!(err.to_string().contains("original pool balance"), "{err}");
+    }
+}

@@ -1,46 +1,5 @@
 {
   "source": "58-digit Python Decimal independent reference, from goldens/data/valuations/generate_structured_credit_refs.py.",
-  "cmo_sequential_single_period": {
-    "description": "Single-month sequential CMO (A 60k@4%, B 40k@5%, IO 100k@0.5%), survival 0.75, 25k principal, 375 interest.",
-    "interest_available": 375.0,
-    "principal_available": 25000.0,
-    "survival_factor": 0.75,
-    "tranches": {
-      "A": {
-        "interest": 200.0,
-        "principal": 25000.0,
-        "ending_balance": 35000.0
-      },
-      "B": {
-        "interest": 133.33333333333334,
-        "principal": 0.0,
-        "ending_balance": 40000.0
-      },
-      "IO": {
-        "interest": 41.666666666666664,
-        "principal": 0.0,
-        "ending_balance": 75000.0
-      }
-    }
-  },
-  "cmo_pac_support_single_period": {
-    "description": "PAC (60k, target 5k) + Support (40k) principal allocation in excess (8k) and shortfall (3k) regimes.",
-    "pac_target": 5000.0,
-    "excess_regime": {
-      "principal_available": 8000.0,
-      "pac_principal": 5000.0,
-      "support_principal": 3000.0,
-      "pac_ending_balance": 55000.0,
-      "support_ending_balance": 37000.0
-    },
-    "shortfall_regime": {
-      "principal_available": 3000.0,
-      "pac_principal": 3000.0,
-      "support_principal": 0.0,
-      "pac_ending_balance": 57000.0,
-      "support_ending_balance": 40000.0
-    }
-  },
   "cmo_pac_support_3m_deal": {
     "description": "3-month explicit-collateral Agency CMO PAC/Support deal (100k pool @ 4.5% WAC / 4.0% net, 0% PSA, flat 4% Act/365F).",
     "as_of": "2024-01-01",

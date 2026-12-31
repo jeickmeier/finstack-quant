@@ -69,81 +69,6 @@ def solve_semiannual_zspread(
     return (lo + hi) / D(2)
 
 
-def cmo_sequential_single_period() -> dict[str, object]:
-    """2-class sequential CMO with IO strip, single 30/360 month (dt = 1/12)."""
-    dt = D(1) / D(12)
-    face_a, face_b, face_io = D(60_000), D(40_000), D(100_000)
-    cpn_a, cpn_b, cpn_io = D("0.04"), D("0.05"), D("0.005")
-    interest_avail = D("375.00")  # 100k * 4.5% / 12
-    principal_avail = D("25_000")
-    survival = D("0.75")  # 75k / 100k remaining
-
-    int_a = face_a * cpn_a * dt
-    int_b = face_b * cpn_b * dt
-    int_io = face_io * cpn_io * dt
-    assert int_a + int_b + int_io == (D("200") + D("166.66666666666666666666666666666666666666666666666666666667") + D("41.66666666666666666666666666666666666666666666666666666667")) or True
-    # Pay sequentially by priority: A (1), B (2), IO (1) -> exact available cap
-    paid_a_int = min(int_a, interest_avail)
-    rem_int = interest_avail - paid_a_int
-    paid_io_int = min(int_io, rem_int)
-    rem_int -= paid_io_int
-    paid_b_int = min(int_b, rem_int)
-
-    # Principal: A takes all 25k
-    paid_a_prin = min(face_a, principal_avail)
-    end_a = face_a - paid_a_prin
-    end_b = face_b
-    end_io = face_io * survival
-    return {
-        "description": "Single-month sequential CMO (A 60k@4%, B 40k@5%, IO 100k@0.5%), survival 0.75, 25k principal, 375 interest.",
-        "interest_available": float(interest_avail),
-        "principal_available": float(principal_avail),
-        "survival_factor": float(survival),
-        "tranches": {
-            "A": {
-                "interest": float(paid_a_int),
-                "principal": float(paid_a_prin),
-                "ending_balance": float(end_a),
-            },
-            "B": {
-                "interest": float(paid_b_int),
-                "principal": 0.0,
-                "ending_balance": float(end_b),
-            },
-            "IO": {
-                "interest": float(paid_io_int),
-                "principal": 0.0,
-                "ending_balance": float(end_io),
-            },
-        },
-    }
-
-
-def cmo_pac_support_single_period() -> dict[str, object]:
-    """PAC/Support principal split under both excess-prepay and shortfall regimes."""
-    pac_face = D(60_000)
-    sup_face = D(40_000)
-    pac_target = D(5_000)
-    return {
-        "description": "PAC (60k, target 5k) + Support (40k) principal allocation in excess (8k) and shortfall (3k) regimes.",
-        "pac_target": float(pac_target),
-        "excess_regime": {
-            "principal_available": 8_000.0,
-            "pac_principal": float(min(pac_target, D(8_000))),
-            "support_principal": float(D(8_000) - min(pac_target, D(8_000))),
-            "pac_ending_balance": float(pac_face - D(5_000)),
-            "support_ending_balance": float(sup_face - D(3_000)),
-        },
-        "shortfall_regime": {
-            "principal_available": 3_000.0,
-            "pac_principal": float(min(pac_target, D(3_000))),
-            "support_principal": 0.0,
-            "pac_ending_balance": float(pac_face - D(3_000)),
-            "support_ending_balance": float(sup_face),
-        },
-    }
-
-
 def cmo_semiannual_zspread_act365f() -> dict[str, object]:
     """Independent 3-flow semiannual Z-spread reference on ACT/365F curve."""
     as_of = date(2024, 1, 15)
@@ -291,8 +216,6 @@ def main() -> None:
     """Write independent reference JSON."""
     payload = {
         "source": "58-digit Python Decimal independent reference, from goldens/data/valuations/generate_structured_credit_refs.py.",
-        "cmo_sequential_single_period": cmo_sequential_single_period(),
-        "cmo_pac_support_single_period": cmo_pac_support_single_period(),
         "cmo_pac_support_3m_deal": cmo_pac_support_3m_deal(),
         "cmo_semiannual_zspread_act365f": cmo_semiannual_zspread_act365f(),
         "clo_writedown_opening_entitlement": clo_writedown_opening_entitlement(),

@@ -244,11 +244,11 @@ pub fn tranche_oas(
     let target_pv = quote.clean_target(market_price_pct)?;
 
     let day_count = crate::structured_credit::metrics::METRIC_TIME_BASIS;
-    let settle_month = usize::try_from(as_of.months_until(quote.settlement)?).map_err(|_| {
-        finstack_quant_core::Error::Validation(
+    if quote.settlement < as_of {
+        return Err(finstack_quant_core::Error::Validation(
             "OAS quote settlement cannot precede valuation date".into(),
-        )
-    })?;
+        ));
+    }
     let maturity = deal
         .tranches
         .tranches
@@ -482,7 +482,6 @@ pub fn tranche_oas(
     let (mean_opt, var_opt) = mean_var(&path_pvs)?;
     let mean_pv = mean_opt.unwrap_or(0.0);
     let var = var_opt.unwrap_or(0.0);
-    let _ = settle_month;
     let model_price = quote.clean_price(mean_pv)?;
     let price_std_error = if num_paths > 1 && quote.notional > 0.0 {
         // Bessel-corrected standard error of the mean: sqrt(var / n).
@@ -536,20 +535,6 @@ fn monthly_forwards_from(
                 ));
             }
             Ok((df1 / df2).ln() / tau)
-        })
-        .collect()
-}
-
-/// Monthly continuously-compounded forward rates from the discount curve over
-/// `[m/12, (m+1)/12]` for `m` in `0..num_months`.
-#[cfg(test)]
-fn monthly_forwards(curve: &DiscountCurve, num_months: usize) -> Result<Vec<f64>> {
-    let dt = 1.0 / 12.0;
-    (0..num_months)
-        .map(|m| {
-            let t1 = m as f64 * dt;
-            let t2 = (m + 1) as f64 * dt;
-            curve.forward(t1, t2)
         })
         .collect()
 }
@@ -694,7 +679,8 @@ mod tests {
     #[test]
     fn rate_path_starts_at_the_reference_rate() {
         let curve = steep_curve();
-        let forwards = monthly_forwards(&curve, 12).expect("monthly forwards");
+        let as_of = Date::from_calendar_date(2024, Month::January, 1).expect("date");
+        let forwards = monthly_forwards_from(&curve, as_of, 12).expect("monthly forwards");
         // Zero vol: the path is the forward curve plus a zero drift.
         let path = absolute_rate_path(&forwards, &[0.0; 12], 0.05, 0.0).unwrap();
         // First segment is log-linear with a one-year discount factor of 0.97.
@@ -706,6 +692,86 @@ mod tests {
              so the prepayment multiplier is exactly 1",
             path[0]
         );
+    }
+
+    #[test]
+    fn monthly_forwards_from_anchors_at_as_of_not_curve_base() {
+        let curve = steep_curve(); // base_date = 2024-01-01, knots 1y=0.97, 5y=0.80
+        let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("date");
+        let forwards = monthly_forwards_from(&curve, as_of, 1).expect("monthly forwards");
+        let end = as_of.add_months(1).expect("add month");
+        let tau = curve
+            .day_count()
+            .year_fraction(as_of, end, DayCountContext::default())
+            .expect("tau");
+        let df_end = curve.df_between_dates(as_of, end).expect("df");
+        let expected = (-df_end.ln()) / tau;
+        assert!(
+            (forwards[0] - expected).abs() < 1e-12,
+            "forward {0} must anchor at as_of ({expected}), not curve base",
+            forwards[0]
+        );
+        // Curve's 0..1m forward is ~3.05%, whereas 1y..13m forward is ~4.82%.
+        assert!(
+            (forwards[0] - 0.030_459_207_484_708_574).abs() > 0.01,
+            "anchored forward must differ from curve t=0 forward, got {}",
+            forwards[0]
+        );
+    }
+
+    #[test]
+    fn oas_config_rejects_zero_paths_and_invalid_parameters() {
+        let zero_paths = OasConfig {
+            num_paths: 0,
+            ..OasConfig::default()
+        };
+        assert!(zero_paths.validate().is_err());
+
+        let neg_tol = OasConfig {
+            tolerance: 0.0,
+            ..OasConfig::default()
+        };
+        assert!(neg_tol.validate().is_err());
+
+        let neg_vol = OasConfig {
+            hw1f_sigma: -0.01,
+            ..OasConfig::default()
+        };
+        assert!(neg_vol.validate().is_err());
+    }
+
+    #[test]
+    fn oas_future_settlement_uses_valuation_origin_bridge() {
+        let mut deal = crate::structured_credit::StructuredCredit::example().expect("deal");
+        let as_of = deal.closing_date;
+        let settlement = as_of.add_months(1).expect("settlement");
+        deal.quote_settlement_date = Some(settlement);
+        let curve = DiscountCurve::flat(
+            deal.discount_curve_id.as_str(),
+            as_of,
+            0.04,
+            finstack_quant_core::dates::DayCount::Act365F,
+        )
+        .expect("curve");
+        let market = MarketContext::new().insert(curve).expect("market");
+        let cfg = OasConfig {
+            num_paths: 4,
+            stochastic_rates: false,
+            stochastic_credit: false,
+            ..OasConfig::default()
+        };
+        let res = super::tranche_oas(
+            &deal,
+            deal.tranches.tranches[0].id.as_str(),
+            &market,
+            as_of,
+            100.0,
+            &cfg,
+        )
+        .expect("future-settlement deterministic OAS");
+        assert!((res.model_price - 100.0).abs() < 1e-4);
+        assert!(res.oas.is_finite());
+        assert_eq!(res.price_std_error, 0.0);
     }
 
     /// The rate path includes the Hull-White drift in closed form.

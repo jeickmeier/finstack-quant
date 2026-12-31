@@ -896,6 +896,8 @@
       "spec": {
         "id": "CLO-MEZZANINE-BASE-CASE-GOLDEN",
         "deal_type": "clo",
+        "loss_allocation": "par_preserving",
+        "loss_recognition": "at_default",
         "pool": {
           "id": "POOL-FULL",
           "deal_type": "clo",
