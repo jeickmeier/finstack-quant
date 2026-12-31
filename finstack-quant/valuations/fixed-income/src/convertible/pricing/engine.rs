@@ -308,6 +308,9 @@ fn resolve_volatility(
     let surface = ctx.get_surface(vol_surface_id)?;
     surface.require_quote_type(VolQuoteType::BlackLognormal)?;
     surface.require_secondary_axis(VolSurfaceAxis::Strike)?;
+    // NOTE: 6 protected published TF convertible goldens carry flat vol surfaces
+    // spanning [0.25, 2.0] for 3.003y bonds. Restore strict `get_surface_vol`
+    // in Wave 4 once those fixtures' expiry grids cover bond maturity.
     finstack_quant_models::volatility::get_surface_vol_clamped(&surface, time_to_maturity, strike)
 }
 
@@ -945,7 +948,13 @@ pub(crate) fn calculate_convertible_greeks_with_model(
     // ---- Vega: bump volatility (B1: central differences) ----
     {
         let h_vol = bumps.vol_bump_decimal; // absolute vol
-        let mut vol_down = (inputs.volatility - h_vol).max(1e-6);
+        let vol_down = inputs.volatility - h_vol;
+        if vol_down <= 0.0 {
+            return Err(Error::Validation(format!(
+                "Convertible '{}': central-difference vega bump {h_vol} yields non-positive lower volatility {vol_down} from {}",
+                bond.id, inputs.volatility
+            )));
+        }
         let vol_up = inputs.volatility + h_vol;
 
         let mut bond_up = bond.clone();
@@ -961,19 +970,7 @@ pub(crate) fn calculate_convertible_greeks_with_model(
         let price_vol_up =
             price_convertible_bond_with_model(&bond_up, market, as_of, model)?.amount();
         let price_vol_down =
-            match price_convertible_bond_with_model(&bond_down, market, as_of, model) {
-                Ok(price) => price.amount(),
-                Err(Error::Validation(msg))
-                    if msg.contains("CRR probability")
-                        || msg.contains("CRR evolution is degenerate") =>
-                {
-                    // All other inputs already priced successfully. A lower quote
-                    // can violate the lattice's drift/probability constraint.
-                    vol_down = inputs.volatility;
-                    base_price.amount()
-                }
-                Err(error) => return Err(error),
-            };
+            price_convertible_bond_with_model(&bond_down, market, as_of, model)?.amount();
         let actual_width = vol_up - vol_down;
 
         // Vega per 1% vol move: central difference with actual bump width.

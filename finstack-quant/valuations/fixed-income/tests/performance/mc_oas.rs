@@ -430,15 +430,17 @@ fn production_factorization_preserves_negative_extra_and_early_exit() {
             &path,
             &early_steps,
             1,
+            // Exact 12-month sum without the retired $0.01 truncation cutoff
+            // (which dropped ~1 bp of residual principal on a $100 face pool).
             [
-                100.55449350341331,
-                100.36183407026928,
-                100.20797233115645,
-                100.16954376689647,
-                100.13112993953331,
-                99.97762188605313,
-                99.78606772185259,
-                99.40405972659305,
+                100.564_593_007_771_9,
+                100.371_867_381_060_88,
+                100.217_952_999_607_22,
+                100.179_511_317_976_62,
+                100.141_084_390_483_26,
+                99.987_524_108_433_58,
+                99.795_905_043_719_98,
+                99.413_768_520_786_14,
             ],
         ),
     ] {
@@ -451,7 +453,10 @@ fn production_factorization_preserves_negative_extra_and_early_exit() {
         );
         assert_eq!(coefficients.len(), 12);
         assert!(coefficients[..active_months].iter().all(|cf| *cf > 0.0));
-        assert!(coefficients[active_months..].iter().all(|cf| *cf == 0.0));
+        assert!(
+            coefficients[active_months..].iter().all(|cf| *cf < 0.01),
+            "tail payments after payoff must remain sub-cent without the 0.01 truncation cutoff"
+        );
         for (spread, pv) in SPREADS.into_iter().zip(expected) {
             assert_pv(
                 continuous_spread_value(&coefficients, &candidate_steps.spread_times, spread),

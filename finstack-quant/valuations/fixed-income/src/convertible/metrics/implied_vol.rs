@@ -25,7 +25,10 @@ impl MetricCalculator for ImpliedVolCalculator {
         let bond: &ConvertibleBond = context.instrument_as()?;
         let as_of = context.as_of;
         let Some(target_dirty) = super::quoted_dirty_target(bond, &context.curves, as_of)? else {
-            return Ok(0.0);
+            return Err(Error::Validation(format!(
+                "Convertible '{}': implied volatility is undefined on or after maturity ({})",
+                bond.id, bond.maturity
+            )));
         };
         if !target_dirty.is_finite() || target_dirty <= 0.0 {
             return Err(Error::Validation(

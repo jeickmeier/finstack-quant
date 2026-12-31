@@ -6,7 +6,6 @@
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_valuations_core::pricer::PricingError;
 use finstack_quant_valuations_core::pricer::expect_inst;
 
@@ -19,12 +18,15 @@ pub struct BondFuturePricer;
 /// Forward clean price of `bond` on `delivery_date`, in points per 100 face.
 ///
 /// ```text
-/// Forward_Dirty = ( Spot_Dirty − PV_cash(as_of → delivery] ) / DF(as_of → delivery)
+/// Forward_Dirty = ( Spot_Dirty(S) − PV_cash(S → delivery] ) / DF(S → delivery)
 /// Forward_Clean = Forward_Dirty − Accrued(delivery)
 /// ```
 ///
-/// Interim cashflows are valued and the remaining dirty value is carried to
-/// delivery on `financing_curve_id`; the long forward does not receive them.
+/// Spot dirty price is resolved at the bond's settlement date `S` (respecting
+/// any quote override on the bond, or the curve-implied dirty value at `S`
+/// otherwise). Interim cashflows received after `S` and up to `delivery_date`
+/// are discounted to `S` and removed, and the remaining dirty value is carried
+/// from `S` to `delivery_date` on `financing_curve_id`.
 ///
 /// # Errors
 ///
@@ -37,40 +39,9 @@ pub(super) fn forward_clean_price(
     delivery_date: Date,
     financing_curve_id: &finstack_quant_core::types::CurveId,
 ) -> Result<f64> {
-    use crate::bond::pricing::settlement::settlement_accrual;
-    use finstack_quant_core::math::summation::NeumaierAccumulator;
-
-    let spot_dirty = bond.value(market, as_of)?.amount();
     let disc = market.get_discount(financing_curve_id)?;
-
-    // One schedule feeds both the interim flows and the accrued at delivery.
-    let schedule = bond.full_cashflow_schedule(market, as_of)?;
-    let flows = bond.pricing_dated_cashflows_from_schedule(&schedule, as_of, as_of)?;
-    let mut pv_interim = NeumaierAccumulator::new();
-    for (date, amount) in &flows {
-        if *date > as_of && *date <= delivery_date {
-            let df = disc.df_between_dates(as_of, *date)?;
-            pv_interim.add(amount.amount() * df)?;
-        }
-    }
-
-    let df_to_delivery = disc.df_between_dates(as_of, delivery_date)?;
-    if !df_to_delivery.is_finite() || df_to_delivery <= 0.0 {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "discount factor from as_of to delivery ({delivery_date}) must be positive \
-             and finite to compute the forward price of bond '{}', got {df_to_delivery}",
-            bond.id
-        )));
-    }
-    let forward_dirty = (spot_dirty - pv_interim.get_total()?) / df_to_delivery;
-    let accrued_at_delivery = settlement_accrual(
-        &schedule,
-        delivery_date,
-        bond.notional.currency(),
-        &bond.first_ex_dates(&schedule)?,
-    )?
-    .amount();
-    Ok((forward_dirty - accrued_at_delivery) / bond.notional.amount() * 100.0)
+    let held = super::basis::HeldBond::new(bond, market, as_of, delivery_date)?;
+    held.forward_clean_price(disc.as_ref(), delivery_date, bond.id.as_str())
 }
 
 impl finstack_quant_valuations_core::pricer::Pricer for BondFuturePricer {

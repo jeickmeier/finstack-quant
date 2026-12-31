@@ -52,6 +52,7 @@ fn loan() -> TermLoan {
     loan.calendar_id = None;
     loan.amortization = AmortizationSpec::None;
     loan.upfront_fee = Some(UpfrontFee::Amount(usd(200_000)));
+    loan.oid_eir = Some(OidEirSpec { include_fees: true });
     loan
 }
 

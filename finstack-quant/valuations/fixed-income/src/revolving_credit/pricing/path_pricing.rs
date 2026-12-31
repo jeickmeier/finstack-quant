@@ -50,15 +50,36 @@ impl RevolvingCreditPricer {
         as_of: Date,
         path_schedule: &PathAwareCashflowSchedule,
     ) -> Result<(Money, Money)> {
+        Self::price_single_path_mode(facility, market, as_of, path_schedule, true)
+    }
+
+    /// Price one deterministic or MC path, optionally stripping default and
+    /// survival discounting while keeping the simulated cashflow schedule and
+    /// rate/bank-discount paths identical.
+    pub(super) fn price_single_path_mode(
+        facility: &RevolvingCredit,
+        market: &MarketContext,
+        as_of: Date,
+        path_schedule: &PathAwareCashflowSchedule,
+        include_credit: bool,
+    ) -> Result<(Money, Money)> {
         let disc_curve = market.get_discount(&facility.discount_curve_id)?;
 
         // Without a credit election the simulated zero spread is a placeholder.
         // No-default paths have unit survival even at full recovery.
-        let no_default = facility.credit_curve_id.is_none()
-            && matches!(&facility.draw_repay_spec, DrawRepaySpec::Stochastic(spec) if spec.mc_config.is_none());
-        let spread_path = path_schedule.path_data.as_ref().filter(|path| {
-            !no_default || path.credit_spread_path.iter().any(|&spread| spread != 0.0)
-        });
+        let no_default = !include_credit
+            || (facility.credit_curve_id.is_none()
+                && matches!(&facility.draw_repay_spec, DrawRepaySpec::Stochastic(spec) if spec.mc_config.is_none()));
+        let spread_path = if include_credit {
+            path_schedule.path_data.as_ref().filter(|path| {
+                !no_default || path.credit_spread_path.iter().any(|&spread| spread != 0.0)
+            })
+        } else {
+            None
+        };
+        let active_credit_curve = include_credit
+            .then_some(facility.credit_curve_id.as_ref())
+            .flatten();
         let survival_probs = if let Some(path_data) = spread_path {
             // Dynamic survival from credit spread path
             // Need to compute survival at each cashflow date, not just time points
@@ -76,7 +97,7 @@ impl RevolvingCreditPricer {
                 facility.issue_date,
                 crate::revolving_credit::MC_CLOCK_DAY_COUNT,
             )?
-        } else if let Some(ref hazard_id) = facility.credit_curve_id {
+        } else if let Some(hazard_id) = active_credit_curve {
             // Static survival from hazard curve
             let hazard = market.get_hazard(hazard_id.as_str())?;
             hazard.survival_at_dates(
@@ -108,7 +129,7 @@ impl RevolvingCreditPricer {
                 facility.issue_date,
                 crate::revolving_credit::MC_CLOCK_DAY_COUNT,
             )?[0]
-        } else if let Some(ref hazard_id) = facility.credit_curve_id {
+        } else if let Some(hazard_id) = active_credit_curve {
             let hazard = market.get_hazard(hazard_id.as_str())?;
             let t = hazard.day_count().year_fraction(
                 hazard.base_date(),
@@ -183,7 +204,7 @@ impl RevolvingCreditPricer {
         // per unit. With `leq = 0` this is the plain recovery leg.
         let lc_leq = facility.lc.as_ref().map_or(0.0, |lc| lc.leq);
         let integration_start = as_of.max(facility.issue_date);
-        if (spread_path.is_some() || facility.credit_curve_id.is_some())
+        if (spread_path.is_some() || active_credit_curve.is_some())
             && (facility.recovery_rate > 0.0 || facility.leq > 0.0 || lc_leq > 0.0)
         {
             let future_grid = Self::build_recovery_grid(
@@ -286,9 +307,9 @@ impl RevolvingCreditPricer {
         // Deterministic runs discount from `as_of` using the static hazard curve across all legs.
         let upfront_fee = facility.upfront_fee_amount()?;
         if upfront_fee.amount() != 0.0 && facility.issue_date > as_of {
-            let pre_issue_survival = if path_schedule.path_data.is_some() {
+            let pre_issue_survival = if !include_credit || path_schedule.path_data.is_some() {
                 1.0
-            } else if let Some(ref hazard_id) = facility.credit_curve_id {
+            } else if let Some(hazard_id) = active_credit_curve {
                 let hazard = market.get_hazard(hazard_id.as_str())?;
                 let t_issue = hazard.day_count().year_fraction(
                     hazard.base_date(),

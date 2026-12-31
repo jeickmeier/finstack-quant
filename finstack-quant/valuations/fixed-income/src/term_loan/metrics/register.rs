@@ -237,8 +237,10 @@ impl MetricCalculator for YtcCalculator {
         // Earliest exercisable candidate (standing or future-dated provision).
         let candidates = exercisable_call_candidates(loan, &schedule, as_of, &context.curves)?;
         let Some((call_date, redemption)) = candidates.into_iter().next() else {
-            // No exercisable calls → fallback to YTM.
-            return crate::term_loan::metrics::ytm::YtmCalculator.calculate(context);
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "TermLoan '{}': yield-to-call requires at least one exercisable call candidate after settlement",
+                loan.id
+            )));
         };
 
         let target_price = {

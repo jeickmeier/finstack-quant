@@ -81,11 +81,13 @@ impl MetricCalculator for TermLoanJumpToDefaultCalculator {
             let loan: &TermLoan = context.instrument_as()?;
             hazard_curve_id(context, loan, "jump_to_default")?
         };
-        let recovery = context
-            .curves
-            .get_hazard(&hazard_id)?
-            .recovery_rate()
-            .clamp(0.0, 1.0);
+        let recovery = context.curves.get_hazard(&hazard_id)?.recovery_rate();
+        if !recovery.is_finite() || !(0.0..=1.0).contains(&recovery) {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Term loan '{}' jump_to_default requires recovery_rate in [0, 1], got {recovery}",
+                hazard_id
+            )));
+        }
         let schedule = cached_full_schedule(context)?;
         let balance = schedule.outstanding_at_dates(&[context.as_of])?[0].amount();
         Ok(recovery * balance - context.base_value.amount())

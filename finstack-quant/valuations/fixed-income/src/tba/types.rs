@@ -232,7 +232,8 @@ impl AgencyTba {
                 "{context} settlement_month must be in 1..=12"
             )));
         }
-        if let (Some(trade), Ok(settlement)) = (self.trade_date, self.effective_settlement_date())
+        let settlement = self.effective_settlement_date()?;
+        if let Some(trade) = self.trade_date
             && trade > settlement
         {
             return Err(finstack_quant_core::Error::Validation(format!(

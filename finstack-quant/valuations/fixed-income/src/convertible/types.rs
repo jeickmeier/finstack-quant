@@ -507,6 +507,21 @@ impl ConvertibleBond {
     /// adjusted conversion price to numerical zero (below `1e-10`), which
     /// indicates corrupt event data; `validate` reports this case explicitly.
     pub fn effective_conversion_ratio(&self) -> Option<f64> {
+        self.effective_conversion_ratio_inner(None)
+    }
+
+    /// Effective conversion ratio after anti-dilution adjustments dated on or
+    /// before `as_of`.
+    ///
+    /// # Arguments
+    ///
+    /// * `as_of` - Cutoff date; only dilution events with `event.date <= as_of`
+    ///   are applied.
+    pub fn effective_conversion_ratio_as_of(&self, as_of: Date) -> Option<f64> {
+        self.effective_conversion_ratio_inner(Some(as_of))
+    }
+
+    fn effective_conversion_ratio_inner(&self, as_of: Option<Date>) -> Option<f64> {
         let base_ratio = self.conversion_ratio()?;
 
         if self.conversion.dilution_events.is_empty() {
@@ -516,13 +531,18 @@ impl ConvertibleBond {
         // Start with the original conversion price and apply recorded events
         // sequentially (chronological order is enforced by validation).
         let notional = self.notional.amount();
+        let events = self
+            .conversion
+            .dilution_events
+            .iter()
+            .filter(|event| as_of.is_none_or(|cutoff| event.date <= cutoff));
         let current_cp = match &self.conversion.anti_dilution {
             AntiDilutionPolicy::None => return Some(base_ratio),
             AntiDilutionPolicy::FullRatchet => {
                 // Full ratchet: conversion price drops to the new issue price
                 // if it is below the current conversion price.
                 let mut cp = notional / base_ratio;
-                for event in &self.conversion.dilution_events {
+                for event in events {
                     if event.new_issue_price < cp {
                         cp = event.new_issue_price;
                     }
@@ -537,7 +557,7 @@ impl ConvertibleBond {
                 //   N = new shares issued
                 //   new_money = N × new_issue_price
                 let mut cp = notional / base_ratio;
-                for event in &self.conversion.dilution_events {
+                for event in events {
                     let o = event.shares_outstanding_before;
                     let n = event.new_shares_issued;
                     let new_money = n * event.new_issue_price;
@@ -552,15 +572,12 @@ impl ConvertibleBond {
             }
         };
 
-        // A conversion price collapsing to (numerical) zero means the dilution
-        // events are corrupt: returning the unadjusted base ratio here would
-        // silently discard the anti-dilution adjustments and misprice the bond.
-        // Return `None` so pricing fails loudly (validation reports the cause).
-        if current_cp < 1e-10 {
+        if !current_cp.is_finite() || current_cp <= 0.0 {
             return None;
         }
 
-        Some(notional / current_cp)
+        let ratio = notional / current_cp;
+        ratio.is_finite().then_some(ratio)
     }
 
     /// Create a canonical example convertible bond for testing and documentation.
@@ -1200,31 +1217,38 @@ mod tests {
         }
     }
 
-    /// Regression: dilution events that collapse the adjusted conversion price
-    /// to numerical zero previously fell back silently to the unadjusted base
-    /// ratio. `effective_conversion_ratio` now returns `None` and validation
-    /// reports the corrupt events explicitly.
+    /// Rec 02 §6: remove the arbitrary `1e-10` conversion-price floor. Positive
+    /// finite prices (even `1e-12`) are accepted, while zero/negative prices
+    /// fail loudly instead of falling back to the unadjusted base ratio.
     #[test]
     fn validation_rejects_collapsed_anti_dilution_conversion_price() {
         let mut bond = ConvertibleBond::example().expect("example");
         bond.conversion.anti_dilution = AntiDilutionPolicy::FullRatchet;
         bond.conversion.dilution_events = vec![DilutionEvent {
             date: bond.issue_date,
-            new_issue_price: 1e-12, // ratchets the conversion price to ~zero
+            new_issue_price: 1e-12,
             new_shares_issued: 1.0,
             shares_outstanding_before: 100.0,
         }];
+        let ratio = bond
+            .effective_conversion_ratio()
+            .expect("positive finite price has no arbitrary 1e-10 floor");
+        assert!(
+            (ratio - bond.notional.amount() / 1e-12).abs() / ratio < 1e-12,
+            "got {ratio}"
+        );
 
+        bond.conversion.dilution_events[0].new_issue_price = 0.0;
         assert!(
             bond.effective_conversion_ratio().is_none(),
-            "collapsed conversion price must not fall back to the base ratio"
+            "zero conversion price must not fall back to the base ratio"
         );
         let err = bond
             .validate_for_pricing()
-            .expect_err("collapsed conversion price must fail validation");
+            .expect_err("zero conversion price must fail validation");
         assert!(
-            err.to_string().contains("collapse"),
-            "error must explain the anti-dilution collapse; got: {err}"
+            err.to_string().contains("positive") || err.to_string().contains("collapse"),
+            "error must explain the invalid conversion price; got: {err}"
         );
     }
 

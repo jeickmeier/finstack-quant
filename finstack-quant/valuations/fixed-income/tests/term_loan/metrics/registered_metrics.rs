@@ -112,29 +112,35 @@ fn test_all_in_rate_unchanged_by_upfront_fee_oid_eir_captures_it() {
         "all_in_rate is a cash running cost and should be unchanged by an upfront fee: plain {plain}, with fee {with_fee}"
     );
 
-    // ...whereas the fee-inclusive effective rate (IFRS-9 EIR, include_fees by
-    // default) amortizes the upfront fee into the borrower's effective cost and
-    // therefore rises above the 6% coupon. This is the metric that represents
-    // the true fee-inclusive "all-in" cost.
-    let eir = metric(
-        &term_loan(
-            Some(Money::new(200_000.0, Currency::USD).expect("valid money fixture")),
-            false,
-        ),
-        MetricId::OidEirAmortization,
-        "oid_eir_rate",
+    // ...whereas the fee-inclusive effective rate (IFRS-9 EIR, explicit opt-in
+    // via `include_fees: true`) amortizes the upfront fee into the borrower's
+    // effective cost and therefore rises above the 6% coupon.
+    let mut eir_loan = term_loan(
+        Some(Money::new(200_000.0, Currency::USD).expect("valid money fixture")),
+        false,
     );
+    eir_loan.oid_eir =
+        Some(finstack_quant_valuations_fixed_income::loan_terms::OidEirSpec { include_fees: true });
+    let eir = metric(&eir_loan, MetricId::OidEirAmortization, "oid_eir_rate");
     // Independent ACT/360 XIRR against USD 9.8m net funding.
     assert!((eir - 0.065_714_602_987).abs() < 1e-9, "{eir}");
 }
 
 #[test]
 fn test_oid_eir_rate_is_requestable_and_equals_the_amortization_side_output() {
-    let loan = term_loan(
+    let mut loan = term_loan(
         Some(Money::new(200_000.0, Currency::USD).expect("valid money fixture")),
         false,
     );
     assert!(loan.oid_eir.is_none());
+    // Rec 06: `include_fees` defaults to `false`, so an omitted spec excludes the upfront fee.
+    let default_total = metric(&loan, MetricId::OidEirRate, "oid_eir_amortization");
+    assert!(
+        default_total.abs() < 0.01,
+        "default include_fees=false should exclude upfront fee, got {default_total}"
+    );
+    loan.oid_eir =
+        Some(finstack_quant_valuations_fixed_income::loan_terms::OidEirSpec { include_fees: true });
     let direct = metric(&loan, MetricId::OidEirRate, "oid_eir_rate");
     let via_amortization = metric(&loan, MetricId::OidEirAmortization, "oid_eir_rate");
     assert!((direct - 0.065_714_602_987).abs() < 1e-9, "{direct}");

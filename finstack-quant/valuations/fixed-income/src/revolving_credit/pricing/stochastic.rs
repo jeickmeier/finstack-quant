@@ -539,6 +539,40 @@ impl RevolvingCreditPricer {
         Ok(engine)
     }
 
+    /// Monte Carlo counterfactual PV with default/survival stripped on the
+    /// exact same utilization, rate, and bank-discount paths as
+    /// [`Self::price_monte_carlo`].
+    pub(crate) fn price_monte_carlo_risk_free(
+        facility: &RevolvingCredit,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> Result<Money> {
+        let run = RevolvingCreditMcRun::resolve(
+            &facility.id,
+            &facility.instrument_pricing_overrides.model_config,
+        )?;
+        let currency = facility.commitment.currency();
+        let mut stats = PathEstimates::new(run.antithetic);
+        Self::visit_monte_carlo_paths(
+            facility,
+            market,
+            as_of,
+            &run,
+            None,
+            |schedule| {
+                let (pv, _) =
+                    Self::price_single_path_mode(facility, market, as_of, &schedule, false)?;
+                Ok(pv)
+            },
+            |pv, _, _| {
+                stats.update(pv.amount(), 0.0)?;
+                Ok(())
+            },
+        )?;
+        let (pv, _) = stats.finish()?;
+        Money::from_model_value(pv.mean, currency)
+    }
+
     /// Monte Carlo pricing with explicit sampling settings.
     ///
     /// # Arguments

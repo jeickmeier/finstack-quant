@@ -28,20 +28,26 @@ fn rate_shift_prepayment(
     rate_shift: f64,
 ) -> Result<PrepaymentModelSpec> {
     let multiplier = (-PREPAY_RATE_SENSITIVITY * rate_shift).exp();
-    let shift = |rate: f64| (rate * multiplier).clamp(0.0, 1.0);
+    // Apply the exact same SMM-space exponential multiplier and safety cap as `mc_oas::rate_adjusted_smm`.
+    let shift_cpr = |cpr: f64| -> f64 {
+        let base_smm = 1.0 - (1.0 - cpr.clamp(0.0, 1.0)).powf(1.0 / 12.0);
+        let adj_smm = (base_smm * multiplier).clamp(0.0, super::mc_oas::SMM_SAFETY_CAP);
+        1.0 - (1.0 - adj_smm).powi(12)
+    };
+    let shift_abs = |rate: f64| (rate * multiplier).clamp(0.0, super::mc_oas::SMM_SAFETY_CAP);
     match model.curve() {
         PrepaymentCurve::Psa { speed_multiplier } => {
             PrepaymentModelSpec::psa(speed_multiplier * multiplier)
         }
-        PrepaymentCurve::Abs { speed } => PrepaymentModelSpec::abs(shift(*speed)),
+        PrepaymentCurve::Abs { speed } => PrepaymentModelSpec::abs(shift_abs(*speed)),
         PrepaymentCurve::Vector { annual_cpr } => {
-            PrepaymentModelSpec::vector(annual_cpr.iter().copied().map(shift).collect())
+            PrepaymentModelSpec::vector(annual_cpr.iter().copied().map(shift_cpr).collect())
         }
-        PrepaymentCurve::Constant { cpr } => PrepaymentModelSpec::constant_cpr(shift(*cpr)),
+        PrepaymentCurve::Constant { cpr } => PrepaymentModelSpec::constant_cpr(shift_cpr(*cpr)),
         PrepaymentCurve::Lockout {
             lockout_months,
             post_lockout_cpr,
-        } => PrepaymentModelSpec::lockout(*lockout_months, shift(*post_lockout_cpr)),
+        } => PrepaymentModelSpec::lockout(*lockout_months, shift_cpr(*post_lockout_cpr)),
     }
 }
 
@@ -106,11 +112,11 @@ pub(crate) fn duration_convexity(
 
     let base_price = price_mbs(mbs, market, as_of)?.amount();
 
-    if base_price.abs() < 1e-10 {
-        return Ok(DurationResult {
-            duration: 0.0,
-            convexity: 0.0,
-        });
+    if !base_price.is_finite() || base_price.abs() < 1e-10 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "MBS '{}': effective duration and convexity require a non-zero finite base price, got {base_price}",
+            mbs.id
+        )));
     }
 
     // Create bumped markets using shared calibration bump helpers (parallel bump in bp).

@@ -268,9 +268,14 @@ fn prepayment_uses_post_amortization_balance_not_gross() {
     );
     assert!((payments[0] - 129_402.650_216_682).abs() < 1e-6);
     assert!(payments[..136].iter().all(|&v| v > 0.0));
-    assert!(payments[136..].iter().all(|&v| v == 0.0));
+    assert!(
+        payments[136..].iter().all(|&v| v < 0.01),
+        "tail payments after payoff must remain sub-cent without the 0.01 truncation cutoff"
+    );
     let pv = continuous_spread_value(&payments, &steps.spread_times, 0.0);
-    assert!((pv - 1_004_390.398_957_444).abs() < 1e-6, "USD {pv}");
+    // Exact 360-month sum without the retired $0.01 truncation cutoff
+    // (the 136-month truncated sum was 1_004_390.398_957_444).
+    assert!((pv - 1_004_390.405_522_332).abs() < 1e-6, "USD {pv}");
 
     // A zero pass-through coupon and zero discounting isolate all principal
     // on the production path. Its cutoff leaves less than one cent unpaid.

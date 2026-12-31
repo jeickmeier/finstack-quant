@@ -61,7 +61,11 @@ fn extract_index_yield(trs: &FiIndexTotalReturnSwap, context: &MarketContext) ->
             id.as_str(),
             "FI index TRS yield",
         ),
-        None => Ok(0.0), // No yield configured — intentional zero carry
+        None => Err(finstack_quant_core::Error::Validation(format!(
+            "FiIndexTotalReturnSwap '{}': explicit yield_id is required to project carry \
+             for unresolved return periods (use a zero scalar for intentional zero carry)",
+            trs.id.as_str()
+        ))),
     }
 }
 
@@ -129,7 +133,6 @@ pub(super) fn extract_index_level(
 /// captured by the `DurationDv01` metric.
 struct FiIndexReturnModel<'a> {
     trs: &'a FiIndexTotalReturnSwap,
-    index_yield: f64,
 }
 
 impl TrsReturnModel for FiIndexReturnModel<'_> {
@@ -138,7 +141,6 @@ impl TrsReturnModel for FiIndexReturnModel<'_> {
             period_start,
             period_end,
             t_start,
-            t_end,
             ..
         } = *inputs;
         let series = match self.trs.fixing_series_id.as_deref() {
@@ -211,20 +213,26 @@ impl TrsReturnModel for FiIndexReturnModel<'_> {
         if t_start < 0.0 {
             let reset_level = fixing(period_start)?;
             let index_level = extract_index_level(self.trs, context)?;
-            return Ok(index_level * (self.index_yield * t_end).exp() / reset_level - 1.0);
+            let index_yield = extract_index_yield(self.trs, context)?;
+            let ctx = finstack_quant_core::dates::DayCountContext::default();
+            let remaining = finstack_quant_core::dates::DayCount::Act365F.year_fraction(
+                inputs.as_of,
+                period_end,
+                ctx,
+            )?;
+            return Ok(index_level * (index_yield * remaining).exp() / reset_level - 1.0);
         }
-        // Year fraction computed using the schedule's day count convention
-        // (same convention used for the financing leg accrual).
+        let index_yield = extract_index_yield(self.trs, context)?;
+        // Carry accrues on ACT/365F with continuous compounding per Rec 16 §2.
         let ctx = finstack_quant_core::dates::DayCountContext::default();
-        let dt = self.trs.schedule.params.get_day_count().year_fraction(
+        let dt = finstack_quant_core::dates::DayCount::Act365F.year_fraction(
             period_start,
             period_end,
             ctx,
         )?;
 
-        // Multiplicative income return: e^{y * dt} - 1
-        // This avoids the ~1bp/quarter linearization error of `y * dt`.
-        Ok((self.index_yield * dt).exp() - 1.0)
+        // Multiplicative income return: expm1(y * dt).
+        Ok((index_yield * dt).exp_m1())
     }
 }
 
@@ -262,15 +270,12 @@ pub(crate) fn pv_total_return_leg(
              it is not a full mark-to-market index return model"
         );
     });
-    let index_yield = extract_index_yield(trs, context)?;
-
     let params = TotalReturnLegParams {
         schedule: &trs.schedule,
         notional: trs.notional,
         discount_curve_id: trs.financing_leg.discount_curve_id.as_str(),
     };
-
-    let model = FiIndexReturnModel { trs, index_yield };
+    let model = FiIndexReturnModel { trs };
     TrsEngine::pv_total_return_leg_with_model(params, context, as_of, &model)
 }
 
@@ -282,10 +287,7 @@ pub(crate) fn net_cashflows(
     as_of: Date,
 ) -> Result<FinancingLegFlows> {
     trs.validate()?;
-    let model = FiIndexReturnModel {
-        trs,
-        index_yield: extract_index_yield(trs, context)?,
-    };
+    let model = FiIndexReturnModel { trs };
     let params = TotalReturnLegParams {
         schedule: &trs.schedule,
         notional: trs.notional,

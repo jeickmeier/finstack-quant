@@ -31,9 +31,11 @@ impl MetricCalculator for ExposureAtDefaultCalculator {
 /// Expected credit loss embedded in the valuation, in the facility currency:
 /// the value of the facility with its default model removed (no hazard
 /// curve, no loan-equivalent or LC draw at default) less the base value.
-/// Zero for a facility without a credit curve. A stochastic facility is
-/// repriced on the same seed with a zero constant spread, so the difference
-/// carries no Monte Carlo noise from the utilization paths.
+/// Zero for a facility without a credit curve or active stochastic spread
+/// model. A stochastic facility is repriced on the exact same utilization,
+/// rate, and bank-discount paths with survival set to 1 and no default leg,
+/// so the difference carries no Monte Carlo noise and works with
+/// `spread_sensitivity != 0.0`.
 #[derive(Debug, Default, Clone, Copy)]
 pub(crate) struct ExpectedLossCalculator;
 
@@ -51,22 +53,22 @@ impl MetricCalculator for ExpectedLossCalculator {
         if facility.credit_curve_id.is_none() && !has_mc_credit {
             return Ok(0.0);
         }
-        let mut risk_free = facility.clone();
-        risk_free.credit_curve_id = None;
-        risk_free.leq = 0.0;
-        if let Some(lc) = risk_free.lc.as_mut() {
-            lc.leq = 0.0;
-        }
-        if let DrawRepaySpec::Stochastic(spec) = &mut risk_free.draw_repay_spec {
-            // Zero the spread process but keep the rest of the configuration
-            // (seed, correlation, rate process) so every utilization path is
-            // identical to the base run and the difference carries no Monte
-            // Carlo noise.
-            if let Some(config) = spec.mc_config.as_mut() {
-                config.credit_spread_process = CreditSpreadProcessSpec::Constant(0.0);
+        let pv_risk_free = if facility.is_stochastic() {
+            crate::revolving_credit::RevolvingCreditPricer::price_monte_carlo_risk_free(
+                facility,
+                &context.curves,
+                context.as_of,
+            )?
+            .amount()
+        } else {
+            let mut risk_free = facility.clone();
+            risk_free.credit_curve_id = None;
+            risk_free.leq = 0.0;
+            if let Some(lc) = risk_free.lc.as_mut() {
+                lc.leq = 0.0;
             }
-        }
-        let pv_risk_free = risk_free.value(&context.curves, context.as_of)?.amount();
+            risk_free.value(&context.curves, context.as_of)?.amount()
+        };
         Ok(pv_risk_free - context.base_value.amount())
     }
 }

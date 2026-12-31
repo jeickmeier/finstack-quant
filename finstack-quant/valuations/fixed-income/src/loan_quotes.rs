@@ -104,11 +104,6 @@ pub(crate) fn floating_margin(
     })? * 1e-4)
 }
 
-/// Absolute sanity bound on a solved discount margin, decimal (±5000 bp).
-/// Distressed loans legitimately solve well above 2000 bp; the bound only
-/// guards against solver divergence.
-pub const DISCOUNT_MARGIN_BOUND: f64 = 0.50;
-
 /// Present value of `flows` at `settlement` with `dm` added to the zero rate
 /// of each discount factor in the instrument's quote compounding.
 ///
@@ -167,7 +162,7 @@ pub fn pv_with_discount_margin(
 /// # Errors
 ///
 /// Returns the first error `pv` raised, an error when the solver fails, or an
-/// error when the solution leaves [`DISCOUNT_MARGIN_BOUND`].
+/// error when the repriced dirty price fails to match `target`.
 pub fn solve_discount_margin(
     pv: impl Fn(f64) -> Result<f64>,
     target: f64,
@@ -176,6 +171,11 @@ pub fn solve_discount_margin(
     if !guess.is_finite() {
         return Err(finstack_quant_core::Error::Validation(format!(
             "Discount margin initial guess must be finite, got {guess}"
+        )));
+    }
+    if !target.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Discount margin target dirty price must be finite, got {target}"
         )));
     }
     let search_bound = (guess.abs() * 2.0).max(2.0);
@@ -188,11 +188,16 @@ pub fn solve_discount_margin(
         0.05,
         20,
     )?;
-    if dm.abs() > DISCOUNT_MARGIN_BOUND {
+    if !dm.is_finite() {
         return Err(finstack_quant_core::Error::Validation(format!(
-            "Discount margin {} bp exceeds sanity bounds (±{} bp)",
-            dm * 1e4,
-            DISCOUNT_MARGIN_BOUND * 1e4
+            "Solved discount margin must be finite, got {dm}"
+        )));
+    }
+    let residual = (pv(dm)? - target).abs();
+    let tol = 1e-4 * target.abs().max(1.0);
+    if !residual.is_finite() || residual > tol {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Discount margin {dm} failed dirty-price residual gate: |PV - target| = {residual} > {tol}"
         )));
     }
     Ok(dm)
@@ -262,8 +267,10 @@ pub fn all_in_rate_from_schedule(
         let yf = day_count.year_fraction(prev_date, maturity, DayCountContext::default())?;
         time_weighted_outstanding += prev_outstanding * yf;
     }
-    if time_weighted_outstanding <= 0.0 {
-        return Ok(0.0);
+    if !time_weighted_outstanding.is_finite() || time_weighted_outstanding <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "all_in_rate requires positive time-weighted outstanding principal over ({as_of}, {maturity}], got {time_weighted_outstanding}"
+        )));
     }
     Ok(cash_cost / time_weighted_outstanding)
 }

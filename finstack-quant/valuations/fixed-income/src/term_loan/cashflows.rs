@@ -500,6 +500,19 @@ fn build_commitment_fee_flows(
             dates.push(ev.date);
         }
     }
+    // Include off-grid repayments, cash sweeps, and PIK capitalizations so the
+    // commitment fee base tracks every balance change inside the window.
+    for cf in schedule.get_flows() {
+        if let Some(balance_date) = cf.get_balance_date()
+            && balance_date > fee_start
+            && balance_date < fee_end
+            && cf
+                .get_principal_delta()
+                .is_some_and(|delta| !delta.amount_decimal().is_zero())
+        {
+            dates.push(balance_date);
+        }
+    }
     dates.sort();
     dates.dedup();
 

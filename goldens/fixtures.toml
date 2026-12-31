@@ -60,6 +60,15 @@ files = [
     "goldens/data/core/money_decimal.json",
 ]
 
+[cited_formula.other_fi_reference]
+script = "goldens/generators/academic/other_fi_reference.py"
+files = [
+    "goldens/data/pricing/published/revolving_credit/usd_rcf_fixed_1y_ref.json",
+    "goldens/data/pricing/published/mbs_passthrough/fnma_30y_4pct_0cpr_ref.json",
+    "goldens/data/pricing/published/tba/fnma_30y_4pct_tba_ref.json",
+    "goldens/data/pricing/published/dollar_roll/fnma_30y_4pct_roll_ref.json",
+]
+
 [cited_formula.period_calendar_reference]
 script = "goldens/generators/academic/period_calendar_reference.py"
 files = ["goldens/data/core/period_calendar_reference.json"]

@@ -47,7 +47,8 @@ impl MetricCalculator for RollSpecialnessCalculator {
             .as_ref()
             .unwrap_or(&roll.discount_curve_id);
         let curve = context.curves.get_discount(repo_curve_id)?;
-        let repo_rate = (1.0 / curve.df_between_dates(front, back)? - 1.0) / accrual;
+        let df = curve.df_between_dates(front, back)?;
+        let repo_rate = (-df.ln()).exp_m1() / accrual;
         super::carry::roll_specialness(roll, repo_rate)
     }
 }

@@ -41,7 +41,10 @@ impl MetricCalculator for OasCalculator {
         let as_of = context.as_of;
         let market = context.curves.as_ref();
         let Some(target_dirty) = super::quoted_dirty_target(bond, market, as_of)? else {
-            return Ok(0.0);
+            return Err(Error::Validation(format!(
+                "Convertible '{}': OAS is undefined on or after maturity ({})",
+                bond.id, bond.maturity
+            )));
         };
         let from = settlement_date(bond, as_of)?;
         let compounding = bond.oas_compounding()?;

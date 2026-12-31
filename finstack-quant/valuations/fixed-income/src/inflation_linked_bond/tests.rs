@@ -333,11 +333,11 @@ fn real_duration_uses_dirty_model_price_denominator() {
         attributes: Attributes::new(),
     };
     let duration = bond.real_duration(as_of, 1.0).expect("real duration");
-    // Independent 40-digit decimal solve at 101 dirty, using the 20
-    // semiannual 30/360 payments adjusted following, then ±1 bp Street
-    // yield differences. The 1e-10 year budget covers binary rounding.
+    // Independent 50-digit Decimal analytic modified duration -P'(y)/P(y) at
+    // 101 dirty, using the 20 semiannual 30/360 payments adjusted following.
+    // The 1e-10 year budget covers binary rounding.
     assert!((real_accrued(&bond, as_of).unwrap() - 10_000.0).abs() < 1e-8);
-    let expected_dirty_duration = 7.932_909_154_240_51;
+    let expected_dirty_duration = 7.932_907_879_938_029;
     let clean_denominator_duration = 8.012_238_245_782_914;
     assert!(
         (duration - expected_dirty_duration).abs() < 1e-10,

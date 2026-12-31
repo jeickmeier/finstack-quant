@@ -181,14 +181,27 @@ pub fn bond_future_basis(
     as_of: Date,
 ) -> Result<BondFutureBasis> {
     let delivery_date = future.model_delivery_date(as_of);
-    let forwards = future.forward_clean_prices(market, as_of)?;
+    let disc = market.get_discount(future.financing_curve_id())?;
+    let mut rows = Vec::with_capacity(future.deliverable_basket.len());
+    let mut forwards = Vec::with_capacity(future.deliverable_basket.len());
+    let mut held_bonds = Vec::with_capacity(future.deliverable_basket.len());
+    for deliverable in &future.deliverable_basket {
+        let held = HeldBond::new(&deliverable.bond, market, as_of, delivery_date)?;
+        let forward_clean =
+            held.forward_clean_price(disc.as_ref(), delivery_date, deliverable.bond.id.as_str())?;
+        forwards.push(forward_clean);
+        held_bonds.push(held);
+    }
     let futures_price = future.terms.resolve_mark(future.id.as_str(), as_of, || {
         Ok(future.lowest_converted_price(&forwards))
     })?;
 
-    let mut rows = Vec::with_capacity(forwards.len());
-    for (deliverable, forward_clean) in future.deliverable_basket.iter().zip(&forwards) {
-        let held = HeldBond::new(&deliverable.bond, market, as_of, delivery_date)?;
+    for ((deliverable, held), forward_clean) in future
+        .deliverable_basket
+        .iter()
+        .zip(&held_bonds)
+        .zip(&forwards)
+    {
         let converted = futures_price * deliverable.conversion_factor;
         let invoice_price = converted + held.accrued_at_delivery;
         let gross_basis = held.clean - converted;
@@ -255,17 +268,22 @@ pub fn bond_future_basis(
 
 /// A deliverable bought for regular settlement and held to delivery, in points
 /// per 100 face.
-struct HeldBond {
-    settlement: Date,
-    clean: f64,
-    dirty: f64,
-    accrued_at_delivery: f64,
+pub(super) struct HeldBond {
+    pub(super) settlement: Date,
+    pub(super) clean: f64,
+    pub(super) dirty: f64,
+    pub(super) accrued_at_delivery: f64,
     /// Cash the buyer receives after settlement and up to delivery.
-    receipts: Vec<(Date, f64)>,
+    pub(super) receipts: Vec<(Date, f64)>,
 }
 
 impl HeldBond {
-    fn new(bond: &Bond, market: &MarketContext, as_of: Date, delivery: Date) -> Result<Self> {
+    pub(super) fn new(
+        bond: &Bond,
+        market: &MarketContext,
+        as_of: Date,
+        delivery: Date,
+    ) -> Result<Self> {
         let per_100 = 100.0 / bond.notional.amount();
         let schedule = bond.full_cashflow_schedule(market, as_of)?;
         let quote = QuoteDateContext::from_schedule(bond, &schedule, as_of)?;
@@ -318,6 +336,33 @@ impl HeldBond {
                 .map(|(date, amount)| (*date, amount.amount() * per_100))
                 .collect(),
         })
+    }
+
+    /// Forward clean price of this held bond on `delivery`, in points per 100
+    /// face, carried from `self.settlement` on `disc`.
+    pub(super) fn forward_clean_price(
+        &self,
+        disc: &dyn finstack_quant_core::market_data::traits::Discounting,
+        delivery: Date,
+        bond_id: &str,
+    ) -> Result<f64> {
+        use finstack_quant_core::math::summation::NeumaierAccumulator;
+
+        let mut pv_interim = NeumaierAccumulator::new();
+        for (date, amount) in &self.receipts {
+            let df = disc.df_between_dates(self.settlement, *date)?;
+            pv_interim.add(*amount * df)?;
+        }
+        let df_to_delivery = disc.df_between_dates(self.settlement, delivery)?;
+        if !df_to_delivery.is_finite() || df_to_delivery <= 0.0 {
+            return Err(Error::Validation(format!(
+                "discount factor from settlement ({}) to delivery ({delivery}) must be positive \
+                 and finite to compute the forward price of bond '{bond_id}', got {df_to_delivery}",
+                self.settlement
+            )));
+        }
+        let forward_dirty = (self.dirty - pv_interim.get_total()?) / df_to_delivery;
+        Ok(forward_dirty - self.accrued_at_delivery)
     }
 
     fn implied_repo(

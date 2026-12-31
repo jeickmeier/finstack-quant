@@ -58,6 +58,12 @@ impl MetricCalculator for FinancingAnnuityCalculator {
 /// First-order change in reference-index value for a one basis point
 /// increase in the yield or credit spread associated with this duration.
 fn signed_duration_risk(trs: &FiIndexTotalReturnSwap, duration: f64) -> Result<f64> {
+    if !duration.is_finite() || duration < 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "FI TRS '{}' index duration must be finite and non-negative, got {duration}",
+            trs.id
+        )));
+    }
     let risk = trs.notional.amount() * duration * ONE_BASIS_POINT;
     if !risk.is_finite() {
         return Err(finstack_quant_core::Error::Validation(format!(

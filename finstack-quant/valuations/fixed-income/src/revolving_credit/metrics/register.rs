@@ -98,7 +98,7 @@ impl MetricCalculator for AvailableCapacityCalculator {
             .effective_limit_at(context.as_of)
             .checked_sub(drawn)?
             .checked_sub(facility.lc_outstanding_at(context.as_of))?;
-        Ok(available.amount().max(0.0))
+        Ok(available.amount())
     }
 }
 
@@ -145,11 +145,13 @@ impl MetricCalculator for UtilizationRateCalculator {
         let facility: &RevolvingCredit = context.instrument_as()?;
         let drawn = drawn_at(facility, context.as_of, context.as_of)?.amount();
         let commitment = facility.commitment_at(context.as_of).amount();
-        let utilization_rate = if commitment > 0.0 {
-            drawn / commitment
-        } else {
-            0.0
-        };
-        Ok(utilization_rate)
+        if commitment <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "RevolvingCredit '{}': utilization_rate requires a positive commitment at {as_of}, got {commitment}",
+                facility.id,
+                as_of = context.as_of
+            )));
+        }
+        Ok(drawn / commitment)
     }
 }

@@ -93,17 +93,11 @@ impl<'a> CreditTreeEngine<'a> {
         let dt = self.time_to_maturity / self.steps as f64;
         let cash_credit_dfs = self.cash_credit_dfs();
 
-        // Dividend protection (continuous-yield model): the protected rate is
-        // the full dividend yield (the DividendAdjustment variants carry no
-        // threshold, so nothing is carved out) and the conversion ratio
-        // accretes as `ratio(t) = ratio_0 * exp(q_prot * t)` from the
-        // valuation date.
-        let protected_dividend_rate = if self.valuator.dividend_protected {
-            dividend_yield.max(0.0)
-        } else {
-            0.0
-        };
-        let ratio_accretion_at = |step: usize| (protected_dividend_rate * step as f64 * dt).exp();
+        // Dividend protection does not accrete the conversion ratio via
+        // continuous dividend yield (Rec 02 §6). Realized dividend events
+        // adjust the ratio explicitly through `dilution_events`.
+        let _ = dividend_yield;
+        let ratio_accretion_at = |_step: usize| 1.0_f64;
 
         // Per-step probabilities driven by the per-step forward rates:
         // `r + lambda - q` for defaultable equity (conditional on survival),

@@ -97,8 +97,8 @@ fn test_fi_index_trs_with_duration_only() {
 // first three-month deposit runs Jan 6 to Apr 7, 2025. The trade starts on
 // Saturday Jan 4, so the index is first observed on Monday Jan 6 and its first
 // return period is 86 days.
-const RECEIVE_PV: f64 = 234_481.32;
-const INDEX_PV: f64 = 548_359.62;
+const RECEIVE_PV: f64 = 226_918.32;
+const INDEX_PV: f64 = 540_796.62;
 const FINANCING_PV: f64 = 313_878.30;
 
 // NPV and Pricing Tests
@@ -118,7 +118,7 @@ fn test_fi_index_trs_npv_pay_side() {
 
     // Assert
     assert_eq!(npv.currency(), USD);
-    approx_eq(npv.amount(), -234_481.32, TOLERANCE_CENTS, "pay-side PV");
+    approx_eq(npv.amount(), -RECEIVE_PV, TOLERANCE_CENTS, "pay-side PV");
 }
 
 #[test]
@@ -143,13 +143,13 @@ fn test_fi_index_trs_npv_pay_vs_receive_symmetry() {
 
     approx_eq(
         npv_receive.amount(),
-        259_373.41,
+        251_810.41,
         TOLERANCE_CENTS,
         "receive PV at 75bp",
     );
     approx_eq(
         npv_pay.amount(),
-        -259_373.41,
+        -251_810.41,
         TOLERANCE_CENTS,
         "pay PV at 75bp",
     );
@@ -171,13 +171,13 @@ fn test_fi_index_trs_pricing_with_different_spreads() {
 
     approx_eq(
         npv_low.amount(),
-        284_265.50,
+        276_702.50,
         TOLERANCE_CENTS,
         "receive PV at 50bp",
     );
     approx_eq(
         npv_high.amount(),
-        134_912.96,
+        127_349.96,
         TOLERANCE_CENTS,
         "receive PV at 200bp",
     );
@@ -287,7 +287,7 @@ fn test_fi_index_trs_sensitivity_to_yield() {
     let npv_high = trs.value(&market_high_yield, as_of).unwrap();
 
     approx_eq(npv_base.amount(), RECEIVE_PV, TOLERANCE_CENTS, "5.5% yield");
-    approx_eq(npv_high.amount(), 334_998.47, TOLERANCE_CENTS, "6.5% yield");
+    approx_eq(npv_high.amount(), 326_038.08, TOLERANCE_CENTS, "6.5% yield");
 }
 
 #[test]
@@ -400,7 +400,7 @@ fn test_fi_index_trs_sensitivity_to_interest_rates() {
     approx_eq(npv_base.amount(), RECEIVE_PV, TOLERANCE_CENTS, "base rates");
     approx_eq(
         npv_shifted.amount(),
-        134_765.06,
+        127_249.36,
         TOLERANCE_CENTS,
         "shifted rates",
     );
@@ -423,10 +423,10 @@ fn test_fi_index_trs_cashflow_schedule_generation() {
     assert_eq!(flows.len(), 4, "Should have 4 quarterly cashflows");
 
     let payments = [
-        (d(2025, 3, 28), 54_631.78),
-        (d(2025, 6, 30), 64_899.61),
-        (d(2025, 9, 29), 58_261.10),
-        (d(2025, 12, 29), 57_893.12),
+        (d(2025, 3, 28), 52_915.62),
+        (d(2025, 6, 30), 62_904.07),
+        (d(2025, 9, 29), 56_330.13),
+        (d(2025, 12, 29), 55_962.15),
     ];
     for ((date, amount), (expected_date, expected_usd)) in flows.iter().zip(payments) {
         assert_eq!(*date, expected_date);
@@ -467,7 +467,7 @@ fn test_fi_index_trs_short_tenor_6_months() {
     let npv = trs.value(&market, as_of).unwrap();
 
     // Assert
-    approx_eq(npv.amount(), 117_608.56, TOLERANCE_CENTS, "6M receive PV");
+    approx_eq(npv.amount(), 113_903.42, TOLERANCE_CENTS, "6M receive PV");
 }
 
 #[test]
@@ -481,7 +481,7 @@ fn test_fi_index_trs_medium_tenor_3_years() {
     let npv = trs.value(&market, as_of).unwrap();
 
     // Assert
-    approx_eq(npv.amount(), 652_300.69, TOLERANCE_CENTS, "3Y receive PV");
+    approx_eq(npv.amount(), 630_168.62, TOLERANCE_CENTS, "3Y receive PV");
 }
 
 #[test]
@@ -495,7 +495,7 @@ fn test_fi_index_trs_long_tenor_5_years() {
     let npv = trs.value(&market, as_of).unwrap();
 
     // Assert
-    approx_eq(npv.amount(), 1_034_901.14, TOLERANCE_CENTS, "5Y receive PV");
+    approx_eq(npv.amount(), 998_780.69, TOLERANCE_CENTS, "5Y receive PV");
 }
 
 // Notional Size Tests
@@ -506,7 +506,7 @@ fn test_fi_index_trs_notional_scaling() {
     let market = create_market_context();
     let as_of = as_of_date();
 
-    for (notional, expected_usd) in [(5_000_000.0, 117_240.66), (25_000_000.0, 586_203.31)] {
+    for (notional, expected_usd) in [(5_000_000.0, 113_459.16), (25_000_000.0, 567_295.81)] {
         let trs = TestFIIndexTrsBuilder::new()
             .notional(Money::new(notional, USD).expect("valid money fixture"))
             .build();
@@ -543,7 +543,7 @@ fn test_fi_index_trs_hy_vs_ig() {
     let tr_pv_ig = trs_ig.pv_total_return_leg(&market, as_of).unwrap();
 
     approx_eq(tr_pv_hy.amount(), INDEX_PV, TOLERANCE_CENTS, "HY carry");
-    approx_eq(tr_pv_ig.amount(), 348_080.21, TOLERANCE_CENTS, "IG carry");
+    approx_eq(tr_pv_ig.amount(), 343_291.31, TOLERANCE_CENTS, "IG carry");
 }
 
 #[test]
@@ -557,7 +557,7 @@ fn credit_index_cs01_uses_signed_spread_duration_independently_of_rate_duration(
     );
     for (side, expected_pv, cs01, dv01) in [
         (PayReceive::Receive, RECEIVE_PV, -3_250.0, -4_500.0),
-        (PayReceive::Pay, -234_481.32, 3_250.0, 4_500.0),
+        (PayReceive::Pay, -RECEIVE_PV, 3_250.0, 4_500.0),
     ] {
         let mut trs = TestFIIndexTrsBuilder::new().side(side).build();
         let pv = trs.value(&market, as_of_date()).expect("carry PV");
@@ -696,7 +696,8 @@ fn test_fi_index_trs_analytical_flat_rate_flat_yield() {
     // Jun 30, Sep 29 and Dec 29. The index resets on Jan 6 and on those payment
     // dates, so its return periods are 81, 94, 91 and 91 days. Three-month deposits span 91, 94, 92
     // and 91 days. Compare both legs and the net to one USD cent.
-    let analytical_tr_pv = 542_281.540_151_403;
+    // ACT/365F carry per Rec 16 §2.
+    let analytical_tr_pv = 534_802.819_090_964_5;
     let analytical_fin_pv = 295_104.636_923_186_36;
     let tolerance = 0.01;
 
@@ -717,7 +718,7 @@ fn test_fi_index_trs_analytical_flat_rate_flat_yield() {
     // NPV = TR - Financing (for receive side)
     approx_eq(
         npv.amount(),
-        247_176.903_228_218_8,
+        239_698.182_167_778_1,
         tolerance,
         "NPV should equal analytical TR - Financing",
     );
@@ -784,26 +785,86 @@ fn test_fi_index_trs_errors_on_missing_configured_yield() {
     );
 }
 
-/// When `yield_id` is `None`, the pricer should default to zero carry and
-/// succeed without requiring any yield scalar in the market context.
+/// When `yield_id` is `None`, unresolved carry projection must fail loudly;
+/// intentional zero carry requires an explicit `0.0` market scalar.
 #[test]
 fn test_fi_index_trs_zero_carry_when_yield_id_is_none() {
     let as_of = as_of_date();
     let market = create_market_context();
 
-    let trs = TestFIIndexTrsBuilder::new()
+    let missing_yield = TestFIIndexTrsBuilder::new()
         .yield_id(None)
         .duration_id(None)
         .build();
+    let err = missing_yield
+        .pv_total_return_leg(&market, as_of)
+        .expect_err("omitted yield_id must error for projected carry periods");
+    assert!(
+        err.to_string().contains("yield_id"),
+        "expected yield_id error, got: {err}"
+    );
 
-    let tr_pv = trs.pv_total_return_leg(&market, as_of).unwrap();
-
-    // With zero yield, total return leg should be zero (e^{0 * dt} - 1 = 0)
+    let market_zero = market.insert_price(
+        "ZERO-YIELD",
+        finstack_quant_core::market_data::scalars::MarketScalar::unitless(0.0).unwrap(),
+    );
+    let explicit_zero = TestFIIndexTrsBuilder::new()
+        .yield_id(Some("ZERO-YIELD".into()))
+        .duration_id(None)
+        .build();
+    let tr_pv = explicit_zero
+        .pv_total_return_leg(&market_zero, as_of)
+        .unwrap();
     approx_eq(
         tr_pv.amount(),
         0.0,
         0.01,
-        "Zero yield should produce zero total return leg PV",
+        "Explicit zero yield should produce zero total return leg PV",
+    );
+}
+
+/// Both `DurationDv01` and `IndexCs01` must reject negative durations.
+#[test]
+fn test_fi_index_trs_rejects_negative_duration_and_spread_duration() {
+    use finstack_quant_valuations_core::instruments::PricingOptions;
+    use finstack_quant_valuations_core::metrics::MetricId;
+
+    let as_of = as_of_date();
+    let market = create_market_context()
+        .insert_price(
+            "NEG-DURATION",
+            finstack_quant_core::market_data::scalars::MarketScalar::unitless(-2.5).unwrap(),
+        )
+        .insert_price(
+            "NEG-SPREAD-DURATION",
+            finstack_quant_core::market_data::scalars::MarketScalar::unitless(-3.0).unwrap(),
+        );
+    let mut trs = TestFIIndexTrsBuilder::new()
+        .duration_id(Some("NEG-DURATION".into()))
+        .build();
+    trs.underlying = trs
+        .underlying
+        .with_spread_duration_id("NEG-SPREAD-DURATION");
+
+    let err_dur = trs
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[MetricId::DurationDv01],
+            PricingOptions::default(),
+        )
+        .expect_err("negative duration must fail");
+    assert!(
+        err_dur.to_string().contains("non-negative"),
+        "unexpected duration error: {err_dur}"
+    );
+
+    let err_cs = trs
+        .price_with_metrics(&market, as_of, &[MetricId::Cs01], PricingOptions::default())
+        .expect_err("negative spread duration must fail");
+    assert!(
+        err_cs.to_string().contains("non-negative"),
+        "unexpected cs01 error: {err_cs}"
     );
 }
 
@@ -985,7 +1046,7 @@ fn seasoned_fi_trs(
     (trs, market)
 }
 
-/// Mid-period value = N × [S·e^{y·τ}/L − 1] with τ = ACT/360(as_of, end).
+/// Mid-period value = N × [S·e^{y·τ}/L − 1] with τ = ACT/365F(as_of, end) per Rec 16 §2.
 /// as_of 2025-02-15 → end 2025-04-02 is 46 days; S = 101, L = 100, y = 5%.
 #[test]
 fn fi_trs_prices_period_in_progress_from_reset_level() {
@@ -994,7 +1055,7 @@ fn fi_trs_prices_period_in_progress_from_reset_level() {
     let pv = trs
         .pv_total_return_leg(&market, as_of)
         .expect("seasoned pv");
-    let expected = 164_734.347_862_469_64;
+    let expected = 163_844.779_141_728_6;
     assert!(
         (pv.amount() - expected).abs() < 1e-6,
         "pv {} vs {expected}",
@@ -1002,8 +1063,8 @@ fn fi_trs_prices_period_in_progress_from_reset_level() {
     );
 
     // If the index followed carry exactly since the reset (44 days),
-    // the seasoned value equals the full-period carry e^{y·90/360} − 1.
-    let on_carry = 100.612_982_204_606_67;
+    // the seasoned value equals the full-period carry e^{y·90/365} − 1.
+    let on_carry = 100.604_559_856_960_59;
     let market = market.insert_price(
         "HY-INDEX",
         MarketScalar::unitless(on_carry).expect("valid scalar"),
@@ -1011,7 +1072,7 @@ fn fi_trs_prices_period_in_progress_from_reset_level() {
     let pv = trs
         .pv_total_return_leg(&market, as_of)
         .expect("seasoned pv");
-    let full_carry = 125_784.515_406_343_77;
+    let full_carry = 124_050.796_633_864_14;
     assert!((pv.amount() - full_carry).abs() < 1e-6);
 }
 

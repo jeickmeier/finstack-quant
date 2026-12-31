@@ -714,23 +714,19 @@ impl InflationLinkedBond {
 
     /// Calculate inflation-adjusted duration (Real Duration)
     ///
-    /// Computes the modified duration of the bond based on its real (unadjusted)
-    /// cashflows by a central difference in the real yield. This measures
-    /// sensitivity to changes in real yield.
+    /// Computes the exact analytic modified duration of the bond based on its
+    /// real (unadjusted) cashflows under Street compounding:
+    /// `D_mod = -P'(y) / P(y) = (Σ t_i CF_i DF_i) / ((1 + y/m) Σ CF_i DF_i)`.
     ///
     /// # Arguments
     ///
     /// * `as_of` - Valuation date; the real yield is solved from
     ///   `instrument_pricing_overrides.market_quotes.quoted_clean_price_pct` at
     ///   this date.
-    /// * `ytm_bump_bp` - Real-yield shock in basis points (1.0 = 1bp) used for
-    ///   the central difference; must be finite and positive. The
-    ///   `RealDuration` metric passes
-    ///   `metric_pricing_overrides.bump_config.ytm_bump_bp`, defaulting to 1bp.
+    /// * `ytm_bump_bp` - Positive finite basis-point scale retained on the
+    ///   signature for API compatibility; analytic duration does not depend on
+    ///   bump size.
     pub fn real_duration(&self, as_of: Date, ytm_bump_bp: f64) -> Result<f64> {
-        use crate::bond::pricing::quote_conversions::{YieldCompounding, price_from_ytm_timed};
-
-        // Determine a base clean price to center the bump around
         let base_clean = self.quoted_clean_price_pct("Real duration")?;
         if !ytm_bump_bp.is_finite() || ytm_bump_bp <= 0.0 {
             return Err(finstack_quant_core::Error::Validation(format!(
@@ -738,25 +734,31 @@ impl InflationLinkedBond {
             )));
         }
         let y0 = self.real_yield(base_clean, as_of)?;
-        // Yield shock in decimal terms.
-        let bp = ytm_bump_bp / 10_000.0;
-
-        // Use real schedule to calculate sensitivity to real yield (Real Duration)
-        // This assumes the "Duration" metric refers to the duration of the real bond component.
+        let m = self.frequency.payments_per_year()?;
+        let denom = 1.0 + y0 / m;
+        if !denom.is_finite() || denom <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "real duration compounding factor (1 + y/m) must be positive and finite, got {denom}"
+            )));
+        }
         let flows = self.real_flow_times(&self.real_cashflow_schedule()?, as_of)?;
-
-        let price_from_yield = |y: f64| -> Result<f64> {
-            let price = price_from_ytm_timed(&flows, self.frequency, y, YieldCompounding::Street)?;
-            Ok(price / self.notional.amount() * 100.0)
-        };
-
-        let p_up = price_from_yield(y0 + bp)?;
-        let p_dn = price_from_yield(y0 - bp)?;
-        let dp_dy = (p_up - p_dn) / (2.0 * bp);
-
-        // Modified duration in years per 1 delta in yield: D = - (1/P_dirty) * dP_dirty/dy
-        let p0 = price_from_yield(y0)?.max(1e-6);
-        Ok(-(dp_dy / p0))
+        let mut pv = finstack_quant_core::math::summation::NeumaierAccumulator::new();
+        let mut weighted = finstack_quant_core::math::summation::NeumaierAccumulator::new();
+        for &(_, t, amount) in &flows {
+            if t > 0.0 {
+                let df = denom.powf(-m * t);
+                let cf_pv = amount.amount() * df;
+                pv.add(cf_pv)?;
+                weighted.add(t * cf_pv)?;
+            }
+        }
+        let p0 = pv.get_total()?;
+        if !p0.is_finite() || p0 <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "real duration requires positive finite dirty real PV, got {p0}"
+            )));
+        }
+        Ok(weighted.get_total()? / (p0 * denom))
     }
 }
 
@@ -783,31 +785,16 @@ impl finstack_quant_valuations_core::instruments::Instrument for InflationLinked
             .collect();
         contractual_by_payment.insert(self.principal_payment_date()?, self.maturity);
 
-        // A ratio the market cannot supply exports as an empty cell.
-        let ratios = terms
-            .schedule
-            .get_flows()
-            .iter()
-            .filter_map(|flow| {
-                let reference_date = contractual_by_payment
-                    .get(&flow.get_date())
-                    .copied()
-                    .unwrap_or_else(|| flow.get_date());
-                match self.index_ratio_from_market(reference_date, market) {
-                    Ok(ratio) => Some((flow.get_date(), ratio)),
-                    Err(err) => {
-                        tracing::warn!(
-                            instrument_id = %self.id.as_str(),
-                            date = %flow.get_date(),
-                            %err,
-                            "cashflow export: inflation index ratio lookup failed; \
-                             exporting an empty index_ratio cell"
-                        );
-                        None
-                    }
-                }
-            })
-            .collect();
+        // Propagate index ratio lookup failures instead of silently exporting empty cells.
+        let mut ratios = std::collections::HashMap::with_capacity(terms.schedule.get_flows().len());
+        for flow in terms.schedule.get_flows() {
+            let reference_date = contractual_by_payment
+                .get(&flow.get_date())
+                .copied()
+                .unwrap_or_else(|| flow.get_date());
+            let ratio = self.index_ratio_from_market(reference_date, market)?;
+            ratios.insert(flow.get_date(), ratio);
+        }
         terms.index_ratios = Some(ratios);
         Ok(terms)
     }
