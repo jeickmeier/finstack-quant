@@ -169,3 +169,52 @@ fn test_cashflow_currency_consistency() {
         assert_eq!(amount.currency(), Currency::EUR);
     }
 }
+
+#[test]
+fn test_raw_cashflow_schedule_rejects_nonpositive_growth_factor() {
+    use finstack_quant_cashflows::CashflowScheduleSource;
+
+    let base = date(2025, 1, 1);
+    let ctx = ctx_with_standard_disc(base, "USD-OIS");
+    // 181 ACT/360 = 0.502777..., so r = -2.0 gives 1 + r * alpha = -0.00555... <= 0.
+    let dep = DepositBuilder::new(base)
+        .start_date(base)
+        .maturity(date(2025, 7, 1))
+        .fixed_rate(-2.0)
+        .build();
+
+    let err = dep
+        .raw_cashflow_schedule(&ctx, base)
+        .expect_err("growth factor 1 + r * alpha <= 0 must be rejected");
+    assert!(
+        err.to_string().contains("growth factor"),
+        "unexpected error: {err}"
+    );
+}
+
+#[test]
+fn test_raw_cashflow_schedule_preserves_tiny_interest_precision() {
+    use finstack_quant_cashflows::CashflowScheduleSource;
+
+    let base = date(2025, 1, 1);
+    let ctx = ctx_with_standard_disc(base, "USD-OIS");
+    // N = 1e10, r = 1e-18, 181 ACT/360 days -> 5.027777777777778e-9 USD.
+    let dep = DepositBuilder::new(base)
+        .notional(Money::new(1e10, Currency::USD).expect("valid money fixture"))
+        .start_date(base)
+        .maturity(date(2025, 7, 1))
+        .fixed_rate(1e-18)
+        .build();
+
+    let sched = dep
+        .raw_cashflow_schedule(&ctx, base)
+        .expect("tiny-interest schedule must succeed");
+    let flows = sched.get_flows();
+    assert_eq!(flows.len(), 3);
+    let expected_interest = 5.027_777_777_777_778e-9_f64;
+    let interest = flows[1].get_amount().amount();
+    assert!(
+        interest > 0.0 && (interest - expected_interest).abs() < 1e-18,
+        "interest={interest} vs expected {expected_interest}"
+    );
+}

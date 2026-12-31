@@ -627,13 +627,27 @@ fn replication_exceeds_hagan_for_long_tenor_high_vol() {
         .expect("replication PV")
         .amount();
 
-    // Static replication must add positive CMS convexity above linear.
+    // Offline finite-support chord-law vs Hagan dated flat-yield references
+    // for 20Y CMS fixing in 5Y, flat 3% curves, 30% Black vol, support [0.001, 0.25].
+    let expected_linear = 6_504.284_205_f64;
+    let expected_hagan = 7_305.910_405_f64;
+    let expected_repl = 7_827.246_219_f64;
     assert!(
-        repl > linear + 1.0,
-        "static replication must add positive CMS convexity: repl={repl}, linear={linear}"
+        (linear - expected_linear).abs() < 1e-2 * expected_linear,
+        "linear={linear} vs {expected_linear}"
     );
-    assert!(hagan > linear);
-    assert!(repl.is_finite() && repl > 0.0);
+    assert!(
+        (hagan - expected_hagan).abs() < 1e-2 * expected_hagan,
+        "hagan={hagan} vs {expected_hagan}"
+    );
+    assert!(
+        (repl - expected_repl).abs() < 1e-2 * expected_repl,
+        "repl={repl} vs {expected_repl}"
+    );
+    assert!(
+        repl > hagan + 400.0 && repl < hagan + 700.0,
+        "replication must exceed Hagan by ~USD 521: repl={repl}, hagan={hagan}, linear={linear}"
+    );
 }
 
 #[test]

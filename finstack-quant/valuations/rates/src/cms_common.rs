@@ -1241,6 +1241,12 @@ mod tests {
         let calc =
             CrossGammaRatesVolCalculator::<crate::cms_option::CmsOption>(std::marker::PhantomData);
         let val = calc.calculate(&mut ctx).expect("cross gamma rates vol");
-        assert!(val.is_finite() && val.abs() > 0.0, "got {val}");
+        // Offline 4-corner central FD reference (USD per +1 bp x 0.01 Black sigma):
+        // matches CMS option Vanna scaled by 1e-4 bp/decimal.
+        let expected = -2.112_908_416_f64;
+        assert!(
+            (val - expected).abs() < 1e-4 * expected.abs(),
+            "got {val} vs offline reference {expected}"
+        );
     }
 }

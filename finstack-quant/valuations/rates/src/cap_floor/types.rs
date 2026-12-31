@@ -838,7 +838,12 @@ impl finstack_quant_valuations_core::instruments::Instrument for CapFloor {
     }
 
     fn default_model(&self) -> finstack_quant_valuations_core::pricer::ModelKey {
-        finstack_quant_valuations_core::pricer::ModelKey::Black76
+        match self.vol_type {
+            CapFloorVolType::Normal => finstack_quant_valuations_core::pricer::ModelKey::Normal,
+            CapFloorVolType::Lognormal | CapFloorVolType::ShiftedLognormal => {
+                finstack_quant_valuations_core::pricer::ModelKey::Black76
+            }
+        }
     }
 
     fn base_value(

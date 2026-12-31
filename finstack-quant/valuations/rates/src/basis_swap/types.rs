@@ -425,7 +425,7 @@ impl BasisSwap {
             calendar_id,
             None,
             false,
-        ))?;
+        )?)?;
 
         let fixings = crate::swap_legs::optional_fixing_series(market, leg.index_id.as_str())?;
 
@@ -484,7 +484,7 @@ impl BasisSwap {
             calendar_id,
             Some(leg.reset_lag_days),
             false,
-        ))?;
+        )?)?;
 
         if periods.is_empty() {
             return Err(finstack_quant_core::Error::Validation(
@@ -602,7 +602,7 @@ impl BasisSwap {
             calendar_id,
             Some(leg.reset_lag_days),
             false,
-        ))?;
+        )?)?;
         let fwd = crate::swap_legs::ResolvedProjectionCurve::resolve(
             market,
             &leg.forward_curve_id,

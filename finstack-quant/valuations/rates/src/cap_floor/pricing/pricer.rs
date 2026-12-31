@@ -167,6 +167,13 @@ impl Pricer for SimpleCapFloorBlackPricer {
             instrument,
             InstrumentType::CapFloor,
         )?;
+        if cap_floor.vol_type == CapFloorVolType::Normal {
+            return Err(finstack_quant_core::Error::Validation(
+                "ModelKey::Black76 requires Lognormal or ShiftedLognormal CapFloorVolType, got Normal"
+                    .to_string(),
+            )
+            .into());
+        }
         let pv = cap_floor.base_value(market, as_of)?;
         Ok(ValuationResult::stamped(cap_floor.id(), as_of, pv))
     }
@@ -181,6 +188,13 @@ impl Pricer for SimpleCapFloorBlackPricer {
             instrument,
             InstrumentType::CapFloor,
         )?;
+        if cap_floor.vol_type == CapFloorVolType::Normal {
+            return Err(finstack_quant_core::Error::Validation(
+                "ModelKey::Black76 requires Lognormal or ShiftedLognormal CapFloorVolType, got Normal"
+                    .to_string(),
+            )
+            .into());
+        }
         Ok(cap_floor.base_value_raw(market, as_of)?)
     }
 }

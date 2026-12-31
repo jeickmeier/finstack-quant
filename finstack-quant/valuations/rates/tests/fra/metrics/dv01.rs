@@ -4,6 +4,8 @@
 use crate::fra::common::*;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::DayCount;
+use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::term_structures::ForwardCurve;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_test_support::assertions::assert_finite;
@@ -274,4 +276,149 @@ fn test_pv01_standalone() {
     let pv01 = *result.get_measures().get("pv01").unwrap();
 
     assert_finite(pv01, "Standalone projection PV01 should be finite");
+}
+
+#[test]
+fn test_fra_quote_replay_is_explicit_opt_in_with_unified_plus_one_bp_sign() {
+    use finstack_quant_core::market_data::term_structures::{ShortRatePeriod, ShortRateQuotes};
+    use finstack_quant_valuations_core::instruments::PricingOptions;
+
+    let (fixing, start, end) = standard_fra_dates();
+    let disc = build_flat_discount_curve(0.05, BASE_DATE, "USD_OIS");
+    let fwd = ForwardCurve::from_dates(
+        "USD_LIBOR_3M",
+        BASE_DATE,
+        FIVE_PERCENT,
+        DayCount::Act360,
+        finstack_quant_core::math::interp::InterpStyle::LogLinear,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+        None,
+    )
+    .unwrap()
+    .to_builder_with_id("USD_LIBOR_3M")
+    .short_rate_quotes(ShortRateQuotes {
+        currency: Currency::USD,
+        discount_curve_id: "USD_OIS".into(),
+        basis: None,
+        periods: vec![
+            ShortRatePeriod {
+                start: BASE_DATE,
+                end: start,
+                rate: 0.0495,
+            },
+            ShortRatePeriod {
+                start,
+                end,
+                rate: 0.05,
+            },
+        ],
+    })
+    .build()
+    .unwrap();
+    let market = MarketContext::new()
+        .insert(disc)
+        .unwrap()
+        .insert(fwd)
+        .unwrap();
+
+    // Default (`use_quote_replay: false`): direct curve bump even when short_rate_quotes exists.
+    let direct_fra = TestFraBuilder::new().dates(fixing, start, end).build();
+    assert!(!direct_fra.use_quote_replay);
+    let direct_res = direct_fra
+        .price_with_metrics(
+            &market,
+            BASE_DATE,
+            &[MetricId::Dv01, MetricId::Pv01],
+            PricingOptions::default(),
+        )
+        .unwrap();
+    let direct_dv01 = direct_res.get_measures()["dv01"];
+    let direct_pv01 = direct_res.get_measures()["pv01"];
+
+    // Compare against an identical market WITHOUT short_rate_quotes to prove no auto-switch.
+    let no_quotes_market = standard_market();
+    let no_quotes_dv01 = direct_fra
+        .price_with_metrics(
+            &no_quotes_market,
+            BASE_DATE,
+            &[MetricId::Dv01],
+            PricingOptions::default(),
+        )
+        .unwrap()
+        .get_measures()["dv01"];
+    assert!(
+        (direct_dv01 - no_quotes_dv01).abs() < 1e-12,
+        "use_quote_replay=false must match direct bump: {direct_dv01} vs {no_quotes_dv01}"
+    );
+
+    // Opt-in (`use_quote_replay: true`): enters quote-replay path (requiring a
+    // recalibration provider on PricingOptions) rather than direct curve bumps.
+    let mut quoted_fra = direct_fra;
+    quoted_fra.use_quote_replay = true;
+    let err = quoted_fra
+        .price_with_metrics(
+            &market,
+            BASE_DATE,
+            &[MetricId::Dv01],
+            PricingOptions::default(),
+        )
+        .expect_err("use_quote_replay=true must enter quote-replay path");
+    assert!(
+        err.to_string().contains("quote recalibration required"),
+        "unexpected error: {err}"
+    );
+    // TestFraBuilder defaults to Receive-fixed (loses on a +1 bp rate increase).
+    assert!(
+        direct_dv01 < 0.0,
+        "direct dv01 must be < 0 for receive-fixed FRA: {direct_dv01}"
+    );
+    assert!(
+        direct_pv01 < 0.0,
+        "direct pv01 must be < 0 for receive-fixed FRA: {direct_pv01}"
+    );
+}
+
+#[test]
+fn test_fra_allows_reset_lag_over_31_and_explicit_index_id() {
+    use finstack_quant_core::market_data::scalars::{
+        ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
+    };
+    use finstack_quant_core::types::IndexId;
+
+    let (_, start, end) = standard_fra_dates();
+    let fixing = date!(2024 - 03 - 28);
+    let mut fra = TestFraBuilder::new().dates(fixing, start, end).build();
+    fra.reset_lag_days = 45;
+    fra.index_id = Some(IndexId::new("USD-SOFR-3M"));
+    fra.validate()
+        .expect("reset_lag_days > 31 and explicit index_id must be valid");
+    assert_ne!(
+        fra.index_id.as_ref().unwrap().as_str(),
+        fra.forward_curve_id.as_str()
+    );
+
+    // As of fixing date (4 ACT/360 days before upfront settlement) with a
+    // published fixing keyed under index_id (not forward_curve_id), pricing
+    // uses the observed fixing rather than projecting the curve.
+    let series = ScalarTimeSeries::new(
+        finstack_quant_core::market_data::fixings::fixing_series_id("USD-SOFR-3M"),
+        vec![(fixing, 0.06)],
+        None,
+        SeriesInterpolation::Step,
+        SeriesExtrapolation::Error,
+    )
+    .unwrap();
+    let market = standard_market()
+        .insert_series(series)
+        .with_published_fixings(fixing, vec!["USD-SOFR-3M".to_string()])
+        .unwrap();
+    let pv_fixed = fra
+        .npv_raw(&market, fixing)
+        .expect("should resolve fixing under index_id");
+    // Receive-fixed FRA: 1M * (0.05 - 0.06) * (91/360) / (1 + 0.06 * 91/360) * exp(-0.05 * 4/360)
+    let expected = -2_488.629_630_740_820_6_f64;
+    assert!(
+        (pv_fixed - expected).abs() < 1e-4,
+        "pv_fixed={pv_fixed} vs {expected}"
+    );
 }

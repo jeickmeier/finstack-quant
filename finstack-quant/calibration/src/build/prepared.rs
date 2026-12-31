@@ -103,7 +103,7 @@ impl CompiledOisSwap {
             float.calendar_or_weekends(),
             None,
             swap.adjust_float_accrual_dates,
-        ))?;
+        )?)?;
         let accrual_calendar = calendar_by_id_strict(float.calendar_or_weekends())?;
         let final_period_end = float_sched.last().map(|p| p.get_accrual_end());
         let mut float_coupons = Vec::with_capacity(float_sched.len());

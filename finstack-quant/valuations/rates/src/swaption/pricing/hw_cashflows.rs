@@ -131,7 +131,7 @@ impl HwSwaptionCashflows {
             float.calendar_or_weekends(),
             compounded.then_some(float.reset_lag_days),
             adjust_accrual_dates,
-        );
+        )?;
         let spread = float.spread_bp.as_f64() / 10_000.0;
         let float = build_periods(float_params)?
             .iter()

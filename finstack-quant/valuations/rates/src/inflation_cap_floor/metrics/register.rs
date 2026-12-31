@@ -83,33 +83,27 @@ impl MetricCalculator for VegaCalculator {
         }
 
         // Bump vol surface up
+        let surface = context.curves.get_surface(option.vol_surface_id.as_str())?;
+        let min_vol = surface
+            .grid_points()
+            .map(|(_, _, vol)| vol)
+            .fold(f64::INFINITY, f64::min);
         let curves_up =
             bump_surface_vol_absolute(&context.curves, option.vol_surface_id.as_str(), vol_bump)?;
         let pv_up = context.reprice_raw(&curves_up, as_of)?;
 
-        // Use central difference when the negative bump stays in the non-negative
-        // volatility domain; fall back to one-sided forward difference only at the
-        // zero-sigma boundary, propagating all other errors (Rec 14).
-        let use_forward_only = match bump_surface_vol_absolute(
-            &context.curves,
-            option.vol_surface_id.as_str(),
-            -vol_bump,
-        ) {
-            Ok(curves_down) => {
-                let pv_down = context.reprice_raw(&curves_down, as_of)?;
-                return Ok((pv_up - pv_down) / (2.0 * denom_points));
-            }
-            Err(err) => {
-                let msg = err.to_string().to_lowercase();
-                if msg.contains("negative") || msg.contains("zero") || msg.contains("non-negative")
-                {
-                    true
-                } else {
-                    return Err(err);
-                }
-            }
-        };
-        let _ = use_forward_only;
+        // Use central difference whenever every grid point stays strictly above
+        // the bump size; use forward difference only at the zero-sigma boundary,
+        // propagating every error unconditionally (Rec 14).
+        if min_vol > vol_bump {
+            let curves_down = bump_surface_vol_absolute(
+                &context.curves,
+                option.vol_surface_id.as_str(),
+                -vol_bump,
+            )?;
+            let pv_down = context.reprice_raw(&curves_down, as_of)?;
+            return Ok((pv_up - pv_down) / (2.0 * denom_points));
+        }
         Ok((pv_up - context.base_value.amount()) / denom_points)
     }
 }

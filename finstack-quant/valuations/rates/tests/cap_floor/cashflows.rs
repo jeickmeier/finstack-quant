@@ -222,3 +222,83 @@ fn test_leap_year_handling() {
     assert!(yf > 0.0, "Should handle leap year: {}", yf);
     assert!(yf < 0.01, "Two days should be small fraction: {}", yf);
 }
+
+#[test]
+fn test_cap_floor_raw_cashflow_schedule_emits_period_flows() {
+    use finstack_quant_cashflows::CashflowScheduleSource;
+    use finstack_quant_core::currency::Currency;
+    use finstack_quant_core::market_data::context::MarketContext;
+    use finstack_quant_core::market_data::surfaces::{
+        VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
+    };
+    use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
+    use finstack_quant_core::money::Money;
+    use finstack_quant_valuations_rates::cap_floor::{CapFloor, CapFloorVolType, RateOptionType};
+    use rust_decimal::Decimal;
+
+    let as_of = date!(2024 - 01 - 01);
+    let disc = DiscountCurve::from_zero_rates(
+        "USD_OIS",
+        as_of,
+        &[(1.0, 0.05), (5.0, 0.05)],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act360,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .unwrap();
+    let fwd = ForwardCurve::flat("USD_LIBOR_3M", as_of, 0.05, DayCount::Act360).unwrap();
+    let vol = VolSurface::builder("USD_CAP_VOL")
+        .secondary_axis(VolSurfaceAxis::Strike)
+        .quote_type(VolQuoteType::BlackLognormal)
+        .interpolation_mode(VolInterpolationMode::Vol)
+        .expiries(&[0.25, 1.0, 5.0])
+        .secondary_values(&[0.01, 0.05, 0.10])
+        .row(&[0.30, 0.30, 0.30])
+        .row(&[0.30, 0.30, 0.30])
+        .row(&[0.30, 0.30, 0.30])
+        .build()
+        .unwrap();
+    let market = MarketContext::new()
+        .insert(disc)
+        .unwrap()
+        .insert(fwd)
+        .unwrap()
+        .insert_surface(vol);
+    let cap = CapFloor {
+        id: "CAP-SCHED".into(),
+        rate_option_type: RateOptionType::Cap,
+        notional: Money::new(1_000_000.0, Currency::USD).unwrap(),
+        strike: Decimal::try_from(0.05).unwrap(),
+        start_date: date!(2024 - 03 - 01),
+        maturity: date!(2025 - 03 - 01),
+        frequency: Tenor::quarterly(),
+        day_count: DayCount::Act360,
+        stub: StubKind::None,
+        business_day_convention: BusinessDayConvention::ModifiedFollowing,
+        calendar_id: None,
+        discount_curve_id: "USD_OIS".into(),
+        index_id: None,
+        forward_curve_id: "USD_LIBOR_3M".into(),
+        vol_surface_id: "USD_CAP_VOL".into(),
+        vol_type: CapFloorVolType::Lognormal,
+        vol_shift: 0.0,
+        overnight_coupon: None,
+        premium: None,
+        spread_bp: Decimal::ZERO,
+        instrument_pricing_overrides: Default::default(),
+        metric_pricing_overrides: Default::default(),
+        scenario_pricing_overrides: Default::default(),
+        attributes: Default::default(),
+    };
+    let sched = cap
+        .raw_cashflow_schedule(&market, as_of)
+        .expect("raw_cashflow_schedule must succeed");
+    assert_eq!(sched.get_flows().len(), 4);
+    assert!(
+        sched
+            .get_flows()
+            .iter()
+            .all(|f| f.get_amount().amount() > 0.0)
+    );
+}

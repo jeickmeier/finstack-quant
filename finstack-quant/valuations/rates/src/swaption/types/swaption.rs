@@ -972,7 +972,7 @@ impl Swaption {
             float.calendar_or_weekends(),
             Some(float.reset_lag_days),
             false,
-        ))?;
+        )?)?;
         let spread = float.spread_bp.as_f64() / 10_000.0;
         let (float_pv, _) = single_curve_float_leg_pv(disc, as_of, &periods, spread)?;
         Ok(float_pv / fixed_annuity)

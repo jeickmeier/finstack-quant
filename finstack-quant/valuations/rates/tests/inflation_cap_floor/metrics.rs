@@ -487,3 +487,63 @@ fn vega_uses_implied_vol_override_and_handles_low_vol_surfaces() {
         .unwrap();
     assert!(low_vol_vega.is_finite() && low_vol_vega > 0.0);
 }
+
+#[test]
+fn inflation_cap_floor_schedule_strict_grid_and_vega_boundary() {
+    use finstack_quant_cashflows::CashflowScheduleSource;
+    use finstack_quant_core::market_data::surfaces::VolQuoteType;
+    use finstack_quant_valuations_core::pricer::ModelKey;
+
+    let as_of = Date::from_calendar_date(2025, Month::January, 2).unwrap();
+    let market = build_market(as_of, 0.20);
+    let option = build_caplet();
+
+    // Faithful raw_cashflow_schedule emits one positive optionlet flow.
+    let sched = option
+        .raw_cashflow_schedule(&market, as_of)
+        .expect("raw_cashflow_schedule must succeed");
+    assert_eq!(sched.get_flows().len(), 1);
+    assert!(sched.get_flows()[0].get_amount().amount() > 0.0);
+
+    // clamp: false rejects strike outside surface support [0.02, 0.03].
+    let mut out_of_grid = option.clone();
+    out_of_grid.strike = Decimal::try_from(0.08).unwrap();
+    assert!(
+        out_of_grid.value(&market, as_of).is_err(),
+        "out-of-grid strike must fail with clamp: false"
+    );
+
+    // Zero-sigma surface uses forward FD cleanly under Normal model.
+    let zero_vol_market = MarketContext::new()
+        .insert(flat_discount("USD-OIS", as_of, 0.02, DayCount::Act365F))
+        .unwrap()
+        .insert(flat_inflation_curve("US-CPI-U", as_of, 300.0, 0.025).unwrap())
+        .unwrap()
+        .insert_inflation_index(simple_index("US-CPI-U", as_of, 300.0, Currency::USD))
+        .insert_surface(flat_vol_surface_with_quote_type(
+            "US-CPI-VOL",
+            &[1.0, 5.0],
+            &[0.025],
+            0.0,
+            VolQuoteType::Normal,
+            None,
+        ));
+    let zero_vega = option
+        .price_with_metrics(
+            &zero_vol_market,
+            as_of,
+            &[MetricId::Vega],
+            PricingOptions::default().with_model(ModelKey::Normal),
+        )
+        .expect("zero-sigma boundary uses forward FD")
+        .get_measures()["vega"];
+    assert!(zero_vega.is_finite() && zero_vega > 0.0);
+
+    // Non-boundary error (out-of-grid strike) propagates unconditionally instead of falling back.
+    assert!(
+        out_of_grid
+            .price_with_metrics(&market, as_of, &[MetricId::Vega], PricingOptions::default())
+            .is_err(),
+        "non-boundary vega error must propagate"
+    );
+}

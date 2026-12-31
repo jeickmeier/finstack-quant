@@ -194,11 +194,14 @@ fn test_vanna_computable() {
 
     println!("Analytical Vanna: {}, Vega: {}", analytical_vanna, vega);
 
-    // Vanna should be finite and nonzero for a live cap.
+    // Offline 4-corner central finite-difference reference (r +/- 1 bp,
+    // sigma +/- 0.01) for USD 10M 4-period quarterly CMS cap, K = 2.5%,
+    // flat 20% Black vol, 3% continuous discount, 3.5% continuous forward
+    // (`USD-SOFR-OIS` annual fixed Act/360 T+2, `Act/365F` forward compounding).
+    let expected_vanna = -21_129.084_160_566_f64;
     assert!(
-        analytical_vanna.is_finite() && analytical_vanna.abs() > 0.0,
-        "Vanna should be finite and nonzero, got {}",
-        analytical_vanna
+        (analytical_vanna - expected_vanna).abs() < 1e-4 * expected_vanna.abs(),
+        "Vanna={analytical_vanna} vs offline reference {expected_vanna}"
     );
 
     // Vega should be positive for a cap
@@ -243,13 +246,17 @@ fn rho_is_retired_and_typed_pv01_is_registered() {
         .get(&MetricId::composite(&MetricId::Pv01, &["USD-LIBOR-3M"]))
         .copied()
         .expect("pv01::USD-LIBOR-3M");
+    // Offline 1 bp parallel central-difference references (USD/bp) using
+    // continuous ACT/365F curves and USD-SOFR-OIS T+2 annual Act/360 schedule.
+    let expected_pv01_ois = -8.484_439_178_f64;
+    let expected_pv01_fwd = 990.111_863_128_f64;
     assert!(
-        pv01_ois.is_finite() && pv01_ois < 0.0,
-        "pv01_ois={pv01_ois}"
+        (pv01_ois - expected_pv01_ois).abs() < 1e-4 * expected_pv01_ois.abs(),
+        "pv01_ois={pv01_ois} vs offline reference {expected_pv01_ois}"
     );
     assert!(
-        pv01_fwd.is_finite() && pv01_fwd > 0.0,
-        "pv01_fwd={pv01_fwd}"
+        (pv01_fwd - expected_pv01_fwd).abs() < 1e-4 * expected_pv01_fwd.abs(),
+        "pv01_fwd={pv01_fwd} vs offline reference {expected_pv01_fwd}"
     );
 }
 
@@ -658,7 +665,13 @@ fn vanna_uses_atm_vol_for_convexity_on_skewed_surface() {
     inst.strike = Decimal::try_from(0.02).expect("valid decimal");
 
     let actual = vanna_of(&inst, &market, as_of);
-    assert!(actual.is_finite() && actual.abs() > 0.0, "actual={actual}");
+    // Offline 4-corner central finite-difference reference for K = 2% on the
+    // skewed surface (wing 35%, ATM 20%).
+    let expected = -8_992.574_278_818_f64;
+    assert!(
+        (actual - expected).abs() < 1e-4 * expected.abs(),
+        "actual={actual} vs offline reference {expected}"
+    );
 }
 
 /// A CMS option with a fixed-but-unpaid coupon has vanna equal to that of its
@@ -679,7 +692,13 @@ fn vanna_skips_seasoned_fixed_period() {
     remaining.accrual_fractions.remove(0);
     let unfixed = vanna_of(&remaining, &market, as_of);
 
-    assert!(seasoned.is_finite() && unfixed.abs() > 0.0);
+    // Offline 4-corner central finite-difference reference as of 2025-04-01
+    // (3 remaining unfixed periods).
+    let expected = -10_313.419_643_717_f64;
+    assert!(
+        (seasoned - expected).abs() < 1e-4 * expected.abs(),
+        "seasoned={seasoned} vs offline reference {expected}"
+    );
     assert!(
         (seasoned - unfixed).abs() < 1e-9 * unfixed.abs(),
         "seasoned vanna {seasoned} must equal the unfixed-period vanna {unfixed}"
@@ -747,4 +766,23 @@ fn test_single_curve_cms_option_dv01_uses_discount_curve_only() {
         dv01.is_finite() && dv01.abs() > 0.0,
         "DV01 must be finite and non-zero, got {dv01}"
     );
+}
+
+#[test]
+fn test_cms_option_raw_cashflow_schedule_emits_dated_optionlet_flows() {
+    use finstack_quant_cashflows::CashflowScheduleSource;
+
+    let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
+    let market = standard_market(as_of);
+    let inst = CmsOption::example().expect("example");
+    let sched = inst
+        .raw_cashflow_schedule(&market, as_of)
+        .expect("CmsOption raw_cashflow_schedule");
+    let flows = sched.get_flows();
+    assert_eq!(flows.len(), inst.payment_dates.len());
+    for (flow, &pay_date) in flows.iter().zip(&inst.payment_dates) {
+        assert_eq!(flow.get_date(), pay_date);
+        assert!(flow.get_amount().amount() > 0.0);
+        assert_eq!(flow.get_amount().currency(), Currency::USD);
+    }
 }

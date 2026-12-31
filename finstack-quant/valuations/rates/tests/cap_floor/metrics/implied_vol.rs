@@ -505,3 +505,144 @@ fn auto_implied_vol_round_trips_negative_rate_normal_quote() {
         "Implied vol must invert the original normal quote"
     );
 }
+
+#[test]
+fn test_standalone_implied_vol_and_model_dispatch_guards() {
+    use finstack_quant_models::closed_form::IvControls;
+    use finstack_quant_valuations_core::instruments::PricingOptions;
+    use finstack_quant_valuations_core::pricer::ModelKey;
+
+    let as_of = date!(2024 - 01 - 01);
+    let start = date!(2024 - 03 - 01);
+    let end = date!(2024 - 06 - 01);
+    let controls = IvControls::new(5.0, 1e-10, 100, 1e-8, 1e-10).unwrap();
+
+    let black_market = MarketContext::new()
+        .insert(build_flat_discount_curve(0.05, as_of, "USD_OIS"))
+        .unwrap()
+        .insert(build_flat_forward_curve(0.05, as_of, "USD_LIBOR_3M"))
+        .unwrap()
+        .insert_surface(build_flat_vol_surface(0.30, as_of, "USD_CAP_VOL"));
+
+    let black_caplet = CapFloor {
+        id: "STANDALONE-BLACK".into(),
+        rate_option_type: RateOptionType::Caplet,
+        notional: Money::new(1_000_000.0, Currency::USD).unwrap(),
+        strike: Decimal::try_from(0.05).unwrap(),
+        start_date: start,
+        maturity: end,
+        frequency: Tenor::quarterly(),
+        day_count: DayCount::Act360,
+        stub: StubKind::None,
+        business_day_convention: BusinessDayConvention::ModifiedFollowing,
+        calendar_id: None,
+        discount_curve_id: "USD_OIS".into(),
+        index_id: None,
+        forward_curve_id: "USD_LIBOR_3M".into(),
+        vol_surface_id: "USD_CAP_VOL".into(),
+        vol_type: CapFloorVolType::Lognormal,
+        vol_shift: 0.0,
+        overnight_coupon: None,
+        premium: None,
+        spread_bp: Decimal::ZERO,
+        instrument_pricing_overrides: Default::default(),
+        metric_pricing_overrides: Default::default(),
+        scenario_pricing_overrides: Default::default(),
+        attributes: Default::default(),
+    };
+    assert_eq!(black_caplet.default_model(), ModelKey::Black76);
+
+    // Round-trip via standalone CapFloor::implied_vol.
+    let pv = black_caplet.value(&black_market, as_of).unwrap();
+    let solved = black_caplet
+        .implied_vol(&black_market, as_of, pv, &controls)
+        .expect("standalone Black implied_vol");
+    assert!((solved - 0.30).abs() < 1e-8, "solved={solved}");
+
+    // Model mismatch: ModelKey::Normal rejects Lognormal caplet.
+    assert!(
+        black_caplet
+            .price_with_metrics(
+                &black_market,
+                as_of,
+                &[],
+                PricingOptions::default().with_model(ModelKey::Normal),
+            )
+            .is_err(),
+        "ModelKey::Normal must reject Lognormal CapFloor"
+    );
+
+    // Currency mismatch rejection.
+    let eur_price = Money::new(pv.amount(), Currency::EUR).unwrap();
+    assert!(
+        black_caplet
+            .implied_vol(&black_market, as_of, eur_price, &controls)
+            .is_err()
+    );
+
+    // Expired optionlet rejection.
+    assert!(
+        black_caplet
+            .implied_vol(&black_market, end, pv, &controls)
+            .is_err()
+    );
+
+    // Below-arbitrage-bound (negative price) rejection.
+    let neg_price = Money::new(-1.0, Currency::USD).unwrap();
+    assert!(
+        black_caplet
+            .implied_vol(&black_market, as_of, neg_price, &controls)
+            .is_err()
+    );
+
+    // Multi-period Cap rejection.
+    let mut cap = black_caplet.clone();
+    cap.rate_option_type = RateOptionType::Cap;
+    cap.maturity = date!(2025 - 03 - 01);
+    assert!(
+        cap.implied_vol(&black_market, as_of, pv, &controls)
+            .is_err()
+    );
+
+    // Normal caplet: default_model() is Normal, ModelKey::Black76 rejects Normal.
+    let normal_surface = VolSurface::builder("USD_NORMAL_VOL")
+        .secondary_axis(VolSurfaceAxis::Strike)
+        .quote_type(VolQuoteType::Normal)
+        .interpolation_mode(VolInterpolationMode::Vol)
+        .expiries(&[0.25, 1.0, 5.0])
+        .secondary_values(&[0.01, 0.05, 0.10])
+        .row(&[0.01, 0.01, 0.01])
+        .row(&[0.01, 0.01, 0.01])
+        .row(&[0.01, 0.01, 0.01])
+        .build()
+        .unwrap();
+    let normal_market = MarketContext::new()
+        .insert(build_flat_discount_curve(0.05, as_of, "USD_OIS"))
+        .unwrap()
+        .insert(build_flat_forward_curve(0.05, as_of, "USD_LIBOR_3M"))
+        .unwrap()
+        .insert_surface(normal_surface);
+    let mut normal_caplet = black_caplet;
+    normal_caplet.vol_type = CapFloorVolType::Normal;
+    normal_caplet.vol_surface_id = "USD_NORMAL_VOL".into();
+    assert_eq!(normal_caplet.default_model(), ModelKey::Normal);
+    assert!(
+        normal_caplet
+            .price_with_metrics(
+                &normal_market,
+                as_of,
+                &[],
+                PricingOptions::default().with_model(ModelKey::Black76),
+            )
+            .is_err(),
+        "ModelKey::Black76 must reject Normal CapFloor"
+    );
+    let normal_pv = normal_caplet.value(&normal_market, as_of).unwrap();
+    let solved_normal = normal_caplet
+        .implied_vol(&normal_market, as_of, normal_pv, &controls)
+        .expect("standalone Normal implied_vol");
+    assert!(
+        (solved_normal - 0.01).abs() < 1e-8,
+        "solved_normal={solved_normal}"
+    );
+}

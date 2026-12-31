@@ -187,7 +187,7 @@ impl InterestRateSwap {
             float.calendar_or_weekends(),
             None,
             self.adjust_float_accrual_dates,
-        ))
+        )?)
     }
 
     pub(super) fn last_contractual_payment_date(

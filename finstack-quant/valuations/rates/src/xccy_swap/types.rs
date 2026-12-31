@@ -553,7 +553,7 @@ impl XccySwap {
         calendar_id: &str,
     ) -> Result<Vec<finstack_quant_cashflows::builder::SchedulePeriod>> {
         let mut periods = finstack_quant_cashflows::builder::build_periods(
-            leg.leg.schedule_params(calendar_id, None, false),
+            leg.leg.schedule_params(calendar_id, None, false)?,
         )?;
         if !leg.leg.compounding.is_overnight() {
             for period in &mut periods {

@@ -139,7 +139,7 @@ pub(crate) fn projected_compounded_float_leg_schedule(
         float.calendar_or_weekends(),
         None,
         irs.adjust_float_accrual_dates,
-    ))?;
+    )?)?;
     if periods.is_empty() {
         return finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
             Vec::new(),

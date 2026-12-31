@@ -172,3 +172,28 @@ fn test_df_with_steep_curve() {
     // Validate - steep curve should give low DF
     assert!(df_end < 0.95);
 }
+
+#[test]
+fn test_df_end_from_quote_rejects_after_effective_start() {
+    let start = date(2025, 1, 1);
+    let as_of = date(2025, 1, 15);
+    let ctx = ctx_with_standard_disc(as_of, "USD-OIS");
+    let dep = DepositBuilder::new(start)
+        .start_date(start)
+        .maturity(date(2025, 7, 1))
+        .fixed_rate(0.03)
+        .build();
+
+    let err = dep
+        .price_with_metrics(
+            &ctx,
+            as_of,
+            &[MetricId::DfEndFromQuote],
+            finstack_quant_valuations_core::instruments::PricingOptions::default(),
+        )
+        .expect_err("DfEndFromQuote must reject as_of > effective_start");
+    assert!(
+        err.to_string().contains("effective_start"),
+        "unexpected error: {err}"
+    );
+}

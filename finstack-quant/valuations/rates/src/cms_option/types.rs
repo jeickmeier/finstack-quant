@@ -358,7 +358,151 @@ impl finstack_quant_valuations_core::instruments::Instrument for CmsOption {
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 
-impl finstack_quant_cashflows::CashflowScheduleSource for CmsOption {}
+impl finstack_quant_cashflows::CashflowScheduleSource for CmsOption {
+    fn notional(&self) -> finstack_quant_core::Result<Option<finstack_quant_core::money::Money>> {
+        Ok(Some(self.notional))
+    }
+
+    fn raw_cashflow_schedule(
+        &self,
+        curves: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
+        use finstack_quant_cashflows::builder::{
+            CashFlowMeta, CashFlowSchedule, CashflowRepresentation,
+        };
+        use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
+        use finstack_quant_core::dates::{DayCount, DayCountContext};
+        use finstack_quant_core::market_data::surfaces::{VolQuoteType, VolSurfaceAxis};
+        use finstack_quant_core::money::Money;
+        use finstack_quant_models::closed_form::black76_price;
+
+        self.validate()?;
+        let strike = self.strike_f64()?;
+        let reference = self.reference_swap();
+        let swap_tenor_months =
+            crate::cms_common::cms_tenor_months(self.cms_tenor, "CmsOption cms_tenor")?;
+        let mut flows = Vec::with_capacity(self.fixing_dates.len());
+        let mut vol_surface = None;
+
+        for (i, &fixing_date) in self.fixing_dates.iter().enumerate() {
+            let payment_date = self.payment_dates[i];
+            let accrual_fraction = self.accrual_fractions[i];
+            if payment_date <= as_of {
+                continue;
+            }
+            let (projected_rate, expected_payoff) = if crate::cms_common::cms_fixing_published(
+                curves,
+                as_of,
+                fixing_date,
+                self.cms_fixing_index_id.as_ref(),
+            ) {
+                let observed = crate::cms_common::historical_cms_fixing(
+                    curves,
+                    self.cms_fixing_index_id.as_ref(),
+                    &self.forward_curve_id,
+                    self.index_id.as_ref(),
+                    fixing_date,
+                )?;
+                let payoff = self.option_type.intrinsic(observed, strike)
+                    * accrual_fraction
+                    * self.notional.amount();
+                (observed, payoff)
+            } else {
+                let surface = match vol_surface {
+                    Some(ref s) => s,
+                    None => {
+                        let s = curves.get_surface(self.vol_surface_id.as_str())?;
+                        s.require_secondary_axis(VolSurfaceAxis::Strike)?;
+                        vol_surface.insert(s)
+                    }
+                };
+                let (swap_start, forward_swap_rate) =
+                    reference.forward_at_fixing(curves, as_of, fixing_date, swap_tenor_months)?;
+                if forward_swap_rate <= 0.0 || strike <= 0.0 {
+                    return Err(finstack_quant_core::Error::Validation(
+                        "Black CMS option requires positive forward and strike; no normal-volatility conversion is inferred"
+                            .to_owned(),
+                    ));
+                }
+                surface.require_quote_type(VolQuoteType::BlackLognormal)?;
+                let time_to_fixing = DayCount::Act365F.year_fraction(
+                    as_of,
+                    fixing_date,
+                    DayCountContext::default(),
+                )?;
+                let strike_vol = finstack_quant_models::volatility::get_surface_vol_clamped(
+                    surface,
+                    time_to_fixing.max(0.0),
+                    strike,
+                )?;
+                let atm_vol = finstack_quant_models::volatility::get_surface_vol_clamped(
+                    surface,
+                    time_to_fixing.max(0.0),
+                    forward_swap_rate,
+                )?;
+                let convexity_adj = if time_to_fixing > 0.0 {
+                    let (_, fixed_schedule) =
+                        reference.fixed_schedule_times(fixing_date, swap_tenor_months)?;
+                    let delay =
+                        crate::cms_common::signed_act365f_year_fraction(swap_start, payment_date)?;
+                    let dated = crate::cms_common::dated_flat_annuity(
+                        forward_swap_rate,
+                        reference.payments_per_year()?,
+                        &fixed_schedule,
+                        delay,
+                    )?;
+                    dated.log_deriv
+                        * forward_swap_rate
+                        * forward_swap_rate
+                        * atm_vol
+                        * atm_vol
+                        * time_to_fixing
+                } else {
+                    0.0
+                };
+                let adjusted_rate = forward_swap_rate + convexity_adj;
+                if !adjusted_rate.is_finite() || adjusted_rate <= 0.0 {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "Black CMS option requires positive convexity-adjusted rate, got {adjusted_rate}"
+                    )));
+                }
+                let option_val = if time_to_fixing <= 0.0 {
+                    self.option_type.intrinsic(forward_swap_rate, strike)
+                } else {
+                    black76_price(
+                        adjusted_rate,
+                        strike,
+                        strike_vol,
+                        time_to_fixing,
+                        self.option_type,
+                    )?
+                };
+                (
+                    adjusted_rate,
+                    option_val * accrual_fraction * self.notional.amount(),
+                )
+            };
+            flows.push(
+                CashFlowParams::new(
+                    payment_date,
+                    Some(fixing_date),
+                    Money::from_model_value(expected_payoff, self.notional.currency())?,
+                    CFKind::Floating,
+                    accrual_fraction,
+                    Some(projected_rate),
+                )
+                .build()?,
+            );
+        }
+
+        CashFlowSchedule::from_flows(
+            flows,
+            None,
+            CashFlowMeta::new(CashflowRepresentation::Projected),
+        )
+    }
+}
 
 #[cfg(test)]
 mod validation_tests {

@@ -624,3 +624,55 @@ fn yoy_swap_registers_par_rate_and_convexity_and_rejects_degenerate_par_rate() {
     swap.base_cpi = Some(f64::NAN);
     assert!(swap.validate().is_err());
 }
+
+#[test]
+fn zero_coupon_and_yoy_reject_nonpositive_cpi_end() {
+    let as_of = d(2025, Month::January, 1);
+    // Strictly positive knots (100 -> 10) with linear extrapolation hit -80 at t = 2y,
+    // exercising the nonpositive cpi_end guard in ZeroCoupon and YoY pricers.
+    let zero_curve =
+        finstack_quant_core::market_data::term_structures::InflationCurve::builder("US-CPI")
+            .series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
+            .base_date(as_of)
+            .day_count(DayCount::Act365F)
+            .knots([(0.0, 100.0), (1.0, 10.0)])
+            .interp(finstack_quant_core::math::interp::InterpStyle::Linear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .expect("declining CPI curve with positive knots");
+    let market = MarketContext::new()
+        .insert(sample_discount_curve(as_of))
+        .unwrap()
+        .insert(zero_curve)
+        .unwrap()
+        .insert_inflation_index(flat_historical_index());
+
+    let zc = sample_swap(as_of, d(2027, Month::January, 1));
+    assert!(
+        zc.npv_raw(&market, as_of).is_err(),
+        "Zero-coupon inflation swap must reject nonpositive cpi_end"
+    );
+
+    let yoy = YoYInflationSwap::builder()
+        .id(InstrumentId::new("YOY-NEG-CPI"))
+        .notional(Money::from((1_000_000_i64, Currency::USD)))
+        .start_date(as_of)
+        .maturity(d(2027, Month::January, 1))
+        .fixed_rate(Decimal::try_from(0.02).unwrap())
+        .frequency(Tenor::annual())
+        .inflation_index_id(CurveId::new("US-CPI"))
+        .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
+        .discount_curve_id(CurveId::new("USD-OIS"))
+        .day_count(DayCount::Act365F)
+        .side(PayReceive::Pay)
+        .lag(InflationLag::None)
+        .base_cpi(100.0)
+        .interpolation(SeriesInterpolation::Step)
+        .attributes(Attributes::new())
+        .build()
+        .unwrap();
+    assert!(
+        yoy.npv_raw(&market, as_of).is_err(),
+        "YoY inflation swap must reject nonpositive cpi_end"
+    );
+}

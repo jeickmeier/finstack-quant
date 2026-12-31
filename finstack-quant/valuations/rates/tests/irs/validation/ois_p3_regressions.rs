@@ -984,7 +984,12 @@ fn ois_control_calendar_range_exhaustion_preserves_errors() {
     // lookback is the only operation that needs a date before Date::MIN.
     for periods in [
         build_periods(swap.fixed_leg.schedule_params(false)).unwrap(),
-        build_periods(swap.float_leg.schedule_params("weekends_only", None, false)).unwrap(),
+        build_periods(
+            swap.float_leg
+                .schedule_params("weekends_only", None, false)
+                .unwrap(),
+        )
+        .unwrap(),
     ] {
         assert_eq!(periods.len(), 1);
         assert_eq!(periods[0].get_accrual_start(), start);
@@ -1125,7 +1130,12 @@ fn ois_control_first_business_day_projects_overnight_fixing() {
     // Both legs accrue over the same first full, representable overnight interval.
     for periods in [
         build_periods(swap.fixed_leg.schedule_params(false)).unwrap(),
-        build_periods(swap.float_leg.schedule_params("weekends_only", None, false)).unwrap(),
+        build_periods(
+            swap.float_leg
+                .schedule_params("weekends_only", None, false)
+                .unwrap(),
+        )
+        .unwrap(),
     ] {
         assert_eq!(periods.len(), 1);
         assert_eq!(periods[0].get_accrual_start(), start);
