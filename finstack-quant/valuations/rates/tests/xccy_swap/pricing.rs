@@ -17,9 +17,9 @@ fn requires_fx_matrix_when_reporting_currency_differs() {
         "XCCY-TEST",
         leg_usd_receive(base, maturity),
         leg_eur_pay(base, maturity),
+        NotionalExchange::None,
         Currency::USD,
-    )
-    .with_notional_exchange(NotionalExchange::None);
+    );
 
     let market = market_without_fx();
     let err = swap.value(&market, base).unwrap_err();
@@ -34,6 +34,7 @@ fn prices_with_fx_and_curves() {
         "XCCY-TEST",
         leg_usd_receive(base, maturity),
         leg_eur_pay(base, maturity),
+        NotionalExchange::InitialAndFinal,
         Currency::USD,
     );
 
@@ -51,17 +52,17 @@ fn notional_exchange_changes_pv() {
         "XCCY-TEST-NONE",
         leg_usd_receive(base, maturity),
         leg_eur_pay(base, maturity),
+        NotionalExchange::None,
         Currency::USD,
-    )
-    .with_notional_exchange(NotionalExchange::None);
+    );
 
     let swap_ex = XccySwap::new(
         "XCCY-TEST-EX",
         leg_usd_receive(base, maturity),
         leg_eur_pay(base, maturity),
+        NotionalExchange::InitialAndFinal,
         Currency::USD,
-    )
-    .with_notional_exchange(NotionalExchange::InitialAndFinal);
+    );
 
     let market = market_with_fx();
     let pv_none = swap_none.value(&market, base).unwrap().amount();
@@ -81,9 +82,9 @@ fn short_front_stub_prices_correctly() {
         "XCCY-SHORT-STUB",
         leg_usd_receive(base, maturity),
         leg_eur_pay(base, maturity),
+        NotionalExchange::None,
         Currency::USD,
-    )
-    .with_notional_exchange(NotionalExchange::None);
+    );
 
     let market = market_with_fx();
     let pv = swap.value(&market, base).unwrap();
@@ -103,8 +104,13 @@ fn long_back_stub_prices_correctly() {
     let mut eur_leg = leg_eur_pay(base, maturity);
     eur_leg.leg.stub = StubKind::LongBack;
 
-    let swap = XccySwap::new("XCCY-LONG-STUB", usd_leg, eur_leg, Currency::USD)
-        .with_notional_exchange(NotionalExchange::None);
+    let swap = XccySwap::new(
+        "XCCY-LONG-STUB",
+        usd_leg,
+        eur_leg,
+        NotionalExchange::None,
+        Currency::USD,
+    );
 
     let market = market_with_fx();
     let pv = swap.value(&market, base).unwrap();
@@ -130,14 +136,19 @@ fn payment_lag_affects_pv() {
         "XCCY-NO-LAG",
         leg_no_lag,
         leg_eur_pay(base, maturity),
+        NotionalExchange::None,
         Currency::USD,
-    )
-    .with_notional_exchange(NotionalExchange::None);
+    );
 
     let leg_eur_lag = leg_eur_pay(base, maturity);
 
-    let swap_with_lag = XccySwap::new("XCCY-WITH-LAG", leg_with_lag, leg_eur_lag, Currency::USD)
-        .with_notional_exchange(NotionalExchange::None);
+    let swap_with_lag = XccySwap::new(
+        "XCCY-WITH-LAG",
+        leg_with_lag,
+        leg_eur_lag,
+        NotionalExchange::None,
+        Currency::USD,
+    );
 
     let market = market_with_fx();
     let pv_no_lag = swap_no_lag.value(&market, base).unwrap().amount();
@@ -164,8 +175,13 @@ fn near_expiry_swap_prices_correctly() {
     let leg_usd = leg_usd_receive(start, maturity);
     let leg_eur = leg_eur_pay(start, maturity);
 
-    let swap = XccySwap::new("XCCY-NEAR-EXPIRY", leg_usd, leg_eur, Currency::USD)
-        .with_notional_exchange(NotionalExchange::InitialAndFinal);
+    let swap = XccySwap::new(
+        "XCCY-NEAR-EXPIRY",
+        leg_usd,
+        leg_eur,
+        NotionalExchange::InitialAndFinal,
+        Currency::USD,
+    );
 
     let market = market_with_fx();
     let pv = swap.value(&market, base).unwrap();
@@ -185,8 +201,13 @@ fn same_day_settled_swap_returns_zero_pv() {
     let leg_usd = leg_usd_receive(start, maturity);
     let leg_eur = leg_eur_pay(start, maturity);
 
-    let swap = XccySwap::new("XCCY-EXPIRED", leg_usd, leg_eur, Currency::USD)
-        .with_notional_exchange(NotionalExchange::None);
+    let swap = XccySwap::new(
+        "XCCY-EXPIRED",
+        leg_usd,
+        leg_eur,
+        NotionalExchange::None,
+        Currency::USD,
+    );
 
     let market = market_with_fx();
     let pv = swap.value(&market, base).unwrap();
@@ -213,6 +234,7 @@ fn rejects_negative_notional() {
         "XCCY-NEG-NOTIONAL",
         leg_usd,
         leg_eur_pay(base, maturity),
+        NotionalExchange::InitialAndFinal,
         Currency::USD,
     );
 
@@ -237,6 +259,7 @@ fn rejects_zero_notional() {
         "XCCY-ZERO-NOTIONAL",
         leg_usd,
         leg_eur_pay(base, maturity),
+        NotionalExchange::InitialAndFinal,
         Currency::USD,
     );
 
@@ -264,6 +287,7 @@ fn accepts_extreme_but_finite_spread() {
         "XCCY-EXTREME-SPREAD",
         leg_usd,
         leg_eur_pay(base, maturity),
+        NotionalExchange::InitialAndFinal,
         Currency::USD,
     );
 
@@ -284,11 +308,16 @@ fn spread_affects_pv() {
     let pv = |id: &str, spread_bp: i32| {
         let mut receive = leg_usd_receive(base, maturity);
         receive.leg.spread_bp = Decimal::from(spread_bp);
-        XccySwap::new(id, receive, leg_eur_pay(base, maturity), Currency::USD)
-            .with_notional_exchange(NotionalExchange::None)
-            .value(&market, base)
-            .unwrap()
-            .amount()
+        XccySwap::new(
+            id,
+            receive,
+            leg_eur_pay(base, maturity),
+            NotionalExchange::None,
+            Currency::USD,
+        )
+        .value(&market, base)
+        .unwrap()
+        .amount()
     };
 
     let base_pv = pv("XCCY-NO-SPREAD", 0);
@@ -315,8 +344,13 @@ fn long_dated_swap_prices_with_many_periods() {
     let leg_usd = leg_usd_receive(base, maturity);
     let leg_eur = leg_eur_pay(base, maturity);
 
-    let swap = XccySwap::new("XCCY-10Y", leg_usd, leg_eur, Currency::USD)
-        .with_notional_exchange(NotionalExchange::InitialAndFinal);
+    let swap = XccySwap::new(
+        "XCCY-10Y",
+        leg_usd,
+        leg_eur,
+        NotionalExchange::InitialAndFinal,
+        Currency::USD,
+    );
 
     let market = market_with_extended_curves();
     let pv = swap.value(&market, base).unwrap();
@@ -340,17 +374,17 @@ fn final_only_exchange_differs_from_initial_and_final() {
         "XCCY-FINAL",
         leg_usd_receive(start_date, maturity),
         leg_eur_pay(start_date, maturity),
+        NotionalExchange::Final,
         Currency::USD,
-    )
-    .with_notional_exchange(NotionalExchange::Final);
+    );
 
     let swap_both = XccySwap::new(
         "XCCY-BOTH",
         leg_usd_receive(start_date, maturity),
         leg_eur_pay(start_date, maturity),
+        NotionalExchange::InitialAndFinal,
         Currency::USD,
-    )
-    .with_notional_exchange(NotionalExchange::InitialAndFinal);
+    );
 
     let market = market_with_fx();
     let pv_final = swap_final.value(&market, as_of).unwrap().amount();
@@ -381,9 +415,9 @@ fn receive_vs_pay_legs_have_opposite_signs() {
         "XCCY-USD-RECEIVE",
         leg_usd_receive(base, maturity),
         leg_eur_pay(base, maturity),
+        NotionalExchange::None,
         Currency::USD,
-    )
-    .with_notional_exchange(NotionalExchange::None);
+    );
 
     // USD pay / EUR receive (flip the sides)
     let mut leg_usd_pay = leg_usd_receive(base, maturity);
@@ -391,8 +425,13 @@ fn receive_vs_pay_legs_have_opposite_signs() {
     let mut leg_eur_receive = leg_eur_pay(base, maturity);
     leg_eur_receive.side = PayReceive::Receive;
 
-    let swap_usd_pay = XccySwap::new("XCCY-USD-PAY", leg_usd_pay, leg_eur_receive, Currency::USD)
-        .with_notional_exchange(NotionalExchange::None);
+    let swap_usd_pay = XccySwap::new(
+        "XCCY-USD-PAY",
+        leg_usd_pay,
+        leg_eur_receive,
+        NotionalExchange::None,
+        Currency::USD,
+    );
 
     let market = market_with_fx();
     let pv_receive = swap_usd_receive.value(&market, base).unwrap().amount();
@@ -422,6 +461,7 @@ fn estr_overnight_versus_euribor_float_leg_prices() {
         "XCCY-ESTR",
         leg_usd_receive(base, maturity),
         eur,
+        NotionalExchange::InitialAndFinal,
         Currency::USD,
     );
 
@@ -454,11 +494,11 @@ fn mtm_reset_still_emits_notional_rebals_with_overnight_leg() {
         "XCCY-ESTR-MTM",
         leg_usd_receive(base, maturity),
         eur,
+        NotionalExchange::MtmResetting {
+            resetting_side: ResettingSide::Leg2,
+        },
         Currency::USD,
-    )
-    .with_notional_exchange(NotionalExchange::MtmResetting {
-        resetting_side: ResettingSide::Leg2,
-    });
+    );
 
     let estr = ForwardCurve::flat(
         "EUR-ESTR-OIS",

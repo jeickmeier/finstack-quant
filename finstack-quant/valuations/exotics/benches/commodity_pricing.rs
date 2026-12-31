@@ -160,6 +160,10 @@ fn forward_contract(label: &str, maturity: Date) -> CommodityForward {
         .forward_curve_id(CurveId::new("WTI-FWD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .settlement_calendar_id_opt(Some("usny".into()))
+        .settlement_days_opt(Some(2))
+        .settlement_business_day_convention_opt(Some(
+            finstack_quant_core::dates::BusinessDayConvention::Following,
+        ))
         .attributes(Attributes::default())
         .instrument_pricing_overrides(InstrumentPricingOverrides::default())
         .build()

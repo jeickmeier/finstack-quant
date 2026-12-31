@@ -645,6 +645,7 @@ pub(super) fn ndf_trade_date_params() -> Result<Vec<Value>> {
         tenor: Tenor::parse("3M")?,
         notional: Money::from((10_000_000_i64, Currency::CNY)),
         contract_rate: 7.25,
+        quote_convention: crate::instruments::fx::NdfQuoteConvention::BasePerSettlement,
         domestic_discount_curve_id: CurveId::new("USD-OIS"),
         base_calendar_id: "weekends_only".to_string(),
         settlement_calendar_id: "usny".to_string(),

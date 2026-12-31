@@ -14,24 +14,49 @@ pub const RATE_INDEX_CONVENTIONS_JSON: &str =
     include_str!("../../data/rate_index_conventions.json");
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Registry {
+    schema: String,
+    namespace: String,
+    version: u32,
     entries: Vec<Entry>,
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Entry {
     ids: Vec<String>,
+    #[serde(deserialize_with = "finstack_quant_core::wire::DateWire::deserialize_optional")]
+    effective_from: Option<Date>,
+    #[serde(deserialize_with = "finstack_quant_core::wire::DateWire::deserialize_optional")]
+    effective_to: Option<Date>,
+    provenance: Provenance,
     record: Index,
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Provenance {
+    authority: String,
+    source_version: String,
+    scope: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Index {
     currency: finstack_quant_core::currency::Currency,
+    kind: String,
     tenor: Option<String>,
     day_count: DayCount,
+    default_payment_frequency: String,
+    default_payment_lag_days: i32,
+    default_reset_lag_days: i32,
+    #[serde(default)]
+    ois_compounding: Option<super::FloatingLegCompounding>,
     market_calendar_id: String,
     fixing_calendar_id: String,
-    market_business_day_convention: BusinessDayConvention,
+    market_settlement_days: i32,
     index_settlement_days: Option<i32>,
     index_calendar_id: Option<String>,
     #[serde(default)]
@@ -39,6 +64,11 @@ struct Index {
     #[serde(default)]
     publication_lag_days: i32,
     publication_calendar_id: Option<String>,
+    market_business_day_convention: BusinessDayConvention,
+    default_fixed_leg_day_count: DayCount,
+    default_fixed_leg_frequency: String,
+    swap_end_of_month: bool,
+    swap_stub: finstack_quant_core::dates::StubKind,
 }
 
 #[derive(Clone)]
@@ -75,9 +105,51 @@ pub(crate) fn index(id: &str) -> Result<Option<&'static ResolvedIndex>> {
             RATE_INDEX_CONVENTIONS_JSON,
             "rate index",
             |registry: Registry| {
+                if registry.schema != "finstack_quant.calibration.conventions.registry.v1"
+                    || registry.namespace != "calibration.rate_index"
+                    || registry.version == 0
+                {
+                    return Err(Error::Validation(
+                        "invalid rate index registry metadata".to_string(),
+                    ));
+                }
                 let mut out = FxHashMap::default();
                 for entry in registry.entries {
+                    if let (Some(from), Some(to)) = (entry.effective_from, entry.effective_to)
+                        && from >= to
+                    {
+                        return Err(Error::Validation(
+                            "rate index entry effective_from must precede effective_to".to_string(),
+                        ));
+                    }
+                    if entry.provenance.authority.trim().is_empty()
+                        || entry.provenance.source_version.trim().is_empty()
+                        || entry.provenance.scope.trim().is_empty()
+                    {
+                        return Err(Error::Validation(
+                            "rate index provenance fields must be non-blank".to_string(),
+                        ));
+                    }
                     let record = entry.record;
+                    let _ = (
+                        &record.kind,
+                        &record.default_payment_frequency,
+                        record.ois_compounding,
+                        record.default_fixed_leg_day_count,
+                        &record.default_fixed_leg_frequency,
+                        record.swap_end_of_month,
+                        record.swap_stub,
+                    );
+                    if record.default_payment_lag_days < 0
+                        || record.default_reset_lag_days < 0
+                        || record.market_settlement_days < 0
+                        || record.index_settlement_days.is_some_and(|d| d < 0)
+                        || record.publication_lag_days < 0
+                    {
+                        return Err(Error::Validation(
+                            "rate index lag fields must be non-negative".to_string(),
+                        ));
+                    }
                     let tenor = record.tenor.as_deref().map(Tenor::parse).transpose()?;
                     let publication_calendar_id = record
                         .publication_calendar_id

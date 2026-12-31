@@ -747,7 +747,6 @@ def build_cases() -> dict[str, Any]:
     cases["conventions"] = {
         "rate_index": json.loads(registry.require_rate_index("USD-SOFR-OIS").to_json()),
         "cds": json.loads(registry.resolve_cds("USD", "isda_na").to_json()),
-        "primary_cds_family": registry.primary_cds_family("EUR"),
         "swaption": json.loads(registry.require_swaption("USD").to_json()),
         "inflation_swap": json.loads(registry.require_inflation_swap("USD-CPI").to_json()),
         "ir_future": json.loads(registry.require_ir_future("CME:SR3").to_json()),

@@ -138,8 +138,18 @@ pub(super) fn financing_period_projection(
             let index_id = financing.forward_curve_id.as_str();
             // Fix the benchmark's contractual lag before the period so its
             // spot-starting deposit begins on the period start.
-            let reset_lag = crate::market::conventions::ConventionRegistry::try_global()?
-                .term_reset_lag_days(&finstack_quant_core::types::IndexId::new(index_id));
+            // TODO(VALUATIONS-FRAMEWORK-06/16): `FinancingLegSpec` carries no explicit
+            // `index_id` or `reset_lag_days` yet; preserve unregistered curve-id behavior
+            // here so `ConventionRegistry::term_reset_lag_days` stays strict.
+            let reset_lag = match crate::market::conventions::ConventionRegistry::try_global()?
+                .term_reset_lag_days(&finstack_quant_core::types::IndexId::new(index_id))
+            {
+                Ok(lag) => lag,
+                Err(finstack_quant_core::Error::Input(
+                    finstack_quant_core::InputError::NotFound { .. },
+                )) => 0,
+                Err(err) => return Err(err),
+            };
             let fixing = finstack_quant_cashflows::builder::term_reset_date(
                 index_id,
                 period_start,

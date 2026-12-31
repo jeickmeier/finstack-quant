@@ -11,37 +11,28 @@
 //! - The dominance of US credit markets in global CDS trading volume
 //!
 //! For European or Asian CDS, explicitly specify `CdsConvention::IsdaEu` or
-//! `CdsConvention::IsdaAs` respectively. Use
-//! [`ConventionRegistry::primary_cds_family`](finstack_quant_valuations_core::market::conventions::ConventionRegistry::primary_cds_family)
-//! for automatic detection based on currency.
+//! `CdsConvention::IsdaAs` together with an exact `(currency, doc_clause)`
+//! key in [`ConventionRegistry::resolve_cds`](finstack_quant_valuations_core::market::conventions::ConventionRegistry::resolve_cds).
 //!
 //! Standard CDS protection pays at default in the model. The spot
 //! upfront and accrued premium settle three business days after trade.
-//! Currency-specific calendars come from the selected regional family.
+//! Currency-specific calendars come from the selected exact registry row.
 //!
 //! ## Example: Explicit Convention Selection
 //!
 //! ```
 //! use finstack_quant_core::currency::Currency;
-//! use finstack_quant_valuations_core::market::conventions::{CdsConvention, ConventionRegistry};
+//! use finstack_quant_valuations_core::market::conventions::ConventionRegistry;
+//! use finstack_quant_valuations_core::market::conventions::ids::{CdsConventionKey, CdsDocClause};
 //!
 //! let registry = ConventionRegistry::try_global().expect("CDS registry");
-//!
-//! // Detect from currency (recommended for cross-regional portfolios).
-//! assert_eq!(
-//!     registry.primary_cds_family(Currency::EUR),
-//!     Some(CdsConvention::IsdaEu)
-//! );
-//! assert_eq!(
-//!     registry.primary_cds_family(Currency::JPY),
-//!     Some(CdsConvention::IsdaAs)
-//! );
-//!
-//! // USD has an explicit North American registration.
-//! assert_eq!(
-//!     registry.primary_cds_family(Currency::USD),
-//!     Some(CdsConvention::IsdaNa)
-//! );
+//! let eur = registry
+//!     .resolve_cds(&CdsConventionKey {
+//!         currency: Currency::EUR,
+//!         doc_clause: CdsDocClause::IsdaEu,
+//!     })
+//!     .expect("explicit EUR CDS row");
+//! assert_eq!(eur.calendar_id, "target2");
 //! ```
 
 use crate::constants::isda::STANDARD_RECOVERY_SENIOR;
@@ -547,11 +538,11 @@ impl CreditDefaultSwap {
     ///         date_regime: CdsDateRegime::Standard,
     ///         start: date!(2024 - 03 - 20),
     ///         end: date!(2029 - 03 - 20),
-    ///         frequency: CdsConvention::IsdaNa.get_spec().expect("CDS registry").frequency,
-    ///         stub: CdsConvention::IsdaNa.get_spec().expect("CDS registry").stub,
-    ///         business_day_convention: CdsConvention::IsdaNa.get_spec().expect("CDS registry").business_day_convention,
-    ///         calendar_id: Some(CdsConvention::IsdaNa.get_spec().expect("CDS registry").calendar_id.as_str().into()),
-    ///         day_count: CdsConvention::IsdaNa.get_spec().expect("CDS registry").day_count,
+    ///         frequency: Tenor::quarterly(),
+    ///         stub: StubKind::ShortFront,
+    ///         business_day_convention: BusinessDayConvention::Following,
+    ///         calendar_id: Some("usny".into()),
+    ///         day_count: DayCount::Act360,
     ///         coupon_bp: Decimal::try_from(100.0).expect("valid bp"),
     ///         discount_curve_id: CurveId::new("USD-OIS"),
     ///     })
@@ -864,36 +855,22 @@ mod tests {
         assert_eq!(cds.convention, CdsConvention::IsdaNa);
         assert_eq!(cds.premium_leg.start, date!(2025 - 03 - 20));
         assert_eq!(cds.premium_leg.end, date!(2030 - 03 - 20));
-        assert_eq!(
-            cds.premium_leg.day_count,
-            CdsConvention::IsdaNa
-                .get_spec()
-                .expect("CDS registry")
-                .day_count
-        );
-        assert_eq!(
-            cds.premium_leg.frequency,
-            CdsConvention::IsdaNa
-                .get_spec()
-                .expect("CDS registry")
-                .frequency
-        );
+        let spec = ConventionRegistry::try_global()
+            .expect("CDS registry")
+            .resolve_cds(&CdsConventionKey {
+                currency: Currency::USD,
+                doc_clause: CdsDocClause::IsdaNa,
+            })
+            .expect("USD ISDA NA row");
+        assert_eq!(cds.premium_leg.day_count, spec.day_count);
+        assert_eq!(cds.premium_leg.frequency, spec.frequency);
         assert_eq!(
             cds.premium_leg.business_day_convention,
-            CdsConvention::IsdaNa
-                .get_spec()
-                .expect("CDS registry")
-                .business_day_convention
+            spec.business_day_convention
         );
         assert_eq!(
             cds.premium_leg.calendar_id.as_deref(),
-            Some(
-                CdsConvention::IsdaNa
-                    .get_spec()
-                    .expect("CDS registry")
-                    .calendar_id
-                    .as_str()
-            )
+            Some(spec.calendar_id.as_str())
         );
         assert_eq!(cds.premium_leg.coupon_bp.to_f64(), Some(100.0));
         assert_eq!(cds.premium_leg.discount_curve_id, CurveId::new("USD-OIS"));

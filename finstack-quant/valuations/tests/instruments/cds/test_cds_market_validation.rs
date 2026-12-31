@@ -72,27 +72,19 @@ fn test_regional_cds_lifecycle_fixtures_na_eu_asia() {
         expected_settlement,
     ) in fixtures
     {
-        let detected = ConventionRegistry::try_global()
+        let spec = ConventionRegistry::try_global()
             .expect("CDS registry")
-            .primary_cds_family(currency)
-            .expect("primary CDS family must be registered");
-        assert_eq!(detected, expected_convention);
-        assert_eq!(
-            detected.get_spec().expect("CDS registry").day_count,
-            expected_day_count
-        );
-        assert_eq!(
-            detected
-                .get_spec()
-                .expect("CDS registry")
-                .calendar_id
-                .as_str(),
-            expected_calendar
-        );
-        assert_eq!(
-            detected.get_spec().expect("CDS registry").settlement_days,
-            expected_settlement
-        );
+            .resolve_cds(
+                &finstack_quant_valuations::market::conventions::ids::CdsConventionKey {
+                    currency,
+                    doc_clause: expected_convention.as_doc_clause(),
+                },
+            )
+            .expect("explicit CDS convention row must be registered");
+        assert_eq!(spec.family, expected_convention);
+        assert_eq!(spec.day_count, expected_day_count);
+        assert_eq!(spec.calendar_id.as_str(), expected_calendar);
+        assert_eq!(spec.settlement_days, expected_settlement);
     }
 }
 

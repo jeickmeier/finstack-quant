@@ -1,12 +1,18 @@
 //! Loader for cross-currency swap conventions embedded in JSON registries.
 
+use super::json::{LoadedRegistry, RegistrySpec, require_exact_nonblank, validate_calendar_id};
 use crate::market::conventions::XccyConventions;
 use crate::market::conventions::ids::XccyConventionId;
 use finstack_quant_core::Error;
-use finstack_quant_core::FxHashMap;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, DayCount};
 use finstack_quant_core::types::IndexId;
+
+pub(crate) const SPEC: RegistrySpec = RegistrySpec {
+    name: "XCCY",
+    schema: "finstack_quant.instruments.xccy.conventions.registry.v1",
+    namespace: "instruments.xccy.market_conventions",
+};
 
 #[derive(Debug, Clone, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -32,22 +38,29 @@ impl XccyConventionRecord {
                 "XCCY conventions must specify different base and quote currencies".to_string(),
             ));
         }
-        if self.settlement_days > 7 {
+        require_exact_nonblank(&self.base_index_id, "base_index_id", SPEC.name)?;
+        require_exact_nonblank(&self.quote_index_id, "quote_index_id", SPEC.name)?;
+        validate_calendar_id(&self.base_calendar_id, "base_calendar_id", SPEC.name)?;
+        validate_calendar_id(&self.quote_calendar_id, "quote_calendar_id", SPEC.name)?;
+
+        if i32::try_from(self.settlement_days).is_err() {
             return Err(Error::Validation(format!(
-                "XCCY settlement_days exceeds reasonable bound: {}",
+                "XCCY settlement_days exceeds supported signed day range: {}",
                 self.settlement_days
             )));
         }
-
-        if self.payment_lag_days > 7 {
+        if i32::try_from(self.payment_lag_days).is_err() {
             return Err(Error::Validation(format!(
-                "XCCY payment_lag_days exceeds reasonable bound: {}",
+                "XCCY payment_lag_days exceeds supported signed day range: {}",
                 self.payment_lag_days
             )));
         }
 
-        let payment_frequency =
-            super::json::parse_tenor_field(&self.payment_frequency, "payment_frequency", "XCCY")?;
+        let payment_frequency = super::json::parse_tenor_field(
+            &self.payment_frequency,
+            "payment_frequency",
+            SPEC.name,
+        )?;
 
         Ok(XccyConventions {
             base_currency: self.base_currency,
@@ -66,15 +79,23 @@ impl XccyConventionRecord {
     }
 }
 
-/// Load XCCY conventions from the embedded JSON registry.
-pub(crate) fn load_registry() -> Result<FxHashMap<XccyConventionId, XccyConventions>, Error> {
-    let json = include_str!("../../../../data/conventions/xccy_conventions.json");
+/// Load XCCY conventions from JSON text.
+pub(crate) fn load_registry_from_str(
+    json: &str,
+) -> Result<LoadedRegistry<XccyConventionId, XccyConventions>, Error> {
     super::json::parse_and_rekey(
         json,
-        "XCCY",
+        SPEC,
         XccyConventionId::new,
         XccyConventionRecord::into_conventions,
     )
+}
+
+/// Load XCCY conventions from the embedded JSON registry.
+pub(crate) fn load_registry() -> Result<LoadedRegistry<XccyConventionId, XccyConventions>, Error> {
+    load_registry_from_str(include_str!(
+        "../../../../data/conventions/xccy_conventions.json"
+    ))
 }
 
 #[cfg(test)]
@@ -109,10 +130,11 @@ mod tests {
 
     #[test]
     fn eurusd_xccy_conventions_are_available() {
-        let registry = load_registry().expect("xccy registry");
-        let conv = registry
+        let (_, registry) = load_registry().expect("xccy registry");
+        let conv = &registry
             .get(&XccyConventionId::new("EUR/USD-XCCY"))
-            .expect("EUR/USD-XCCY conventions");
+            .expect("EUR/USD-XCCY conventions")[0]
+            .record;
 
         assert_eq!(conv.base_currency, Currency::EUR);
         assert_eq!(conv.quote_currency, Currency::USD);

@@ -15,6 +15,84 @@ use finstack_quant_core::dates::{
 use finstack_quant_core::types::IndexId;
 use serde::{Deserialize, Serialize};
 
+/// Identifies one of the six embedded market convention registry families.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ConventionFamily {
+    /// Rate index observation and swap-market conventions.
+    RateIndex,
+    /// CDS schedule and settlement conventions.
+    Cds,
+    /// Swaption market conventions.
+    Swaption,
+    /// Inflation swap market conventions.
+    InflationSwap,
+    /// Interest-rate future contract conventions.
+    IrFuture,
+    /// Cross-currency basis swap pair conventions.
+    Xccy,
+}
+
+/// Source authority, version, and scope attached to a convention registry row.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ConventionProvenance {
+    /// Governing authority or publisher (for example `"ISDA"`, `"NY Fed"`, `"CME Group"`).
+    pub authority: String,
+    /// Exact source rulebook, notice, or specification identifier.
+    pub source_version: String,
+    /// Applicable market, product, or historical qualification scope.
+    pub scope: String,
+}
+
+/// Convention record bound to its data edition, half-open effective interval
+/// `[effective_from, effective_to)`, and source provenance.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DatedConvention<T> {
+    /// Positive data edition of the source registry (separate from schema version).
+    pub edition: u32,
+    /// Inclusive lower bound of the effective interval (`None` denotes an open lower bound).
+    #[serde(
+        default,
+        deserialize_with = "finstack_quant_core::wire::DateWire::deserialize_optional"
+    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
+    pub effective_from: Option<Date>,
+    /// Exclusive upper bound of the effective interval (`None` denotes an open upper bound).
+    #[serde(
+        default,
+        deserialize_with = "finstack_quant_core::wire::DateWire::deserialize_optional"
+    )]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
+    pub effective_to: Option<Date>,
+    /// Authority, source version, and applicability scope of this entry.
+    pub provenance: ConventionProvenance,
+    /// The convention payload.
+    pub record: T,
+}
+
+impl<T> DatedConvention<T> {
+    /// Returns `true` when `governing_date` lies inside the half-open interval
+    /// `[effective_from, effective_to)`.
+    ///
+    /// # Arguments
+    ///
+    /// * `governing_date` - Owner-selected trade, issue, contract, or rule-application date.
+    #[must_use]
+    pub fn is_effective_on(&self, governing_date: Date) -> bool {
+        self.effective_from
+            .is_none_or(|from| governing_date >= from)
+            && self.effective_to.is_none_or(|to| governing_date < to)
+    }
+
+    /// Returns `true` when neither bound is constrained.
+    #[must_use]
+    pub fn is_open_ended(&self) -> bool {
+        self.effective_from.is_none() && self.effective_to.is_none()
+    }
+}
+
 /// Type of rate index for convention determination.
 ///
 /// Distinguishes between overnight risk-free rate (RFR) indices and term indices, which have
@@ -76,6 +154,10 @@ pub struct RateIndexConventions {
     pub default_reset_lag_days: i32,
     /// Methodology for compounding overnight rates (OIS only).
     pub ois_compounding: Option<FloatingLegCompounding>,
+    /// Calendar governing benchmark publication dates (falls back to `market_calendar_id` in cashflows when omitted).
+    pub publication_calendar_id: Option<String>,
+    /// Business-day lag between observation value date and publication date.
+    pub publication_lag_days: u32,
 
     // Swap market defaults
     /// Market-standard calendar identifier.
@@ -84,6 +166,12 @@ pub struct RateIndexConventions {
     pub fixing_calendar_id: String,
     /// Market-standard spot settlement lag (business days).
     pub market_settlement_days: i32,
+    /// Spot settlement lag of the underlying term benchmark deposit (business days).
+    pub index_settlement_days: Option<i32>,
+    /// Calendar of the underlying term benchmark deposit (falls back to `market_calendar_id` in cashflows when omitted).
+    pub index_calendar_id: Option<String>,
+    /// Whether the underlying term benchmark preserves business month-end rolls.
+    pub index_business_eom: bool,
     /// Market-standard business day convention.
     pub market_business_day_convention: BusinessDayConvention,
     /// Market-standard fixed leg day count.
@@ -152,8 +240,10 @@ impl CdsConvention {
 
     /// Map a documentation clause to its regional schedule family.
     ///
-    /// Meta `Au`/`Nz` clauses use the Asia family. Exact restructuring clauses
-    /// have no family of their own; schedule family then comes from currency.
+    /// Only exact family tags (`IsdaNa`, `IsdaEu`, `IsdaAs`, `Custom`) map to a
+    /// family. Exact restructuring elections (`Cr14`/`Mr14`/`Mm14`/`Xr14`) and
+    /// Australia/New Zealand clauses (`IsdaAu`/`IsdaNz`) return `None` so callers
+    /// never silently remap them onto another region.
     ///
     /// # Arguments
     ///
@@ -163,13 +253,14 @@ impl CdsConvention {
         match clause {
             CdsDocClause::IsdaNa => Some(Self::IsdaNa),
             CdsDocClause::IsdaEu => Some(Self::IsdaEu),
-            CdsDocClause::IsdaAs | CdsDocClause::IsdaAu | CdsDocClause::IsdaNz => {
-                Some(Self::IsdaAs)
-            }
+            CdsDocClause::IsdaAs => Some(Self::IsdaAs),
             CdsDocClause::Custom => Some(Self::Custom),
-            CdsDocClause::Cr14 | CdsDocClause::Mr14 | CdsDocClause::Mm14 | CdsDocClause::Xr14 => {
-                None
-            }
+            CdsDocClause::IsdaAu
+            | CdsDocClause::IsdaNz
+            | CdsDocClause::Cr14
+            | CdsDocClause::Mr14
+            | CdsDocClause::Mm14
+            | CdsDocClause::Xr14 => None,
         }
     }
 }
@@ -583,9 +674,14 @@ mod tests {
                 default_payment_lag_days: 2,
                 default_reset_lag_days: 0,
                 ois_compounding: None,
+                publication_calendar_id: Some("usny".to_string()),
+                publication_lag_days: 1,
                 market_calendar_id: "usny".to_string(),
                 fixing_calendar_id: "usny".to_string(),
                 market_settlement_days: 2,
+                index_settlement_days: None,
+                index_calendar_id: None,
+                index_business_eom: false,
                 market_business_day_convention: BusinessDayConvention::ModifiedFollowing,
                 default_fixed_leg_day_count: DayCount::Act360,
                 default_fixed_leg_frequency: Tenor::annual(),

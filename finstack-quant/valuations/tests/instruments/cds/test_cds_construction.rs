@@ -8,6 +8,7 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, Tenor};
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations::instruments::PayReceive;
+use finstack_quant_valuations::instruments::credit_derivatives::cds::CreditDefaultSwap;
 use finstack_quant_valuations::market::conventions::CdsConvention;
 use rust_decimal::Decimal;
 use time::Month;
@@ -48,14 +49,20 @@ fn test_sell_protection_constructor() {
     let start = test_date(2025, Month::March, 20);
     let end = test_date(2028, Month::March, 20);
 
-    let cds = test_utils::cds_sell_protection(
-        "CDS_SELL_TEST",
-        notional,
-        150.0,
-        start,
-        end,
-        "EUR-ESTR",
-        "CORP-SUB",
+    let cds = CreditDefaultSwap::from_convention(
+        CdsConvention::IsdaEu,
+        Decimal::from(150),
+        finstack_quant_valuations::instruments::credit_derivatives::cds::CdsTradeParams {
+            include_valuation_date_cashflows: false,
+            id: "CDS_SELL_TEST".into(),
+            notional,
+            side: PayReceive::Receive,
+            start,
+            end,
+            recovery_rate: finstack_quant_valuations::instruments::credit_derivatives::constants::isda::STANDARD_RECOVERY_SENIOR,
+            discount_curve_id: "EUR-ESTR".into(),
+            credit_curve_id: "CORP-SUB".into(),
+        },
     )
     .expect("CDS construction should succeed");
 
@@ -64,60 +71,52 @@ fn test_sell_protection_constructor() {
     assert_eq!(cds.notional.currency(), Currency::EUR);
 }
 
+fn cds_spec(
+    currency: Currency,
+    convention: CdsConvention,
+) -> &'static finstack_quant_valuations::market::conventions::CdsConventionSpec {
+    use finstack_quant_valuations::market::conventions::{
+        ConventionRegistry, ids::CdsConventionKey,
+    };
+    ConventionRegistry::try_global()
+        .expect("CDS registry")
+        .resolve_cds(&CdsConventionKey {
+            currency,
+            doc_clause: convention.as_doc_clause(),
+        })
+        .expect("explicit CDS convention row")
+}
+
 #[test]
 fn test_convention_na_mappings() {
-    let conv = CdsConvention::IsdaNa;
-    assert_eq!(
-        conv.get_spec().expect("CDS registry").day_count,
-        DayCount::Act360
-    );
-    assert_eq!(
-        conv.get_spec().expect("CDS registry").frequency,
-        Tenor::quarterly()
-    );
-    assert_eq!(conv.get_spec().expect("CDS registry").settlement_days, 3);
+    let spec = cds_spec(Currency::USD, CdsConvention::IsdaNa);
+    assert_eq!(spec.day_count, DayCount::Act360);
+    assert_eq!(spec.frequency, Tenor::quarterly());
+    assert_eq!(spec.settlement_days, 3);
 }
 
 #[test]
 fn test_convention_eu_mappings() {
-    let conv = CdsConvention::IsdaEu;
-    assert_eq!(
-        conv.get_spec().expect("CDS registry").day_count,
-        DayCount::Act360
-    );
-    assert_eq!(
-        conv.get_spec().expect("CDS registry").frequency,
-        Tenor::quarterly()
-    );
-    assert_eq!(conv.get_spec().expect("CDS registry").settlement_days, 1);
+    let spec = cds_spec(Currency::EUR, CdsConvention::IsdaEu);
+    assert_eq!(spec.day_count, DayCount::Act360);
+    assert_eq!(spec.frequency, Tenor::quarterly());
+    assert_eq!(spec.settlement_days, 1);
 }
 
 #[test]
 fn test_convention_as_mappings() {
-    let conv = CdsConvention::IsdaAs;
-    assert_eq!(
-        conv.get_spec().expect("CDS registry").day_count,
-        DayCount::Act360
-    );
-    assert_eq!(
-        conv.get_spec().expect("CDS registry").frequency,
-        Tenor::quarterly()
-    );
-    assert_eq!(conv.get_spec().expect("CDS registry").settlement_days, 3);
+    let spec = cds_spec(Currency::JPY, CdsConvention::IsdaAs);
+    assert_eq!(spec.day_count, DayCount::Act360);
+    assert_eq!(spec.frequency, Tenor::quarterly());
+    assert_eq!(spec.settlement_days, 3);
 }
 
 #[test]
 fn test_convention_custom_defaults() {
-    let conv = CdsConvention::Custom;
-    assert_eq!(
-        conv.get_spec().expect("CDS registry").day_count,
-        DayCount::Act360
-    );
-    assert_eq!(
-        conv.get_spec().expect("CDS registry").frequency,
-        Tenor::quarterly()
-    );
-    assert_eq!(conv.get_spec().expect("CDS registry").settlement_days, 3);
+    let spec = cds_spec(Currency::USD, CdsConvention::Custom);
+    assert_eq!(spec.day_count, DayCount::Act360);
+    assert_eq!(spec.frequency, Tenor::quarterly());
+    assert_eq!(spec.settlement_days, 3);
 }
 
 #[test]
@@ -132,6 +131,7 @@ fn test_builder_pattern() {
     let start = test_date(2025, Month::January, 1);
     let end = test_date(2030, Month::January, 1);
     let convention = CdsConvention::IsdaNa;
+    let spec = cds_spec(Currency::USD, convention);
 
     let cds = CreditDefaultSwap::builder()
         .include_valuation_date_cashflows(false)
@@ -144,14 +144,11 @@ fn test_builder_pattern() {
                 finstack_quant_valuations::instruments::credit_derivatives::CdsDateRegime::Standard,
             start,
             end,
-            frequency: convention.get_spec().expect("CDS registry").frequency,
-            stub: convention.get_spec().expect("CDS registry").stub,
-            business_day_convention: convention
-                .get_spec()
-                .expect("CDS registry")
-                .business_day_convention,
+            frequency: spec.frequency,
+            stub: spec.stub,
+            business_day_convention: spec.business_day_convention,
             calendar_id: None,
-            day_count: convention.get_spec().expect("CDS registry").day_count,
+            day_count: spec.day_count,
             coupon_bp: Decimal::from(200),
             discount_curve_id: "USD-OIS".into(),
         })
@@ -200,20 +197,51 @@ fn test_different_currencies() {
     let start = test_date(2025, Month::January, 1);
     let end = test_date(2030, Month::January, 1);
 
-    for currency in [Currency::USD, Currency::EUR, Currency::GBP, Currency::JPY] {
-        let cds = test_utils::cds_buy_protection(
-            format!("CDS_{}", currency),
-            Money::new(10_000_000.0, currency).expect("valid money fixture"),
-            100.0,
-            start,
-            end,
-            "DISC",
-            "CREDIT",
+    for (currency, convention) in [
+        (Currency::USD, CdsConvention::IsdaNa),
+        (Currency::EUR, CdsConvention::IsdaEu),
+        (Currency::GBP, CdsConvention::IsdaEu),
+        (Currency::JPY, CdsConvention::IsdaAs),
+    ] {
+        let cds = CreditDefaultSwap::from_convention(
+            convention,
+            Decimal::from(100),
+            finstack_quant_valuations::instruments::credit_derivatives::cds::CdsTradeParams {
+                include_valuation_date_cashflows: false,
+                id: format!("CDS_{}", currency).into(),
+                notional: Money::new(10_000_000.0, currency).expect("valid money fixture"),
+                side: PayReceive::Pay,
+                start,
+                end,
+                recovery_rate: finstack_quant_valuations::instruments::credit_derivatives::constants::isda::STANDARD_RECOVERY_SENIOR,
+                discount_curve_id: "DISC".into(),
+                credit_curve_id: "CREDIT".into(),
+            },
         )
-        .expect("CDS construction should succeed");
+        .expect("explicit CDS convention should succeed");
 
         assert_eq!(cds.notional.currency(), currency);
+        assert_eq!(cds.convention, convention);
     }
+    // Mismatched currency/family must fail without ANY fallback.
+    assert!(
+        CreditDefaultSwap::from_convention(
+            CdsConvention::IsdaNa,
+            Decimal::from(100),
+            finstack_quant_valuations::instruments::credit_derivatives::cds::CdsTradeParams {
+                include_valuation_date_cashflows: false,
+                id: "CDS_EUR_WRONG_FAMILY".into(),
+                notional: Money::new(10_000_000.0, Currency::EUR).expect("valid money fixture"),
+                side: PayReceive::Pay,
+                start,
+                end,
+                recovery_rate: finstack_quant_valuations::instruments::credit_derivatives::constants::isda::STANDARD_RECOVERY_SENIOR,
+                discount_curve_id: "DISC".into(),
+                credit_curve_id: "CREDIT".into(),
+            },
+        )
+        .is_err()
+    );
 }
 
 #[test]

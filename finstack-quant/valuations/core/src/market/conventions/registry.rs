@@ -1,59 +1,34 @@
 //! Global registry for market conventions.
 
 use super::defs::{
-    CdsConvention, CdsConventionSpec, InflationSwapConventions, IrFutureConventions,
-    RateIndexConventions, SwaptionConventions, XccyConventions,
+    CdsConventionSpec, ConventionFamily, DatedConvention, InflationSwapConventions,
+    IrFutureConventions, RateIndexConventions, SwaptionConventions, XccyConventions,
 };
 use super::ids::{
-    CdsConventionKey, CdsDocClause, InflationSwapConventionId, IrFutureContractId,
-    SwaptionConventionId, XccyConventionId,
+    CdsConventionKey, InflationSwapConventionId, IrFutureContractId, SwaptionConventionId,
+    XccyConventionId,
 };
 use finstack_quant_core::FxHashMap;
-use finstack_quant_core::currency::Currency;
+use finstack_quant_core::dates::Date;
 use finstack_quant_core::types::IndexId;
 use finstack_quant_core::{Error, Result};
 use std::sync::OnceLock;
 
-/// Global registry of market conventions.
+/// Immutable snapshot of all six embedded market convention registries.
 ///
-/// This registry provides a single source of truth for convention lookups, ensuring strict
-/// handling of missing data. Conventions are loaded from embedded JSON data on first access
-/// and cached for the lifetime of the program.
-///
-/// # Thread Safety
-///
-/// The registry is thread-safe and can be accessed concurrently from multiple threads.
-/// The singleton is initialized lazily on first access.
-///
-/// # Examples
-///
-/// ```rust
-/// use finstack_quant_valuations_core::market::conventions::ConventionRegistry;
-/// use finstack_quant_core::types::IndexId;
-///
-/// let registry = ConventionRegistry::try_global()?;
-/// let conv = registry.require_rate_index(&IndexId::new("USD-SOFR-OIS"))?;
-/// assert_eq!(conv.currency, finstack_quant_core::currency::Currency::USD);
-/// # Ok::<(), finstack_quant_core::Error>(())
-/// ```
-#[derive(Debug, Default)]
+/// Every entry carries its positive source data edition, half-open effective
+/// interval `[effective_from, effective_to)`, and authority/source provenance.
+/// Lookups are exact and case-sensitive with no wildcard or regional fallbacks.
+#[derive(Debug)]
 pub struct ConventionRegistry {
-    /// Registry of Rate Index conventions.
-    rate_index: FxHashMap<IndexId, RateIndexConventions>,
-    /// Registry of CDS conventions keyed by currency and documentation clause.
-    cds: FxHashMap<CdsConventionKey, CdsConventionSpec>,
-    /// Loader-only `ANY` fallback rows keyed by regional family.
-    cds_any: FxHashMap<CdsConvention, CdsConventionSpec>,
-    /// Explicit regional family for currencies listed in `cds_conventions.json`.
-    cds_primary: FxHashMap<Currency, CdsConvention>,
-    /// Registry of Swaption conventions.
-    swaption: FxHashMap<SwaptionConventionId, SwaptionConventions>,
-    /// Registry of Inflation Swap conventions.
-    inflation_swap: FxHashMap<InflationSwapConventionId, InflationSwapConventions>,
-    /// Registry of Interest Rate Futures conventions.
-    ir_future: FxHashMap<IrFutureContractId, IrFutureConventions>,
-    /// Registry of cross-currency swap conventions.
-    xccy: FxHashMap<XccyConventionId, XccyConventions>,
+    editions: [u32; 6],
+    rate_index: FxHashMap<IndexId, Vec<DatedConvention<RateIndexConventions>>>,
+    cds: FxHashMap<CdsConventionKey, Vec<DatedConvention<CdsConventionSpec>>>,
+    swaption: FxHashMap<SwaptionConventionId, Vec<DatedConvention<SwaptionConventions>>>,
+    inflation_swap:
+        FxHashMap<InflationSwapConventionId, Vec<DatedConvention<InflationSwapConventions>>>,
+    ir_future: FxHashMap<IrFutureContractId, Vec<DatedConvention<IrFutureConventions>>>,
+    xccy: FxHashMap<XccyConventionId, Vec<DatedConvention<XccyConventions>>>,
 }
 
 impl ConventionRegistry {
@@ -61,28 +36,33 @@ impl ConventionRegistry {
         finstack_quant_core::InputError::NotFound { id: id.into() }.into()
     }
 
-    /// Access the global singleton registry.
+    fn family_index(family: ConventionFamily) -> usize {
+        match family {
+            ConventionFamily::RateIndex => 0,
+            ConventionFamily::Cds => 1,
+            ConventionFamily::Swaption => 2,
+            ConventionFamily::InflationSwap => 3,
+            ConventionFamily::IrFuture => 4,
+            ConventionFamily::Xccy => 5,
+        }
+    }
+
+    /// Positive data edition of the specified registry family.
     ///
-    /// Initialized with embedded JSON data on the first call. The registry is loaded
-    /// from embedded JSON files in `data/conventions/` and cached for the lifetime
-    /// of the program.
+    /// # Arguments
+    ///
+    /// * `family` - Registry family whose edition number to inspect.
+    #[must_use]
+    pub fn edition(&self, family: ConventionFamily) -> u32 {
+        self.editions[Self::family_index(family)]
+    }
+
+    /// Access the global singleton registry initialized from embedded JSON.
     ///
     /// # Errors
     ///
-    /// Returns an error if convention data cannot be loaded (e.g., corrupted embedded
-    /// JSON). Prefer this fallible API over panicking in production.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use finstack_quant_valuations_core::market::conventions::ConventionRegistry;
-    ///
-    /// # fn example() -> finstack_quant_core::Result<()> {
-    /// let registry = ConventionRegistry::try_global()?;
-    /// // Registry is now initialized and ready to use
-    /// # Ok(())
-    /// # }
-    /// ```
+    /// Returns an error if any embedded convention dataset fails strict metadata,
+    /// duplicate-key, interval, provenance, or cross-reference validation.
     pub fn try_global() -> Result<&'static Self> {
         static REGISTRY: OnceLock<Result<ConventionRegistry>> = OnceLock::new();
         REGISTRY
@@ -93,294 +73,702 @@ impl ConventionRegistry {
 
     fn build_global() -> Result<Self> {
         tracing::debug!("initializing ConventionRegistry from embedded JSON");
+        let (rate_index_ed, rate_index) = super::loaders::rate_index::load_registry()?;
         let cds_tables = super::loaders::cds::load_registry()?;
-        Ok(ConventionRegistry {
-            rate_index: super::loaders::rate_index::load_registry()?,
+        let (swaption_ed, swaption) = super::loaders::swaption::load_registry()?;
+        let (inflation_ed, inflation_swap) = super::loaders::inflation_swap::load_registry()?;
+        let (ir_future_ed, ir_future) = super::loaders::ir_future::load_registry()?;
+        let (xccy_ed, xccy) = super::loaders::xccy::load_registry()?;
+        let registry = ConventionRegistry {
+            editions: [
+                rate_index_ed,
+                cds_tables.edition,
+                swaption_ed,
+                inflation_ed,
+                ir_future_ed,
+                xccy_ed,
+            ],
+            rate_index,
             cds: cds_tables.entries,
-            cds_any: cds_tables.any,
-            cds_primary: cds_tables.primary_family,
-            swaption: super::loaders::swaption::load_registry()?,
-            inflation_swap: super::loaders::inflation_swap::load_registry()?,
-            ir_future: super::loaders::ir_future::load_registry()?,
-            xccy: super::loaders::xccy::load_registry()?,
+            swaption,
+            inflation_swap,
+            ir_future,
+            xccy,
+        };
+        registry.validate_cross_references()?;
+        Ok(registry)
+    }
+
+    #[cfg(test)]
+    fn from_json_sources(
+        rate_index_json: &str,
+        cds_json: &str,
+        swaption_json: &str,
+        inflation_json: &str,
+        ir_future_json: &str,
+        xccy_json: &str,
+    ) -> Result<Self> {
+        let (rate_index_ed, rate_index) =
+            super::loaders::rate_index::load_registry_from_str(rate_index_json)?;
+        let cds_tables = super::loaders::cds::load_registry_from_str(cds_json)?;
+        let (swaption_ed, swaption) =
+            super::loaders::swaption::load_registry_from_str(swaption_json)?;
+        let (inflation_ed, inflation_swap) =
+            super::loaders::inflation_swap::load_registry_from_str(inflation_json)?;
+        let (ir_future_ed, ir_future) =
+            super::loaders::ir_future::load_registry_from_str(ir_future_json)?;
+        let (xccy_ed, xccy) = super::loaders::xccy::load_registry_from_str(xccy_json)?;
+        let registry = ConventionRegistry {
+            editions: [
+                rate_index_ed,
+                cds_tables.edition,
+                swaption_ed,
+                inflation_ed,
+                ir_future_ed,
+                xccy_ed,
+            ],
+            rate_index,
+            cds: cds_tables.entries,
+            swaption,
+            inflation_swap,
+            ir_future,
+            xccy,
+        };
+        registry.validate_cross_references()?;
+        Ok(registry)
+    }
+
+    fn interval_covered_by(
+        rows: &[DatedConvention<RateIndexConventions>],
+        req_from: Option<Date>,
+        req_to: Option<Date>,
+    ) -> bool {
+        let mut cursor = req_from;
+        for row in rows {
+            let covers_start = match (row.effective_from, cursor) {
+                (None, _) => true,
+                (Some(rf), Some(c)) => rf <= c,
+                (Some(_), None) => false,
+            };
+            if !covers_start {
+                continue;
+            }
+            match (row.effective_to, req_to) {
+                (None, _) => return true,
+                (Some(rt), Some(t)) if rt >= t => return true,
+                (Some(rt), _) => cursor = Some(rt),
+            }
+        }
+        false
+    }
+
+    fn validate_cross_references(&self) -> Result<()> {
+        for (id, entries) in &self.swaption {
+            for entry in entries {
+                let idx_id = IndexId::new(entry.record.float_leg_index.as_str());
+                let idx_rows = self.rate_index.get(&idx_id).ok_or_else(|| {
+                    Error::Validation(format!(
+                        "Swaption convention '{id}' references unknown float_leg_index '{}'",
+                        entry.record.float_leg_index
+                    ))
+                })?;
+                if !Self::interval_covered_by(idx_rows, entry.effective_from, entry.effective_to) {
+                    return Err(Error::Validation(format!(
+                        "Swaption convention '{id}' effective interval [{:?}, {:?}) is not covered by rate index '{}'",
+                        entry.effective_from, entry.effective_to, entry.record.float_leg_index
+                    )));
+                }
+            }
+        }
+        for (id, entries) in &self.ir_future {
+            for entry in entries {
+                let idx_rows = self.rate_index.get(&entry.record.index_id).ok_or_else(|| {
+                    Error::Validation(format!(
+                        "IR future convention '{id}' references unknown index_id '{}'",
+                        entry.record.index_id
+                    ))
+                })?;
+                if !Self::interval_covered_by(idx_rows, entry.effective_from, entry.effective_to) {
+                    return Err(Error::Validation(format!(
+                        "IR future convention '{id}' effective interval [{:?}, {:?}) is not covered by rate index '{}'",
+                        entry.effective_from, entry.effective_to, entry.record.index_id
+                    )));
+                }
+            }
+        }
+        for (id, entries) in &self.xccy {
+            for entry in entries {
+                for (role, idx_id, expected_currency) in [
+                    (
+                        "base_index_id",
+                        &entry.record.base_index_id,
+                        entry.record.base_currency,
+                    ),
+                    (
+                        "quote_index_id",
+                        &entry.record.quote_index_id,
+                        entry.record.quote_currency,
+                    ),
+                ] {
+                    let idx_rows = self.rate_index.get(idx_id).ok_or_else(|| {
+                        Error::Validation(format!(
+                            "XCCY convention '{id}' references unknown {role} '{idx_id}'"
+                        ))
+                    })?;
+                    if !Self::interval_covered_by(
+                        idx_rows,
+                        entry.effective_from,
+                        entry.effective_to,
+                    ) {
+                        return Err(Error::Validation(format!(
+                            "XCCY convention '{id}' effective interval [{:?}, {:?}) is not covered by {role} '{idx_id}'",
+                            entry.effective_from, entry.effective_to
+                        )));
+                    }
+                    for idx_row in idx_rows {
+                        if super::loaders::json::intervals_overlap(
+                            idx_row.effective_from,
+                            idx_row.effective_to,
+                            entry.effective_from,
+                            entry.effective_to,
+                        ) && idx_row.record.currency != expected_currency
+                        {
+                            return Err(Error::Validation(format!(
+                                "XCCY convention '{id}' {role} '{idx_id}' currency {} does not match pair currency {expected_currency}",
+                                idx_row.record.currency
+                            )));
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn select_on<'a, T>(
+        rows: Option<&'a Vec<DatedConvention<T>>>,
+        id: &str,
+        governing_date: Date,
+    ) -> Result<&'a DatedConvention<T>> {
+        let rows = rows.ok_or_else(|| Self::not_found(id))?;
+        let mut matched: Option<&DatedConvention<T>> = None;
+        for row in rows {
+            if row.is_effective_on(governing_date) {
+                if matched.is_some() {
+                    return Err(Error::Validation(format!(
+                        "Ambiguous convention '{id}' on {governing_date}: multiple effective entries"
+                    )));
+                }
+                matched = Some(row);
+            }
+        }
+        matched.ok_or_else(|| {
+            Error::Validation(format!(
+                "Convention '{id}' has no effective entry covering governing date {governing_date}"
+            ))
         })
     }
 
-    /// Resolve conventions for a Rate Index.
+    fn select_open_ended<'a, T>(
+        rows: Option<&'a Vec<DatedConvention<T>>>,
+        id: &str,
+    ) -> Result<&'a T> {
+        let rows = rows.ok_or_else(|| Self::not_found(id))?;
+        if rows.len() != 1 || !rows[0].is_open_ended() {
+            return Err(Error::Validation(format!(
+                "Convention '{id}' has bounded or multiple dated entries; pass an explicit governing date"
+            )));
+        }
+        Ok(&rows[0].record)
+    }
+
+    /// Resolve a dated rate-index convention effective on `governing_date`.
     ///
     /// # Arguments
     ///
-    /// * `id` - The rate index identifier
-    ///
-    /// # Returns
-    ///
-    /// `Ok(&RateIndexConventions)` if found, or `Err` with an `InputError::NotFound` if missing.
+    /// * `id` - Exact case-sensitive rate-index identifier.
+    /// * `governing_date` - Owner-selected trade, issue, contract, or rule-application date.
     ///
     /// # Errors
     ///
-    /// Returns `InputError::NotFound` if the index is not found in the registry.
-    ///
-    /// # Examples
-    ///
-    /// ```rust
-    /// use finstack_quant_valuations_core::market::conventions::ConventionRegistry;
-    /// use finstack_quant_core::types::IndexId;
-    ///
-    /// let registry = ConventionRegistry::try_global()?;
-    /// let conv = registry.require_rate_index(&IndexId::new("USD-SOFR-OIS"))?;
-    /// # Ok::<(), finstack_quant_core::Error>(())
-    /// ```
-    pub fn require_rate_index(&self, id: &IndexId) -> Result<&RateIndexConventions> {
-        self.rate_index
-            .get(id)
-            .ok_or_else(|| Self::not_found(id.to_string()))
+    /// Returns `InputError::NotFound` if `id` is unknown, or `Error::Validation` if no
+    /// single entry covers `governing_date`.
+    pub fn require_rate_index_on(
+        &self,
+        id: &IndexId,
+        governing_date: Date,
+    ) -> Result<&DatedConvention<RateIndexConventions>> {
+        Self::select_on(self.rate_index.get(id), id.as_ref(), governing_date)
     }
 
-    /// Contractual reset lag of a term-rate coupon on `id`, in fixing business days.
+    /// Resolve an open-ended rate-index convention by exact identifier.
     ///
-    /// A registered benchmark fixes its published `default_reset_lag_days`
-    /// before the accrual start, so its spot-starting deposit begins on the
-    /// accrual start. An unregistered custom series has no published lag and
-    /// fixes on the accrual start itself.
+    /// # Arguments
+    ///
+    /// * `id` - Exact case-sensitive rate-index identifier.
+    ///
+    /// # Errors
+    ///
+    /// Returns `InputError::NotFound` if `id` is unknown, or `Error::Validation` if the
+    /// entry has dated bounds or multiple editions.
+    pub fn require_rate_index(&self, id: &IndexId) -> Result<&RateIndexConventions> {
+        Self::select_open_ended(self.rate_index.get(id), id.as_ref())
+    }
+
+    /// Contractual reset lag of a registered rate index `id`, in fixing business days.
     ///
     /// # Arguments
     ///
     /// * `id` - Exact benchmark identifier of the term coupon's index.
     ///
-    /// # Examples
+    /// # Errors
     ///
-    /// ```rust
-    /// use finstack_quant_valuations_core::market::conventions::ConventionRegistry;
-    /// use finstack_quant_core::types::IndexId;
-    ///
-    /// let registry = ConventionRegistry::try_global()?;
-    /// assert_eq!(registry.term_reset_lag_days(&IndexId::new("USD-SOFR-3M")), 2);
-    /// assert_eq!(registry.term_reset_lag_days(&IndexId::new("CUSTOM-SERIES")), 0);
-    /// # Ok::<(), finstack_quant_core::Error>(())
-    /// ```
-    #[must_use]
-    pub fn term_reset_lag_days(&self, id: &IndexId) -> i32 {
-        self.rate_index
-            .get(id)
-            .map_or(0, |conventions| conventions.default_reset_lag_days)
+    /// Returns `InputError::NotFound` if `id` is not registered, or `Error::Validation`
+    /// if the entry requires an explicit governing date.
+    pub fn term_reset_lag_days(&self, id: &IndexId) -> Result<i32> {
+        Ok(self.require_rate_index(id)?.default_reset_lag_days)
     }
 
-    /// Resolve CDS schedule conventions for a currency and documentation clause.
+    /// Resolve an exact CDS convention effective on `governing_date`.
     ///
-    /// Meta clauses map to their regional family (`Au`/`Nz` use Asia). Exact
-    /// restructuring clauses stay on the instrument; the schedule family then
-    /// comes from the currency's explicit registry row, falling back to the
-    /// loader-only `ANY:isda_na` family when the currency has no explicit row.
+    /// No `ANY` wildcard, missing-currency North America fallback, or
+    /// Australia/New Zealand remapping to Asia is performed.
     ///
     /// # Arguments
     ///
-    /// * `key` - Currency plus documentation clause from the quote or instrument
+    /// * `key` - Exact currency and documentation clause pair.
+    /// * `governing_date` - Owner-selected trade, issue, contract, or rule-application date.
     ///
     /// # Errors
     ///
-    /// Returns `InputError::NotFound` when neither an explicit currency row nor
-    /// an `ANY` family fallback can be resolved.
+    /// Returns `InputError::NotFound` when `key` is not explicitly registered, or
+    /// `Error::Validation` when no single entry covers `governing_date`.
+    pub fn resolve_cds_on(
+        &self,
+        key: &CdsConventionKey,
+        governing_date: Date,
+    ) -> Result<&DatedConvention<CdsConventionSpec>> {
+        Self::select_on(self.cds.get(key), &key.to_string(), governing_date)
+    }
+
+    /// Resolve an exact open-ended CDS convention.
     ///
-    /// # Examples
+    /// No `ANY` wildcard, missing-currency North America fallback, or
+    /// Australia/New Zealand remapping to Asia is performed.
     ///
-    /// ```rust
-    /// use finstack_quant_valuations_core::market::conventions::ConventionRegistry;
-    /// use finstack_quant_valuations_core::market::conventions::ids::{CdsConventionKey, CdsDocClause};
-    /// use finstack_quant_core::currency::Currency;
+    /// # Arguments
     ///
-    /// let registry = ConventionRegistry::try_global()?;
-    /// let key = CdsConventionKey {
-    ///     currency: Currency::USD,
-    ///     doc_clause: CdsDocClause::Cr14,
-    /// };
-    /// let conv = registry.resolve_cds(&key)?;
-    /// assert_eq!(conv.family.to_string(), "isda_na");
-    /// # Ok::<(), finstack_quant_core::Error>(())
-    /// ```
+    /// * `key` - Exact currency and documentation clause pair.
+    ///
+    /// # Errors
+    ///
+    /// Returns `InputError::NotFound` when `key` is not explicitly registered, or
+    /// `Error::Validation` when the entry requires an explicit governing date.
     pub fn resolve_cds(&self, key: &CdsConventionKey) -> Result<&CdsConventionSpec> {
-        let schedule_key = self.cds_schedule_key(key);
-        if let Some(spec) = self.cds.get(&schedule_key) {
-            return Ok(spec);
-        }
-        let family = CdsConvention::family_from_doc_clause(schedule_key.doc_clause)
-            .unwrap_or(CdsConvention::IsdaNa);
-        self.cds_any
-            .get(&family)
-            .ok_or_else(|| Self::not_found(key.to_string()))
+        Self::select_open_ended(self.cds.get(key), &key.to_string())
     }
 
-    /// Explicit regional family for `currency`, if the JSON lists one.
+    /// Resolve a dated swaption convention effective on `governing_date`.
     ///
     /// # Arguments
     ///
-    /// * `currency` - ISO-4217 currency whose explicit `cds_conventions.json`
-    ///   regional row is returned. Currencies resolved only via `ANY` fallback
-    ///   yield `None`.
-    #[must_use]
-    pub fn primary_cds_family(&self, currency: Currency) -> Option<CdsConvention> {
-        self.cds_primary.get(&currency).copied()
-    }
-
-    fn cds_schedule_key(&self, key: &CdsConventionKey) -> CdsConventionKey {
-        let doc_clause = match key.doc_clause {
-            CdsDocClause::IsdaAu | CdsDocClause::IsdaNz => CdsDocClause::IsdaAs,
-            CdsDocClause::Cr14 | CdsDocClause::Mr14 | CdsDocClause::Mm14 | CdsDocClause::Xr14 => {
-                self.cds_primary
-                    .get(&key.currency)
-                    .copied()
-                    .unwrap_or(CdsConvention::IsdaNa)
-                    .as_doc_clause()
-            }
-            other => other,
-        };
-        CdsConventionKey {
-            currency: key.currency,
-            doc_clause,
-        }
-    }
-
-    /// Resolve conventions for a Swaption.
-    ///
-    /// # Arguments
-    ///
-    /// * `id` - The swaption convention identifier
-    ///
-    /// # Returns
-    ///
-    /// `Ok(&SwaptionConventions)` if found, or `Err` with an `InputError::NotFound` if missing.
+    /// * `id` - Exact case-sensitive swaption convention identifier.
+    /// * `governing_date` - Owner-selected governing convention date.
     ///
     /// # Errors
     ///
-    /// Returns `InputError::NotFound` if the ID is not found in the registry.
+    /// Returns `InputError::NotFound` if `id` is unknown, or `Error::Validation` if no
+    /// single entry covers `governing_date`.
+    pub fn require_swaption_on(
+        &self,
+        id: &SwaptionConventionId,
+        governing_date: Date,
+    ) -> Result<&DatedConvention<SwaptionConventions>> {
+        Self::select_on(self.swaption.get(id), &id.to_string(), governing_date)
+    }
+
+    /// Resolve an open-ended swaption convention by exact identifier.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Exact case-sensitive swaption convention identifier.
+    ///
+    /// # Errors
+    ///
+    /// Returns `InputError::NotFound` if `id` is unknown, or `Error::Validation` if the
+    /// entry requires an explicit governing date.
     pub fn require_swaption(&self, id: &SwaptionConventionId) -> Result<&SwaptionConventions> {
-        self.swaption
-            .get(id)
-            .ok_or_else(|| Self::not_found(id.to_string()))
+        Self::select_open_ended(self.swaption.get(id), &id.to_string())
     }
 
-    /// Resolve conventions for an Inflation Swap.
+    /// Resolve a dated inflation-swap convention effective on `governing_date`.
     ///
     /// # Arguments
     ///
-    /// * `id` - The inflation swap convention identifier
-    ///
-    /// # Returns
-    ///
-    /// `Ok(&InflationSwapConventions)` if found, or `Err` with an `InputError::NotFound` if missing.
+    /// * `id` - Exact case-sensitive inflation-swap convention identifier.
+    /// * `governing_date` - Owner-selected governing convention date.
     ///
     /// # Errors
     ///
-    /// Returns `InputError::NotFound` if the ID is not found in the registry.
+    /// Returns `InputError::NotFound` if `id` is unknown, or `Error::Validation` if no
+    /// single entry covers `governing_date`.
+    pub fn require_inflation_swap_on(
+        &self,
+        id: &InflationSwapConventionId,
+        governing_date: Date,
+    ) -> Result<&DatedConvention<InflationSwapConventions>> {
+        Self::select_on(self.inflation_swap.get(id), &id.to_string(), governing_date)
+    }
+
+    /// Resolve an open-ended inflation-swap convention by exact identifier.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Exact case-sensitive inflation-swap convention identifier.
+    ///
+    /// # Errors
+    ///
+    /// Returns `InputError::NotFound` if `id` is unknown, or `Error::Validation` if the
+    /// entry requires an explicit governing date.
     pub fn require_inflation_swap(
         &self,
         id: &InflationSwapConventionId,
     ) -> Result<&InflationSwapConventions> {
-        self.inflation_swap
-            .get(id)
-            .ok_or_else(|| Self::not_found(id.to_string()))
+        Self::select_open_ended(self.inflation_swap.get(id), &id.to_string())
     }
 
-    /// Resolve conventions for an Interest Rate Future contract.
+    /// Resolve a dated interest-rate future convention effective on `governing_date`.
     ///
     /// # Arguments
     ///
-    /// * `id` - The IR future contract identifier
-    ///
-    /// # Returns
-    ///
-    /// `Ok(&IrFutureConventions)` if found, or `Err` with an `InputError::NotFound` if missing.
+    /// * `id` - Exact case-sensitive IR future contract identifier.
+    /// * `governing_date` - Owner-selected governing convention date.
     ///
     /// # Errors
     ///
-    /// Returns `InputError::NotFound` if the ID is not found in the registry.
+    /// Returns `InputError::NotFound` if `id` is unknown, or `Error::Validation` if no
+    /// single entry covers `governing_date`.
+    pub fn require_ir_future_on(
+        &self,
+        id: &IrFutureContractId,
+        governing_date: Date,
+    ) -> Result<&DatedConvention<IrFutureConventions>> {
+        Self::select_on(self.ir_future.get(id), &id.to_string(), governing_date)
+    }
+
+    /// Resolve an open-ended interest-rate future convention by exact identifier.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Exact case-sensitive IR future contract identifier.
+    ///
+    /// # Errors
+    ///
+    /// Returns `InputError::NotFound` if `id` is unknown, or `Error::Validation` if the
+    /// entry requires an explicit governing date.
     pub fn require_ir_future(&self, id: &IrFutureContractId) -> Result<&IrFutureConventions> {
-        self.ir_future
-            .get(id)
-            .ok_or_else(|| Self::not_found(id.to_string()))
+        Self::select_open_ended(self.ir_future.get(id), &id.to_string())
     }
 
-    /// Resolve conventions for a cross-currency swap pair.
+    /// Resolve a dated cross-currency swap convention effective on `governing_date`.
     ///
     /// # Arguments
     ///
-    /// * `id` - The cross-currency convention identifier (e.g., `"EUR/USD-XCCY"`).
-    ///
-    /// # Returns
-    ///
-    /// `Ok(&XccyConventions)` if found, or `Err` with an `InputError::NotFound` if missing.
-    pub fn require_xccy(&self, id: &XccyConventionId) -> Result<&XccyConventions> {
-        self.xccy
-            .get(id)
-            .ok_or_else(|| Self::not_found(id.to_string()))
-    }
-}
-
-impl CdsConvention {
-    /// Resolve the regional CDS conventions from the embedded registry.
+    /// * `id` - Exact case-sensitive cross-currency convention identifier.
+    /// * `governing_date` - Owner-selected governing convention date.
     ///
     /// # Errors
-    /// Propagates registry initialization failures and returns NotFound when
-    /// this family has no fallback entry.
-    pub fn get_spec(self) -> Result<&'static CdsConventionSpec> {
-        ConventionRegistry::try_global()?
-            .cds_any
-            .get(&self)
-            .ok_or_else(|| ConventionRegistry::not_found(self.to_string()))
+    ///
+    /// Returns `InputError::NotFound` if `id` is unknown, or `Error::Validation` if no
+    /// single entry covers `governing_date`.
+    pub fn require_xccy_on(
+        &self,
+        id: &XccyConventionId,
+        governing_date: Date,
+    ) -> Result<&DatedConvention<XccyConventions>> {
+        Self::select_on(self.xccy.get(id), &id.to_string(), governing_date)
+    }
+
+    /// Resolve an open-ended cross-currency swap convention by exact identifier.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Exact case-sensitive cross-currency convention identifier.
+    ///
+    /// # Errors
+    ///
+    /// Returns `InputError::NotFound` if `id` is unknown, or `Error::Validation` if the
+    /// entry requires an explicit governing date.
+    pub fn require_xccy(&self, id: &XccyConventionId) -> Result<&XccyConventions> {
+        Self::select_open_ended(self.xccy.get(id), &id.to_string())
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use crate::market::conventions::CdsConvention;
+    use crate::market::conventions::ids::CdsDocClause;
+    use finstack_quant_core::currency::Currency;
+    use finstack_quant_core::dates::StubKind;
+    use time::macros::date;
+
+    const RATE_INDEX_JSON: &str = r#"{
+        "schema": "finstack_quant.calibration.conventions.registry.v1",
+        "namespace": "calibration.rate_index",
+        "version": 2,
+        "entries": [
+            {
+                "ids": ["USD-TEST"],
+                "effective_from": "2020-01-01",
+                "effective_to": "2023-06-30",
+                "provenance": { "authority": "Test", "source_version": "v1", "scope": "early" },
+                "record": {
+                    "currency": "USD",
+                    "kind": "term",
+                    "tenor": "3M",
+                    "day_count": "act_360",
+                    "default_payment_frequency": "3M",
+                    "default_payment_lag_days": 0,
+                    "default_reset_lag_days": 2,
+                    "ois_compounding": null,
+                    "market_calendar_id": "usny",
+                    "fixing_calendar_id": "usny",
+                    "market_settlement_days": 2,
+                    "market_business_day_convention": "modified_following",
+                    "default_fixed_leg_day_count": "30_360",
+                    "default_fixed_leg_frequency": "6M",
+                    "swap_end_of_month": true,
+                    "swap_stub": "short_front"
+                }
+            },
+            {
+                "ids": ["USD-TEST"],
+                "effective_from": "2023-06-30",
+                "effective_to": "2026-01-01",
+                "provenance": { "authority": "Test", "source_version": "v2", "scope": "late" },
+                "record": {
+                    "currency": "USD",
+                    "kind": "term",
+                    "tenor": "3M",
+                    "day_count": "act_365f",
+                    "default_payment_frequency": "3M",
+                    "default_payment_lag_days": 1,
+                    "default_reset_lag_days": 45,
+                    "ois_compounding": null,
+                    "market_calendar_id": "usny",
+                    "fixing_calendar_id": "usny",
+                    "market_settlement_days": 2,
+                    "market_business_day_convention": "modified_following",
+                    "default_fixed_leg_day_count": "30_360",
+                    "default_fixed_leg_frequency": "6M",
+                    "swap_end_of_month": true,
+                    "swap_stub": "short_front"
+                }
+            }
+        ]
+    }"#;
+
+    const EMPTY_CDS_JSON: &str = r#"{
+        "schema": "finstack_quant.instruments.cds.conventions.registry.v2",
+        "namespace": "instruments.cds.market_conventions",
+        "version": 5,
+        "entries": []
+    }"#;
+
+    const EMPTY_SWAPTION_JSON: &str = r#"{
+        "schema": "finstack_quant.instruments.swaption.conventions.registry.v1",
+        "namespace": "instruments.swaption.market_conventions",
+        "version": 2,
+        "entries": []
+    }"#;
+
+    const EMPTY_INFLATION_JSON: &str = r#"{
+        "schema": "finstack_quant.instruments.inflation.conventions.registry.v1",
+        "namespace": "instruments.inflation.market_conventions",
+        "version": 2,
+        "entries": []
+    }"#;
+
+    const EMPTY_IR_FUTURE_JSON: &str = r#"{
+        "schema": "finstack_quant.calibration.conventions.registry.v1",
+        "namespace": "calibration.ir_future",
+        "version": 1,
+        "entries": []
+    }"#;
+
+    const EMPTY_XCCY_JSON: &str = r#"{
+        "schema": "finstack_quant.instruments.xccy.conventions.registry.v1",
+        "namespace": "instruments.xccy.market_conventions",
+        "version": 1,
+        "entries": []
+    }"#;
+
     #[test]
-    fn family_fallback_matches_expanded_conventions_for_every_currency_and_clause() {
-        let tables = super::super::loaders::cds::load_registry().expect("conventions");
-        let mut expanded = tables.entries.clone();
-        for currency in Currency::iter() {
-            for (family, spec) in &tables.any {
-                expanded
-                    .entry(CdsConventionKey {
-                        currency,
-                        doc_clause: family.as_doc_clause(),
-                    })
-                    .or_insert_with(|| spec.clone());
-            }
-        }
-        let registry = ConventionRegistry::try_global().expect("registry");
-        for currency in Currency::iter() {
-            for clause in [
-                CdsDocClause::Cr14,
-                CdsDocClause::Mr14,
-                CdsDocClause::Mm14,
-                CdsDocClause::Xr14,
-                CdsDocClause::IsdaNa,
-                CdsDocClause::IsdaEu,
-                CdsDocClause::IsdaAs,
-                CdsDocClause::IsdaAu,
-                CdsDocClause::IsdaNz,
-                CdsDocClause::Custom,
-            ] {
-                let key = CdsConventionKey {
-                    currency,
-                    doc_clause: clause,
-                };
-                let old = expanded
-                    .get(&registry.cds_schedule_key(&key))
-                    .expect("expanded row");
-                let current = registry.resolve_cds(&key).expect("resolved row");
-                assert_eq!(
-                    serde_json::to_value(old).expect("old spec"),
-                    serde_json::to_value(current).expect("current spec"),
-                    "{currency} {clause:?}"
-                );
-            }
-        }
+    fn dated_lookup_enforces_half_open_intervals_and_rejects_undated() {
+        let reg = ConventionRegistry::from_json_sources(
+            RATE_INDEX_JSON,
+            EMPTY_CDS_JSON,
+            EMPTY_SWAPTION_JSON,
+            EMPTY_INFLATION_JSON,
+            EMPTY_IR_FUTURE_JSON,
+            EMPTY_XCCY_JSON,
+        )
+        .expect("dated registry");
+        assert_eq!(reg.edition(ConventionFamily::RateIndex), 2);
+        let id = IndexId::new("USD-TEST");
+
+        // Before effective_from
+        assert!(
+            reg.require_rate_index_on(&id, date!(2019 - 12 - 31))
+                .is_err()
+        );
+        // Inclusive lower bound
+        let early = reg
+            .require_rate_index_on(&id, date!(2020 - 01 - 01))
+            .expect("early");
+        assert_eq!(early.provenance.source_version, "v1");
+        assert_eq!(early.edition, 2);
+        assert_eq!(
+            early.record.day_count,
+            finstack_quant_core::dates::DayCount::Act360
+        );
+        // Shared boundary selects the later interval [2023-06-30, 2026-01-01)
+        let late = reg
+            .require_rate_index_on(&id, date!(2023 - 06 - 30))
+            .expect("late");
+        assert_eq!(late.provenance.source_version, "v2");
+        assert_eq!(late.record.default_reset_lag_days, 45);
+        assert_eq!(
+            late.record.day_count,
+            finstack_quant_core::dates::DayCount::Act365F
+        );
+        // Exclusive upper bound rejected
+        assert!(
+            reg.require_rate_index_on(&id, date!(2026 - 01 - 01))
+                .is_err()
+        );
+        // Undated lookup rejected for multi-row dated entries
+        assert!(reg.require_rate_index(&id).is_err());
     }
 
-    use super::*;
-    use finstack_quant_core::dates::StubKind;
+    #[test]
+    fn duplicate_raw_keys_blank_ids_schema_zero_and_wrong_namespace_rejected() {
+        let dup_json = r#"{
+            "schema": "finstack_quant.instruments.inflation.conventions.registry.v1",
+            "namespace": "instruments.inflation.market_conventions",
+            "version": 1,
+            "version": 2,
+            "entries": []
+        }"#;
+        assert!(super::super::loaders::inflation_swap::load_registry_from_str(dup_json).is_err());
+
+        let schema_zero = r#"{
+            "schema": "finstack_quant.instruments.inflation.conventions.registry.v0",
+            "namespace": "instruments.inflation.market_conventions",
+            "version": 1,
+            "entries": []
+        }"#;
+        assert!(
+            super::super::loaders::inflation_swap::load_registry_from_str(schema_zero).is_err()
+        );
+
+        let wrong_ns = r#"{
+            "schema": "finstack_quant.instruments.inflation.conventions.registry.v1",
+            "namespace": "calibration.ir_future",
+            "version": 1,
+            "entries": []
+        }"#;
+        assert!(super::super::loaders::inflation_swap::load_registry_from_str(wrong_ns).is_err());
+
+        let blank_id = r#"{
+            "schema": "finstack_quant.instruments.inflation.conventions.registry.v1",
+            "namespace": "instruments.inflation.market_conventions",
+            "version": 1,
+            "entries": [{
+                "ids": ["   "],
+                "effective_from": null,
+                "effective_to": null,
+                "provenance": { "authority": "ISDA", "source_version": "v1", "scope": "test" },
+                "record": {
+                    "calendar_id": "usny",
+                    "settlement_days": 2,
+                    "business_day_convention": "modified_following",
+                    "day_count": "one_one",
+                    "inflation_lag": "3M",
+                    "interpolation": "linear"
+                }
+            }]
+        }"#;
+        assert!(super::super::loaders::inflation_swap::load_registry_from_str(blank_id).is_err());
+
+        let padded_id = blank_id.replace("\"   \"", "\" USD-CPI \"");
+        assert!(super::super::loaders::inflation_swap::load_registry_from_str(&padded_id).is_err());
+
+        let zero_edition = EMPTY_INFLATION_JSON.replace("\"version\": 2", "\"version\": 0");
+        assert!(
+            super::super::loaders::inflation_swap::load_registry_from_str(&zero_edition).is_err()
+        );
+    }
 
     #[test]
-    fn resolve_cds_maps_meta_and_exact_clauses() {
+    fn overlapping_intervals_and_bad_cross_refs_are_rejected() {
+        let overlapping = RATE_INDEX_JSON.replace(
+            "2023-06-30\",\n                \"effective_to\": \"2026-01-01",
+            "2023-06-29\",\n                \"effective_to\": \"2026-01-01",
+        );
+        assert!(super::super::loaders::rate_index::load_registry_from_str(&overlapping).is_err());
+
+        let bad_swaption = r#"{
+            "schema": "finstack_quant.instruments.swaption.conventions.registry.v1",
+            "namespace": "instruments.swaption.market_conventions",
+            "version": 2,
+            "entries": [{
+                "ids": ["USD"],
+                "effective_from": null,
+                "effective_to": null,
+                "provenance": { "authority": "ISDA", "source_version": "v1", "scope": "test" },
+                "record": {
+                    "calendar_id": "usny",
+                    "settlement_days": 2,
+                    "business_day_convention": "modified_following",
+                    "fixed_leg_frequency": "1Y",
+                    "fixed_leg_day_count": "act_360",
+                    "float_leg_index": "NONEXISTENT-INDEX"
+                }
+            }]
+        }"#;
+        assert!(
+            ConventionRegistry::from_json_sources(
+                RATE_INDEX_JSON,
+                EMPTY_CDS_JSON,
+                bad_swaption,
+                EMPTY_INFLATION_JSON,
+                EMPTY_IR_FUTURE_JSON,
+                EMPTY_XCCY_JSON,
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn term_reset_lag_days_errors_on_unknown_id() {
+        let registry = ConventionRegistry::try_global().expect("registry");
+        assert_eq!(
+            registry
+                .term_reset_lag_days(&IndexId::new("USD-SOFR-3M"))
+                .expect("known"),
+            2
+        );
+        assert!(
+            registry
+                .term_reset_lag_days(&IndexId::new("CUSTOM-SERIES"))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn resolve_cds_requires_exact_registered_rows_with_no_fallbacks() {
         let registry = ConventionRegistry::try_global().expect("registry");
 
         let usd_cr14 = registry
@@ -388,7 +776,7 @@ mod tests {
                 currency: Currency::USD,
                 doc_clause: CdsDocClause::Cr14,
             })
-            .expect("USD CR14");
+            .expect("explicit USD CR14 row");
         assert_eq!(usd_cr14.family, CdsConvention::IsdaNa);
         assert_eq!(usd_cr14.calendar_id, "usny");
         assert_eq!(
@@ -403,36 +791,74 @@ mod tests {
                 currency: Currency::EUR,
                 doc_clause: CdsDocClause::Mm14,
             })
-            .expect("EUR MM14");
+            .expect("explicit EUR MM14 row");
         assert_eq!(eur_mm14.family, CdsConvention::IsdaEu);
         assert_eq!(eur_mm14.calendar_id, "target2");
         assert_eq!(eur_mm14.settlement_days, 1);
 
-        let aud_au = registry
+        let aud_as = registry
             .resolve_cds(&CdsConventionKey {
                 currency: Currency::AUD,
-                doc_clause: CdsDocClause::IsdaAu,
+                doc_clause: CdsDocClause::IsdaAs,
             })
-            .expect("AUD IsdaAu");
-        assert_eq!(aud_au.family, CdsConvention::IsdaAs);
-        assert_eq!(aud_au.calendar_id, "auce");
+            .expect("explicit AUD IsdaAs row");
+        assert_eq!(aud_as.calendar_id, "auce");
 
-        let nzd_nz = registry
-            .resolve_cds(&CdsConventionKey {
-                currency: Currency::NZD,
-                doc_clause: CdsDocClause::IsdaNz,
-            })
-            .expect("NZD IsdaNz");
-        assert_eq!(nzd_nz.family, CdsConvention::IsdaAs);
-        assert_eq!(nzd_nz.calendar_id, "nzau");
+        // No Au/Nz -> As remapping and no ANY / NA missing-currency fallback.
+        for (currency, doc_clause) in [
+            (Currency::AUD, CdsDocClause::IsdaAu),
+            (Currency::NZD, CdsDocClause::IsdaNz),
+            (Currency::BRL, CdsDocClause::Cr14),
+            (Currency::BRL, CdsDocClause::IsdaNa),
+            (Currency::CAD, CdsDocClause::Cr14),
+        ] {
+            let err = registry
+                .resolve_cds(&CdsConventionKey {
+                    currency,
+                    doc_clause,
+                })
+                .expect_err("unregistered CDS key must not fall back");
+            assert!(
+                matches!(
+                    err,
+                    Error::Input(finstack_quant_core::InputError::NotFound { .. })
+                ),
+                "expected NotFound for {currency}:{doc_clause:?}, got {err}"
+            );
+        }
+    }
 
-        let brl_cr14 = registry
-            .resolve_cds(&CdsConventionKey {
-                currency: Currency::BRL,
-                doc_clause: CdsDocClause::Cr14,
-            })
-            .expect("BRL CR14 falls back to ANY NA");
-        assert_eq!(brl_cr14.family, CdsConvention::IsdaNa);
-        assert_eq!(brl_cr14.calendar_id, "usny");
+    #[test]
+    fn ir_future_and_usd_calendars_are_validated() {
+        let registry = ConventionRegistry::try_global().expect("registry");
+        assert_eq!(
+            registry
+                .require_swaption(&SwaptionConventionId::new("USD"))
+                .expect("USD swaption")
+                .calendar_id,
+            "usny"
+        );
+        assert_eq!(
+            registry
+                .require_inflation_swap(&InflationSwapConventionId::new("USD-CPI"))
+                .expect("USD CPI")
+                .calendar_id,
+            "usny"
+        );
+    }
+
+    #[test]
+    fn rate_index_rejects_negative_payment_and_settlement_lags() {
+        let neg_pay = RATE_INDEX_JSON.replace(
+            "\"default_payment_lag_days\": 0",
+            "\"default_payment_lag_days\": -1",
+        );
+        assert!(super::super::loaders::rate_index::load_registry_from_str(&neg_pay).is_err());
+
+        let neg_settle = RATE_INDEX_JSON.replace(
+            "\"market_settlement_days\": 2",
+            "\"market_settlement_days\": -1",
+        );
+        assert!(super::super::loaders::rate_index::load_registry_from_str(&neg_settle).is_err());
     }
 }

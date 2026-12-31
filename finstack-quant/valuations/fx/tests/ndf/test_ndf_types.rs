@@ -86,6 +86,7 @@ fn test_ndf_from_trade_date() {
         tenor: Tenor::parse("3M").expect("valid tenor"),
         notional: Money::new(10_000_000.0, Currency::CNY).expect("valid money fixture"),
         contract_rate: 7.25,
+        quote_convention: NdfQuoteConvention::BasePerSettlement,
         domestic_discount_curve_id: "USD-OIS".into(),
         base_calendar_id: "weekends_only".to_string(),
         settlement_calendar_id: "weekends_only".to_string(),
@@ -103,6 +104,27 @@ fn test_ndf_from_trade_date() {
         ndf.maturity,
         Date::from_calendar_date(2024, Month::April, 17).expect("valid date")
     );
+    assert_eq!(ndf.quote_convention, NdfQuoteConvention::BasePerSettlement);
+
+    let spb = Ndf::from_trade_date(finstack_quant_valuations_fx::ndf::NdfTradeDateParams {
+        id: "USDCNY-3M-SPB".into(),
+        base_currency: Currency::CNY,
+        settlement_currency: Currency::USD,
+        trade_date,
+        tenor: Tenor::parse("3M").expect("valid tenor"),
+        notional: Money::new(10_000_000.0, Currency::CNY).expect("valid money fixture"),
+        contract_rate: 1.0 / 7.25,
+        quote_convention: NdfQuoteConvention::SettlementPerBase,
+        domestic_discount_curve_id: "USD-OIS".into(),
+        base_calendar_id: "weekends_only".to_string(),
+        settlement_calendar_id: "weekends_only".to_string(),
+        settlement_days: 2,
+        fixing_offset_days: 2,
+        business_day_convention: BusinessDayConvention::ModifiedFollowing,
+        preserve_business_eom: false,
+    })
+    .expect("explicit SettlementPerBase should build");
+    assert_eq!(spb.quote_convention, NdfQuoteConvention::SettlementPerBase);
 }
 
 #[test]

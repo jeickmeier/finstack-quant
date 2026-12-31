@@ -388,8 +388,6 @@ def test_convention_registry_lookups_return_typed_records() -> None:
     assert isinstance(cds, CdsConventionSpec)
     assert cds.family == "isda_na"
     assert cds.frequency == "3M"
-    assert registry.primary_cds_family("USD") == "isda_na"
-    assert registry.primary_cds_family("EUR") == "isda_eu"
 
     assert registry.require_swaption("USD").float_leg_index
     assert registry.require_inflation_swap("USD-CPI").inflation_lag
@@ -413,5 +411,5 @@ def test_convention_registry_errors() -> None:
         registry.require_xccy("NOPE")
     with pytest.raises(ValueError, match=r"CDS doc clause"):
         registry.resolve_cds("USD", "snac")
-    with pytest.raises(ValueError, match=r'Invalid currency code "XXX"'):
-        registry.primary_cds_family("XXX")
+    with pytest.raises(KeyError):
+        registry.resolve_cds("BRL", "cr14")

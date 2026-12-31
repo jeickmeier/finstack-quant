@@ -137,8 +137,13 @@ fn build_swap(notional_exchange: NotionalExchange, spread_bp: Decimal) -> XccySw
         },
     };
 
-    XccySwap::new("MTM-TEST", eur_leg, usd_leg, Currency::USD)
-        .with_notional_exchange(notional_exchange)
+    XccySwap::new(
+        "MTM-TEST",
+        eur_leg,
+        usd_leg,
+        notional_exchange,
+        Currency::USD,
+    )
 }
 
 /// CIP invariance with `as_of` STRICTLY AFTER the curve base date.

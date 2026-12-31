@@ -28,9 +28,9 @@ fn coupon_schedule_reconciles_with_priced_pv_unlagged() {
         "XCCY-RECON",
         leg_usd_receive(base, maturity),
         eur_leg,
+        NotionalExchange::None,
         Currency::USD,
-    )
-    .with_notional_exchange(NotionalExchange::None);
+    );
 
     let market = market_with_fx();
     let priced = swap.value(&market, base).expect("prices").amount();
@@ -64,8 +64,13 @@ fn coupon_schedule_reconciles_with_priced_pv_with_reset_lag_and_fixing() {
     eur_leg.leg.reset_lag_days = 2;
     eur_leg.leg.spread_bp = rust_decimal::Decimal::new(25, 0);
 
-    let swap = XccySwap::new("XCCY-RECON-LAG", usd_leg, eur_leg, Currency::USD)
-        .with_notional_exchange(NotionalExchange::None);
+    let swap = XccySwap::new(
+        "XCCY-RECON-LAG",
+        usd_leg,
+        eur_leg,
+        NotionalExchange::None,
+        Currency::USD,
+    );
 
     // The registered SOFR publication calendar closes Jan 1 even when the leg
     // specifies weekends only. Both USD and EUR therefore reset on Dec 30.
@@ -113,9 +118,9 @@ fn native_cashflow_export_in_a_third_currency_requires_only_the_native_curves() 
         "XCCY-GBP-REPORT",
         leg_usd_receive(start, end),
         leg_eur_pay(start, end),
+        NotionalExchange::None,
         Currency::GBP,
-    )
-    .with_notional_exchange(NotionalExchange::None);
+    );
     let fx = Arc::new(SimpleFxProvider::new());
     fx.set_quotes(&[
         (Currency::USD, Currency::GBP, 0.8),
@@ -148,8 +153,13 @@ fn native_cashflow_export_rejects_an_overnight_source_for_a_term_leg() {
     let end = d(2026, 2, 3);
     let mut leg = leg_usd_receive(start, end);
     leg.leg.forward_curve_id = "USD-SOFR-ON".into();
-    let swap = XccySwap::new("XCCY-INDEX", leg, leg_eur_pay(start, end), Currency::USD)
-        .with_notional_exchange(NotionalExchange::None);
+    let swap = XccySwap::new(
+        "XCCY-INDEX",
+        leg,
+        leg_eur_pay(start, end),
+        NotionalExchange::None,
+        Currency::USD,
+    );
     let mut state = MarketContextState::try_from(&market_without_fx()).expect("market state");
     state.overnight_projections.insert(
         "USD-OIS".into(),

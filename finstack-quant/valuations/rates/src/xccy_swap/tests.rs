@@ -161,6 +161,7 @@ fn xccy_swap_cashflow_provider_emits_multi_currency_flows() {
                 end_of_month: false,
             },
         },
+        NotionalExchange::InitialAndFinal,
         Currency::USD,
     );
 
@@ -284,6 +285,7 @@ fn base_value_fails_loud_when_fx_matrix_is_missing() {
                 end_of_month: false,
             },
         },
+        NotionalExchange::InitialAndFinal,
         Currency::EUR, // reporting != either leg directly
     );
 
@@ -416,10 +418,14 @@ fn validate_rejects_mtm_reset_with_misaligned_leg_schedules() {
     leg2.leg.discount_curve_id = CurveId::new("USD-OIS");
     leg2.leg.start = start_off; // misaligned start
 
-    let swap = XccySwap::new("MTM-MISALIGNED", leg1, leg2, Currency::USD).with_notional_exchange(
+    let swap = XccySwap::new(
+        "MTM-MISALIGNED",
+        leg1,
+        leg2,
         NotionalExchange::MtmResetting {
             resetting_side: ResettingSide::Leg1,
         },
+        Currency::USD,
     );
 
     let err = swap
@@ -470,10 +476,14 @@ fn validate_accepts_mtm_reset_with_leg_specific_frequencies() {
     leg2.leg.discount_curve_id = CurveId::new("USD-OIS");
     leg2.leg.frequency = Tenor::semi_annual();
 
-    let swap = XccySwap::new("MTM-FREQ", leg1, leg2, Currency::USD).with_notional_exchange(
+    let swap = XccySwap::new(
+        "MTM-FREQ",
+        leg1,
+        leg2,
         NotionalExchange::MtmResetting {
             resetting_side: ResettingSide::Leg1,
         },
+        Currency::USD,
     );
 
     swap.validate()
@@ -819,6 +829,7 @@ fn overnight_unresolvable_calendar_without_fallback_errors() {
             leg.leg.calendar_id = Some("usny".into());
             leg
         },
+        NotionalExchange::InitialAndFinal,
         Currency::USD,
     );
     let err = swap
@@ -895,11 +906,11 @@ fn xccy_swap_expired_mtm_returns_zero_without_fx_and_has_expiry() {
                 payment_lag_days: 0,
             },
         },
+        NotionalExchange::MtmResetting {
+            resetting_side: finstack_quant_valuations_core::instruments::ResettingSide::Leg2,
+        },
         Currency::USD,
-    )
-    .with_notional_exchange(NotionalExchange::MtmResetting {
-        resetting_side: finstack_quant_valuations_core::instruments::ResettingSide::Leg2,
-    });
+    );
 
     assert_eq!(swap.expiry(), Some(end));
     let pv = swap

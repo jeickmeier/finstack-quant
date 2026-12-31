@@ -3,9 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 /// Principal exchange schedule options for cross-currency swaps.
-#[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum NotionalExchange {
     /// No principal exchange.
@@ -13,7 +11,6 @@ pub enum NotionalExchange {
     /// Exchange principal at maturity only.
     Final,
     /// Exchange principal at start and maturity (typical for fixed-notional XCCY basis swaps).
-    #[default]
     InitialAndFinal,
     /// Mark-to-market resetting. The notional of `resetting_side` is re-marked at each
     /// of its coupon reset dates to match the constant leg's notional in current FX.
@@ -108,10 +105,6 @@ mod tests {
             let decoded: NotionalExchange = serde_json::from_str(&encoded).expect("deserialize");
             assert_eq!(decoded, value);
         }
-        assert_eq!(
-            NotionalExchange::default(),
-            NotionalExchange::InitialAndFinal
-        );
     }
 
     #[test]

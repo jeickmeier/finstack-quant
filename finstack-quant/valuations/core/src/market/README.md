@@ -27,12 +27,15 @@ process-wide singleton loaded from JSON embedded at compile time from
 | IR future | `ir_future_conventions.json` | `conventions::ids::IrFutureContractId` |
 | Cross-currency | `xccy_conventions.json` | `conventions::ids::XccyConventionId` |
 
-Lookups are strict. `require_rate_index` and its siblings return
-`InputError::NotFound` when an ID is absent. CDS schedule lookup goes through
-`resolve_cds`: meta clauses map to their regional family (`Au`/`Nz` use Asia),
-exact restructuring clauses stay on the instrument, and `ANY` rows are
-loader-only fallbacks behind explicit currency entries. Calibration builders
-depend on these valuation-owned conventions.
+Lookups are exact and case-sensitive with no wildcard or regional fallbacks.
+`require_rate_index_on` and its `*_on` siblings select the unique entry whose
+half-open `[effective_from, effective_to)` interval covers the owner's
+governing date; the undated `require_*` / `resolve_cds` helpers succeed only
+when the key has a single open-ended row. Every entry carries its positive data
+edition and authority/source provenance. `resolve_cds` requires an explicit
+`(currency, doc_clause)` row (no `ANY` fallback, no missing-currency NA
+fallback, no `Au`/`Nz` remapping, and no first-row `primary_cds_family`).
+Calibration builders depend on these valuation-owned conventions.
 
 `conventions::ids` also defines typed identifiers referenced by instruments
 and calibration quotes, including `SwaptionConventionId`.

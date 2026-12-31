@@ -120,8 +120,13 @@ pub(crate) fn build_xccy_instrument(quote: &XccyQuote, ctx: &XccyBuildCtx) -> Re
         },
     };
 
-    let swap = XccySwap::new(id.as_str(), leg1, leg2, conv.quote_currency)
-        .with_notional_exchange(conv.notional_exchange);
+    let swap = XccySwap::new(
+        id.as_str(),
+        leg1,
+        leg2,
+        conv.notional_exchange,
+        conv.quote_currency,
+    );
 
     Ok(swap)
 }

@@ -427,17 +427,6 @@ impl PyConventionRegistry {
         Ok(PyCdsConventionSpec { inner })
     }
 
-    #[doc = pydoc!("finstack_quant.valuations.market", "ConventionRegistry.primary_cds_family")]
-    #[pyo3(text_signature = "($self, currency)")]
-    fn primary_cds_family(&self, currency: &Bound<'_, PyAny>) -> PyResult<Option<String>> {
-        let registry = global_registry()?;
-        let currency = crate::bindings::core::currency::extract_currency(currency)?;
-        registry
-            .primary_cds_family(currency)
-            .map(|family| label(&family))
-            .transpose()
-    }
-
     #[doc = pydoc!("finstack_quant.valuations.market", "ConventionRegistry.require_swaption")]
     #[pyo3(text_signature = "($self, id)")]
     fn require_swaption(&self, id: &str) -> PyResult<PySwaptionConventions> {

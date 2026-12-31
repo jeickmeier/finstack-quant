@@ -1418,8 +1418,6 @@ class ConventionRegistry:
     >>> registry = ConventionRegistry()
     >>> registry.require_rate_index("USD-SOFR").currency
     'USD'
-    >>> registry.primary_cds_family("USD")
-    'isda_na'
     """
 
     def __init__(self) -> None:
@@ -1476,9 +1474,8 @@ class ConventionRegistry:
         currency : Currency | str
             Contract currency or ISO-4217 code (``"USD"``, ``"EUR"``).
         doc_clause : {"cr14", "mr14", "mm14", "xr14", "isda_na", "isda_eu", "isda_as", "isda_au", "isda_nz", "custom"}
-            ISDA doc clause or family name. The 2014 clauses map to the
-            currency's primary family; ``"isda_na"`` is the SNAC /
-            post-Big-Bang North American standard.
+            Exact ISDA documentation clause key registered for ``currency``.
+            No wildcard, missing-currency, or regional remapping is performed.
 
         Returns
         -------
@@ -1499,35 +1496,6 @@ class ConventionRegistry:
         >>> from finstack_quant.valuations.market import ConventionRegistry
         >>> ConventionRegistry().resolve_cds("USD", "cr14").frequency
         '3M'
-        """
-        ...
-
-    def primary_cds_family(self, currency: Currency | str) -> str | None:
-        """
-        Return the primary CDS convention family for a currency.
-
-        Parameters
-        ----------
-        currency : Currency | str
-            Currency instance or ISO-4217 code (``"USD"`` -> ``"isda_na"``, ``"EUR"`` -> ``"isda_eu"``).
-
-        Returns
-        -------
-        str | None
-            Family serde name, or ``None`` when the currency has no primary family.
-
-        Raises
-        ------
-        ValueError
-            If ``currency`` is not a valid ISO-4217 code.
-        TypeError
-            If ``currency`` is neither a ``Currency`` nor a ``str``.
-
-        Examples
-        --------
-        >>> from finstack_quant.valuations.market import ConventionRegistry
-        >>> ConventionRegistry().primary_cds_family("EUR")
-        'isda_eu'
         """
         ...
 

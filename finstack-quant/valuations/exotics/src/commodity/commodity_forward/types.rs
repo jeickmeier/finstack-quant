@@ -76,6 +76,8 @@ use finstack_quant_valuations_core::instruments::SettlementType;
 ///     .discount_curve_id(CurveId::new("USD-OIS"))
 ///     // Illustrative contract settlement calendar; real contracts state theirs.
 ///     .settlement_calendar_id_opt(Some("usny".into()))
+///     .settlement_days_opt(Some(2))
+///     .settlement_business_day_convention_opt(Some(finstack_quant_core::dates::BusinessDayConvention::Following))
 ///     .build()
 ///     .expect("Valid forward");
 ///
@@ -92,6 +94,8 @@ use finstack_quant_valuations_core::instruments::SettlementType;
 ///     .discount_curve_id(CurveId::new("USD-OIS"))
 ///     // Illustrative contract settlement calendar; real contracts state theirs.
 ///     .settlement_calendar_id_opt(Some("usny".into()))
+///     .settlement_days_opt(Some(2))
+///     .settlement_business_day_convention_opt(Some(finstack_quant_core::dates::BusinessDayConvention::Following))
 ///     .build()
 ///     .expect("Valid forward");
 /// ```
@@ -398,24 +402,41 @@ impl CommodityForward {
     ///
     /// Resolution order:
     /// 1. `settlement_days` if explicitly set
-    /// 2. `convention.settlement_days()` if convention is set
-    /// 3. Default: 2 (T+2, standard for most commodities)
-    pub fn effective_settlement_days(&self) -> u32 {
+    /// 2. `convention.settlement_days()` if an explicit convention template is set
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error when neither `settlement_days` nor `convention` is set.
+    pub fn effective_settlement_days(&self) -> Result<u32> {
         self.settlement_days
             .or_else(|| self.convention.map(|c| c.settlement_days()))
-            .unwrap_or(2)
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(format!(
+                    "CommodityForward '{}' requires explicit settlement_days or convention",
+                    self.id.as_str()
+                ))
+            })
     }
 
     /// Get the effective business day convention for settlement.
     ///
     /// Resolution order:
     /// 1. `settlement_business_day_convention` if explicitly set
-    /// 2. `convention.business_day_convention()` if convention is set
-    /// 3. Default: `Following`
-    pub fn effective_settlement_business_day_convention(&self) -> BusinessDayConvention {
+    /// 2. `convention.business_day_convention()` if an explicit convention template is set
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error when neither `settlement_business_day_convention` nor
+    /// `convention` is set.
+    pub fn effective_settlement_business_day_convention(&self) -> Result<BusinessDayConvention> {
         self.settlement_business_day_convention
             .or_else(|| self.convention.map(|c| c.business_day_convention()))
-            .unwrap_or(BusinessDayConvention::Following)
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(format!(
+                    "CommodityForward '{}' requires explicit settlement_business_day_convention or convention",
+                    self.id.as_str()
+                ))
+            })
     }
 
     /// Date on which the forward's settlement amount is paid.
@@ -428,10 +449,10 @@ impl CommodityForward {
     ///
     /// # Errors
     ///
-    /// Returns a validation error when `settlement_calendar_id` is absent,
-    /// `InputError::CalendarNotFound` when it is not registered, and a
-    /// validation error when the lag exceeds the supported range or no
-    /// business day is found while adjusting.
+    /// Returns a validation error when `settlement_calendar_id`, settlement lag,
+    /// or settlement business-day convention is absent, `InputError::CalendarNotFound`
+    /// when the calendar is not registered, and a validation error when the lag
+    /// exceeds the supported range or no business day is found while adjusting.
     pub fn payment_date(&self) -> Result<Date> {
         use finstack_quant_core::dates::DateExt;
         let id = self.settlement_calendar_id.as_deref().ok_or_else(|| {
@@ -441,7 +462,7 @@ impl CommodityForward {
             ))
         })?;
         let calendar = finstack_quant_core::dates::calendar_by_id_strict(id)?;
-        let lag = i32::try_from(self.effective_settlement_days()).map_err(|_| {
+        let lag = i32::try_from(self.effective_settlement_days()?).map_err(|_| {
             finstack_quant_core::Error::Validation(
                 "CommodityForward settlement_days exceeds the supported range".to_string(),
             )
@@ -449,7 +470,7 @@ impl CommodityForward {
         let lagged = self.maturity.add_business_days(lag, calendar)?;
         finstack_quant_core::dates::adjust(
             lagged,
-            self.effective_settlement_business_day_convention(),
+            self.effective_settlement_business_day_convention()?,
             calendar,
         )
     }
