@@ -44,22 +44,27 @@
 //! # Quick Example
 //!
 //! ```rust
-//! use finstack_quant_valuations_fixed_income::bond::Bond;
+//! use finstack_quant_valuations_fixed_income::bond::{Bond, CashflowSpec};
 //! use finstack_quant_core::currency::Currency;
+//! use finstack_quant_core::dates::{DayCount, Tenor};
+//! use finstack_quant_core::math::Compounding;
 //! use finstack_quant_core::money::Money;
-//! use finstack_quant_core::types::Rate;
 //! use time::macros::date;
 //!
 //! // Create a 5-year USD Treasury bond
-//! let bond = Bond::fixed(
-//!     "UST-5Y",
-//!     Money::from((1_000_000_i64, Currency::USD)),
-//!     Rate::from_percent(4.5).expect("valid rate fixture"),
-//!     date!(2025-01-15),
-//!     date!(2030-01-15),
-//!     finstack_quant_core::dates::StubKind::None,
-//!     "USD-TREASURY",
-//! ).expect("valid bond");
+//! let bond = Bond::builder()
+//!     .id("UST-5Y".into())
+//!     .notional(Money::from((1_000_000_i64, Currency::USD)))
+//!     .issue_date(date!(2025 - 01 - 15))
+//!     .maturity(date!(2030 - 01 - 15))
+//!     .cashflow_spec(
+//!         CashflowSpec::fixed(0.045, Tenor::semi_annual(), DayCount::ActActIsma)
+//!             .expect("valid coupon spec"),
+//!     )
+//!     .quote_compounding(Compounding::SEMI_ANNUAL)
+//!     .discount_curve_id("USD-TREASURY".into())
+//!     .build()
+//!     .expect("valid bond");
 //!
 //! assert_eq!(bond.id.as_str(), "UST-5Y");
 //! ```

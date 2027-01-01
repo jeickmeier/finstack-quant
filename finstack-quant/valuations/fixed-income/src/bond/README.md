@@ -15,14 +15,13 @@ Import path: `finstack_quant_valuations::instruments::fixed_income::bond`
 
 | Item | Purpose |
 |------|---------|
-| `Bond` | The instrument. `Bond::builder()` plus factories `fixed`, `floating`, `zero_coupon`, `with_convention`, `example`. |
+| `Bond` | The instrument. `Bond::builder()` plus factories `floating_with_convention`, `zero_coupon`, `example`. |
 | `CashflowSpec` | `Fixed` / `Floating` / `StepUp` / `Amortizing { base, schedule }`. |
 | `AmortizationSpec` | Amortization schedule for `CashflowSpec::Amortizing`. |
 | `CallPut`, `CallPutSchedule` | Embedded call/put windows and redemption prices. |
 | `MakeWholeSpec` | Make-whole call: `max(price_pct_of_par, PV @ reference curve + spread)`. |
 | `ReturnFloorSpec`, `ReturnFloorKind`, `IssuePrice`, `ProtectionWindow` | Guaranteed minimum MOIC/XIRR call protection. |
 | `BondSettlementConvention` | Settlement days and ex-coupon days. |
-| `Bond::from_cashflows` | Build a `Bond` from an explicit cashflow list. |
 | `pricing::{discount, hazard, tree, merton_mc}` | Pricing engines and their registry adapters. |
 | `pricing::quote_conversions`, `pricing::ytm_solver` | Price ↔ yield ↔ spread conversions and the YTM root finder. |
 
@@ -36,7 +35,7 @@ bond/
 ├── mod.rs                   # re-exports; module-level pricing conventions
 ├── types/                   # Bond struct and construction
 │   ├── definitions.rs       # Bond, CallPut, CallPutSchedule, MakeWholeSpec, BondSettlementConvention
-│   ├── construction.rs      # builder + factories (fixed/floating/zero_coupon/with_convention/example)
+│   ├── construction.rs      # builder + factories (floating_with_convention/zero_coupon/example)
 │   ├── return_floor.rs      # ReturnFloorSpec, ReturnFloorKind, IssuePrice, ProtectionWindow
 │   ├── pricing.rs           # Instrument::base_value and quote-override precedence
 │   └── traits.rs            # Instrument / CashflowProvider / CashflowScheduleSource impls

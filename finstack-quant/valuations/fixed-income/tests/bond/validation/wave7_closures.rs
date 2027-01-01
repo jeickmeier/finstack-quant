@@ -1159,6 +1159,208 @@ fn merton_calibration_independent_cash_validation_diagnostics_and_ci_gate() {
         err.to_string().contains("Student-t CI half-width"),
         "unexpected error: {err}"
     );
+
+    // Calibrated PIK/toggle bond: independent cash-validation MUST price the
+    // cash-equivalent schedule (PikMode::Cash) so it passes the residual gate,
+    // while contractual pricing prices the PIK/toggle schedule (Rec 09 §§7–8).
+    let pik_cfg = MertonMcConfig::new(
+        MertonModel::new(
+            150.0,
+            0.25,
+            80.0,
+            0.04,
+            0.0,
+            MertonBarrierType::Terminal,
+            AssetDynamics::GeometricBrownian,
+        )
+        .expect("merton"),
+        0.40,
+    )
+    .expect("cfg")
+    .pik_schedule(
+        finstack_quant_valuations_fixed_income::PikSchedule::Uniform(
+            finstack_quant_valuations_fixed_income::PikMode::Pik,
+        ),
+    )
+    .calibration(MertonMcCalibrationSpec {
+        target: BondQuoteInput::ZSpread(0.025),
+        parameter: CalibrationParameter::AssetVol,
+        low_paths: 2_000,
+        max_iterations: 40,
+        tolerance_pv: 0.50,
+        bracket: Some((0.05, 1.0)),
+        seed: Some(88_888),
+    });
+    let mut pik_bond = Bond::builder()
+        .id("MERTON-IND-VAL-PIK".into())
+        .notional(Money::from((1_000_i64, Currency::USD)))
+        .issue_date(as_of)
+        .maturity(maturity)
+        .cashflow_spec(
+            CashflowSpec::fixed(0.06, Tenor::semi_annual(), DayCount::Act365F).expect("spec"),
+        )
+        .quote_compounding(Compounding::SEMI_ANNUAL)
+        .discount_curve_id("USD-OIS".into())
+        .build()
+        .expect("pik bond")
+        .with_merton_mc_config(pik_cfg);
+    pik_bond.instrument_pricing_overrides.model_config.mc_paths = Some(1_000);
+    let pik_priced = pik_bond
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[],
+            PricingOptions::default().with_model(ModelKey::MertonMc),
+        )
+        .expect("calibrated PIK bond cash-validation must succeed on cash schedule");
+    let pik_m = pik_priced.get_measures();
+    assert!(
+        (pik_m["calibration_cash_validation_pv"] - pik_m["calibration_target_pv"]).abs() < 25.0,
+        "cash validation must track cash target"
+    );
+    assert!(
+        pik_m["pik_fraction"] > 0.99,
+        "contractual pricing must still run PIK schedule, got pik_fraction={}",
+        pik_m["pik_fraction"]
+    );
+    assert!(
+        (pik_priced.value.amount() - pik_m["calibration_cash_validation_pv"]).abs() > 1.0,
+        "PIK contractual PV must differ from cash-equivalent validation PV"
+    );
+}
+
+/// Wave 10 HIGH #5 (Rec 10 §5): Moosmüller rejects off-grid custom cashflows,
+/// long first periods, and later stubs, and `compute_quotes` returns `None`
+/// for `moosmuller_ytm` on those non-conforming schedules.
+#[test]
+fn moosmuller_rejects_off_grid_custom_and_stub_schedules() {
+    use finstack_quant_cashflows::builder::{
+        CashFlowMeta, CashFlowSchedule, CashflowRepresentation, FixedCouponSpec, Opening,
+        ScheduleParams, ScheduleParamsInput,
+    };
+    use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowParams};
+    use finstack_quant_core::dates::GridMode;
+    use finstack_quant_valuations_fixed_income::bond::pricing::quote_conversions::compute_quotes;
+
+    let as_of = date!(2025 - 01 - 01);
+    let maturity = date!(2027 - 01 - 01);
+    let disc = DiscountCurve::flat("USD-OIS", as_of, 0.04, DayCount::Act365F).expect("disc");
+    let market = MarketContext::new().insert(disc).expect("market");
+
+    // 1) Off-grid custom cashflow on 2025-04-10 (not on semiannual Jan/Jul grid).
+    let off_grid_sched = CashFlowSchedule::from_flows(
+        vec![
+            CashFlow::new(CashFlowParams {
+                date: date!(2025 - 04 - 10),
+                reset_date: None,
+                amount: Money::from((20_i64, Currency::USD)),
+                kind: CFKind::Amortization,
+                accrual_factor: 0.0,
+                rate: None,
+                principal_date: Some(date!(2025 - 04 - 10)),
+                principal_delta: Some(Money::from((-20_i64, Currency::USD))),
+                accrual: None,
+                settlement_source: None,
+            })
+            .expect("cf1"),
+            CashFlow::new(CashFlowParams {
+                date: maturity,
+                reset_date: None,
+                amount: Money::from((80_i64, Currency::USD)),
+                kind: CFKind::Notional,
+                accrual_factor: 0.0,
+                rate: None,
+                principal_date: Some(maturity),
+                principal_delta: Some(Money::from((-80_i64, Currency::USD))),
+                accrual: None,
+                settlement_source: None,
+            })
+            .expect("cf2"),
+        ],
+        Some(Opening {
+            opening_date: as_of,
+            balance: Money::from((100_i64, Currency::USD)),
+            through_date: maturity,
+        }),
+        CashFlowMeta {
+            issue_date: Some(as_of),
+            maturity: Some(maturity),
+            ..CashFlowMeta::new(CashflowRepresentation::Contractual)
+        },
+    )
+    .expect("sched");
+    let mut off_grid_bond = Bond::builder()
+        .id("MOOS-OFF-GRID".into())
+        .notional(Money::from((100_i64, Currency::USD)))
+        .issue_date(as_of)
+        .maturity(maturity)
+        .cashflow_spec(
+            CashflowSpec::fixed(0.04, Tenor::semi_annual(), DayCount::Act365F).expect("spec"),
+        )
+        .quote_compounding(Compounding::SEMI_ANNUAL)
+        .custom_cashflows(off_grid_sched)
+        .discount_curve_id("USD-OIS".into())
+        .build()
+        .expect("off-grid bond");
+    off_grid_bond.instrument_pricing_overrides =
+        InstrumentPricingOverrides::default().with_quoted_clean_price_pct(99.0);
+    assert!(
+        off_grid_bond
+            .price_with_metrics(
+                &market,
+                as_of,
+                &[MetricId::MoosmullerYtm],
+                PricingOptions::default(),
+            )
+            .is_err(),
+        "off-grid custom cashflow must fail MoosmullerYtm"
+    );
+    let q = compute_quotes(
+        &off_grid_bond,
+        &market,
+        as_of,
+        BondQuoteInput::CleanPricePct(99.0),
+        PricingOptions::default(),
+    )
+    .expect("quotes");
+    assert_eq!(q.moosmuller_ytm, None);
+
+    // 2) Long first period (2025-01-01..2027-04-01 with LongFront semiannual stub).
+    let long_front = Bond::builder()
+        .id("MOOS-LONG-FRONT".into())
+        .notional(Money::from((100_i64, Currency::USD)))
+        .issue_date(as_of)
+        .maturity(date!(2027 - 04 - 01))
+        .cashflow_spec(CashflowSpec::Fixed(FixedCouponSpec {
+            coupon_type: finstack_quant_cashflows::builder::CouponType::Cash,
+            rate: rust_decimal::Decimal::new(4, 2),
+            schedule: ScheduleParams::new(ScheduleParamsInput {
+                frequency: Tenor::semi_annual(),
+                day_count: DayCount::Act365F,
+                business_day_convention: BusinessDayConvention::Unadjusted,
+                calendar_id: Some("weekends_only".into()),
+                stub: StubKind::LongFront,
+                grid: GridMode::Natural,
+                payment_lag_days: 0,
+                adjust_accrual_dates: false,
+            })
+            .expect("sched"),
+        }))
+        .quote_compounding(Compounding::SEMI_ANNUAL)
+        .discount_curve_id("USD-OIS".into())
+        .build()
+        .expect("long front bond");
+    assert!(
+        long_front
+            .price_with_metrics(
+                &market,
+                as_of,
+                &[MetricId::MoosmullerYtm],
+                PricingOptions::default(),
+            )
+            .is_err(),
+        "long first period must fail MoosmullerYtm"
+    );
 }
 
 /// Wave 10 Item #29 (Rec 01 §2): exact signed (negative) cash-paid fixed and

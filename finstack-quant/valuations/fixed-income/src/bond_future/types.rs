@@ -78,25 +78,25 @@ pub struct DeliverableBond {
 ///
 /// ```rust
 /// use finstack_quant_core::currency::Currency;
-/// use finstack_quant_core::dates::DayCount;
+/// use finstack_quant_core::dates::{DayCount, Tenor};
+/// use finstack_quant_core::math::Compounding;
 /// use finstack_quant_core::money::Money;
-/// use finstack_quant_core::types::{CurveId, InstrumentId, Rate};
+/// use finstack_quant_core::types::{CurveId, InstrumentId};
 /// use finstack_quant_valuations_core::instruments::{ListedFutureTerms, Position};
-/// use finstack_quant_valuations_fixed_income::BondConvention;
-/// use finstack_quant_valuations_fixed_income::bond::Bond;
+/// use finstack_quant_valuations_fixed_income::bond::{Bond, CashflowSpec};
 /// use finstack_quant_valuations_fixed_income::bond_future::{BondFuture, DeliverableBond};
 /// use time::macros::date;
 ///
 /// # fn main() -> finstack_quant_core::Result<()> {
-/// let note = Bond::with_convention(
-///     "91282CJJ1",
-///     Money::from((100_000_i64, Currency::USD)),
-///     Rate::from_percent(4.5)?,
-///     date!(2023 - 11 - 15),
-///     date!(2033 - 11 - 15),
-///     BondConvention::UsTreasury,
-///     "USD-TREASURY",
-/// )?;
+/// let note = Bond::builder()
+///     .id("91282CJJ1".into())
+///     .notional(Money::from((100_000_i64, Currency::USD)))
+///     .issue_date(date!(2023 - 11 - 15))
+///     .maturity(date!(2033 - 11 - 15))
+///     .cashflow_spec(CashflowSpec::fixed(0.045, Tenor::semi_annual(), DayCount::ActActIsma)?)
+///     .quote_compounding(Compounding::SEMI_ANNUAL)
+///     .discount_curve_id("USD-TREASURY".into())
+///     .build()?;
 /// // 10 UST 10Y contracts ($100,000 face each, $1,000 per price point).
 /// let future = BondFuture::builder()
 ///     .id(InstrumentId::new("TYH5"))

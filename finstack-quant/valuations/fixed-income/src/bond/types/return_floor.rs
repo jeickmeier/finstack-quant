@@ -266,6 +266,7 @@ pub enum ProtectionWindow {
 /// };
 /// use finstack_quant_core::currency::Currency;
 /// use finstack_quant_core::dates::{DayCount, Tenor};
+/// use finstack_quant_core::math::Compounding;
 /// use finstack_quant_core::money::Money;
 /// use time::macros::date;
 ///
@@ -276,6 +277,7 @@ pub enum ProtectionWindow {
 ///     .issue_date(date!(2025 - 01 - 01))
 ///     .maturity(date!(2030 - 01 - 01))
 ///     .cashflow_spec(CashflowSpec::fixed(0.10, Tenor::semi_annual(), DayCount::Thirty360)?)
+///     .quote_compounding(Compounding::SEMI_ANNUAL)
 ///     .discount_curve_id("USD-OIS".into())
 ///     .build()?
 ///     .with_return_floor(

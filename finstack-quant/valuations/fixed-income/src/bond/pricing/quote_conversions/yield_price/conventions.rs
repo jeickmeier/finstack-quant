@@ -362,8 +362,8 @@ pub(crate) fn street_flow_times(
 /// Anchors the simple-interest first-period fraction `w > 0` to the next
 /// strictly future contractual coupon date even when that coupon is zero,
 /// absent, or ex-coupon detached (e.g. inside the UK gilt 7-business-day
-/// ex-dividend window). Declines custom schedules, long first periods, later
-/// stubs, and off-grid payment dates.
+/// ex-dividend window). Declines off-grid or ICMA custom schedules, long first
+/// periods, later stubs, and off-grid payment dates.
 pub(crate) fn moosmuller_flow_times(
     bond: &Bond,
     flows: &[(Date, Money)],
@@ -468,6 +468,21 @@ pub(crate) fn moosmuller_flow_times(
             .entry(period.get_payment_date())
             .and_modify(|entry| *entry = None)
             .or_insert(Some(slot));
+    }
+    if let Some(custom) = &bond.custom_cashflows {
+        for cf in custom.get_flows() {
+            if cf.get_date() > as_of && cf.get_kind().is_cash_settlement() {
+                match slots.get(&cf.get_date()) {
+                    Some(&Some(slot)) if slot >= first => {}
+                    _ => {
+                        return Err(finstack_quant_core::Error::Validation(format!(
+                            "Moosmüller yield declines custom cashflow on off-grid date {}",
+                            cf.get_date()
+                        )));
+                    }
+                }
+            }
+        }
     }
     let timed = flows
         .iter()

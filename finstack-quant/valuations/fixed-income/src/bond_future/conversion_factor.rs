@@ -108,23 +108,23 @@ impl std::str::FromStr for UstContract {
 ///
 /// ```rust
 /// use finstack_quant_core::currency::Currency;
+/// use finstack_quant_core::dates::{DayCount, Tenor};
+/// use finstack_quant_core::math::Compounding;
 /// use finstack_quant_core::money::Money;
-/// use finstack_quant_core::types::Rate;
-/// use finstack_quant_valuations_fixed_income::BondConvention;
-/// use finstack_quant_valuations_fixed_income::bond::Bond;
+/// use finstack_quant_valuations_fixed_income::bond::{Bond, CashflowSpec};
 /// use finstack_quant_valuations_fixed_income::bond_future::{UstContract, ust_conversion_factor};
 /// use time::macros::date;
 ///
 /// // CME's published example: the 3-3/4s of 15 November 2018, December 2008.
-/// let note = Bond::with_convention(
-///     "912828JR2",
-///     Money::from((100_000_i64, Currency::USD)),
-///     Rate::from_percent(3.75)?,
-///     date!(2008 - 11 - 15),
-///     date!(2018 - 11 - 15),
-///     BondConvention::UsTreasury,
-///     "USD-TREASURY",
-/// )?;
+/// let note = Bond::builder()
+///     .id("912828JR2".into())
+///     .notional(Money::from((100_000_i64, Currency::USD)))
+///     .issue_date(date!(2008 - 11 - 15))
+///     .maturity(date!(2018 - 11 - 15))
+///     .cashflow_spec(CashflowSpec::fixed(0.0375, Tenor::semi_annual(), DayCount::ActActIsma)?)
+///     .quote_compounding(Compounding::SEMI_ANNUAL)
+///     .discount_curve_id("USD-TREASURY".into())
+///     .build()?;
 /// let factor = ust_conversion_factor(UstContract::Zn, &note, date!(2008 - 12 - 01))?;
 /// assert_eq!(factor, 0.8357);
 /// # Ok::<(), finstack_quant_core::Error>(())

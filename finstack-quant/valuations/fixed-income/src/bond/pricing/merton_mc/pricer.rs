@@ -156,11 +156,15 @@ impl SimpleBondMertonMcPricer {
                 seed: val_seed,
                 antithetic: full_run.antithetic,
             };
-            let val_result = cash_bond
-                .price_merton_mc_with_run(&effective_config, &val_run, discount_rate, as_of)
-                .map_err(|e| {
-                    PricingError::model_failure_with_context(e.to_string(), ctx.clone())
-                })?;
+            let val_result = super::calibration::mc_cash_result(
+                &cash_bond,
+                as_of,
+                discount_rate,
+                &effective_config,
+                &val_run,
+                cal_output.calibrated_merton.clone(),
+            )
+            .map_err(|e| PricingError::model_failure_with_context(e.to_string(), ctx.clone()))?;
             let cash_val_pv = val_result.dirty_price_pct / 100.0 * cash_bond.notional.amount();
             let val_stderr_currency =
                 val_result.standard_error / 100.0 * cash_bond.notional.amount();
