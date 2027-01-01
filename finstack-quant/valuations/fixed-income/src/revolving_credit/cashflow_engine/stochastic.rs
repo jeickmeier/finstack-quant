@@ -1,5 +1,6 @@
 //! Three-factor stochastic path cashflow schedule builder for [`CashflowEngine`].
 
+use super::super::types::OveradvancePolicy;
 use super::fees::{FeeAccrual, FeeBalances};
 use super::{CashflowEngine, ThreeFactorPathData};
 use finstack_quant_cashflows::builder::{CashFlowSchedule, RateSpec};
@@ -7,15 +8,20 @@ use finstack_quant_core::Result;
 use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowParams};
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::money::Money;
+use finstack_quant_models::rates::clock::model_time;
+use finstack_quant_models::rates::hw1f::Hw1fTermForward;
+use rust_decimal::Decimal;
 
 impl<'a> CashflowEngine<'a> {
     /// Build cashflow schedule from 3-factor path trajectory.
     ///
-    /// The path is observed on the facility's observation grid (contractual
-    /// accrual boundaries plus term-index reset dates). Utilization is read at
-    /// each accrual boundary; a term-index coupon is re-fixed at every reset
-    /// date inside the period, so reset frequencies shorter than the payment
-    /// frequency are honoured exactly as in the deterministic engine.
+    /// Uses held funded dollar balances across each dated observation
+    /// sub-interval and applies eligible simulated balance updates at the
+    /// right endpoint (Record 10 §8, Record 11 §2). Overnight coupons consume
+    /// the same original-parent cumulative growth law as the deterministic
+    /// engine (Record 10 §5). Stochastic Hull-White term-index fixings use the
+    /// conditional discount-bond ratio with deterministic multiplicative index
+    /// basis (Record 11 §4).
     pub(super) fn build_path_schedule(
         &self,
         path: &ThreeFactorPathData,
@@ -30,17 +36,16 @@ impl<'a> CashflowEngine<'a> {
         let mut flows = Vec::new();
         let ccy = self.facility.commitment.currency();
 
-        // Overnight facilities compound the forward curve over the whole
-        // period. Term-index facilities on a stochastic (Hull-White) short-rate
-        // path rebuild the index fixing as `F_index(t) + (r_t − f_OIS(t))`: the
-        // simulated rate is the OIS numeraire rate, so the deterministic
-        // index-over-OIS basis must be added back or the index forward curve
-        // is silently ignored.
         let super::engine::StochasticRateCurves {
             overnight_fwd,
-            term_basis_curves,
+            hw_term_curves,
             deterministic_fwd,
         } = self.resolve_rate_curves(path.bank_discounts.is_some())?;
+
+        let hw_term_forward = hw_term_curves
+            .as_ref()
+            .map(|(_, disc, hw)| Hw1fTermForward::new(hw.clone(), disc.as_ref(), self.as_of))
+            .transpose()?;
 
         // Add initial draw at issue_date (from lender perspective: negative cashflow)
         if self.facility.issue_date > self.as_of && !self.facility.drawn.amount_decimal().is_zero()
@@ -52,20 +57,12 @@ impl<'a> CashflowEngine<'a> {
         }
 
         let anchor = self.facility.issue_date.max(self.as_of);
-        self.check_anchor_capacity(anchor)?;
+        self.check_anchor_capacity(anchor, self.facility.drawn)?;
 
-        // The draw is an opening stock on or after issue and a future funding
-        // cashflow before issue. Subsequent simulated movements start from the
-        // same admitted amount in either case.
+        // Exact held funded dollar balance, updated at each eligible right endpoint.
         let mut drawn = self.facility.drawn;
+        let resets = self.reset_dates.as_deref().unwrap_or_default();
 
-        // Process each contractual accrual period. Interest and fees accrue
-        // per observation sub-interval (accrual boundaries, term-index reset
-        // dates and commitment/margin/fee step dates) on the average of the
-        // start and end utilization of that sub-interval, so every reset and
-        // every dated step inside a period is honoured; the aggregates post
-        // on the adjusted payment date. Payment adjustment changes
-        // settlement, never the accrual interval.
         for period in self.payment_periods.iter() {
             let period_start = period.get_accrual_start();
             let period_end = period.get_accrual_end();
@@ -79,71 +76,98 @@ impl<'a> CashflowEngine<'a> {
             let mut accrual = 0.0;
             let mut weighted_rate = 0.0;
             let mut first_fixing: Option<Date> = None;
-            // Overnight all-in rate for the period and the margin it was
-            // projected with.
-            let mut overnight_rate: Option<(f64, f64)> = None;
 
-            // Utilization changes are funded at the midpoint of each interval
-            // of constant commitment. A commitment step settles on its own date.
-            let mut principal_start = period_start.max(self.as_of);
+            let full_period_dt =
+                self.day_count
+                    .year_fraction(period_start, period_end, accrual_context)?;
+            let mut overnight_parent = match (&self.facility.rate, overnight_fwd.as_ref()) {
+                (RateSpec::Floating(spec), Some((fwd, compounding))) => Some(
+                    super::super::schedule_projection::OvernightParentAccrual::prepare(
+                        super::super::schedule_projection::RevolverOvernightProjection {
+                            compounding: *compounding,
+                            published_today: self.market.is_some_and(|market| {
+                                market.get_fixing_published(spec.index_id.as_str(), self.as_of)
+                            }),
+                            accrual_start: period_start,
+                            accrual_end: period_end,
+                            as_of: self.as_of,
+                            spec,
+                            fwd: fwd.as_ref(),
+                            margin_delta_bp: 0.0,
+                            fixings: self.fixing_series,
+                        },
+                        full_period_dt,
+                        None,
+                    )?,
+                ),
+                _ => None,
+            };
+            let mut uniform_overnight_state: Option<(Money, f64)> = None;
+            let mut overnight_state_varied = false;
+
             for k in idx_start..idx_end {
                 let sub_start = path.payment_dates[k];
                 let sub_end = path.payment_dates[k + 1];
                 let sub_dt = self
                     .day_count
                     .year_fraction(sub_start, sub_end, accrual_context)?;
-                let utilization_start = path.utilization_path[k].clamp(0.0, 1.0);
-                let utilization_end = path.utilization_path[k + 1].clamp(0.0, 1.0);
-                let commitment = self.facility.commitment_at(sub_start);
-                let next_commitment = self.facility.commitment_at(sub_end);
-                if sub_end > self.as_of && (sub_end == period_end || commitment != next_commitment)
+
+                let u_start = path.utilization_path[k];
+                let u_end = path.utilization_path[k + 1];
+                if !u_start.is_finite()
+                    || !(0.0..=1.0).contains(&u_start)
+                    || !u_end.is_finite()
+                    || !(0.0..=1.0).contains(&u_end)
                 {
-                    let midpoint =
-                        super::super::schedule_projection::principal_date(principal_start, sub_end);
-                    Self::post_path_balance(
-                        &mut flows,
-                        &mut drawn,
-                        commitment.checked_mul_f64(utilization_end)?,
-                        midpoint,
-                    )?;
-                    if commitment != next_commitment {
-                        Self::post_path_balance(
-                            &mut flows,
-                            &mut drawn,
-                            next_commitment.checked_mul_f64(utilization_end)?,
-                            sub_end,
-                        )?;
-                    }
-                    principal_start = sub_end;
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "RevolvingCredit path utilization must be finite and in [0, 1], \
+                         got ({u_start}, {u_end}) on [{sub_start}, {sub_end}]"
+                    )));
                 }
-                // Average utilization over the sub-interval: the unbiased
-                // accrual base for a change occurring uniformly within it.
-                let avg_utilization = (utilization_start + utilization_end) / 2.0;
-                let lc_outstanding = self.facility.lc_outstanding_at(sub_start);
-                let drawn_balance = commitment.checked_mul_f64(avg_utilization)?;
-                // Letters of credit consume availability; the utilization
-                // process is capped so this stays non-negative.
-                let undrawn_balance = Money::from_model_value(
-                    (commitment.amount() * (1.0 - avg_utilization) - lc_outstanding.amount())
-                        .max(0.0),
-                    ccy,
-                )?;
-                // Fee tiers see letters of credit as usage.
-                let tier_utilization = if commitment.amount() > 0.0 {
-                    (avg_utilization + lc_outstanding.amount() / commitment.amount()).min(1.0)
+
+                // Exact incoming contractual terms in force over [sub_start, sub_end).
+                let commitment = self.facility.commitment_at(sub_start);
+                let effective_limit = self.facility.effective_limit_at(sub_start);
+                let lc_outstanding = self.facility.lc_outstanding_at(sub_start)?;
+                let drawn_balance = drawn;
+                let usage = drawn_balance.checked_sum_exact([lc_outstanding])?;
+                if usage.amount_decimal() > effective_limit.amount_decimal() {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "RevolvingCredit held balance {} plus LC {} exceeds effective limit {} \
+                         on {sub_start}",
+                        drawn_balance, lc_outstanding, effective_limit
+                    )));
+                }
+                let undrawn_balance = commitment.checked_sum_exact([usage.checked_neg()])?;
+                let tier_utilization = if commitment.amount_decimal() > Decimal::ZERO {
+                    let ratio = usage.amount() / commitment.amount();
+                    if !ratio.is_finite() || !(0.0..=1.0 + 1e-12).contains(&ratio) {
+                        return Err(finstack_quant_core::Error::Validation(format!(
+                            "RevolvingCredit tier utilization out of [0, 1] on {sub_start}: {ratio}"
+                        )));
+                    }
+                    Some(ratio.min(1.0))
                 } else {
-                    avg_utilization
+                    if !usage.amount_decimal().is_zero() {
+                        return Err(finstack_quant_core::Error::Validation(format!(
+                            "RevolvingCredit nonzero usage {} at zero commitment on {sub_start}",
+                            usage
+                        )));
+                    }
+                    None
                 };
 
-                // Contractual fixings override the simulated short rate once
-                // the fixing date has passed. Future reset dates remain
-                // stochastic.
                 let coupon_rate = match &self.facility.rate {
-                    RateSpec::Fixed { rate } => super::super::schedule_projection::fixed_rate_at(
-                        self.facility,
-                        rate.as_f64(),
-                        sub_start,
-                    ),
+                    RateSpec::Fixed { rate } => {
+                        let r = super::super::schedule_projection::fixed_rate_at(
+                            self.facility,
+                            rate.as_f64(),
+                            sub_start,
+                        );
+                        interest =
+                            interest.checked_add(drawn_balance.checked_mul_f64(r * sub_dt)?)?;
+                        r
+                    }
                     RateSpec::Floating(spec) => {
                         let reset_effective = self.reset_effective_at(sub_start);
                         let fixing_date = super::super::schedule_projection::floating_fixing_date(
@@ -152,35 +176,36 @@ impl<'a> CashflowEngine<'a> {
                             self.facility,
                         )?;
                         first_fixing.get_or_insert(fixing_date);
-                        if let Some((fwd, compounding)) = overnight_fwd.as_ref() {
-                            // Overnight index: compound the forward over the
-                            // whole accrual period once; only the margin in
-                            // force differs between sub-intervals.
+                        if let Some(parent) = overnight_parent.as_mut() {
                             let margin_delta_bp = self.facility.margin_delta_bp_at(sub_start);
-                            match overnight_rate {
-                                Some((margin, rate))
-                                    if margin.to_bits() == margin_delta_bp.to_bits() =>
+                            match uniform_overnight_state {
+                                None => {
+                                    uniform_overnight_state =
+                                        Some((drawn_balance, margin_delta_bp));
+                                }
+                                Some((bal, marg))
+                                    if bal != drawn_balance
+                                        || marg.to_bits() != margin_delta_bp.to_bits() =>
                                 {
-                                    rate
+                                    overnight_state_varied = true;
                                 }
-                                _ => {
-                                    let rate = super::super::schedule_projection::project_revolver_overnight_rate(
-                                        super::super::schedule_projection::RevolverOvernightProjection {
-                                            compounding: *compounding,
-                                            published_today: self.market.is_some_and(|market|market.get_fixing_published(spec.index_id.as_str(),self.as_of)),
-                                            accrual_start: period_start,
-                                            accrual_end: period_end,
-                                            as_of: self.as_of,
-                                            spec,
-                                            fwd: fwd.as_ref(),
-                                            margin_delta_bp,
-                                            fixings: self.fixing_series,
-                                        },
-                                        None,
-                                    )?;
-                                    overnight_rate = Some((margin_delta_bp, rate));
-                                    rate
+                                _ => {}
+                            }
+                            if parent.has_period_nonlinear_bounds() {
+                                if overnight_state_varied {
+                                    return Err(finstack_quant_core::Error::Validation(
+                                        "overnight revolver with intra-period balance or margin \
+                                         changes cannot apply whole-period nonlinear rate bounds"
+                                            .into(),
+                                    ));
                                 }
+                                parent.full_period_all_in_rate(margin_delta_bp)?
+                            } else {
+                                let (per_unit, annualized) =
+                                    parent.advance_slice(sub_end, sub_dt, margin_delta_bp)?;
+                                interest = interest
+                                    .checked_add(drawn_balance.checked_mul_f64(per_unit)?)?;
+                                annualized
                             }
                         } else {
                             let params = super::super::schedule_projection::floating_params_at(
@@ -190,25 +215,59 @@ impl<'a> CashflowEngine<'a> {
                             )?;
                             let base_rate = match self.observed_fixing(spec, fixing_date)? {
                                 Some(fixing) => fixing,
-                                None => {
-                                    let simulated =
-                                        path.short_rate_path[observation_index(reset_effective)?];
-                                    match term_basis_curves.as_ref() {
-                                        Some((fwd, disc)) => {
-                                            let contractual_index = self.term_index_rate(
+                                None => match (hw_term_curves.as_ref(), hw_term_forward.as_ref()) {
+                                    (Some((fwd, _, _)), Some(recon)) => {
+                                        // Conditional discount-bond ratio with multiplicative
+                                        // index basis on actual index value dates (Record 11 §4).
+                                        let (idx_start, idx_end, idx_accrual, contractual_index) =
+                                            super::super::schedule_projection::project_term_index_interval(
+                                                self.facility,
                                                 spec,
                                                 fwd.as_ref(),
+                                                &self.index_periods,
+                                                resets,
                                                 reset_effective,
                                             )?;
-                                            simulated
-                                                + super::super::schedule_projection::index_basis_at(
-                                                    reset_effective,
-                                                    self.as_of,
-                                                    contractual_index,
-                                                    disc.as_ref(),
-                                                )?
-                                        }
-                                        None => match deterministic_fwd.as_ref() {
+                                        let obs_date = fixing_date.max(self.as_of);
+                                        let obs_idx = if path
+                                            .payment_dates
+                                            .binary_search(&obs_date)
+                                            .is_ok()
+                                        {
+                                            observation_index(obs_date)?
+                                        } else {
+                                            observation_index(reset_effective)?
+                                        };
+                                        let r_obs = path.short_rate_path[obs_idx];
+                                        let fixing_t =
+                                            model_time(self.as_of, path.payment_dates[obs_idx])
+                                                .max(0.0);
+                                        let start_t =
+                                            model_time(self.as_of, idx_start).max(fixing_t);
+                                        let end_t = model_time(self.as_of, idx_end);
+                                        let gross_factor = 1.0 + contractual_index * idx_accrual;
+                                        let coeffs = recon.projected_period(
+                                            fixing_t,
+                                            start_t,
+                                            end_t,
+                                            idx_accrual,
+                                            (gross_factor, 1.0),
+                                        )?;
+                                        coeffs.simple_forward(r_obs)?
+                                    }
+                                    _ if path.bank_discounts.is_some() => {
+                                        return Err(finstack_quant_core::Error::Validation(
+                                            format!(
+                                                "RevolvingCredit '{}': stochastic term-index projection with \
+                                                 pathwise bank discounts requires InterestRateProcessSpec::HullWhite1F",
+                                                self.facility.id
+                                            ),
+                                        ));
+                                    }
+                                    _ => {
+                                        let simulated = path.short_rate_path
+                                            [observation_index(reset_effective)?];
+                                        match deterministic_fwd.as_ref() {
                                             Some(fwd) => {
                                                 let contractual_index = self.term_index_rate(
                                                     spec,
@@ -221,34 +280,30 @@ impl<'a> CashflowEngine<'a> {
                                                         reset_effective,
                                                         fwd.day_count_context(),
                                                     )?;
-                                                // Replace the raw curve baseline while preserving
-                                                // any additive contractual-rate shock on the path.
                                                 simulated + contractual_index
                                                     - fwd.instantaneous_forward(
                                                         reset_time.max(0.0),
                                                     )?
                                             }
                                             None => simulated,
-                                        },
+                                        }
                                     }
-                                }
+                                },
                             };
-                            finstack_quant_cashflows::builder::calculate_floating_rate(
+                            let r = finstack_quant_cashflows::builder::calculate_floating_rate(
                                 base_rate, &params,
                             )?
-                            .as_f64()
+                            .as_f64();
+                            interest =
+                                interest.checked_add(drawn_balance.checked_mul_f64(r * sub_dt)?)?;
+                            r
                         }
                     }
                 };
 
-                interest =
-                    interest.checked_add(drawn_balance.checked_mul_f64(coupon_rate * sub_dt)?)?;
                 weighted_rate += coupon_rate * sub_dt;
                 accrual += sub_dt;
 
-                // Fees on the same average balances; tiers evaluated on the
-                // sub-interval's average utilization to avoid boundary
-                // artifacts.
                 fees.accrue(
                     self.facility,
                     tier_utilization,
@@ -261,6 +316,112 @@ impl<'a> CashflowEngine<'a> {
                     },
                     sub_dt,
                 )?;
+
+                // Apply eligible modeled funding change at right endpoint `sub_end`,
+                // strictly after `anchor` and strictly before `effective_maturity`
+                // (closing phase suppresses discretionary modeled updates on the
+                // terminal boundary; Record 10 §8 & Record 11 §2).
+                if sub_end > anchor && sub_end < self.effective_maturity {
+                    let next_commitment = self.facility.commitment_at(sub_end);
+                    let next_limit = self.facility.effective_limit_at(sub_end);
+                    let next_lc = self.facility.lc_outstanding_at(sub_end)?;
+                    if next_lc.amount_decimal() > next_limit.amount_decimal() {
+                        return Err(finstack_quant_core::Error::Validation(format!(
+                            "RevolvingCredit '{}': LC outstanding {} exceeds effective limit {} \
+                             on {sub_end}",
+                            self.facility.id, next_lc, next_limit
+                        )));
+                    }
+                    let next_avail = next_limit.checked_sum_exact([next_lc.checked_neg()])?;
+                    let target = if next_commitment.amount_decimal() > Decimal::ZERO {
+                        let candidate = next_commitment.checked_mul_f64(u_end)?;
+                        if candidate.amount_decimal() > next_avail.amount_decimal() {
+                            next_avail
+                        } else {
+                            candidate
+                        }
+                    } else {
+                        Money::zero(ccy)
+                    };
+                    // Validate contractual phase feasibility when limit/LC changed.
+                    if next_limit != effective_limit || next_lc != lc_outstanding {
+                        let incoming_avail =
+                            effective_limit.checked_sum_exact([lc_outstanding.checked_neg()])?;
+                        if target.amount_decimal() > next_avail.amount_decimal() {
+                            match self.facility.overadvance_policy {
+                                OveradvancePolicy::Error => {
+                                    return Err(finstack_quant_core::Error::Validation(format!(
+                                        "RevolvingCredit '{}': balance {} plus LC {} exceeds \
+                                         effective limit {} on {sub_end}",
+                                        self.facility.id, target, next_lc, next_limit
+                                    )));
+                                }
+                                OveradvancePolicy::AutoPaydown => {
+                                    let pre_cure = if target.amount_decimal()
+                                        > incoming_avail.amount_decimal()
+                                    {
+                                        incoming_avail
+                                    } else {
+                                        target
+                                    };
+                                    Self::post_path_balance(
+                                        &mut flows, &mut drawn, pre_cure, sub_end,
+                                    )?;
+                                    if drawn.amount_decimal() > next_avail.amount_decimal() {
+                                        let cure =
+                                            drawn.checked_sum_exact([next_avail.checked_neg()])?;
+                                        flows.push(
+                                            CashFlowParams::new(
+                                                sub_end,
+                                                None,
+                                                cure,
+                                                CFKind::PrePayment,
+                                                0.0,
+                                                None,
+                                            )
+                                            .with_principal(cure.checked_neg(), sub_end)
+                                            .build()?,
+                                        );
+                                        drawn = next_avail;
+                                    }
+                                }
+                            }
+                        } else if drawn.amount_decimal() > next_avail.amount_decimal()
+                            && self.facility.overadvance_policy == OveradvancePolicy::AutoPaydown
+                        {
+                            // Incoming balance breached the stepped-down capacity and
+                            // `path_generator` already capped `u_end` to `next_avail / C_new`:
+                            // book the mandatory cure as `CFKind::PrePayment` and any further
+                            // discretionary reduction as `CFKind::Notional`.
+                            let cure = drawn.checked_sum_exact([next_avail.checked_neg()])?;
+                            flows.push(
+                                CashFlowParams::new(
+                                    sub_end,
+                                    None,
+                                    cure,
+                                    CFKind::PrePayment,
+                                    0.0,
+                                    None,
+                                )
+                                .with_principal(cure.checked_neg(), sub_end)
+                                .build()?,
+                            );
+                            drawn = next_avail;
+                            Self::post_path_balance(&mut flows, &mut drawn, target, sub_end)?;
+                        } else {
+                            Self::post_path_balance(&mut flows, &mut drawn, target, sub_end)?;
+                        }
+                    } else {
+                        Self::post_path_balance(&mut flows, &mut drawn, target, sub_end)?;
+                    }
+                }
+            }
+            if let (Some(parent), Some((bal, marg))) =
+                (overnight_parent.as_ref(), uniform_overnight_state)
+                && parent.has_period_nonlinear_bounds()
+            {
+                let rate = parent.full_period_all_in_rate(marg)?;
+                interest = bal.checked_mul_f64(rate * full_period_dt)?;
             }
 
             if payment_date > self.as_of {

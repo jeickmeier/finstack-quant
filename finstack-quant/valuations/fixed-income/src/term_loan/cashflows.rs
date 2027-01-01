@@ -131,27 +131,83 @@ fn build_schedule(
     // DDTL draws or upfront funding
     if let Some(ddtl) = &loan.ddtl {
         let contractual_stop = effective_draw_stop(loan);
-        let active_draws: Vec<&crate::loan_terms::DrawEvent> = ddtl
+        let contractual_draws: Vec<&crate::loan_terms::DrawEvent> = ddtl
             .draws
             .iter()
             .filter(|ev| {
                 ev.date >= ddtl.availability_start
                     && ev.date <= ddtl.availability_end
-                    && ev.date <= effective_maturity
+                    && ev.date <= loan.maturity
                     && contractual_stop.is_none_or(|ds| ev.date < ds)
-                    && draw_stop.is_none_or(|ds| ev.date < ds)
             })
             .collect();
-        // Fixed-amount OID policies apply ONCE per facility, pro-rated across
-        // active draws (respecting dynamic draw_stop and effective_maturity).
-        let total_drawn: f64 = active_draws.iter().map(|ev| ev.amount.amount()).sum();
-        for ev in active_draws {
-            let draw_share = if total_drawn > 0.0 {
-                ev.amount.amount() / total_drawn
-            } else {
-                0.0
-            };
+        let active_draws: Vec<&crate::loan_terms::DrawEvent> = contractual_draws
+            .iter()
+            .copied()
+            .filter(|ev| {
+                ev.date <= effective_maturity && adjustments.draw_stop.is_none_or(|ds| ev.date < ds)
+            })
+            .collect();
+        // Fixed-amount OID policies apply ONCE across the contractual eligible
+        // draw scenario (Rec 07 §3): settled/earlier draws retain their fixed
+        // per-draw OID when a dynamic `draw_stop` or acceleration cancels later
+        // draws, and an empty active draw set cannot absorb nonzero fixed OID.
+        let fixed_oid_by_date: BTreeMap<Date, Money> = match &ddtl.oid_policy {
+            Some(
+                super::spec::OidPolicy::WithheldAmount(m)
+                | super::spec::OidPolicy::SeparateAmount(m),
+            ) if m.amount_decimal() > Decimal::ZERO => {
+                if active_draws.is_empty() {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "term loan '{}': cannot allocate nonzero fixed-amount OID ({m}) with no active eligible DDTL draws",
+                        loan.id
+                    )));
+                }
+                let mut total_contractual = Decimal::ZERO;
+                for ev in &contractual_draws {
+                    total_contractual = total_contractual
+                        .checked_add(ev.amount.amount_decimal())
+                        .ok_or_else(|| {
+                        finstack_quant_core::Error::Validation(
+                            "DDTL contractual draw total overflow".into(),
+                        )
+                    })?;
+                }
+                if total_contractual <= Decimal::ZERO || m.amount_decimal() > total_contractual {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "term loan '{}': fixed-amount OID ({m}) exceeds total eligible DDTL draws ({total_contractual})",
+                        loan.id
+                    )));
+                }
+                let mut allocated = BTreeMap::new();
+                let mut remaining_oid = m.amount_decimal();
+                let last_idx = contractual_draws.len() - 1;
+                for (idx, ev) in contractual_draws.iter().enumerate() {
+                    let draw_oid = if idx == last_idx {
+                        remaining_oid
+                    } else {
+                        let share = (m.amount_decimal() * ev.amount.amount_decimal()
+                            / total_contractual)
+                            .round_dp(12);
+                        remaining_oid -= share;
+                        share
+                    };
+                    if draw_oid < Decimal::ZERO || draw_oid > ev.amount.amount_decimal() {
+                        return Err(finstack_quant_core::Error::Validation(format!(
+                            "term loan '{}': allocated OID ({draw_oid}) on {} violates per-draw bounds [0, {}]",
+                            loan.id,
+                            ev.date,
+                            ev.amount.amount_decimal()
+                        )));
+                    }
+                    allocated.insert(ev.date, Money::from_decimal(draw_oid, m.currency()));
+                }
+                allocated
+            }
+            _ => BTreeMap::new(),
+        };
 
+        for ev in active_draws {
             // Apply OID policy to determine cash inflow
             let mut cash_inflow = ev.amount;
             if let Some(oid) = &ddtl.oid_policy {
@@ -162,9 +218,14 @@ fn build_schedule(
                             Money::new(ev.amount.amount() * (1.0 - pct), ev.amount.currency())?;
                     }
                     super::spec::OidPolicy::WithheldAmount(m) => {
-                        cash_inflow = ev
-                            .amount
-                            .checked_sub(Money::new(m.amount() * draw_share, m.currency())?)?;
+                        if let Some(&alloc) = fixed_oid_by_date.get(&ev.date) {
+                            cash_inflow = ev.amount.checked_sub(alloc)?;
+                        } else if m.amount_decimal() > Decimal::ZERO {
+                            return Err(finstack_quant_core::Error::Validation(format!(
+                                "term loan '{}': missing fixed OID allocation for draw on {}",
+                                loan.id, ev.date
+                            )));
+                        }
                     }
                     super::spec::OidPolicy::SeparateBp(bp) => {
                         let pct = bp.as_f64() * 1e-4;
@@ -177,12 +238,18 @@ fn build_schedule(
                         }
                     }
                     super::spec::OidPolicy::SeparateAmount(m) => {
-                        let fee_amt = Money::new(m.amount() * draw_share, m.currency())?;
-                        if fee_amt.amount() > 0.0 {
-                            fees.push(FeeSpec::Fixed {
-                                date: ev.date,
-                                amount: fee_amt,
-                            });
+                        if let Some(&fee_amt) = fixed_oid_by_date.get(&ev.date) {
+                            if fee_amt.amount() > 0.0 {
+                                fees.push(FeeSpec::Fixed {
+                                    date: ev.date,
+                                    amount: fee_amt,
+                                });
+                            }
+                        } else if m.amount_decimal() > Decimal::ZERO {
+                            return Err(finstack_quant_core::Error::Validation(format!(
+                                "term loan '{}': missing fixed OID fee allocation for draw on {}",
+                                loan.id, ev.date
+                            )));
                         }
                     }
                 }
@@ -328,20 +395,51 @@ fn build_schedule(
     }
 
     // Merge static covenant margin steps, dynamic adjustment margin steps
-    // (which may be negative on cure), and paired PIK spread deltas. Steps after
-    // an early end stay in: they are part of the rates that size a level payment.
+    // (which may be negative on cure), and paired PIK spread deltas. Under the
+    // supported whole-parent profile (Rec 07 §5), every margin step must match
+    // an original coupon parent start rather than silently snapping forward
+    // onto the base accrual grid or dropping unmatched changes.
     let mut combined_margin_deltas = BTreeMap::<Date, Decimal>::new();
     if let Some(cov) = &loan.covenants {
         for step in &cov.margin_steps {
-            if step.date <= loan.maturity {
-                *combined_margin_deltas.entry(step.date).or_default() += step.delta_bp;
+            if !accrual_starts.contains(&step.date) {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "term loan '{}': covenant margin step effective {} does not start an \
+                     original coupon period (undisclosed forward grid snapping is rejected)",
+                    loan.id, step.date
+                )));
             }
-        }
-    }
-    for step in adjustments.margin_steps {
-        if step.date <= loan.maturity {
             *combined_margin_deltas.entry(step.date).or_default() += step.delta_bp;
         }
+    }
+    let mut adj_signs = BTreeMap::<Date, i8>::new();
+    for step in adjustments.margin_steps {
+        if !accrual_starts.contains(&step.date) {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "term loan '{}': dynamic margin step effective {} does not start an \
+                 original coupon period (undisclosed forward grid snapping is rejected)",
+                loan.id, step.date
+            )));
+        }
+        let sign = if step.delta_bp > Decimal::ZERO {
+            1
+        } else if step.delta_bp < Decimal::ZERO {
+            -1
+        } else {
+            0
+        };
+        if sign != 0 {
+            if let Some(&prev_sign) = adj_signs.get(&step.date)
+                && prev_sign != sign
+            {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "term loan '{}': contradictory opposite-sign dynamic margin steps on {}",
+                    loan.id, step.date
+                )));
+            }
+            adj_signs.insert(step.date, sign);
+        }
+        *combined_margin_deltas.entry(step.date).or_default() += step.delta_bp;
     }
     for (date, delta_bp) in pik_margin_deltas {
         *combined_margin_deltas.entry(date).or_default() += delta_bp;
@@ -654,14 +752,22 @@ pub(crate) fn build_oid_schedule(
     loan: &TermLoan,
     schedule: &CashFlowSchedule,
 ) -> finstack_quant_core::Result<OidSchedule> {
-    let include_fees = loan.oid_eir.clone().unwrap_or_default().include_fees;
+    let spec = loan.oid_eir.clone().unwrap_or_default();
     let mut flows = BTreeMap::<Date, f64>::new();
     let mut discounts = BTreeMap::<Date, f64>::new();
     let mut draws = BTreeMap::<Date, f64>::new();
     for flow in schedule.get_flows() {
         let kind = flow.get_kind();
-        let is_fee = matches!(kind, CFKind::Fee | CFKind::CommitmentFee);
-        if !kind.is_cash_settlement() || (is_fee && !include_fees) {
+        let is_fee = matches!(
+            kind,
+            CFKind::Fee
+                | CFKind::CommitmentFee
+                | CFKind::UsageFee
+                | CFKind::FacilityFee
+                | CFKind::LcFee
+                | CFKind::FrontingFee
+        );
+        if !kind.is_cash_settlement() || (is_fee && !spec.includes_kind(kind)) {
             continue;
         }
         let (date, cash) = (flow.get_date(), flow.get_amount().amount());
@@ -706,7 +812,8 @@ pub(crate) fn build_oid_eir_schedule(
         None,
         loan.yield_basis,
         loan.currency,
-        spec.include_fees,
+        &spec,
+        crate::loan_quotes::DEFAULT_EIR_TERMINAL_TOLERANCE,
     )
 }
 

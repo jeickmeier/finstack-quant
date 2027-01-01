@@ -161,10 +161,10 @@ pub struct ConvertibleBond {
     /// **Modeling scope**: a single trigger gates the ENTIRE callable life —
     /// every window in [`Self::call_put`] is subject to it. A soft-call period
     /// followed by an unconditional hard-call period is not representable
-    /// (omit the trigger to model an unconditional call). In the tree each
-    /// call is weighted by the probability that the trigger was met over the
-    /// observation window ending at the node, given the node's spot; the
-    /// realized path is not tracked.
+    /// (omit the trigger to model an unconditional call). On the one-factor
+    /// binomial lattice only single-observation triggers (`observation_days == 1`
+    /// and `required_days_above == 1`) are admitted; unresolved rolling-count
+    /// triggers fail model admission (Rec 02 §5).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub soft_call_trigger: Option<PriceTrigger>,
     /// Recorded exercise awaiting delivery, including retained coupons in
@@ -257,6 +257,52 @@ pub struct ConvertibleGreeks {
 }
 
 impl ConvertibleBond {
+    fn market_dependencies_inner(
+        &self,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<finstack_quant_valuations_core::instruments::MarketDependencies>
+    {
+        use finstack_quant_valuations_core::instruments::VolatilityDependency;
+
+        let mut deps = finstack_quant_valuations_core::instruments::MarketDependencies::new();
+        deps.add_discount_curve(self.discount_curve_id.clone());
+        if let Some(credit_curve_id) = &self.credit_curve_id {
+            deps.add_credit_curve(credit_curve_id.clone());
+        }
+        if let Some(rate_spec) = self.cashflow_spec.floating_rate_spec() {
+            if let Some(id) = &rate_spec.forward_curve_id {
+                deps.add_forward_curve(id.clone());
+            }
+            deps.add_series_id(finstack_quant_core::market_data::fixings::fixing_series_id(
+                rate_spec.index_id.as_str(),
+            ));
+        }
+        if let Some(call_put) = &self.call_put {
+            for option in call_put.calls.iter().chain(&call_put.puts) {
+                if let Some(make_whole) = &option.make_whole {
+                    deps.add_discount_curve(make_whole.reference_curve_id.clone());
+                }
+            }
+        }
+        deps.add_market_scalar_id(&self.spot_id);
+        if let Some(div_yield_id) = &self.div_yield_id {
+            deps.add_market_scalar_id(div_yield_id);
+        }
+        let reference_strike = self
+            .effective_conversion_ratio_as_of(as_of)
+            .filter(|ratio| *ratio > 0.0)
+            .map(|ratio| self.notional.amount() / ratio);
+        // Convertible volatility may be supplied either as a unitless
+        // MarketScalar or as a full surface under `vol_surface_id`.
+        deps.add_market_scalar_id(&self.vol_surface_id);
+        deps.add_volatility_dependency(VolatilityDependency::new(
+            self.vol_surface_id.clone(),
+            Some(self.spot_id.clone()),
+            reference_strike,
+        ));
+        Ok(deps)
+    }
+
     /// A recorded settlement replaces live debt only from the exercise cut.
     pub(super) fn settlement_claim(
         &self,
@@ -496,16 +542,19 @@ impl ConvertibleBond {
     ///
     /// - **None**: Returns the base conversion ratio unchanged.
     /// - **FullRatchet**: Conversion price is reduced to the lowest new issue
-    ///   price across all dilution events. The ratio is then `notional / adjusted_price`.
-    /// - **WeightedAverage**: Conversion price is adjusted using the broad-based
-    ///   weighted average formula for each event sequentially.
+    ///   price below the current conversion price across dilution events. The
+    ///   ratio is then `notional / adjusted_price`.
+    /// - **WeightedAverage**: For each down-round (`new_issue_price < current_cp`),
+    ///   conversion price is updated by the broad-based weighted average formula
+    ///   `(O * K + M * P) / (O + M)` using scaled arithmetic; up-rounds and par
+    ///   issuances (`P >= K`) leave the conversion price unchanged.
     ///
     /// # Returns
     ///
     /// The adjusted conversion ratio. Returns `None` when neither ratio nor
-    /// price is set, or when the recorded dilution events collapse the
-    /// adjusted conversion price to numerical zero (below `1e-10`), which
-    /// indicates corrupt event data; `validate` reports this case explicitly.
+    /// price is set, or when the recorded dilution events yield a non-positive
+    /// or non-finite adjusted conversion price; `validate` reports this case
+    /// explicitly.
     pub fn effective_conversion_ratio(&self) -> Option<f64> {
         self.effective_conversion_ratio_inner(None)
     }
@@ -522,6 +571,8 @@ impl ConvertibleBond {
     }
 
     fn effective_conversion_ratio_inner(&self, as_of: Option<Date>) -> Option<f64> {
+        use finstack_quant_core::math::scaled::ScaledFloat;
+
         let base_ratio = self.conversion_ratio()?;
 
         if self.conversion.dilution_events.is_empty() {
@@ -550,22 +601,27 @@ impl ConvertibleBond {
                 cp
             }
             AntiDilutionPolicy::WeightedAverage => {
-                // Broad-based weighted average formula:
-                //   new_cp = old_cp × (O + new_money / old_cp) / (O + N)
+                // Broad-based weighted average down-round formula (Rec 02 §6):
+                //   new_cp = (O * K + M * P) / (O + M)   only for P < K
+                //   unchanged                             for P >= K
                 // where:
                 //   O = shares outstanding before the event
-                //   N = new shares issued
-                //   new_money = N × new_issue_price
+                //   M = new shares issued
+                //   P = new issue price
                 let mut cp = notional / base_ratio;
                 for event in events {
                     let o = event.shares_outstanding_before;
-                    let n = event.new_shares_issued;
-                    let new_money = n * event.new_issue_price;
-
-                    if (o + n) > 0.0 {
-                        let numerator = o + new_money / cp;
-                        let denominator = o + n;
-                        cp *= numerator / denominator;
+                    let m = event.new_shares_issued;
+                    let p = event.new_issue_price;
+                    if p < cp && (o + m) > 0.0 {
+                        let numerator = ScaledFloat::new(o)
+                            .mul_scaled(ScaledFloat::new(cp))
+                            .add_scaled(ScaledFloat::new(m).mul_scaled(ScaledFloat::new(p)));
+                        let denominator = ScaledFloat::new(o).add_scaled(ScaledFloat::new(m));
+                        let Ok(next_cp) = numerator.div_scaled(denominator).checked_value() else {
+                            return None;
+                        };
+                        cp = next_cp;
                     }
                 }
                 cp
@@ -782,7 +838,11 @@ impl ConvertibleBond {
         Ok(spot)
     }
 
-    /// Calculate policy-specific equity conversion value divided by notional.
+    /// Calculate policy-specific equity conversion value divided by notional,
+    /// using dilution adjustments effective on or before `self.issue_date`.
+    ///
+    /// Prefer [`Self::parity_as_of`] whenever a valuation date `as_of` is
+    /// available so realized anti-dilution events are cut at `as_of`.
     ///
     /// # Arguments
     ///
@@ -793,13 +853,35 @@ impl ConvertibleBond {
         &self,
         market: &finstack_quant_core::market_data::context::MarketContext,
     ) -> finstack_quant_core::Result<f64> {
+        self.parity_as_of(market, self.issue_date)
+    }
+
+    /// Calculate policy-specific equity conversion value divided by notional
+    /// using anti-dilution adjustments effective on or before `as_of`.
+    ///
+    /// # Arguments
+    ///
+    /// * `market` - Market context containing `spot_id` as the current share
+    ///   price in the bond's currency.
+    /// * `as_of` - Cutoff date filtering recorded dilution events to
+    ///   `event.date <= as_of`.
+    pub fn parity_as_of(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<f64> {
         finstack_quant_valuations_core::instruments::Instrument::validate_for_pricing(self)?;
         let spot = self.spot_value(market.get_price(&self.spot_id)?)?;
 
-        pricing::calculate_parity(self, spot)
+        pricing::calculate_parity(self, spot, as_of)
     }
 
-    /// Calculate the decimal premium over policy-specific equity conversion value.
+    /// Calculate the decimal premium over policy-specific equity conversion
+    /// value, using dilution adjustments effective on or before
+    /// `self.issue_date`.
+    ///
+    /// Prefer [`Self::conversion_premium_as_of`] whenever a valuation date
+    /// `as_of` is available so realized anti-dilution events are cut at `as_of`.
     ///
     /// # Arguments
     ///
@@ -813,10 +895,31 @@ impl ConvertibleBond {
         market: &finstack_quant_core::market_data::context::MarketContext,
         bond_price: f64,
     ) -> finstack_quant_core::Result<f64> {
+        self.conversion_premium_as_of(market, bond_price, self.issue_date)
+    }
+
+    /// Calculate the decimal premium over policy-specific equity conversion
+    /// value using anti-dilution adjustments effective on or before `as_of`.
+    ///
+    /// # Arguments
+    ///
+    /// * `market` - Market context containing the current underlying share price
+    ///   in the bond's currency; missing data and invalid conversion terms fail.
+    /// * `bond_price` - Finite nonnegative total bond value in notional-currency
+    ///   units, not percent of par. Returns `bond_price / conversion_value - 1`;
+    ///   a nonpositive or non-finite conversion value fails.
+    /// * `as_of` - Cutoff date filtering recorded dilution events to
+    ///   `event.date <= as_of`.
+    pub fn conversion_premium_as_of(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        bond_price: f64,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<f64> {
         finstack_quant_valuations_core::instruments::Instrument::validate_for_pricing(self)?;
         let spot = self.spot_value(market.get_price(&self.spot_id)?)?;
 
-        let conversion_value = pricing::compute_conversion_value(self, spot)?;
+        let conversion_value = pricing::compute_conversion_value_as_of(self, spot, as_of)?;
         if !bond_price.is_finite()
             || bond_price < 0.0
             || !conversion_value.is_finite()
@@ -907,45 +1010,16 @@ impl finstack_quant_valuations_core::instruments::Instrument for ConvertibleBond
         &self,
     ) -> finstack_quant_core::Result<finstack_quant_valuations_core::instruments::MarketDependencies>
     {
-        use finstack_quant_valuations_core::instruments::VolatilityDependency;
+        self.market_dependencies_inner(self.issue_date)
+    }
 
-        let mut deps = finstack_quant_valuations_core::instruments::MarketDependencies::new();
-        deps.add_discount_curve(self.discount_curve_id.clone());
-        if let Some(credit_curve_id) = &self.credit_curve_id {
-            deps.add_credit_curve(credit_curve_id.clone());
-        }
-        if let Some(rate_spec) = self.cashflow_spec.floating_rate_spec() {
-            if let Some(id) = &rate_spec.forward_curve_id {
-                deps.add_forward_curve(id.clone());
-            }
-            deps.add_series_id(finstack_quant_core::market_data::fixings::fixing_series_id(
-                rate_spec.index_id.as_str(),
-            ));
-        }
-        if let Some(call_put) = &self.call_put {
-            for option in call_put.calls.iter().chain(&call_put.puts) {
-                if let Some(make_whole) = &option.make_whole {
-                    deps.add_discount_curve(make_whole.reference_curve_id.clone());
-                }
-            }
-        }
-        deps.add_market_scalar_id(&self.spot_id);
-        if let Some(div_yield_id) = &self.div_yield_id {
-            deps.add_market_scalar_id(div_yield_id);
-        }
-        let reference_strike = self
-            .effective_conversion_ratio()
-            .filter(|ratio| *ratio > 0.0)
-            .map(|ratio| self.notional.amount() / ratio);
-        // Convertible volatility may be supplied either as a unitless
-        // MarketScalar or as a full surface under `vol_surface_id`.
-        deps.add_market_scalar_id(&self.vol_surface_id);
-        deps.add_volatility_dependency(VolatilityDependency::new(
-            self.vol_surface_id.clone(),
-            Some(self.spot_id.clone()),
-            reference_strike,
-        ));
-        Ok(deps)
+    fn market_dependencies_at(
+        &self,
+        _market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> finstack_quant_core::Result<finstack_quant_valuations_core::instruments::MarketDependencies>
+    {
+        self.market_dependencies_inner(as_of)
     }
 
     fn base_value(
@@ -1302,6 +1376,89 @@ mod tests {
         assert_eq!(
             bond.effective_conversion_ratio_as_of(late),
             Some(notional / 20.0)
+        );
+    }
+
+    /// Rec 02 §6 independent arithmetic:
+    /// With K=50, O=100, M=20:
+    /// - down-round P=40 gives K' = (100*50 + 20*40)/(100+20) = 5800/120 = 145/3
+    /// - up-round P=80 leaves K unchanged at 50
+    /// - at-par P=50 leaves K unchanged at 50
+    #[test]
+    fn weighted_average_anti_dilution_only_adjusts_on_down_rounds() {
+        let mut bond = ConvertibleBond::example().expect("example");
+        bond.notional = Money::from((1_000_i64, Currency::USD));
+        bond.conversion.ratio = None;
+        bond.conversion.price = Some(50.0);
+        bond.conversion.anti_dilution = AntiDilutionPolicy::WeightedAverage;
+
+        let d1 = bond.issue_date + time::Duration::days(30);
+        let d2 = bond.issue_date + time::Duration::days(60);
+        let d3 = bond.issue_date + time::Duration::days(90);
+
+        // Up-round at P=80 must leave K=50 (ratio=20) unchanged.
+        bond.conversion.dilution_events = vec![DilutionEvent {
+            date: d1,
+            new_issue_price: 80.0,
+            new_shares_issued: 20.0,
+            shares_outstanding_before: 100.0,
+        }];
+        let up_ratio = bond
+            .effective_conversion_ratio_as_of(d1)
+            .expect("up-round ratio");
+        assert!((up_ratio - 20.0).abs() < 1e-12, "up_ratio={up_ratio}");
+
+        // At-par issuance P=50 leaves K=50 unchanged.
+        bond.conversion.dilution_events.push(DilutionEvent {
+            date: d2,
+            new_issue_price: 50.0,
+            new_shares_issued: 20.0,
+            shares_outstanding_before: 120.0,
+        });
+        let par_ratio = bond
+            .effective_conversion_ratio_as_of(d2)
+            .expect("par ratio");
+        assert!((par_ratio - 20.0).abs() < 1e-12, "par_ratio={par_ratio}");
+
+        // Down-round P=40 with O=100, M=20 gives K' = 145/3, ratio = 1000 / (145/3) = 3000/145.
+        bond.conversion.dilution_events = vec![DilutionEvent {
+            date: d3,
+            new_issue_price: 40.0,
+            new_shares_issued: 20.0,
+            shares_outstanding_before: 100.0,
+        }];
+        let down_ratio = bond
+            .effective_conversion_ratio_as_of(d3)
+            .expect("down-round ratio");
+        // Offline exact arithmetic (Rec 02 §6):
+        // K' = (100*50 + 20*40)/(100+20) = 145/3 = 48.333333333333336
+        // ratio' = 1000 / (145/3) = 3000/145 = 20.689655172413794
+        const EXPECTED_CP: f64 = 48.333_333_333_333_336;
+        const EXPECTED_RATIO: f64 = 20.689_655_172_413_794;
+        assert!(
+            (down_ratio - EXPECTED_RATIO).abs() < 1e-12,
+            "down_ratio={down_ratio}, expected={EXPECTED_RATIO}"
+        );
+
+        // `market_dependencies` (at issue_date) excludes future dilution at d3,
+        // while `market_dependencies_at(..., d3)` reflects the adjusted strike.
+        let deps_issue = bond.market_dependencies().expect("issue deps");
+        assert_eq!(
+            deps_issue.volatility_dependencies[0].reference_strike,
+            Some(50.0)
+        );
+        let deps_d3 = bond
+            .market_dependencies_at(
+                &finstack_quant_core::market_data::context::MarketContext::new(),
+                d3,
+            )
+            .expect("d3 deps");
+        let strike_d3 = deps_d3.volatility_dependencies[0]
+            .reference_strike
+            .expect("d3 strike");
+        assert!(
+            (strike_d3 - EXPECTED_CP).abs() < 1e-12,
+            "strike_d3={strike_d3}, expected={EXPECTED_CP}"
         );
     }
 

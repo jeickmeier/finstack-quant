@@ -368,3 +368,102 @@ fn basis_inside_the_delivery_window_has_no_implied_repo() {
         "{error}"
     );
 }
+
+/// Rec 01 §4: phase-aware interim receipts retain an ex-dividend coupon paid
+/// after delivery when `delivery` falls inside the bond's ex-coupon window
+/// (`settlement < first_ex_date <= delivery < coupon_date`), whereas a
+/// date-only `(settlement, delivery]` filter misses it.
+#[test]
+fn ex_coupon_delivery_retains_post_delivery_coupon() {
+    let as_of = date!(2025 - 07 - 15);
+    // Coupon pays 2025-08-15; with a 7-business-day ex-coupon window on USNY,
+    // first_ex_date is 2025-08-06. Deliver on 2025-08-12 (inside ex-window,
+    // before the 2025-08-15 coupon date): seller retains the 2025-08-15 coupon.
+    let mut bond_ex = quoted(
+        treasury(
+            "EX-GILT",
+            0.04,
+            date!(2023 - 08 - 15),
+            date!(2033 - 08 - 15),
+        ),
+        100.0,
+    );
+    bond_ex.settlement_convention = Some(
+        finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+            settlement_days: 0,
+            ex_coupon_days: 7,
+            ex_coupon_after_record: false,
+            ex_coupon_calendar_id: Some("weekends_only".into()),
+            settlement_calendar_id: Some("weekends_only".into()),
+        },
+    );
+    let delivery = date!(2025 - 08 - 12);
+    let contract = future(vec![(bond_ex, 1.0)], delivery, Some(100.0));
+    let mkt = market(as_of, 0.960_789_439_152_323_2, 0.301_194_211_912_202_14);
+    let basis = bond_future_basis(&contract, &mkt, as_of).expect("ex-coupon basis");
+    let row = &basis.rows[0];
+    // Delivery accrued is negative inside the ex-window; invoice = 100 + negative accrued.
+    assert!(
+        row.invoice_price < 100.0,
+        "ex-coupon delivery must have negative delivery accrued, invoice={}",
+        row.invoice_price
+    );
+    // Because the seller retains the $2.00 coupon paid 3 days after delivery,
+    // implied repo is near +4% (bond coupon yield), NOT deeply negative (~-25%).
+    let repo = row.implied_repo.expect("implied repo");
+    assert!(
+        repo > 0.02 && repo < 0.06,
+        "retained post-delivery ex-coupon must keep implied repo near coupon rate, got {repo}"
+    );
+}
+
+/// Rec 01 §8: multi-bond `ConversionFactor` with an observed mark and no
+/// `repo_curve_id` ranks deliverables by implied repo without requiring carry.
+#[test]
+fn multi_bond_conversion_factor_with_observed_mark_needs_no_repo_curve() {
+    let as_of = date!(2025 - 07 - 15);
+    let mut contract = future(
+        vec![
+            (
+                quoted(
+                    treasury(
+                        "4.5S-33",
+                        0.045,
+                        date!(2023 - 11 - 15),
+                        date!(2033 - 11 - 15),
+                    ),
+                    100.875,
+                ),
+                0.9058,
+            ),
+            (
+                quoted(
+                    treasury(
+                        "3.875S-33",
+                        0.03875,
+                        date!(2023 - 08 - 15),
+                        date!(2033 - 08 - 15),
+                    ),
+                    96.75,
+                ),
+                0.8698,
+            ),
+        ],
+        date!(2025 - 09 - 22),
+        Some(110.75),
+    );
+    contract.repo_curve_id = None;
+    let res = contract
+        .price_with_metrics(
+            &MarketContext::new(),
+            as_of,
+            &[
+                MetricId::ConversionFactor,
+                MetricId::GrossBasis,
+                MetricId::ImpliedRepo,
+            ],
+            PricingOptions::default(),
+        )
+        .expect("observed-mark CTD metrics without repo_curve_id");
+    assert_eq!(res.get_measures()[&MetricId::ConversionFactor], 0.8698);
+}

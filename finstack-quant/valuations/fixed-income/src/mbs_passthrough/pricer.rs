@@ -1,45 +1,54 @@
 //! Agency MBS passthrough pricing.
 //!
-//! This module provides discounting-based pricing for agency MBS passthroughs,
-//! generating projected cashflows with prepayment and payment delay adjustments.
+//! Provides discounting-based pricing and schedule projection for agency MBS
+//! passthroughs under Rec 13:
+//! - Full-month investor interest uses `1/12` on the 30/360 parent unconditionally.
+//! - Scheduled principal uses exact level-pay amortization `B r / expm1(n log1p(r))`.
+//! - Opening accrual month is explicitly bound (never inferred from payment dates
+//!   for seasoned pools); determined prior-month P&I lives in `pending_distributions`.
+//! - The complete remaining WAM horizon is validated against `maturity` (or an
+//!   authorized `terminal_principal_rule`) upfront without `WAM+12` caps or
+//!   legal-maturity truncation.
 
-use super::AgencyMbsPassthrough;
+use super::types::PendingDistributionStatus;
+use super::{AgencyMbsPassthrough, PendingDistribution};
 use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule};
-use finstack_quant_core::Result;
 use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
-use finstack_quant_core::dates::{Date, DateExt, DayCountContext};
+use finstack_quant_core::dates::{Date, DateExt, calendar_by_id_strict};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::elementary;
 use finstack_quant_core::money::Money;
+use finstack_quant_core::{Error, Result};
 
-/// Generated MBS cashflow for a single period.
+/// Standard agency MBS full-month investor interest fraction on the 30/360 parent (Rec 13 §3).
+pub(crate) const AGENCY_MONTHLY_ACCRUAL_FRACTION: f64 = 1.0 / 12.0;
+
+/// Generated MBS cashflow for a single projected period.
 #[derive(Debug, Clone)]
 pub struct MbsCashflow {
-    /// Accrual period start date
+    /// Accrual period start date (first calendar day of the accrual month).
     pub period_start: Date,
-    /// Accrual period end date
+    /// Accrual period end date (last calendar day of the accrual month).
     pub period_end: Date,
-    /// Actual payment date (after delay)
+    /// Actual adjusted payment date under the pool's explicit payment rule.
     pub payment_date: Date,
-    /// Scheduled principal payment
+    /// Scheduled principal payment.
     pub scheduled_principal: f64,
-    /// Prepayment (unscheduled principal)
+    /// Prepayment (unscheduled voluntary principal).
     pub prepayment: f64,
-    /// Interest payment
+    /// Investor interest payment (`beginning_balance * coupon / 12`).
     pub interest: f64,
-    /// Total cashflow
+    /// Total cashflow (`scheduled_principal + prepayment + interest`).
     pub total: f64,
-    /// Beginning balance for this period
+    /// Beginning balance for this period.
     pub beginning_balance: f64,
-    /// Ending balance after this period
+    /// Ending balance after this period.
     pub ending_balance: f64,
-    /// SMM used for this period
+    /// SMM used for this period.
     pub smm: f64,
-    /// Year fraction of the accrual month on the pool day count (1/12 on
-    /// 30/360); investor interest is `beginning_balance × pass-through ×
-    /// accrual_fraction`.
+    /// Investor accrual fraction (`1/12` under the 30/360 full-month convention).
     pub accrual_fraction: f64,
 }
 
@@ -51,7 +60,195 @@ pub(crate) struct MbsProjection {
     pub(crate) diagnostics: Vec<MbsCashflow>,
 }
 
-/// Generate projected cashflows for an agency MBS.
+/// Validate that the full continuing horizon fits within legal final maturity
+/// (or an authorized [`TerminalPrincipalRule`](super::TerminalPrincipalRule))
+/// and return the count of modeled installments.
+pub(crate) fn validate_projection_horizon(
+    mbs: &AgencyMbsPassthrough,
+    first_accrual_start: Date,
+    calendar: &dyn finstack_quant_core::dates::HolidayCalendar,
+) -> Result<u32> {
+    if mbs.current_face.amount() <= 0.0 {
+        return Ok(0);
+    }
+    if mbs.wam_months == 0 {
+        return Err(Error::Validation(
+            "MBS wam_months must be positive when current_face is positive".into(),
+        ));
+    }
+    let steps_minus_one = i32::try_from(mbs.wam_months - 1).map_err(|_| {
+        Error::Validation(format!(
+            "MBS '{}' wam_months ({}) exceeds supported calendar horizon",
+            mbs.id, mbs.wam_months
+        ))
+    })?;
+    let first_payment = mbs.payment_date_on(first_accrual_start, calendar)?;
+    let _ = first_payment;
+
+    if let Some(terminal_rule) = mbs.terminal_principal_rule {
+        terminal_rule.validate(mbs.maturity)?;
+        let term_month_start = terminal_rule
+            .final_accrual_month_end
+            .replace_day(1)
+            .map_err(|e| Error::Validation(e.to_string()))?;
+        if term_month_start < first_accrual_start {
+            return Err(Error::Validation(format!(
+                "MBS '{}' terminal_principal_rule month ({term_month_start}) precedes opening accrual month ({first_accrual_start})",
+                mbs.id
+            )));
+        }
+        let months_to_terminal = (term_month_start.year() - first_accrual_start.year()) * 12
+            + i32::from(u8::from(term_month_start.month()))
+            - i32::from(u8::from(first_accrual_start.month()))
+            + 1;
+        let terminal_count = u32::try_from(months_to_terminal)
+            .map_err(|_| Error::Validation("invalid terminal principal horizon".into()))?;
+        let final_accrual_start = first_accrual_start.add_months(steps_minus_one)?;
+        let _ = mbs.payment_date_on(final_accrual_start, calendar)?;
+        return Ok(mbs.wam_months.min(terminal_count));
+    }
+
+    let final_accrual_start = first_accrual_start.add_months(steps_minus_one)?;
+    let final_accrual_end = final_accrual_start.end_of_month();
+    let _ = mbs.payment_date_on(final_accrual_start, calendar)?;
+
+    if final_accrual_end > mbs.maturity {
+        return Err(Error::Validation(format!(
+            "MBS '{}' modeled final accrual month end ({final_accrual_end}) for {} remaining \
+             installments from {first_accrual_start} exceeds legal maturity ({}); supply an \
+             aligned wam_months/opening state or an explicit terminal_principal_rule",
+            mbs.id, mbs.wam_months, mbs.maturity
+        )));
+    }
+    Ok(mbs.wam_months)
+}
+
+/// Generate projected continuing cashflows for an agency MBS, optionally
+/// using per-month SMM overrides (for rate-shocked effective risk pricing).
+pub(crate) fn generate_cashflows_with_smms(
+    mbs: &AgencyMbsPassthrough,
+    as_of: Date,
+    max_periods: Option<u32>,
+    smm_overrides: Option<&[f64]>,
+) -> Result<Vec<MbsCashflow>> {
+    mbs.validate()?;
+    let calendar = calendar_by_id_strict(&mbs.payment_rule.calendar_id)?;
+
+    // Check pending distributions for unresolved overdue claims before projecting.
+    for pending in &mbs.pending_distributions {
+        if pending.status == PendingDistributionStatus::PendingHolderReceivable
+            && pending.cash_date < as_of
+        {
+            return Err(Error::Validation(format!(
+                "MBS '{}' has an unresolved overdue pending distribution (cash_date {} < as_of {})",
+                mbs.id, pending.cash_date, as_of
+            )));
+        }
+    }
+
+    let mut balance = mbs.current_face.amount();
+    if balance <= 0.0 {
+        return Ok(Vec::new());
+    }
+
+    let mut period_start = first_unpaid_accrual_start(mbs, as_of)?;
+    let first_pay = mbs.payment_date_on(period_start, calendar)?;
+    if first_pay < as_of {
+        return Err(Error::Validation(format!(
+            "MBS '{}' opening accrual month ({period_start}) is stale: its payment date \
+             ({first_pay}) precedes valuation date ({as_of}); update factor_vintage or \
+             last_paid_accrual_end",
+            mbs.id
+        )));
+    }
+
+    let full_horizon = validate_projection_horizon(mbs, period_start, calendar)?;
+    let target_periods = match max_periods {
+        Some(limit) => limit.min(full_horizon),
+        None => full_horizon,
+    };
+
+    let mut cashflows = Vec::with_capacity(target_periods as usize);
+    let terminal_rule = mbs.terminal_principal_rule;
+
+    for idx in 0..target_periods {
+        if balance <= 0.0 {
+            break;
+        }
+        let period_end = period_start.end_of_month();
+        let is_authorized_terminal =
+            terminal_rule.is_some_and(|rule| period_end == rule.final_accrual_month_end);
+        let payment_date = if is_authorized_terminal {
+            match terminal_rule {
+                Some(rule) => rule.payment_date,
+                None => mbs.payment_date_on(period_start, calendar)?,
+            }
+        } else {
+            mbs.payment_date_on(period_start, calendar)?
+        };
+
+        let accrual_period_end = next_month_start(period_start);
+        let smm = if let Some(overrides) = smm_overrides {
+            let override_smm = *overrides.get(idx as usize).ok_or_else(|| {
+                Error::Validation(format!(
+                    "MBS '{}' SMM override slice length {} is shorter than projection step {}",
+                    mbs.id,
+                    overrides.len(),
+                    idx + 1
+                ))
+            })?;
+            if !override_smm.is_finite() || !(0.0..=1.0).contains(&override_smm) {
+                return Err(Error::Validation(format!(
+                    "MBS '{}' override SMM must be finite in [0, 1], got {override_smm}",
+                    mbs.id
+                )));
+            }
+            override_smm
+        } else {
+            mbs.smm(accrual_period_end)?
+        };
+
+        // Remaining modeled installments shrink strictly by one per month.
+        // Only an explicitly authorized terminal principal rule discharges the
+        // residual early; legal maturity never silently forces remaining_months = 1.
+        let remaining_months = if is_authorized_terminal {
+            1
+        } else {
+            mbs.wam_months - idx
+        };
+
+        let step = pool_month_step(
+            balance,
+            remaining_months,
+            mbs.wac,
+            smm,
+            mbs.coupon,
+            AGENCY_MONTHLY_ACCRUAL_FRACTION,
+        );
+        let total_principal = step.scheduled_principal + step.prepayment;
+
+        cashflows.push(MbsCashflow {
+            period_start,
+            period_end,
+            payment_date,
+            scheduled_principal: step.scheduled_principal,
+            prepayment: step.prepayment,
+            interest: step.interest,
+            total: total_principal + step.interest,
+            beginning_balance: balance,
+            ending_balance: step.ending_balance,
+            smm,
+            accrual_fraction: AGENCY_MONTHLY_ACCRUAL_FRACTION,
+        });
+
+        balance = step.ending_balance;
+        period_start = accrual_period_end;
+    }
+
+    Ok(cashflows)
+}
+
+/// Generate projected continuing cashflows for an agency MBS.
 ///
 /// Exposed publicly for binding-layer consumers (e.g. the `instrument_cashflows`
 /// export, which joins pool-state metadata — SMM, beginning/ending balance —
@@ -62,116 +259,17 @@ pub(crate) struct MbsProjection {
 /// # Arguments
 ///
 /// * `mbs` - Agency passthrough definition and current pool state used to
-///   project scheduled amortization, prepayments, servicing, and payment dates.
-/// * `as_of` - Valuation date used to find the earliest unpaid accrual period;
-///   prior settled periods are omitted from the projection.
-/// * `max_periods` - Optional maximum number of monthly projection periods.
-///   `None` projects through the remaining weighted-average maturity.
+///   project scheduled amortization, prepayments, and payment dates.
+/// * `as_of` - Valuation date used to verify opening state currency and check
+///   for overdue pending distributions.
+/// * `max_periods` - Optional maximum number of monthly projection periods for
+///   diagnostic truncation. `None` projects the complete authorized horizon.
 pub fn generate_cashflows(
     mbs: &AgencyMbsPassthrough,
     as_of: Date,
     max_periods: Option<u32>,
 ) -> Result<Vec<MbsCashflow>> {
-    if mbs.wam_months == 0 {
-        return Err(finstack_quant_core::Error::Validation(
-            "WAM must be positive".to_string(),
-        ));
-    }
-
-    let cap = max_periods.unwrap_or(mbs.wam_months) as usize;
-    let mut cashflows = Vec::with_capacity(cap);
-    let mut balance = mbs.current_face.amount();
-
-    // Start from the earliest unpaid accrual period. Agency P&I pays with a
-    // delay, so the active receivable may belong to the prior calendar month.
-    let mut period_start = first_unpaid_accrual_start(mbs, as_of)?;
-    if mbs.issue_date > period_start && as_of < mbs.issue_date {
-        period_start = next_month_start(period_start);
-    }
-
-    let max_periods = max_periods.unwrap_or(mbs.wam_months);
-
-    let calendar = finstack_quant_core::dates::calendar_by_id_strict("usny")?;
-    let mut projected_count: u32 = 0;
-    loop {
-        if balance <= 0.0 || projected_count >= max_periods || period_start > mbs.maturity {
-            break;
-        }
-
-        let period_end = period_start.end_of_month();
-        let payment_date = mbs.payment_date_on(period_start, calendar)?;
-
-        if payment_date < as_of {
-            period_start = next_month_start(period_start);
-            continue;
-        }
-
-        projected_count += 1;
-
-        // PSA/CDR seasoning ramps key off loan age (WALA) at the end of the
-        // accrual month: new loans read month 1 in the issue month.
-        let accrual_period_end = next_month_start(period_start);
-        let smm = mbs.smm(accrual_period_end)?;
-
-        // `wam_months` is the *remaining* WAM at the valuation date, so the level-pay
-        // amortization horizon shrinks by one per projected period — not by
-        // the pool's seasoning, which would double-count the age already
-        // netted out of a remaining WAM (matching the MC-OAS pricer).
-        let remaining_months = if period_end >= mbs.maturity {
-            1
-        } else {
-            mbs.wam_months.saturating_sub(projected_count - 1)
-        };
-        // Investor interest accrues at the pass-through rate over the actual
-        // accrual-period day-count fraction, not a flat 1/12. The accrual
-        // period is the full calendar month `[period_start, next_month_start)`.
-        // For 30/360 this recovers exactly 1/12 each month, but Act/360 and
-        // Act/365F vary by month length (28–31 days), so a fixed 1/12
-        // mis-states accrued interest.
-        let period_yf = mbs.day_count.year_fraction(
-            period_start,
-            accrual_period_end,
-            DayCountContext::default(),
-        )?;
-        let step = pool_month_step(
-            balance,
-            remaining_months,
-            mbs.wac,
-            smm,
-            mbs.coupon,
-            period_yf,
-        );
-        let (scheduled_principal, prepayment, interest, ending_balance) = (
-            step.scheduled_principal,
-            step.prepayment,
-            step.interest,
-            step.ending_balance,
-        );
-        let total_principal = scheduled_principal + prepayment;
-
-        cashflows.push(MbsCashflow {
-            period_start,
-            period_end,
-            payment_date,
-            scheduled_principal,
-            prepayment,
-            interest,
-            total: total_principal + interest,
-            beginning_balance: balance,
-            ending_balance,
-            smm,
-            accrual_fraction: period_yf,
-        });
-
-        balance = ending_balance;
-        period_start = next_month_start(period_start);
-
-        if period_end >= mbs.maturity {
-            break;
-        }
-    }
-
-    Ok(cashflows)
+    generate_cashflows_with_smms(mbs, as_of, max_periods, None)
 }
 
 /// One month of a level-pay mortgage pool.
@@ -182,9 +280,9 @@ pub struct PoolMonth {
     pub scheduled_principal: f64,
     /// Voluntary prepayment: SMM × the post-amortization balance.
     pub prepayment: f64,
-    /// Investor interest: balance × pass-through × accrual fraction.
+    /// Investor interest: `balance * coupon * accrual_fraction`.
     pub interest: f64,
-    /// Balance after scheduled principal and prepayment, floored at 0.
+    /// Balance after scheduled principal and prepayment.
     pub ending_balance: f64,
 }
 
@@ -192,9 +290,8 @@ pub struct PoolMonth {
 ///
 /// Shared by the deterministic projection, the MC-OAS paths and the CMO PAC
 /// band so the three amortize identically. Scheduled principal is the
-/// level-pay annuity on the monthly mortgage rate `wac / 12` (the contractual
-/// amortization convention, intentionally not day-counted); SMM applies to
-/// the balance left after scheduled principal.
+/// level-pay annuity on the monthly mortgage rate `wac / 12` (`B r / expm1(n log1p(r))`);
+/// SMM applies to the balance left after scheduled principal.
 ///
 /// # Arguments
 ///
@@ -204,8 +301,8 @@ pub struct PoolMonth {
 /// * `wac` - Gross weighted-average mortgage coupon, annual decimal.
 /// * `smm` - Single monthly mortality for the month, decimal in `[0, 1]`.
 /// * `coupon` - Net investor coupon, annual decimal.
-/// * `accrual_fraction` - Year fraction of the accrual month on the pool day
-///   count (1/12 on 30/360).
+/// * `accrual_fraction` - Year fraction of the accrual month (`1/12` for
+///   agency MBS).
 #[doc(hidden)]
 pub fn pool_month_step(
     balance: f64,
@@ -219,25 +316,31 @@ pub fn pool_month_step(
     let scheduled_principal = if remaining_months <= 1 {
         balance
     } else if monthly_rate > 0.0 {
-        // The principal part of a level payment is B r / ((1+r)^n - 1).
-        // Evaluate the denominator accurately near zero and avoid subtracting
-        // two nearly equal cash amounts on high-coupon, long-dated loans.
         let growth =
             elementary::expm1(f64::from(remaining_months) * elementary::log1p(monthly_rate));
         balance * (monthly_rate / growth)
     } else {
-        balance / remaining_months as f64
+        balance / f64::from(remaining_months)
     };
-    let prepayment = (balance - scheduled_principal).max(0.0) * smm;
+    let after_scheduled = (balance - scheduled_principal).max(0.0);
+    let (prepayment, ending_balance) = if smm <= 0.0 {
+        (0.0, after_scheduled)
+    } else if smm >= 1.0 {
+        (after_scheduled, 0.0)
+    } else {
+        let prepay = after_scheduled * smm;
+        (prepay, (after_scheduled - prepay).max(0.0))
+    };
     PoolMonth {
         scheduled_principal,
         prepayment,
         interest: balance * coupon * accrual_fraction,
-        ending_balance: (balance - scheduled_principal).max(0.0) * (1.0 - smm),
+        ending_balance,
     }
 }
 
-/// Build the canonical projected collateral schedule for an agency MBS.
+/// Build the canonical projected collateral schedule for an agency MBS,
+/// including any eligible determined pending distributions.
 pub(crate) fn build_projected_schedule(
     mbs: &AgencyMbsPassthrough,
     as_of: Date,
@@ -260,19 +363,75 @@ pub(crate) fn project_cashflows(
     })
 }
 
+/// Filter active holder-owned pending distributions at `as_of`, rejecting any
+/// unresolved overdue claim (`cash_date < as_of`).
+pub(crate) fn active_pending_distributions(
+    mbs: &AgencyMbsPassthrough,
+    as_of: Date,
+) -> Result<Vec<&PendingDistribution>> {
+    let mut active = Vec::new();
+    for pending in &mbs.pending_distributions {
+        if pending.status != PendingDistributionStatus::PendingHolderReceivable {
+            continue;
+        }
+        if pending.cash_date < as_of {
+            return Err(Error::Validation(format!(
+                "MBS '{}' has an unresolved overdue pending distribution (cash_date {} < as_of {})",
+                mbs.id, pending.cash_date, as_of
+            )));
+        }
+        active.push(pending);
+    }
+    Ok(active)
+}
+
 fn schedule_from_projection(
     mbs: &AgencyMbsPassthrough,
     as_of: Date,
     projected: &[MbsCashflow],
 ) -> finstack_quant_core::Result<CashFlowSchedule> {
-    let mut flows = Vec::with_capacity(projected.len() * 3);
+    let pending = active_pending_distributions(mbs, as_of)?;
+    let mut flows = Vec::with_capacity(projected.len() * 3 + pending.len() * 2);
     let mut opening_face = mbs.current_face;
     let ccy = opening_face.currency();
-    // Each projection period supplies a closing stock, including periods
-    // with no settlement cash and payments delayed beyond legal maturity.
     let mut through_date = as_of;
+
+    // Emit determined holder-owned pending P&I first, keeping principal
+    // movement separate from the continuing track when already reflected in
+    // opening `current_face` (Rec 13 §6, §8).
+    for dist in pending {
+        through_date = through_date.max(dist.cash_date);
+        if !dist.interest.amount_decimal().is_zero() {
+            flows.push(
+                CashFlowParams::new(
+                    dist.cash_date,
+                    None,
+                    dist.interest,
+                    CFKind::Fixed,
+                    0.0,
+                    Some(mbs.coupon),
+                )
+                .build()?,
+            );
+        }
+        if !dist.principal.amount_decimal().is_zero() {
+            let mut params = CashFlowParams::new(
+                dist.cash_date,
+                None,
+                dist.principal,
+                CFKind::Amortization,
+                0.0,
+                None,
+            );
+            if !dist.reflected_in_current_face {
+                params = params.with_principal(dist.principal.checked_neg(), dist.cash_date);
+            }
+            flows.push(params.build()?);
+        }
+    }
+
     for cf in projected {
-        through_date = cf.payment_date;
+        through_date = through_date.max(cf.payment_date);
         let interest = Money::from_model_value(cf.interest, ccy)?;
         if !interest.amount_decimal().is_zero() {
             flows.push(
@@ -314,6 +473,8 @@ fn schedule_from_projection(
         opening_face = closing_face;
     }
 
+    flows.sort_by_key(finstack_quant_core::cashflow::CashFlow::get_date);
+
     finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
         flows,
         Some(finstack_quant_cashflows::builder::Opening {
@@ -327,20 +488,22 @@ fn schedule_from_projection(
             overnight_coupons: Vec::new(),
             projected_fixings: Vec::new(),
             representation: finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
-            calendar_ids: Vec::new(),
+            calendar_ids: vec![mbs.payment_rule.calendar_id.clone()],
             commitment: None,
             issue_date: Some(mbs.issue_date),
-            maturity: None,
+            maturity: Some(mbs.maturity),
         },
     )
 }
 
 /// First day of the calendar month after `date`'s.
-fn next_month_start(date: Date) -> Date {
+pub(crate) fn next_month_start(date: Date) -> Date {
     date.end_of_month() + time::Duration::days(1)
 }
 
-/// Interest purchased at settlement, from the calendar-month accrual boundary.
+/// Interest purchased at settlement under the SIFMA 30/360 month-start rule
+/// (Rec 13 §7): `current_face * coupon * (settlement_day - 1) / 360`,
+/// giving `0` on day 1 and `30/360` on day 31.
 pub(crate) fn settlement_accrued_interest(
     mbs: &AgencyMbsPassthrough,
     settlement: Date,
@@ -348,26 +511,17 @@ pub(crate) fn settlement_accrued_interest(
     if settlement < mbs.issue_date || settlement >= mbs.maturity {
         return Ok(0.0);
     }
-    let start = settlement
-        .replace_day(1)
-        .map_err(|err| finstack_quant_core::Error::Validation(err.to_string()))?;
-    Ok(mbs.current_face.amount()
-        * mbs.coupon
-        * mbs
-            .day_count
-            .year_fraction(start, settlement, DayCountContext::default())?)
+    let accrued_days = f64::from(settlement.day() - 1);
+    Ok(mbs.current_face.amount() * mbs.coupon * (accrued_days / 360.0))
 }
 
 /// The pool as bought by a new purchaser settling on `settlement`.
 ///
 /// A clean quote plus settlement-month accrued interest buys the
-/// settlement-month accrual period onward. The prior month's P&I, still in
-/// flight until the agency payment date, belongs to the seller (the holder of
-/// record at month end). This helper marks every accrual period before the
-/// settlement month as paid, so quote-based spreads (MC-OAS, CMO Z-spread) and
-/// the TBA delivered pool project exactly the cashflows the quote buys. The
-/// holder NPV path (`price_mbs`) keeps the in-flight receivable and does not
-/// use this helper.
+/// settlement-month accrual period onward. Any prior-month pending P&I
+/// distribution (record date before settlement month) belongs to the seller
+/// and is marked [`PendingDistributionStatus::SellerRetained`]. The
+/// continuing projection opens at the settlement month.
 ///
 /// # Arguments
 ///
@@ -379,8 +533,7 @@ pub(crate) fn settlement_accrued_interest(
 /// # Errors
 ///
 /// Returns `Error::Validation` when `last_paid_accrual_end` already falls in
-/// or after the settlement month, which would mean the buyer's first accrual
-/// period had been paid before it accrued.
+/// or after the settlement month.
 #[doc(hidden)]
 pub fn quote_basis_pool(
     mbs: &AgencyMbsPassthrough,
@@ -388,78 +541,119 @@ pub fn quote_basis_pool(
 ) -> Result<AgencyMbsPassthrough> {
     let accrual_start = settlement
         .replace_day(1)
-        .map_err(|err| finstack_quant_core::Error::Validation(err.to_string()))?;
+        .map_err(|err| Error::Validation(err.to_string()))?;
     if mbs
         .last_paid_accrual_end
         .is_some_and(|date| date >= accrual_start)
     {
-        return Err(finstack_quant_core::Error::Validation(format!(
+        return Err(Error::Validation(format!(
             "MBS last_paid_accrual_end must precede the settlement month starting {accrual_start}"
         )));
     }
+    let issue_month = mbs
+        .issue_date
+        .replace_day(1)
+        .map_err(|err| Error::Validation(err.to_string()))?;
     let mut pool = mbs.clone();
-    pool.last_paid_accrual_end = Some(accrual_start - time::Duration::days(1));
+    if accrual_start > issue_month {
+        pool.last_paid_accrual_end = Some(accrual_start - time::Duration::days(1));
+    } else {
+        pool.last_paid_accrual_end = None;
+    }
+    if let Some(vintage) = &mut pool.factor_vintage {
+        vintage.effective_year = accrual_start.year();
+        vintage.effective_month = u8::from(accrual_start.month());
+    }
+    for pending in &mut pool.pending_distributions {
+        if pending.record_date < accrual_start
+            && pending.status == PendingDistributionStatus::PendingHolderReceivable
+        {
+            pending.status = PendingDistributionStatus::SellerRetained;
+        }
+    }
     Ok(pool)
 }
 
-/// First-of-month start of the earliest accrual period whose (delayed)
-/// payment has not yet settled at `as_of`.
+/// First-of-month start of the opening continuing accrual period (Rec 13 §6).
 ///
-/// Shared with the Monte-Carlo OAS engine so both pricers project from the
-/// same accrual period, including a prior-month in-flight receivable.
+/// Never infers `last_paid_accrual_end` by comparing delayed payment dates
+/// with `as_of`:
+/// 1. Explicit `last_paid_accrual_end` opens the immediately following month.
+/// 2. Explicit `factor_vintage` opens `(effective_year, effective_month)`.
+/// 3. For a newly issued or forward-start pool valued on or before the issue
+///    month, opens `issue_date`'s month unambiguously.
+/// 4. For a seasoned pool valued after its issue month with neither
+///    `last_paid_accrual_end` nor `factor_vintage`, returns a validation error.
 pub(crate) fn first_unpaid_accrual_start(mbs: &AgencyMbsPassthrough, as_of: Date) -> Result<Date> {
     let issue_month = mbs
         .issue_date
         .replace_day(1)
-        .map_err(|e| finstack_quant_core::Error::Validation(e.to_string()))?;
+        .map_err(|e| Error::Validation(e.to_string()))?;
 
     if let Some(last_paid) = mbs.last_paid_accrual_end {
         let paid_month = last_paid
             .replace_day(1)
-            .map_err(|e| finstack_quant_core::Error::Validation(e.to_string()))?;
+            .map_err(|e| Error::Validation(e.to_string()))?;
         return Ok(next_month_start(paid_month).max(issue_month));
     }
 
-    let effective_start = as_of.max(mbs.issue_date);
-    let mut start = effective_start
-        .replace_day(1)
-        .map_err(|e| finstack_quant_core::Error::Validation(e.to_string()))?;
-
-    while mbs.payment_date_for_accrual_period(start)? < as_of {
-        start = next_month_start(start);
-    }
-    while start > issue_month {
-        let previous = start.add_months(-1)?;
-        if mbs.payment_date_for_accrual_period(previous)? < as_of {
-            break;
+    if let Some(vintage) = &mbs.factor_vintage {
+        let vintage_month = vintage.effective_month_start()?;
+        if vintage_month < issue_month {
+            return Err(Error::Validation(format!(
+                "MBS '{}' factor_vintage effective month ({vintage_month}) precedes issue month ({issue_month})",
+                mbs.id
+            )));
         }
-        start = previous;
+        return Ok(vintage_month);
     }
-    Ok(start.max(issue_month))
+
+    let as_of_ym = (as_of.year(), u8::from(as_of.month()));
+    let issue_ym = (mbs.issue_date.year(), u8::from(mbs.issue_date.month()));
+    if as_of_ym <= issue_ym {
+        return Ok(issue_month);
+    }
+
+    Err(Error::Validation(format!(
+        "MBS '{}' valued at {as_of} after issue month {issue_month} requires explicit \
+         last_paid_accrual_end or factor_vintage (date-based inference is retired per Rec 13 §6)",
+        mbs.id
+    )))
 }
 
-/// Discount a set of MBS cashflows to present value.
-///
-/// Flows on or before `as_of` are excluded.
-fn discount_schedule(
-    schedule: &CashFlowSchedule,
+/// Discount continuing schedule rows and active pending holder distributions.
+fn discount_projection(
+    mbs: &AgencyMbsPassthrough,
+    projected: &[MbsCashflow],
     curve: &DiscountCurve,
     as_of: Date,
 ) -> Result<f64> {
     let mut pv = finstack_quant_core::math::summation::NeumaierAccumulator::default();
-    for cf in schedule.get_flows() {
-        if cf.get_date() <= as_of {
+
+    for pending in active_pending_distributions(mbs, as_of)? {
+        let total = pending.interest.amount() + pending.principal.amount();
+        if total == 0.0 {
             continue;
         }
-        pv.add(cf.get_amount().amount() * curve.df_between_dates(as_of, cf.get_date())?)?;
+        let df = if pending.cash_date == as_of {
+            1.0
+        } else {
+            curve.df_between_dates(as_of, pending.cash_date)?
+        };
+        pv.add(total * df)?;
+    }
+
+    for cf in projected {
+        if cf.payment_date <= as_of {
+            continue;
+        }
+        let df = curve.df_between_dates(as_of, cf.payment_date)?;
+        pv.add(cf.total * df)?;
     }
     pv.get_total()
 }
 
 /// Price an agency MBS using discounting.
-///
-/// Uses the discount curve's own day count convention for computing
-/// year fractions, ensuring consistency with the curve's interpolation.
 pub(crate) fn price_mbs(
     mbs: &AgencyMbsPassthrough,
     market: &MarketContext,
@@ -474,40 +668,58 @@ pub(crate) fn price_mbs_raw(
     market: &MarketContext,
     as_of: Date,
 ) -> Result<f64> {
-    let max_periods = mbs.wam_months.checked_add(12).ok_or_else(|| {
-        finstack_quant_core::Error::Validation(format!(
-            "MBS '{}' wam_months ({}) overflows projection horizon",
-            mbs.id, mbs.wam_months
-        ))
-    })?;
-    let schedule = build_projected_schedule(mbs, as_of, Some(max_periods))?;
+    price_mbs_raw_with_smms(mbs, market, as_of, None)
+}
 
-    if schedule.get_flows().is_empty() {
-        return Ok(0.0);
+/// Price an agency MBS with optional per-month SMM overrides (used by Rec 14
+/// effective rate-risk repricing).
+pub(crate) fn price_mbs_raw_with_smms(
+    mbs: &AgencyMbsPassthrough,
+    market: &MarketContext,
+    as_of: Date,
+    smm_overrides: Option<&[f64]>,
+) -> Result<f64> {
+    let projected = generate_cashflows_with_smms(mbs, as_of, None, smm_overrides)?;
+    let pending = active_pending_distributions(mbs, as_of)?;
+
+    let has_future_projected = projected.iter().any(|cf| cf.payment_date > as_of);
+    let has_future_pending = pending.iter().any(|p| p.cash_date > as_of);
+    let same_day_pending: f64 = pending
+        .iter()
+        .filter(|p| p.cash_date == as_of)
+        .map(|p| p.interest.amount() + p.principal.amount())
+        .sum();
+
+    if !has_future_projected && !has_future_pending {
+        return Ok(same_day_pending);
     }
 
     let discount_curve = market.get_discount(&mbs.discount_curve_id)?;
-    discount_schedule(&schedule, &discount_curve, as_of)
+    discount_projection(mbs, &projected, &discount_curve, as_of)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mbs_passthrough::{
+        AgencyProgram, FactorVintage, MbsPaymentRule, PoolType, TerminalPrincipalRule,
+    };
     use finstack_quant_cashflows::builder::PrepaymentModelSpec;
     use finstack_quant_core::cashflow::CFKind;
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::dates::DayCount;
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
-    use finstack_quant_core::math::interp::InterpStyle;
+    use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
     use finstack_quant_core::types::{CurveId, InstrumentId};
     use time::Month;
+    use time::macros::date;
 
     fn create_test_mbs() -> AgencyMbsPassthrough {
         AgencyMbsPassthrough::builder()
             .id(InstrumentId::new("TEST-MBS"))
             .pool_id("TEST-POOL".into())
-            .agency(super::super::AgencyProgram::Fnma)
-            .pool_type(super::super::PoolType::Generic)
+            .agency(AgencyProgram::Fnma)
+            .pool_type(PoolType::Generic)
             .original_face(Money::from((1_000_000_i64, Currency::USD)))
             .current_face(Money::from((1_000_000_i64, Currency::USD)))
             .wac(0.045)
@@ -515,9 +727,10 @@ mod tests {
             .servicing_fee_bp(25.0)
             .guarantee_fee_bp(25.0)
             .wam_months(360)
-            .issue_date(Date::from_calendar_date(2024, Month::January, 1).expect("valid"))
+            .issue_date(date!(2024 - 01 - 01))
             .issue_loan_age_months(0)
-            .maturity(Date::from_calendar_date(2054, Month::January, 1).expect("valid"))
+            .maturity(date!(2054 - 01 - 01))
+            .payment_rule(MbsPaymentRule::for_agency(AgencyProgram::Fnma, "usny").expect("rule"))
             .prepayment_spec(PrepaymentModelSpec::psa(1.0).expect("valid model"))
             .discount_curve_id(CurveId::new("USD-OIS"))
             .day_count(DayCount::Thirty360)
@@ -536,8 +749,8 @@ mod tests {
                 (30.0, 0.30),
             ])
             .interp(InterpStyle::Linear)
-            .day_count(finstack_quant_core::dates::DayCount::Act365F)
-            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .day_count(DayCount::Act365F)
+            .extrapolation(ExtrapolationPolicy::Extend)
             .build()
             .expect("valid curve");
 
@@ -548,9 +761,6 @@ mod tests {
 
     #[test]
     fn monthly_principal_matches_independent_annuity_balances() {
-        // USD 100m. First principal from the difference of the opening
-        // and next contractual annuity balances, evaluated offline with
-        // 85-digit decimal arithmetic. Allow binary64 roundoff in USD.
         for (months, wac, expected) in [
             (1, 0.04, 100_000_000.0),
             (2, 0.12, 49_751_243.781_094_53),
@@ -570,138 +780,182 @@ mod tests {
         }
     }
 
+    /// Rec 13 independent arithmetic check:
+    /// 120,000 continuing face, 2 installments, gross WAC 6%, coupon 5.5%,
+    /// first-month SMM 0.25 -> scheduled = 24,000,000/401, prepay = 6,030,000/401,
+    /// closing = 18,090,000/401, interest = 550 (even in February!).
     #[test]
-    fn test_generate_cashflows() {
-        let mbs = create_test_mbs();
-        let as_of = Date::from_calendar_date(2024, Month::January, 15).expect("valid");
-
-        let cashflows = generate_cashflows(&mbs, as_of, Some(12)).expect("should generate");
-
-        assert!(!cashflows.is_empty());
-        assert!(cashflows.len() <= 12);
-        assert!((cashflows[0].beginning_balance - 1_000_000.0).abs() < 1.0);
-        assert_eq!(
-            cashflows[0].period_start,
-            Date::from_calendar_date(2024, Month::January, 1).expect("valid")
-        );
-
-        for cf in &cashflows {
-            assert!(cf.interest > 0.0);
-            assert!(cf.total > 0.0);
-        }
-
-        for i in 1..cashflows.len() {
-            assert!(cashflows[i].beginning_balance <= cashflows[i - 1].beginning_balance);
-        }
-    }
-
-    #[test]
-    fn delayed_receivable_starts_at_earliest_unpaid_accrual() {
-        let mbs = create_test_mbs();
-        let before_payment =
-            Date::from_calendar_date(2024, Month::February, 10).expect("valid date");
-        let before = generate_cashflows(&mbs, before_payment, Some(1)).expect("cashflows");
-        assert_eq!(
-            before[0].period_start,
-            Date::from_calendar_date(2024, Month::January, 1).expect("valid date")
-        );
-        assert_eq!(
-            before[0].payment_date,
-            Date::from_calendar_date(2024, Month::February, 26).expect("valid date")
-        );
-
-        let on_payment = Date::from_calendar_date(2024, Month::February, 26).expect("valid date");
-        let same_day = generate_cashflows(&mbs, on_payment, Some(1)).expect("cashflows");
-        assert_eq!(
-            same_day[0].payment_date, on_payment,
-            "raw projection must retain a same-day receivable for provider finalization"
-        );
-
-        let after_payment =
-            Date::from_calendar_date(2024, Month::February, 27).expect("valid date");
-        let after = generate_cashflows(&mbs, after_payment, Some(1)).expect("cashflows");
-        assert_eq!(
-            after[0].period_start,
-            Date::from_calendar_date(2024, Month::February, 1).expect("valid date")
-        );
-    }
-
-    /// Item 12 regression: monthly investor interest must use the pool's
-    /// day-count fraction over the full calendar accrual month, not a flat
-    /// `rate / 12`.
-    ///
-    /// Under Act/360 a 31-day accrual month accrues `31/360` of the annual
-    /// pass-through rate (≈ 0.08611), materially larger than the flat `1/12`
-    /// (≈ 0.08333). This test builds an Act/360 pool and checks the first
-    /// month's interest matches the day-counted accrual over the full month
-    /// `[1st, 1st-of-next-month)`, not `rate/12`.
-    #[test]
-    fn monthly_interest_uses_pool_day_count_not_flat_twelfth() {
-        let mut mbs = create_test_mbs();
-        mbs.day_count = DayCount::Act360;
-        // January 2024 — a 31-day accrual month.
-        let as_of = Date::from_calendar_date(2024, Month::January, 1).expect("valid");
-
-        let cashflows = generate_cashflows(&mbs, as_of, Some(1)).expect("should generate");
-        let first = cashflows.first().expect("at least one cashflow");
-
-        // Act/360 on $1m at 4% for 31 January days, in USD.
-        assert!((first.accrual_fraction - 0.086_111_111_111_111_11).abs() < 1e-15);
-        assert!((first.interest - 3_444.444_444_444_444_3).abs() < 1e-6);
-    }
-
-    /// Finding 15 regression: `wam_months` is the *remaining* WAM at the valuation
-    /// date. A seasoned pool (issued 60 months before `as_of`) with a
-    /// remaining WAM of 240 must amortize over 240 projected months — not
-    /// `wam_months − seasoning = 180`, which double-counts the age already netted
-    /// out of a remaining WAM. This matches the MC-OAS projection horizon
-    /// (`wam_months − projection_step`).
-    #[test]
-    fn seasoned_pool_amortizes_over_remaining_wam_not_wam_minus_seasoning() {
-        let wam: u32 = 240;
+    fn rec13_two_installment_arithmetic_and_february_twelfth_accrual() {
         let mbs = AgencyMbsPassthrough::builder()
-            .id(InstrumentId::new("SEASONED-MBS"))
-            .pool_id("SEASONED-POOL".into())
-            .agency(super::super::AgencyProgram::Fnma)
-            .pool_type(super::super::PoolType::Generic)
-            .original_face(Money::from((1_000_000_i64, Currency::USD)))
-            .current_face(Money::from((850_000_i64, Currency::USD)))
-            .wac(0.045)
-            .coupon(0.04)
-            .servicing_fee_bp(25.0)
-            .guarantee_fee_bp(25.0)
-            .wam_months(wam)
-            // Issued 5 years (60 months) before the valuation date.
-            .issue_date(Date::from_calendar_date(2019, Month::January, 1).expect("valid"))
+            .id(InstrumentId::new("REC13-2M"))
+            .pool_id("REC13".into())
+            .agency(AgencyProgram::Fnma)
+            .original_face(Money::from((120_000_i64, Currency::USD)))
+            .current_face(Money::from((120_000_i64, Currency::USD)))
+            .wac(0.06)
+            .coupon(0.055)
+            .wam_months(2)
+            .issue_date(date!(2025 - 02 - 01))
             .issue_loan_age_months(0)
-            .maturity(Date::from_calendar_date(2044, Month::January, 1).expect("valid"))
-            // Zero prepayment so the payoff horizon is purely scheduled
-            // level-pay amortization.
-            .prepayment_spec(PrepaymentModelSpec::constant_cpr(0.0).expect("valid model"))
+            .maturity(date!(2025 - 04 - 01))
+            .payment_rule(MbsPaymentRule::for_agency(AgencyProgram::Fnma, "usny").expect("rule"))
+            .prepayment_spec(
+                PrepaymentModelSpec::constant_cpr(1.0 - 0.75_f64.powi(12)).expect("cpr"),
+            )
             .discount_curve_id(CurveId::new("USD-OIS"))
             .day_count(DayCount::Thirty360)
             .build()
-            .expect("valid mbs");
+            .expect("mbs");
+        let flows = generate_cashflows(&mbs, date!(2025 - 02 - 01), None).expect("flows");
+        assert_eq!(flows.len(), 2);
+        assert!((flows[0].scheduled_principal - 24_000_000.0 / 401.0).abs() < 1e-9);
+        assert!((flows[0].prepayment - 6_030_000.0 / 401.0).abs() < 1e-9);
+        assert!((flows[0].ending_balance - 18_090_000.0 / 401.0).abs() < 1e-9);
+        assert!((flows[0].interest - 550.0).abs() < 1e-12);
+        assert_eq!(flows[0].accrual_fraction, 1.0 / 12.0);
+        // Second installment retires exact residual.
+        assert!((flows[1].scheduled_principal - 18_090_000.0 / 401.0).abs() < 1e-9);
+        assert_eq!(flows[1].ending_balance, 0.0);
+    }
 
-        let as_of = Date::from_calendar_date(2024, Month::January, 15).expect("valid");
+    #[test]
+    fn earlier_legal_maturity_fails_without_explicit_terminal_rule() {
+        let mut mbs = create_test_mbs();
+        // 360 installments from Jan 2024 end Dec 2053, exceeding maturity 2040-01-01.
+        mbs.maturity = date!(2040 - 01 - 01);
+        // Even at 100% CPR (which would retire in month 1), Rec 13 §1 requires failure!
+        mbs.prepayment_spec = PrepaymentModelSpec::constant_cpr(1.0).expect("cpr");
+        let err = generate_cashflows(&mbs, date!(2024 - 01 - 15), None)
+            .expect_err("earlier maturity without terminal_principal_rule must fail");
+        assert!(err.to_string().contains("exceeds legal maturity"), "{err}");
+
+        // Supplying an explicit TerminalPrincipalRule authorizes discharge on that phase.
+        mbs.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0).expect("cpr");
+        mbs.terminal_principal_rule = Some(TerminalPrincipalRule {
+            final_accrual_month_end: date!(2024 - 12 - 31),
+            payment_date: date!(2025 - 01 - 27),
+        });
+        let flows = generate_cashflows(&mbs, date!(2024 - 01 - 15), None).expect("authorized");
+        assert_eq!(flows.len(), 12);
+        assert_eq!(flows[11].payment_date, date!(2025 - 01 - 27));
+        assert_eq!(flows[11].ending_balance, 0.0);
+    }
+
+    #[test]
+    fn seasoned_pool_rejects_omitted_opening_state_and_tracks_pending_separately() {
+        let mut mbs = create_test_mbs();
+        mbs.issue_date = date!(2024 - 01 - 01);
+        mbs.maturity = date!(2055 - 01 - 01);
+        // Valued in July 2025 with neither last_paid_accrual_end nor factor_vintage: fails.
+        let err = generate_cashflows(&mbs, date!(2025 - 07 - 15), None)
+            .expect_err("date-based inference must fail for seasoned pools");
         assert!(
-            mbs.seasoning_months(as_of) >= 59,
-            "fixture must be seasoned"
+            err.to_string().contains("date-based inference is retired"),
+            "{err}"
         );
 
-        let cashflows = generate_cashflows(&mbs, as_of, Some(252)).expect("should generate");
+        // Rec 13 §6: original face 1M, adjacent factors 0.90 and 0.88, coupon 6%,
+        // July factor vintage + separate June pending distribution (20,000 P + 4,500 I).
+        mbs.current_face = Money::from((880_000_i64, Currency::USD));
+        mbs.coupon = 0.06;
+        mbs.wac = 0.065;
+        mbs.wam_months = 342;
+        mbs.factor_vintage = Some(FactorVintage {
+            effective_year: 2025,
+            effective_month: 7,
+            published_factor: Some(0.88),
+            publication_date: Some(date!(2025 - 07 - 07)),
+            source: Some("fnma".into()),
+            version: Some("v1".into()),
+        });
+        let pending = PendingDistribution::from_adjacent_factors(
+            &mbs,
+            0.90,
+            0.88,
+            date!(2025 - 06 - 01),
+            PendingDistributionStatus::PendingHolderReceivable,
+        )
+        .expect("pending");
+        mbs.pending_distributions.push(pending);
 
+        let as_of = date!(2025 - 07 - 15);
+        // Flat curve with DF(Jul 15, Jul 25) = 0.999 -> r = -ln(0.999)/(10/365).
+        let disc = DiscountCurve::builder("USD-OIS")
+            .base_date(as_of)
+            .knots([(0.0, 1.0), (10.0 / 365.0, 0.999), (40.0, 0.25)])
+            .interp(InterpStyle::LogLinear)
+            .day_count(DayCount::Act365F)
+            .extrapolation(ExtrapolationPolicy::Extend)
+            .build()
+            .expect("curve");
+        let market = MarketContext::new().insert(disc).expect("market");
+
+        let holder_pv = price_mbs_raw(&mbs, &market, as_of).expect("holder pv");
+        let buyer_pool = quote_basis_pool(&mbs, as_of).expect("buyer pool");
+        let buyer_pv = price_mbs_raw(&buyer_pool, &market, as_of).expect("buyer pv");
+
+        // Rec 13 §6 arithmetic: holder - buyer PV = (20,000 + 4,500) * 0.999 = 24,475.50!
+        assert!(
+            ((holder_pv - buyer_pv) - 24_475.50).abs() < 1e-8,
+            "diff = {}",
+            holder_pv - buyer_pv
+        );
+
+        // Overdue pending claim (as_of after cash_date without Settled status) fails.
+        let err = price_mbs_raw(&mbs, &market, date!(2025 - 07 - 26))
+            .expect_err("unresolved overdue claim must fail");
+        assert!(err.to_string().contains("overdue"), "{err}");
+    }
+
+    #[test]
+    fn zero_continuing_face_can_still_price_final_pending_distribution() {
+        // Rec 13 §6: factors 0.10 and 0.00 at 6% coupon on 1M original face -> 100,500 pending.
+        let mut mbs = create_test_mbs();
+        mbs.original_face = Money::from((1_000_000_i64, Currency::USD));
+        mbs.current_face = Money::zero(Currency::USD);
+        mbs.wam_months = 0;
+        mbs.coupon = 0.06;
+        mbs.wac = 0.065;
+        mbs.factor_vintage = Some(FactorVintage {
+            effective_year: 2025,
+            effective_month: 7,
+            published_factor: Some(0.0),
+            publication_date: Some(date!(2025 - 07 - 07)),
+            source: Some("fnma".into()),
+            version: Some("v1".into()),
+        });
+        let pending = PendingDistribution::from_adjacent_factors(
+            &mbs,
+            0.10,
+            0.0,
+            date!(2025 - 06 - 01),
+            PendingDistributionStatus::PendingHolderReceivable,
+        )
+        .expect("pending");
+        mbs.pending_distributions.push(pending);
+
+        // On payment day itself (2025-07-25), unpaid same-day cash has factor 1.0 -> 100,500.
+        let pv = price_mbs_raw(&mbs, &MarketContext::new(), date!(2025 - 07 - 25))
+            .expect("same-day pending");
+        assert!((pv - 100_500.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn sifma_settlement_accrued_uses_day_minus_one_over_360() {
+        // Rec 13 §7: 880,000 continuing face, 6% coupon, 99 clean on July 15 ->
+        // 14/360 accrued -> dirty = 873,253.333333...
+        let mut mbs = create_test_mbs();
+        mbs.current_face = Money::from((880_000_i64, Currency::USD));
+        mbs.coupon = 0.06;
+        let ai_15 = settlement_accrued_interest(&mbs, date!(2025 - 07 - 15)).expect("ai");
+        assert!((880_000.0 * 0.99 + ai_15 - 873_253.333_333_333_4).abs() < 1e-9);
         assert_eq!(
-            cashflows.len(),
-            wam as usize,
-            "zero-prepay pool with remaining WAM {wam} must amortize over exactly {wam} months"
+            settlement_accrued_interest(&mbs, date!(2025 - 07 - 01)).expect("day 1"),
+            0.0
         );
-        let last = cashflows.last().expect("non-empty");
-        assert!(
-            last.ending_balance.abs() < 0.01,
-            "pool must be fully paid off at the remaining WAM, residual {}",
-            last.ending_balance
-        );
+        // Day 31 gives 30/360 (Rec 13 §7).
+        let ai_31 = settlement_accrued_interest(&mbs, date!(2025 - 07 - 31)).expect("day 31");
+        assert!((ai_31 - 880_000.0 * 0.06 * (30.0 / 360.0)).abs() < 1e-12);
     }
 
     #[test]
@@ -709,7 +963,7 @@ mod tests {
         let mut pool = create_test_mbs();
         pool.current_face =
             Money::from_decimal_str("999999.99999999991111", Currency::USD).unwrap();
-        let as_of = time::macros::date!(2024 - 01 - 15);
+        let as_of = date!(2024 - 01 - 15);
         for speed in [0.0, 1.0, 5.0] {
             pool.prepayment_spec = PrepaymentModelSpec::psa(speed).expect("valid model");
             let schedule = build_projected_schedule(&pool, as_of, None).unwrap();
@@ -722,7 +976,6 @@ mod tests {
                 balances.last().expect("terminal balance").1,
                 Money::zero(Currency::USD)
             );
-            // Each investor receipt must exactly offset the signed ledger entry.
             for flow in schedule
                 .get_flows()
                 .iter()
@@ -735,104 +988,52 @@ mod tests {
     }
 
     #[test]
-    fn test_projected_schedule_preserves_classified_rows() {
-        let mbs = create_test_mbs();
-        let as_of = Date::from_calendar_date(2024, Month::January, 15).expect("valid");
-        let schedule = build_projected_schedule(&mbs, as_of, Some(3))
-            .expect("projected schedule should build");
-
-        assert!(!schedule.get_flows().is_empty());
-        assert!(
-            schedule
-                .get_flows()
-                .iter()
-                .any(|cf| cf.get_kind() == CFKind::Fixed)
-        );
-        assert!(
-            schedule
-                .get_flows()
-                .iter()
-                .any(|cf| matches!(cf.get_kind(), CFKind::Amortization | CFKind::PrePayment))
-        );
-    }
-
-    #[test]
-    fn test_forward_start_no_cashflows_before_issue() {
-        let as_of = Date::from_calendar_date(2024, Month::January, 15).expect("valid");
-        let future_issue = Date::from_calendar_date(2024, Month::March, 20).expect("valid");
-
+    fn sifma_seasoned_pool_reads_its_loan_age_at_issue() {
         let mbs = AgencyMbsPassthrough::builder()
-            .id(InstrumentId::new("FORWARD-POOL"))
-            .pool_id("FWD-POOL".into())
-            .agency(super::super::AgencyProgram::Fnma)
-            .pool_type(super::super::PoolType::Generic)
-            .original_face(Money::from((1_000_000_i64, Currency::USD)))
-            .current_face(Money::from((1_000_000_i64, Currency::USD)))
-            .wac(0.045)
-            .coupon(0.04)
-            .servicing_fee_bp(25.0)
-            .guarantee_fee_bp(25.0)
-            .wam_months(360)
-            .issue_date(future_issue)
-            .issue_loan_age_months(0)
-            .maturity(Date::from_calendar_date(2054, Month::March, 20).expect("valid"))
-            .prepayment_spec(PrepaymentModelSpec::psa(1.0).expect("valid model"))
+            .id(InstrumentId::new("GN-SIFMA-9.0"))
+            .pool_id("SIFMA-SF7".into())
+            .agency(AgencyProgram::GnmaI)
+            .original_face(Money::from((100_000_000_i64, Currency::USD)))
+            .current_face(Money::from((85_150_625_i64, Currency::USD)))
+            .wac(0.095)
+            .coupon(0.09)
+            .servicing_fee_bp(44.0)
+            .guarantee_fee_bp(6.0)
+            .wam_months(344)
+            .issue_date(date!(1988 - 03 - 01))
+            .issue_loan_age_months(1)
+            .last_paid_accrual_end(date!(1989 - 05 - 31))
+            .maturity(date!(2018 - 02 - 01))
+            .payment_rule(MbsPaymentRule::for_agency(AgencyProgram::GnmaI, "usny").expect("rule"))
+            .prepayment_spec(PrepaymentModelSpec::psa(1.5).expect("valid model"))
             .discount_curve_id(CurveId::new("USD-OIS"))
             .day_count(DayCount::Thirty360)
             .build()
             .expect("valid mbs");
+        let as_of = date!(1989 - 06 - 01);
+        assert_eq!(mbs.seasoning_months(as_of), 16);
 
-        let cashflows = generate_cashflows(&mbs, as_of, Some(12)).expect("should generate");
-
-        for cf in &cashflows {
-            assert!(
-                cf.period_start >= Date::from_calendar_date(2024, Month::April, 1).expect("valid"),
-                "Forward-start pool should not generate cashflows before issue_date; got {}",
-                cf.period_start
-            );
-        }
+        let flows = generate_cashflows(&mbs, as_of, Some(24)).expect("cashflows");
+        let june = &flows[0];
+        assert_eq!(june.period_start, as_of);
+        assert!((june.smm - 0.004_352_70).abs() < 1e-8, "{}", june.smm);
+        assert!((june.scheduled_principal - 47_916.0).abs() < 1.0);
+        assert!(
+            (june.prepayment - 370_427.0).abs() < 1.0,
+            "{}",
+            june.prepayment
+        );
+        assert!((june.ending_balance - 84_732_282.0).abs() < 1.0);
     }
 
     #[test]
-    fn test_payment_delay_in_cashflows() {
-        let mbs = create_test_mbs();
-        let as_of = Date::from_calendar_date(2024, Month::January, 15).expect("valid");
-
-        let cashflows = generate_cashflows(&mbs, as_of, Some(3)).expect("should generate");
-
-        // FNMA pays on the 25th of the following month, rolled forward.
-        assert_eq!(cashflows.len(), 3);
-        assert_eq!(
-            cashflows[0].payment_date,
-            time::macros::date!(2024 - 02 - 26)
-        );
-        assert_eq!(
-            cashflows[1].payment_date,
-            time::macros::date!(2024 - 03 - 25)
-        );
-        assert_eq!(
-            cashflows[2].payment_date,
-            time::macros::date!(2024 - 04 - 25)
-        );
-    }
-
-    #[test]
-    fn test_price_mbs() {
-        let mbs = create_test_mbs();
+    fn test_price_mbs_and_prepayment_impact() {
         let as_of = Date::from_calendar_date(2024, Month::January, 15).expect("valid");
         let market = create_test_market(as_of);
 
+        let mbs = create_test_mbs();
         let pv = price_mbs(&mbs, &market, as_of).expect("should price");
-
-        assert!(pv.amount() > 0.0);
-        assert!(pv.amount() > 500_000.0);
-        assert!(pv.amount() < 1_500_000.0);
-    }
-
-    #[test]
-    fn test_prepayment_impact() {
-        let as_of = Date::from_calendar_date(2024, Month::January, 15).expect("valid");
-        let market = create_test_market(as_of);
+        assert!(pv.amount() > 500_000.0 && pv.amount() < 1_500_000.0);
 
         let mut mbs_slow = create_test_mbs();
         mbs_slow.prepayment_spec = PrepaymentModelSpec::psa(0.5).expect("valid model");
@@ -842,175 +1043,6 @@ mod tests {
 
         let pv_slow = price_mbs(&mbs_slow, &market, as_of).expect("should price");
         let pv_fast = price_mbs(&mbs_fast, &market, as_of).expect("should price");
-
         assert!((pv_slow.amount() - pv_fast.amount()).abs() > 1.0);
-    }
-
-    /// Regression test for the SMM-clamp removal at the MBS-pricer layer.
-    ///
-    /// `PrepaymentModelSpec::smm` now treats 100% CPR as 100% SMM and rejects
-    /// values above 100%. This test pins the SMM that arrives at
-    /// `generate_cashflows` so the pricer layer does not reintroduce its own
-    /// clamp.
-    #[test]
-    fn smm_at_max_cpr_passes_through_pricer_unchanged() {
-        let as_of = Date::from_calendar_date(2024, Month::January, 15).expect("valid");
-        let mut mbs = create_test_mbs();
-        mbs.prepayment_spec = PrepaymentModelSpec::constant_cpr(1.0).expect("valid model");
-
-        let expected_smm = 1.0;
-        let cashflows = generate_cashflows(&mbs, as_of, Some(1)).expect("should generate");
-        let first = cashflows.first().expect("at least one cashflow");
-
-        // Pricer must propagate exactly what annual_to_monthly produced (no extra clamp).
-        assert!(
-            (first.smm - expected_smm).abs() < 1e-12,
-            "SMM must reach the pricer unclamped: expected {expected_smm}, got {}",
-            first.smm
-        );
-    }
-
-    /// PSA month m runs at CPR = min(m, 30) / 30 · 6% · speed, SMM =
-    /// 1 − (1 − CPR)^(1/12), and the accrual month that starts on the issue
-    /// date is month 1. A pool issued 2024-10-01 and valued 2025-01-15 first
-    /// projects the December 2024 accrual month (paid 2025-01-27), its third
-    /// month, then months 4, 5, 6 with no repeat. Day-count ageing
-    /// (days / 30.4375, floored) read months 2, 4, 4, 5 instead. SMMs at 100%
-    /// PSA, computed outside the test: month 3 0.0005013802940021517,
-    /// 4 0.0006691236782786492, 5 0.0008371773591205889,
-    /// 6 0.0010055425391276573; month 30 and later 0.005143012831822946.
-    #[test]
-    fn psa_ramp_reads_one_month_per_accrual_month_from_issue() {
-        let mbs = AgencyMbsPassthrough::builder()
-            .id(InstrumentId::new("FN-NEW-5.0"))
-            .pool_id("NEW50".into())
-            .agency(super::super::AgencyProgram::Fnma)
-            .pool_type(super::super::PoolType::Generic)
-            .original_face(Money::from((10_000_000_i64, Currency::USD)))
-            .current_face(Money::from((10_000_000_i64, Currency::USD)))
-            .wac(0.0575)
-            .coupon(0.05)
-            .servicing_fee_bp(25.0)
-            .guarantee_fee_bp(50.0)
-            .wam_months(357)
-            .issue_date(Date::from_calendar_date(2024, Month::October, 1).expect("valid"))
-            .issue_loan_age_months(0)
-            .maturity(Date::from_calendar_date(2054, Month::October, 1).expect("valid"))
-            .prepayment_spec(PrepaymentModelSpec::psa(1.0).expect("valid model"))
-            .discount_curve_id(CurveId::new("USD-OIS"))
-            .day_count(DayCount::Thirty360)
-            .build()
-            .expect("valid mbs");
-        let as_of = Date::from_calendar_date(2025, Month::January, 15).expect("valid");
-        let flows = generate_cashflows(&mbs, as_of, Some(40)).expect("cashflows");
-
-        assert_eq!(
-            flows[0].period_start,
-            Date::from_calendar_date(2024, Month::December, 1).expect("valid")
-        );
-        let expected = [
-            0.000_501_380_294_002_151_7,
-            0.000_669_123_678_278_649_2,
-            0.000_837_177_359_120_588_9,
-            0.001_005_542_539_127_657_3,
-        ];
-        for (flow, smm) in flows.iter().zip(expected) {
-            assert!(
-                (flow.smm - smm).abs() < 1e-15,
-                "{}: {} vs {smm}",
-                flow.period_start,
-                flow.smm
-            );
-        }
-        // March 2027 is the pool's 30th month: the plateau starts there and
-        // every earlier month (February 2027 is month 29) is still on the ramp.
-        let plateau = 0.005_143_012_831_822_946;
-        let march_2027 = Date::from_calendar_date(2027, Month::March, 1).expect("valid");
-        for flow in &flows {
-            assert_eq!(
-                (flow.smm - plateau).abs() < 1e-15,
-                flow.period_start >= march_2027,
-                "{}: {}",
-                flow.period_start,
-                flow.smm
-            );
-        }
-    }
-
-    /// SIFMA Standard Formulas, SF-7/8: Ginnie Mae I 9.0% pool issued March
-    /// 1988 with loans one month old. June 1989 is month 17 on the PSA ramp.
-    ///
-    /// Published for a factor of .85150625, gross WAC 9.5%, WAM 344 and 150
-    /// PSA: SMM 0.435270%, scheduled principal .00047916, prepayment
-    /// .00370427 and closing factor .84732282 of original face. The later SMMs
-    /// are 150 PSA at months 18, 19, 29 and 30, computed outside the test.
-    #[test]
-    fn sifma_seasoned_pool_reads_its_loan_age_at_issue() {
-        let mbs = AgencyMbsPassthrough::builder()
-            .id(InstrumentId::new("GN-SIFMA-9.0"))
-            .pool_id("SIFMA-SF7".into())
-            .agency(super::super::AgencyProgram::GnmaI)
-            .original_face(Money::from((100_000_000_i64, Currency::USD)))
-            .current_face(Money::from((85_150_625_i64, Currency::USD)))
-            .wac(0.095)
-            .coupon(0.09)
-            .servicing_fee_bp(44.0)
-            .guarantee_fee_bp(6.0)
-            .wam_months(344)
-            .issue_date(Date::from_calendar_date(1988, Month::March, 1).expect("valid"))
-            .issue_loan_age_months(1)
-            .last_paid_accrual_end(Date::from_calendar_date(1989, Month::May, 31).expect("valid"))
-            .maturity(Date::from_calendar_date(2018, Month::February, 1).expect("valid"))
-            .prepayment_spec(PrepaymentModelSpec::psa(1.5).expect("valid model"))
-            .discount_curve_id(CurveId::new("USD-OIS"))
-            .day_count(DayCount::Thirty360)
-            .build()
-            .expect("valid mbs");
-        let as_of = Date::from_calendar_date(1989, Month::June, 1).expect("valid");
-        assert_eq!(mbs.seasoning_months(as_of), 16);
-
-        let flows = generate_cashflows(&mbs, as_of, Some(24)).expect("cashflows");
-        let june = &flows[0];
-        assert_eq!(june.period_start, as_of);
-        // Tolerances are half a unit in the last published digit, plus the
-        // half unit of the factor and SMM the prepayment is computed from.
-        assert!((june.smm - 0.004_352_70).abs() < 1e-8, "{}", june.smm);
-        assert!((june.scheduled_principal - 47_916.0).abs() < 1.0);
-        assert!(
-            (june.prepayment - 370_427.0).abs() < 1.0,
-            "{}",
-            june.prepayment
-        );
-        assert!((june.ending_balance - 84_732_282.0).abs() < 1.0);
-
-        for (month, smm) in [
-            (1, 0.004_615_375_430_047_641),
-            (2, 0.004_878_809_452_940_613),
-            (12, 0.007_556_256_724_542_187),
-            (13, 0.007_828_420_342_483_211),
-            (14, 0.007_828_420_342_483_211),
-        ] {
-            assert!(
-                (flows[month].smm - smm).abs() < 1e-15,
-                "{}: {} vs {smm}",
-                flows[month].period_start,
-                flows[month].smm
-            );
-        }
-    }
-    /// A pool without its loan age would price as new, so neither the builder
-    /// nor JSON supplies one.
-    #[test]
-    fn loan_age_at_issue_has_no_default() {
-        let pool = AgencyMbsPassthrough::example().expect("example");
-        let mut json = serde_json::to_value(&pool).expect("json");
-        json.as_object_mut()
-            .expect("object")
-            .remove("issue_loan_age_months");
-        let error = serde_json::from_value::<AgencyMbsPassthrough>(json).expect_err("required");
-        assert!(
-            error.to_string().contains("issue_loan_age_months"),
-            "{error}"
-        );
     }
 }

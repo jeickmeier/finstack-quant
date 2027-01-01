@@ -111,8 +111,9 @@ pub(crate) fn register_term_loan_metrics(
 /// rate that amortizes upfront fees and OID over the loan's life — is a
 /// separate metric, [`OidEirRateCalculator`]
 /// (`"oid_eir_rate"`), which solves an XIRR over the full flow set (including
-/// the upfront fee when `OidEirSpec::include_fees`). Use that metric when the
-/// borrower's effective rate inclusive of origination economics is required.
+/// the fee categories authorized in `OidEirSpec::integral_fees`). Use that
+/// metric when the borrower's effective rate inclusive of origination economics
+/// is required.
 pub(crate) struct AllInRateCalculator;
 
 impl MetricCalculator for AllInRateCalculator {
@@ -234,14 +235,18 @@ impl MetricCalculator for YtcCalculator {
 
         let loan: &TermLoan = context.instrument_as()?;
 
-        // Earliest exercisable candidate (standing or future-dated provision).
+        // Earliest exercisable cut (all candidates sharing the earliest reachable date).
         let candidates = exercisable_call_candidates(loan, &schedule, as_of, &context.curves)?;
-        let Some((call_date, redemption)) = candidates.into_iter().next() else {
+        let Some(earliest_date) = candidates.first().map(|(d, _)| *d) else {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "TermLoan '{}': yield-to-call requires at least one exercisable call candidate after settlement",
                 loan.id
             )));
         };
+        let earliest_candidates: Vec<_> = candidates
+            .into_iter()
+            .take_while(|(d, _)| *d == earliest_date)
+            .collect();
 
         let target_price = {
             let loan: &TermLoan = context.instrument_as()?;
@@ -256,6 +261,20 @@ impl MetricCalculator for YtcCalculator {
 
         // Re-fetch the loan reference (cache write path released the borrow).
         let loan: &TermLoan = context.instrument_as()?;
-        solve_irr_to_exercise(loan, &schedule, as_of, target_price, call_date, redemption)
+        let mut best = f64::INFINITY;
+        for (call_date, redemption) in earliest_candidates {
+            let y =
+                solve_irr_to_exercise(loan, &schedule, as_of, target_price, call_date, redemption)?;
+            if !y.is_finite() {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "TermLoan '{}': yield-to-call on {call_date} produced non-finite yield {y}",
+                    loan.id
+                )));
+            }
+            if y < best {
+                best = y;
+            }
+        }
+        Ok(best)
     }
 }

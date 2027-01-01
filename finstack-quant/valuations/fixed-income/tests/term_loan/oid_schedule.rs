@@ -52,7 +52,7 @@ fn loan() -> TermLoan {
     loan.calendar_id = None;
     loan.amortization = AmortizationSpec::None;
     loan.upfront_fee = Some(UpfrontFee::Amount(usd(200_000)));
-    loan.oid_eir = Some(OidEirSpec { include_fees: true });
+    loan.oid_eir = Some(OidEirSpec::upfront_only());
     loan
 }
 
@@ -94,9 +94,7 @@ fn an_upfront_fee_amortizes_at_the_effective_rate_and_by_days_between_coupons() 
     assert_eq!(first.paid, usd(200_000));
 
     let mut without_fees = loan();
-    without_fees.oid_eir = Some(OidEirSpec {
-        include_fees: false,
-    });
+    without_fees.oid_eir = Some(OidEirSpec::default());
     let mut without_discount = loan();
     without_discount.upfront_fee = None;
     for plain in [without_fees, without_discount] {
@@ -277,9 +275,16 @@ fn the_effective_rate_counts_a_cash_sweep_as_cash_received() {
     let schedule = loan
         .raw_cashflow_schedule(&MarketContext::new(), ISSUE)
         .expect("contractual schedule");
-    let eir =
-        oid_eir_schedule_from_flows(&schedule, &[], None, loan.yield_basis, loan.currency, true)
-            .expect("effective rate");
+    let eir = oid_eir_schedule_from_flows(
+        &schedule,
+        &[],
+        None,
+        loan.yield_basis,
+        loan.currency,
+        &OidEirSpec::upfront_only(),
+        finstack_quant_valuations_fixed_income::loan_quotes::DEFAULT_EIR_TERMINAL_TOLERANCE,
+    )
+    .expect("effective rate");
     assert!((eir.effective_rate - 0.091_627_797_913_229).abs() < 1e-10);
 }
 

@@ -123,14 +123,11 @@ fn callable_loan_record() -> Value {
     let pinned_value = pricer
         .price_callable(&pinned, &market, as_of)
         .expect("existing OAS price pin");
-    // ACT/365F rollback in term_loan/HO_LEE_REFERENCES.md. The bound covers
-    // minor libm ULPs between macOS and Linux GitHub Actions runners.
-    let pinned_bits = pinned_value.amount().to_bits();
-    let baseline: u64 = 4_711_605_533_927_516_406;
-    assert!(
-        pinned_bits.abs_diff(baseline) <= 32,
-        "callable loan OAS price moved off the single-step baseline: bits={pinned_bits}"
-    );
+    // Independent daily Ho-Lee ACT/365F rollback from `as_of` (1,826 steps,
+    // exact integer event placement per Rec 08 §4, 75bp continuous OAS; matches
+    // `tests/term_loan/tree_pricing.rs` independent daily control).
+    let expected_daily_oas_pv = 9_953_201.163_792;
+    support::close(pinned_value.amount(), expected_daily_oas_pv, 1e-3);
     assert_eq!(
         before,
         serde_json::to_value(&market).expect("unchanged market")

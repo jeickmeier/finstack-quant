@@ -30,7 +30,7 @@ fn publish_paths(count: usize, token: f64) -> Result<f64> {
             let mut path = CapturedPath::new(path_id);
             path.pair(path_id / 2, path_id % 2 == 1);
             path.pv = pv;
-            path.draw_option_cost = Some(-pv);
+            path.draw_spread_attribution = Some(-pv);
             if r.request().states {
                 path.point(0., &[1.], None);
                 path.point(1., &[1. + pv], None);
@@ -164,7 +164,7 @@ fn capture_streams_120000_legs_in_order_with_outcomes_only() -> Result<()> {
                 assert_eq!(path.group, id / 2);
                 assert_eq!(path.partner, Some(id ^ 1));
                 assert_eq!(path.pv, id as f64);
-                assert_eq!(path.draw_option_cost, Some(-(id as f64)));
+                assert_eq!(path.draw_spread_attribution, Some(-(id as f64)));
                 assert!(path.states.is_empty() && path.times.is_empty());
                 received.set(id + 1);
             }

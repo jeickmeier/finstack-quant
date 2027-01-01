@@ -1287,3 +1287,78 @@ fn serde_rejects_invalid_and_expired_fi_trs_zero_risk() {
     assert_eq!(metrics.get_measures()["cs01"], 0.0);
     assert_eq!(metrics.get_measures()["cs01::HY-INDEX"], 0.0);
 }
+
+/// Rec 16 §2: when `as_of == period_start` and an authoritative start level is
+/// bound (`initial_level` or exact recorded fixing), valuation carries the live
+/// index level `I_V` to `period_end` on ACT/365F (`I_V * exp(c * days/365) / I_start - 1`).
+#[test]
+fn fi_trs_as_of_equals_period_start_honors_authoritative_start_level() {
+    let (trs, market) = seasoned_fi_trs(Some(100.0));
+    let as_of = d(2025, 1, 2); // == period_start
+    let pv = trs
+        .pv_total_return_leg(&market, as_of)
+        .expect("pv at period_start with initial_level");
+    // 10_000_000 * (101 * exp(0.05 * 90 / 365) / 100 - 1)
+    let expected = 225_291.304_600_202_8;
+    assert!(
+        (pv.amount() - expected).abs() < 1e-6,
+        "pv={} vs expected={expected}",
+        pv.amount()
+    );
+
+    // Without an authoritative start level, `as_of == period_start` projects pure carry.
+    let (unstruck, market_unstruck) = seasoned_fi_trs(None);
+    let pv_carry = unstruck
+        .pv_total_return_leg(&market_unstruck, as_of)
+        .expect("unstruck period_start carry");
+    let expected_carry = 124_050.796_633_864_14;
+    assert!(
+        (pv_carry.amount() - expected_carry).abs() < 1e-6,
+        "carry pv={} vs expected={expected_carry}",
+        pv_carry.amount()
+    );
+}
+
+/// Rec 16 §5: carry-only PV cannot be selected automatically for VM; require
+/// an explicit authorized VM mark via `vm_mark_id` on live trades and return
+/// zero once fully settled.
+#[test]
+fn fi_trs_mtm_for_vm_requires_authorized_mark() {
+    use finstack_quant_margin::Marginable;
+
+    let (mut trs, market) = seasoned_fi_trs(Some(100.0));
+    let live_as_of = d(2025, 2, 15);
+    let err = trs
+        .mtm_for_vm(&market, live_as_of)
+        .expect_err("carry-only PV must not be used automatically for VM");
+    assert!(err.to_string().contains("vm_mark_id"), "{err}");
+
+    trs.vm_mark_id = Some("TRS-VM-MARK".into());
+    assert!(
+        trs.mtm_for_vm(&market, live_as_of).is_err(),
+        "missing vm mark scalar must error"
+    );
+
+    let market_with_mark = market.clone().insert_price(
+        "TRS-VM-MARK",
+        MarketScalar::price(Money::new(142_500.25, USD).expect("money")),
+    );
+    let vm = trs
+        .mtm_for_vm(&market_with_mark, live_as_of)
+        .expect("authorized VM mark");
+    assert_eq!(vm.currency(), USD);
+    assert!((vm.amount() - 142_500.25).abs() < 1e-12);
+
+    // Wrong currency mark must fail.
+    let wrong_ccy = market.clone().insert_price(
+        "TRS-VM-MARK",
+        MarketScalar::price(Money::new(142_500.25, EUR).expect("money")),
+    );
+    assert!(trs.mtm_for_vm(&wrong_ccy, live_as_of).is_err());
+
+    // Settled trade has zero VM obligation.
+    let settled = trs
+        .mtm_for_vm(&market, d(2025, 4, 2))
+        .expect("settled zero VM");
+    assert_eq!(settled.amount(), 0.0);
+}

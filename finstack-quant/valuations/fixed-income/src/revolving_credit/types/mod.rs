@@ -17,6 +17,7 @@ pub(crate) use borrowing_base::{
 };
 pub(crate) use facility::RevolvingCredit;
 pub(crate) use fees::RevolvingCreditFees;
+pub(crate) use instrument::RevolvingCreditCs01Experiment;
 pub(crate) use specs::{
     CreditSpreadProcessSpec, DrawRepayEvent, DrawRepaySpec, InterestRateProcessSpec, McConfig,
     RevolvingCreditMcRun, StochasticUtilizationSpec, UtilizationProcess,

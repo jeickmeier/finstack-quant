@@ -223,34 +223,35 @@ pub(super) fn assumed_exit(
     ))
 }
 
-/// Exercisable call candidates as `(exercise_date, dirty_redemption)` pairs.
+/// Exercisable call candidates as `(exercise_date, dirty_redemption)` pairs
+/// across every eligible cut of all active standing call windows strictly after
+/// `settlement` and strictly before `loan.maturity` (record VALUATIONS-OTHER-FIXED-INCOME-09 §3).
 ///
 /// A loan call entry is an effective-dated **standing** provision: it stays
-/// exercisable until the next entry replaces it. Two families of candidates
-/// result:
+/// exercisable from its effective date until the next entry replaces it or
+/// `loan.maturity` (a later adjusted payment never extends a call window).
+/// The enumerated cuts include:
 ///
-/// - **Future-dated provisions** (`call.date > as_of`): candidate at the
-///   provision's own effective date, the standard yield-to-call convention.
-/// - **The active standing provision** (last entry with `date <= as_of`): the
-///   loan is callable *today* at that price — the normal state of a seasoned
-///   leveraged loan past its soft-call window. Its candidate exercise date is
-///   the first coupon date strictly after settlement (the market convention
-///   for evaluating an immediately exercisable prepayment), matching the tree
-///   engine's treatment of past-dated provisions as active from step 0.
+/// - Every call provision's own contractual start date strictly in
+///   `(settlement, loan.maturity)`.
+/// - Every cash-settlement payment date and economic balance-change date of
+///   `schedule` strictly in `(settlement, loan.maturity)` on which a call
+///   provision is in force (`call_in_force(date).is_some()`).
 ///
 /// Make-whole provisions use the same dated reference-curve redemption as
 /// deterministic tree pricing, with the clean floor and accrued cash once.
 ///
 /// # Arguments
 ///
-/// * `loan` - Term loan whose `call_schedule` is resolved; entries after
+/// * `loan` - Term loan whose `call_schedule` is resolved; entries on or after
 ///   `loan.maturity` are ignored.
-/// * `schedule` - Full internal cashflow schedule used to locate the first
-///   coupon date after settlement for the standing-call candidate.
-/// * `as_of` - Valuation date separating standing from future provisions.
+/// * `schedule` - Full internal cashflow schedule supplying eligible dates
+///   inside each standing call window.
+/// * `as_of` - Valuation date used to resolve settlement.
 /// * `market` - Reference discount curves for make-whole redemptions.
 ///
-/// Returns an empty vector when the loan has no exercisable calls.
+/// Returns an empty vector when the loan has no exercisable calls after
+/// settlement.
 pub(super) fn exercisable_call_candidates(
     loan: &TermLoan,
     schedule: &CashFlowSchedule,
@@ -260,50 +261,45 @@ pub(super) fn exercisable_call_candidates(
     let Some(cs) = &loan.call_schedule else {
         return Ok(Vec::new());
     };
+    if cs.calls.is_empty() {
+        return Ok(Vec::new());
+    }
     let settlement = loan.settlement_date(as_of)?;
 
-    let mut candidates = cs
-        .calls
-        .iter()
-        .filter(|c| c.date > settlement && c.date <= loan.maturity)
-        .map(|c| (c.date, c))
-        .collect::<Vec<_>>();
-
-    // Active standing provision: only relevant when some entry is already
-    // effective (`date <= settlement`). The candidate exercise date is the first
-    // coupon date after settlement; the price is the provision active AT that
-    // exercise date (a later entry may have replaced the one active today).
-    if cs.calls.iter().any(|c| c.date <= settlement) {
-        let first_coupon_after_settlement = schedule
-            .get_flows()
-            .iter()
-            .filter(|cf| {
-                matches!(
-                    cf.get_kind(),
-                    finstack_quant_core::cashflow::CFKind::Fixed
-                        | finstack_quant_core::cashflow::CFKind::Floating
-                        | finstack_quant_core::cashflow::CFKind::Stub
-                )
-            })
-            .map(|cf| cf.get_date())
-            .filter(|date| *date > settlement)
-            .min();
-        if let Some(exercise) = first_coupon_after_settlement
-            && let Some(call) = cs.call_in_force(exercise)
-            && exercise < loan.maturity
-            && !candidates.iter().any(|(d, _)| *d == exercise)
+    // Enumerate every eligible dated cut strictly in (settlement, loan.maturity)
+    // across all active standing call windows (Rec 09 §3).
+    let mut candidate_dates = std::collections::BTreeSet::<Date>::new();
+    for call in &cs.calls {
+        if call.date > settlement && call.date < loan.maturity {
+            candidate_dates.insert(call.date);
+        }
+    }
+    for cf in schedule.get_flows() {
+        if cf.get_kind().is_cash_settlement() {
+            let pay_date = cf.get_date();
+            if pay_date > settlement
+                && pay_date < loan.maturity
+                && cs.call_in_force(pay_date).is_some()
+            {
+                candidate_dates.insert(pay_date);
+            }
+        }
+        if let Some(balance_date) = cf.get_balance_date()
+            && balance_date > settlement
+            && balance_date < loan.maturity
+            && cs.call_in_force(balance_date).is_some()
         {
-            candidates.push((exercise, call));
+            candidate_dates.insert(balance_date);
         }
     }
 
-    candidates.sort_by_key(|a| a.0);
-    if candidates.is_empty() {
+    if candidate_dates.is_empty() {
         return Ok(Vec::new());
     }
     let claims = super::super::pricing::call::ExerciseClaims::new(loan, schedule)?;
-    candidates
+    candidate_dates
         .into_iter()
+        .filter_map(|exercise| cs.call_in_force(exercise).map(|call| (exercise, call)))
         .map(|(exercise, call)| {
             let (outstanding, accrued) = claims.at(exercise)?;
             let clean = super::super::pricing::call::clean_call_price(

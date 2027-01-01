@@ -24,6 +24,7 @@ mod term_index;
 mod test_pricing_review;
 mod unified;
 pub mod validation;
+mod wave7_closures;
 mod weighted_average_cost;
 
 pub(crate) use capture::captured;

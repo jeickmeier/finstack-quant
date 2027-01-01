@@ -38,8 +38,9 @@
 //!
 //! - **Credit quality**: Optional issuer hazard curve and explicit recovery
 //! - **Anti-dilution**: Adjustments for stock splits, dividends
-//! - **Soft call**: Estimate the probability of enough qualifying closes
-//!   given node spot, without tracking each path's price history
+//! - **Soft call**: Single-observation spot triggers (`observation_days == 1`
+//!   and `required_days_above == 1`) are admitted deterministically; unresolved
+//!   rolling-count history fails model admission (Rec 02 §5)
 //! - **Make-whole**: Additional compensation if called early
 //!
 //! # References
@@ -66,11 +67,12 @@ pub use types::{
     ConvertibleBond, ConvertibleBondBuilder, ConvertibleGreeks, ConvertibleSettlement,
 };
 
-pub use metrics::cs01::implied_hazard_spread;
-pub use metrics::implied_vol::{IvControls, implied_vol_with_controls};
+pub use metrics::cs01::{HazardSpreadControls, implied_hazard_spread};
+pub use metrics::implied_vol::{IvControls, crr_domain_lower_bound, implied_vol_with_controls};
 pub use pricing::engine::{
     ConvertibleModel, DEFAULT_CONVERTIBLE_TREE_STEPS, calculate_accrued_interest,
-    calculate_convertible_greeks, calculate_parity, price_convertible_bond, settlement_date,
+    calculate_accrued_interest_with_ex_dates, calculate_convertible_greeks, calculate_parity,
+    price_convertible_bond, settlement_date,
 };
 pub use pricing::spot_ladder::{
     ConvertibleRegime, ConvertibleSpotLadder, ConvertibleSpotRow, convertible_spot_ladder,

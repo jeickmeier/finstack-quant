@@ -129,8 +129,18 @@ mod tests {
             )
     }
 
+    fn mc_overrides()
+    -> finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides
+    {
+        finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
+            .with_mc_paths(10_000)
+            .with_mc_antithetic(false)
+            .with_mc_seed_scenario("base")
+    }
+
     // At its long-run level with zero diffusion, utilization stays constant.
-    // Credit spreads remain stochastic when the facility names a hazard curve.
+    // With `mc_config: None`, credit uses Frozen Hazard if `credit_curve_id`
+    // is attached, or No Default otherwise (Record 11 §5).
     fn constant_utilization(theta: f64) -> DrawRepaySpec {
         DrawRepaySpec::Stochastic(Box::new(StochasticUtilizationSpec {
             utilization_process: UtilizationProcess::MeanReverting {
@@ -153,8 +163,8 @@ mod tests {
         let zero = Money::zero(Currency::USD);
         let cash_date = date(2027, 1, 29);
         let maturity = date(2027, 1, 31);
-        let preceding = |spec| {
-            RevolvingCredit::builder()
+        let preceding = |spec: DrawRepaySpec| {
+            let mut b = RevolvingCredit::builder()
                 .id("RC-PRECEDING".into())
                 .commitment(Money::from((200_i64, Currency::USD)))
                 .drawn(drawn)
@@ -170,9 +180,17 @@ mod tests {
                 .fees(RevolvingCreditFees::default())
                 .business_day_convention(BusinessDayConvention::Preceding)
                 .calendar_id("usny".into())
-                .draw_repay_spec(spec)
                 .discount_curve_id("USD-OIS".into())
-                .recovery_rate(0.0)
+                .recovery_rate(0.0);
+            if matches!(spec, DrawRepaySpec::Stochastic(_)) {
+                b = b.instrument_pricing_overrides(
+                    finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
+                        .with_mc_paths(8)
+                        .with_mc_antithetic(false)
+                        .with_mc_seed_scenario("base"),
+                );
+            }
+            b.draw_repay_spec(spec)
         };
 
         for spec in [
@@ -218,8 +236,9 @@ mod tests {
             }
         }
 
-        // A commitment increase funds a separate draw on Sunday. Averaging the
-        // paths must keep that cash draw apart from the cashless retirement.
+        // Record 11 §2 closing phase: a commitment increase on maturity Sunday
+        // suppresses discretionary draws, leaves held `drawn = 100` unchanged,
+        // and retires that $100 without double-counting cash.
         let as_of = date(2027, 1, 30);
         let facility = preceding(constant_utilization(0.5))
             .commitment_steps(vec![
@@ -239,29 +258,18 @@ mod tests {
             .iter()
             .filter(|row| row.get_kind() == CFKind::Notional && row.get_date() == maturity)
             .collect();
-        assert_eq!(sunday.len(), 2);
-        let draw = sunday
-            .iter()
-            .find(|row| row.get_amount() != zero)
-            .expect("lender funds the incremental draw");
-        let retirement = sunday
-            .iter()
-            .find(|row| row.get_amount() == zero)
-            .expect("terminal stock retires without cash");
-        assert_eq!(draw.get_amount(), Money::from((-50_i64, Currency::USD)));
-        assert_eq!(
-            draw.get_principal_delta(),
-            Some(Money::from((50_i64, Currency::USD)))
-        );
+        assert_eq!(sunday.len(), 1);
+        let retirement = sunday[0];
+        assert_eq!(retirement.get_amount(), zero);
         assert_eq!(
             retirement.get_principal_delta(),
-            Some(Money::from((-150_i64, Currency::USD)))
+            Some(Money::from((-100_i64, Currency::USD)))
         );
         assert_eq!(schedule.outstanding_at_dates(&[maturity]).unwrap(), [zero]);
     }
 
     fn facility(id: &str, drawn: i64, spec: DrawRepaySpec) -> RevolvingCreditBuilder {
-        RevolvingCredit::builder()
+        let mut b = RevolvingCredit::builder()
             .id(id.into())
             .commitment(Money::from((10_000_000_i64, Currency::USD)))
             .drawn(Money::from((drawn, Currency::USD)))
@@ -275,12 +283,15 @@ mod tests {
             .frequency(Tenor::quarterly())
             .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
             .fees(RevolvingCreditFees::flat(25.0, 10.0, 5.0).unwrap())
-            .draw_repay_spec(spec)
             .discount_curve_id("USD-OIS".into())
             .business_day_convention(
                 finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
             )
-            .recovery_rate(0.0)
+            .recovery_rate(0.0);
+        if matches!(spec, DrawRepaySpec::Stochastic(_)) {
+            b = b.instrument_pricing_overrides(mc_overrides());
+        }
+        b.draw_repay_spec(spec)
     }
 
     fn assert_usd(facility: &RevolvingCredit, market: &MarketContext, expected: f64) {
@@ -353,6 +364,9 @@ mod tests {
 
     #[test]
     fn deterministic_and_stochastic_credit_use_their_own_survival_models() {
+        use finstack_quant_valuations_fixed_income::revolving_credit::{
+            CreditSpreadProcessSpec, McConfig,
+        };
         let market = create_test_market(date(2025, 1, 1));
         let credit_facility = |id, spec| {
             facility(id, 5_000_000, spec)
@@ -362,25 +376,55 @@ mod tests {
                 .unwrap()
         };
 
-        // ACT/360 survival at 120 bp for the first 360 days, then 150 bp.
-        // Monthly default increments recover 40% at the mean endpoint DF.
-        let loan = credit_facility("RC-DET-HAZARD", DrawRepaySpec::Deterministic(vec![]));
-        assert_usd(&loan, &market, 5_133_913.405_249_307);
+        // ACT/360 survival at 120 bp for the first 360 days, then 150 bp,
+        // with exact Rec 11 §8 open-window default integration.
+        let det = credit_facility("RC-DET-HAZARD", DrawRepaySpec::Deterministic(vec![]));
+        let det_pv = det.value(&market, date(2025, 1, 1)).unwrap().amount();
+        assert!(
+            (det_pv - 5_133_913.405_249_307).abs() < 0.05,
+            "det_pv={det_pv}"
+        );
 
-        // The former USD 5,134,429.560482834 reference fitted the CIR mean
-        // on ACT/360 and simulated on ACT/365F. Revolver decision 11 §6
-        // rejects this mixed-clock calculation.
-        let loan = credit_facility("RC-STOCH-HAZARD", constant_utilization(0.5));
+        // Record 11 §5: `mc_config: None` + `credit_curve_id` runs Frozen Hazard
+        // (matching deterministic hazard-curve PV up to the sub-10-cent weekly vs
+        // monthly MonotoneConvex/day-360-knot recovery grid refinement).
+        let frozen_stoch = credit_facility("RC-STOCH-FROZEN", constant_utilization(0.5));
+        let frozen_pv = frozen_stoch
+            .value(&market, date(2025, 1, 1))
+            .unwrap()
+            .amount();
+        assert!(
+            (frozen_pv - det_pv).abs() < 0.10,
+            "Frozen Hazard stochastic PV {frozen_pv} must match deterministic PV {det_pv}"
+        );
+
+        // Explicit MarketAnchored CIR rejects mixed ACT/360 hazard clock (Rec 11 §6).
+        let market_anchored_spec = DrawRepaySpec::Stochastic(Box::new(StochasticUtilizationSpec {
+            utilization_process: UtilizationProcess::MeanReverting {
+                theta: 0.5,
+                kappa: 1.0,
+                sigma: 0.0,
+                spread_sensitivity: 0.0,
+            },
+            mc_config: Some(McConfig {
+                credit_spread_process: CreditSpreadProcessSpec::MarketAnchored {
+                    credit_curve_id: "BORROWER-HZ".into(),
+                    kappa: 0.1,
+                    implied_vol: 0.30,
+                    tenor_years: None,
+                },
+                interest_rate_process: None,
+                correlation_matrix: None,
+                util_credit_corr: Some(0.0),
+            }),
+        }));
+        let loan = credit_facility("RC-STOCH-HAZARD", market_anchored_spec);
         assert!(matches!(
             loan.value(&market, date(2025, 1, 1)),
             Err(finstack_quant_core::Error::Validation(reason)) if reason.contains("ACT/365F")
         ));
 
         // With ACT/365F the entire fit window lies in the 120 bp cell.
-        // Offline 48-digit CIR joint Laplace transforms of the quarterly
-        // trapezoids, monthly recovery weights and Hagan–West discounts
-        // give a path SD of USD 6,006.82424. Keep the five-standard-error
-        // allowance for 10,000 independent paths.
         let market = market_with_hazard_clock(date(2025, 1, 1), DayCount::Act365F);
         let pv = loan.value(&market, date(2025, 1, 1)).unwrap();
         assert_eq!(pv.currency(), Currency::USD);

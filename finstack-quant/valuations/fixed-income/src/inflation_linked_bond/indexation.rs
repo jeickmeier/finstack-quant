@@ -38,10 +38,40 @@ fn round_half_up(value: f64, round_dp: u32) -> Result<f64> {
     })
 }
 
+/// Round `value` half-up to `carry_dp` decimal places and then half-up to `round_dp`
+/// decimal places (Canada RRB 6-dp carry -> 5-dp half-up rule per Rec 04 §2).
+fn carry_then_round_half_up(value: f64, carry_dp: u32, round_dp: u32) -> Result<f64> {
+    let dec = Decimal::try_from(value).map_err(|_| {
+        Error::Validation(format!(
+            "cannot represent inflation value {value} as Decimal for rounding"
+        ))
+    })?;
+    let carried = dec.round_dp_with_strategy(carry_dp, RoundingStrategy::MidpointAwayFromZero);
+    let rounded = carried.round_dp_with_strategy(round_dp, RoundingStrategy::MidpointAwayFromZero);
+    rounded.to_f64().ok_or_else(|| {
+        Error::Validation(format!("rounded inflation value {rounded} overflows f64"))
+    })
+}
+
+/// Truncate `value` toward zero to `trunc_dp` decimal places (UK DMO 8-month per-100 rule).
+fn truncate_dp(value: f64, trunc_dp: u32) -> Result<f64> {
+    let dec = Decimal::try_from(value).map_err(|_| {
+        Error::Validation(format!(
+            "cannot represent inflation value {value} as Decimal for truncation"
+        ))
+    })?;
+    let truncated = dec.round_dp_with_strategy(trunc_dp, RoundingStrategy::ToZero);
+    truncated.to_f64().ok_or_else(|| {
+        Error::Validation(format!(
+            "truncated inflation value {truncated} overflows f64"
+        ))
+    })
+}
+
 /// Apply issue-specific legal reference-CPI rounding (Rec 04 §2).
 ///
 /// - `Tips` / `French`: truncate to 6 dp, then round half-up to 5 dp (Appendix B / OATi decree).
-/// - `Canadian`: round half-up to 5 dp (6 dp carry).
+/// - `Canadian`: carry to 6 dp (half-up), then round half-up to 5 dp.
 /// - `Uk` 3-month lag: round half-up to 5 dp; 8-month lag: unrounded step print.
 /// - `Japanese` (JGBi): round half-up to 3 dp.
 ///
@@ -64,7 +94,7 @@ pub fn round_reference_for_issue(
         IndexationMethod::Tips | IndexationMethod::French => {
             truncate_then_round_half_up(reference_cpi, 6, 5)
         }
-        IndexationMethod::Canadian => round_half_up(reference_cpi, 5),
+        IndexationMethod::Canadian => carry_then_round_half_up(reference_cpi, 6, 5),
         IndexationMethod::Uk => match lag {
             InflationLag::Months(m) if m.get() == 3 => round_half_up(reference_cpi, 5),
             _ => Ok(reference_cpi),
@@ -76,9 +106,10 @@ pub fn round_reference_for_issue(
 /// Apply issue-specific legal index-ratio rounding (Rec 04 §2).
 ///
 /// - `Tips` / `French`: truncate to 6 dp, then round half-up to 5 dp.
-/// - `Canadian`: round half-up to 5 dp.
+/// - `Canadian`: carry to 6 dp (half-up), then round half-up to 5 dp.
 /// - `Uk` 3-month lag: round half-up to 5 dp; 8-month lag: unrounded (cash rounded per 100).
-/// - `Japanese` (JGBi post-March 2016): round half-up to 5 dp.
+/// - `Japanese` (JGBi post-March 2016): round half-up to 5 dp. For pre-April-2016
+///   JGBi issues (3-dp coefficient), call [`round_index_ratio_for_issue_dated`].
 ///
 /// # Arguments
 ///
@@ -99,12 +130,90 @@ pub fn round_index_ratio_for_issue(
         IndexationMethod::Tips | IndexationMethod::French => {
             truncate_then_round_half_up(ratio, 6, 5)
         }
-        IndexationMethod::Canadian | IndexationMethod::Japanese => round_half_up(ratio, 5),
+        IndexationMethod::Canadian => carry_then_round_half_up(ratio, 6, 5),
+        IndexationMethod::Japanese => round_half_up(ratio, 5),
         IndexationMethod::Uk => match lag {
             InflationLag::Months(m) if m.get() == 3 => round_half_up(ratio, 5),
             _ => Ok(ratio),
         },
     }
+}
+
+/// Apply issue-specific legal index-ratio rounding taking issue date into account (Rec 04 §2).
+///
+/// Matches [`round_index_ratio_for_issue`] for all jurisdictions except Japanese JGBi
+/// issued through 2016-03-31, whose indexation coefficient rounds half-up to 3 decimals
+/// instead of 5.
+///
+/// # Arguments
+///
+/// * `method` - Issue indexation convention.
+/// * `lag` - Contractual observation lag.
+/// * `issue_date` - Original issue date of the bond.
+/// * `ratio` - Unrounded dimensionless index ratio (finite, positive).
+pub fn round_index_ratio_for_issue_dated(
+    method: IndexationMethod,
+    lag: InflationLag,
+    issue_date: Date,
+    ratio: f64,
+) -> Result<f64> {
+    if !ratio.is_finite() || ratio <= 0.0 {
+        return Err(Error::Validation(format!(
+            "index ratio must be finite and positive, got {ratio}"
+        )));
+    }
+    if method == IndexationMethod::Japanese
+        && issue_date
+            <= Date::from_calendar_date(2016, time::Month::March, 31)
+                .map_err(|e| Error::Validation(e.to_string()))?
+    {
+        return round_half_up(ratio, 3);
+    }
+    round_index_ratio_for_issue(method, lag, ratio)
+}
+
+/// Apply issue-specific per-100 legal cash rounding for known payments (Rec 04 §2).
+///
+/// - `Uk` 3-month lag: DMO standard 6-decimal half-up per 100 face.
+/// - `Uk` 8-month lag: DMO directed truncation toward zero to 4 decimals per 100 face.
+/// - All other issue profiles: returns `cash_per_100` unchanged.
+///
+/// # Arguments
+///
+/// * `method` - Issue indexation convention.
+/// * `lag` - Contractual observation lag.
+/// * `cash_per_100` - Unrounded nominal cash per 100 real face (finite, non-negative).
+pub fn round_cash_per_100_for_issue(
+    method: IndexationMethod,
+    lag: InflationLag,
+    cash_per_100: f64,
+) -> Result<f64> {
+    if !cash_per_100.is_finite() || cash_per_100 < 0.0 {
+        return Err(Error::Validation(format!(
+            "cash_per_100 must be finite and non-negative, got {cash_per_100}"
+        )));
+    }
+    match method {
+        IndexationMethod::Uk => match lag {
+            InflationLag::Months(m) if m.get() == 3 => round_half_up(cash_per_100, 6),
+            InflationLag::Months(m) if m.get() == 8 => truncate_dp(cash_per_100, 4),
+            _ => Ok(cash_per_100),
+        },
+        _ => Ok(cash_per_100),
+    }
+}
+
+/// Single-pass prepared payment-ratio decomposition (Rec 04 §8).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PreparedPaymentRatio {
+    /// Unfloored contractual (rounded when known) or forward (when projected) ratio.
+    pub unfloored_ratio: f64,
+    /// Multiplier applied to real cash (`max(R, 1)` when known & protected, `F + BlackPut` when projected & protected).
+    pub applied_multiplier: f64,
+    /// Deflation-protection increment (`applied_multiplier - unfloored_ratio`).
+    pub protection_increment: f64,
+    /// True when every required monthly CPI anchor was published by the knowledge cutoff.
+    pub is_known: bool,
 }
 
 /// Tenth-day cell boundaries and interpolation weight for Japanese JGBi (Rec 04 §2).
@@ -184,11 +293,6 @@ impl InflationLinkedBond {
     ///   require explicit expected releases strictly after the snapshot cutoff;
     ///   the index's own knowledge date is the snapshot cutoff.
     ///
-    /// # Arguments
-    ///
-    /// * `date` - Contractual indexation date.
-    /// * `market` - Market context holding the matching inflation index and curve.
-    ///
     /// # Errors
     ///
     /// Errors for unsupported conventions, unavailable reference inputs, or an
@@ -207,19 +311,10 @@ impl InflationLinkedBond {
         )
     }
 
-    pub(super) fn index_ratio_at_as_of(
-        &self,
-        date: Date,
-        market: &MarketContext,
-        _as_of: Date,
-    ) -> Result<f64> {
-        self.index_ratio_from_market(date, market)
-    }
-
     /// Resolve the contractual index ratio rounded under the issue's legal rule (Rec 04 §2).
     ///
     /// Applies [`round_reference_for_issue`] to the reference CPI and
-    /// [`round_index_ratio_for_issue`] to `rounded_ref / base_cpi`.
+    /// [`round_index_ratio_for_issue_dated`] to `rounded_ref / base_cpi`.
     ///
     /// # Arguments
     ///
@@ -242,7 +337,54 @@ impl InflationLinkedBond {
             .value;
         let rounded_ref = round_reference_for_issue(self.indexation_method, self.lag, raw_ref)?;
         let raw_ratio = self.checked_index_ratio(rounded_ref)?;
-        round_index_ratio_for_issue(self.indexation_method, self.lag, raw_ratio)
+        round_index_ratio_for_issue_dated(
+            self.indexation_method,
+            self.lag,
+            self.issue_date,
+            raw_ratio,
+        )
+    }
+
+    /// Index ratio for metric reporting (Rec 05 §5): applies issue legal precision
+    /// when every anchor is observed, and returns the unrounded projection ratio
+    /// when any anchor is projected.
+    pub(super) fn index_ratio_for_metric(&self, date: Date, market: &MarketContext) -> Result<f64> {
+        if self.indexation_method != IndexationMethod::Japanese {
+            self.reference_interpolation()?;
+        }
+        let index = market.get_inflation_index(self.inflation_index_id.as_str())?;
+        let knowledge_date = market
+            .get_fixings_known_through()
+            .unwrap_or_else(|| index.knowledge_date());
+        let reference = self.reference_inflation(date, market, knowledge_date)?;
+        if reference.is_known {
+            let rounded_ref =
+                round_reference_for_issue(self.indexation_method, self.lag, reference.value)?;
+            let raw_ratio = self.checked_index_ratio(rounded_ref)?;
+            round_index_ratio_for_issue_dated(
+                self.indexation_method,
+                self.lag,
+                self.issue_date,
+                raw_ratio,
+            )
+        } else {
+            self.checked_index_ratio(reference.value)
+        }
+    }
+
+    /// Returns `true` if the redemption-determining reference index at `maturity`
+    /// is already published under the active snapshot cutoff (Rec 05 §2).
+    pub(super) fn is_redemption_index_known(&self, market: &MarketContext) -> Result<bool> {
+        if self.indexation_method != IndexationMethod::Japanese {
+            self.reference_interpolation()?;
+        }
+        let index = market.get_inflation_index(self.inflation_index_id.as_str())?;
+        let knowledge_date = market
+            .get_fixings_known_through()
+            .unwrap_or_else(|| index.knowledge_date());
+        Ok(self
+            .reference_inflation(self.maturity, market, knowledge_date)?
+            .is_known)
     }
 
     pub(super) fn reference_inflation(
@@ -316,19 +458,20 @@ impl InflationLinkedBond {
         )
     }
 
-    /// Expected indexed payment multiplier under its payment-date measure.
+    /// Expected indexed payment multiplier decomposition under its payment-date measure.
     ///
-    /// For mixed observed/projected references, shifts the deflation floor
-    /// strike to account for the already-fixed anchor contribution (Rec 04 §6):
-    /// `max(k + X, 1) = k + X + max((1 - k) - X, 0)`. When `k >= 1`, the floor
-    /// increment is identically zero and requires no volatility lookup.
-    pub(super) fn payment_index_ratio(
+    /// - For wholly known payments, applies legal reference and index-ratio rounding
+    ///   (Rec 04 §5) before applying any authorized par floor `max(R, 1)`.
+    /// - For projected payments, uses unrounded `F` (or `F + BlackPut(F, 1, σ, T)` when
+    ///   protected and `known_part < 1.0`). When `known_part >= 1.0`, the floor
+    ///   increment is identically zero and requires no volatility lookup (Rec 04 §6).
+    pub(super) fn payment_index_ratio_detail(
         &self,
         date: Date,
         market: &MarketContext,
         as_of: Date,
         protected: bool,
-    ) -> Result<f64> {
+    ) -> Result<PreparedPaymentRatio> {
         use finstack_quant_valuations_core::instruments::pricing::inflation::InflationAnchor;
 
         if self.indexation_method != IndexationMethod::Japanese {
@@ -339,12 +482,37 @@ impl InflationLinkedBond {
             .get_fixings_known_through()
             .unwrap_or_else(|| index.knowledge_date());
         let reference = self.reference_inflation(date, market, knowledge_date)?;
+        if reference.is_known {
+            let rounded_ref =
+                round_reference_for_issue(self.indexation_method, self.lag, reference.value)?;
+            let raw_ratio = self.checked_index_ratio(rounded_ref)?;
+            let unfloored_ratio = round_index_ratio_for_issue_dated(
+                self.indexation_method,
+                self.lag,
+                self.issue_date,
+                raw_ratio,
+            )?;
+            let applied_multiplier = if protected {
+                unfloored_ratio.max(1.0)
+            } else {
+                unfloored_ratio
+            };
+            return Ok(PreparedPaymentRatio {
+                unfloored_ratio,
+                applied_multiplier,
+                protection_increment: applied_multiplier - unfloored_ratio,
+                is_known: true,
+            });
+        }
+
         let forward = self.checked_index_ratio(reference.value)?;
         if !protected {
-            return Ok(forward);
-        }
-        if reference.is_known {
-            return Ok(forward.max(1.0));
+            return Ok(PreparedPaymentRatio {
+                unfloored_ratio: forward,
+                applied_multiplier: forward,
+                protection_increment: 0.0,
+                is_known: false,
+            });
         }
 
         // Per Rec 04 §6: when the already-observed anchor contribution guarantees
@@ -362,7 +530,12 @@ impl InflationLinkedBond {
             _ => 0.0,
         };
         if known_part >= 1.0 {
-            return Ok(forward);
+            return Ok(PreparedPaymentRatio {
+                unfloored_ratio: forward,
+                applied_multiplier: forward,
+                protection_increment: 0.0,
+                is_known: false,
+            });
         }
 
         let id = self.floor_vol_surface_id.as_ref().ok_or_else(|| Error::Validation(
@@ -395,7 +568,26 @@ impl InflationLinkedBond {
             expiry,
             finstack_quant_models::types::OptionType::Put,
         )?;
-        Ok(forward + floor)
+        Ok(PreparedPaymentRatio {
+            unfloored_ratio: forward,
+            applied_multiplier: forward + floor,
+            protection_increment: floor,
+            is_known: false,
+        })
+    }
+
+    /// Expected indexed payment multiplier under its payment-date measure.
+    #[cfg(test)]
+    pub(super) fn payment_index_ratio(
+        &self,
+        date: Date,
+        market: &MarketContext,
+        as_of: Date,
+        protected: bool,
+    ) -> Result<f64> {
+        Ok(self
+            .payment_index_ratio_detail(date, market, as_of, protected)?
+            .applied_multiplier)
     }
 }
 

@@ -18,8 +18,20 @@ use finstack_quant_valuations_fixed_income::convertible::calculate_convertible_g
 // day. Absolute tolerances allow for cancellation in the differences.
 #[test]
 fn test_standard_convertible_price_and_greeks() {
+    let mut bond = create_standard_convertible();
+    // Without explicit `theta_period`, direct Greeks do not run an implicit 1-day roll (Rec 03 §7).
+    let no_theta = calculate_convertible_greeks(
+        &bond,
+        &create_market_context(),
+        GreekBumps::default(),
+        dates::base_date(),
+    )
+    .expect("standard convertible without theta_period");
+    assert_eq!(no_theta.theta, 0.0);
+
+    bond.metric_pricing_overrides.theta_period = Some(finstack_quant_core::dates::Tenor::daily());
     let greeks = calculate_convertible_greeks(
-        &create_standard_convertible(),
+        &bond,
         &create_market_context(),
         GreekBumps::default(),
         dates::base_date(),

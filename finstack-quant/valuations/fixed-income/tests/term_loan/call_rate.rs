@@ -119,8 +119,9 @@ fn price(loan: &TermLoan, market: &MarketContext) -> f64 {
 }
 
 /// Daily steps put every coupon and call date on the grid, so the tree and the
-/// day-by-day program solve the same problem. The no-call and optimal-call
-/// columns confirm the shared conventions before the rule itself is compared.
+/// day-by-day program solve the same problem from valuation origin `as_of`.
+/// The no-call and optimal-call columns confirm the shared conventions before
+/// the rule itself is compared.
 #[test]
 fn daily_fixed_loans_match_an_independent_calculation() {
     // Coupon, hazard, then PV with no call, an optimal call, the approved rule,
@@ -131,9 +132,9 @@ fn daily_fixed_loans_match_an_independent_calculation() {
             None,
             [
                 10_095_111.119_734,
-                10_000_277.642_759,
-                10_031_666.294_023,
-                10_056_283.501_003,
+                10_000_000.000_000,
+                10_031_411.485_053,
+                10_056_051.082_711,
             ],
         ),
         (
@@ -142,28 +143,28 @@ fn daily_fixed_loans_match_an_independent_calculation() {
             [
                 9_947_756.034_363,
                 9_947_756.034_363,
-                9_978_676.540_797,
-                9_952_356.573_021,
+                9_978_808.543_683,
+                9_952_381.468_397,
             ],
         ),
         (
             0.09,
             Some(0.08),
             [
-                9_917_617.064_953,
-                9_917_617.064_953,
-                9_964_149.295_117,
-                9_923_806.914_942,
+                9_916_320.134_251,
+                9_916_320.134_251,
+                9_963_052.911_266,
+                9_922_542.944_396,
             ],
         ),
         (
             0.09,
             Some(0.30),
             [
-                8_794_542.030_725,
-                8_794_542.030_725,
-                8_795_788.013_720,
-                8_794_662.968_627,
+                8_790_602.702_103,
+                8_790_602.702_103,
+                8_791_858.061_214,
+                8_790_724.548_188,
             ],
         ),
     ];
@@ -173,9 +174,9 @@ fn daily_fixed_loans_match_an_independent_calculation() {
             None,
             [
                 10_271_461.464_167,
-                10_000_277.642_759,
-                10_058_262.452_109,
-                10_058_782.033_215,
+                10_000_000.000_000,
+                10_058_007.562_602,
+                10_058_521.001_998,
             ],
         ),
         (
@@ -184,14 +185,14 @@ fn daily_fixed_loans_match_an_independent_calculation() {
             [
                 9_850_887.851_543,
                 9_850_887.851_543,
-                9_936_538.698_806,
-                9_886_523.786_921,
+                9_936_577.104_903,
+                9_886_586.399_030,
             ],
         ),
     ];
-    for (maturity, steps, cases) in [
-        (date!(2026 - 01 - 01), 364, &one_year[..]),
-        (date!(2028 - 01 - 01), 1_094, &three_years[..]),
+    for (maturity, cases) in [
+        (date!(2026 - 01 - 01), &one_year[..]),
+        (date!(2028 - 01 - 01), &three_years[..]),
     ] {
         for (coupon, hazard, expected) in cases {
             let market = market(*hazard);
@@ -205,7 +206,9 @@ fn daily_fixed_loans_match_an_independent_calculation() {
                     },
                     rule,
                 );
-                loan.instrument_pricing_overrides.model_config.tree_steps = Some(steps);
+                loan.instrument_pricing_overrides
+                    .model_config
+                    .substeps_per_day = Some(1);
                 loan.credit_curve_id = hazard.map(|_| CurveId::from("USD-HAZ"));
                 if column == 0 {
                     loan.call_schedule = None;
@@ -301,12 +304,14 @@ fn floating_loan_declines_uncovered_index_maturity_and_intervening_calls() {
 #[test]
 fn price_moves_smoothly_with_oas_through_the_call_price() {
     let mut loan = loan(
-        date!(2030 - 01 - 01),
+        date!(2027 - 01 - 01),
         RateSpec::Fixed {
             rate: rust_decimal::Decimal::new(9, 2),
         },
         Some(MARKET),
     );
+    loan.frequency = Tenor::annual();
+    loan.settlement_days = 0;
     loan.credit_curve_id = Some(CurveId::from("USD-HAZ"));
     let model = &mut loan.instrument_pricing_overrides.model_config;
     model.tree_steps = Some(28);
@@ -334,7 +339,7 @@ fn price_moves_smoothly_with_oas_through_the_call_price() {
 #[test]
 fn oas_reprices_the_quote_at_every_level() {
     let mut loan = loan(
-        date!(2030 - 01 - 01),
+        date!(2026 - 01 - 01),
         RateSpec::Fixed {
             rate: rust_decimal::Decimal::new(9, 2),
         },
@@ -342,7 +347,7 @@ fn oas_reprices_the_quote_at_every_level() {
     );
     loan.credit_curve_id = Some(CurveId::from("USD-HAZ"));
     let model = &mut loan.instrument_pricing_overrides.model_config;
-    model.tree_steps = Some(28);
+    model.substeps_per_day = Some(1);
     model.hw1f_sigma = Some(0.01);
     model.hw1f_mean_reversion = Some(0.0);
     model.hazard_sigma = Some(0.0);
@@ -364,21 +369,24 @@ fn oas_reprices_the_quote_at_every_level() {
     }
 }
 
-/// Each grid has a whole number of steps per quarter, so coupons stay on the
-/// grid and the loan without calls does not move. What remains is the timing of
-/// calls within a step, which must shrink as the steps do.
+/// Each grid has a whole number of steps per annual period on the 730-day
+/// non-leap horizon, so coupons stay on exact integer nodes and the loan
+/// without calls does not move. What remains is the timing of calls within a
+/// step, which must shrink as the steps do.
 #[test]
 fn price_settles_as_the_grid_is_refined() {
     let market = market(Some(0.03));
     let [with_calls, without_calls] = [true, false].map(|callable| {
         [20, 40, 80, 160].map(|steps| {
             let mut loan = loan(
-                date!(2030 - 01 - 01),
+                date!(2027 - 01 - 01),
                 RateSpec::Fixed {
                     rate: rust_decimal::Decimal::new(9, 2),
                 },
                 Some(MARKET),
             );
+            loan.frequency = Tenor::annual();
+            loan.settlement_days = 0;
             loan.credit_curve_id = Some(CurveId::from("USD-HAZ"));
             if !callable {
                 loan.call_schedule = None;
@@ -415,6 +423,10 @@ fn the_rule_has_no_effect_without_principal_to_call() {
         },
         Some(MARKET),
     );
+    repaid
+        .instrument_pricing_overrides
+        .model_config
+        .substeps_per_day = Some(1);
     repaid.amortization = AmortizationSpec::StepRemaining {
         schedule: vec![(date!(2025 - 07 - 01), usd(0.0))],
     };
@@ -471,25 +483,28 @@ fn a_loan_selects_one_call_rule_with_valid_inputs() {
 fn capture_reports_the_chance_of_a_call_instead_of_friction() {
     use finstack_quant_models::capture::{CaptureRequest, TreeWindow, with_capture};
     let mut loan = loan(
-        date!(2030 - 01 - 01),
+        date!(2028 - 01 - 01),
         RateSpec::Fixed {
             rate: rust_decimal::Decimal::new(9, 2),
         },
         Some(MARKET),
     );
+    loan.frequency = Tenor::annual();
+    loan.settlement_days = 0;
     loan.credit_curve_id = Some(CurveId::from("USD-HAZ"));
     let model = &mut loan.instrument_pricing_overrides.model_config;
-    model.tree_steps = Some(28);
-    model.hw1f_sigma = Some(0.01);
+    model.tree_steps = Some(30);
+    model.hw1f_sigma = Some(0.03);
     model.hw1f_mean_reversion = Some(0.0);
     model.hazard_sigma = Some(0.0);
     model.hazard_mean_reversion = Some(0.0);
     let market = market(Some(0.03));
+    // Step 10 of 30 on the 1,095-day (3 x 365) non-leap horizon lands exactly on 2026-01-01.
     let request = CaptureRequest {
         paths: None,
         tree: Some(TreeWindow {
             start_step: 10,
-            levels: 2,
+            levels: 1,
             ..TreeWindow::default()
         }),
     };

@@ -200,6 +200,9 @@ fn quoted_callable_dv01_freezes_solved_oas() {
 
     loan.instrument_pricing_overrides
         .model_config
+        .substeps_per_day = Some(1);
+    loan.instrument_pricing_overrides
+        .model_config
         .oas_quote_compounding = Some(finstack_quant_core::math::Compounding::Continuous);
     let market = MarketContext::new()
         .insert(flat_discount("USD-OIS", as_of, 0.05, DayCount::Act360))
@@ -208,11 +211,10 @@ fn quoted_callable_dv01_freezes_solved_oas() {
     let oas_bp = pricer
         .calculate_oas(&loan, &market, as_of, 90.0)
         .expect("OAS from discounted quote");
-    // Independent 100-step Ho-Lee valuation at T+2. The flat-curve
-    // binomial factors use ACT/365F log-cosh drift (HO_LEE_REFERENCES.md).
-    // Invert the 90 clean quote once, then hold that spread fixed for
-    // the central +/-1 bp rate shocks. DV01 is USD per bp.
-    assert!((oas_bp - 331.7015773060).abs() < 1e-5, "{oas_bp}");
+    // Independent daily ACT/365F Ho-Lee valuation from `as_of` (1,826 steps),
+    // fitting the buyer claim at `as_of` to DF(as_of, T+2) * dirty_90 and
+    // holding that spread fixed across central +/-1 bp rate shocks.
+    assert!((oas_bp - 331.199_290_781_4).abs() < 1e-5, "{oas_bp}");
 
     loan.instrument_pricing_overrides
         .market_quotes
@@ -228,17 +230,17 @@ fn quoted_callable_dv01_freezes_solved_oas() {
     let dv01_quoted = *quoted.get_measures().get("dv01").unwrap();
     let oas_decimal = *quoted.get_measures().get("oas").unwrap();
     assert!(
-        (oas_decimal - 0.03317015773060).abs() < 1e-9,
+        (oas_decimal - 0.033_119_929_078_14).abs() < 1e-9,
         "{oas_decimal}"
     );
-    assert!((dv01_quoted - -3857.617274).abs() < 0.01, "{dv01_quoted}");
+    assert!((dv01_quoted - -3_859.096_310).abs() < 0.01, "{dv01_quoted}");
 
     let mut pinned = loan.clone();
     pinned
         .instrument_pricing_overrides
         .market_quotes
         .quoted_clean_price_pct = None;
-    pinned.instrument_pricing_overrides.market_quotes.quoted_oas = Some(0.03317015773060);
+    pinned.instrument_pricing_overrides.market_quotes.quoted_oas = Some(0.033_119_929_078_14);
     let pinned_result = pinned
         .price_with_metrics(
             &market,
@@ -248,7 +250,7 @@ fn quoted_callable_dv01_freezes_solved_oas() {
         )
         .expect("OAS-pinned DV01");
     let dv01_pinned = *pinned_result.get_measures().get("dv01").unwrap();
-    assert!((dv01_pinned - -3857.617274).abs() < 0.01, "{dv01_pinned}");
+    assert!((dv01_pinned - -3_859.096_310).abs() < 0.01, "{dv01_pinned}");
 
     let mut unquoted = loan;
     unquoted
@@ -267,7 +269,7 @@ fn quoted_callable_dv01_freezes_solved_oas() {
         .get("dv01")
         .unwrap();
     assert!(
-        (dv01_zero_oas - -2928.548652).abs() < 0.01,
+        (dv01_zero_oas - -2_916.887_686).abs() < 0.01,
         "{dv01_zero_oas}"
     );
 }

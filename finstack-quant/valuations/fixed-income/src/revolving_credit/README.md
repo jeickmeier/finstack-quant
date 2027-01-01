@@ -28,7 +28,7 @@ Import path:
 | `StochasticUtilizationSpec`, `UtilizationProcess` | Utilization process and optional `McConfig`. |
 | `RevolvingCreditMcRun` | Estimator count, derived seed and antithetic flag resolved from `instrument_pricing_overrides.model_config`. |
 | `McConfig`, `CreditSpreadProcessSpec`, `InterestRateProcessSpec` | Optional multi-factor dynamics: correlation matrix, credit-spread and short-rate processes. |
-| `ValuationDetails::RevolvingCredit` | Full-run PV and draw option cost estimates, available even when capture is disabled. |
+| `ValuationDetails::RevolvingCredit` | Full-run PV and draw spread attribution estimates, available even when capture is disabled. |
 | `cashflow_engine::{PathAwareCashflowSchedule, ThreeFactorPathData}` | Cashflow schedule carrying the simulated factor path. |
 | `INTERPOLATION_TOLERANCE`, `MAX_RECOVERY_RATE`, `MC_CLOCK_DAY_COUNT` | Module numerical constants; the last is the ACT/365F Monte Carlo clock. |
 
@@ -100,31 +100,31 @@ Notes that bite:
 - `RateSpec::Floating` is a **tuple variant** wrapping the canonical
   `finstack_quant_cashflows::builder::FloatingRateSpec` — not a struct variant
   with `forward_curve_id` / `spread_bp` fields.
-- `RevolvingCreditFees::flat` returns `Result` (non-finite bp are rejected).
+- `RevolvingCreditFees::flat` returns `Result` (non-finite or negative bp are rejected).
 - `recovery_rate` is required and must be a finite decimal in `[0, 1]`.
 - Schedule conventions are typed fields: `business_day_convention` (default
   Modified Following, payment dates only), `calendar_id` (`None` = weekends
   only; an unknown id fails validation), `payment_lag_days` and
   `settlement_days` (quote metrics only). Attributes metadata is never read
   by the schedule builders.
-- `drawn` is the balance at the **simulation anchor**, the later of the
-  commitment date and the valuation date, in both modes. Deterministic
-  draw/repay events describe the future only; an event dated on or before the
-  anchor is rejected by the cashflow engine. The accrual period containing the
-  valuation date accrues on the anchor balance from its accrual start.
+- In deterministic mode, `drawn` is the opening balance at `issue_date` (or the
+  seasoned snapshot when no historical events in `(issue_date, as_of]` exist);
+  historical events in `(issue_date, as_of]` are replayed from `issue_date`.
+  In stochastic mode, `drawn` is the balance at the simulation anchor
+  `max(issue_date, as_of)`.
 - `leq` (loan-equivalent exposure, Basel CCF) is the fraction of the undrawn
   commitment assumed drawn at default, in `[0, 1]`; it defaults to `0.0`. A
   positive `leq` (or LC `leq`) needs a default model: the standalone pricer
   rejects it without a `credit_curve_id` or a moving stochastic spread
   process, because the draw at default would be silently inert. Inside a
   structured-credit pool the deal model supplies default probabilities.
-- A facility `credit_curve_id` on a stochastic facility requires a
-  `CreditSpreadProcessSpec::MarketAnchored` process on that same curve (the
-  synthesized default already is). An explicit `Cir`/`Constant` process
-  ignores the curve, so hazard CS01 would silently report zero; `validate()`
-  rejects the combination.
-- `model_config.mc_paths` requires at least two independent estimators;
-  `model_config.mc_antithetic` controls paired Philox paths.
+- A facility `credit_curve_id` on a stochastic facility with an explicit
+  `McConfig` requires `CreditSpreadProcessSpec::MarketAnchored` on that same
+  curve; omitting `McConfig` selects Frozen Hazard on `credit_curve_id` with
+  no synthesized CIR defaults.
+- `model_config.mc_paths` (`2..=5,000,000`), `model_config.mc_antithetic`, and
+  `model_config.mc_seed_scenario` are all required explicitly for stochastic
+  facilities (no implicit defaults).
 
 ## Cashflow engine and sign conventions
 
@@ -138,18 +138,15 @@ Lender perspective:
 events, accrues interest and fees on the exact drawn balance in each sub-period,
 and posts principal on the contractual event dates.
 
-**Stochastic mode** consumes simulated factor paths observed on the
-facility's observation grid of accrual boundaries, resets, contractual
-steps and delayed payments.
-Accruals use the average of start and end utilization; the matching principal
-delta is posted at the **midpoint of the simulated interval** (`[period start,
-period end]`, or `[as_of, period end]` for the period containing the valuation
-date), which is the unbiased timing for a change occurring uniformly within the
-interval and keeps the funding leg consistent with the average-utilization
-accrual. Outstanding principal retires at legal maturity and settles on
-the adjusted payment date. Term-index coupons are
-re-fixed at every reset date inside the period, so a reset frequency shorter
-than the payment frequency is honoured in both engines.
+**Stochastic mode** consumes simulated factor paths retained on the weekly-refined
+dated observation grid (contractual accrual boundaries, resets, contractual steps,
+weekly intermediate nodes, and delayed payments). Funded dollars are held fixed
+between dated nodes and eligible simulated updates post at the right endpoint
+(with the closing phase suppressing discretionary updates at legal maturity).
+Outstanding principal retires at legal maturity and settles on the adjusted
+payment date. Term-index coupons are re-fixed at every reset date inside the
+period, using the conditional discount-bond ratio under Hull-White rates. Both
+engines share the same original-parent cumulative overnight growth law.
 
 For a stochastic facility `CashflowScheduleSource::raw_cashflow_schedule` (and
 therefore theta carry and the JSON cashflow exporters) returns the **expected
@@ -211,10 +208,11 @@ the present value only while that date lies after the valuation date.
 `scheduled_fees: Vec<ScheduledFee { date, amount }>` are dated fixed fees
 (amendment, waiver, extension, consent) emitted as `CFKind::Fee`.
 `EffectiveInterestAdjustment` reports the origination effective interest
-rate (`oid_eir_rate`, the XIRR of the full flow set from the commitment date
-including the upfront fee and, unless `oid_eir.include_fees` is false, every
-running fee) with the dated `effective_interest_adjustment` and
-`oid_eir_carrying_value` series.
+rate (`oid_eir_rate`, the XIRR of the full origination flow set from the
+commitment date including fees only when `oid_eir.include_fees` is `true`;
+`OidEirSpec::default()` sets `include_fees = false`) with the dated
+`effective_interest_adjustment` and `oid_eir_carrying_value` series. It is
+available at origination (`as_of <= issue_date`) on deterministic schedules.
 
 ### Recipes for customized deals
 
@@ -406,21 +404,18 @@ For a smaller reproducible chart, use
 `PathAwareCashflowSchedule` and returns the PV and draw cost in commitment
 currency. The caller retains all original schedule and factor data.
 
-**Draw option cost.** Each simulated draw `ΔD` at observation `t_d` is a
-forward loan to maturity at the contractual margin against the path's fair
-spread. The fair spread is anchored to the margin at the valuation date,
-`fair(t_d) = margin + (s(t_d) − s(t₀))`, so a private-credit margin that
-carries illiquidity and funding premia over a CDS-style spread does not bias
-the cost; only spread changes since the valuation date count. The draw is
-worth `−ΔD · (s(t_d) − s(t₀)) · A(t_d, T)` to the lender, with `A` the risky
-annuity of the remaining accrual periods on the path (`Σ DF · SP · dt`).
-`CapturedPath::draw_option_cost` sums the path's draws,
-`RevolvingCreditValuationDetails::draw_spread_attribution` is the antithetic-aware Monte
-Carlo estimate, and `MetricId::custom("draw_spread_attribution")` reports its mean.
-The cost is negative when the spread has widened since the valuation date,
-the opportunity cost the lender bears on fixed-margin commitments; any
-constant spread process gives exactly zero. Loan-equivalent draws at default
-are priced in the default leg, not here.
+**Draw spread attribution.** Tagged spread exposure `B` starts at zero; each
+qualifying discretionary modeled draw `d` at widening `s_draw − s_anchor` adds
+`d · (s_draw − s_anchor)` to `B`, and each repayment `r` from pre-phase funded
+stock `D > 0` scales `B` proportionally by `(D − r) / D` (clearing `B` on full
+retirement). Each original coupon slice integrates `B · dt`, discounted and
+survival-weighted once at the period's payable date, and negated.
+`CapturedPath::draw_spread_attribution` records the path value,
+`RevolvingCreditValuationDetails::draw_spread_attribution` is the antithetic-aware
+Monte Carlo estimate, and `MetricId::custom("draw_spread_attribution")` reports
+its mean. The attribution is negative when spreads widen on new draws; equal
+admitted spreads or absence of qualifying draws yield zero. Loan-equivalent
+draws at default are priced in the default leg, not here.
 
 ### Rate conventions
 

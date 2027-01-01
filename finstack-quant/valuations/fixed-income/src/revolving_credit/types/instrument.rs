@@ -5,7 +5,17 @@ use finstack_quant_cashflows::builder::RateSpec;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::impl_instrument_base;
+use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
+
+/// Explicit credit spread risk experiment elected on a revolving credit facility.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RevolvingCreditCs01Experiment {
+    /// Live par-CDS quote-rebootstrap CS01 on a replayable credit curve.
+    ParSpread,
+    /// Fixed-strip settlement Z-spread CS01 on a deterministic facility with no active credit.
+    ZSpread,
+}
 
 impl RevolvingCredit {
     /// Settlement date of a quote on `as_of`: `settlement_days` business days
@@ -64,7 +74,7 @@ impl RevolvingCredit {
         let mut cures = Vec::new();
         for d in dates {
             let limit = self.effective_limit_at(d);
-            let lc = self.lc_outstanding_at(d);
+            let lc = self.lc_outstanding_at(d)?;
             for event in events.iter().copied().filter(|e| e.date == d) {
                 balance = super::super::schedule_projection::apply_draw_repay_event(
                     balance, event, limit, lc,
@@ -225,31 +235,41 @@ impl RevolvingCredit {
         dates
     }
 
-    /// Letter-of-credit face outstanding on `date`: the anchor `outstanding`
+    /// Letter-of-credit face outstanding on `date`: the opening `outstanding`
     /// plus every issuance, less every expiry, dated on or before it. Zero
     /// without an LC sub-facility.
     ///
     /// # Arguments
     ///
     /// * `date` - Date the LC outstanding is wanted for.
-    pub fn lc_outstanding_at(&self, date: Date) -> Money {
+    ///
+    /// # Errors
+    ///
+    /// Returns [`finstack_quant_core::Error::Validation`] when LC events drive
+    /// the balance below zero or above the LC sublimit, or on currency mismatch.
+    pub fn lc_outstanding_at(&self, date: Date) -> finstack_quant_core::Result<Money> {
         let ccy = self.commitment.currency();
         let Some(lc) = &self.lc else {
-            return Money::from((0_i64, ccy));
+            return Ok(Money::from((0_i64, ccy)));
         };
-        let amount = lc
-            .events
-            .iter()
-            .filter(|event| event.date <= date)
-            .fold(lc.outstanding.amount(), |acc, event| {
-                if event.is_issue {
-                    acc + event.amount.amount()
-                } else {
-                    acc - event.amount.amount()
-                }
-            })
-            .max(0.0);
-        Money::new(amount, ccy).unwrap_or(Money::from((0_i64, ccy)))
+        let mut balance = lc.outstanding;
+        for event in lc.events.iter().filter(|event| event.date <= date) {
+            balance = if event.is_issue {
+                balance.checked_sum_exact([event.amount])?
+            } else {
+                balance.checked_sum_exact([event.amount.checked_neg()])?
+            };
+        }
+        if balance.amount_decimal() < Decimal::ZERO
+            || balance.amount_decimal() > lc.sublimit.amount_decimal()
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "RevolvingCredit '{}': LC outstanding on {date} ({balance}) lies outside \
+                 [0, sublimit {}]",
+                self.id, lc.sublimit
+            )));
+        }
+        Ok(balance)
     }
 
     /// Letter-of-credit fee in force on `date`, in basis points per annum:
@@ -259,16 +279,62 @@ impl RevolvingCredit {
     /// # Arguments
     ///
     /// * `date` - Accrual date the fee is evaluated on.
-    pub fn lc_fee_bp_at(&self, date: Date) -> f64 {
-        let Some(lc) = &self.lc else { return 0.0 };
-        match (lc.fee_bp, &self.rate) {
+    ///
+    /// # Errors
+    ///
+    /// Returns [`finstack_quant_core::Error::Validation`] when the effective
+    /// LC fee rate is non-finite or negative.
+    pub fn lc_fee_bp_at(&self, date: Date) -> finstack_quant_core::Result<f64> {
+        let Some(lc) = &self.lc else {
+            return Ok(0.0);
+        };
+        let rate = match (lc.fee_bp, &self.rate) {
             (Some(fee_bp), _) => fee_bp,
             (None, RateSpec::Floating(spec)) => {
-                spec.spread_bp.to_f64().unwrap_or(0.0) + self.margin_delta_bp_at(date)
+                let spread = spec.spread_bp.to_f64().ok_or_else(|| {
+                    finstack_quant_core::Error::Validation(format!(
+                        "RevolvingCredit '{}': floating spread_bp is not representable as f64",
+                        self.id
+                    ))
+                })?;
+                spread + self.margin_delta_bp_at(date)
             }
             (None, RateSpec::Fixed { .. }) => 0.0,
+        };
+        if !rate.is_finite() || rate < 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "RevolvingCredit '{}': effective LC fee on {date} must be finite and \
+                 non-negative, got {rate} bp",
+                self.id
+            )));
         }
-        .max(0.0)
+        Ok(rate)
+    }
+
+    /// Explicit credit-spread risk experiment selected by
+    /// `attributes.meta["cs01_experiment"]`, when set.
+    ///
+    /// Supported values are `"par_spread"` and `"z_spread"`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`finstack_quant_core::Error::Validation`] for an unknown
+    /// experiment name.
+    pub(crate) fn cs01_experiment(
+        &self,
+    ) -> finstack_quant_core::Result<Option<RevolvingCreditCs01Experiment>> {
+        self.attributes
+            .get_meta("cs01_experiment")
+            .map(|value| match value.trim() {
+                "par_spread" => Ok(RevolvingCreditCs01Experiment::ParSpread),
+                "z_spread" => Ok(RevolvingCreditCs01Experiment::ZSpread),
+                other => Err(finstack_quant_core::Error::Validation(format!(
+                    "RevolvingCredit '{}': unknown cs01_experiment '{other}' \
+                     (expected \"par_spread\" or \"z_spread\")",
+                    self.id
+                ))),
+            })
+            .transpose()
     }
 
     /// Model named by `attributes.meta["pricing_model"]`, when set.
@@ -308,10 +374,15 @@ impl RevolvingCredit {
     /// # Arguments
     ///
     /// * `date` - Date the contingent exposure is wanted for.
-    pub fn lc_exposure_at_default(&self, date: Date) -> f64 {
-        self.lc
-            .as_ref()
-            .map_or(0.0, |lc| lc.leq * self.lc_outstanding_at(date).amount())
+    ///
+    /// # Errors
+    ///
+    /// Propagates [`Self::lc_outstanding_at`] validation errors.
+    pub fn lc_exposure_at_default(&self, date: Date) -> finstack_quant_core::Result<f64> {
+        let Some(lc) = &self.lc else {
+            return Ok(0.0);
+        };
+        Ok(lc.leq * self.lc_outstanding_at(date)?.amount())
     }
 
     /// Upfront fee amount in the facility currency (zero when none), resolved
@@ -338,10 +409,10 @@ impl RevolvingCredit {
     ///
     /// Returns an error when the upfront fee amount is not representable.
     pub fn oid_schedule(&self) -> finstack_quant_core::Result<crate::loan_quotes::OidSchedule> {
-        let include_fees = self.oid_eir.clone().unwrap_or_default().include_fees;
+        let include_upfront = self.oid_eir.clone().unwrap_or_default().includes_upfront();
         let fee = self.upfront_fee_amount()?;
         let mut paid = std::collections::BTreeMap::new();
-        if include_fees && fee.amount() > 0.0 {
+        if include_upfront && fee.amount() > 0.0 {
             paid.insert(self.issue_date, fee.amount());
         }
         Ok(crate::loan_quotes::OidSchedule::ratable(
@@ -414,10 +485,9 @@ impl finstack_quant_valuations_core::instruments::Instrument for RevolvingCredit
         _id: &finstack_quant_valuations_core::metrics::MetricId,
     ) -> finstack_quant_valuations_core::metrics::ShockBasis {
         use finstack_quant_valuations_core::metrics::ShockBasis;
-        if self.credit_curve_id.is_some() {
-            ShockBasis::ParSpread
-        } else {
-            ShockBasis::ZSpread
+        match self.cs01_experiment() {
+            Ok(Some(RevolvingCreditCs01Experiment::ZSpread)) => ShockBasis::ZSpread,
+            _ => ShockBasis::ParSpread,
         }
     }
 
@@ -602,7 +672,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for RevolvingCredit
             events.retain(|e| e.date > new_anchor);
         }
         if let Some(ref mut lc) = observed.lc {
-            lc.outstanding = self.lc_outstanding_at(new_anchor);
+            lc.outstanding = self.lc_outstanding_at(new_anchor)?;
             lc.events.retain(|e| e.date > new_anchor);
         }
         Ok(Some(Box::new(observed)))

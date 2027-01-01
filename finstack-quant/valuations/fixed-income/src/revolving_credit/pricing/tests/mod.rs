@@ -107,6 +107,12 @@ fn test_unified_pricer_stochastic() {
                 mc_config: Some(mc_config),
             },
         )))
+        .instrument_pricing_overrides(
+            finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
+                .with_mc_paths(64)
+                .with_mc_antithetic(false)
+                .with_mc_seed_scenario("base"),
+        )
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.4)
         .business_day_convention(

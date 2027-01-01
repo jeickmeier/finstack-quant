@@ -104,11 +104,72 @@ pub(crate) fn floating_margin(
     })? * 1e-4)
 }
 
+/// Default positive absolute native-currency tolerance for the terminal
+/// carrying-value residual check at discharge in [`oid_eir_schedule_from_flows`].
+pub const DEFAULT_EIR_TERMINAL_TOLERANCE: f64 = 1e-4;
+
+/// Default positive absolute native-currency dirty-price residual tolerance
+/// for [`solve_discount_margin`].
+pub const DEFAULT_DM_PRICE_TOLERANCE: f64 = 1e-4;
+
+/// Explicit solver controls for checked discount-margin inversion
+/// (record VALUATIONS-OTHER-FIXED-INCOME-06 §3).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DiscountMarginSolveControls {
+    /// Finite lower endpoint of the explicit search bracket (annual decimal spread).
+    pub lower: f64,
+    /// Finite upper endpoint of the explicit search bracket (annual decimal spread, `lower < upper`).
+    pub upper: f64,
+    /// Positive finite coordinate tolerance for Brent's method (annual decimal spread).
+    pub spread_tolerance: f64,
+    /// Maximum Brent interior iterations (`>= 1`).
+    pub max_iterations: usize,
+    /// Positive finite absolute dirty-price residual tolerance in native currency.
+    pub price_tolerance: f64,
+}
+
+impl DiscountMarginSolveControls {
+    /// Validate that all solver controls are finite, ordered, and strictly positive.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`finstack_quant_core::Error::Validation`] if the bracket is
+    /// non-finite or unordered, a tolerance is non-finite or non-positive, or
+    /// `max_iterations == 0`.
+    pub fn validate(&self) -> Result<()> {
+        if !self.lower.is_finite() || !self.upper.is_finite() || self.lower >= self.upper {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Discount margin bracket must be finite and ordered (lower < upper), got [{}, {}]",
+                self.lower, self.upper
+            )));
+        }
+        if !self.spread_tolerance.is_finite() || self.spread_tolerance <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Discount margin spread_tolerance must be finite and positive, got {}",
+                self.spread_tolerance
+            )));
+        }
+        if self.max_iterations == 0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "Discount margin max_iterations must be at least 1".to_string(),
+            ));
+        }
+        if !self.price_tolerance.is_finite() || self.price_tolerance <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Discount margin price_tolerance must be finite and positive, got {}",
+                self.price_tolerance
+            )));
+        }
+        Ok(())
+    }
+}
+
 /// Present value of `flows` at `settlement` with `dm` added to the zero rate
 /// of each discount factor in the instrument's quote compounding.
 ///
 /// Flows dated on or before `settlement` are skipped. With `dm = 0` the
-/// result reproduces plain curve discounting of the same flows.
+/// result reproduces plain curve discounting of the same flows. Forward
+/// pricing admits any signed cash strip (including future funding outflows).
 ///
 /// # Arguments
 ///
@@ -122,8 +183,8 @@ pub(crate) fn floating_margin(
 ///
 /// # Errors
 ///
-/// Returns an error when a discount factor cannot be read from the curve or
-/// the spread-adjusted compounding base is non-positive.
+/// Returns an error when a discount factor or source time is invalid, a flow
+/// is non-finite, or the spread-adjusted compounding base is non-positive.
 pub fn pv_with_discount_margin(
     flows: &[(Date, f64)],
     settlement: Date,
@@ -131,86 +192,258 @@ pub fn pv_with_discount_margin(
     compounding: finstack_quant_core::math::Compounding,
     dm: f64,
 ) -> Result<f64> {
+    if !dm.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Discount margin must be finite, got {dm}"
+        )));
+    }
     let mut pv = NeumaierAccumulator::new();
     for (date, amount) in flows {
         if *date <= settlement {
             continue;
         }
+        if !amount.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Discount margin flow amount on {date} must be finite, got {amount}"
+            )));
+        }
         let t = disc.time_between_dates(settlement, *date)?;
+        if !t.is_finite() || t < 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Discount margin source time from {settlement} to {date} must be finite and non-negative, got {t}"
+            )));
+        }
         let df = disc.df_between_dates(settlement, *date)?;
-        let df_dm = compounding.spread_discount_factor(df, t, dm)?;
+        if !df.is_finite() || df <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Discount margin relative factor from {settlement} to {date} must be finite and positive, got {df}"
+            )));
+        }
+        let df_dm = if t == 0.0 {
+            df
+        } else {
+            compounding.spread_discount_factor(df, t, dm)?
+        };
         pv.add(amount * df_dm)?;
     }
     pv.get_total()
 }
 
-/// Solve the discount margin whose repriced PV equals `target`.
+/// Compute an explicit finite in-domain search bracket `(lower, upper)` for
+/// [`solve_discount_margin`] from the cash strip's curve factors and quote
+/// compounding.
 ///
-/// Brent on the decimal spread axis with tolerance `1e-10` (about 0.001 bp)
-/// and a ±500 bp starting bracket around `guess`; PV is strictly decreasing
-/// in the margin, so the root is unique. The first pricing error inside the
-/// objective is returned instead of a margin.
+/// The lower bound respects the strict positivity boundary of periodic and
+/// simple compounding denominators across all spread-sensitive flows.
 ///
 /// # Arguments
 ///
-/// * `pv` - Repricing closure, normally [`pv_with_discount_margin`] bound to
-///   the instrument's flows.
-/// * `target` - Dirty target price in the instrument currency.
-/// * `guess` - Initial margin, decimal; the contractual margin is the exact
-///   solution for a par-quoted loan on a flat consistent curve.
+/// * `flows` - Dated signed cash amounts in the instrument currency.
+/// * `settlement` - Anchor date the flows are discounted to.
+/// * `disc` - Discount curve of the instrument.
+/// * `compounding` - The instrument's quote compounding convention.
 ///
 /// # Errors
 ///
-/// Returns the first error `pv` raised, an error when the solver fails, or an
-/// error when the repriced dirty price fails to match `target`.
-pub fn solve_discount_margin(
-    pv: impl Fn(f64) -> Result<f64>,
-    target: f64,
-    guess: f64,
-) -> Result<f64> {
-    if !guess.is_finite() {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "Discount margin initial guess must be finite, got {guess}"
-        )));
-    }
-    if !target.is_finite() {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "Discount margin target dirty price must be finite, got {target}"
-        )));
-    }
-    let f_guess = pv(guess)? - target;
-    let dm = if f_guess == 0.0 {
-        guess
-    } else {
-        // PV is strictly decreasing in the discount margin: bracket on the
-        // monotone half-line so widening never probes invalid negative spreads
-        // when the solution lies above `guess` (or vice versa).
-        let span = (guess.abs() * 2.0).max(2.0);
-        let (min_bound, max_bound) = if f_guess > 0.0 {
-            (guess, guess + span)
-        } else {
-            (guess - span, guess)
+/// Returns an error when a source time or relative discount factor is invalid
+/// or no finite ordered in-domain bracket exists.
+pub fn discount_margin_bracket(
+    flows: &[(Date, f64)],
+    settlement: Date,
+    disc: &dyn Discounting,
+    compounding: finstack_quant_core::math::Compounding,
+) -> Result<(f64, f64)> {
+    use finstack_quant_core::math::Compounding;
+
+    let mut domain_floor = f64::NEG_INFINITY;
+    for (date, _) in flows {
+        if *date <= settlement {
+            continue;
+        }
+        let t = disc.time_between_dates(settlement, *date)?;
+        if !t.is_finite() || t < 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Discount margin source time from {settlement} to {date} must be finite and non-negative, got {t}"
+            )));
+        }
+        let df = disc.df_between_dates(settlement, *date)?;
+        if !df.is_finite() || df <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Discount margin relative factor from {settlement} to {date} must be finite and positive, got {df}"
+            )));
+        }
+        if t == 0.0 {
+            continue;
+        }
+        let flow_floor = match compounding {
+            Compounding::Continuous => f64::NEG_INFINITY,
+            Compounding::Periodic(m) => {
+                let mf = f64::from(m.get());
+                let base = finstack_quant_core::math::elementary::exp(
+                    -finstack_quant_core::math::elementary::log(df) / (mf * t),
+                );
+                -mf * base
+            }
+            Compounding::Simple => -1.0 / (df * t),
         };
-        // The first repricing error aborts the solve and is reported as-is.
-        BrentSolver::new(1e-10, 100)?.solve(
-            |dm| Ok(pv(dm)? - target),
-            guess,
-            min_bound,
-            max_bound,
-            0.05,
-            20,
-        )?
+        if flow_floor.is_finite() {
+            domain_floor = domain_floor.max(flow_floor);
+        }
+    }
+    let lower = if domain_floor.is_finite() {
+        (-0.95_f64).max(domain_floor + 1e-4)
+    } else {
+        -0.95
     };
+    let upper = 10.0_f64;
+    if !(lower.is_finite() && upper.is_finite() && lower < upper) {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Cannot form finite in-domain discount margin bracket: [{lower}, {upper}]"
+        )));
+    }
+    Ok((lower, upper))
+}
+
+/// Solve the discount margin whose repriced PV equals `target` on an explicit
+/// finite bracket with checked monotonicity admission and an absolute
+/// native-currency dirty-price residual gate (record VALUATIONS-OTHER-FIXED-INCOME-06 §3).
+///
+/// Netting of spread-sensitive cash occurs only when two flows share the exact
+/// same `(t, DF)` factor coordinate. Inversion requires:
+/// - a positive finite dirty `target` strictly above net spread-independent cash,
+/// - non-negative net cash at every spread-sensitive coordinate, and
+/// - at least one strictly positive net spread-sensitive coordinate.
+///
+/// Uses checked fallible Brent directly inside `[controls.lower, controls.upper]`
+/// without any root guess or hidden bracket expansion, then reprices the
+/// returned annual decimal spread against `flows` and verifies
+/// `|PV(dm) - target| <= controls.price_tolerance`.
+///
+/// # Arguments
+///
+/// * `flows` - Dated signed cash amounts in the instrument currency.
+/// * `settlement` - Anchor date the flows are discounted to.
+/// * `disc` - Discount curve of the instrument.
+/// * `compounding` - The instrument's quote compounding convention.
+/// * `target` - Positive finite dirty target price in the instrument currency.
+/// * `controls` - Explicit bracket, coordinate tolerance, iteration limit, and
+///   absolute native-currency dirty-price residual tolerance.
+///
+/// # Errors
+///
+/// Returns an error when inputs or controls are invalid, the cash strip fails
+/// monotonicity/sign admission, a curve lookup or compounding domain check
+/// fails, Brent fails to find a root inside `[controls.lower, controls.upper]`,
+/// or the repriced dirty price exceeds `controls.price_tolerance`.
+pub fn solve_discount_margin(
+    flows: &[(Date, f64)],
+    settlement: Date,
+    disc: &dyn Discounting,
+    compounding: finstack_quant_core::math::Compounding,
+    target: f64,
+    controls: DiscountMarginSolveControls,
+) -> Result<f64> {
+    controls.validate()?;
+    if !target.is_finite() || target <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Discount margin target dirty price must be finite and positive, got {target}"
+        )));
+    }
+
+    // Group flows by identical factor coordinates `(t, df)`. Flows with `t == 0`
+    // are spread-independent; flows with `t > 0` are spread-sensitive.
+    let mut spread_independent = NeumaierAccumulator::new();
+    let mut sensitive_by_coord: BTreeMap<(u64, u64), (f64, f64, NeumaierAccumulator)> =
+        BTreeMap::new();
+    for (date, amount) in flows {
+        if *date <= settlement {
+            continue;
+        }
+        if !amount.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Discount margin flow amount on {date} must be finite, got {amount}"
+            )));
+        }
+        let t = disc.time_between_dates(settlement, *date)?;
+        if !t.is_finite() || t < 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Discount margin source time from {settlement} to {date} must be finite and non-negative, got {t}"
+            )));
+        }
+        let df = disc.df_between_dates(settlement, *date)?;
+        if !df.is_finite() || df <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Discount margin relative factor from {settlement} to {date} must be finite and positive, got {df}"
+            )));
+        }
+        if t == 0.0 {
+            spread_independent.add(amount * df)?;
+        } else {
+            let key = (t.to_bits(), df.to_bits());
+            let entry = sensitive_by_coord
+                .entry(key)
+                .or_insert_with(|| (t, df, NeumaierAccumulator::new()));
+            entry.2.add(*amount)?;
+        }
+    }
+
+    let independent_cash = spread_independent.get_total()?;
+    if target <= independent_cash {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Discount margin target dirty price ({target}) must strictly exceed net \
+             spread-independent cash ({independent_cash})"
+        )));
+    }
+
+    let mut sensitive: Vec<(f64, f64, f64)> = Vec::with_capacity(sensitive_by_coord.len());
+    let mut has_positive_sensitive = false;
+    for (_, (t, df, acc)) in sensitive_by_coord {
+        let net_amount = acc.get_total()?;
+        if net_amount < 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Discount margin inversion requires non-negative net cash at every \
+                 spread-sensitive coordinate; found {net_amount} at t={t}"
+            )));
+        }
+        if net_amount > 0.0 {
+            has_positive_sensitive = true;
+            sensitive.push((t, df, net_amount));
+        }
+    }
+    if !has_positive_sensitive {
+        return Err(finstack_quant_core::Error::Validation(
+            "Discount margin inversion requires at least one strictly positive spread-sensitive cashflow"
+                .to_string(),
+        ));
+    }
+
+    let eval_strip = |dm: f64| -> Result<f64> {
+        let mut pv = NeumaierAccumulator::new();
+        pv.add(independent_cash)?;
+        for &(t, df, amount) in &sensitive {
+            let df_dm = compounding.spread_discount_factor(df, t, dm)?;
+            pv.add(amount * df_dm)?;
+        }
+        pv.get_total()
+    };
+
+    let dm = BrentSolver::new(controls.spread_tolerance, controls.max_iterations)?
+        .solve_in_bracket(
+            |dm| Ok(eval_strip(dm)? - target),
+            controls.lower,
+            controls.upper,
+        )?;
     if !dm.is_finite() {
         return Err(finstack_quant_core::Error::Validation(format!(
             "Solved discount margin must be finite, got {dm}"
         )));
     }
-    let residual = (pv(dm)? - target).abs();
-    let tol = 1e-4 * target.abs().max(1.0);
-    if !residual.is_finite() || residual > tol {
+    let repriced = pv_with_discount_margin(flows, settlement, disc, compounding, dm)?;
+    let residual = (repriced - target).abs();
+    if !residual.is_finite() || residual > controls.price_tolerance {
         return Err(finstack_quant_core::Error::Validation(format!(
-            "Discount margin {dm} failed dirty-price residual gate: |PV - target| = {residual} > {tol}"
+            "Discount margin {dm} failed dirty-price residual gate: |PV - target| = {residual} > {}",
+            controls.price_tolerance
         )));
     }
     Ok(dm)
@@ -293,8 +526,9 @@ pub fn all_in_rate_from_schedule(
 pub struct OidEirPeriod {
     /// Period end date.
     pub date: Date,
-    /// OID amortization for the period: effective interest income less cash
-    /// interest and fees.
+    /// Effective interest adjustment for the period: effective interest income
+    /// less contractual cash interest, contractual PIK, and admitted later
+    /// integral fees.
     pub oid_amortization: Money,
     /// Amortized-cost carrying balance at the period end.
     pub closing_balance: Money,
@@ -303,8 +537,8 @@ pub struct OidEirPeriod {
 /// Effective-interest-rate amortization schedule.
 #[derive(Debug, Clone)]
 pub struct OidEirSchedule {
-    /// Effective interest rate (XIRR of the full flow set on the instrument
-    /// day count), decimal.
+    /// Effective interest rate (XIRR of the full flow set on the reporting
+    /// `YieldBasis`), decimal.
     pub effective_rate: f64,
     /// Period-by-period amortization details.
     pub periods: Vec<OidEirPeriod>,
@@ -347,7 +581,7 @@ impl OidEirSchedule {
         Ok(())
     }
 
-    /// Total OID amortization over all periods, in the schedule currency.
+    /// Total effective interest adjustment over all periods, in the schedule currency.
     pub(crate) fn total_amortization(&self) -> f64 {
         self.periods
             .iter()
@@ -360,38 +594,55 @@ impl OidEirSchedule {
 /// cashflow schedule plus extra dated flows (an upfront fee or OID the
 /// schedule itself does not carry).
 ///
-/// Flows are bucketed by date: interest (`Fixed`, `Floating`, `Stub`),
-/// fees when `include_fees`, amortization, prepayments, and notional funding legs. The
-/// effective rate is the XIRR of the bucket totals on `day_count`; the
-/// opening carrying amount is the first bucket's notional funding, and each
-/// later period accretes it at the effective rate less the period's cash.
+/// Flows are bucketed by date: cash interest (`Fixed`, `Floating`, `Stub`),
+/// economic PIK (`CFKind::Pik`, included in contractual interest comparison
+/// and excluded from net cash per record VALUATIONS-OTHER-FIXED-INCOME-06 §8),
+/// fee categories explicitly authorized in `fee_spec`, amortization,
+/// prepayments, and notional funding legs. The effective rate is the XIRR of
+/// the non-zero net cash bucket totals on `basis`; the opening carrying amount
+/// is the opposite of the first bucket's strictly negative net cash, and each
+/// later period accretes unrounded carrying value at the effective rate less
+/// the period's net cash. The terminal unrounded carrying balance at legal
+/// discharge is verified against `terminal_tolerance` without plugging.
 ///
 /// # Arguments
 ///
 /// * `schedule` - Full cashflow schedule of the instrument.
-/// * `extra_fees` - Dated signed amounts merged into the buckets as fees
-///   (positive receipts to the holder), for example the upfront fee on the
-///   funding date.
+/// * `extra_fees` - Dated signed upfront/origination amounts merged into the
+///   buckets when `fee_spec.includes_upfront()` is true (positive receipts to
+///   the holder).
 /// * `opening_funding` - Optional notional funding leg `(date, amount)` the
 ///   schedule does not carry (negative for a lender funding at the anchor);
 ///   it sets the opening carrying amount.
 /// * `basis` - Annual basis of the effective rate; period accretion uses the
 ///   same clock.
 /// * `currency` - Currency of the reported money amounts.
-/// * `include_fees` - Whether fee flows enter the effective yield.
+/// * `fee_spec` - Explicit per-fee integral eligibility specification
+///   (record VALUATIONS-OTHER-FIXED-INCOME-06 §7).
+/// * `terminal_tolerance` - Positive finite absolute Money tolerance for the
+///   terminal unrounded carrying-value residual check at discharge.
 ///
 /// # Errors
 ///
-/// Returns an error when there are no flows, the XIRR does not converge, a
-/// year fraction fails or an amount is not representable as `Money`.
+/// Returns an error when `terminal_tolerance` is non-positive or non-finite,
+/// there are no flows, the opening net funding bucket is non-negative, the
+/// XIRR does not converge, the terminal unrounded carrying balance exceeds
+/// `terminal_tolerance`, or an amount is not representable as `Money`.
 pub fn oid_eir_schedule_from_flows(
     schedule: &CashFlowSchedule,
     extra_fees: &[(Date, f64)],
     opening_funding: Option<(Date, f64)>,
     basis: YieldBasis,
     currency: finstack_quant_core::currency::Currency,
-    include_fees: bool,
+    fee_spec: &crate::loan_terms::OidEirSpec,
+    terminal_tolerance: f64,
 ) -> Result<OidEirSchedule> {
+    if !terminal_tolerance.is_finite() || terminal_tolerance <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "OID/EIR terminal carrying-value tolerance must be finite and positive, got {terminal_tolerance}"
+        )));
+    }
+
     #[derive(Default)]
     struct Bucket {
         total: f64,
@@ -401,12 +652,26 @@ pub fn oid_eir_schedule_from_flows(
 
     let mut buckets: BTreeMap<Date, Bucket> = BTreeMap::new();
     for cf in schedule.get_flows() {
+        let kind = cf.get_kind();
         let amount = cf.get_amount().amount();
-        match cf.get_kind() {
+        match kind {
             CFKind::Fixed | CFKind::Floating | CFKind::Stub => {
                 let b = buckets.entry(cf.get_date()).or_default();
                 b.total += amount;
                 b.interest += amount;
+            }
+            CFKind::Pik => {
+                // PIK is a non-cash contractual interest capitalization:
+                // exclude from net cash (`total`), include in contractual
+                // interest (`interest`) on its economic effective date so
+                // par-funded PIK loans report zero effective interest
+                // adjustment (Rec 06 §8).
+                let pik_interest = cf
+                    .get_principal_delta()
+                    .map_or(amount, |delta| delta.amount());
+                let effective_date = cf.get_balance_date().unwrap_or_else(|| cf.get_date());
+                let b = buckets.entry(effective_date).or_default();
+                b.interest += pik_interest;
             }
             CFKind::Fee
             | CFKind::CommitmentFee
@@ -414,7 +679,7 @@ pub fn oid_eir_schedule_from_flows(
             | CFKind::FacilityFee
             | CFKind::LcFee
             | CFKind::FrontingFee
-                if include_fees =>
+                if fee_spec.includes_kind(kind) =>
             {
                 let b = buckets.entry(cf.get_date()).or_default();
                 b.total += amount;
@@ -431,7 +696,7 @@ pub fn oid_eir_schedule_from_flows(
             _ => {}
         }
     }
-    if include_fees {
+    if fee_spec.includes_upfront() {
         for (date, amount) in extra_fees {
             let b = buckets.entry(*date).or_default();
             b.total += amount;
@@ -456,8 +721,14 @@ pub fn oid_eir_schedule_from_flows(
     let (start_date, start_bucket) = iter
         .next()
         .ok_or(finstack_quant_core::InputError::TooFewPoints)?;
+    if !start_bucket.total.is_finite() || start_bucket.total >= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "OID/EIR schedule must open with a strictly negative net funding bucket on {start_date}, got {}",
+            start_bucket.total
+        )));
+    }
     // The opening carrying amount is the net initial cash outflow (notional
-    // funding net of any upfront fee or OID in the first bucket).
+    // funding net of any authorized upfront fee or OID in the first bucket).
     let mut opening_balance = -start_bucket.total;
     let mut prev = *start_date;
     for (date, bucket) in iter {
@@ -472,6 +743,11 @@ pub fn oid_eir_schedule_from_flows(
         });
         opening_balance = closing_balance;
         prev = *date;
+    }
+    if !opening_balance.is_finite() || opening_balance.abs() > terminal_tolerance {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "OID/EIR terminal carrying value failed discharge residual gate: |{opening_balance}| > {terminal_tolerance} {currency}"
+        )));
     }
     Ok(OidEirSchedule {
         effective_rate,
@@ -786,33 +1062,64 @@ mod tests {
         assert!((pv - 999.9722918199285).abs() < 5e-13);
     }
 
-    /// A repricing failure surfaces as that error, not as a solver failure.
+    /// A compounding domain failure surfaces directly rather than expanding silently.
     #[test]
-    fn discount_margin_solve_propagates_the_pricing_error() {
-        let market = finstack_quant_core::market_data::context::MarketContext::new();
-        let err = solve_discount_margin(
-            |dm| {
-                let curve = market.get_discount("USD-OIS")?;
-                pv_with_discount_margin(
-                    &[(date!(2026 - 01 - 15), 105.0)],
-                    date!(2025 - 01 - 15),
-                    curve.as_ref(),
-                    finstack_quant_core::math::Compounding::SEMI_ANNUAL,
-                    dm,
-                )
-            },
-            100.0,
+    fn discount_margin_solve_propagates_domain_and_monotonicity_errors() {
+        let settlement = date!(2025 - 01 - 15);
+        let disc =
+            DiscountCurve::flat("USD-OIS", settlement, 0.04, DayCount::Act365F).expect("curve");
+        // Non-monotone strip with a net negative cashflow at a spread-sensitive date
+        // (+120, -180, +80) supports forward pricing but must fail DM inversion (Rec 06 §3).
+        let signed_flows = vec![
+            (date!(2026 - 01 - 15), 120.0),
+            (date!(2027 - 01 - 15), -180.0),
+            (date!(2028 - 01 - 15), 80.0),
+        ];
+        let fwd = pv_with_discount_margin(
+            &signed_flows,
+            settlement,
+            &disc,
+            finstack_quant_core::math::Compounding::ANNUAL,
             0.02,
         )
-        .expect_err("missing discount curve");
-        assert!(
-            matches!(
-                err,
-                finstack_quant_core::Error::Input(finstack_quant_core::InputError::MissingCurve {ref requested, ..})
-                if requested == "USD-OIS"
-            ),
-            "{err}"
-        );
+        .expect("forward pricing admits signed strip");
+        assert!(fwd.is_finite());
+
+        let err = solve_discount_margin(
+            &signed_flows,
+            settlement,
+            &disc,
+            finstack_quant_core::math::Compounding::ANNUAL,
+            20.0,
+            DiscountMarginSolveControls {
+                lower: -0.5,
+                upper: 5.0,
+                spread_tolerance: 1e-12,
+                max_iterations: 100,
+                price_tolerance: 1e-6,
+            },
+        )
+        .expect_err("non-monotone strip must fail inversion");
+        assert!(err.to_string().contains("non-negative net cash"), "{err}");
+
+        // A bracket that does not contain the root must fail without hidden expansion.
+        let flows = vec![(date!(2026 - 01 - 15), 105.0)];
+        let err = solve_discount_margin(
+            &flows,
+            settlement,
+            &disc,
+            finstack_quant_core::math::Compounding::SEMI_ANNUAL,
+            90.0,
+            DiscountMarginSolveControls {
+                lower: 0.0,
+                upper: 0.05,
+                spread_tolerance: 1e-12,
+                max_iterations: 100,
+                price_tolerance: 1e-6,
+            },
+        )
+        .expect_err("root outside explicit bracket must not expand");
+        assert!(!err.to_string().is_empty());
     }
 
     #[test]
@@ -846,18 +1153,26 @@ mod tests {
         )
         .expect("pv");
         assert!((shifted - target).abs() < 1e-9);
+        let (lower, upper) = discount_margin_bracket(
+            &flows,
+            settlement,
+            &disc,
+            finstack_quant_core::math::Compounding::SEMI_ANNUAL,
+        )
+        .expect("bracket");
         let dm = solve_discount_margin(
-            |dm| {
-                pv_with_discount_margin(
-                    &flows,
-                    settlement,
-                    &disc,
-                    finstack_quant_core::math::Compounding::SEMI_ANNUAL,
-                    dm,
-                )
-            },
+            &flows,
+            settlement,
+            &disc,
+            finstack_quant_core::math::Compounding::SEMI_ANNUAL,
             target,
-            0.0,
+            DiscountMarginSolveControls {
+                lower,
+                upper,
+                spread_tolerance: 1e-12,
+                max_iterations: 100,
+                price_tolerance: 1e-6,
+            },
         )
         .expect("solve");
         assert!((dm - 0.0125).abs() < 1e-9, "{dm}");
@@ -879,18 +1194,26 @@ mod tests {
         // Independent rational target for ANNUAL zero rate r=1/24 and dm=0.65:
         // 100 / (1 + 1/24 + 0.65) = 12000 / 203 = 59.113_300_492_610_84 (> 5000 bp cap).
         let target = 59.113_300_492_610_84;
+        let (lower, upper) = discount_margin_bracket(
+            &flows,
+            base,
+            &disc,
+            finstack_quant_core::math::Compounding::ANNUAL,
+        )
+        .expect("bracket");
         let dm = solve_discount_margin(
-            |spread| {
-                pv_with_discount_margin(
-                    &flows,
-                    base,
-                    &disc,
-                    finstack_quant_core::math::Compounding::ANNUAL,
-                    spread,
-                )
-            },
+            &flows,
+            base,
+            &disc,
+            finstack_quant_core::math::Compounding::ANNUAL,
             target,
-            0.05,
+            DiscountMarginSolveControls {
+                lower,
+                upper,
+                spread_tolerance: 1e-12,
+                max_iterations: 100,
+                price_tolerance: 1e-6,
+            },
         )
         .expect("must solve above 5000 bp");
         assert!((dm - 0.65).abs() < 1e-9, "{dm}");
@@ -910,5 +1233,110 @@ mod tests {
         let err = all_in_rate_from_schedule(&zero_balance, base, DayCount::Act360, mat)
             .expect_err("zero balance-time must fail");
         assert!(err.to_string().contains("positive"), "{err}");
+    }
+
+    #[test]
+    fn oid_eir_par_pik_loan_has_zero_effective_interest_adjustment_and_selective_fees() {
+        use crate::loan_terms::{IntegralFeeKind, OidEirSpec};
+        use finstack_quant_core::cashflow::CashFlowParams;
+        use finstack_quant_core::currency::Currency;
+
+        // Rec 06 §8 independent arithmetic: par funding 100, contractual PIK 10,
+        // redemption 110 after 365 days -> EIR = 10%, total adjustment = 0, terminal carry = 0.
+        let d0 = date!(2025 - 01 - 01);
+        let d1 = date!(2026 - 01 - 01);
+        let usd = Currency::USD;
+        let schedule = CashFlowSchedule::from_flows(
+            vec![
+                CashFlowParams::new(
+                    d0,
+                    None,
+                    Money::new(-100.0, usd).unwrap(),
+                    CFKind::Notional,
+                    0.0,
+                    None,
+                )
+                .with_principal(Money::new(100.0, usd).unwrap(), d0)
+                .build()
+                .unwrap(),
+                CashFlowParams::new(d1, None, Money::zero(usd), CFKind::Pik, 1.0, Some(0.10))
+                    .with_principal(Money::new(10.0, usd).unwrap(), d1)
+                    .build()
+                    .unwrap(),
+                // Non-integral service/commitment fee of 1.50 on d1.
+                CashFlowParams::new(
+                    d1,
+                    None,
+                    Money::new(1.5, usd).unwrap(),
+                    CFKind::CommitmentFee,
+                    1.0,
+                    None,
+                )
+                .build()
+                .unwrap(),
+                CashFlowParams::new(
+                    d1,
+                    None,
+                    Money::new(110.0, usd).unwrap(),
+                    CFKind::Notional,
+                    0.0,
+                    None,
+                )
+                .with_principal(Money::new(-110.0, usd).unwrap(), d1)
+                .build()
+                .unwrap(),
+            ],
+            Some(finstack_quant_cashflows::builder::Opening {
+                opening_date: d0,
+                balance: Money::zero(usd),
+                through_date: d1,
+            }),
+            finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+            ),
+        )
+        .expect("pik schedule");
+
+        // Without Commitment elected as integral: service fee excluded, EIR = 10%, adjustment = 0.
+        let eir_plain = oid_eir_schedule_from_flows(
+            &schedule,
+            &[],
+            None,
+            YieldBasis::Act365F,
+            usd,
+            &OidEirSpec::default(),
+            DEFAULT_EIR_TERMINAL_TOLERANCE,
+        )
+        .expect("par PIK EIR");
+        assert!(
+            (eir_plain.effective_rate - 0.10).abs() < 1e-10,
+            "{}",
+            eir_plain.effective_rate
+        );
+        assert!(
+            eir_plain.total_amortization().abs() < 1e-8,
+            "{}",
+            eir_plain.total_amortization()
+        );
+        assert!(eir_plain.periods[0].closing_balance.amount().abs() < 1e-8);
+
+        // With Commitment explicitly elected: fee enters EIR (11.5%), adjustment still 0 (fee is
+        // contractual period fee in bucket.interest).
+        let eir_with_comm = oid_eir_schedule_from_flows(
+            &schedule,
+            &[],
+            None,
+            YieldBasis::Act365F,
+            usd,
+            &OidEirSpec::new([IntegralFeeKind::Commitment]),
+            DEFAULT_EIR_TERMINAL_TOLERANCE,
+        )
+        .expect("PIK + commitment fee EIR");
+        assert!(
+            (eir_with_comm.effective_rate - 0.115).abs() < 1e-10,
+            "{}",
+            eir_with_comm.effective_rate
+        );
+        assert!(eir_with_comm.total_amortization().abs() < 1e-8);
     }
 }

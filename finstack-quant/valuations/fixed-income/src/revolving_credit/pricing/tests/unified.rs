@@ -376,7 +376,9 @@ fn captured_distribution_keeps_full_run_estimator() {
         )))
         .instrument_pricing_overrides(
             finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
-                .with_mc_paths(8),
+                .with_mc_paths(8)
+                .with_mc_antithetic(false)
+                .with_mc_seed_scenario("base"),
         )
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.4)
@@ -420,24 +422,18 @@ fn captured_distribution_keeps_full_run_estimator() {
     );
 }
 
-/// The auto-synthesized default `McConfig` must embed adverse selection.
-///
-/// For a risky borrower (hazard curve present) with no explicit
-/// `mc_config`, the synthesized config defaults to
-/// `util_credit_corr = DEFAULT_UTIL_CREDIT_CORR > 0`: paths where the
-/// credit spread widens also draw more, so exposure-at-default is higher
-/// than under independence and the lender PV must be LOWER than an
-/// otherwise-identical explicit config with `util_credit_corr = 0.0`
-/// (same seed, same synthesized credit process).
+/// Explicit adverse selection (`util_credit_corr > 0`) lowers lender PV relative
+/// to zero correlation under common random numbers, while `mc_config: None`
+/// with a hazard curve uses Frozen Hazard (Record 11 §5) without synthesizing
+/// unauthored spread volatility or correlation.
 #[test]
-fn default_config_embeds_adverse_selection_vs_explicit_zero_corr() {
+fn explicit_adverse_selection_prices_below_zero_corr_and_none_uses_frozen_hazard() {
     use finstack_quant_core::market_data::term_structures::HazardCurve;
 
     let start = Date::from_calendar_date(2025, Month::January, 1).expect("date");
     let end = Date::from_calendar_date(2027, Month::January, 1).expect("date");
 
-    // Both facilities share one id, so they share the derived seed and the
-    // comparison runs on common random numbers.
+    // All facilities share one id and seed scenario for common random numbers.
     let make_facility = |mc_config: Option<McConfig>| {
         RevolvingCredit::builder()
             .id("RC-ADVSEL".into())
@@ -464,7 +460,9 @@ fn default_config_embeds_adverse_selection_vs_explicit_zero_corr() {
             )))
             .instrument_pricing_overrides(
                 finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
-                    .with_mc_antithetic(true),
+                    .with_mc_paths(256)
+                    .with_mc_antithetic(true)
+                    .with_mc_seed_scenario("base"),
             )
             .discount_curve_id("USD-OIS".into())
             .credit_curve_id("BORROWER-HZ".into())
@@ -474,14 +472,23 @@ fn default_config_embeds_adverse_selection_vs_explicit_zero_corr() {
             .expect("facility")
     };
 
-    // Explicit config replicating the auto-synthesized default exactly,
-    // except adverse selection is disabled (util_credit_corr = 0.0).
+    let positive_corr_config = McConfig {
+        correlation_matrix: None,
+        credit_spread_process: CreditSpreadProcessSpec::MarketAnchored {
+            credit_curve_id: "BORROWER-HZ".into(),
+            kappa: 0.1,
+            implied_vol: 0.30,
+            tenor_years: None,
+        },
+        interest_rate_process: None,
+        util_credit_corr: Some(0.50),
+    };
     let zero_corr_config = McConfig {
         correlation_matrix: None,
         credit_spread_process: CreditSpreadProcessSpec::MarketAnchored {
             credit_curve_id: "BORROWER-HZ".into(),
             kappa: 0.1,
-            implied_vol: DEFAULT_CREDIT_SPREAD_IMPLIED_VOL,
+            implied_vol: 0.30,
             tenor_years: None,
         },
         interest_rate_process: None,
@@ -514,11 +521,15 @@ fn default_config_embeds_adverse_selection_vs_explicit_zero_corr() {
         .insert(hz)
         .expect("insert market curve");
 
-    let pv_default = RevolvingCreditPricer::price_monte_carlo(&make_facility(None), &market, start)
-        .expect("default-config pricing")
-        .pv
-        .mean
-        .amount();
+    let pv_pos_corr = RevolvingCreditPricer::price_monte_carlo(
+        &make_facility(Some(positive_corr_config)),
+        &market,
+        start,
+    )
+    .expect("positive-corr pricing")
+    .pv
+    .mean
+    .amount();
     let pv_zero_corr = RevolvingCreditPricer::price_monte_carlo(
         &make_facility(Some(zero_corr_config)),
         &market,
@@ -528,15 +539,20 @@ fn default_config_embeds_adverse_selection_vs_explicit_zero_corr() {
     .pv
     .mean
     .amount();
+    let frozen_res = RevolvingCreditPricer::price_monte_carlo(&make_facility(None), &market, start)
+        .expect("frozen-hazard pricing");
 
     // Adverse selection increases expected drawn exposure at default, so
-    // the lender's PV must be strictly lower under the default config.
+    // the lender's PV must be strictly lower under positive correlation.
     assert!(
-        pv_default < pv_zero_corr,
-        "default config (util_credit_corr = {DEFAULT_UTIL_CREDIT_CORR}) must \
-         embed adverse selection and price BELOW the zero-correlation config: \
-         default = {pv_default}, zero-corr = {pv_zero_corr}"
+        pv_pos_corr < pv_zero_corr,
+        "positive util_credit_corr must embed adverse selection and price BELOW \
+         zero-correlation config: pos = {pv_pos_corr}, zero = {pv_zero_corr}"
     );
+    // Under Frozen Hazard (`mc_config: None` + `credit_curve_id`), spreads are
+    // not simulated so draw spread attribution is identically zero.
+    assert_eq!(frozen_res.draw_spread_attribution.mean.amount(), 0.0);
+    assert!(frozen_res.pv.mean.amount().is_finite());
 }
 
 fn seed_test_facility(
@@ -611,7 +627,10 @@ fn revolver_seed_comes_from_model_config_scenario() {
 
     let start = Date::from_calendar_date(2025, Month::January, 1).expect("date");
     let market = seed_test_market();
-    let overrides = InstrumentPricingOverrides::default().with_mc_paths(2_000);
+    let overrides = InstrumentPricingOverrides::default()
+        .with_mc_paths(2_000)
+        .with_mc_antithetic(false)
+        .with_mc_seed_scenario("base");
     let base_facility = seed_test_facility(overrides.clone()).expect("facility");
     let alt_facility =
         seed_test_facility(overrides.with_mc_seed_scenario("alt")).expect("relabelled facility");
@@ -668,7 +687,8 @@ fn revolver_mc_paths_counts_independent_estimators() {
     let mut facility = seed_test_facility(
         InstrumentPricingOverrides::default()
             .with_mc_paths(16)
-            .with_mc_antithetic(true),
+            .with_mc_antithetic(true)
+            .with_mc_seed_scenario("base"),
     )
     .expect("facility");
     // Constant spread + fixed rate + zero fees is affine in utilization, so
@@ -715,7 +735,8 @@ fn forward_start_stochastic_revolver_with_credit_curve_is_continuous_at_issue_da
         let mut facility = seed_test_facility(
             InstrumentPricingOverrides::default()
                 .with_mc_paths(8)
-                .with_mc_antithetic(false),
+                .with_mc_antithetic(false)
+                .with_mc_seed_scenario("base"),
         )
         .expect("facility");
         facility.issue_date = issue_date;

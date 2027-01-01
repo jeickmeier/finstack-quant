@@ -60,6 +60,23 @@ pub fn sample_tips() -> InflationLinkedBond {
     bond.instrument_pricing_overrides
         .market_quotes
         .quoted_clean_price_pct = Some(100.0);
+    bond.index_ratio_reference_date = Some(d(2025, 1, 2));
+    let mut benchmark = finstack_quant_valuations_fixed_income::bond::Bond::with_convention(
+        "UST-10Y-BENCHMARK",
+        Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
+        finstack_quant_core::types::Rate::from_percent(3.5).expect("valid rate"),
+        d(2020, 1, 15),
+        d(2030, 1, 15),
+        finstack_quant_valuations_fixed_income::BondConvention::UsTreasury,
+        "USD-OIS",
+    )
+    .expect("valid nominal benchmark bond");
+    benchmark.settlement_convention = None;
+    benchmark
+        .instrument_pricing_overrides
+        .market_quotes
+        .quoted_clean_price_pct = Some(100.0);
+    bond.nominal_benchmark_bond = Some(Box::new(benchmark));
     bond
 }
 
@@ -98,6 +115,7 @@ pub fn sample_uk_linker() -> InflationLinkedBond {
     bond.instrument_pricing_overrides
         .market_quotes
         .quoted_clean_price_pct = Some(100.0);
+    bond.index_ratio_reference_date = Some(d(2025, 1, 2));
     bond
 }
 

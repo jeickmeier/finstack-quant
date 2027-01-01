@@ -9,6 +9,7 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
 use finstack_quant_core::market_data::term_structures::ForwardCurve;
 use finstack_quant_core::money::Money;
+use finstack_quant_core::types::Attributes;
 use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
 use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_fixed_income::revolving_credit::{
@@ -39,6 +40,7 @@ fn facility(maturity: Date) -> RevolvingCredit {
         .draw_repay_spec(DrawRepaySpec::Deterministic(Vec::new()))
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.4)
+        .attributes(Attributes::new().with_meta("reporting_horizon_date", maturity.to_string()))
         .business_day_convention(
             finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
         )
@@ -124,15 +126,129 @@ fn rising_forward_curve_raises_the_cost_of_a_longer_facility() {
     );
 }
 
-/// A flat index leaves the horizon irrelevant: both facilities cost the same
-/// (up to sub-bp quarter-length convexity between 90/91/92-day quarters on a continuous curve).
+/// A flat index with a matching published fixing leaves the horizon irrelevant
+/// (up to sub-bp quarter-length convexity and leap-year ACT/360 vs ACT/365F
+/// ratio). When Q1's published fixing (2%) sits below the flat 4% forward curve,
+/// Record 12 §4 uses the actual published fixing for Q1 so the 5-year horizon
+/// carries a higher average rate than the 1-year horizon.
 #[test]
 fn flat_forward_curve_makes_the_cost_independent_of_the_horizon() {
-    let market = market_with(flat_forward_curve(0.04, AS_OF, "USD-SOFR-3M"));
-    let one_year = weighted_average_cost(&facility(date!(2025 - 01 - 15)), &market);
-    let five_years = weighted_average_cost(&facility(date!(2029 - 01 - 15)), &market);
+    let flat_fixings: Vec<(Date, f64)> = (0..25)
+        .rev()
+        .map(|days| (AS_OF - time::Duration::days(days), 0.040_202_02))
+        .collect();
+    let flat_market = MarketContext::new()
+        .insert(flat_discount("USD-OIS", AS_OF, 0.03, DayCount::Act360))
+        .expect("insert market curve")
+        .insert(flat_forward_curve(0.04, AS_OF, "USD-SOFR-3M"))
+        .expect("insert market curve")
+        .insert_series(
+            ScalarTimeSeries::new(
+                "FIXING:USD-SOFR-3M",
+                flat_fixings,
+                None,
+                finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
+                finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
+            )
+            .expect("fixings"),
+        );
+    let one_year = weighted_average_cost(&facility(date!(2025 - 01 - 15)), &flat_market);
+    let five_years = weighted_average_cost(&facility(date!(2029 - 01 - 15)), &flat_market);
     assert!(
-        (five_years - one_year).abs() < 1e-6,
+        (five_years - one_year).abs() < 2e-5,
         "five-year {five_years} vs one-year {one_year}"
+    );
+
+    // With an off-curve 2% published Q1 fixing, the 5-year horizon dilutes Q1's
+    // lower fixing over 20 quarters instead of 4.
+    let low_q1_market = market_with(flat_forward_curve(0.04, AS_OF, "USD-SOFR-3M"));
+    let one_y_low = weighted_average_cost(&facility(date!(2025 - 01 - 15)), &low_q1_market);
+    let five_y_low = weighted_average_cost(&facility(date!(2029 - 01 - 15)), &low_q1_market);
+    assert!(
+        five_y_low > one_y_low + 7e-4,
+        "published Q1 2% fixing must weigh more on 1y ({one_y_low}) than 5y ({five_y_low})"
+    );
+}
+
+#[test]
+fn missing_reporting_horizon_is_rejected_and_record_12_exact_example_matches() {
+    use finstack_quant_valuations_fixed_income::loan_terms::LetterOfCreditSpec;
+    use finstack_quant_valuations_fixed_income::revolving_credit::weighted_average_cost_over_horizon;
+
+    // Without reporting_horizon_date / reporting_horizon_days, metric fails closed.
+    let mut no_horizon = facility(date!(2025 - 01 - 15));
+    no_horizon.attributes = Attributes::new();
+    let market = market_with(flat_forward_curve(0.04, AS_OF, "USD-SOFR-3M"));
+    let err = no_horizon
+        .price_with_metrics(
+            &market,
+            AS_OF,
+            &[MetricId::custom("weighted_average_cost")],
+            PricingOptions::default(),
+        )
+        .expect_err("missing reporting horizon must fail")
+        .to_string();
+    assert!(
+        err.contains("reporting_horizon"),
+        "expected reporting_horizon error, got {err}"
+    );
+
+    // Record 12 §4 exact example: C=1000, L=100, D=400, 8% coupon, 1% unused,
+    // 0.5% usage, 0.25% facility, 1.75% LC over two 73-day ACT/365F periods => 0.04325.
+    let start = date!(2025 - 01 - 01);
+    let horizon = date!(2025 - 05 - 27); // 146 days = 2 * 73 days
+    let rec12 = RevolvingCredit::builder()
+        .id("RCF-REC12-WAC".into())
+        .commitment(Money::new(1_000.0, Currency::USD).expect("money"))
+        .drawn(Money::new(400.0, Currency::USD).expect("money"))
+        .issue_date(start)
+        .maturity(horizon)
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(8, 2),
+        })
+        .day_count(DayCount::Act365F)
+        .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act365F)
+        .frequency(Tenor::quarterly())
+        .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
+        .fees(RevolvingCreditFees::flat(100.0, 50.0, 25.0).expect("fees"))
+        .lc(LetterOfCreditSpec {
+            sublimit: Money::new(200.0, Currency::USD).expect("money"),
+            outstanding: Money::new(100.0, Currency::USD).expect("money"),
+            events: Vec::new(),
+            fee_bp: Some(175.0),
+            fronting_fee_bp: 0.0,
+            leq: 0.0,
+        })
+        .draw_repay_spec(DrawRepaySpec::Deterministic(Vec::new()))
+        .discount_curve_id("USD-OIS".into())
+        .recovery_rate(0.4)
+        .attributes(Attributes::new().with_meta("reporting_horizon_date", horizon.to_string()))
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
+        .build()
+        .expect("rec12 facility");
+    let rec12_market = MarketContext::new()
+        .insert(flat_discount("USD-OIS", start, 0.03, DayCount::Act365F))
+        .expect("disc");
+    let wac_fn = weighted_average_cost_over_horizon(&rec12, &rec12_market, start, horizon)
+        .expect("wac over horizon");
+    let wac_metric = rec12
+        .price_with_metrics(
+            &rec12_market,
+            start,
+            &[MetricId::custom("weighted_average_cost")],
+            PricingOptions::default(),
+        )
+        .expect("metric")
+        .get_measures()
+        .get("weighted_average_cost")
+        .copied()
+        .expect("wac present");
+    assert!(
+        (wac_fn - 0.043_25).abs() < 1e-12,
+        "expected 0.04325, got {wac_fn}"
+    );
+    assert!(
+        (wac_metric - 0.043_25).abs() < 1e-12,
+        "expected 0.04325, got {wac_metric}"
     );
 }

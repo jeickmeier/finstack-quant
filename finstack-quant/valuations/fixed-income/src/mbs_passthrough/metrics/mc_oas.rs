@@ -1,142 +1,415 @@
-//! Monte Carlo Option-Adjusted Spread (OAS) for agency MBS.
+//! Monte Carlo Option-Adjusted Spread (OAS) and deterministic frozen-strip
+//! Z-spread companion for agency MBS (Rec 14 §§2–9; Decision #17A).
 //!
-//! Computes OAS using stochastic interest rate paths (Hull-White 1-factor)
-//! with rate-dependent prepayment speeds, following the market-standard
-//! approach used by Bloomberg, QuantLib, and other professional systems.
+//! # Key Guarantees
 //!
-//! # Methodology
-//!
-//! 1. Simulate N interest rate paths using HW1F exact discretization
-//! 2. For each path, project cashflows with rate-dependent prepayment
-//! 3. Average each month's cashflows discounted at the simulated short rates
-//! 4. Apply OAS discounting to these monthly coefficients to get the model price.
-//!    The OAS is semiannual unless `model_config.oas_quote_compounding` is set,
-//!    and adds to the discount curve's zero rate to each payment on that basis
-//! 5. Use Brent's method to find OAS that equates model price to market price
-//!
-//! # Prepayment Model
-//!
-//! The standard PSA model is modified with a rate-dependent multiplier:
-//! - When rates fall (refinancing incentive), prepayment speeds increase
-//! - When rates rise, prepayment speeds decrease (lock-in effect)
-//!
-//! The multiplier is:
-//! ```text
-//! multiplier = exp(-β × (rate - base_rate))
-//! ```
-//! where β defaults to the module-shared [`super::PREPAY_RATE_SENSITIVITY`]
-//! (`ln(2)/0.01 ≈ 69.3`, i.e. prepayment speed roughly doubles per 100 bp
-//! rate drop) so the MC-OAS engine and the effective duration/convexity
-//! engine price the prepayment option consistently.
-//!
-//! # References
-//!
-//! - Fabozzi, F. J. (2016). *Bond Markets, Analysis, and Strategies*. Pearson.
-//! - Hayre, L. (2001). *Salomon Smith Barney Guide to Mortgage-Backed and
-//!   Asset-Backed Securities*. John Wiley & Sons.
-//! - O'Kane, D. (2008). *Modelling Single-name and Multi-name Credit
-//!   Derivatives*. John Wiley & Sons. `docs/REFERENCES.md#o-kane-2008`
+//! - **Prepayment law (§2)**: Survival-exponent law
+//!   `H = -log1p(-m)`, `H_shocked = H * exp(-β Δq)`, `m_shocked = -expm1(-H_shocked)`
+//!   with no `0.9999` cap.
+//! - **Refinance proxy (§3)**: Dated fixed-tenor conditional forward proxy
+//!   `q(d) = -log P_R(d, T | x_d) / ACT365F(d, T)` using Hull-White conditional
+//!   discount bonds `Hw1fTermForward::bond_coeffs` and an optional distinct
+//!   refinance curve basis ratio.
+//! - **Fitted Hull-White (§6)**: Supports both scalar `hw1f_sigma` and
+//!   piecewise `hw1f_sigma_schedule`, plus an exact zero-volatility no-draw
+//!   deterministic branch (`actual_trajectories = 0`). No hardcoded
+//!   `HW(0.05, 0.01)`, `512` paths, or implicit `"base"` seed defaults.
+//! - **OAS clock & solver (§7)**: Uses ACT/365F from settlement `S` for
+//!   `spread_times`, preserves Decision #17A `Compounding::SEMI_ANNUAL` default,
+//!   separates immediate settlement cash, checks strict ordered bracket with
+//!   `solve_in_bracket`, and enforces an explicit absolute settlement-currency
+//!   repricing residual gate.
+//! - **Sampling & diagnostics (§9)**: Antithetic pairing (`+z`/`-z`), bounded
+//!   `2..=5_000_000` independent groups, descriptive fitting-sample complete-group
+//!   price SE, and fixed-spread/holdout 95% Student-t price CI.
+//! - **Frozen-strip Z-spread (§8)**: Explicit deterministic companion on native
+//!   discount factors and native curve clock (never invoked as OAS fallback).
 
-use crate::mbs_passthrough::AgencyMbsPassthrough;
+use super::duration::survival_exponent_smm;
 use crate::mbs_passthrough::pricer::{
-    first_unpaid_accrual_start, pool_month_step, quote_basis_pool, settlement_accrued_interest,
+    AGENCY_MONTHLY_ACCRUAL_FRACTION, first_unpaid_accrual_start, pool_month_step, quote_basis_pool,
+    settlement_accrued_interest, validate_projection_horizon,
 };
-use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
+use crate::mbs_passthrough::{AgencyMbsPassthrough, PrepaymentResponseSpec};
+use finstack_quant_core::dates::{Date, DateExt, calendar_by_id_strict};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::Compounding;
 use finstack_quant_core::math::solver::BrentSolver;
+use finstack_quant_core::math::special_functions::student_t_inv_cdf;
+use finstack_quant_core::math::stats::OnlineStats;
+use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::math::time_grid::TimeGrid;
+use finstack_quant_core::types::CurveId;
 use finstack_quant_core::{Error, Result};
 use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
 use finstack_quant_models::monte_carlo::traits::RandomStream;
 use finstack_quant_models::rates::clock::model_time;
 use finstack_quant_models::rates::hull_white::HullWhiteParams;
-use finstack_quant_models::rates::hw1f::{FittedHullWhite, FittedHullWhiteStep};
+use finstack_quant_models::rates::hw1f::{FittedHullWhite, FittedHullWhiteStep, Hw1fTermForward};
 
-/// Default number of Monte Carlo paths when `model_config.mc_paths` is unset.
-const DEFAULT_NUM_PATHS: usize = 512;
+/// Minimum independent group count for a simulated MBS OAS run (Rec 14 §9).
+const MIN_MC_GROUPS: usize = 2;
 
-/// Brent solver tolerance for the OAS root-find (decimal spread).
-const OAS_TOLERANCE: f64 = 1e-7;
+/// Maximum independent group count for a simulated MBS OAS run (Rec 14 §9).
+const MAX_MC_GROUPS: usize = 5_000_000;
 
-/// Hull-White mean reversion κ used when the pool supplies no override.
-const DEFAULT_HW1F_MEAN_REVERSION: f64 = 0.05;
+/// Maximum number of contiguous group blocks for bounded scratch storage.
+const MAX_BLOCKS: usize = 32;
 
-/// Hull-White short-rate volatility σ used when the pool supplies no override.
-const DEFAULT_HW1F_SIGMA: f64 = 0.01;
-
-/// Monte Carlo OAS sampling and model parameters resolved for one pool.
-///
-/// Each path simulates the pool's WAM in monthly steps, and prepayment uses
-/// the module-shared [`super::PREPAY_RATE_SENSITIVITY`].
-#[derive(Debug, Clone)]
-pub(crate) struct McOasConfig {
-    /// Number of simulation paths.
-    pub num_paths: usize,
-    /// Hull-White mean reversion speed κ.
-    pub hw1f_mean_reversion: f64,
-    /// Hull-White short-rate volatility σ.
-    pub hw1f_sigma: f64,
-    /// Root RNG seed for the rate paths.
-    pub seed: u64,
-    /// Compounding of the OAS.
-    pub oas_compounding: Compounding,
+/// Explicit root-finding controls for MBS OAS and frozen-strip Z-spread (Rec 14 §§7–8).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct McOasSolverControls {
+    /// Strictly ordered finite spread search bracket `(lower, upper)` in annual
+    /// decimal units. Must bracket zero (`PV(lower) >= target >= PV(upper)`);
+    /// no hidden bracket widening is performed.
+    pub bracket: (f64, f64),
+    /// Positive finite Brent coordinate tolerance in annual decimal spread units.
+    pub spread_tolerance: f64,
+    /// Positive maximum Brent iteration limit.
+    pub max_iterations: usize,
+    /// Positive finite absolute settlement-currency repricing residual tolerance.
+    pub price_residual_tolerance: f64,
 }
 
-impl McOasConfig {
-    /// Resolve the configuration from the pool's
-    /// `instrument_pricing_overrides.model_config`.
-    ///
-    /// `mc_paths` defaults to 512 paths (capped by the workspace path limit);
-    /// the seed is `model_config.mc_seed(&mbs.id, "base")`, so bump-and-reprice uses
-    /// common random numbers. `hw1f_mean_reversion` and `hw1f_sigma` must be
-    /// supplied together; without them κ = 5% and σ = 1%. The OAS is semiannual
-    /// unless `oas_quote_compounding` is set.
+impl McOasSolverControls {
+    /// Construct validated solver controls.
     ///
     /// # Arguments
     ///
-    /// * `mbs` - Pool whose identifier seeds the paths and whose model
-    ///   overrides supply the path count and Hull-White parameters.
+    /// * `lower` - Lower finite spread bracket bound in annual decimal units.
+    /// * `upper` - Upper finite spread bracket bound (`> lower`) in annual decimal units.
+    /// * `spread_tolerance` - Positive finite spread tolerance in annual decimal units.
+    /// * `max_iterations` - Positive maximum Brent iterations.
+    /// * `price_residual_tolerance` - Positive finite absolute currency tolerance
+    ///   for the repricing residual gate `|PV(s) - target| <= tol`.
+    pub fn new(
+        lower: f64,
+        upper: f64,
+        spread_tolerance: f64,
+        max_iterations: usize,
+        price_residual_tolerance: f64,
+    ) -> Result<Self> {
+        let controls = Self {
+            bracket: (lower, upper),
+            spread_tolerance,
+            max_iterations,
+            price_residual_tolerance,
+        };
+        controls.validate()?;
+        Ok(controls)
+    }
+
+    /// Standard explicit controls scaled to a pool's settlement face for
+    /// registry-dispatched `MetricId::Oas` calls.
     ///
-    /// # Errors
+    /// # Arguments
     ///
-    /// Returns a validation error for a `hw1f_sigma_schedule`, a partial
-    /// Hull-White pair, a path count above the workspace cap or a simple OAS
-    /// compounding.
-    pub(crate) fn resolve(mbs: &AgencyMbsPassthrough) -> Result<Self> {
-        let model = &mbs.instrument_pricing_overrides.model_config;
-        if model.hw1f_sigma_schedule.is_some() {
+    /// * `current_face` - Positive pool current face in native currency used to
+    ///   scale the absolute currency repricing tolerance (`1e-6 * face`).
+    pub fn for_face(current_face: f64) -> Result<Self> {
+        if !current_face.is_finite() || current_face <= 0.0 {
+            return Err(Error::Validation(format!(
+                "MBS OAS solver controls require positive finite current_face, got {current_face}"
+            )));
+        }
+        Self::new(-0.10, 0.20, 1e-9, 200, 1e-6 * current_face.max(1.0))
+    }
+
+    /// Validate bracket ordering, finiteness, tolerances, and iteration cap.
+    pub fn validate(&self) -> Result<()> {
+        let (lower, upper) = self.bracket;
+        if !lower.is_finite() || !upper.is_finite() || lower >= upper {
+            return Err(Error::Validation(format!(
+                "MBS spread solver requires finite ordered bracket (lower < upper), got ({lower}, {upper})"
+            )));
+        }
+        if !self.spread_tolerance.is_finite() || self.spread_tolerance <= 0.0 {
+            return Err(Error::Validation(format!(
+                "MBS spread solver spread_tolerance must be finite and positive, got {}",
+                self.spread_tolerance
+            )));
+        }
+        if self.max_iterations == 0 {
             return Err(Error::Validation(
-                "MBS MC-OAS takes a scalar hw1f_sigma; hw1f_sigma_schedule is not supported".into(),
+                "MBS spread solver max_iterations must be positive".into(),
             ));
         }
-        let (hw1f_mean_reversion, hw1f_sigma) = match (model.hw1f_mean_reversion, model.hw1f_sigma)
-        {
-            (None, None) => (DEFAULT_HW1F_MEAN_REVERSION, DEFAULT_HW1F_SIGMA),
-            (Some(kappa), Some(sigma)) => (kappa, sigma),
-            _ => {
-                return Err(Error::Validation(
-                    "MBS MC-OAS requires hw1f_mean_reversion and hw1f_sigma together".into(),
-                ));
-            }
-        };
-        Ok(Self {
-            num_paths:
-                finstack_quant_valuations_core::instruments::pricing::monte_carlo::resolve_mc_paths(
-                    model.mc_paths,
-                    DEFAULT_NUM_PATHS,
-                )?,
-            hw1f_mean_reversion,
-            hw1f_sigma,
-            seed: model.mc_seed(&mbs.id, "base"),
-            oas_compounding: model.oas_compounding(Compounding::SEMI_ANNUAL)?,
-        })
+        if !self.price_residual_tolerance.is_finite() || self.price_residual_tolerance <= 0.0 {
+            return Err(Error::Validation(format!(
+                "MBS spread solver price_residual_tolerance must be finite and positive, got {}",
+                self.price_residual_tolerance
+            )));
+        }
+        Ok(())
     }
 }
 
-/// Maximum number of contiguous path blocks for bounded scratch storage.
-const MAX_BLOCKS: usize = 32;
+/// Monte Carlo OAS sampling, Hull-White model, and solver configuration (Rec 14 §§6–9).
+#[derive(Debug, Clone)]
+pub struct McOasConfig {
+    /// Number of independent estimator groups (`2..=5_000_000` for simulated
+    /// runs; `0` permitted for the exact zero-volatility deterministic branch).
+    pub num_groups: usize,
+    /// Fitted Hull-White 1F parameters (mean reversion `κ >= 0` and scalar or
+    /// piecewise-constant short-rate volatility schedule `σ(t)`).
+    pub hw1f_params: HullWhiteParams,
+    /// Root Philox RNG seed for independent groups.
+    pub seed: u64,
+    /// Whether each independent group averages an antithetic `(+z, -z)` pair.
+    pub antithetic: bool,
+    /// Compounding convention of the OAS (defaults to [`Compounding::SEMI_ANNUAL`]
+    /// per Decision #17A).
+    pub oas_compounding: Compounding,
+    /// Explicit root-finding bracket, tolerances, and residual gate.
+    pub solver: McOasSolverControls,
+    /// Optional buyer settlement date `S >= as_of` for original-origin OAS
+    /// solving (Rec 14 §7). `None` sets `S = as_of` with unit financing.
+    pub settlement_date: Option<Date>,
+    /// Optional unspread financing discount curve for `F(V, S)` when `S > V`.
+    /// When `None`, uses `mbs.discount_curve_id`.
+    pub financing_curve_id: Option<CurveId>,
+    /// Optional fixed-sample 95% Student-t CI half-width gate for
+    /// [`evaluate_mc_oas_price`].
+    pub target_ci_half_width: Option<f64>,
+}
+
+impl McOasConfig {
+    /// Returns `true` when all segments of `hw1f_params` have literal zero volatility.
+    #[must_use]
+    pub fn is_zero_vol(&self) -> bool {
+        self.hw1f_params.get_values().iter().all(|&s| s == 0.0)
+    }
+
+    /// Resolve an explicit [`McOasConfig`] from `mbs.instrument_pricing_overrides.model_config`
+    /// and any pre-fitted `SwaptionHullWhiteModel` in `market`.
+    ///
+    /// Retires hardcoded `HW(0.05, 0.01)`, `512` paths, and implicit `"base"`
+    /// seed defaults (Rec 14 §§6, 9), while preserving Decision #17A's
+    /// [`Compounding::SEMI_ANNUAL`] OAS compounding default.
+    ///
+    /// # Arguments
+    ///
+    /// * `mbs` - Pool supplying `model_config`, `discount_curve_id`, and `current_face`.
+    /// * `market` - Market context consulted for a pre-fitted `SwaptionHullWhiteModel`
+    ///   only when `model_config` supplies neither scalar nor schedule HW1F parameters.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Validation`] if HW1F parameters are missing/partial/conflicting,
+    /// if a simulated run omits `mc_paths`, `mc_seed_scenario`, or `mc_antithetic`,
+    /// if `mc_paths` is outside `2..=5_000_000`, or if `oas_quote_compounding` is simple.
+    pub fn resolve(mbs: &AgencyMbsPassthrough, market: &MarketContext) -> Result<Self> {
+        let model = &mbs.instrument_pricing_overrides.model_config;
+        let hw1f_params = match (
+            model.hw1f_mean_reversion,
+            model.hw1f_sigma,
+            &model.hw1f_sigma_schedule,
+        ) {
+            (Some(kappa), Some(sigma), None) => HullWhiteParams::constant(kappa, sigma)?,
+            (Some(kappa), None, Some(schedule)) => HullWhiteParams::new(kappa, schedule.clone())?,
+            (_, Some(_), Some(_)) => {
+                return Err(Error::Validation(format!(
+                    "MBS '{}' supplies both hw1f_sigma and hw1f_sigma_schedule; supply only one",
+                    mbs.id
+                )));
+            }
+            (None, None, None) => {
+                let fitted = market
+                    .get_swaption_hw1f(mbs.discount_curve_id.as_str())
+                    .map_err(|_| {
+                        Error::Validation(format!(
+                            "MBS '{}': explicit Hull-White parameters are required (supply \
+                             hw1f_mean_reversion with hw1f_sigma or hw1f_sigma_schedule, or \
+                             install SwaptionHullWhiteModel for '{}'; hardcoded HW(0.05, 0.01) \
+                             default is retired per Rec 14 §6)",
+                            mbs.id, mbs.discount_curve_id
+                        ))
+                    })?;
+                HullWhiteParams::constant(fitted.kappa, fitted.sigma)?
+            }
+            _ => {
+                return Err(Error::Validation(format!(
+                    "MBS '{}' requires hw1f_mean_reversion together with either hw1f_sigma or hw1f_sigma_schedule",
+                    mbs.id
+                )));
+            }
+        };
+
+        let is_zero_vol = hw1f_params.get_values().iter().all(|&s| s == 0.0);
+        let (num_groups, seed, antithetic) = if is_zero_vol {
+            let seed = model.mc_seed_scenario.as_deref().map_or(0, |label| {
+                finstack_quant_models::monte_carlo::seed::derive_seed(&mbs.id, label)
+            });
+            (0, seed, model.mc_antithetic.unwrap_or(false))
+        } else {
+            let num_groups = model.mc_paths.ok_or_else(|| {
+                Error::Validation(format!(
+                    "MBS '{}': explicit model_config.mc_paths in {MIN_MC_GROUPS}..={MAX_MC_GROUPS} \
+                     is required for simulated MC-OAS (default 512 paths retired per Rec 14 §9)",
+                    mbs.id
+                ))
+            })?;
+            if !(MIN_MC_GROUPS..=MAX_MC_GROUPS).contains(&num_groups) {
+                return Err(Error::Validation(format!(
+                    "MBS '{}': mc_paths must be in {MIN_MC_GROUPS}..={MAX_MC_GROUPS}, got {num_groups}",
+                    mbs.id
+                )));
+            }
+            let scenario = model.mc_seed_scenario.as_deref().ok_or_else(|| {
+                Error::Validation(format!(
+                    "MBS '{}': explicit model_config.mc_seed_scenario is required for simulated \
+                     MC-OAS (implicit 'base' seed retired per Rec 14 §9)",
+                    mbs.id
+                ))
+            })?;
+            let antithetic = model.mc_antithetic.ok_or_else(|| {
+                Error::Validation(format!(
+                    "MBS '{}': explicit model_config.mc_antithetic is required for simulated \
+                     MC-OAS (pairing election must be explicit per Rec 14 §9)",
+                    mbs.id
+                ))
+            })?;
+            let seed = finstack_quant_models::monte_carlo::seed::derive_seed(&mbs.id, scenario);
+            (num_groups, seed, antithetic)
+        };
+
+        let oas_compounding = model.oas_compounding(Compounding::SEMI_ANNUAL)?;
+        let solver = McOasSolverControls::for_face(mbs.current_face.amount())?;
+
+        Ok(Self {
+            num_groups,
+            hw1f_params,
+            seed,
+            antithetic,
+            oas_compounding,
+            solver,
+            settlement_date: None,
+            financing_curve_id: None,
+            target_ci_half_width: model.mc_target_ci_half_width,
+        })
+    }
+
+    /// Validate all fields of this configuration.
+    pub fn validate(&self) -> Result<()> {
+        self.solver.validate()?;
+        if self.oas_compounding == Compounding::Simple {
+            return Err(Error::Validation(
+                "MBS MC-OAS requires continuous or periodic compounding, not Simple".into(),
+            ));
+        }
+        if !self.is_zero_vol() && !(MIN_MC_GROUPS..=MAX_MC_GROUPS).contains(&self.num_groups) {
+            return Err(Error::Validation(format!(
+                "MBS MC-OAS requires num_groups in {MIN_MC_GROUPS}..={MAX_MC_GROUPS} for positive volatility, got {}",
+                self.num_groups
+            )));
+        }
+        if let Some(hw) = self.target_ci_half_width
+            && (!hw.is_finite() || hw <= 0.0)
+        {
+            return Err(Error::Validation(format!(
+                "MBS MC-OAS target_ci_half_width must be finite and positive, got {hw}"
+            )));
+        }
+        Ok(())
+    }
+}
+
+/// Complete diagnostic result of a Monte Carlo OAS fit (Rec 14 §§7, 9).
+#[derive(Debug, Clone, PartialEq)]
+pub struct McOasResult {
+    /// Solved OAS in annual decimal units on [`Self::compounding`].
+    pub oas: f64,
+    /// Compounding convention of [`Self::oas`].
+    pub compounding: Compounding,
+    /// Dirty settlement price target in native currency.
+    pub dirty_target: f64,
+    /// Settlement model price at [`Self::oas`] in native currency.
+    pub model_price: f64,
+    /// Signed repricing residual `model_price - dirty_target` in native currency.
+    pub price_residual: f64,
+    /// Ordered spread bracket `(lower, upper)` used for root finding.
+    pub bracket: (f64, f64),
+    /// Number of independent estimator groups (`0` on the exact zero-vol branch).
+    pub num_groups: usize,
+    /// Total simulated trajectories (`0` on zero-vol, `num_groups` unpaired,
+    /// `2 * num_groups` antithetic).
+    pub actual_trajectories: usize,
+    /// Whether antithetic pairing was enabled.
+    pub antithetic: bool,
+    /// Root Philox RNG seed used.
+    pub seed: u64,
+    /// Descriptive fitting-sample standard error of complete-group settlement PV
+    /// at [`Self::oas`] (`None` on the exact zero-vol deterministic branch).
+    pub fitting_sample_price_std_error: Option<f64>,
+}
+
+/// Fixed-spread or independent-holdout price estimate with 95% Student-t CI (Rec 14 §9).
+#[derive(Debug, Clone, PartialEq)]
+pub struct McOasPriceEstimate {
+    /// Estimated settlement dirty price in native currency at the held spread.
+    pub mean_price: f64,
+    /// Standard error of the complete-group price estimator (`0.0` on exact zero-vol).
+    pub price_std_error: f64,
+    /// Fixed-sample 95% Student-t price confidence interval `(lower, upper)` in
+    /// native currency (`None` on the exact zero-vol deterministic branch).
+    pub price_ci_95: Option<(f64, f64)>,
+    /// Number of independent estimator groups evaluated.
+    pub num_groups: usize,
+    /// Total simulated trajectories evaluated.
+    pub actual_trajectories: usize,
+}
+
+/// Result of a deterministic frozen-strip Z-spread solve (Rec 14 §8).
+#[derive(Debug, Clone, PartialEq)]
+pub struct FrozenStripZSpreadResult {
+    /// Solved continuous Z-spread on the native discount curve clock, in annual
+    /// decimal units.
+    pub z_spread: f64,
+    /// Dirty settlement price target in native currency.
+    pub dirty_target: f64,
+    /// Repriced settlement value at [`Self::z_spread`] in native currency.
+    pub model_price: f64,
+    /// Signed repricing residual `model_price - dirty_target` in native currency.
+    pub price_residual: f64,
+    /// Ordered spread bracket `(lower, upper)` used for root finding.
+    pub bracket: (f64, f64),
+}
+
+/// Precomputed dated conditional-bond refinance proxy coefficients for one step.
+#[derive(Debug, Clone, Copy)]
+struct RefiProxyStep {
+    /// Affine conditional bond log-intercept `ln A(t_d, t_T)`.
+    ln_a: f64,
+    /// Affine conditional bond short-rate loading `B(t_d, t_T)`.
+    b: f64,
+    /// Basis shift `ln P_R(d, T) - ln P_D(d, T)` (`0.0` when shared curve).
+    basis_log: f64,
+    /// Frozen unshocked reference proxy rate `q_ref(d)`.
+    q_ref: f64,
+    /// Positive ACT/365F tenor `ACT365F(d, T)`.
+    tau: f64,
+}
+
+/// Per-step accrual, payment, spread clock, and refinance proxy schedule.
+struct McStepSchedule {
+    payment_dates: Vec<Date>,
+    reset_times: Vec<f64>,
+    payment_times: Vec<f64>,
+    /// ACT/365F spread times measured from settlement `S` (Rec 14 §7).
+    spread_times: Vec<f64>,
+    base_smms: Vec<f64>,
+    /// Optional per-step conditional forward refinance proxy coefficients (`None` when frozen).
+    refi_proxy: Option<Vec<RefiProxyStep>>,
+    /// Non-negative refinancing sensitivity `β` (`0.0` when frozen).
+    sensitivity: f64,
+}
+
+impl McStepSchedule {
+    fn len(&self) -> usize {
+        self.payment_times.len()
+    }
+}
 
 /// Precomputed Hull-White simulation grid and index lookups shared across paths.
 struct PreparedHwGrid {
@@ -148,6 +421,7 @@ struct PreparedHwGrid {
 
 /// Reusable per-worker scratch buffers for single-path Hull-White simulation.
 struct PathScratch<'a> {
+    normals: &'a mut [[f64; 2]],
     rates: &'a mut [f64],
     discounts: &'a mut [f64],
     path_rates: &'a mut [f64],
@@ -162,9 +436,8 @@ fn prepare_hw_grid(model: &FittedHullWhite, steps: &McStepSchedule) -> Result<Pr
     times.dedup();
     let grid = TimeGrid::from_times(times)?;
     let intervals = model.prepare_grid(&grid)?;
-    let indices = |times: &[f64]| {
-        times
-            .iter()
+    let indices = |ts: &[f64]| {
+        ts.iter()
             .map(|&t| grid.get_index(t))
             .collect::<Result<Vec<_>>>()
     };
@@ -179,21 +452,34 @@ fn prepare_hw_grid(model: &FittedHullWhite, steps: &McStepSchedule) -> Result<Pr
     })
 }
 
-fn simulate_single_path(
-    prepared: &PreparedHwGrid,
+fn draw_group_normals(
     base_rng: &PhiloxRng,
-    path_id: usize,
+    group_id: usize,
+    normals: &mut [[f64; 2]],
+) -> Result<()> {
+    let mut rng = base_rng.substream(group_id as u64);
+    for pair in normals.iter_mut() {
+        rng.fill_std_normals(pair)?;
+    }
+    Ok(())
+}
+
+fn evaluate_hw_leg(
+    prepared: &PreparedHwGrid,
+    sign: f64,
     scratch: &mut PathScratch<'_>,
 ) -> Result<()> {
-    let mut rng = base_rng.substream(path_id as u64);
     let mut x = 0.0;
     let mut log_bank = 0.0;
     scratch.rates[0] = prepared.initial_rate;
     scratch.discounts[0] = 1.0;
-    for (i, step) in prepared.intervals.iter().enumerate() {
-        let mut z = [0.0; 2];
-        rng.fill_std_normals(&mut z)?;
-        let (next, increment) = step.advance(x, z[0], z[1])?;
+    for (i, (step, z)) in prepared
+        .intervals
+        .iter()
+        .zip(scratch.normals.iter())
+        .enumerate()
+    {
+        let (next, increment) = step.advance(x, sign * z[0], sign * z[1])?;
         x = next;
         log_bank += increment;
         scratch.rates[i + 1] = step.short_rate(x);
@@ -203,7 +489,7 @@ fn simulate_single_path(
             || scratch.discounts[i + 1] <= 0.0
         {
             return Err(Error::Internal(
-                "MBS Hull–White path output out of range".into(),
+                "MBS Hull-White path output out of range".into(),
             ));
         }
     }
@@ -216,352 +502,322 @@ fn simulate_single_path(
     Ok(())
 }
 
-fn merge_block_coefficients(blocks: Vec<Vec<f64>>, num_steps: usize, num_paths: usize) -> Vec<f64> {
-    let mut coefficients = vec![0.0; num_steps];
-    for block in blocks {
-        for (coefficient, contribution) in coefficients.iter_mut().zip(block) {
-            *coefficient += contribution;
-        }
-    }
-    if num_paths > 0 {
-        for coefficient in &mut coefficients {
-            *coefficient /= num_paths as f64;
-        }
-    }
-    coefficients
-}
-
-/// Path observations at the pool's contractual dates.
-#[cfg(test)]
-struct RatePath {
-    /// Short rate at each projected accrual start (time zero for in-flight periods).
-    rates: Vec<f64>,
-    /// Inverse pathwise money-market account at each actual payment date.
-    payment_discounts: Vec<f64>,
-}
-
-#[cfg(test)]
-fn simulate_rate_paths(
-    model: &FittedHullWhite,
-    steps: &McStepSchedule,
-    num_paths: usize,
-    seed: u64,
-) -> Result<Vec<RatePath>> {
-    let prepared = prepare_hw_grid(model, steps)?;
-    let mut rates = vec![prepared.initial_rate; prepared.intervals.len() + 1];
-    let mut discounts = vec![1.0; prepared.intervals.len() + 1];
-    let mut path_rates = vec![0.0; prepared.resets.len()];
-    let mut path_discounts = vec![0.0; prepared.payments.len()];
-    let mut paths = Vec::with_capacity(num_paths);
-    let base_rng = PhiloxRng::with_stream(seed, 0);
-    for path_id in 0..num_paths {
-        let mut scratch = PathScratch {
-            rates: &mut rates,
-            discounts: &mut discounts,
-            path_rates: &mut path_rates,
-            path_discounts: &mut path_discounts,
-        };
-        simulate_single_path(&prepared, &base_rng, path_id, &mut scratch)?;
-        paths.push(RatePath {
-            rates: path_rates.clone(),
-            payment_discounts: path_discounts.clone(),
-        });
-    }
-    Ok(paths)
-}
-
-/// Per-step accrual and payment schedule shared by every simulated path.
-///
-/// Precomputed once per valuation so that the MC engine projects the same
-/// accrual periods as the deterministic pricer
-/// ([`generate_cashflows`](crate::mbs_passthrough::pricer::generate_cashflows)):
-/// projection starts at [`first_unpaid_accrual_start`] (including a
-/// prior-month accrual whose delayed payment is still outstanding), interest
-/// accrues on the pool's day-count fraction over the actual calendar month,
-/// and prepayment seasoning is measured at each accrual period end.
-struct McStepSchedule {
-    /// Agency payment date of each accrual month.
-    payment_dates: Vec<Date>,
-    /// ACT/365F times of the rate observations and bank-account payments.
-    reset_times: Vec<f64>,
-    payment_times: Vec<f64>,
-    /// Actual payment times on the OAS quotation clock.
-    spread_times: Vec<f64>,
-    /// Pool day-count year fraction of each accrual month.
-    accrual_fractions: Vec<f64>,
-    /// Base (rate-unadjusted) SMM of each step from the pool's prepayment
-    /// model at the pool seasoning of the accrual period end, exactly as in
-    /// the deterministic pricer. Validated finite and in `[0, 1]`.
-    base_smms: Vec<f64>,
-}
-
-impl McStepSchedule {
-    fn len(&self) -> usize {
-        self.payment_times.len()
-    }
-}
-
-/// Build the [`McStepSchedule`] for `num_steps` monthly projection steps.
-fn mc_step_schedule(
+fn build_mc_step_schedule(
     mbs: &AgencyMbsPassthrough,
     as_of: Date,
-    num_steps: usize,
-    curve_day_count: DayCount,
-    curve_context: DayCountContext<'_>,
+    settlement: Date,
+    market: &MarketContext,
+    discount_curve: &dyn Discounting,
+    hw1f_params: &HullWhiteParams,
 ) -> Result<McStepSchedule> {
-    use finstack_quant_core::dates::DateExt;
+    let calendar = calendar_by_id_strict(&mbs.payment_rule.calendar_id)?;
+    let start_month = first_unpaid_accrual_start(mbs, settlement)?;
+    let num_steps = validate_projection_horizon(mbs, start_month, calendar)? as usize;
 
-    let start_month = first_unpaid_accrual_start(mbs, as_of)?;
-    let projection_months = i32::try_from(num_steps).map_err(|_| {
-        finstack_quant_core::Error::Validation(
-            "MBS projection months exceed supported range".into(),
-        )
-    })?;
-    start_month.add_months(projection_months)?;
-
+    let mut period_starts = Vec::with_capacity(num_steps);
     let mut payment_dates = Vec::with_capacity(num_steps);
+    let mut reset_times = Vec::with_capacity(num_steps);
     let mut payment_times = Vec::with_capacity(num_steps);
     let mut spread_times = Vec::with_capacity(num_steps);
-    let mut reset_times = Vec::with_capacity(num_steps);
-    let mut accrual_fractions = Vec::with_capacity(num_steps);
     let mut base_smms = Vec::with_capacity(num_steps);
+
+    let terminal_rule = mbs.terminal_principal_rule;
     for m in 0..num_steps {
         let period_start = start_month.add_months(m as i32)?;
+        let period_end = period_start.end_of_month();
         let accrual_end = period_start.add_months(1)?;
-        let payment_date = mbs.payment_date_for_accrual_period(period_start)?;
-        reset_times.push(model_time(as_of, period_start.max(as_of)));
+        let payment_date = if let Some(rule) = terminal_rule
+            && period_end == rule.final_accrual_month_end
+        {
+            rule.payment_date
+        } else {
+            mbs.payment_date_on(period_start, calendar)?
+        };
+        if payment_date < settlement {
+            return Err(Error::Validation(format!(
+                "MBS '{}' buyer payment date ({payment_date}) precedes settlement ({settlement})",
+                mbs.id
+            )));
+        }
+        let decision_date = period_start.max(as_of);
+        period_starts.push(period_start);
+        reset_times.push(model_time(as_of, decision_date));
         payment_dates.push(payment_date);
         payment_times.push(model_time(as_of, payment_date));
-        spread_times.push(curve_day_count.year_fraction(as_of, payment_date, curve_context)?);
-        accrual_fractions.push(mbs.day_count.year_fraction(
-            period_start,
-            accrual_end,
-            DayCountContext::default(),
-        )?);
+        // Rec 14 §7: spread times are ACT/365F measured from settlement S.
+        spread_times.push(model_time(settlement, payment_date));
         base_smms.push(mbs.smm(accrual_end)?);
     }
+
+    let has_interior_smm = base_smms.iter().any(|&m| m > 0.0 && m < 1.0);
+    let (refi_proxy, sensitivity) = match &mbs.prepayment_response {
+        Some(PrepaymentResponseSpec::Frozen) => (None, 0.0),
+        None if !has_interior_smm => (None, 0.0),
+        None => {
+            return Err(Error::Validation(format!(
+                "MBS '{}': explicit prepayment_response (Frozen or Responsive) is required for \
+                 MC-OAS when live interior prepayment is present (Rec 14 §2)",
+                mbs.id
+            )));
+        }
+        Some(PrepaymentResponseSpec::Responsive {
+            sensitivity,
+            proxy_tenor_months,
+            refinance_curve_id,
+        }) => {
+            if !has_interior_smm || *sensitivity == 0.0 {
+                (None, 0.0)
+            } else {
+                let term_fwd = Hw1fTermForward::new(hw1f_params.clone(), discount_curve, as_of)?;
+                let distinct_refi = match refinance_curve_id {
+                    Some(id) if *id != mbs.discount_curve_id => Some(market.get_discount(id)?),
+                    _ => None,
+                };
+                let tenor_i32 = i32::try_from(*proxy_tenor_months).map_err(|_| {
+                    Error::Validation(
+                        "MBS refinance proxy_tenor_months exceeds calendar range".into(),
+                    )
+                })?;
+                let mut proxy_steps = Vec::with_capacity(num_steps);
+                for (&p_start, &t_d) in period_starts.iter().zip(&reset_times) {
+                    let decision_date = p_start.max(as_of);
+                    let end_date = decision_date.add_months(tenor_i32)?;
+                    let t_end = model_time(as_of, end_date);
+                    let tau = t_end - t_d;
+                    if !tau.is_finite() || tau <= 0.0 {
+                        return Err(Error::Validation(format!(
+                            "MBS refinance proxy requires positive ACT/365F span from {decision_date} to {end_date}"
+                        )));
+                    }
+                    let (ln_a, b) = term_fwd.bond_coeffs(t_d, t_end)?;
+                    let df_d0 = discount_curve.df_between_dates(decision_date, end_date)?;
+                    if !df_d0.is_finite() || df_d0 <= 0.0 {
+                        return Err(Error::Validation(format!(
+                            "MBS non-positive discount factor on [{decision_date}, {end_date}]"
+                        )));
+                    }
+                    let ln_p_d0 = df_d0.ln();
+                    let (ln_p_r0, basis_log) = if let Some(refi_curve) = &distinct_refi {
+                        let df_r0 = refi_curve.df_between_dates(decision_date, end_date)?;
+                        if !df_r0.is_finite() || df_r0 <= 0.0 {
+                            return Err(Error::Validation(format!(
+                                "MBS non-positive refinance discount factor on [{decision_date}, {end_date}]"
+                            )));
+                        }
+                        let ln_r = df_r0.ln();
+                        (ln_r, ln_r - ln_p_d0)
+                    } else {
+                        (ln_p_d0, 0.0)
+                    };
+                    let q_ref = -ln_p_r0 / tau;
+                    proxy_steps.push(RefiProxyStep {
+                        ln_a,
+                        b,
+                        basis_log,
+                        q_ref,
+                        tau,
+                    });
+                }
+                (Some(proxy_steps), *sensitivity)
+            }
+        }
+    };
+
     Ok(McStepSchedule {
         payment_dates,
         reset_times,
         payment_times,
         spread_times,
-        accrual_fractions,
         base_smms,
+        refi_proxy,
+        sensitivity,
     })
 }
 
-/// Numerical safety cap on the adjusted SMM.
-///
-/// This is **not a market convention** — it is a guard against full-balance
-/// prepayment in a single month, which would zero out the remaining schedule
-/// and risk divide-by-zero / NaN in downstream amortization. A 0.9999 cap
-/// implies a residual ≥ 1bp of pool balance per month, which is below MC
-/// noise and below any rationally observable prepayment behavior.
-///
-/// Do not raise to 1.0 (degenerate balance) and do not lower below ~0.99 (real
-/// pool data, e.g. burnout-adjusted refi waves, can plausibly clear ≥ 99% in a
-/// single month under extreme rate moves).
-pub(super) const SMM_SAFETY_CAP: f64 = 0.9999;
-
-/// Compute rate-dependent SMM (Single Monthly Mortality) from the base PSA model.
-///
-/// The base SMM from the PSA model is adjusted by a multiplier that depends on
-/// the current short rate relative to the base rate:
-///
-/// ```text
-/// adjusted_smm = base_smm × exp(-β × (current_rate - base_rate))
-/// ```
-///
-/// This captures the refinancing incentive: lower rates → faster prepayment.
-/// The output is clamped to `[0.0, SMM_SAFETY_CAP]` for numerical robustness;
-/// see [`SMM_SAFETY_CAP`] for the rationale.
-fn rate_adjusted_smm(base_smm: f64, current_rate: f64, base_rate: f64, sensitivity: f64) -> f64 {
-    if base_smm <= 0.0 {
-        return 0.0;
-    }
-    let exponent = (-sensitivity * (current_rate - base_rate)).min(700.0);
-    let multiplier = exponent.exp();
-    (base_smm * multiplier).clamp(0.0, SMM_SAFETY_CAP)
-}
-
-/// Add one path's zero-OAS discounted cashflows to the monthly coefficients.
-///
-/// Prepayment and amortization depend on the path's rates, not the trial OAS,
-/// so each path is projected only once before the spread solver starts.
-///
-/// The projection grid, accrual fractions, and seasoning come from the
-/// precomputed [`McStepSchedule`], which mirrors the deterministic pricer:
-/// step 0 is the earliest unpaid accrual period (possibly a prior-month
-/// in-flight receivable), interest accrues on the pool day-count over the
-/// actual calendar month, and the PSA/CPR ramp reflects the true pool age.
-///
-fn accumulate_zero_oas_cashflows_slices(
+/// Evaluate one path leg's zero-OAS discounted monthly cashflows into `out_cfs`.
+fn project_leg_zero_oas(
     mbs: &AgencyMbsPassthrough,
     rates: &[f64],
     payment_discounts: &[f64],
-    base_rate: f64,
-    prepay_sensitivity: f64,
     steps: &McStepSchedule,
-    coefficients: &mut [f64],
-) {
+    out_cfs: &mut [f64],
+) -> Result<()> {
+    out_cfs.fill(0.0);
     let mut balance = mbs.current_face.amount();
+    let num_steps = steps.len().min(rates.len()).min(payment_discounts.len());
+    let terminal_rule = mbs.terminal_principal_rule;
+    let start_month = steps
+        .payment_dates
+        .first()
+        .copied()
+        .unwrap_or(mbs.issue_date);
+    let _ = start_month;
 
-    let wam = mbs.wam_months as usize;
-    let num_steps = rates.len().min(wam).min(steps.len());
-
-    for (month, coefficient) in coefficients.iter_mut().enumerate().take(num_steps) {
+    for month in 0..num_steps {
         if balance <= 0.0 {
             break;
         }
-
-        let current_rate = rates[month];
         let base_smm = steps.base_smms[month];
+        let smm = if let Some(proxies) = &steps.refi_proxy {
+            let p = proxies[month];
+            let ln_p_r_live = p.b.mul_add(-rates[month], p.ln_a) + p.basis_log;
+            let q_live = -ln_p_r_live / p.tau;
+            let delta_q = q_live - p.q_ref;
+            survival_exponent_smm(base_smm, delta_q, steps.sensitivity)?
+        } else {
+            base_smm
+        };
 
-        // Rate-adjusted SMM
-        let smm = rate_adjusted_smm(base_smm, current_rate, base_rate, prepay_sensitivity);
-
-        // `wam_months` is the remaining WAM at `as_of`, so at projection step `month`
-        // (0-based) there are `wam_months − month` level payments left, including
-        // the current one (same convention as the deterministic pricer).
+        let is_authorized_terminal = terminal_rule.is_some() && month + 1 == num_steps;
+        let remaining_months = if is_authorized_terminal {
+            1
+        } else {
+            mbs.wam_months.saturating_sub(month as u32)
+        };
         let step = pool_month_step(
             balance,
-            wam.saturating_sub(month) as u32,
+            remaining_months,
             mbs.wac,
             smm,
             mbs.coupon,
-            steps.accrual_fractions[month],
+            AGENCY_MONTHLY_ACCRUAL_FRACTION,
         );
-        let (scheduled_principal, prepayment, interest) =
-            (step.scheduled_principal, step.prepayment, step.interest);
-
-        // Total cashflow
-        let total_cf = scheduled_principal + prepayment + interest;
-
-        *coefficient += total_cf * payment_discounts[month];
-
+        let total_cf = step.scheduled_principal + step.prepayment + step.interest;
+        out_cfs[month] = total_cf * payment_discounts[month];
         balance = step.ending_balance;
     }
+    Ok(())
 }
 
-#[cfg(test)]
-fn accumulate_zero_oas_cashflows(
+/// Deterministic zero-volatility branch (Rec 14 §6): uses checked dated curve
+/// discount factors and base prepayment with zero simulated trajectories.
+fn zero_vol_coefficients(
     mbs: &AgencyMbsPassthrough,
-    path: &RatePath,
-    base_rate: f64,
-    prepay_sensitivity: f64,
+    as_of: Date,
+    discount_curve: &dyn Discounting,
     steps: &McStepSchedule,
-    coefficients: &mut [f64],
-) {
-    accumulate_zero_oas_cashflows_slices(
-        mbs,
-        &path.rates,
-        &path.payment_discounts,
-        base_rate,
-        prepay_sensitivity,
-        steps,
-        coefficients,
-    );
+) -> Result<Vec<f64>> {
+    let mut payment_discounts = Vec::with_capacity(steps.len());
+    for &pay_date in &steps.payment_dates {
+        let df = if pay_date == as_of {
+            1.0
+        } else {
+            discount_curve.df_between_dates(as_of, pay_date)?
+        };
+        payment_discounts.push(df);
+    }
+    let mut coeffs = vec![0.0; steps.len()];
+    let mut balance = mbs.current_face.amount();
+    let num_steps = steps.len();
+    let terminal_rule = mbs.terminal_principal_rule;
+    for month in 0..num_steps {
+        if balance <= 0.0 {
+            break;
+        }
+        let is_authorized_terminal = terminal_rule.is_some() && month + 1 == num_steps;
+        let remaining_months = if is_authorized_terminal {
+            1
+        } else {
+            mbs.wam_months.saturating_sub(month as u32)
+        };
+        let step = pool_month_step(
+            balance,
+            remaining_months,
+            mbs.wac,
+            steps.base_smms[month],
+            mbs.coupon,
+            AGENCY_MONTHLY_ACCRUAL_FRACTION,
+        );
+        coeffs[month] =
+            (step.scheduled_principal + step.prepayment + step.interest) * payment_discounts[month];
+        balance = step.ending_balance;
+    }
+    Ok(coeffs)
 }
 
-/// Mean monthly zero-OAS discounted cashflows, simulated and accumulated in
-/// bounded blocks without retaining per-path `RatePath` storage.
-///
-/// Fixed contiguous blocks bound scratch storage to at most 32 monthly
-/// vectors. Indexed collection and an ordered serial merge keep the arithmetic
-/// independent of Rayon scheduling and thread count; WASM uses the same blocks.
-fn mean_zero_oas_cashflows_fused(
+/// Simulate independent groups in bounded blocks and return mean monthly
+/// zero-OAS discounted cashflow coefficients `A_j = mean_g(C_{g,j} * D_path(V, T_j))`.
+fn mean_zero_oas_coefficients(
     mbs: &AgencyMbsPassthrough,
-    model: &FittedHullWhite,
-    base_rate: f64,
-    prepay_sensitivity: f64,
+    prepared: &PreparedHwGrid,
     steps: &McStepSchedule,
     config: &McOasConfig,
 ) -> Result<Vec<f64>> {
-    let num_paths = config.num_paths;
-    let prepared = prepare_hw_grid(model, steps)?;
+    let num_groups = config.num_groups;
     let base_rng = PhiloxRng::with_stream(config.seed, 0);
-    let block_len = num_paths.div_ceil(MAX_BLOCKS).max(1);
-    let num_blocks = num_paths.div_ceil(block_len);
+    let block_len = num_groups.div_ceil(MAX_BLOCKS).max(1);
+    let num_blocks = num_groups.div_ceil(block_len);
 
     let blocks = finstack_quant_core::parallel::try_map_ordered(
         0..num_blocks,
         |block_idx| -> Result<Vec<f64>> {
             let start = block_idx * block_len;
-            let end = (start + block_len).min(num_paths);
+            let end = (start + block_len).min(num_groups);
+            let mut normals = vec![[0.0; 2]; prepared.intervals.len()];
             let mut rates = vec![prepared.initial_rate; prepared.intervals.len() + 1];
             let mut discounts = vec![1.0; prepared.intervals.len() + 1];
             let mut path_rates = vec![0.0; prepared.resets.len()];
             let mut path_discounts = vec![0.0; prepared.payments.len()];
-            let mut coefficients = vec![0.0; steps.len()];
-            for path_id in start..end {
-                let mut scratch = PathScratch {
-                    rates: &mut rates,
-                    discounts: &mut discounts,
-                    path_rates: &mut path_rates,
-                    path_discounts: &mut path_discounts,
-                };
-                simulate_single_path(&prepared, &base_rng, path_id, &mut scratch)?;
-                accumulate_zero_oas_cashflows_slices(
-                    mbs,
-                    &path_rates,
-                    &path_discounts,
-                    base_rate,
-                    prepay_sensitivity,
-                    steps,
-                    &mut coefficients,
-                );
+            let mut leg_pos = vec![0.0; steps.len()];
+            let mut leg_neg = vec![0.0; steps.len()];
+            let mut block_sum = vec![0.0; steps.len()];
+
+            for group_id in start..end {
+                draw_group_normals(&base_rng, group_id, &mut normals)?;
+                {
+                    let mut scratch = PathScratch {
+                        normals: &mut normals,
+                        rates: &mut rates,
+                        discounts: &mut discounts,
+                        path_rates: &mut path_rates,
+                        path_discounts: &mut path_discounts,
+                    };
+                    evaluate_hw_leg(prepared, 1.0, &mut scratch)?;
+                }
+                project_leg_zero_oas(mbs, &path_rates, &path_discounts, steps, &mut leg_pos)?;
+
+                if config.antithetic {
+                    {
+                        let mut scratch = PathScratch {
+                            normals: &mut normals,
+                            rates: &mut rates,
+                            discounts: &mut discounts,
+                            path_rates: &mut path_rates,
+                            path_discounts: &mut path_discounts,
+                        };
+                        evaluate_hw_leg(prepared, -1.0, &mut scratch)?;
+                    }
+                    project_leg_zero_oas(mbs, &path_rates, &path_discounts, steps, &mut leg_neg)?;
+                    for ((dst, &p), &n) in block_sum.iter_mut().zip(&leg_pos).zip(&leg_neg) {
+                        *dst += 0.5 * (p + n);
+                    }
+                } else {
+                    for (dst, &p) in block_sum.iter_mut().zip(&leg_pos) {
+                        *dst += p;
+                    }
+                }
             }
-            Ok(coefficients)
+            Ok(block_sum)
         },
     )?;
 
-    Ok(merge_block_coefficients(blocks, steps.len(), num_paths))
+    let mut coefficients = vec![0.0; steps.len()];
+    for block in blocks {
+        for (dst, val) in coefficients.iter_mut().zip(block) {
+            *dst += val;
+        }
+    }
+    for coeff in &mut coefficients {
+        *coeff /= num_groups as f64;
+    }
+    Ok(coefficients)
 }
 
-/// Mean monthly zero-OAS discounted cashflows, prepared once per valuation.
-///
-/// Fixed contiguous blocks bound scratch storage to at most 32 monthly
-/// vectors. Indexed collection and an ordered serial merge keep the arithmetic
-/// independent of Rayon scheduling and thread count; WASM uses the same blocks.
-#[cfg(test)]
-fn mean_zero_oas_cashflows(
-    mbs: &AgencyMbsPassthrough,
-    paths: &[RatePath],
-    base_rate: f64,
-    prepay_sensitivity: f64,
-    steps: &McStepSchedule,
-) -> Vec<f64> {
-    let block_len = paths.len().div_ceil(MAX_BLOCKS).max(1);
-    let num_blocks = paths.len().div_ceil(block_len);
-    let blocks = finstack_quant_core::parallel::try_map_ordered(
-        0..num_blocks,
-        |block_idx| -> Result<Vec<f64>> {
-            let start = block_idx * block_len;
-            let end = (start + block_len).min(paths.len());
-            let mut coefficients = vec![0.0; steps.len()];
-            for path in &paths[start..end] {
-                accumulate_zero_oas_cashflows(
-                    mbs,
-                    path,
-                    base_rate,
-                    prepay_sensitivity,
-                    steps,
-                    &mut coefficients,
-                );
-            }
-            Ok(coefficients)
-        },
-    )
-    .expect("infallible block projection");
-
-    merge_block_coefficients(blocks, steps.len(), paths.len())
-}
-
-/// Continuously compounded zero rate of the discount curve from `as_of` to each
-/// payment, on the OAS quotation clock.
-fn payment_zero_rates(
+/// Continuously compounded zero rates from settlement `S` to each payment on
+/// the ACT/365F spread clock (Rec 14 §7 + 2026-12-22 amendment).
+fn settlement_zero_rates(
     discount: &dyn Discounting,
-    as_of: Date,
+    settlement: Date,
     steps: &McStepSchedule,
 ) -> Result<Vec<f64>> {
     steps
@@ -570,7 +826,7 @@ fn payment_zero_rates(
         .zip(&steps.spread_times)
         .map(|(&date, &time)| {
             if time > 0.0 {
-                Ok(-discount.df_between_dates(as_of, date)?.ln() / time)
+                Ok(-discount.df_between_dates(settlement, date)?.ln() / time)
             } else {
                 Ok(0.0)
             }
@@ -578,51 +834,466 @@ fn payment_zero_rates(
         .collect()
 }
 
-/// Value of the monthly coefficients at `oas`, added on `compounding` to the
-/// zero rate of each payment.
-fn spread_value(
-    coefficients: &[f64],
-    payment_times: &[f64],
+/// Precompute spread discount multipliers `exp(-shift_j * spread_time_j)` per step.
+fn spread_multipliers(
+    spread_times: &[f64],
     zero_rates: &[f64],
     compounding: Compounding,
     oas: f64,
+) -> Result<Vec<f64>> {
+    spread_times
+        .iter()
+        .zip(zero_rates)
+        .map(|(&time, &zero_rate)| {
+            if time <= 0.0 {
+                Ok(1.0)
+            } else {
+                let shift = compounding.continuous_spread_shift(zero_rate, oas)?;
+                let factor = (-shift * time).exp();
+                if !factor.is_finite() || factor <= 0.0 {
+                    return Err(Error::Validation(format!(
+                        "MBS spread multiplier out of range at spread={oas}, t={time}"
+                    )));
+                }
+                Ok(factor)
+            }
+        })
+        .collect()
+}
+
+/// Value of monthly coefficients divided by financing factor `F(V, S)` at `oas`.
+fn spread_settlement_value(
+    coefficients: &[f64],
+    spread_times: &[f64],
+    zero_rates: &[f64],
+    compounding: Compounding,
+    oas: f64,
+    financing_df: f64,
 ) -> Result<f64> {
-    let mut value = finstack_quant_core::math::summation::NeumaierAccumulator::default();
-    for ((&coefficient, &time), &zero_rate) in
-        coefficients.iter().zip(payment_times).zip(zero_rates)
+    let mut value = NeumaierAccumulator::default();
+    for ((&coefficient, &time), &zero_rate) in coefficients.iter().zip(spread_times).zip(zero_rates)
     {
-        // Fully paid-off months have no contribution. Do not turn a zero
-        // tail into NaN by evaluating an overflowing long-horizon factor.
-        if coefficient != 0.0 {
+        if coefficient == 0.0 {
+            continue;
+        }
+        if time <= 0.0 {
+            value.add(coefficient)?;
+        } else {
             let shift = compounding.continuous_spread_shift(zero_rate, oas)?;
             value.add(coefficient * (-shift * time).exp())?;
         }
     }
-    value.get_total()
+    Ok(value.get_total()? / financing_df)
 }
 
-/// Calculate Monte Carlo OAS for an agency MBS.
-///
-/// Uses stochastic interest rate paths with rate-dependent prepayment to
-/// compute the OAS that equates the average discounted cashflow to the
-/// market price.
+/// Compute exact complete-group settlement PV mean and standard error at a
+/// fixed spread `oas` via bounded-memory block replay (Rec 14 §9).
+fn replay_group_price_stats(
+    mbs: &AgencyMbsPassthrough,
+    prepared: &PreparedHwGrid,
+    steps: &McStepSchedule,
+    multipliers: &[f64],
+    financing_df: f64,
+    config: &McOasConfig,
+) -> Result<(f64, f64)> {
+    let num_groups = config.num_groups;
+    let base_rng = PhiloxRng::with_stream(config.seed, 0);
+    let block_len = num_groups.div_ceil(MAX_BLOCKS).max(1);
+    let num_blocks = num_groups.div_ceil(block_len);
+
+    let block_group_pvs = finstack_quant_core::parallel::try_map_ordered(
+        0..num_blocks,
+        |block_idx| -> Result<Vec<f64>> {
+            let start = block_idx * block_len;
+            let end = (start + block_len).min(num_groups);
+            let mut normals = vec![[0.0; 2]; prepared.intervals.len()];
+            let mut rates = vec![prepared.initial_rate; prepared.intervals.len() + 1];
+            let mut discounts = vec![1.0; prepared.intervals.len() + 1];
+            let mut path_rates = vec![0.0; prepared.resets.len()];
+            let mut path_discounts = vec![0.0; prepared.payments.len()];
+            let mut leg_pos = vec![0.0; steps.len()];
+            let mut leg_neg = vec![0.0; steps.len()];
+            let mut pvs = Vec::with_capacity(end - start);
+
+            let dot = |cfs: &[f64]| -> Result<f64> {
+                let mut acc = NeumaierAccumulator::default();
+                for (&cf, &m) in cfs.iter().zip(multipliers) {
+                    if cf != 0.0 {
+                        acc.add(cf * m)?;
+                    }
+                }
+                Ok(acc.get_total()? / financing_df)
+            };
+
+            for group_id in start..end {
+                draw_group_normals(&base_rng, group_id, &mut normals)?;
+                {
+                    let mut scratch = PathScratch {
+                        normals: &mut normals,
+                        rates: &mut rates,
+                        discounts: &mut discounts,
+                        path_rates: &mut path_rates,
+                        path_discounts: &mut path_discounts,
+                    };
+                    evaluate_hw_leg(prepared, 1.0, &mut scratch)?;
+                }
+                project_leg_zero_oas(mbs, &path_rates, &path_discounts, steps, &mut leg_pos)?;
+                let pv_pos = dot(&leg_pos)?;
+                let group_pv = if config.antithetic {
+                    {
+                        let mut scratch = PathScratch {
+                            normals: &mut normals,
+                            rates: &mut rates,
+                            discounts: &mut discounts,
+                            path_rates: &mut path_rates,
+                            path_discounts: &mut path_discounts,
+                        };
+                        evaluate_hw_leg(prepared, -1.0, &mut scratch)?;
+                    }
+                    project_leg_zero_oas(mbs, &path_rates, &path_discounts, steps, &mut leg_neg)?;
+                    let pv_neg = dot(&leg_neg)?;
+                    0.5 * (pv_pos + pv_neg)
+                } else {
+                    pv_pos
+                };
+                pvs.push(group_pv);
+            }
+            Ok(pvs)
+        },
+    )?;
+
+    let mut stats = OnlineStats::new();
+    for block in block_group_pvs {
+        for pv in block {
+            stats.update(pv)?;
+        }
+    }
+    let mean = stats
+        .get_mean()?
+        .ok_or_else(|| Error::Internal("empty MC group stats".into()))?;
+    let se = stats
+        .get_stderr()?
+        .ok_or_else(|| Error::Internal("insufficient groups for MC price SE".into()))?;
+    Ok((mean, se))
+}
+
+/// Resolve settlement date `S >= as_of` and positive unspread financing factor `F(V, S)`.
+fn resolve_settlement_and_financing(
+    mbs: &AgencyMbsPassthrough,
+    market: &MarketContext,
+    as_of: Date,
+    config: &McOasConfig,
+) -> Result<(Date, f64)> {
+    let settlement = config.settlement_date.unwrap_or(as_of);
+    if settlement < as_of {
+        return Err(Error::Validation(format!(
+            "MBS '{}' MC-OAS settlement date ({settlement}) cannot precede valuation date ({as_of})",
+            mbs.id
+        )));
+    }
+    let financing_df = if settlement == as_of {
+        1.0
+    } else {
+        let fin_id = config
+            .financing_curve_id
+            .as_ref()
+            .unwrap_or(&mbs.discount_curve_id);
+        let fin_curve = market.get_discount(fin_id)?;
+        let df = fin_curve.df_between_dates(as_of, settlement)?;
+        if !df.is_finite() || df <= 0.0 {
+            return Err(Error::Validation(format!(
+                "MBS '{}' MC-OAS requires positive finite financing factor F({as_of}, {settlement}), got {df}",
+                mbs.id
+            )));
+        }
+        df
+    };
+    Ok((settlement, financing_df))
+}
+
+/// Calculate Monte Carlo OAS with full solver and sampling diagnostics (Rec 14 §§6–9).
 ///
 /// # Arguments
 ///
-/// * `mbs` - Agency MBS passthrough instrument
-/// * `market_price_pct` - Clean price as a percentage of current face (e.g., 98.5);
-///   calendar-month accrued interest at `as_of` is added to the solver target.
-///   The target buys the settlement-month accrual onward, so the projection
-///   excludes the prior month's in-flight payment (see `quote_basis_pool`).
-/// * `market` - Market context with discount curves
-/// * `as_of` - Valuation date
-/// * `config` - Monte Carlo configuration with at least one independent path,
-///   Hull-White parameters and a deterministic root seed.
+/// * `mbs` - Agency MBS passthrough instrument.
+/// * `market_price_pct` - Clean market quote as a percentage of current face
+///   (for example `98.5`); SIFMA 30/360 settlement accrued interest is added to
+///   form the dirty target on the buyer claim (`quote_basis_pool`).
+/// * `market` - Market context supplying discount, optional refinance, and
+///   optional financing curves.
+/// * `as_of` - Valuation date `V` (origin of Hull-White dynamics).
+/// * `config` - Explicit [`McOasConfig`] carrying Hull-White parameters,
+///   independent group count, seed, pairing election, OAS compounding, and
+///   explicit solver controls.
+pub fn calculate_mc_oas_detailed(
+    mbs: &AgencyMbsPassthrough,
+    market_price_pct: f64,
+    market: &MarketContext,
+    as_of: Date,
+    config: &McOasConfig,
+) -> Result<McOasResult> {
+    config.validate()?;
+    if !market_price_pct.is_finite() || market_price_pct <= 0.0 {
+        return Err(Error::Validation(format!(
+            "MBS '{}' clean market quote must be finite and positive, got {market_price_pct}",
+            mbs.id
+        )));
+    }
+
+    let (settlement, financing_df) = resolve_settlement_and_financing(mbs, market, as_of, config)?;
+    let quote_pool = quote_basis_pool(mbs, settlement)?;
+    let mbs = &quote_pool;
+    let dirty_target = market_price_pct / 100.0 * mbs.current_face.amount()
+        + settlement_accrued_interest(mbs, settlement)?;
+
+    let discount_curve = market.get_discount(&mbs.discount_curve_id)?;
+    let steps = build_mc_step_schedule(
+        mbs,
+        as_of,
+        settlement,
+        market,
+        discount_curve.as_ref(),
+        &config.hw1f_params,
+    )?;
+    let zero_rates = settlement_zero_rates(discount_curve.as_ref(), settlement, &steps)?;
+
+    let is_zero_vol = config.is_zero_vol();
+    let (coefficients, prepared_opt, actual_trajectories) = if is_zero_vol {
+        let coeffs = zero_vol_coefficients(mbs, as_of, discount_curve.as_ref(), &steps)?;
+        (coeffs, None, 0)
+    } else {
+        let model = FittedHullWhite::new(config.hw1f_params.clone(), discount_curve, as_of)?;
+        let prepared = prepare_hw_grid(&model, &steps)?;
+        let coeffs = mean_zero_oas_coefficients(mbs, &prepared, &steps, config)?;
+        let trajectories = if config.antithetic {
+            config
+                .num_groups
+                .checked_mul(2)
+                .ok_or_else(|| Error::Validation("MBS MC-OAS trajectory count overflow".into()))?
+        } else {
+            config.num_groups
+        };
+        (coeffs, Some(prepared), trajectories)
+    };
+
+    // Separate constant settlement cash (spread_time == 0) from exposed cash (spread_time > 0).
+    let mut constant_cash = 0.0;
+    let mut has_positive_exposed = false;
+    for (&coeff, &t) in coefficients.iter().zip(&steps.spread_times) {
+        if coeff < 0.0 || !coeff.is_finite() {
+            return Err(Error::Validation(format!(
+                "MBS '{}' MC-OAS requires nonnegative finite buyer cashflow coefficients, got {coeff}",
+                mbs.id
+            )));
+        }
+        if t <= 0.0 {
+            constant_cash += coeff / financing_df;
+        } else if coeff > 0.0 {
+            has_positive_exposed = true;
+        }
+    }
+    if !has_positive_exposed {
+        return Err(Error::Validation(format!(
+            "MBS '{}' MC-OAS has no positive spread-exposed cashflow after settlement {settlement}",
+            mbs.id
+        )));
+    }
+    if dirty_target <= constant_cash {
+        return Err(Error::Validation(format!(
+            "MBS '{}' dirty target ({dirty_target}) must exceed constant settlement-day cash ({constant_cash})",
+            mbs.id
+        )));
+    }
+
+    let (lower, upper) = config.solver.bracket;
+    let objective = |oas: f64| -> Result<f64> {
+        Ok(spread_settlement_value(
+            &coefficients,
+            &steps.spread_times,
+            &zero_rates,
+            config.oas_compounding,
+            oas,
+            financing_df,
+        )? - dirty_target)
+    };
+
+    // Strict ordered bracket validation — no hidden widening (Rec 14 §7).
+    let f_lower = objective(lower)?;
+    let f_upper = objective(upper)?;
+    if !f_lower.is_finite() || !f_upper.is_finite() {
+        return Err(Error::Validation(format!(
+            "MBS '{}' MC-OAS bracket [{lower}, {upper}] produced non-finite objective values ({f_lower}, {f_upper})",
+            mbs.id
+        )));
+    }
+    if f_lower < 0.0 || f_upper > 0.0 {
+        return Err(Error::Validation(format!(
+            "MBS '{}' MC-OAS target dirty price {dirty_target} is outside bracket [{lower}, {upper}] \
+             (PV(lower) - target = {f_lower}, PV(upper) - target = {f_upper})",
+            mbs.id
+        )));
+    }
+
+    let solver = BrentSolver::new(config.solver.spread_tolerance, config.solver.max_iterations)?;
+    let oas = solver
+        .solve_in_bracket(objective, lower, upper)
+        .map_err(|e| {
+            Error::Validation(format!(
+                "MBS '{}' MC-OAS Brent solver failed inside bracket [{lower}, {upper}]: {e}",
+                mbs.id
+            ))
+        })?;
+
+    let model_price = spread_settlement_value(
+        &coefficients,
+        &steps.spread_times,
+        &zero_rates,
+        config.oas_compounding,
+        oas,
+        financing_df,
+    )?;
+    let price_residual = model_price - dirty_target;
+    if !price_residual.is_finite() || price_residual.abs() > config.solver.price_residual_tolerance
+    {
+        return Err(Error::Validation(format!(
+            "MBS '{}' MC-OAS {oas} failed repricing residual gate: |PV - target| = {} > {}",
+            mbs.id,
+            price_residual.abs(),
+            config.solver.price_residual_tolerance
+        )));
+    }
+
+    let fitting_sample_price_std_error = if let Some(prepared) = &prepared_opt {
+        let mults = spread_multipliers(
+            &steps.spread_times,
+            &zero_rates,
+            config.oas_compounding,
+            oas,
+        )?;
+        let (_mean, se) =
+            replay_group_price_stats(mbs, prepared, &steps, &mults, financing_df, config)?;
+        Some(se)
+    } else {
+        None
+    };
+
+    Ok(McOasResult {
+        oas,
+        compounding: config.oas_compounding,
+        dirty_target,
+        model_price,
+        price_residual,
+        bracket: (lower, upper),
+        num_groups: if is_zero_vol { 0 } else { config.num_groups },
+        actual_trajectories,
+        antithetic: config.antithetic,
+        seed: config.seed,
+        fitting_sample_price_std_error,
+    })
+}
+
+/// Evaluate the buyer settlement dirty price at a fixed or independently
+/// held-out spread `oas`, returning the fixed-sample 95% Student-t price
+/// confidence interval (Rec 14 §9).
 ///
-/// # Returns
+/// # Arguments
 ///
-/// Option-adjusted spread in decimal (for example, `0.01` for 100 bp) on
-/// `config.oas_compounding`.
+/// * `mbs` - Agency MBS passthrough instrument.
+/// * `oas` - Fixed annual decimal spread on `config.oas_compounding`.
+/// * `market` - Market context supplying discount, optional refinance, and
+///   optional financing curves.
+/// * `as_of` - Valuation date `V`.
+/// * `config` - Explicit [`McOasConfig`] (for holdout validation, supply an
+///   independent seed from the fitting run).
+pub fn evaluate_mc_oas_price(
+    mbs: &AgencyMbsPassthrough,
+    oas: f64,
+    market: &MarketContext,
+    as_of: Date,
+    config: &McOasConfig,
+) -> Result<McOasPriceEstimate> {
+    config.validate()?;
+    if !oas.is_finite() {
+        return Err(Error::Validation(format!(
+            "MBS '{}' fixed OAS must be finite, got {oas}",
+            mbs.id
+        )));
+    }
+
+    let (settlement, financing_df) = resolve_settlement_and_financing(mbs, market, as_of, config)?;
+    let quote_pool = quote_basis_pool(mbs, settlement)?;
+    let mbs = &quote_pool;
+
+    let discount_curve = market.get_discount(&mbs.discount_curve_id)?;
+    let steps = build_mc_step_schedule(
+        mbs,
+        as_of,
+        settlement,
+        market,
+        discount_curve.as_ref(),
+        &config.hw1f_params,
+    )?;
+    let zero_rates = settlement_zero_rates(discount_curve.as_ref(), settlement, &steps)?;
+
+    if config.is_zero_vol() {
+        let coeffs = zero_vol_coefficients(mbs, as_of, discount_curve.as_ref(), &steps)?;
+        let mean_price = spread_settlement_value(
+            &coeffs,
+            &steps.spread_times,
+            &zero_rates,
+            config.oas_compounding,
+            oas,
+            financing_df,
+        )?;
+        return Ok(McOasPriceEstimate {
+            mean_price,
+            price_std_error: 0.0,
+            price_ci_95: None,
+            num_groups: 0,
+            actual_trajectories: 0,
+        });
+    }
+
+    let model = FittedHullWhite::new(config.hw1f_params.clone(), discount_curve, as_of)?;
+    let prepared = prepare_hw_grid(&model, &steps)?;
+    let mults = spread_multipliers(
+        &steps.spread_times,
+        &zero_rates,
+        config.oas_compounding,
+        oas,
+    )?;
+    let (mean_price, price_std_error) =
+        replay_group_price_stats(mbs, &prepared, &steps, &mults, financing_df, config)?;
+
+    let df = (config.num_groups - 1) as f64;
+    let t_crit = student_t_inv_cdf(0.975, df)?;
+    let half_width = t_crit * price_std_error;
+    if let Some(target_hw) = config.target_ci_half_width
+        && half_width > target_hw
+    {
+        return Err(Error::Validation(format!(
+            "MBS '{}' MC-OAS 95% price CI half-width ({half_width}) exceeds target ({target_hw})",
+            mbs.id
+        )));
+    }
+    let actual_trajectories = if config.antithetic {
+        config
+            .num_groups
+            .checked_mul(2)
+            .ok_or_else(|| Error::Validation("MBS MC-OAS trajectory count overflow".into()))?
+    } else {
+        config.num_groups
+    };
+    Ok(McOasPriceEstimate {
+        mean_price,
+        price_std_error,
+        price_ci_95: Some((mean_price - half_width, mean_price + half_width)),
+        num_groups: config.num_groups,
+        actual_trajectories,
+    })
+}
+
+/// Calculate scalar Monte Carlo OAS (decimal on `config.oas_compounding`).
 pub(crate) fn calculate_mc_oas(
     mbs: &AgencyMbsPassthrough,
     market_price_pct: f64,
@@ -630,181 +1301,157 @@ pub(crate) fn calculate_mc_oas(
     as_of: Date,
     config: &McOasConfig,
 ) -> Result<f64> {
-    if config.num_paths == 0 {
-        return Err(Error::Validation(
-            "MBS MC-OAS requires at least one simulation path".into(),
-        ));
-    }
+    Ok(calculate_mc_oas_detailed(mbs, market_price_pct, market, as_of, config)?.oas)
+}
 
-    // The clean quote plus settlement-month accrued buys the settlement-month
-    // accrual onward, so project the pool the buyer receives: the prior
-    // month's in-flight P&I belongs to the seller.
-    let quote_pool = quote_basis_pool(mbs, as_of)?;
-    let mbs = &quote_pool;
-    let market_price = market_price_pct / 100.0 * mbs.current_face.amount()
-        + settlement_accrued_interest(mbs, as_of)?;
-
-    let discount_curve = market.get_discount(&mbs.discount_curve_id)?;
-    let num_steps = mbs.wam_months as usize;
-    // Validate the calendar horizon before allocating rate paths.
-    let steps = mc_step_schedule(
-        mbs,
-        as_of,
-        num_steps,
-        discount_curve.day_count(),
-        discount_curve.day_count_context(),
-    )?;
-
-    let zero_rates = payment_zero_rates(discount_curve.as_ref(), as_of, &steps)?;
-
-    let hw = HullWhiteParams::constant(config.hw1f_mean_reversion, config.hw1f_sigma)?;
-    let model = FittedHullWhite::new(hw, discount_curve, as_of)?;
-    let initial_rate = model.get_initial_rate()?;
-    // Projection and path discounting are independent of OAS. The objective
-    // only applies spread discounting to the mean monthly coefficients.
-    let coefficients = mean_zero_oas_cashflows_fused(
-        mbs,
-        &model,
-        initial_rate,
-        super::PREPAY_RATE_SENSITIVITY,
-        &steps,
-        config,
-    )?;
-    let objective = |oas: f64| {
-        Ok(spread_value(
-            &coefficients,
-            &steps.spread_times,
-            &zero_rates,
-            config.oas_compounding,
-            oas,
-        )? - market_price)
-    };
-
-    // Solve for OAS using Brent's method
-    let solver = BrentSolver::new(OAS_TOLERANCE, 200)?;
-
-    let oas = solver.solve(objective, 0.0, -0.10, 0.20, 0.05, 10).map_err(|e| {
-        Error::Validation(format!(
-            "MC OAS Brent solver failed to converge within bounds [-10%, 20%]: {e}. \
-             Check that market price {market_price_pct} pct is within the model's reachable PV range."
-        ))
-    })?;
-    // Verify the solved OAS reprices the target dirty price within tolerance (Rec 14).
-    let residual = objective(oas)?.abs();
-    let tol = 1e-6 * mbs.current_face.amount().max(1.0);
-    if !residual.is_finite() || residual > tol {
+/// Deterministic frozen-strip Z-spread companion (Rec 14 §8).
+///
+/// Freezes the pool's deterministic prepayment projection on `quote_basis_pool(mbs, settlement)`,
+/// discounts each cashflow by `D(S, T) * exp(-z * t)` using the discount curve's
+/// native day-count coordinate `t = c(T) - c(S)`, and solves against `dirty_target`
+/// inside `controls.bracket` with an absolute currency residual check.
+///
+/// Never invoked automatically as a fallback when MC-OAS fails.
+///
+/// # Arguments
+///
+/// * `mbs` - Agency MBS passthrough instrument.
+/// * `dirty_target` - Authorized settlement dirty price target in native currency.
+/// * `market` - Market context supplying `mbs.discount_curve_id`.
+/// * `settlement` - Buyer settlement date `S`.
+/// * `controls` - Explicit ordered bracket, tolerance, iteration limit, and
+///   absolute currency residual gate.
+pub fn frozen_strip_z_spread(
+    mbs: &AgencyMbsPassthrough,
+    dirty_target: f64,
+    market: &MarketContext,
+    settlement: Date,
+    controls: &McOasSolverControls,
+) -> Result<FrozenStripZSpreadResult> {
+    controls.validate()?;
+    if !dirty_target.is_finite() || dirty_target <= 0.0 {
         return Err(Error::Validation(format!(
-            "MBS '{}' MC OAS {oas} failed repricing residual check: |PV(oas) - target| = {residual} > {tol}",
+            "MBS '{}' frozen-strip Z-spread dirty_target must be finite and positive, got {dirty_target}",
             mbs.id
         )));
     }
-    Ok(oas)
+    let buyer_pool = quote_basis_pool(mbs, settlement)?;
+    let flows = crate::mbs_passthrough::pricer::generate_cashflows(&buyer_pool, settlement, None)?;
+    let discount_curve = market.get_discount(&buyer_pool.discount_curve_id)?;
+    let curve_day_count = discount_curve.day_count();
+    let curve_dc_ctx = discount_curve.day_count_context();
+
+    let mut immediate_cash = 0.0;
+    let mut buckets: Vec<(f64, f64)> = Vec::with_capacity(flows.len());
+    for cf in &flows {
+        if cf.payment_date < settlement {
+            return Err(Error::Validation(format!(
+                "MBS '{}' buyer payment date ({}) precedes settlement ({settlement})",
+                buyer_pool.id, cf.payment_date
+            )));
+        }
+        if cf.total <= 0.0 {
+            continue;
+        }
+        if cf.payment_date == settlement {
+            immediate_cash += cf.total;
+        } else {
+            let df = discount_curve.df_between_dates(settlement, cf.payment_date)?;
+            let t = curve_day_count.year_fraction(settlement, cf.payment_date, curve_dc_ctx)?;
+            if t <= 0.0 {
+                immediate_cash += cf.total * df;
+            } else {
+                buckets.push((cf.total * df, t));
+            }
+        }
+    }
+
+    if buckets.is_empty() {
+        return Err(Error::Validation(format!(
+            "MBS '{}' frozen-strip Z-spread has no positive exposed cashflow after {settlement}",
+            buyer_pool.id
+        )));
+    }
+    if dirty_target <= immediate_cash {
+        return Err(Error::Validation(format!(
+            "MBS '{}' frozen-strip Z-spread dirty target ({dirty_target}) must exceed immediate cash ({immediate_cash})",
+            buyer_pool.id
+        )));
+    }
+
+    let pv_at = |z: f64| -> Result<f64> {
+        let mut acc = NeumaierAccumulator::default();
+        acc.add(immediate_cash)?;
+        for &(base_pv, t) in &buckets {
+            acc.add(base_pv * (-z * t).exp())?;
+        }
+        acc.get_total()
+    };
+
+    let (lower, upper) = controls.bracket;
+    let f_lower = pv_at(lower)? - dirty_target;
+    let f_upper = pv_at(upper)? - dirty_target;
+    if !f_lower.is_finite() || !f_upper.is_finite() || f_lower < 0.0 || f_upper > 0.0 {
+        return Err(Error::Validation(format!(
+            "MBS '{}' frozen-strip Z-spread target {dirty_target} is not bracketed by [{lower}, {upper}] \
+             (residuals {f_lower}, {f_upper})",
+            buyer_pool.id
+        )));
+    }
+
+    let solver = BrentSolver::new(controls.spread_tolerance, controls.max_iterations)?;
+    let z_spread = solver.solve_in_bracket(|z| Ok(pv_at(z)? - dirty_target), lower, upper)?;
+    let model_price = pv_at(z_spread)?;
+    let price_residual = model_price - dirty_target;
+    if !price_residual.is_finite() || price_residual.abs() > controls.price_residual_tolerance {
+        return Err(Error::Validation(format!(
+            "MBS '{}' frozen-strip Z-spread {z_spread} failed residual check: |PV - target| = {} > {}",
+            buyer_pool.id,
+            price_residual.abs(),
+            controls.price_residual_tolerance
+        )));
+    }
+
+    Ok(FrozenStripZSpreadResult {
+        z_spread,
+        dirty_target,
+        model_price,
+        price_residual,
+        bracket: (lower, upper),
+    })
+}
+
+/// Convenience wrapper for [`frozen_strip_z_spread`] taking a clean quote per
+/// 100 current face and adding SIFMA 30/360 settlement accrued interest.
+///
+/// # Arguments
+///
+/// * `mbs` - Agency MBS passthrough instrument.
+/// * `clean_price_pct` - Clean quote as a percentage of current face (for example `98.5`).
+/// * `market` - Market context supplying `mbs.discount_curve_id`.
+/// * `settlement` - Buyer settlement date `S`.
+/// * `controls` - Explicit solver controls.
+pub fn frozen_strip_z_spread_from_clean(
+    mbs: &AgencyMbsPassthrough,
+    clean_price_pct: f64,
+    market: &MarketContext,
+    settlement: Date,
+    controls: &McOasSolverControls,
+) -> Result<FrozenStripZSpreadResult> {
+    if !clean_price_pct.is_finite() || clean_price_pct <= 0.0 {
+        return Err(Error::Validation(format!(
+            "MBS '{}' clean quote must be finite and positive, got {clean_price_pct}",
+            mbs.id
+        )));
+    }
+    let dirty_target = clean_price_pct / 100.0 * mbs.current_face.amount()
+        + settlement_accrued_interest(mbs, settlement)?;
+    frozen_strip_z_spread(mbs, dirty_target, market, settlement, controls)
 }
 
 #[cfg(test)]
 #[path = "tests/mc_oas.rs"]
 mod tests;
-
-#[cfg(test)]
-mod production_mortgage_audit {
-    use super::*;
-    use finstack_quant_core::market_data::term_structures::DiscountCurve;
-    use time::macros::date;
-
-    #[test]
-    fn mbs_clean_quote_reprices_at_zero_oas_in_zero_vol_limit() {
-        let as_of = date!(2024 - 01 - 15);
-        let mut mbs = AgencyMbsPassthrough::example().expect("mbs");
-        mbs.issue_date = date!(2024 - 01 - 01);
-        mbs.wam_months = 12;
-        mbs.maturity = date!(2025 - 01 - 01);
-        let market = MarketContext::new()
-            .insert(
-                DiscountCurve::builder("USD-OIS")
-                    .base_date(as_of)
-                    .knots([(0.0, 1.0), (5.0, 1.0)])
-                    .day_count(finstack_quant_core::dates::DayCount::Act365F)
-                    .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-                    .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-                    .build()
-                    .expect("curve"),
-            )
-            .expect("insert market curve");
-        // Offline 12-month annuity-ratio projection at 100 PSA (January
-        // 2024 is PSA month 1), flat zero rates and 14 days of 30/360
-        // accrued, in clean price points.
-        let clean = 102.021_272_042_840_27;
-        let config = McOasConfig {
-            num_paths: 2,
-            hw1f_sigma: 1e-10,
-            ..McOasConfig::resolve(&mbs).expect("config")
-        };
-        let oas = calculate_mc_oas(&mbs, clean, &market, as_of, &config).expect("oas");
-        assert!(oas.abs() < 1e-8, "oas {oas}");
-    }
-
-    /// A clean quote buys the settlement-month accrual onward: the prior
-    /// month's P&I, still in flight until the agency payment date, belongs to
-    /// the seller. The same pool quoted at the same clean price before
-    /// (Feb 10) and after (Feb 27) the Feb 26 payment of the January accrual
-    /// must solve to the same OAS.
-    ///
-    /// Hand check of the tolerance: with a flat 4% curve and a 4% pass-through
-    /// the dirty target and the projected PV both carry at ~4%/yr over the 17
-    /// days, so the residual carry mismatch is below 0.01 price points on a
-    /// ~6-year duration pool, i.e. well under 0.1 bp. Before the fix the
-    /// Feb 10 solve priced the in-flight January flow against a target that
-    /// excludes it: 6.80 bp on Feb 10 versus 2.41 bp on Feb 27.
-    #[test]
-    fn mc_oas_is_stable_across_the_in_flight_payment_date() {
-        let mut mbs = AgencyMbsPassthrough::example().expect("mbs");
-        mbs.issue_date = date!(2023 - 01 - 01);
-        mbs.maturity = date!(2053 - 01 - 01);
-        mbs.wam_months = 347;
-        let quote = 99.5;
-        let config = McOasConfig {
-            num_paths: 2,
-            hw1f_sigma: 1e-10,
-            ..McOasConfig::resolve(&mbs).expect("config")
-        };
-        let oas_at = |as_of: Date| {
-            let market = MarketContext::new()
-                .insert(
-                    DiscountCurve::builder("USD-OIS")
-                        .base_date(as_of)
-                        .knots([(0.0, 1.0), (40.0, 0.201_896_517_994_655_38)])
-                        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
-                        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-                        .extrapolation(
-                            finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
-                        )
-                        .build()
-                        .expect("curve"),
-                )
-                .expect("insert market curve");
-            calculate_mc_oas(&mbs, quote, &market, as_of, &config).expect("oas")
-        };
-        let before = oas_at(date!(2024 - 02 - 10));
-        let after = oas_at(date!(2024 - 02 - 27));
-        assert!(
-            (before - after).abs() < 1e-5,
-            "OAS must not jump across the payment date: before={before} after={after}"
-        );
-        assert!(
-            (before - 6.804e-4).abs() > 1e-5,
-            "Feb 10 OAS must no longer price the seller's in-flight January flow"
-        );
-    }
-
-    #[test]
-    fn rate_adjusted_smm_handles_extreme_negative_shock_without_nan() {
-        let zero_base = rate_adjusted_smm(0.0, -20.0, 0.05, 69.3);
-        assert_eq!(zero_base, 0.0);
-
-        let positive_base = rate_adjusted_smm(0.01, -20.0, 0.05, 69.3);
-        assert_eq!(positive_base, SMM_SAFETY_CAP);
-    }
-}
 
 #[cfg(test)]
 #[path = "../../../tests/performance/mc_oas.rs"]

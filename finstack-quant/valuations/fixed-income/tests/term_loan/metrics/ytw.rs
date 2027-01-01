@@ -56,6 +56,9 @@ fn test_ytw_is_minimum_of_ytm_and_ytc() {
             call_type: LoanCallType::Hard,
         }],
     });
+    loan.instrument_pricing_overrides
+        .model_config
+        .substeps_per_day = Some(1);
 
     let disc_curve = flat_discount("USD-OIS", as_of, 0.05, DayCount::Act360);
     let market = MarketContext::new()
@@ -77,11 +80,11 @@ fn test_ytw_is_minimum_of_ytm_and_ytc() {
     let ytc = *result.get_measures().get("ytc").unwrap();
     let ytw = *result.get_measures().get("ytw").unwrap();
 
-    // Independent ACT/360 XIRRs on the settlement value from a 100-step
-    // ACT/365F Ho-Lee rollback (HO_LEE_REFERENCES.md). The 2027 call at 101 is worst.
-    assert!((ytm - 0.055_317_823_926).abs() < 1e-9, "{ytm}");
-    assert!((ytc - 0.055_194_110_190).abs() < 1e-9, "{ytc}");
-    assert!((ytw - 0.055_194_110_190).abs() < 1e-9, "{ytw}");
+    // Independent ACT/360 XIRRs on the settlement value from a daily ACT/365F
+    // Ho-Lee rollback starting at `as_of` (1,461 steps). The 2027 call at 101 is worst.
+    assert!((ytm - 0.055_335_351_620).abs() < 1e-9, "{ytm}");
+    assert!((ytc - 0.055_227_268_702).abs() < 1e-9, "{ytc}");
+    assert!((ytw - 0.055_227_268_702).abs() < 1e-9, "{ytw}");
 }
 
 /// Regression test: callable AMORTIZING loan where call falls on a coupon date.
@@ -132,6 +135,9 @@ fn test_ytw_callable_amortizing_loan_coupon_on_call_date() {
             call_type: LoanCallType::Hard,
         }],
     });
+    loan.instrument_pricing_overrides
+        .model_config
+        .substeps_per_day = Some(1);
 
     let disc_curve = flat_discount("USD-OIS", as_of, 0.05, DayCount::Act360);
     let market = MarketContext::new()
@@ -152,12 +158,12 @@ fn test_ytw_callable_amortizing_loan_coupon_on_call_date() {
     let ytc = *result.get_measures().get("ytc").unwrap();
     let ytw = *result.get_measures().get("ytw").unwrap();
 
-    // The same ACT/360 inversion on a 2.5%-of-remaining quarterly
-    // amortizer includes July 1 cash interest and principal before
-    // the 102 call. Maturity is the least favorable redemption date.
-    assert!((ytm - 0.054_118_154_797).abs() < 1e-9, "{ytm}");
-    assert!((ytc - 0.055_868_518_123).abs() < 1e-9, "{ytc}");
-    assert!((ytw - 0.054_118_154_797).abs() < 1e-9, "{ytw}");
+    // Independent daily ACT/365F Ho-Lee rollback from `as_of` (1,826 steps) on
+    // a 2.5%-of-remaining quarterly amortizer; includes July 1 cash interest
+    // and principal before the 102 call. Maturity is the worst redemption date.
+    assert!((ytm - 0.054_138_047_907).abs() < 1e-9, "{ytm}");
+    assert!((ytc - 0.055_901_914_360).abs() < 1e-9, "{ytc}");
+    assert!((ytw - 0.054_138_047_907).abs() < 1e-9, "{ytw}");
 }
 
 fn noncallable_ddtl_with_future_draws(second_draw_date: Date) -> TermLoan {
@@ -406,6 +412,9 @@ fn test_ytw_uses_quoted_clean_price_pct_when_present() {
             call_type: LoanCallType::Hard,
         }],
     });
+    loan.instrument_pricing_overrides
+        .model_config
+        .substeps_per_day = Some(1);
 
     let disc_curve = flat_discount("USD-OIS", as_of, 0.05, DayCount::Act360);
     let market = MarketContext::new()
@@ -422,8 +431,9 @@ fn test_ytw_uses_quoted_clean_price_pct_when_present() {
         .unwrap();
     let ytw_base = *base.get_measures().get("ytw").unwrap();
 
-    loan.instrument_pricing_overrides =
-        InstrumentPricingOverrides::default().with_quoted_clean_price_pct(95.0);
+    loan.instrument_pricing_overrides
+        .market_quotes
+        .quoted_clean_price_pct = Some(95.0);
     let quoted = loan
         .price_with_metrics(
             &market,
@@ -546,6 +556,9 @@ fn test_ytw_maturity_leg_includes_rolled_final_payment_for_callable_loan() {
             call_type: LoanCallType::Hard,
         }],
     });
+    loan.instrument_pricing_overrides
+        .model_config
+        .substeps_per_day = Some(1);
     let (ytm_callable, ytw, ytc) = yields(&loan, as_of);
 
     // A call well above par makes the maturity leg the worst case, so YTW is
@@ -580,5 +593,154 @@ fn a_horizon_yield_past_maturity_is_unavailable() {
     assert!(
         error.contains("2 years after settlement, on 2030-06-16, falls after maturity"),
         "{error}"
+    );
+}
+
+#[test]
+fn standing_call_window_enumerates_interior_cuts_and_reports_co_minimizers() {
+    use finstack_quant_valuations_fixed_income::loan_terms::MarginStep;
+    use finstack_quant_valuations_fixed_income::term_loan::{
+        TermLoanCovenantEvents, TermLoanWorkoutKind, evaluate_ytw,
+    };
+
+    // Part 1: 3Y annual Act/365F loan with coupons Y1=6%, Y2=6%, Y3=12%, quoted at 99.
+    // Single standing par call opens on 2026-01-01.
+    // Cut 1 (2026-01-01): 7.070707%; interior cut 2 (2027-01-01): 6.5496415305%;
+    // maturity (2028-01-01): 8.2336743910%. Interior cut 2 is strictly worst.
+    let as_of = date!(2025 - 01 - 01);
+    let mut interior = TermLoan::builder()
+        .id("TL-YTW-STANDING-INTERIOR".into())
+        .currency(Currency::USD)
+        .notional_limit(Money::new(100.0, Currency::USD).expect("money"))
+        .issue_date(as_of)
+        .maturity(date!(2028 - 01 - 01))
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(6, 2),
+        })
+        .frequency(Tenor::annual())
+        .quote_compounding(finstack_quant_core::math::Compounding::ANNUAL)
+        .day_count(DayCount::Act365F)
+        .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act365F)
+        .business_day_convention(BusinessDayConvention::Unadjusted)
+        .calendar_id_opt(None)
+        .stub(StubKind::None)
+        .discount_curve_id(CurveId::from("USD-OIS"))
+        .amortization(AmortizationSpec::None)
+        .coupon_type(CouponType::Cash)
+        .covenants_opt(Some(TermLoanCovenantEvents {
+            margin_steps: vec![MarginStep {
+                date: date!(2027 - 01 - 01),
+                delta_bp: rust_decimal_macros::dec!(600),
+            }],
+            ..Default::default()
+        }))
+        .call_schedule_opt(Some(LoanCallSchedule {
+            calls: vec![LoanCall {
+                date: date!(2026 - 01 - 01),
+                price_pct_of_par: 100.0,
+                call_type: LoanCallType::Hard,
+            }],
+        }))
+        .settlement_days(0)
+        .attributes(Default::default())
+        .build()
+        .expect("interior standing-call loan");
+    interior
+        .instrument_pricing_overrides
+        .market_quotes
+        .quoted_clean_price_pct = Some(99.0);
+    interior
+        .instrument_pricing_overrides
+        .model_config
+        .substeps_per_day = Some(1);
+
+    let market = MarketContext::new()
+        .insert(flat_discount("USD-OIS", as_of, 0.05, DayCount::Act365F))
+        .expect("market");
+    let interior_schedule = interior
+        .cashflow_schedule(&market, as_of)
+        .expect("interior schedule");
+    let detail = evaluate_ytw(
+        &interior,
+        &interior_schedule,
+        &market,
+        as_of,
+        Money::new(99.0, Currency::USD).expect("target"),
+    )
+    .expect("evaluate_ytw");
+    assert!(
+        (detail.yield_to_worst - 0.065_496_415_305).abs() < 1e-9,
+        "{detail:?}"
+    );
+    assert_eq!(detail.co_minimizers.len(), 1);
+    assert_eq!(detail.co_minimizers[0].kind, TermLoanWorkoutKind::Call);
+    assert_eq!(detail.co_minimizers[0].date, date!(2027 - 01 - 01));
+
+    // Part 2: 2Y annual 6% Act/365F par loan with standing par call at 2026-01-01.
+    // Both Call(2026-01-01) and Maturity(2027-01-01) yield exactly 6.000000%.
+    let mut tied = TermLoan::builder()
+        .id("TL-YTW-COMIN".into())
+        .currency(Currency::USD)
+        .notional_limit(Money::new(100.0, Currency::USD).expect("money"))
+        .issue_date(as_of)
+        .maturity(date!(2027 - 01 - 01))
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(6, 2),
+        })
+        .frequency(Tenor::annual())
+        .quote_compounding(finstack_quant_core::math::Compounding::ANNUAL)
+        .day_count(DayCount::Act365F)
+        .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act365F)
+        .business_day_convention(BusinessDayConvention::Unadjusted)
+        .calendar_id_opt(None)
+        .stub(StubKind::None)
+        .discount_curve_id(CurveId::from("USD-OIS"))
+        .amortization(AmortizationSpec::None)
+        .coupon_type(CouponType::Cash)
+        .call_schedule_opt(Some(LoanCallSchedule {
+            calls: vec![LoanCall {
+                date: date!(2026 - 01 - 01),
+                price_pct_of_par: 100.0,
+                call_type: LoanCallType::Hard,
+            }],
+        }))
+        .settlement_days(0)
+        .attributes(Default::default())
+        .build()
+        .expect("tied par loan");
+    tied.instrument_pricing_overrides
+        .market_quotes
+        .quoted_clean_price_pct = Some(100.0);
+    tied.instrument_pricing_overrides
+        .model_config
+        .substeps_per_day = Some(1);
+
+    let tied_schedule = tied
+        .cashflow_schedule(&market, as_of)
+        .expect("tied schedule");
+    let tied_detail = evaluate_ytw(
+        &tied,
+        &tied_schedule,
+        &market,
+        as_of,
+        Money::new(100.0, Currency::USD).expect("target"),
+    )
+    .expect("tied evaluate_ytw");
+    assert!(
+        (tied_detail.yield_to_worst - 0.06).abs() < 1e-12,
+        "{tied_detail:?}"
+    );
+    assert_eq!(tied_detail.co_minimizers.len(), 2, "{tied_detail:?}");
+    assert!(
+        tied_detail
+            .co_minimizers
+            .iter()
+            .any(|c| c.kind == TermLoanWorkoutKind::Call && c.date == date!(2026 - 01 - 01))
+    );
+    assert!(
+        tied_detail
+            .co_minimizers
+            .iter()
+            .any(|c| c.kind == TermLoanWorkoutKind::Maturity && c.date == date!(2027 - 01 - 01))
     );
 }

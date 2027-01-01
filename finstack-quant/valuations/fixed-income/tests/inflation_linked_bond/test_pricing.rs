@@ -468,14 +468,16 @@ fn test_npv_scales_with_notional() {
     let pv_2m = ilb_2m.value(&ctx, as_of).unwrap();
 
     // QuantLib 1.43 ACT/ACT ISDA accruals and following weekends.
-    // Offline 14/31 TIPS interpolation at lagged April/October CPI,
+    // Offline 14/31 TIPS interpolation at lagged Oct/Nov 2024 CPI with US TIPS
+    // Appendix B 6->5 legal rounding applied to the known 2025-01-15 coupon
+    // (1.12838 vs unrounded 1.1283800023995072, delta = -0.0000150712 USD),
     // four-point Gaussian integration of Hagan–West forwards, USD.
     assert!(
-        (pv_1m.amount() - 1_222_161.608_737_574).abs() < 1e-7,
+        (pv_1m.amount() - 1_222_161.608_722_503).abs() < 1e-7,
         "{pv_1m}"
     );
     assert!(
-        (pv_2m.amount() - 2_444_323.217_475_148).abs() < 1e-7,
+        (pv_2m.amount() - 2_444_323.217_445_006).abs() < 1e-7,
         "{pv_2m}"
     );
 }

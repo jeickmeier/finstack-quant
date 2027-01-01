@@ -4,6 +4,10 @@
 
 use crate::revolving_credit::RevolvingCredit;
 use crate::revolving_credit::types::{CreditSpreadProcessSpec, DrawRepaySpec};
+use finstack_quant_cashflows::CashflowScheduleSource;
+use finstack_quant_cashflows::builder::CashFlowSchedule;
+use finstack_quant_core::cashflow::CFKind;
+use finstack_quant_core::dates::Date;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::sensitivities::recovery01::hazard_recovery01;
@@ -11,10 +15,94 @@ use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 
 use super::{drawn_at, undrawn_at};
 
+/// Sum of distinct pending clean principal amounts economically retired on or
+/// before `as_of` whose cash settlement date lies strictly after `as_of`.
+fn pending_clean_principal(schedule: &CashFlowSchedule, as_of: Date) -> f64 {
+    schedule
+        .get_flows()
+        .iter()
+        .filter(|cf| {
+            matches!(
+                cf.get_kind(),
+                CFKind::Notional | CFKind::Amortization | CFKind::PrePayment
+            ) && cf.get_amount().amount() > 0.0
+                && cf.get_date() > as_of
+                && cf.get_balance_date().is_some_and(|bd| bd <= as_of)
+        })
+        .map(|cf| cf.get_amount().amount())
+        .sum()
+}
+
+/// Pure Rec 12 §9 immediate-default P&L calculation:
+/// `K = R * (N_funded + N_pending) + (R - 1) * (q_U * U + q_L * L)`,
+/// `JTD = K + H_surviving - H_live`.
+#[allow(clippy::too_many_arguments)]
+#[cfg(test)]
+fn compute_jump_to_default_raw(
+    n_funded: f64,
+    n_pending: f64,
+    undrawn: f64,
+    lc_face: f64,
+    q_u: f64,
+    q_l: f64,
+    recovery: f64,
+    h_surviving: f64,
+    h_live: f64,
+) -> f64 {
+    let k = recovery * (n_funded + n_pending) + (recovery - 1.0) * (q_u * undrawn + q_l * lc_face);
+    k + h_surviving - h_live
+}
+
+/// Immediate exposure components `(N_funded, N_pending, U, L)` at `as_of`.
+struct ExposureSnapshot {
+    n_funded: f64,
+    n_pending: f64,
+    undrawn: f64,
+    lc_face: f64,
+}
+
+impl ExposureSnapshot {
+    fn at(
+        facility: &RevolvingCredit,
+        schedule: Option<&CashFlowSchedule>,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<Self> {
+        let n_pending = schedule.map_or(0.0, |s| pending_clean_principal(s, as_of));
+        if as_of >= facility.maturity {
+            // Availability has expired at legal maturity; only pending clean
+            // principal remains exposed to default.
+            return Ok(Self {
+                n_funded: 0.0,
+                n_pending,
+                undrawn: 0.0,
+                lc_face: 0.0,
+            });
+        }
+        let n_funded = drawn_at(facility, as_of, as_of)?.amount();
+        let undrawn = undrawn_at(facility, as_of, n_funded)?;
+        let lc_face = facility.lc_outstanding_at(as_of)?.amount();
+        Ok(Self {
+            n_funded,
+            n_pending,
+            undrawn,
+            lc_face,
+        })
+    }
+
+    fn ead(&self, q_u: f64, q_l: f64) -> f64 {
+        self.n_funded + self.n_pending + q_u * self.undrawn + q_l * self.lc_face
+    }
+
+    fn prompt_default_cash(&self, recovery: f64, q_u: f64, q_l: f64) -> f64 {
+        recovery * (self.n_funded + self.n_pending)
+            + (recovery - 1.0) * (q_u * self.undrawn + q_l * self.lc_face)
+    }
+}
+
 /// Exposure at default on the valuation date, in the facility currency:
-/// the drawn balance plus `leq` of the undrawn commitment plus the LC
-/// sub-facility's `leq` of its outstanding face (Basel credit-conversion
-/// treatment of the contingent exposure).
+/// `N + q_U * U + q_L * L` where `N` is funded par plus distinct pending clean
+/// principal, `U` is available undrawn capacity net of LCs, and `L` is
+/// outstanding eligible LC face (Record 12 §5).
 #[derive(Debug, Default, Clone, Copy)]
 pub(crate) struct ExposureAtDefaultCalculator;
 
@@ -22,35 +110,27 @@ impl MetricCalculator for ExposureAtDefaultCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let facility: &RevolvingCredit = context.instrument_as()?;
         let as_of = context.as_of;
-        let drawn = drawn_at(facility, as_of, as_of)?.amount();
-        let undrawn = undrawn_at(facility, as_of, drawn);
-        Ok(drawn + facility.leq * undrawn + facility.lc_exposure_at_default(as_of))
+        let schedule = facility.raw_cashflow_schedule(&context.curves, as_of).ok();
+        let snap = ExposureSnapshot::at(facility, schedule.as_ref(), as_of)?;
+        let q_l = facility.lc.as_ref().map_or(0.0, |lc| lc.leq);
+        Ok(snap.ead(facility.leq, q_l))
     }
 }
 
 /// Expected credit loss embedded in the valuation, in the facility currency:
-/// the value of the facility with its default model removed (no hazard
-/// curve, no loan-equivalent or LC draw at default) less the base value.
-/// Zero for a facility without a credit curve or active stochastic spread
-/// model. A stochastic facility is repriced on the exact same utilization,
-/// rate, and bank-discount paths with survival set to 1 and no default leg,
-/// so the difference carries no Monte Carlo noise and works with
-/// `spread_sensitivity != 0.0`.
+/// `H_without_default_on_held_paths − H_live` (Record 12 §6).
+///
+/// Zero for a facility without an active credit route. A stochastic facility
+/// is repriced on the exact same utilization, rate, and bank-discount paths
+/// with survival set to 1 and no default leg, so the difference carries no
+/// behavioral repricing artifact and works with `spread_sensitivity != 0.0`.
 #[derive(Debug, Default, Clone, Copy)]
 pub(crate) struct ExpectedLossCalculator;
 
 impl MetricCalculator for ExpectedLossCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let facility: &RevolvingCredit = context.instrument_as()?;
-        let has_mc_credit = matches!(
-            &facility.draw_repay_spec,
-            DrawRepaySpec::Stochastic(spec)
-                if spec.mc_config.as_ref().is_some_and(|c| !matches!(
-                    c.credit_spread_process,
-                    CreditSpreadProcessSpec::Constant(s) if s == 0.0
-                ))
-        );
-        if facility.credit_curve_id.is_none() && !has_mc_credit {
+        if !has_active_credit_risk(facility) {
             return Ok(0.0);
         }
         let pv_risk_free = if facility.is_stochastic() {
@@ -73,10 +153,22 @@ impl MetricCalculator for ExpectedLossCalculator {
     }
 }
 
-/// Check whether a facility has active credit-default risk (either an explicit
-/// `credit_curve_id` or a stochastic spread process with positive loss-given-default).
+/// Check whether a facility has active credit-default risk: either an explicit
+/// `credit_curve_id` (Frozen Hazard / MarketAnchored) or an explicit stochastic
+/// spread process that carries positive default intensity (CIR, MarketAnchored,
+/// or Constant with positive spread). No-Default stochastic facilities return `false`.
 fn has_active_credit_risk(facility: &RevolvingCredit) -> bool {
-    facility.credit_curve_id.is_some() || !facility.is_deterministic()
+    if facility.credit_curve_id.is_some() {
+        return true;
+    }
+    matches!(
+        &facility.draw_repay_spec,
+        DrawRepaySpec::Stochastic(spec)
+            if spec.mc_config.as_ref().is_some_and(|c| !matches!(
+                c.credit_spread_process,
+                CreditSpreadProcessSpec::Constant(s) if s == 0.0
+            ))
+    )
 }
 
 /// The hazard curve of a facility priced with one, or the error saying it is not.
@@ -86,20 +178,19 @@ fn hazard_curve_id(
 ) -> finstack_quant_core::Result<CurveId> {
     facility.credit_curve_id.clone().ok_or_else(|| {
         finstack_quant_core::Error::Validation(format!(
-            "{metric} for revolving credit '{}' requires an explicit credit_curve_id",
+            "{metric} for revolving credit '{}' requires an explicit quote-replayable credit_curve_id",
             facility.id
         ))
     })
 }
 
-/// `recovery01`: PV change in currency per +1% (0.01 absolute) move in the
-/// facility's `recovery_rate`, the recovery its pricer applies; the hazard curve's
-/// own recovery enters no default leg.
+/// `recovery01`: quote-preserving PV change in currency per +1% (0.01 absolute)
+/// move in recovery rate (Record 12 §9 & 2026-12-11 Owner Amendment).
 ///
-/// With a `credit_curve_id`, uses shared quote-preserving
-/// [`hazard_recovery01`]. For stochastic spread-process facilities without a
-/// hazard curve, uses a central finite difference directly on `recovery_rate`
-/// (±0.01, one-sided at `[0, 1)` bounds).
+/// Holds credit spread quotes constant, shocks recovery, and recalibrates the
+/// hazard curve via [`hazard_recovery01`]. Facilities without a quote-replayable
+/// `credit_curve_id` (including spread-driven stochastic facilities where holding
+/// spread fixed while shocking `R` alters `s/(1-R)`) are rejected with an error.
 #[derive(Debug, Default, Clone, Copy)]
 pub(crate) struct Recovery01Calculator;
 
@@ -107,57 +198,34 @@ impl MetricCalculator for Recovery01Calculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let facility: &RevolvingCredit = context.instrument_as()?;
         let as_of = context.as_of;
-        if let Ok(hazard_id) = hazard_curve_id(facility, "recovery01") {
-            return hazard_recovery01(
-                context,
-                hazard_id.as_str(),
-                facility.discount_curve_id.clone(),
-                Some(facility.recovery_rate),
-                "Revolving credit Recovery01",
-                |market, recovery| {
-                    let mut bumped = facility.clone();
-                    bumped.recovery_rate = recovery;
-                    bumped.value_raw(market, as_of)
-                },
-            );
-        }
-        if !has_active_credit_risk(facility) {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "recovery01 for revolving credit '{}' requires credit_curve_id or stochastic credit risk",
-                facility.id
-            )));
-        }
-        let step = 0.01;
-        let r0 = facility.recovery_rate;
-        let r_lo = (r0 - step).max(0.0);
-        let r_hi = (r0 + step).min(0.9999);
-        let width = r_hi - r_lo;
-        if width <= 0.0 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "recovery01 for revolving credit '{}': recovery_rate {r0} leaves no valid bump interval",
-                facility.id
-            )));
-        }
-        let mut lo_fac = facility.clone();
-        lo_fac.recovery_rate = r_lo;
-        let mut hi_fac = facility.clone();
-        hi_fac.recovery_rate = r_hi;
-        let pv_lo = lo_fac.value_raw(&context.curves, as_of)?;
-        let pv_hi = hi_fac.value_raw(&context.curves, as_of)?;
-        Ok(0.01 * (pv_hi - pv_lo) / width)
+        let hazard_id = hazard_curve_id(facility, "recovery01")?;
+        hazard_recovery01(
+            context,
+            hazard_id.as_str(),
+            facility.discount_curve_id.clone(),
+            Some(facility.recovery_rate),
+            "Revolving credit Recovery01",
+            |market, recovery| {
+                let mut bumped = facility.clone();
+                bumped.recovery_rate = recovery;
+                bumped.value_raw(market, as_of)
+            },
+        )
     }
 }
 
-/// `jump_to_default`: value on immediate default less current value, in currency,
-/// for the whole facility, from the lender's perspective.
+/// `jump_to_default`: value on immediate default less raw live holder PV, in
+/// currency, from the lender's perspective (Record 12 §9).
 ///
 /// ```text
-/// value on default = R × drawn + (R − 1) × (leq × undrawn + LC draw)
-/// jump_to_default  = value on default − PV(as_of)
+/// K                = R * (N_funded + N_pending) + (R - 1) * (q_U * U + q_L * L)
+/// jump_to_default  = K + H_surviving - H_live
 /// ```
 ///
-/// Supports both deterministic hazard-curve facilities and stochastic
-/// credit-spread facilities (Rec 12).
+/// Requires an active issuer credit route (Frozen Hazard or Spread Driven);
+/// No Default facilities return a validation error. When a quote override is
+/// present on the facility, `H_live` is repriced on the raw live holder model
+/// rather than subtracting a settlement quote mark.
 #[derive(Debug, Default, Clone, Copy)]
 pub(crate) struct JumpToDefaultCalculator;
 
@@ -166,16 +234,48 @@ impl MetricCalculator for JumpToDefaultCalculator {
         let facility: &RevolvingCredit = context.instrument_as()?;
         if !has_active_credit_risk(facility) {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "jump_to_default for revolving credit '{}' requires credit_curve_id or stochastic credit risk",
+                "jump_to_default for revolving credit '{}' requires an active credit route \
+                 (credit_curve_id or active stochastic credit spread process)",
                 facility.id
             )));
         }
         let as_of = context.as_of;
         let recovery = facility.recovery_rate;
-        let drawn = drawn_at(facility, as_of, as_of)?.amount();
-        let draw_at_default = facility.leq * undrawn_at(facility, as_of, drawn)
-            + facility.lc_exposure_at_default(as_of);
-        Ok(recovery * drawn + (recovery - 1.0) * draw_at_default - context.base_value.amount())
+        let schedule = facility.raw_cashflow_schedule(&context.curves, as_of)?;
+        let snap = ExposureSnapshot::at(facility, Some(&schedule), as_of)?;
+        let q_l = facility.lc.as_ref().map_or(0.0, |lc| lc.leq);
+        let k_default = snap.prompt_default_cash(recovery, facility.leq, q_l);
+
+        // Independently surviving same-day cash claims at the valuation phase.
+        let h_surviving: f64 = if facility.includes_valuation_date_cashflows() {
+            schedule
+                .get_flows()
+                .iter()
+                .filter(|cf| cf.get_date() == as_of && cf.get_kind().is_cash_settlement())
+                .map(|cf| cf.get_amount().amount())
+                .sum()
+        } else {
+            0.0
+        };
+
+        // Never subtract a settlement quote mark: when quote overrides are set,
+        // reprice the raw live holder PV directly.
+        let quotes = &facility.instrument_pricing_overrides.market_quotes;
+        let h_live =
+            if quotes.quoted_clean_price_pct.is_some() || quotes.quoted_discount_margin.is_some() {
+                let mut raw = facility.clone();
+                raw.instrument_pricing_overrides
+                    .market_quotes
+                    .quoted_clean_price_pct = None;
+                raw.instrument_pricing_overrides
+                    .market_quotes
+                    .quoted_discount_margin = None;
+                raw.value_raw(&context.curves, as_of)?
+            } else {
+                context.base_value.amount()
+            };
+
+        Ok(k_default + h_surviving - h_live)
     }
 }
 
@@ -197,7 +297,25 @@ mod stochastic_tests {
     use time::macros::date;
 
     #[test]
-    fn stochastic_revolver_jtd_and_recovery01_succeed() {
+    fn rec12_arithmetic_ead_prompt_default_and_jtd() {
+        // Record 12 independent arithmetic:
+        // C=100, D=40, L=10, N_pending=7 -> U=50, q_U=0.5, q_L=0.8 -> EAD=80.
+        // R=0.4 -> K = 0.4*47 - 0.6*(25 + 8) = 18.8 - 19.8 = -1.0.
+        // H_live = 34 + 3 = 37, H_surviving = 3 -> JTD = -1 + 3 - 37 = -35.
+        let snap = ExposureSnapshot {
+            n_funded: 40.0,
+            n_pending: 7.0,
+            undrawn: 50.0,
+            lc_face: 10.0,
+        };
+        assert!((snap.ead(0.5, 0.8) - 80.0).abs() < 1e-12);
+        assert!((snap.prompt_default_cash(0.4, 0.5, 0.8) - (-1.0)).abs() < 1e-12);
+        let jtd = compute_jump_to_default_raw(40.0, 7.0, 50.0, 10.0, 0.5, 0.8, 0.4, 3.0, 37.0);
+        assert!((jtd - (-35.0)).abs() < 1e-12, "jtd={jtd}");
+    }
+
+    #[test]
+    fn stochastic_spread_driven_revolver_jtd_succeeds_and_recovery01_errors() {
         let as_of = date!(2025 - 01 - 01);
         let mut facility = RevolvingCredit::example().expect("example");
         facility.issue_date = as_of;
@@ -211,6 +329,10 @@ mod stochastic_tests {
         facility.recovery_rate = 0.40;
         facility.leq = 0.50;
         facility.instrument_pricing_overrides.model_config.mc_paths = Some(16);
+        facility
+            .instrument_pricing_overrides
+            .model_config
+            .mc_antithetic = Some(false);
         facility
             .instrument_pricing_overrides
             .model_config
@@ -252,12 +374,14 @@ mod stochastic_tests {
             (jtd - (-200_000.0 - base.amount())).abs() < 1e-6,
             "jtd={jtd}"
         );
-        let r01 = Recovery01Calculator
+        // Record 12 §9 & 2026-12-11 Amendment: spread-driven stochastic facility
+        // without a quote-replayable hazard curve must error on Recovery01.
+        let r01_err = Recovery01Calculator
             .calculate(&mut ctx)
-            .expect("recovery01");
+            .expect_err("recovery01 without quote-replayable credit_curve_id must fail");
         assert!(
-            r01.is_finite() && r01 > 0.0,
-            "higher recovery raises PV: {r01}"
+            r01_err.to_string().contains("credit_curve_id"),
+            "unexpected recovery01 error: {r01_err}"
         );
     }
 }

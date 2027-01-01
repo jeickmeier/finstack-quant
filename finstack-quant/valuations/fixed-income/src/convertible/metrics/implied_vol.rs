@@ -1,58 +1,91 @@
 //! Implied volatility calculator for convertible bonds.
 //!
-//! Solves for the equity volatility that makes the tree-based model price
-//! equal the market-quoted clean price. This is the convertible bond analog
-//! of implied volatility for equity options.
+//! Solves for the ACT/365F constant tree volatility that makes the selected
+//! lattice's settlement dirty price equal the market-quoted clean price plus
+//! accrued interest (Rec 03 §§4, 6).
 //!
 //! # Dependencies
 //!
 //! Requires `quoted_clean_price_pct` in `bond.instrument_pricing_overrides.market_quotes`.
+//! Does **not** require a market volatility surface or scalar because the trial
+//! volatility is supplied directly to the lattice.
 //!
 //! # Units
 //!
-//! Returned as a decimal fraction (e.g., 0.25 = 25% volatility).
+//! Returned as an annualized ACT/365F lognormal decimal fraction (e.g., `0.25` = 25%).
 
 use crate::convertible::ConvertibleBond;
-use crate::convertible::pricing::settlement_dirty_price;
+use crate::convertible::pricing::{
+    ConvertibleModel, crr_domain_lower_bound as engine_crr_domain_lower_bound,
+    price_convertible_bond_with_model, settlement_dirty_price,
+};
+use finstack_quant_core::dates::Date;
+use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::math::solver::BrentSolver;
 use finstack_quant_core::{Error, Result};
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 
-/// Explicit numerical controls for convertible implied-volatility inversion (Rec 03).
+/// Explicit numerical controls for convertible implied-volatility inversion
+/// (Rec 03 §§4, 6).
+///
+/// The caller supplies an explicit finite bracket `[lower, upper]` whose entire
+/// interval lies strictly above the lattice's exact CRR domain lower bound
+/// `max_i |b_i| / sqrt(h_i)` (see [`crr_domain_lower_bound`]), together with
+/// explicit solver work limits and a positive native-currency dirty-price
+/// residual tolerance.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct IvControls {
-    /// Initial lower volatility probe when searching for the CRR admissible domain.
-    pub lower_init: f64,
-    /// Upper volatility bound for bracketing (annual decimal).
+    /// Explicit lower volatility bound (annual ACT/365F decimal), strictly above
+    /// `max_i |b_i| / sqrt(h_i)`.
+    pub lower: f64,
+    /// Explicit upper volatility bound (annual ACT/365F decimal), strictly
+    /// greater than `lower`.
     pub upper: f64,
-    /// Number of bisection steps used to refine the lower admissible boundary.
-    pub bracket_bisection_steps: usize,
-    /// Root solver coordinate tolerance.
+    /// Positive root-finder coordinate tolerance in decimal annual volatility.
     pub solver_tol: f64,
-    /// Maximum Brent iterations.
+    /// Positive maximum Brent solver iterations.
     pub max_iters: usize,
-    /// Absolute dirty-price residual tolerance per unit notional.
+    /// Positive absolute dirty-price residual tolerance in native bond currency.
     pub residual_tol: f64,
 }
 
-impl Default for IvControls {
-    fn default() -> Self {
-        Self {
-            lower_init: 1e-8,
-            upper: 3.0,
-            bracket_bisection_steps: 32,
-            solver_tol: 1e-12,
-            max_iters: 100,
-            residual_tol: 1e-10,
-        }
-    }
-}
-
 impl IvControls {
-    /// Validate that all numerical controls are finite and strictly positive.
+    /// Construct and validate explicit controls for [`implied_vol_with_controls`].
+    ///
+    /// # Arguments
+    ///
+    /// * `lower` - Finite positive lower volatility bound (annual ACT/365F
+    ///   decimal), strictly exceeding [`crr_domain_lower_bound`].
+    /// * `upper` - Finite positive upper volatility bound (annual ACT/365F
+    ///   decimal), strictly exceeding `lower`.
+    /// * `solver_tol` - Finite positive coordinate tolerance in decimal annual
+    ///   volatility.
+    /// * `max_iters` - Positive maximum Brent solver iterations.
+    /// * `residual_tol` - Finite positive absolute dirty-price residual
+    ///   tolerance in the bond's native currency.
+    pub fn new(
+        lower: f64,
+        upper: f64,
+        solver_tol: f64,
+        max_iters: usize,
+        residual_tol: f64,
+    ) -> Result<Self> {
+        let controls = Self {
+            lower,
+            upper,
+            solver_tol,
+            max_iters,
+            residual_tol,
+        };
+        controls.validate()?;
+        Ok(controls)
+    }
+
+    /// Validate that all numerical controls are finite, strictly positive, and
+    /// properly ordered.
     pub fn validate(&self) -> Result<()> {
         for (name, value) in [
-            ("lower_init", self.lower_init),
+            ("lower", self.lower),
             ("upper", self.upper),
             ("solver_tol", self.solver_tol),
             ("residual_tol", self.residual_tol),
@@ -63,10 +96,10 @@ impl IvControls {
                 )));
             }
         }
-        if self.lower_init >= self.upper {
+        if self.lower >= self.upper {
             return Err(Error::Validation(format!(
-                "IvControls.lower_init ({}) must be less than upper ({})",
-                self.lower_init, self.upper
+                "IvControls.lower ({}) must be strictly less than upper ({})",
+                self.lower, self.upper
             )));
         }
         if self.max_iters == 0 {
@@ -78,20 +111,54 @@ impl IvControls {
     }
 }
 
-/// Solve implied equity volatility for a convertible bond with explicit controls.
+/// Compute the exact CRR domain lower volatility bound `max_i |b_i| / sqrt(h_i)`
+/// on the bond's aligned lattice (Rec 03 §4).
+///
+/// Any positive-volatility trial must lie strictly above this value so every
+/// CRR step satisfies `-σ sqrt(h_i) < b_i < σ sqrt(h_i)`.
+///
+/// # Arguments
+///
+/// * `bond` - Convertible bond whose aligned lattice and model terms define the
+///   step lengths `h_i` and step drifts `b_i`.
+/// * `market` - Market context supplying discount curve, spot, dividend yield,
+///   and optional issuer hazard curve (no volatility quote required).
+/// * `as_of` - Valuation date strictly before maturity.
+/// * `model` - Selected convertible lattice (`DefaultableEquity` or
+///   `TsiveriotisFernandes`).
+pub fn crr_domain_lower_bound(
+    bond: &ConvertibleBond,
+    market: &MarketContext,
+    as_of: Date,
+    model: ConvertibleModel,
+) -> Result<f64> {
+    engine_crr_domain_lower_bound(bond, market, as_of, model)
+}
+
+/// Solve implied equity volatility for a convertible bond with explicit controls
+/// (Rec 03 §§4, 6).
+///
+/// Enforces `controls.lower > crr_domain_lower_bound(...)`, evaluates both
+/// bracket endpoints in order, rejects flat/unidentifiable objectives where
+/// both endpoints match the target, runs checked Brent root finding, and gates
+/// the repriced dirty-price residual in native currency against
+/// `controls.residual_tol`.
 ///
 /// # Arguments
 ///
 /// * `bond` - Convertible bond with `quoted_clean_price_pct` populated.
-/// * `market` - Market context with spot, dividend yield, discount, and optional credit curves.
+/// * `market` - Market context with spot, dividend yield, discount, and
+///   optional credit curves (no market volatility quote required).
 /// * `as_of` - Valuation date strictly before maturity.
-/// * `model` - Selected convertible lattice (`Tree` or `TsiveriotisFernandes`).
-/// * `controls` - Explicit bracket, solver, and residual tolerances.
+/// * `model` - Selected convertible lattice (`DefaultableEquity` or
+///   `TsiveriotisFernandes`).
+/// * `controls` - Explicit bracket, solver, and native-currency residual
+///   tolerances.
 pub fn implied_vol_with_controls(
     bond: &ConvertibleBond,
-    market: &finstack_quant_core::market_data::context::MarketContext,
-    as_of: finstack_quant_core::dates::Date,
-    model: crate::convertible::pricing::ConvertibleModel,
+    market: &MarketContext,
+    as_of: Date,
+    model: ConvertibleModel,
     controls: IvControls,
 ) -> Result<f64> {
     controls.validate()?;
@@ -106,19 +173,25 @@ pub fn implied_vol_with_controls(
             "convertible implied volatility requires a finite positive dirty-price target".into(),
         ));
     }
-    crate::convertible::pricing::price_convertible_bond_with_model(bond, market, as_of, model)?;
+
+    let min_vol = crr_domain_lower_bound(bond, market, as_of, model)?;
+    if controls.lower <= min_vol {
+        return Err(Error::Validation(format!(
+            "Convertible '{}': IvControls.lower ({}) must lie strictly above the lattice CRR \
+             domain lower bound max_i |b_i| / sqrt(h_i) = {min_vol} (Rec 03 §4)",
+            bond.id, controls.lower
+        )));
+    }
+
     let evaluate = |volatility: f64| -> Result<f64> {
         let mut trial = bond.clone();
         trial
             .instrument_pricing_overrides
             .market_quotes
             .implied_volatility = Some(volatility);
-        let price = crate::convertible::pricing::price_convertible_bond_with_model(
-            &trial, market, as_of, model,
-        )?;
-        let residual = (settlement_dirty_price(&trial, market, as_of, price.amount(), model)?
-            - target_dirty)
-            / bond.notional.amount();
+        let price = price_convertible_bond_with_model(&trial, market, as_of, model)?;
+        let residual =
+            settlement_dirty_price(&trial, market, as_of, price.amount(), model)? - target_dirty;
         if !residual.is_finite() {
             return Err(Error::Validation(
                 "non-finite convertible implied-volatility residual".into(),
@@ -127,30 +200,41 @@ pub fn implied_vol_with_controls(
         Ok(residual)
     };
 
-    let lower = admissible_lower_volatility(&evaluate, controls)?;
-    let low_residual = evaluate(lower)?;
+    let low_residual = evaluate(controls.lower)?;
     let high_residual = evaluate(controls.upper)?;
-    if low_residual.abs() <= controls.residual_tol {
-        return Ok(lower);
+    let low_matches = low_residual.abs() <= controls.residual_tol;
+    let high_matches = high_residual.abs() <= controls.residual_tol;
+    if low_matches && high_matches {
+        return Err(Error::Validation(format!(
+            "Convertible '{}': implied volatility is unidentifiable on [{}, {}] because both \
+             endpoints match the target within tolerance {} (residuals {low_residual}, {high_residual})",
+            bond.id, controls.lower, controls.upper, controls.residual_tol
+        )));
     }
-    if high_residual.abs() <= controls.residual_tol {
+    if low_matches {
+        return Ok(controls.lower);
+    }
+    if high_matches {
         return Ok(controls.upper);
     }
     if low_residual.signum() == high_residual.signum() {
         return Err(Error::Validation(format!(
-            "convertible clean-price quote is not bracketed on the selected lattice's admissible volatility interval [{lower}, {}]; dirty-price residuals per unit notional are {low_residual} and {high_residual}",
-            controls.upper
+            "Convertible '{}': clean-price quote is not bracketed on the volatility interval \
+             [{}, {}]; native-currency dirty-price residuals are {low_residual} and {high_residual}",
+            bond.id, controls.lower, controls.upper
         )));
     }
     let volatility = BrentSolver::new(controls.solver_tol, controls.max_iters)?.solve_in_bracket(
         evaluate,
-        lower,
+        controls.lower,
         controls.upper,
     )?;
     let residual = evaluate(volatility)?;
     if residual.abs() > controls.residual_tol {
         return Err(Error::Validation(format!(
-            "convertible implied volatility failed repricing: dirty-price residual per unit notional {residual}"
+            "Convertible '{}': implied volatility {volatility} failed repricing: native-currency \
+             dirty-price residual {residual} exceeds tolerance {}",
+            bond.id, controls.residual_tol
         )));
     }
     Ok(volatility)
@@ -162,51 +246,20 @@ impl MetricCalculator for ImpliedVolCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let bond: &ConvertibleBond = context.instrument_as()?;
         let model = super::model::selected_model(context)?;
-        implied_vol_with_controls(
-            bond,
-            &context.curves,
-            context.as_of,
-            model,
-            IvControls::default(),
-        )
-    }
-}
-
-/// Locate the selected lattice's lower numerical boundary; the base pricing
-/// path has already validated all non-volatility inputs. Invalid probes remain
-/// outside the root solver's bracket and are never converted into prices.
-fn admissible_lower_volatility(
-    evaluate: &impl Fn(f64) -> Result<f64>,
-    controls: IvControls,
-) -> Result<f64> {
-    let mut lower = controls.lower_init;
-    let mut invalid = 0.0;
-    loop {
-        match evaluate(lower) {
-            Ok(_) => break,
-            Err(error) => {
-                if lower >= controls.upper {
-                    return Err(error);
-                }
-                invalid = lower;
-                lower = (lower * 2.0).min(controls.upper);
-            }
+        if context.as_of >= bond.maturity {
+            return Err(Error::Validation(format!(
+                "Convertible '{}': implied volatility is undefined on or after maturity ({})",
+                bond.id, bond.maturity
+            )));
         }
+        let min_vol = crr_domain_lower_bound(bond, &context.curves, context.as_of, model)?;
+        // Stay strictly above the exact CRR domain boundary max_i |b_i| / sqrt(h_i)
+        // without hidden doubling or invalid-to-valid bisection.
+        let lower = (min_vol * (1.0 + 1e-6)).max(min_vol + 1e-8).max(1e-8);
+        let upper = 5.0_f64.max(lower * 2.0);
+        let controls = IvControls::new(lower, upper, 1e-12, 100, 1e-10 * bond.notional.amount())?;
+        implied_vol_with_controls(bond, &context.curves, context.as_of, model, controls)
     }
-    if invalid > 0.0 {
-        for _ in 0..controls.bracket_bisection_steps {
-            let middle = 0.5 * (invalid + lower);
-            if evaluate(middle).is_ok() {
-                lower = middle;
-            } else {
-                invalid = middle;
-            }
-        }
-        // Stay strictly inside the admissible interval to avoid rounding at p=0/1.
-        lower *= 1.0 + controls.lower_init;
-        evaluate(lower)?;
-    }
-    Ok(lower)
 }
 
 #[cfg(test)]
@@ -214,6 +267,7 @@ mod tests {
     use std::sync::Arc;
 
     use crate::convertible::ConvertibleBond;
+    use crate::convertible::pricing::ConvertibleModel;
     use crate::{AntiDilutionPolicy, ConversionPolicy, ConversionSpec, DividendAdjustment};
     use finstack_quant_cashflows::builder::{CouponType, FixedCouponSpec};
     use finstack_quant_core::config::FinstackConfig;
@@ -292,10 +346,6 @@ mod tests {
     }
 
     fn make_market(base_date: Date) -> finstack_quant_core::market_data::context::MarketContext {
-        // Identical market to the standard convertible pricer tests (notional=1000,
-        // spot=150, ratio=10 → conversion value = 1500 > notional, deep ITM).
-        // r ≈ 1% from knots [(0,1),(10,0.90)].  Setting div yield = r keeps
-        // CRR risk-neutral probability p ≈ 0.5 at any vol (stable at vol=0.001).
         let dividend_yield = 0.010536051565782628;
         let discount_curve = DiscountCurve::builder("USD-OIS")
             .base_date(base_date)
@@ -387,17 +437,67 @@ mod tests {
 
     #[test]
     fn iv_controls_validate_rejects_bad_bounds() {
-        let mut bad = super::IvControls::default();
-        bad.lower_init = bad.upper;
-        assert!(bad.validate().is_err());
+        assert!(super::IvControls::new(1.0, 1.0, 1e-12, 100, 1e-6).is_err());
+        assert!(super::IvControls::new(0.1, 2.0, 1e-12, 0, 1e-6).is_err());
+        assert!(super::IvControls::new(0.1, 2.0, 1e-12, 100, 0.0).is_err());
+        assert!(super::IvControls::new(0.0, 2.0, 1e-12, 100, 1e-6).is_err());
+    }
 
-        bad = super::IvControls::default();
-        bad.max_iters = 0;
-        assert!(bad.validate().is_err());
+    /// Rec 03 §4: exact CRR lower bound `max_i |b_i| / sqrt(h_i)` is computed
+    /// directly without a market volatility quote, and any `IvControls.lower`
+    /// at or below it is rejected loudly (no hidden doubling/bisection).
+    #[test]
+    fn implied_vol_enforces_exact_crr_domain_lower_bound_without_market_vol() {
+        let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
+        let mut bond = make_bond_with_quote(1_000.0, 180.0);
+        bond.maturity = Date::from_calendar_date(2026, Month::January, 1).unwrap(); // 365 days = 1.0y
+        bond.cashflow_spec =
+            crate::bond::CashflowSpec::fixed(0.0, Tenor::annual(), DayCount::Act365F)
+                .expect("zero coupon");
+        bond.instrument_pricing_overrides.model_config.tree_steps = Some(1);
 
-        bad = super::IvControls::default();
-        bad.residual_tol = 0.0;
-        assert!(bad.validate().is_err());
+        // Flat continuous r = 0.05, q = 0.0, 1 step of h = 1.0 => |b| / sqrt(h) = 0.05 exact.
+        let disc = DiscountCurve::flat("USD-OIS", as_of, 0.05, DayCount::Act365F).expect("disc");
+        let market_no_vol = finstack_quant_core::market_data::context::MarketContext::new()
+            .insert(disc)
+            .expect("disc")
+            .insert_price("AAPL", MarketScalar::unitless(150.0).expect("spot"))
+            .insert_price("AAPL-DIVYIELD", MarketScalar::unitless(0.0).expect("div"));
+
+        let min_vol = super::crr_domain_lower_bound(
+            &bond,
+            &market_no_vol,
+            as_of,
+            ConvertibleModel::DefaultableEquity,
+        )
+        .expect("exact CRR lower bound");
+        assert!(
+            (min_vol - 0.05).abs() < 1e-12,
+            "expected exact 0.05, got {min_vol}"
+        );
+
+        let too_low = super::IvControls::new(min_vol, 2.0, 1e-12, 100, 1e-6).expect("controls");
+        let err = super::implied_vol_with_controls(
+            &bond,
+            &market_no_vol,
+            as_of,
+            ConvertibleModel::DefaultableEquity,
+            too_low,
+        )
+        .expect_err("lower bound at CRR boundary must fail");
+        assert!(err.to_string().contains("CRR domain lower bound"), "{err}");
+
+        // Valid bracket strictly above 0.05 succeeds even with NO market vol quote!
+        let valid = super::IvControls::new(0.06, 2.0, 1e-12, 100, 1e-6).expect("controls");
+        let solved = super::implied_vol_with_controls(
+            &bond,
+            &market_no_vol,
+            as_of,
+            ConvertibleModel::DefaultableEquity,
+            valid,
+        )
+        .expect("solve without market vol quote");
+        assert!(solved > 0.06 && solved < 2.0, "solved={solved}");
     }
 
     #[test]

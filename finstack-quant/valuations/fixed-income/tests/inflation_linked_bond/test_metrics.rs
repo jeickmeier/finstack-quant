@@ -173,7 +173,7 @@ fn test_metrics_consistency_with_direct_calls() {
     );
 
     // Calculate via direct method
-    let duration_direct = ilb.real_duration(as_of, 1.0).unwrap();
+    let duration_direct = ilb.real_duration(as_of).unwrap();
     assert!(
         duration_direct > 0.0,
         "expected positive direct duration, got {duration_direct}"
@@ -248,8 +248,8 @@ fn test_metrics_index_ratio_consistency() {
         "expected positive index ratio, got {ratio_via_framework}"
     );
 
-    // Calculate via direct method
-    let ratio_direct = ilb.index_ratio_from_market(as_of, &ctx).unwrap();
+    // Calculate via direct method (observed anchors use issue legal rounding per Rec 05 §5)
+    let ratio_direct = ilb.rounded_index_ratio_from_market(as_of, &ctx).unwrap();
 
     // Assert - should be identical
     relative_eq(
@@ -257,6 +257,20 @@ fn test_metrics_index_ratio_consistency() {
         ratio_direct,
         EPSILON,
         "index ratio consistency",
+    );
+
+    // Without an explicit index_ratio_reference_date, IndexRatio must error (Rec 05 §5).
+    let mut missing_ref = sample_tips();
+    missing_ref.index_ratio_reference_date = None;
+    assert!(
+        missing_ref
+            .price_with_metrics(
+                &ctx,
+                as_of,
+                &[MetricId::IndexRatio],
+                finstack_quant_valuations_core::instruments::PricingOptions::default(),
+            )
+            .is_err()
     );
 }
 
@@ -378,53 +392,48 @@ fn test_breakeven_inflation_metric_consistency() {
         .unwrap();
     let breakeven_via_framework = result.get_measures()[MetricId::BreakevenInflation.as_str()];
 
-    // Direct calculation (using annually-compounded discount curve zero rate as nominal).
-    // `BreakevenInflationCalculator` uses `disc.zero_rate(t, Compounding::Periodic(std::num::NonZeroU32::MIN))` so the direct call
-    // must also use the annually-compounded zero to stay on the same basis as the
-    // internally-converted annual real yield inside `breakeven_inflation`.
-    let disc = ctx.get_discount(ilb.discount_curve_id.as_str()).unwrap();
-    let t = disc
-        .day_count()
-        .year_fraction(
-            disc.base_date(),
-            ilb.maturity,
-            finstack_quant_core::dates::DayCountContext::default(),
-        )
+    let benchmark = ilb
+        .nominal_benchmark_bond
+        .as_deref()
+        .expect("benchmark bond");
+    let benchmark_clean = benchmark
+        .instrument_pricing_overrides
+        .market_quotes
+        .quoted_clean_price_pct
+        .expect("benchmark clean quote");
+    let breakeven_direct = ilb
+        .breakeven_inflation_vs_bond(benchmark, benchmark_clean, &ctx, as_of)
         .unwrap();
-    let nominal_yield = disc
-        .zero_rate(
-            t,
-            finstack_quant_core::math::Compounding::Periodic(std::num::NonZeroU32::MIN),
-        )
-        .unwrap(); // annual convention, matching the calculator
-    let breakeven_direct = ilb.breakeven_inflation(nominal_yield, as_of).unwrap();
 
     // Assert - should be identical since both use the same calculation path
     relative_eq(
         breakeven_via_framework,
         breakeven_direct,
-        EPSILON, // Both use the same calculation path
+        EPSILON,
         "breakeven consistency",
+    );
+
+    // Without nominal_benchmark_bond, BreakevenInflation must error (no curve-zero fallback per Rec 05 §4).
+    let mut no_bench = sample_tips();
+    no_bench.nominal_benchmark_bond = None;
+    assert!(
+        no_bench
+            .price_with_metrics(
+                &ctx,
+                as_of,
+                &[MetricId::BreakevenInflation],
+                finstack_quant_valuations_core::instruments::PricingOptions::default(),
+            )
+            .is_err()
     );
 }
 
-/// Breakeven metric against a NON-FLAT nominal discount curve with a
-/// hand-computable expectation.
+/// Breakeven metric against an explicitly identified comparable nominal coupon bond (Rec 05 §4).
 ///
-/// `discount_curve_id` is a nominal curve by contract, so the metric's Fisher
-/// identity is `(1 + nominal_annual) / (1 + real_annual) - 1` where the
-/// nominal leg is the annually-compounded zero read off that curve at the
-/// bond's maturity. Setup:
-///
-/// - Nominal curve zeros: 1% at 1y, 2% at 5y, 3% at maturity (non-flat), with
-///   a knot exactly at t(maturity) so the 3% zero is exact.
-/// - 10y semi-annual 4% real coupon linker quoted at par with flat CPI, so the
-///   real yield is exactly 4% Street => real_annual = 1.02² - 1 = 4.04%.
-/// - Expected breakeven = 1.03 / 1.0404 - 1 ≈ -0.99962%.
-///
-/// With the pre-fix real-named defaults, a real curve fed the nominal leg and
-/// the metric collapsed toward zero; the 1y-vs-maturity zero gap here also
-/// guards against reading the wrong tenor off the curve.
+/// - 10y annual 3% nominal coupon bond quoted at par => nominal annual yield = 3.0% exactly.
+/// - 10y semi-annual 4% real coupon linker quoted at par => real Street yield = 4.0%
+///   => effective annual real = 1.02^2 - 1 = 4.04%.
+/// - Expected breakeven = 1.03 / 1.0404 - 1 = -0.009996155324874967.
 #[test]
 fn test_breakeven_inflation_metric_non_flat_nominal_curve() {
     use finstack_quant_core::currency::Currency;
@@ -434,7 +443,8 @@ fn test_breakeven_inflation_metric_non_flat_nominal_curve() {
     use finstack_quant_core::market_data::term_structures::{DiscountCurve, InflationCurve};
     use finstack_quant_core::money::Money;
     use finstack_quant_core::types::Attributes;
-    use finstack_quant_core::types::{CurveId, InstrumentId};
+    use finstack_quant_core::types::{CurveId, InstrumentId, Rate};
+    use finstack_quant_valuations_fixed_income::bond::Bond;
     use finstack_quant_valuations_fixed_income::inflation_linked_bond::{
         DeflationProtection, IndexationMethod, InflationLinkedBond,
     };
@@ -442,8 +452,31 @@ fn test_breakeven_inflation_metric_non_flat_nominal_curve() {
     let as_of = d(2025, 1, 15);
     let maturity = d(2035, 1, 15);
 
+    let mut benchmark = Bond::fixed(
+        "NOM-10Y-3PCT-ANNUAL",
+        Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
+        Rate::from_percent(3.0).expect("rate"),
+        as_of,
+        maturity,
+        StubKind::None,
+        "USD-OIS",
+    )
+    .expect("nominal benchmark");
+    benchmark.settlement_convention = None;
+    benchmark.quote_compounding = finstack_quant_core::math::Compounding::ANNUAL;
+    benchmark.cashflow_spec = finstack_quant_valuations_fixed_income::bond::CashflowSpec::fixed(
+        0.03,
+        Tenor::annual(),
+        DayCount::Thirty360,
+    )
+    .expect("fixed cashflow spec");
+    benchmark
+        .instrument_pricing_overrides
+        .market_quotes
+        .quoted_clean_price_pct = Some(100.0);
+
     let mut bond = InflationLinkedBond::builder()
-        .id(InstrumentId::new("ILB-BEI-NONFLAT"))
+        .id(InstrumentId::new("ILB-BEI-BENCH"))
         .notional(Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"))
         .real_coupon(rust_decimal::Decimal::try_from(0.04).unwrap())
         .frequency(Tenor::semi_annual())
@@ -461,6 +494,7 @@ fn test_breakeven_inflation_metric_non_flat_nominal_curve() {
         .discount_curve_id(CurveId::new("USD-OIS"))
         .inflation_index_id(CurveId::new("US-CPI"))
         .inflation_series(finstack_quant_valuations_test_support::inflation::usd_cpi_series())
+        .nominal_benchmark_bond(Box::new(benchmark))
         .attributes(Attributes::new())
         .build()
         .unwrap();
@@ -468,19 +502,14 @@ fn test_breakeven_inflation_metric_non_flat_nominal_curve() {
         .market_quotes
         .quoted_clean_price_pct = Some(100.0); // par => real yield = 4% Street exactly
 
-    // Non-flat nominal curve: DF knots chosen so the annually-compounded zero
-    // is 1% at 1y, 2% at 5y and exactly 3% at the bond's maturity.
-    let t_mat = 10.005_479_452_054_795; // 3652 ACT/365F days
-    // Day count set explicitly: the builder would otherwise infer ACT/360 from
-    // the "USD-OIS" id and t(maturity) would miss the knot placed at `t_mat`.
+    // Non-flat nominal curve: unrelated curve zeros (1% at 1y, 5% at 10y) must NOT drive breakeven.
     let discount = DiscountCurve::builder("USD-OIS")
         .base_date(as_of)
         .day_count(DayCount::Act365F)
         .knots([
             (0.0, 1.0),
             (1.0, 0.990_099_009_900_990_1),
-            (5.0, 0.905_730_809_829_915_8),
-            (t_mat, 0.743_973_406_711_559_5),
+            (10.0, 0.613_913_253_540_759_1),
         ])
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -521,22 +550,11 @@ fn test_breakeven_inflation_metric_non_flat_nominal_curve() {
         .unwrap();
     let breakeven = result.get_measures()[MetricId::BreakevenInflation.as_str()];
 
-    // Annual Fisher breakeven for 3% nominal and 4.04% effective real.
+    // Annual Fisher breakeven for 3% nominal coupon bond and 4.04% effective real.
     let expected = -0.009_996_155_324_874_967;
 
-    // 0.1 bp tolerance: the real-yield leg comes from an iterative solver, so
-    // a few 1e-6 of convergence noise is expected; convention errors (wrong
-    // curve, wrong tenor, flat-curve shortcut) are all >= 40 bp away.
     assert!(
         (breakeven - expected).abs() < 1e-5,
         "breakeven mismatch: got {breakeven:.8}, expected {expected:.8}"
-    );
-
-    // Discriminator: reading the 1y zero instead of the maturity zero (or a
-    // flat-curve shortcut) would move the result by ~2% — far outside tolerance.
-    let wrong_short_end = -0.029_219_530_949_634_698;
-    assert!(
-        (breakeven - wrong_short_end).abs() > 1e-3,
-        "test is not discriminating against short-end zero"
     );
 }

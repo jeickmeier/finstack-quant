@@ -103,6 +103,7 @@ fn term_loan() -> TermLoan {
     loan.maturity = date!(2030 - 01 - 01);
     loan.credit_curve_id = Some(CurveId::new("USD-CREDIT"));
     let model = &mut loan.instrument_pricing_overrides.model_config;
+    model.substeps_per_day = Some(1);
     model.hw1f_sigma = Some(0.0);
     model.hw1f_mean_reversion = Some(0.0);
     model.hazard_sigma = Some(0.0);
@@ -328,11 +329,11 @@ fn term_loan_jump_is_recovery_of_balance() {
     let market = market();
     let pv = loan.value_raw(&market, AS_OF).expect("pv");
     let jump = measure(&loan, &market, MetricId::JumpToDefault);
-    // Offline deterministic 100-step valuation from T+2. Quarterly ACT/360
-    // at 6%, 2.5% of remaining principal repaid each quarter. Survival
-    // on the nearest step, cash discounted on the actual payment date.
-    assert!((pv - 10_655_720.669_305_934).abs() < 1e-6, "{pv}");
-    assert!((jump + 6_655_720.669_305_934).abs() < 1e-6, "{jump}");
+    // Offline deterministic daily valuation from `as_of` (1,826 steps).
+    // Quarterly ACT/360 at 6%, 2.5% of remaining principal repaid each quarter.
+    // Exact daily survival and FRP on the actual payment dates.
+    assert!((pv - 10_655_397.056_076_668).abs() < 1e-6, "{pv}");
+    assert!((jump + 6_655_397.056_076_668).abs() < 1e-6, "{jump}");
     assert!(jump < 0.0, "{jump}");
 }
 
@@ -361,12 +362,12 @@ fn revolver_jump_recovers_the_drawn_balance_and_loses_on_the_draw_at_default() {
     let facility = revolver();
     let market = market();
     let pv = facility.value_raw(&market, AS_OF).expect("pv");
-    // Offline quarterly ACT/360 cashflows and monthly trapezoidal
-    // recovery including payment dates. USD 1.6mm is recovered on drawn
-    // funds and USD 1.8mm lost on the draw at default.
+    // Offline 50-digit Decimal quarterly ACT/360 cashflows and exact continuous
+    // default-leg integral K * (h / (r + h)) * (1 - exp(-(r + h) * T)) per Rec 11 §8.
+    // USD 1.6mm is recovered on drawn funds and USD 1.8mm lost on the draw at default.
     let jump = measure(&facility, &market, MetricId::JumpToDefault);
-    assert!((pv - 3_988_937.471_562_297_5).abs() < 1e-6, "{pv}");
-    assert!((jump + 4_188_937.471_562_297_5).abs() < 1e-6, "{jump}");
+    assert!((pv - 3_988_937.474_604_063).abs() < 1e-6, "{pv}");
+    assert!((jump + 4_188_937.474_604_063).abs() < 1e-6, "{jump}");
 }
 
 #[test]
@@ -376,11 +377,14 @@ fn revolver_without_a_credit_curve_is_an_error() {
     // Validation rejects a draw at default with no default model.
     facility.leq = 0.0;
     let market = market();
-    for id in [MetricId::Recovery01, MetricId::JumpToDefault] {
-        let error = error_of(&facility, &market, id);
-        assert!(
-            error.contains("requires credit_curve_id or stochastic credit risk"),
-            "{error}"
-        );
-    }
+    let rec_error = error_of(&facility, &market, MetricId::Recovery01);
+    assert!(
+        rec_error.contains("quote-replayable credit_curve_id"),
+        "{rec_error}"
+    );
+    let jtd_error = error_of(&facility, &market, MetricId::JumpToDefault);
+    assert!(
+        jtd_error.contains("requires an active credit route"),
+        "{jtd_error}"
+    );
 }

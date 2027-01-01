@@ -88,9 +88,57 @@ pub(crate) enum CtdCalculator {
 impl MetricCalculator for CtdCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let future: &BondFuture = context.instrument_as()?;
-        // The factor of a sole deliverable needs no market data.
-        if let (Self::ConversionFactor, [sole]) = (self, future.deliverable_basket.as_slice()) {
-            return Ok(sole.conversion_factor);
+        // When every deliverable in the basket shares the same conversion factor
+        // (including single-bond baskets), `ConversionFactor` needs no carry/market lookup.
+        if let Self::ConversionFactor = self
+            && let Some(first) = future.deliverable_basket.first()
+            && future
+                .deliverable_basket
+                .iter()
+                .all(|d| d.conversion_factor.to_bits() == first.conversion_factor.to_bits())
+        {
+            return Ok(first.conversion_factor);
+        }
+        // For multi-bond baskets with an observed futures mark and no repo_curve_id,
+        // `ConversionFactor`, `GrossBasis`, and `ImpliedRepo` can rank deliverables by
+        // implied repo directly without a financing-curve carry calculation.
+        if !matches!(self, Self::NetBasis)
+            && future.repo_curve_id.is_none()
+            && let Some(futures_price) = future
+                .terms
+                .get_observed_mark(future.id.as_str(), context.as_of)?
+        {
+            let delivery_date = future.model_delivery_date(context.as_of)?;
+            let mut best: Option<(f64, f64, f64)> = None; // (implied_repo, cf, gross_basis)
+            let mut all_have_repo = true;
+            for deliverable in &future.deliverable_basket {
+                let held = super::basis::HeldBond::new(
+                    &deliverable.bond,
+                    &context.curves,
+                    context.as_of,
+                    delivery_date,
+                )?;
+                let converted = futures_price * deliverable.conversion_factor;
+                let invoice_price = converted + held.accrued_at_delivery;
+                let Some(repo) =
+                    held.implied_repo(invoice_price, delivery_date, future.repo_day_count)?
+                else {
+                    all_have_repo = false;
+                    break;
+                };
+                let gross_basis = held.clean - converted;
+                if best.is_none_or(|(best_repo, _, _)| repo > best_repo) {
+                    best = Some((repo, deliverable.conversion_factor, gross_basis));
+                }
+            }
+            if all_have_repo && let Some((repo, cf, gross_basis)) = best {
+                match self {
+                    Self::ConversionFactor => return Ok(cf),
+                    Self::GrossBasis => return Ok(gross_basis),
+                    Self::ImpliedRepo => return Ok(repo),
+                    Self::NetBasis => {}
+                }
+            }
         }
         let basis = bond_future_basis(future, &context.curves, context.as_of)?;
         let ctd: &BondFutureBasisRow =

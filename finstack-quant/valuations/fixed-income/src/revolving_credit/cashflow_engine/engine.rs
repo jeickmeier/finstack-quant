@@ -150,6 +150,9 @@ pub struct CashflowEngine<'a> {
     pub(super) adjustments: crate::loan_terms::LoanScheduleAdjustments<'a>,
     /// Effective maturity date (contractual maturity or accelerated maturity).
     pub(super) effective_maturity: Date,
+    /// Include issue-date opening funding and upfront fee flows when `as_of == issue_date`
+    /// (used by origination EIR so upfront fees and opening funding share one canonical source).
+    pub(super) include_origination_flows: bool,
 }
 
 /// Contractual periods up to the term-out conversion, or to maturity without one.
@@ -172,9 +175,10 @@ pub(super) struct StochasticRateCurves {
         std::sync::Arc<ForwardCurve>,
         finstack_quant_cashflows::builder::FloatingLegCompounding,
     )>,
-    pub(super) term_basis_curves: Option<(
+    pub(super) hw_term_curves: Option<(
         std::sync::Arc<ForwardCurve>,
         std::sync::Arc<finstack_quant_core::market_data::term_structures::DiscountCurve>,
+        finstack_quant_models::rates::hull_white::HullWhiteParams,
     )>,
     pub(super) deterministic_fwd: Option<std::sync::Arc<ForwardCurve>>,
 }
@@ -304,7 +308,27 @@ impl<'a> CashflowEngine<'a> {
         &self,
         has_bank_discounts: bool,
     ) -> Result<StochasticRateCurves> {
-        let (overnight_fwd, term_basis_curves) = match &self.facility.rate {
+        use crate::revolving_credit::types::InterestRateProcessSpec;
+        let hw_params = match &self.facility.draw_repay_spec {
+            DrawRepaySpec::Stochastic(spec) => match spec
+                .mc_config
+                .as_ref()
+                .and_then(|c| c.interest_rate_process.as_ref())
+            {
+                Some(InterestRateProcessSpec::HullWhite1F {
+                    hw1f_mean_reversion,
+                    hw1f_sigma,
+                }) => Some(
+                    finstack_quant_models::rates::hull_white::HullWhiteParams::constant(
+                        *hw1f_mean_reversion,
+                        *hw1f_sigma,
+                    )?,
+                ),
+                None => None,
+            },
+            DrawRepaySpec::Deterministic(_) => None,
+        };
+        let (overnight_fwd, hw_term_curves) = match &self.facility.rate {
             finstack_quant_cashflows::builder::RateSpec::Floating(spec) => {
                 let overnight =
                     super::super::schedule_projection::resolved_overnight_compounding(spec)?;
@@ -316,13 +340,23 @@ impl<'a> CashflowEngine<'a> {
                         )),
                         None,
                     ),
-                    (Some(market), None) if has_bank_discounts => (
-                        None,
-                        Some((
-                            market.get_forward(spec.get_forward_curve_id()?.as_str())?,
-                            market.get_discount(self.facility.discount_curve_id.as_str())?,
-                        )),
-                    ),
+                    (Some(market), None) if has_bank_discounts => {
+                        if let Some(hw) = hw_params {
+                            (
+                                None,
+                                Some((
+                                    market.get_forward(spec.get_forward_curve_id()?.as_str())?,
+                                    market
+                                        .get_discount(self.facility.discount_curve_id.as_str())?,
+                                    hw,
+                                )),
+                            )
+                        } else {
+                            // Observed historical fixings do not need HW1F; any unfixed
+                            // term period with pathwise bank discounts errors in `stochastic.rs`.
+                            (None, None)
+                        }
+                    }
                     (None, _) if has_bank_discounts => {
                         return Err(finstack_quant_core::Error::Validation(format!(
                             "Market context required to project the '{}' index over a \
@@ -357,7 +391,7 @@ impl<'a> CashflowEngine<'a> {
         };
         Ok(StochasticRateCurves {
             overnight_fwd,
-            term_basis_curves,
+            hw_term_curves,
             deterministic_fwd,
         })
     }
@@ -428,6 +462,7 @@ impl<'a> CashflowEngine<'a> {
             fixing_series,
             adjustments: crate::loan_terms::LoanScheduleAdjustments::default(),
             effective_maturity: facility.maturity,
+            include_origination_flows: false,
         })
     }
 
@@ -481,8 +516,36 @@ impl<'a> CashflowEngine<'a> {
             fixing_series: fixings,
             adjustments: adjustments.clone(),
             effective_maturity,
+            include_origination_flows: false,
         };
         engine.generate_deterministic()
+    }
+
+    /// Deterministic origination schedule anchored at `facility.issue_date`,
+    /// including issue-date opening funding and upfront fee flows in the
+    /// canonical ledger (Record 10 §7).
+    pub(crate) fn origination_deterministic(
+        facility: &'a RevolvingCredit,
+        market: &'a MarketContext,
+    ) -> Result<CashFlowSchedule> {
+        let fixings = super::super::schedule_projection::resolve_fixings(facility, market)?;
+        let payment_periods = super::super::schedule_projection::build_payment_periods(facility)?;
+        let reset_dates = super::super::schedule_projection::build_reset_dates(facility)?;
+        let engine = Self {
+            facility,
+            market: Some(market),
+            payment_periods,
+            index_periods: revolving_periods(facility)?,
+            term_indices: unprojected(&reset_dates),
+            reset_dates,
+            day_count: facility.day_count,
+            as_of: facility.issue_date,
+            fixing_series: fixings,
+            adjustments: crate::loan_terms::LoanScheduleAdjustments::default(),
+            effective_maturity: facility.maturity,
+            include_origination_flows: true,
+        };
+        Ok(engine.generate_deterministic()?.schedule)
     }
 
     /// Generate deterministic cashflows (no path data).
@@ -525,16 +588,17 @@ impl<'a> CashflowEngine<'a> {
         })
     }
 
-    /// The drawn balance at the anchor must fit the effective limit in force there.
-    pub(super) fn check_anchor_capacity(&self, anchor: Date) -> Result<()> {
-        let limit = self.facility.effective_limit_at(anchor);
-        let lc = self.facility.lc_outstanding_at(anchor);
-        let usage = self.facility.drawn.checked_sum_exact([lc])?;
+    /// The drawn balance at `check_date` must fit the effective limit in force there,
+    /// and LC events must lie strictly after `issue_date`.
+    pub(super) fn check_anchor_capacity(&self, check_date: Date, drawn: Money) -> Result<()> {
+        let limit = self.facility.effective_limit_at(check_date);
+        let lc = self.facility.lc_outstanding_at(check_date)?;
+        let usage = drawn.checked_sum_exact([lc])?;
         if usage.amount_decimal() > limit.amount_decimal() {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "RevolvingCredit drawn {} plus letters of credit {} exceeds the \
-                 effective limit {} in force on the simulation anchor {anchor}",
-                self.facility.drawn, lc, limit
+                 effective limit {} in force on {check_date}",
+                drawn, lc, limit
             )));
         }
         if let Some(event) = self
@@ -542,13 +606,12 @@ impl<'a> CashflowEngine<'a> {
             .lc
             .iter()
             .flat_map(|lc| lc.events.iter())
-            .find(|event| event.date <= anchor)
+            .find(|event| event.date <= self.facility.issue_date)
         {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "RevolvingCredit LC event dated {} is on or before the simulation anchor \
-                 {anchor}; the LC outstanding at the anchor is defined by lc.outstanding, so \
-                 date events strictly after it",
-                event.date
+                "RevolvingCredit LC event dated {} is on or before the commitment date {}; \
+                 date LC events strictly after issue_date",
+                event.date, self.facility.issue_date
             )));
         }
         Ok(())
@@ -563,10 +626,28 @@ impl<'a> CashflowEngine<'a> {
             .unwrap_or(date)
     }
 
-    /// Append the commitment-reduction fees on step-downs and the scheduled
-    /// fixed fees (amendment, waiver, extension) dated after `as_of` and on
-    /// or before `effective_maturity`.
+    /// Append the upfront fee (single source of truth, Record 10 §7),
+    /// commitment-reduction fees on step-downs, and scheduled fixed fees
+    /// dated after `as_of` (or on `issue_date` for origination schedules)
+    /// and on or before `effective_maturity`.
     pub(super) fn push_scheduled_fees(&self, flows: &mut Vec<CashFlow>) -> Result<()> {
+        let upfront = self.facility.upfront_fee_amount()?;
+        if !upfront.amount_decimal().is_zero()
+            && (self.facility.issue_date > self.as_of || self.include_origination_flows)
+            && self.facility.issue_date <= self.effective_maturity
+        {
+            flows.push(
+                CashFlowParams::new(
+                    self.facility.issue_date,
+                    None,
+                    upfront,
+                    CFKind::Fee,
+                    0.0,
+                    None,
+                )
+                .build()?,
+            );
+        }
         for (date, fee) in self.facility.commitment_step_fees(self.as_of)? {
             if date <= self.effective_maturity {
                 flows.push(CashFlowParams::new(date, None, fee, CFKind::Fee, 0.0, None).build()?);
@@ -583,17 +664,17 @@ impl<'a> CashflowEngine<'a> {
 
 /// Drawn balance of a deterministic facility on `target_date`.
 ///
-/// Starts from `drawn`, the balance at the simulation anchor, and
-/// replays the draw/repay events dated after `as_of` up to and including
-/// `target_date`. Dates on or before the anchor return `drawn`.
+/// Starts from `drawn` at `issue_date` and replays the draw/repay events dated
+/// strictly after `issue_date` up to and including `target_date`, including any
+/// historical events in `(issue_date, as_of]` (Record 10 §1). When no
+/// historical events precede `as_of`, dates on or before `as_of` return
+/// `drawn`.
 ///
 /// # Arguments
 ///
 /// * `facility` - Facility with a `DrawRepaySpec::Deterministic` schedule;
 ///   a stochastic facility is a validation error.
-/// * `as_of` - Valuation date; with the commitment date it defines the
-///   anchor `drawn` refers to. Events dated on or before `as_of` are
-///   not replayed (the cashflow engine rejects them).
+/// * `as_of` - Valuation date (preserved in signature for caller context).
 /// * `target_date` - Date the balance is wanted for; events dated on it are
 ///   applied.
 ///
@@ -606,6 +687,7 @@ pub fn calculate_drawn_balance_at_date(
     as_of: Date,
     target_date: Date,
 ) -> Result<Money> {
+    let _ = as_of;
     let mut draw_repay_events = match &facility.draw_repay_spec {
         DrawRepaySpec::Deterministic(events) => events.clone(),
         DrawRepaySpec::Stochastic(_) => {
@@ -616,6 +698,5 @@ pub fn calculate_drawn_balance_at_date(
     };
     draw_repay_events.sort_by_key(|event| event.date);
 
-    let anchor = facility.issue_date.max(as_of);
-    facility.drawn_balance_at(&draw_repay_events, anchor, target_date)
+    facility.drawn_balance_at(&draw_repay_events, facility.issue_date, target_date)
 }

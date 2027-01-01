@@ -321,21 +321,6 @@ impl TermLoan {
         if let Some(ddtl) = &self.ddtl {
             self.validate_ddtl(ddtl, &context)?;
         }
-        if let Some(covenants) = &self.covenants {
-            self.validate_covenants(covenants, &context)?;
-        }
-        if let Some(schedule) = &self.call_schedule {
-            schedule.validate()?;
-            if schedule
-                .calls
-                .iter()
-                .any(|call| call.date < self.issue_date || call.date >= self.maturity)
-            {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "{context} call dates must lie in [issue, maturity)"
-                )));
-            }
-        }
         let calendar_id = self
             .calendar_id
             .as_deref()
@@ -361,6 +346,22 @@ impl TermLoan {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "{context} must generate at least one payment period"
             )));
+        }
+        let accrual_starts: Vec<Date> = periods.iter().map(|p| p.get_accrual_start()).collect();
+        if let Some(covenants) = &self.covenants {
+            self.validate_covenants(covenants, &accrual_starts, &context)?;
+        }
+        if let Some(schedule) = &self.call_schedule {
+            schedule.validate()?;
+            if schedule
+                .calls
+                .iter()
+                .any(|call| call.date < self.issue_date || call.date >= self.maturity)
+            {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "{context} call dates must lie in [issue, maturity)"
+                )));
+            }
         }
         Ok(())
     }
@@ -402,6 +403,7 @@ impl TermLoan {
                 }
             }
             AmortizationSpec::StepRemaining { schedule } => {
+                let mut prior_remaining = self.notional_limit.amount_decimal();
                 for (date, remaining) in schedule {
                     if *date <= self.issue_date || *date > self.maturity {
                         return Err(finstack_quant_core::Error::Validation(format!(
@@ -409,6 +411,18 @@ impl TermLoan {
                         )));
                     }
                     self.validate_money(*remaining, "step_remaining target", false)?;
+                    let target = remaining.amount_decimal();
+                    if target > self.notional_limit.amount_decimal() {
+                        return Err(finstack_quant_core::Error::Validation(format!(
+                            "{context} step_remaining target cannot exceed notional_limit"
+                        )));
+                    }
+                    if target > prior_remaining {
+                        return Err(finstack_quant_core::Error::Validation(format!(
+                            "{context} step_remaining target balances must be non-increasing"
+                        )));
+                    }
+                    prior_remaining = target;
                 }
                 if schedule.windows(2).any(|w| w[0].0 >= w[1].0) {
                     return Err(finstack_quant_core::Error::Validation(format!(
@@ -669,6 +683,7 @@ impl TermLoan {
     fn validate_covenants(
         &self,
         covenants: &TermLoanCovenantEvents,
+        accrual_starts: &[Date],
         context: &str,
     ) -> finstack_quant_core::Result<()> {
         for step in &covenants.margin_steps {
@@ -678,6 +693,12 @@ impl TermLoan {
             {
                 return Err(finstack_quant_core::Error::Validation(format!(
                     "{context} covenants.margin_steps must be non-negative and inside the loan life"
+                )));
+            }
+            if !accrual_starts.contains(&step.date) {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "{context} covenants.margin_steps date {} must match an original coupon period start",
+                    step.date
                 )));
             }
         }
@@ -961,7 +982,14 @@ impl TermLoan {
             .upfront_fee_opt(None)
             .ddtl_opt(None)
             .covenants_opt(None)
-            .instrument_pricing_overrides(InstrumentPricingOverrides::default())
+            .instrument_pricing_overrides(InstrumentPricingOverrides {
+                model_config:
+                    finstack_quant_valuations_core::instruments::pricing_overrides::ModelConfig {
+                        substeps_per_day: Some(1),
+                        ..Default::default()
+                    },
+                ..Default::default()
+            })
             .oid_eir_opt(None)
             .call_schedule_opt(Some(call_schedule))
             .settlement_days(2)
@@ -1255,8 +1283,10 @@ impl TermLoan {
     /// Amortization of the loan's original issue discount and one-time fees.
     ///
     /// Covers discount withheld from the funding and fees paid once, such as the
-    /// upfront fee; running fees are period costs. `oid_eir.include_fees = false`
-    /// leaves every fee out, so only withheld discount amortizes. The amortization
+    /// upfront fee; running fees are period costs. An omitted or default
+    /// `oid_eir` leaves every fee out, so only withheld discount amortizes;
+    /// include [`IntegralFeeKind::UpfrontAndOrigination`](crate::loan_terms::IntegralFeeKind::UpfrontAndOrigination)
+    /// in `oid_eir.integral_fees` to amortize upfront fees. The amortization
     /// follows the effective-interest method on `yield_basis`. A loan that is never
     /// drawn spreads its upfront fee evenly to maturity.
     ///

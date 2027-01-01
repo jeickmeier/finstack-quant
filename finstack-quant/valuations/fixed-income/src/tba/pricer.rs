@@ -1,259 +1,636 @@
-//! Agency TBA pricing.
-//!
-//! TBA pricing uses assumed pool characteristics to project cashflows
-//! and discount them to present value, then compares to the trade price.
+//! Agency TBA pricing, SIFMA Chapter 8 delivery eligibility, bilateral
+//! invoice rounding, and physical exchange reporting (Rec 15).
 
-use super::AgencyTba;
-use crate::mbs_passthrough::{
-    AgencyMbsPassthrough, AgencyProgram, PoolType, pricer::quote_basis_pool,
+use super::{
+    AgencyTba, DeliveredPoolLeg, PhysicalExchangeSide, PhysicalExchangeStatus, TbaDeliveryLot,
+    TbaDeliveryState, TbaPhysicalExchange,
 };
-use finstack_quant_cashflows::builder::PrepaymentModelSpec;
-use finstack_quant_core::dates::{Date, DateExt, DayCount};
-use finstack_quant_core::embedded_registry::EmbeddedJsonRegistry;
+use crate::mbs_passthrough::pricer::{
+    price_mbs_raw, quote_basis_pool, settlement_accrued_interest,
+};
+use crate::mbs_passthrough::{AgencyMbsPassthrough, AgencyProgram, PaymentDayRule, PoolType};
+use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_core::{Error, Result};
-use serde::Deserialize;
+use rust_decimal::prelude::ToPrimitive;
+use rust_decimal::{Decimal, RoundingStrategy};
 
-/// Schema tag the embedded TBA assumptions file must carry.
-const TBA_ASSUMPTIONS_SCHEMA: &str = "finstack_quant.tba_assumptions/1";
+/// SIFMA Chapter 8 permitted per-lot current-face variance (`±0.01%` = `1e-4`).
+const SIFMA_LOT_VARIANCE_LIMIT: f64 = 1e-4;
 
-static TBA_DEFAULTS: EmbeddedJsonRegistry<TbaAssumptions> = EmbeddedJsonRegistry::new(
-    include_str!("../../data/assumptions/tba_assumptions.v1.json"),
-    "TBA assumptions",
-    |defaults: TbaAssumptions| {
-        if defaults.schema != TBA_ASSUMPTIONS_SCHEMA || defaults.version != 1 {
-            return Err(Error::Validation(format!(
-                "TBA assumptions must be {TBA_ASSUMPTIONS_SCHEMA} version 1, got {} version {}",
-                defaults.schema, defaults.version
-            )));
-        }
-        let assumed = defaults.assumed_pool;
-        for (label, value) in [
-            ("default_pool_factor", assumed.default_pool_factor),
-            ("servicing_fee_bp", assumed.servicing_fee_bp),
-            ("agency_guarantee_fee_bp", assumed.agency_guarantee_fee_bp),
-            ("gnma_guarantee_fee_bp", assumed.gnma_guarantee_fee_bp),
-            ("speed_multiplier", assumed.speed_multiplier),
-        ] {
-            if !(value.is_finite() && value > 0.0) {
-                return Err(Error::Validation(format!(
-                    "tba.assumed_pool.{label} must be positive"
-                )));
-            }
-        }
-        Ok(defaults)
-    },
-);
+/// SIFMA Chapter 8 maximum number of pools deliverable per million-dollar lot.
+const SIFMA_MAX_POOLS_PER_LOT: usize = 3;
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct TbaAssumptions {
-    schema: String,
-    version: u32,
-    assumed_pool: AssumedPoolAssumptions,
-}
-
-/// Generic-pool assumptions used when a TBA carries no explicit delivered pool.
-#[derive(Debug, Clone, Copy, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct AssumedPoolAssumptions {
-    pub(crate) default_pool_factor: f64,
-    pub(crate) servicing_fee_bp: f64,
-    pub(crate) agency_guarantee_fee_bp: f64,
-    pub(crate) gnma_guarantee_fee_bp: f64,
-    pub(crate) speed_multiplier: f64,
-}
-
-/// Load and validate the embedded generic-pool assumptions.
-pub(crate) fn assumed_pool_assumptions() -> Result<AssumedPoolAssumptions> {
-    TBA_DEFAULTS.load().map(|defaults| defaults.assumed_pool)
-}
-
-/// Whether a pool issued under `pool` is good delivery into a TBA on `tba`.
+/// Whether a pool is good delivery into a TBA on `tba_agency` (Rec 15 §2).
 ///
-/// Fannie Mae and Freddie Mac pools are both UMBS since the Single Security
-/// Initiative (June 2019) and deliver interchangeably; GNMA I and GNMA II
-/// trade as separate TBA programs.
-fn delivers_into(pool: AgencyProgram, tba: AgencyProgram) -> bool {
-    let umbs = |agency| matches!(agency, AgencyProgram::Fnma | AgencyProgram::Fhlmc);
-    pool == tba || (umbs(pool) && umbs(tba))
+/// Issuer alone is insufficient for UMBS cross-delivery: both FNMA and FHLMC
+/// pools require explicit `umbs_eligible == true` evidence (legacy Freddie Mac
+/// Gold PCs with 15th-day remittance are not UMBS-eligible). GNMA I and GNMA II
+/// remain strictly separate TBA programs.
+pub(crate) fn delivers_into(
+    pool_agency: AgencyProgram,
+    umbs_eligible: bool,
+    tba_agency: AgencyProgram,
+) -> bool {
+    match tba_agency {
+        AgencyProgram::Fnma | AgencyProgram::Fhlmc => {
+            umbs_eligible && matches!(pool_agency, AgencyProgram::Fnma | AgencyProgram::Fhlmc)
+        }
+        AgencyProgram::GnmaI => pool_agency == AgencyProgram::GnmaI,
+        AgencyProgram::GnmaII => pool_agency == AgencyProgram::GnmaII,
+    }
 }
 
-/// Create the generic assumed pool for TBA valuation.
-///
-/// Uses standard assumptions for generic pool characteristics based on
-/// the TBA's agency, coupon, and term, and the TBA's `prepayment_spec`
-/// when set (embedded generic PSA otherwise).
-pub(crate) fn create_assumed_pool(tba: &AgencyTba) -> Result<AgencyMbsPassthrough> {
-    let settlement_date = tba.effective_settlement_date()?;
-    let term_months = tba.term.months();
-    let defaults = assumed_pool_assumptions()?;
+/// Whether a single representative pool satisfies the UMBS 25th-day M+1
+/// remittance profile (distinguishing UMBS from legacy 15th-day FHLMC Gold PCs).
+fn is_umbs_remittance_profile(pool: &AgencyMbsPassthrough) -> bool {
+    matches!(pool.agency, AgencyProgram::Fnma | AgencyProgram::Fhlmc)
+        && pool.payment_rule.month_offset == 1
+        && pool.payment_rule.payment_day == PaymentDayRule::ExactDay(25)
+}
 
-    // Use provided pool factor or default to 1.0 (newly issued)
-    let factor = tba.pool_factor.unwrap_or(defaults.default_pool_factor);
-    if !factor.is_finite() || !(0.0..=1.0).contains(&factor) || factor == 0.0 {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "AgencyTba '{}' pool_factor must be finite and within (0, 1], got {}",
-            tba.id, factor
+/// Validate a complete SIFMA Chapter 8 multi-lot delivery allocation (Rec 15 §2).
+///
+/// Enforces per-lot independently:
+/// - `lots` non-empty and `sum(lot.target_current_face) == tba.notional`
+/// - `1..=3` pools per lot
+/// - Per-lot `±0.01%` current-face variance on each lot individually
+/// - Matching currency, coupon, original term, UMBS/program eligibility,
+///   factor reconciliation, optional exact original-face stipulation, and
+///   `issue_date <= settlement`.
+pub(crate) fn validate_delivery_allocation(tba: &AgencyTba, lots: &[TbaDeliveryLot]) -> Result<()> {
+    if lots.is_empty() {
+        return Err(Error::Validation(format!(
+            "AgencyTba '{}' delivery_allocation must contain at least one lot",
+            tba.id
         )));
     }
-    let issue_date = settlement_date
+    let settlement = tba.effective_settlement_date()?;
+    let ccy = tba.notional.currency();
+    let mut total_target = 0.0;
+
+    for (lot_idx, lot) in lots.iter().enumerate() {
+        if lot.target_current_face.currency() != ccy {
+            return Err(Error::Validation(format!(
+                "AgencyTba '{}' lot {lot_idx} target_current_face currency must match {ccy}",
+                tba.id
+            )));
+        }
+        let target = lot.target_current_face.amount();
+        if !target.is_finite() || target <= 0.0 {
+            return Err(Error::Validation(format!(
+                "AgencyTba '{}' lot {lot_idx} target_current_face must be finite and positive, got {target}",
+                tba.id
+            )));
+        }
+        total_target += target;
+
+        if lot.pools.is_empty() || lot.pools.len() > SIFMA_MAX_POOLS_PER_LOT {
+            return Err(Error::Validation(format!(
+                "AgencyTba '{}' lot {lot_idx} must contain 1..={SIFMA_MAX_POOLS_PER_LOT} allocated pools per SIFMA Ch. 8, got {}",
+                tba.id,
+                lot.pools.len()
+            )));
+        }
+
+        let mut lot_delivered = 0.0;
+        for (piece_idx, piece) in lot.pools.iter().enumerate() {
+            piece.pool.validate()?;
+            if piece.pool.current_face.currency() != ccy
+                || piece.delivered_current_face.currency() != ccy
+                || piece.delivered_original_face.currency() != ccy
+            {
+                return Err(Error::Validation(format!(
+                    "AgencyTba '{}' lot {lot_idx} piece {piece_idx} currency must match {ccy}",
+                    tba.id
+                )));
+            }
+            if (piece.pool.coupon - tba.coupon).abs() > 1e-12 {
+                return Err(Error::Validation(format!(
+                    "AgencyTba '{}' lot {lot_idx} piece {piece_idx} coupon {} does not match TBA coupon {}",
+                    tba.id, piece.pool.coupon, tba.coupon
+                )));
+            }
+            if piece.original_term != tba.term {
+                return Err(Error::Validation(format!(
+                    "AgencyTba '{}' lot {lot_idx} piece {piece_idx} original_term {:?} does not match TBA term {:?}",
+                    tba.id, piece.original_term, tba.term
+                )));
+            }
+            if !delivers_into(piece.pool.agency, piece.umbs_eligible, tba.agency) {
+                return Err(Error::Validation(format!(
+                    "AgencyTba '{}' lot {lot_idx} piece {piece_idx} (agency {:?}, umbs_eligible={}) \
+                     is not SIFMA Ch. 8 good delivery into {:?} TBA",
+                    tba.id, piece.pool.agency, piece.umbs_eligible, tba.agency
+                )));
+            }
+            if matches!(tba.agency, AgencyProgram::Fnma | AgencyProgram::Fhlmc)
+                && !is_umbs_remittance_profile(&piece.pool)
+            {
+                return Err(Error::Validation(format!(
+                    "AgencyTba '{}' lot {lot_idx} piece {piece_idx} does not have a UMBS 25th-day M+1 remittance profile",
+                    tba.id
+                )));
+            }
+            if piece.pool.issue_date > settlement {
+                return Err(Error::Validation(format!(
+                    "AgencyTba '{}' lot {lot_idx} piece {piece_idx} issue_date ({}) follows settlement ({settlement})",
+                    tba.id, piece.pool.issue_date
+                )));
+            }
+            let curr = piece.delivered_current_face.amount();
+            let orig = piece.delivered_original_face.amount();
+            if !curr.is_finite()
+                || curr <= 0.0
+                || !orig.is_finite()
+                || orig <= 0.0
+                || !piece.factor.is_finite()
+                || piece.factor <= 0.0
+                || piece.factor > 1.0
+            {
+                return Err(Error::Validation(format!(
+                    "AgencyTba '{}' lot {lot_idx} piece {piece_idx} requires positive faces and factor in (0, 1]",
+                    tba.id
+                )));
+            }
+            let calc_curr = orig * piece.factor;
+            if (calc_curr - curr).abs() > 0.01 {
+                return Err(Error::Validation(format!(
+                    "AgencyTba '{}' lot {lot_idx} piece {piece_idx} delivered_original_face * factor ({calc_curr}) \
+                     disagrees with delivered_current_face ({curr})",
+                    tba.id
+                )));
+            }
+            if let Some(stip_orig) = piece.stipulated_original_face
+                && stip_orig != piece.delivered_original_face
+            {
+                return Err(Error::Validation(format!(
+                    "AgencyTba '{}' lot {lot_idx} piece {piece_idx} delivered_original_face ({}) \
+                     violates exact stipulated_original_face ({stip_orig})",
+                    tba.id, piece.delivered_original_face
+                )));
+            }
+            lot_delivered += curr;
+        }
+
+        // SIFMA Ch. 8 ±0.01% per-lot current-face variance limit.
+        let max_var = SIFMA_LOT_VARIANCE_LIMIT * target + 1e-9;
+        let actual_var = (lot_delivered - target).abs();
+        if actual_var > max_var {
+            return Err(Error::Validation(format!(
+                "AgencyTba '{}' lot {lot_idx} delivered current face ({lot_delivered}) violates \
+                 SIFMA Ch. 8 ±0.01% per-lot variance against target ({target}): diff {actual_var} > {max_var}",
+                tba.id
+            )));
+        }
+    }
+
+    let target_tol = 1e-6 * tba.notional.amount().max(1.0);
+    if (total_target - tba.notional.amount()).abs() > target_tol {
+        return Err(Error::Validation(format!(
+            "AgencyTba '{}' sum of lot targets ({total_target}) does not match trade notional ({})",
+            tba.id,
+            tba.notional.amount()
+        )));
+    }
+    Ok(())
+}
+
+/// Build an assumed [`AgencyMbsPassthrough`] from the TBA's expressly authored
+/// [`GenericPoolAssumptions`](super::GenericPoolAssumptions) (no embedded defaults).
+pub(crate) fn create_assumed_pool(tba: &AgencyTba) -> Result<AgencyMbsPassthrough> {
+    let assumptions = tba.generic_assumptions.as_ref().ok_or_else(|| {
+        Error::Validation(format!(
+            "AgencyTba '{}' has no generic_assumptions; supply explicit generic_assumptions or assumed_pool",
+            tba.id
+        ))
+    })?;
+    assumptions.validate()?;
+    let settlement_date = tba.effective_settlement_date()?;
+    if assumptions.issue_date > settlement_date {
+        return Err(Error::Validation(format!(
+            "AgencyTba '{}' generic_assumptions.issue_date ({}) cannot follow settlement ({settlement_date})",
+            tba.id, assumptions.issue_date
+        )));
+    }
+    let settle_month_start = settlement_date
         .replace_day(1)
-        .map_err(|err| finstack_quant_core::Error::Validation(err.to_string()))?;
-    let maturity = issue_date.add_months(term_months as i32)?;
-
-    // Standard servicing and g-fee assumptions
-    let servicing_fee = defaults.servicing_fee_bp;
-    let guarantee_fee = if tba.agency.is_gnma() {
-        defaults.gnma_guarantee_fee_bp
+        .map_err(|err| Error::Validation(err.to_string()))?;
+    let last_paid = if assumptions.issue_date < settle_month_start {
+        Some(settle_month_start - time::Duration::days(1))
     } else {
-        defaults.agency_guarantee_fee_bp
+        None
     };
-
-    // WAC = pass-through + fees (fees are annual bp).
-    let wac = tba.coupon + servicing_fee / 10_000.0 + guarantee_fee / 10_000.0;
 
     AgencyMbsPassthrough::builder()
         .id(InstrumentId::new(format!("{}-ASSUMED", tba.id.as_str())))
         .pool_id(format!("{}-POOL", tba.id.as_str()).into())
         .agency(tba.agency)
         .pool_type(PoolType::Generic)
-        // TBA notional is the current trade face being purchased. Recover the
-        // pool's original face from factor; do not scale down purchased face.
-        .original_face(Money::new(
-            tba.notional.amount() / factor,
+        .original_face(Money::from_model_value(
+            tba.notional.amount() / assumptions.pool_factor,
             tba.notional.currency(),
         )?)
         .current_face(tba.notional)
-        .wac(wac)
+        .wac(assumptions.wac)
         .coupon(tba.coupon)
-        .servicing_fee_bp(servicing_fee)
-        .guarantee_fee_bp(guarantee_fee)
-        .wam_months(term_months)
-        .issue_date(issue_date)
-        // The generic pool is a new issue: its remaining term is the full TBA term.
-        .issue_loan_age_months(0)
-        .maturity(maturity)
-        .prepayment_spec(match &tba.prepayment_spec {
-            Some(spec) => spec.clone(),
-            None => PrepaymentModelSpec::psa(defaults.speed_multiplier)?,
-        })
+        .servicing_fee_bp_opt(assumptions.servicing_fee_bp)
+        .guarantee_fee_bp_opt(assumptions.guarantee_fee_bp)
+        .wam_months(assumptions.wam_months)
+        .issue_date(assumptions.issue_date)
+        .issue_loan_age_months(assumptions.issue_loan_age_months)
+        .last_paid_accrual_end_opt(last_paid)
+        .maturity(assumptions.maturity)
+        .payment_rule(assumptions.payment_rule.clone())
+        .prepayment_spec(assumptions.prepayment_spec.clone())
+        .prepayment_response_opt(assumptions.prepayment_response.clone())
         .discount_curve_id(tba.discount_curve_id.clone())
         .day_count(DayCount::Thirty360)
         .build()
 }
 
-/// Resolve the assumed pool used as the canonical projected-collateral source.
-pub(crate) fn resolve_assumed_pool(tba: &AgencyTba) -> Result<AgencyMbsPassthrough> {
+/// Resolve the single assumed pool (for `assumed_pool` or `generic_assumptions`
+/// TBAs), scaled proportionally to `target_face` on the buyer's settlement basis.
+pub(crate) fn resolve_assumed_pool_for_face(
+    tba: &AgencyTba,
+    settlement: Date,
+    target_face: Money,
+) -> Result<AgencyMbsPassthrough> {
     if let Some(ref pool) = tba.assumed_pool {
-        finstack_quant_valuations_core::instruments::Instrument::validate_invariants(
-            pool.as_ref(),
-        )?;
+        pool.validate()?;
         if tba
             .pool_factor
             .is_some_and(|factor| (factor - pool.factor()).abs() > 1e-12)
         {
-            return Err(finstack_quant_core::Error::Validation(
+            return Err(Error::Validation(
                 "TBA pool_factor must agree with the explicitly supplied pool".into(),
             ));
         }
         if (pool.coupon - tba.coupon).abs() > 1e-12 {
-            return Err(finstack_quant_core::Error::Validation(format!(
+            return Err(Error::Validation(format!(
                 "TBA delivered pool pass-through coupon {} must equal the TBA coupon {}",
                 pool.coupon, tba.coupon
             )));
         }
-        if !delivers_into(pool.agency, tba.agency) {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "TBA delivered pool agency {:?} is not good delivery into a {:?} TBA",
+        let umbs_ok = is_umbs_remittance_profile(pool);
+        if !delivers_into(pool.agency, umbs_ok, tba.agency) {
+            return Err(Error::Validation(format!(
+                "TBA delivered pool agency {:?} (umbs_profile={umbs_ok}) is not good delivery into a {:?} TBA",
                 pool.agency, tba.agency
             )));
         }
-        let settlement = tba.effective_settlement_date()?;
         if pool.issue_date > settlement {
-            return Err(finstack_quant_core::Error::Validation(
+            return Err(Error::Validation(
                 "TBA delivered pool must be issued on or before settlement".into(),
             ));
         }
-        // Delivery transfers the settlement-month accrual onward. Prior-month
-        // P&I belongs to the seller even when its agency payment is still due.
         let mut resolved = quote_basis_pool(pool, settlement)?;
-        let scale = tba.notional.amount() / resolved.current_face.amount();
+        let scale = target_face.amount() / resolved.current_face.amount();
         if !scale.is_finite()
             || scale <= 0.0
-            || resolved.current_face.currency() != tba.notional.currency()
+            || resolved.current_face.currency() != target_face.currency()
         {
-            return Err(finstack_quant_core::Error::Validation(
+            return Err(Error::Validation(
                 "TBA assumed pool must have positive current face in the trade currency".into(),
             ));
         }
-        resolved.original_face = Money::new(
+        resolved.original_face = Money::from_model_value(
             resolved.original_face.amount() * scale,
-            tba.notional.currency(),
+            target_face.currency(),
         )?;
-        resolved.current_face = tba.notional;
+        resolved.current_face = target_face;
         Ok(resolved)
     } else {
-        create_assumed_pool(tba)
+        let mut pool = create_assumed_pool(tba)?;
+        if target_face != pool.current_face {
+            let scale = target_face.amount() / pool.current_face.amount();
+            pool.original_face = Money::from_model_value(
+                pool.original_face.amount() * scale,
+                target_face.currency(),
+            )?;
+            pool.current_face = target_face;
+        }
+        quote_basis_pool(&pool, settlement)
     }
 }
 
-/// Price a TBA forward.
-///
-/// Calculates the value as the difference between the forward price
-/// of the assumed pool and the trade price, discounted to valuation date.
-///
-/// # Arguments
-///
-/// * `tba` - TBA forward instrument
-/// * `market` - Market context with discount curves
-/// * `as_of` - Valuation date
+/// Resolve the assumed pool at the trade's full notional and effective settlement.
+pub(crate) fn resolve_assumed_pool(tba: &AgencyTba) -> Result<AgencyMbsPassthrough> {
+    let settlement = tba.effective_settlement_date()?;
+    resolve_assumed_pool_for_face(tba, settlement, tba.notional)
+}
+
+/// Round a positive/signed bilateral invoice amount half-up to 2 decimal places
+/// (cents) per Rec 15 §3.
+fn round_invoice_half_up(amount: f64) -> Result<f64> {
+    let dec = Decimal::from_f64_retain(amount).ok_or_else(|| {
+        Error::Validation(format!(
+            "TBA invoice amount ({amount}) cannot be represented as Decimal"
+        ))
+    })?;
+    let rounded = dec.round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero);
+    rounded
+        .to_f64()
+        .ok_or_else(|| Error::Validation("rounded TBA invoice cannot be represented as f64".into()))
+}
+
+/// Resolve deliverable pool legs, aggregate clean/accrued/dirty invoice, and
+/// original-origin collateral PV `J(V)` for pricing and physical exchange.
+fn resolve_delivery_pools_and_invoice(
+    tba: &AgencyTba,
+    settlement: Date,
+    open_face: Money,
+) -> Result<(Vec<AgencyMbsPassthrough>, f64, f64, f64)> {
+    if let Some(lots) = &tba.delivery_allocation {
+        validate_delivery_allocation(tba, lots)?;
+        let scale = open_face.amount() / tba.notional.amount();
+        let mut pools = Vec::new();
+        let mut clean_total = 0.0;
+        let mut accrued_total = 0.0;
+
+        for lot in lots {
+            for piece in &lot.pools {
+                let piece_curr = piece.delivered_current_face.amount() * scale;
+                let piece_orig = piece.delivered_original_face.amount() * scale;
+                let mut buyer_pool = quote_basis_pool(&piece.pool, settlement)?;
+                buyer_pool.current_face =
+                    Money::from_model_value(piece_curr, tba.notional.currency())?;
+                buyer_pool.original_face =
+                    Money::from_model_value(piece_orig, tba.notional.currency())?;
+                clean_total += piece_curr * tba.trade_price / 100.0;
+                accrued_total += settlement_accrued_interest(&buyer_pool, settlement)?;
+                pools.push(buyer_pool);
+            }
+        }
+        let dirty_rounded = round_invoice_half_up(clean_total + accrued_total)?;
+        Ok((pools, clean_total, accrued_total, dirty_rounded))
+    } else {
+        let pool = resolve_assumed_pool_for_face(tba, settlement, open_face)?;
+        let clean = pool.current_face.amount() * tba.trade_price / 100.0;
+        let accrued = settlement_accrued_interest(&pool, settlement)?;
+        let dirty_exact = clean + accrued;
+        Ok((vec![pool], clean, accrued, dirty_exact))
+    }
+}
+
+/// Build the typed physical exchange contract for an agency TBA (Rec 15 §7).
+pub(crate) fn build_physical_exchange(
+    tba: &AgencyTba,
+    side: PhysicalExchangeSide,
+) -> Result<TbaPhysicalExchange> {
+    tba.validate()?;
+    let ccy = tba.notional.currency();
+    let cash_sign = match side {
+        PhysicalExchangeSide::Buy => -1.0,
+        PhysicalExchangeSide::Sell => 1.0,
+    };
+    let sec_sign = -cash_sign;
+
+    match &tba.delivery_state {
+        TbaDeliveryState::CompletedDvp {
+            completion_date,
+            confirmed_invoice_cash,
+            delivered_current_face,
+            delivered_original_face,
+        } => {
+            let accrued_days = u32::from(completion_date.day() - 1);
+            let accrued =
+                delivered_current_face.amount() * tba.coupon * f64::from(accrued_days) / 360.0;
+            let clean = confirmed_invoice_cash.amount() - accrued;
+            let settle_month = completion_date
+                .replace_day(1)
+                .map_err(|e| Error::Validation(e.to_string()))?;
+            let factor = delivered_current_face.amount() / delivered_original_face.amount();
+            let leg = DeliveredPoolLeg {
+                pool_id: format!("{}-DELIVERED", tba.id.as_str()).into(),
+                agency: tba.agency,
+                signed_original_face: Money::from_model_value(
+                    sec_sign * delivered_original_face.amount(),
+                    ccy,
+                )?,
+                signed_current_face: Money::from_model_value(
+                    sec_sign * delivered_current_face.amount(),
+                    ccy,
+                )?,
+                factor,
+                factor_vintage: None,
+                accrued_days,
+                transferred_accrual_start: settle_month,
+            };
+            Ok(TbaPhysicalExchange {
+                leg_id: tba.id.clone(),
+                side,
+                settlement_date: *completion_date,
+                status: PhysicalExchangeStatus::Confirmed,
+                agreed_current_face: tba.notional,
+                delivered_current_face: *delivered_current_face,
+                delivered_original_face: *delivered_original_face,
+                clean_invoice_amount: Money::from_model_value(clean, ccy)?,
+                accrued_interest: Money::from_model_value(accrued, ccy)?,
+                signed_invoice_cash: Money::from_model_value(
+                    cash_sign * confirmed_invoice_cash.amount(),
+                    ccy,
+                )?,
+                security_legs: vec![leg],
+            })
+        }
+        TbaDeliveryState::Open => build_open_or_pending_exchange(
+            tba,
+            side,
+            cash_sign,
+            sec_sign,
+            tba.effective_settlement_date()?,
+            tba.notional,
+            PhysicalExchangeStatus::Projected,
+        ),
+        TbaDeliveryState::Failed {
+            original_settlement_date,
+            open_current_face,
+            rescheduled_settlement_date,
+            ..
+        } => build_open_or_pending_exchange(
+            tba,
+            side,
+            cash_sign,
+            sec_sign,
+            rescheduled_settlement_date.unwrap_or(*original_settlement_date),
+            *open_current_face,
+            PhysicalExchangeStatus::Failed,
+        ),
+        TbaDeliveryState::PartialDelivery {
+            partial_settlement_date,
+            open_current_face,
+            remaining_settlement_date,
+            ..
+        } => build_open_or_pending_exchange(
+            tba,
+            side,
+            cash_sign,
+            sec_sign,
+            remaining_settlement_date.unwrap_or(*partial_settlement_date),
+            *open_current_face,
+            PhysicalExchangeStatus::Partial,
+        ),
+    }
+}
+
+fn build_open_or_pending_exchange(
+    tba: &AgencyTba,
+    side: PhysicalExchangeSide,
+    cash_sign: f64,
+    sec_sign: f64,
+    settlement: Date,
+    open_face: Money,
+    status: PhysicalExchangeStatus,
+) -> Result<TbaPhysicalExchange> {
+    let ccy = tba.notional.currency();
+    let (pools, clean_total, accrued_total, dirty_amount) =
+        resolve_delivery_pools_and_invoice(tba, settlement, open_face)?;
+    let dirty_rounded = round_invoice_half_up(dirty_amount)?;
+    let accrued_days = u32::from(settlement.day() - 1);
+    let settle_month = settlement
+        .replace_day(1)
+        .map_err(|e| Error::Validation(e.to_string()))?;
+
+    let mut total_curr = 0.0;
+    let mut total_orig = 0.0;
+    let mut security_legs = Vec::with_capacity(pools.len());
+    for pool in &pools {
+        let curr = pool.current_face.amount();
+        let orig = pool.original_face.amount();
+        total_curr += curr;
+        total_orig += orig;
+        security_legs.push(DeliveredPoolLeg {
+            pool_id: pool.pool_id.clone(),
+            agency: pool.agency,
+            signed_original_face: Money::from_model_value(sec_sign * orig, ccy)?,
+            signed_current_face: Money::from_model_value(sec_sign * curr, ccy)?,
+            factor: pool.factor(),
+            factor_vintage: pool.factor_vintage.clone(),
+            accrued_days,
+            transferred_accrual_start: settle_month,
+        });
+    }
+
+    Ok(TbaPhysicalExchange {
+        leg_id: tba.id.clone(),
+        side,
+        settlement_date: settlement,
+        status,
+        agreed_current_face: tba.notional,
+        delivered_current_face: Money::from_model_value(total_curr, ccy)?,
+        delivered_original_face: Money::from_model_value(total_orig, ccy)?,
+        clean_invoice_amount: Money::from_model_value(clean_total, ccy)?,
+        accrued_interest: Money::from_model_value(accrued_total, ccy)?,
+        signed_invoice_cash: Money::from_model_value(cash_sign * dirty_rounded, ccy)?,
+        security_legs,
+    })
+}
+
+/// Price a TBA forward from valuation origin `V`: `J(V) - D(V, S) * K_S` (Rec 15 §4).
 pub(crate) fn price_tba(tba: &AgencyTba, market: &MarketContext, as_of: Date) -> Result<Money> {
     let value = price_tba_raw(tba, market, as_of)?;
     Money::from_model_value(value, tba.notional.currency())
 }
 
 pub(crate) fn price_tba_raw(tba: &AgencyTba, market: &MarketContext, as_of: Date) -> Result<f64> {
-    let settlement_date = tba.effective_settlement_date()?;
-    if as_of > settlement_date {
-        return Err(Error::Validation(format!(
-            "AgencyTba '{}': valuation date ({as_of}) is after settlement date ({settlement_date}); \
-             represent the delivered pool separately or supply a qualified post-DVP state",
-            tba.id
-        )));
-    }
-    let assumed_pool = resolve_assumed_pool(tba)?;
+    tba.validate()?;
 
-    // Price from valuation origin J(V) − D(V, S) * K_S (Rec 15 §4).
-    let pool_pv = crate::mbs_passthrough::pricer::price_mbs_raw(&assumed_pool, market, as_of)?;
+    let (settlement_date, open_face, extra_comp) = match &tba.delivery_state {
+        TbaDeliveryState::CompletedDvp { .. } => return Ok(0.0),
+        TbaDeliveryState::Open => {
+            let settle = tba.effective_settlement_date()?;
+            if as_of > settle {
+                return Err(Error::Validation(format!(
+                    "AgencyTba '{}': valuation date ({as_of}) is after settlement date ({settle}); \
+                     supply CompletedDvp, Failed, or PartialDelivery state",
+                    tba.id
+                )));
+            }
+            (settle, tba.notional, 0.0)
+        }
+        TbaDeliveryState::Failed {
+            open_current_face,
+            rescheduled_settlement_date,
+            fail_compensation,
+            ..
+        } => {
+            let settle = rescheduled_settlement_date.ok_or_else(|| {
+                Error::Validation(format!(
+                    "AgencyTba '{}': Failed delivery without rescheduled_settlement_date has no qualified valuation route",
+                    tba.id
+                ))
+            })?;
+            if as_of > settle {
+                return Err(Error::Validation(format!(
+                    "AgencyTba '{}': valuation date ({as_of}) follows rescheduled settlement ({settle})",
+                    tba.id
+                )));
+            }
+            (
+                settle,
+                *open_current_face,
+                fail_compensation.map_or(0.0, |m| m.amount()),
+            )
+        }
+        TbaDeliveryState::PartialDelivery {
+            open_current_face,
+            remaining_settlement_date,
+            compensation,
+            ..
+        } => {
+            let settle = remaining_settlement_date.ok_or_else(|| {
+                Error::Validation(format!(
+                    "AgencyTba '{}': PartialDelivery without remaining_settlement_date has no qualified valuation route",
+                    tba.id
+                ))
+            })?;
+            if as_of > settle {
+                return Err(Error::Validation(format!(
+                    "AgencyTba '{}': valuation date ({as_of}) follows remaining_settlement_date ({settle})",
+                    tba.id
+                )));
+            }
+            (
+                settle,
+                *open_current_face,
+                compensation.map_or(0.0, |m| m.amount()),
+            )
+        }
+    };
+
+    let (pools, _clean, _accrued, dirty_invoice) =
+        resolve_delivery_pools_and_invoice(tba, settlement_date, open_face)?;
+
+    let mut pool_pv = 0.0;
+    for pool in &pools {
+        pool_pv += price_mbs_raw(pool, market, as_of)?;
+    }
+
     let discount_curve = market.get_discount(&tba.discount_curve_id)?;
     let df_to_settle = if as_of == settlement_date {
         1.0
     } else {
         discount_curve.df_between_dates(as_of, settlement_date)?
     };
-    let trade_value_at_settle = tba.notional.amount() * tba.trade_price / 100.0
-        + crate::mbs_passthrough::pricer::settlement_accrued_interest(
-            &assumed_pool,
-            settlement_date,
-        )?;
-    Ok(pool_pv - trade_value_at_settle * df_to_settle)
+    Ok(pool_pv - dirty_invoice * df_to_settle + extra_comp * df_to_settle)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use finstack_quant_core::dates::Tenor;
+    use crate::mbs_passthrough::{MbsPaymentRule, PrepaymentResponseSpec};
+    use crate::tba::{TbaAllocatedPool, TbaTerm};
+    use finstack_quant_cashflows::builder::PrepaymentModelSpec;
+    use finstack_quant_core::currency::Currency;
+    use finstack_quant_core::dates::SifmaSettlementClass;
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
-    use finstack_quant_core::math::interp::InterpStyle;
-    use finstack_quant_valuations_core::instruments::{
-        BreakevenConfig, BreakevenMode, BreakevenTarget, Instrument, PricingOptions,
-    };
-    use finstack_quant_valuations_core::metrics::MetricId;
-    use time::Month;
+    use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
+    use finstack_quant_core::types::CurveId;
+    use finstack_quant_valuations_core::instruments::Instrument;
     use time::macros::date;
 
     fn create_test_market(as_of: Date) -> MarketContext {
@@ -264,307 +641,284 @@ mod tests {
                 (0.25, 0.99),
                 (1.0, 0.96),
                 (5.0, 0.80),
-                (30.0, 0.30),
+                (40.0, 0.20),
             ])
-            .interp(InterpStyle::Linear)
-            .day_count(finstack_quant_core::dates::DayCount::Act365F)
-            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .interp(InterpStyle::LogLinear)
+            .day_count(DayCount::Act365F)
+            .extrapolation(ExtrapolationPolicy::Extend)
             .build()
             .expect("valid curve");
-
         MarketContext::new()
             .insert(disc)
             .expect("insert market curve")
     }
 
-    #[test]
-    fn test_create_assumed_pool() {
-        let tba = AgencyTba::example().expect("AgencyTba example is valid");
-
-        let pool = create_assumed_pool(&tba).expect("should create pool");
-
-        assert_eq!(pool.agency, tba.agency);
-        assert!((pool.coupon - tba.coupon).abs() < 1e-10);
-        assert!((pool.factor() - 1.0).abs() < 1e-10);
+    fn make_pool(
+        id: &str,
+        agency: AgencyProgram,
+        coupon: f64,
+        rule: MbsPaymentRule,
+        orig: f64,
+        curr: f64,
+    ) -> AgencyMbsPassthrough {
+        AgencyMbsPassthrough::builder()
+            .id(InstrumentId::new(id))
+            .pool_id(id.into())
+            .agency(agency)
+            .pool_type(PoolType::Specified)
+            .original_face(Money::from_model_value(orig, Currency::USD).expect("orig"))
+            .current_face(Money::from_model_value(curr, Currency::USD).expect("curr"))
+            .wac(coupon + 0.005)
+            .coupon(coupon)
+            .wam_months(360)
+            .issue_date(date!(2026 - 03 - 01))
+            .issue_loan_age_months(0)
+            .maturity(date!(2056 - 03 - 01))
+            .payment_rule(rule)
+            .prepayment_spec(PrepaymentModelSpec::constant_cpr(0.0).expect("cpr"))
+            .prepayment_response(PrepaymentResponseSpec::frozen())
+            .discount_curve_id(CurveId::new("USD-OIS"))
+            .day_count(DayCount::Thirty360)
+            .build()
+            .expect("pool")
     }
 
+    /// Rec 15 independent arithmetic check:
+    /// Agreed current face 1,000,000, allocated original face 1,250,000 at
+    /// factor 0.80004000 -> 1,000,050 delivered current face (within ±0.01%).
+    /// Clean 101.25, coupon 5.5%, 10/360 accrued -> half-up invoice 1,014,078.48.
     #[test]
-    fn assumed_pool_guarantee_fee_follows_agency_family() {
-        // Published defaults in tba_assumptions.v1.json, fees in bp
-        // and gross coupons in decimal including the 25 bp servicing fee.
-        let cases = [
-            (AgencyProgram::Fnma, 25.0, 0.045),
-            (AgencyProgram::Fhlmc, 25.0, 0.045),
-            (AgencyProgram::GnmaI, 6.0, 0.0431),
-            (AgencyProgram::GnmaII, 6.0, 0.0431),
+    fn sifma_ch8_allocation_invoice_matches_rec15_arithmetic() {
+        let rule = MbsPaymentRule::for_agency(AgencyProgram::Fnma, "usny").expect("rule");
+        let pool = make_pool(
+            "FN-5.5",
+            AgencyProgram::Fnma,
+            0.055,
+            rule,
+            1_250_000.0,
+            1_000_050.0,
+        );
+        let lot = TbaDeliveryLot {
+            target_current_face: Money::from((1_000_000_i64, Currency::USD)),
+            pools: vec![TbaAllocatedPool {
+                pool,
+                original_term: TbaTerm::ThirtyYear,
+                umbs_eligible: true,
+                delivered_current_face: Money::from((1_000_050_i64, Currency::USD)),
+                delivered_original_face: Money::from((1_250_000_i64, Currency::USD)),
+                factor: 0.800_04,
+                stipulated_original_face: None,
+            }],
+        };
+
+        let tba = AgencyTba::builder()
+            .id(InstrumentId::new("FN30-5.5-202603"))
+            .agency(AgencyProgram::Fnma)
+            .coupon(0.055)
+            .term(TbaTerm::ThirtyYear)
+            .settlement_class(SifmaSettlementClass::A)
+            .settlement_year(2026)
+            .settlement_month(3)
+            .settlement_date(date!(2026 - 03 - 11)) // day 11 -> 10/360 accrued
+            .notional(Money::from((1_000_000_i64, Currency::USD)))
+            .trade_price(101.25)
+            .delivery_allocation(vec![lot])
+            .discount_curve_id(CurveId::new("USD-OIS"))
+            .build()
+            .expect("valid allocation TBA");
+
+        let exch = tba
+            .physical_exchange(PhysicalExchangeSide::Buy)
+            .expect("exchange");
+        assert_eq!(exch.delivered_current_face.amount(), 1_000_050.0);
+        // Half-up rounded invoice = 1,014,078.48 (negative for buyer).
+        assert!((exch.signed_invoice_cash.amount() - (-1_014_078.48)).abs() < 1e-9);
+        assert_eq!(exch.security_legs.len(), 1);
+        assert_eq!(exch.security_legs[0].accrued_days, 10);
+        assert_eq!(
+            exch.security_legs[0].signed_current_face.amount(),
+            1_000_050.0
+        );
+    }
+
+    /// Rec 15 §2: a $2M total near target must still fail if either individual
+    /// $1M lot exceeds ±0.01% variance, and legacy non-UMBS FHLMC Gold PCs
+    /// must be rejected for UMBS delivery.
+    #[test]
+    fn sifma_ch8_enforces_per_lot_variance_and_umbs_eligibility() {
+        let umbs_rule = MbsPaymentRule::for_agency(AgencyProgram::Fhlmc, "usny").expect("rule");
+        let gold_rule = MbsPaymentRule::fhlmc_gold("usny").expect("gold");
+
+        // Lot 1: +$150 over $1M (exceeds ±$100); Lot 2: -$150 under $1M (total is exact $2M!).
+        let p1 = make_pool(
+            "P1",
+            AgencyProgram::Fnma,
+            0.04,
+            umbs_rule.clone(),
+            1_000_150.0,
+            1_000_150.0,
+        );
+        let p2 = make_pool(
+            "P2",
+            AgencyProgram::Fhlmc,
+            0.04,
+            umbs_rule,
+            999_850.0,
+            999_850.0,
+        );
+        let lots = vec![
+            TbaDeliveryLot {
+                target_current_face: Money::from((1_000_000_i64, Currency::USD)),
+                pools: vec![TbaAllocatedPool {
+                    pool: p1,
+                    original_term: TbaTerm::ThirtyYear,
+                    umbs_eligible: true,
+                    delivered_current_face: Money::from((1_000_150_i64, Currency::USD)),
+                    delivered_original_face: Money::from((1_000_150_i64, Currency::USD)),
+                    factor: 1.0,
+                    stipulated_original_face: None,
+                }],
+            },
+            TbaDeliveryLot {
+                target_current_face: Money::from((1_000_000_i64, Currency::USD)),
+                pools: vec![TbaAllocatedPool {
+                    pool: p2,
+                    original_term: TbaTerm::ThirtyYear,
+                    umbs_eligible: true,
+                    delivered_current_face: Money::from((999_850_i64, Currency::USD)),
+                    delivered_original_face: Money::from((999_850_i64, Currency::USD)),
+                    factor: 1.0,
+                    stipulated_original_face: None,
+                }],
+            },
         ];
-        for (agency, expected_fee, wac) in cases {
-            let mut tba = AgencyTba::example().expect("AgencyTba example is valid");
-            tba.agency = agency;
+        let err = AgencyTba::builder()
+            .id(InstrumentId::new("FN30-2M-FAIL"))
+            .agency(AgencyProgram::Fnma)
+            .coupon(0.04)
+            .term(TbaTerm::ThirtyYear)
+            .settlement_class(SifmaSettlementClass::A)
+            .settlement_year(2026)
+            .settlement_month(3)
+            .notional(Money::from((2_000_000_i64, Currency::USD)))
+            .trade_price(98.5)
+            .delivery_allocation(lots)
+            .discount_curve_id(CurveId::new("USD-OIS"))
+            .build()
+            .expect_err("per-lot variance breach must fail even when aggregate is exact");
+        assert!(err.to_string().contains("±0.01% per-lot variance"), "{err}");
 
-            let pool = create_assumed_pool(&tba).expect("should create pool");
-            assert_eq!(pool.guarantee_fee_bp, expected_fee);
-            assert_eq!(pool.servicing_fee_bp, 25.0);
-            assert!((pool.wac - wac).abs() < 1e-15);
-        }
+        // Legacy FHLMC Gold PC (non-UMBS) must be rejected into FNMA UMBS TBA.
+        let gold = make_pool(
+            "GOLD",
+            AgencyProgram::Fhlmc,
+            0.04,
+            gold_rule,
+            1_000_000.0,
+            1_000_000.0,
+        );
+        let gold_lot = vec![TbaDeliveryLot {
+            target_current_face: Money::from((1_000_000_i64, Currency::USD)),
+            pools: vec![TbaAllocatedPool {
+                pool: gold,
+                original_term: TbaTerm::ThirtyYear,
+                umbs_eligible: false,
+                delivered_current_face: Money::from((1_000_000_i64, Currency::USD)),
+                delivered_original_face: Money::from((1_000_000_i64, Currency::USD)),
+                factor: 1.0,
+                stipulated_original_face: None,
+            }],
+        }];
+        let err = AgencyTba::builder()
+            .id(InstrumentId::new("FN30-GOLD-REJECT"))
+            .agency(AgencyProgram::Fnma)
+            .coupon(0.04)
+            .term(TbaTerm::ThirtyYear)
+            .settlement_class(SifmaSettlementClass::A)
+            .settlement_year(2026)
+            .settlement_month(3)
+            .notional(Money::from((1_000_000_i64, Currency::USD)))
+            .trade_price(98.5)
+            .delivery_allocation(gold_lot)
+            .discount_curve_id(CurveId::new("USD-OIS"))
+            .build()
+            .expect_err("non-UMBS FHLMC Gold PC must be rejected");
+        assert!(
+            err.to_string().contains("not SIFMA Ch. 8 good delivery"),
+            "{err}"
+        );
     }
 
     #[test]
-    fn tba_cashflow_provider_rejects_physical_delivery_projection() {
-        let tba = AgencyTba::example().expect("AgencyTba example is valid");
-        let as_of = Date::from_calendar_date(2027, Month::January, 15).expect("valid");
+    fn dvp_fail_and_partial_delivery_states_behave_per_rec15() {
+        let as_of = date!(2027 - 03 - 15); // after March 11 settlement
+        let market = create_test_market(as_of);
+        let mut tba = AgencyTba::example().expect("tba");
+
+        // Open past settlement -> error.
+        assert!(price_tba(&tba, &market, as_of).is_err());
+
+        // CompletedDvp -> zero PV.
+        tba.delivery_state = TbaDeliveryState::CompletedDvp {
+            completion_date: date!(2027 - 03 - 11),
+            confirmed_invoice_cash: Money::from((9_861_111_i64, Currency::USD)),
+            delivered_current_face: tba.notional,
+            delivered_original_face: tba.notional,
+        };
+        assert_eq!(
+            price_tba(&tba, &market, as_of).expect("closed").amount(),
+            0.0
+        );
+
+        // Failed without rescheduled date -> unavailable (error).
+        tba.delivery_state = TbaDeliveryState::Failed {
+            original_settlement_date: date!(2027 - 03 - 11),
+            open_current_face: tba.notional,
+            rescheduled_settlement_date: None,
+            fail_compensation: None,
+        };
+        assert!(price_tba(&tba, &market, as_of).is_err());
+
+        // Failed with authorized rescheduled date -> values open face cleanly.
+        tba.delivery_state = TbaDeliveryState::Failed {
+            original_settlement_date: date!(2027 - 03 - 11),
+            open_current_face: tba.notional,
+            rescheduled_settlement_date: Some(date!(2027 - 03 - 18)),
+            fail_compensation: Some(Money::from((1_000_i64, Currency::USD))),
+        };
+        let fail_pv = price_tba(&tba, &market, as_of)
+            .expect("rescheduled fail")
+            .amount();
+        assert!(fail_pv.is_finite());
+
+        // PartialDelivery with remaining_settlement_date -> values remaining half.
+        tba.delivery_state = TbaDeliveryState::PartialDelivery {
+            partial_settlement_date: date!(2027 - 03 - 11),
+            settled_current_face: Money::from((5_000_000_i64, Currency::USD)),
+            settled_invoice_cash: Money::from((4_930_556_i64, Currency::USD)),
+            open_current_face: Money::from((5_000_000_i64, Currency::USD)),
+            remaining_settlement_date: Some(date!(2027 - 03 - 18)),
+            compensation: None,
+        };
+        let partial_pv = price_tba(&tba, &market, as_of).expect("partial").amount();
+        assert!(partial_pv.is_finite());
+        let exch = tba
+            .physical_exchange(PhysicalExchangeSide::Buy)
+            .expect("partial exch");
+        assert_eq!(exch.status, PhysicalExchangeStatus::Partial);
+        assert_eq!(exch.delivered_current_face.amount(), 5_000_000.0);
+    }
+
+    #[test]
+    fn tba_cashflow_provider_rejects_money_only_schedule() {
+        let tba = AgencyTba::example().expect("tba");
+        let as_of = date!(2027 - 01 - 15);
         let market = create_test_market(as_of);
         let err =
             finstack_quant_cashflows::CashflowProvider::cashflow_schedule(&tba, &market, as_of)
-                .expect_err("physical TBA delivery is not a standalone cashflow schedule");
+                .expect_err("TBA must reject money-only schedule");
         assert!(err.to_string().contains("physically settled forward"));
-    }
-
-    #[test]
-    fn pre_delivery_tba_roll_reprices_the_forward_and_drives_breakeven() {
-        let mut tba = AgencyTba::example().expect("TBA");
-        let as_of = date!(2027 - 01 - 15);
-        let market = create_test_market(as_of);
-        tba.metric_pricing_overrides.theta_period = Some(Tenor::parse("1W").expect("tenor"));
-        tba.metric_pricing_overrides.breakeven_config = Some(BreakevenConfig {
-            target: BreakevenTarget::Ytm,
-            mode: BreakevenMode::Linear,
-        });
-        // Offline annuity-ratio projection for the SIFMA March 2027
-        // settlement, linear DF curve and a seven-day forward roll; the
-        // generic pool's settlement month is PSA month 1. USD changes use
-        // the same rounding allowance.
-        let change = 285.048_886_118_456_7;
-        for (metric, expected) in [
-            (MetricId::Theta, change),
-            (MetricId::ThetaCarry, 0.0),
-            (MetricId::ThetaRollDown, change),
-            (MetricId::ThetaPeriodDays, 7.0),
-            (MetricId::CarryTotal, change),
-            (MetricId::CouponIncome, 0.0),
-            (MetricId::PullToPar, 0.0),
-            (MetricId::RollDown, change),
-            (MetricId::FundingCost, 0.0),
-        ] {
-            let result = tba
-                .price_with_metrics(
-                    &market,
-                    as_of,
-                    std::slice::from_ref(&metric),
-                    PricingOptions::default(),
-                )
-                .expect("standalone TBA roll component");
-            assert!(
-                (result.get_measures()[&metric] - expected).abs() < 1e-8,
-                "{metric}"
-            );
-        }
-        let result = tba
-            .price_with_metrics(
-                &market,
-                as_of,
-                &[
-                    MetricId::Breakeven,
-                    MetricId::CarryTotal,
-                    MetricId::Dv01,
-                    MetricId::Theta,
-                ],
-                PricingOptions::default(),
-            )
-            .expect("TBA breakeven");
-        assert_eq!(result.get_measures()["theta_period_days"], 7.0);
-        // Offline ±1 bp SMM-space PSA-sensitive risk (matching mc_oas::rate_adjusted_smm)
-        // and linear break-even in bp.
-        assert!((result.get_measures()["dv01"] - (-7_507.373_919_462_843)).abs() < 1e-7);
-        assert!((result.get_measures()["breakeven"] - 0.037_969_187_251_945_5).abs() < 1e-12);
-    }
-
-    #[test]
-    fn pre_delivery_tba_respects_explicit_settlement_and_extinguishment() {
-        let mut tba = AgencyTba::example().expect("TBA");
-        let as_of = date!(2027 - 01 - 14);
-        let settlement = date!(2027 - 01 - 15);
-        tba.settlement_date = Some(settlement);
-        let market = create_test_market(as_of);
-        for metric in [MetricId::Theta, MetricId::CarryTotal] {
-            let error = tba
-                .price_with_metrics(&market, as_of, &[metric], PricingOptions::default())
-                .expect_err("physical settlement requires delivery state");
-            assert!(
-                error
-                    .to_string()
-                    .contains("physical settlement on 2027-01-15")
-            );
-        }
-        // On settlement day itself, the forward still prices J(V) - K_S (no date-only zero).
-        // Independent Python reference for FNMA 30Y 4% 100 PSA (issue 2027-01-01,
-        // USNY Following 25th payment date, linear DF curve based at 2027-01-14,
-        // trade price 98.5, 14/360 accrued = 15,555.555556): J - K_S = 370,165.18540563434.
-        let on_settle = price_tba(&tba, &market, settlement).expect("same-day pre-DVP prices");
-        assert!(
-            (on_settle.amount() - 370_165.185_405_634_34).abs() < 1e-6,
-            "expected same-day TBA PV 370165.18540563434, got {}",
-            on_settle.amount()
-        );
-        // After settlement day without a post-DVP state, pricing rejects (Rec 15 §4).
-        let err = price_tba(&tba, &market, date!(2027 - 01 - 16))
-            .expect_err("post-settlement TBA requires explicit post-DVP state");
-        assert!(err.to_string().contains("after settlement date"), "{err}");
-    }
-
-    #[test]
-    fn test_price_tba() {
-        let tba = AgencyTba::example().expect("AgencyTba example is valid");
-        let as_of = Date::from_calendar_date(2027, Month::January, 15).expect("valid");
-        let market = create_test_market(as_of);
-
-        let pv = price_tba(&tba, &market, as_of).expect("should price");
-
-        // PV should be reasonable
+        let pv = tba.base_value(&market, as_of).expect("pv");
         assert!(pv.amount().abs() < tba.notional.amount());
-    }
-
-    #[test]
-    fn assumed_pool_json_roundtrip_preserves_pricing_behavior() {
-        let mut tba = AgencyTba::example().expect("AgencyTba example is valid");
-        tba.assumed_pool = Some(Box::new(
-            AgencyMbsPassthrough::example().expect("assumed pool"),
-        ));
-        let roundtripped: AgencyTba =
-            serde_json::from_str(&serde_json::to_string(&tba).expect("serialize TBA"))
-                .expect("deserialize TBA");
-        let as_of = Date::from_calendar_date(2027, Month::January, 15).expect("valid");
-        let market = create_test_market(as_of);
-
-        let original = price_tba(&tba, &market, as_of).expect("original price");
-        let restored = price_tba(&roundtripped, &market, as_of).expect("restored price");
-        assert_eq!(restored, original);
-    }
-
-    #[test]
-    fn test_tba_expired() {
-        let mut tba = AgencyTba::example().expect("AgencyTba example is valid");
-        tba.settlement_year = 2026;
-        tba.settlement_month = 1;
-
-        let as_of = Date::from_calendar_date(2027, Month::January, 15).expect("valid");
-        let market = create_test_market(as_of);
-
-        let err = price_tba(&tba, &market, as_of)
-            .expect_err("post-settlement TBA without post-DVP state must error");
-        assert!(err.to_string().contains("after settlement date"), "{err}");
-    }
-}
-
-#[cfg(test)]
-mod production_mortgage_audit {
-    use super::*;
-    use crate::mbs_passthrough::pricer::generate_cashflows;
-    use finstack_quant_core::market_data::term_structures::DiscountCurve;
-    use time::macros::date;
-
-    #[test]
-    fn tba_owns_settlement_month_and_pays_settlement_accrued() {
-        let mut tba = AgencyTba::example().expect("tba");
-        let as_of = date!(2026 - 03 - 01);
-        let settle = date!(2026 - 03 - 11);
-        tba.settlement_date = Some(settle);
-        let market = MarketContext::new()
-            .insert(
-                DiscountCurve::builder("USD-OIS")
-                    .base_date(as_of)
-                    .knots([(0.0, 1.0), (40.0, 1.0)])
-                    .day_count(finstack_quant_core::dates::DayCount::Act365F)
-                    .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-                    .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-                    .build()
-                    .expect("curve"),
-            )
-            .expect("insert market curve");
-        let pool = create_assumed_pool(&tba).expect("pool");
-        assert_eq!(
-            pool.issue_date, as_of,
-            "assumed pool starts on issue-month boundary"
-        );
-        let flows = generate_cashflows(&pool, as_of, None).expect("flows");
-        assert_eq!(flows[0].period_start, as_of);
-        // Undiscounted annuity-ratio projection on $10m, 4.5% WAC,
-        // 4% coupon and 100 PSA (March 2026 is PSA month 1), net of the
-        // 98.5 invoice plus 10 days of 30/360 accrued. Tolerance covers USD
-        // summation roundoff.
-        let expected = 4_516_867.136_391_47;
-        let pv = price_tba(&tba, &market, as_of).expect("pv").amount();
-        assert!((pv - expected).abs() < 1e-7, "pv={pv}, expected={expected}");
-    }
-
-    #[test]
-    fn delivered_pool_excludes_sellers_prior_month_receivable() {
-        let mut tba = AgencyTba::example().expect("tba");
-        let settle = date!(2026 - 03 - 11);
-        tba.settlement_date = Some(settle);
-        let mut pool = create_assumed_pool(&tba).expect("pool");
-        pool.issue_date = date!(2025 - 01 - 01);
-        tba.assumed_pool = Some(Box::new(pool));
-        let resolved = resolve_assumed_pool(&tba).expect("pool");
-        let flows = generate_cashflows(&resolved, settle, Some(1)).expect("flows");
-        assert_eq!(flows[0].period_start, date!(2026 - 03 - 01));
-    }
-
-    #[test]
-    fn delivered_pool_must_carry_the_tba_coupon() {
-        let mut tba = AgencyTba::example().expect("tba");
-        let mut pool = create_assumed_pool(&tba).expect("pool");
-        // A 4.5% pool is not good delivery into a 4.0% TBA. The pool itself
-        // stays internally consistent (WAC = coupon + servicing + g-fee).
-        pool.coupon = 0.045;
-        pool.wac = 0.05;
-        finstack_quant_valuations_core::instruments::Instrument::validate_invariants(&pool)
-            .expect("pool is valid");
-        tba.assumed_pool = Some(Box::new(pool));
-        let err = resolve_assumed_pool(&tba).expect_err("coupon mismatch must be rejected");
-        assert!(err.to_string().contains("coupon"), "{err}");
-    }
-
-    #[test]
-    fn delivered_pool_must_match_the_tba_agency_family() {
-        let mut tba = AgencyTba::example().expect("tba");
-        assert_eq!(tba.agency, AgencyProgram::Fnma);
-        let base = create_assumed_pool(&tba).expect("pool");
-
-        // GNMA II pool into a UMBS (FNMA) TBA: rejected.
-        let mut gnma = base.clone();
-        gnma.agency = AgencyProgram::GnmaII;
-        tba.assumed_pool = Some(Box::new(gnma));
-        let err = resolve_assumed_pool(&tba).expect_err("agency mismatch must be rejected");
-        assert!(err.to_string().contains("agency"), "{err}");
-
-        // GNMA I pool into a GNMA II TBA: separate TBA programs, rejected.
-        tba.agency = AgencyProgram::GnmaII;
-        let mut gnma_i = base.clone();
-        gnma_i.agency = AgencyProgram::GnmaI;
-        tba.assumed_pool = Some(Box::new(gnma_i));
-        assert!(resolve_assumed_pool(&tba).is_err());
-
-        // FHLMC UMBS pool into a FNMA UMBS TBA: fungible since the Single
-        // Security Initiative, accepted.
-        tba.agency = AgencyProgram::Fnma;
-        let mut fhlmc = base;
-        fhlmc.agency = AgencyProgram::Fhlmc;
-        tba.assumed_pool = Some(Box::new(fhlmc));
-        resolve_assumed_pool(&tba).expect("UMBS pools are interchangeable");
-    }
-
-    #[test]
-    fn tba_assumed_pool_is_scaled_to_purchased_current_face() {
-        let mut tba = AgencyTba::example().expect("tba");
-        let mut pool = create_assumed_pool(&tba).expect("pool");
-        // The $20m pool has a 60% factor. A $10m order takes half its face.
-        pool.original_face =
-            Money::new(33_333_333.333_333_336, tba.notional.currency()).expect("money");
-        pool.current_face = Money::from((20_000_000_i64, tba.notional.currency()));
-        tba.assumed_pool = Some(Box::new(pool));
-        let resolved = resolve_assumed_pool(&tba).expect("resolve");
-        assert_eq!(resolved.current_face, tba.notional);
-        assert!((resolved.original_face.amount() - 16_666_666.666_666_668).abs() < 1e-8);
     }
 }

@@ -75,7 +75,7 @@ pub(super) fn loan(quote: f64) -> TermLoan {
         .expect("loan fixture");
     let overrides = &mut loan.instrument_pricing_overrides;
     overrides.market_quotes.quoted_clean_price_pct = Some(quote);
-    overrides.model_config.tree_steps = Some(356);
+    overrides.model_config.substeps_per_day = Some(1);
     overrides.model_config.hw1f_sigma = Some(0.0);
     overrides.model_config.hw1f_mean_reversion = Some(0.0);
     overrides.model_config.hazard_sigma = Some(0.0);
@@ -139,7 +139,7 @@ fn assert_whole_spread(quote: f64, credit: (f64, f64, f64), oas: f64, option_val
 
 #[test]
 fn is_the_whole_spread_at_a_fixed_default_rate() {
-    assert_whole_spread(99.0, (0.02, 0.0, 0.0), 0.070_375_821_457, 167_194.347_666);
+    assert_whole_spread(99.0, (0.02, 0.0, 0.0), 0.065_697_561_769, 146_239.936_848);
 }
 
 #[test]
@@ -147,24 +147,23 @@ fn is_the_whole_spread_at_a_moving_default_rate() {
     assert_whole_spread(
         101.0,
         (0.08, 0.4, 0.03),
-        0.012_304_775_430,
-        -168_497.522_898,
+        0.011_502_380_454,
+        -179_791.836_625,
     );
 }
 
 /// An optimal call can only cost the lender, so it leaves less spread than the
-/// 518.107399 bp of the same loan without a call at this quote.
+/// 504.812163 bp of the same loan without a call at this quote.
 #[test]
 fn an_optimal_call_lowers_the_oas() {
     let mut callable = loan(99.0);
     let model = &mut callable.instrument_pricing_overrides.model_config;
     model.hazard_sigma = Some(0.03);
-    model.tree_steps = Some(28);
     let mut never_callable = callable.clone();
     never_callable.call_schedule = None;
     let without_a_call = metrics(&never_callable, &[MetricId::Oas]).expect("OAS")[0];
     assert!(
-        (without_a_call - 0.051_810_739_933).abs() < 1e-9,
+        (without_a_call - 0.050_481_216_280).abs() < 1e-9,
         "{without_a_call}"
     );
 
@@ -174,8 +173,7 @@ fn an_optimal_call_lowers_the_oas() {
 
 /// DV01 reprices on the default model, where 40% of par is paid at default and
 /// loses less to a rate rise than the promised cash. Closed form at an 8%
-/// default rate. Discounting the promised cash at the whole spread instead
-/// would give -918.764419.
+/// default rate on the daily valuation-origin grid.
 #[test]
 fn rate_risk_of_a_quoted_loan_keeps_its_default_losses() {
     let mut fixed = loan(95.0);
@@ -189,7 +187,7 @@ fn rate_risk_of_a_quoted_loan_keeps_its_default_losses() {
         &market(0.08, 0.4, DayCount::Act365F),
     )
     .expect("DV01")[0];
-    assert!((dv01 - -904.802_231_097).abs() < 1e-3, "{dv01}");
+    assert!((dv01 - -904.125_951_868).abs() < 1e-3, "{dv01}");
 }
 
 /// A price and the OAS solved from it are the same quote.
@@ -205,7 +203,6 @@ fn a_price_and_its_oas_give_the_same_risk() {
     let market = market(0.03, 0.4, DayCount::Act365F);
     let mut by_price = loan(99.0);
     let model = &mut by_price.instrument_pricing_overrides.model_config;
-    model.tree_steps = Some(28);
     model.hazard_sigma = Some(0.02);
     model.call_rate = Some(CallRateModel {
         base_rate: 0.22,
@@ -233,7 +230,6 @@ fn a_loan_called_at_settlement_at_its_quoted_oas_has_no_rate_risk() {
     let quotes = &mut called.instrument_pricing_overrides.market_quotes;
     quotes.quoted_clean_price_pct = None;
     quotes.quoted_oas = Some(0.01);
-    called.instrument_pricing_overrides.model_config.tree_steps = Some(28);
     called.settlement_days = 0;
     let dv01 = metrics(&called, &[MetricId::Dv01]).expect("DV01")[0];
     assert_eq!(dv01, 0.0);

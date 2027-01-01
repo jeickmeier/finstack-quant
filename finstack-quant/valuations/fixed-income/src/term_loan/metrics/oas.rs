@@ -155,7 +155,7 @@ mod tests {
         model.hw1f_mean_reversion = Some(0.0);
         model.hazard_sigma = Some(0.02);
         model.hazard_mean_reversion = Some(0.0);
-        model.tree_steps = Some(20);
+        model.substeps_per_day = Some(1);
         loan.instrument_pricing_overrides
             .market_quotes
             .quoted_clean_price_pct = Some(99.0);

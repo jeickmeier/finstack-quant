@@ -203,6 +203,16 @@ impl TrsReturnModel for FiIndexReturnModel<'_> {
         // On a market that knows later resets, a completed period settles on its
         // recorded levels. It may project while it is neither paid nor recorded.
         let known = context.get_information_date(inputs.as_of);
+        let first_reset = self.trs.schedule.reset_date_for(self.trs.schedule.start)?;
+        let observed_start_level = |date: Date| -> Result<Option<f64>> {
+            if let Some(level) = recorded(date)? {
+                return Ok(Some(level));
+            }
+            if date == first_reset {
+                return Ok(self.trs.initial_level);
+            }
+            Ok(None)
+        };
         let completed = period_end <= inputs.as_of
             || (period_end <= known
                 && (recorded(period_end)?.is_some()
@@ -210,7 +220,10 @@ impl TrsReturnModel for FiIndexReturnModel<'_> {
         if completed {
             return Ok(fixing(period_end)? / fixing(period_start)? - 1.0);
         }
-        if t_start < 0.0 {
+        // Rec 16 §2: with an authoritative start level (including on as_of == period_start
+        // or a binding first observation already known before its date) and an eligible
+        // unresolved end, carry the live index level I_V from as_of to period_end on ACT/365F.
+        if t_start < 0.0 || observed_start_level(period_start)?.is_some() {
             let reset_level = fixing(period_start)?;
             let index_level = extract_index_level(self.trs, context)?;
             let index_yield = extract_index_yield(self.trs, context)?;
