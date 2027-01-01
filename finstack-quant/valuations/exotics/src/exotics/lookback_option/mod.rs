@@ -38,4 +38,4 @@ pub(crate) mod metrics;
 pub(crate) mod pricer;
 pub(crate) mod types;
 
-pub use types::{LookbackOption, LookbackOptionBuilder, LookbackType};
+pub use types::{FlatCarryPolicy, LookbackOption, LookbackOptionBuilder, LookbackType};

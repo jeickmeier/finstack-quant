@@ -65,8 +65,13 @@ fn down_and_out_call(expiry: Date, strike: f64, barrier: f64) -> BarrierOption {
         rebate: None,
         rebate_timing: None,
         option_type: OptionType::Call,
+        position: finstack_quant_valuations_core::instruments::Position::Long,
         barrier_type: BarrierType::DownAndOut,
         expiry,
+        payment_date: None,
+        payment_status: None,
+        flat_carry_policy: FlatCarryPolicy::ExactConstant,
+        pde_config: None,
         observed_barrier_breached: None,
         monitoring_start_date: Some(date(2024, 1, 1)),
         at_hit_payment: None,
@@ -276,7 +281,8 @@ fn analytical_pricer_adds_reiner_rubinstein_rebate_value() {
 fn expired_barrier_paths_cover_knock_in_and_knock_out_matrix() {
     let curves = MarketContext::new()
         .insert_price("SPX", MarketScalar::unitless(120.0).expect("valid scalar"));
-    let base = down_and_out_call(date(2024, 7, 1), 100.0, 80.0);
+    let mut base = down_and_out_call(date(2024, 7, 1), 100.0, 80.0);
+    base.payment_status = Some(PaymentDisposition::Pending);
 
     let knocked_out = BarrierOption {
         rebate: Some(Money::from((3_i64, Currency::USD))),
@@ -630,8 +636,13 @@ fn barrier_uao_degenerate_matches_bs() {
         rebate: None,
         rebate_timing: None,
         option_type: OptionType::Call,
+        position: finstack_quant_valuations_core::instruments::Position::Long,
         barrier_type: BarrierType::UpAndOut,
         expiry,
+        payment_date: None,
+        payment_status: None,
+        flat_carry_policy: FlatCarryPolicy::ExactConstant,
+        pde_config: None,
         observed_barrier_breached: None,
         monitoring_start_date: Some(as_of),
         at_hit_payment: None,
@@ -699,6 +710,7 @@ fn expired_barrier_rejects_foreign_currency_spot_price() {
     );
     let alive_knock_out = BarrierOption {
         observed_barrier_breached: Some(false),
+        payment_status: Some(PaymentDisposition::Pending),
         ..down_and_out_call(expiry, 100.0, 80.0)
     };
     let err = price_expired_barrier(&alive_knock_out, &curves, expiry).expect_err("ccy");
@@ -746,4 +758,131 @@ fn gbm_mc_publishes_stderr_scaling_with_paths() {
     assert!(coarse > 0.0 && fine > 0.0, "stderr {coarse}, {fine}");
     let ratio = coarse / fine;
     assert!((1.8..=2.2).contains(&ratio), "stderr ratio {ratio}");
+}
+
+#[test]
+fn barrier_analytical_and_fd_greeks_require_explicit_flat_proxy_on_non_flat_curve() {
+    use finstack_quant_valuations_core::instruments::PricingOptions;
+    use finstack_quant_valuations_core::metrics::MetricId;
+
+    let as_of = date(2025, 1, 1);
+    let expiry = date(2026, 1, 1);
+    let non_flat = DiscountCurve::builder("USD_DISC")
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .knots([(0.0, 1.0), (0.5, 0.995), (1.0, 0.90)])
+        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Flat)
+        .build()
+        .expect("non-flat curve");
+    let mkt = market(as_of, 100.0, 0.2, 0.0, 0.0)
+        .insert(non_flat)
+        .expect("insert non-flat");
+
+    let mut opt = down_and_out_call(expiry, 100.0, 85.0);
+    opt.monitoring_start_date = Some(as_of);
+
+    // Analytical pricer rejects non-flat curve under default ExactConstant.
+    let err = opt
+        .value(&mkt, as_of)
+        .expect_err("non-flat analytical must fail");
+    assert!(err.to_string().contains("terminal_matched_proxy"), "{err}");
+
+    // compute_continuous_fd_greeks also rejects non-flat curve without explicit election.
+    let bumps = finstack_quant_valuations_core::instruments::GreekBumps {
+        spot_bump_decimal: 0.01,
+        vol_bump_decimal: 0.01,
+        rate_bump_bp: 1.0,
+    };
+    let fd_err = compute_continuous_fd_greeks(&opt, &mkt, as_of, bumps, None)
+        .expect_err("non-flat fd greeks must fail");
+    assert!(
+        fd_err.to_string().contains("terminal_matched_proxy"),
+        "{fd_err}"
+    );
+
+    // Explicit TerminalMatchedProxy succeeds for both pricing and FD Greeks.
+    opt.flat_carry_policy = FlatCarryPolicy::TerminalMatchedProxy;
+    let res = opt
+        .price_with_metrics(&mkt, as_of, &[MetricId::Delta], PricingOptions::default())
+        .expect("proxy succeeds");
+    assert!(res.value.amount() > 0.0);
+    assert!(res.metric(MetricId::Delta).expect("delta") > 0.0);
+}
+
+#[test]
+fn barrier_position_payment_date_and_earned_intrinsic_cashflow_schedule() {
+    use finstack_quant_cashflows::CashflowScheduleSource;
+    use finstack_quant_cashflows::builder::CashflowRepresentation;
+    use finstack_quant_core::cashflow::CFKind;
+    use finstack_quant_valuations_core::instruments::Position;
+
+    // Separate payment_date scales live continuous barrier value by DF(payment)/DF(expiry),
+    // and Position::Short negates PV cleanly.
+    let as_of = date(2025, 1, 1);
+    let expiry = date(2025, 9, 21); // 263 / 365
+    let payment = date(2025, 10, 21); // +30 days
+    let rate = 0.042;
+    let mkt = market(as_of, 105.0, 0.24, rate, 0.017);
+    let mut ko = down_and_out_call(expiry, 104.0, 92.0);
+    ko.option_type = OptionType::Put;
+    ko.quantity = 850.0;
+    ko.monitoring_start_date = Some(as_of);
+
+    let pv_at_expiry = ko.value(&mkt, as_of).expect("expiry-paid pv").amount();
+    let mut ko_delayed = ko.clone();
+    ko_delayed.payment_date = Some(payment);
+    let pv_delayed = ko_delayed.value(&mkt, as_of).expect("delayed pv").amount();
+    let ratio = mkt
+        .get_discount("USD_DISC")
+        .expect("disc")
+        .df_between_dates(as_of, payment)
+        .expect("df_pay")
+        / mkt
+            .get_discount("USD_DISC")
+            .expect("disc")
+            .df_between_dates(as_of, expiry)
+            .expect("df_exp");
+    assert!((pv_delayed - pv_at_expiry * ratio).abs() < 1e-10);
+
+    let mut short_ko = ko_delayed.clone();
+    short_ko.position = Position::Short;
+    let pv_short = short_ko.value(&mkt, as_of).expect("short pv").amount();
+    assert!((pv_short + pv_delayed).abs() < 1e-10);
+
+    // Earned intrinsic cash exported in raw_cashflow_schedule at/after expiry:
+    let mut earned = ko_delayed;
+    earned.observed_barrier_breached = Some(false);
+    earned.expiry_fixing = Some(98.0); // put intrinsic = (104 - 98) * 850 = 5,100 USD
+    let post_as_of = date(2025, 10, 1);
+    let sched = earned
+        .raw_cashflow_schedule(&MarketContext::new(), post_as_of)
+        .expect("earned intrinsic post-expiry schedule");
+    assert_eq!(
+        sched.get_meta().representation,
+        CashflowRepresentation::Contractual
+    );
+    let flows = sched.get_flows();
+    assert_eq!(flows.len(), 1);
+    assert_eq!(flows[0].get_date(), payment);
+    assert_eq!(flows[0].get_kind(), CFKind::DerivativeSettlement);
+    assert!((flows[0].get_amount().amount() - 5_100.0).abs() < 1e-9);
+
+    // Short position negates the earned intrinsic settlement row.
+    earned.position = Position::Short;
+    let short_sched = earned
+        .raw_cashflow_schedule(&MarketContext::new(), post_as_of)
+        .expect("short earned schedule");
+    assert!((short_sched.get_flows()[0].get_amount().amount() + 5_100.0).abs() < 1e-9);
+
+    // Discharged on payment date returns NoResidual.
+    earned.payment_status = Some(PaymentDisposition::Discharged);
+    let disch = earned
+        .raw_cashflow_schedule(&MarketContext::new(), payment)
+        .expect("discharged schedule");
+    assert_eq!(
+        disch.get_meta().representation,
+        CashflowRepresentation::NoResidual
+    );
+    assert!(disch.get_flows().is_empty());
 }

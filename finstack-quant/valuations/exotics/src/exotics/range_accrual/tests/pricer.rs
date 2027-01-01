@@ -184,6 +184,7 @@ fn spot_and_volatility_greeks_match_fixed_strike_references_in_native_units() {
     let as_of = date(2024, 1, 1);
     let curves = market(as_of);
     let mut inst = RangeAccrual::example().expect("range accrual");
+    inst.static_replication_bandwidth = Some(1e-4);
     inst.terms.lower_bound = 0.92;
     inst.terms.upper_bound = 1.15;
     inst.instrument_pricing_overrides
@@ -196,16 +197,16 @@ fn spot_and_volatility_greeks_match_fixed_strike_references_in_native_units() {
         .price_with_metrics(&curves, as_of, &RANGE_GREEKS, PricingOptions::default())
         .expect("range greeks");
 
-    // Offline digital call spreads with width 1 bp of strike, corridor
-    // 92..115, Act/365F, 2% dividend and 20% volatility. Spot changes
-    // of 0.75 USD and volatility changes of half a point. Values per
-    // USD spot unit or vol point, in the order declared by RANGE_GREEKS.
+    // Offline outer call spreads [L(1-b), L] and [U, U(1+b)] with bandwidth
+    // b = 1e-4, corridor 92..115, Act/365F, 2% dividend and 20% volatility.
+    // Spot changes of 0.75 USD and volatility changes of half a point.
+    // Values per USD spot unit or vol point, in the order declared by RANGE_GREEKS.
     let expected: [f64; 5] = [
-        71.92147105340639,
-        -22.857153396439067,
-        -159.28362446971914,
-        -3.9710571242922015,
-        9.084928876261984,
+        71.90733974756161,
+        -22.85332588871663,
+        -159.29824405475847,
+        -3.9673388909177447,
+        9.081902662168432,
     ];
     for (id, reference) in RANGE_GREEKS.into_iter().zip(expected) {
         let actual = result.metric(id.clone()).expect("requested metric");
@@ -551,17 +552,22 @@ fn deterministic_range_boundaries_are_inclusive_without_changing_stochastic_smil
         .expect("surface");
     inst.terms.lower_bound = 100.0;
     inst.terms.upper_bound = 110.0;
+    inst.static_replication_bandwidth = Some(0.01);
     inst.instrument_pricing_overrides
         .model_config
         .vol_surface_extrapolation =
         finstack_quant_valuations_core::instruments::pricing_overrides::VolSurfaceExtrapolation::Clamp;
-    let smile_price = compute_pv(&inst, &curves.clone().insert_surface(smile), as_of)
-        .expect("smile price")
-        .amount();
-    assert!(
-        smile_price < 45_500.0,
-        "isolated zero quote incorrectly paid full coupon"
+    // The [0.2, 0.0, 0.2] smile has C(100)=0 < C(110)>0 (monotonicity/convexity arbitrage),
+    // so it must NOT trigger the deterministic full-coupon branch and must be rejected.
+    let smile_err = compute_pv(&inst, &curves.clone().insert_surface(smile), as_of).expect_err(
+        "isolated zero ATM quote with positive wing vol is arbitrage and must not pay full coupon",
     );
+    assert!(
+        smile_err.to_string().contains("monotonicity")
+            || smile_err.to_string().contains("convexity"),
+        "unexpected error: {smile_err}"
+    );
+    inst.static_replication_bandwidth = Some(1e-6);
     inst.instrument_pricing_overrides
         .market_quotes
         .implied_volatility = Some(1e-4);
@@ -616,6 +622,7 @@ fn equal_model_time_range_observations_use_their_own_dated_forward() {
 fn positive_vol_quanto_range_matches_lognormal_probability() {
     let as_of = date(2025, 1, 1);
     let mut inst = deterministic_range(as_of);
+    inst.static_replication_bandwidth = Some(1e-4);
     inst.terms.lower_bound = 100.0;
     inst.terms.upper_bound = 120.0;
     inst.terms.div_yield_id = Some("SPX-DIV".into());
@@ -669,11 +676,22 @@ fn positive_vol_quanto_range_matches_lognormal_probability() {
             }
         },
     };
-    // Offline lognormal interval probability with quanto drift, 182/360
-    // years, 0.90 payment DF and binomial sampling SE for 40,000 paths.
-    for (correlation, expected, sampling_stderr) in [
-        (-0.6, 19161.316572337273, 112.32584867874566),
-        (0.6, 17909.62282292263, 111.14554070942619),
+    // Offline lognormal interval probability and b=1e-4 outer collar values
+    // with quanto drift, 182/360 years, 0.90 payment DF and binomial sampling
+    // SE for 40,000 paths.
+    for (correlation, expected_outer, expected_mc, sampling_stderr) in [
+        (
+            -0.6,
+            19_170.837_786_923_286,
+            19_161.316_572_337_273,
+            112.32584867874566,
+        ),
+        (
+            0.6,
+            17_918.705_445_483_574,
+            17_909.622_822_922_63,
+            111.14554070942619,
+        ),
     ] {
         inst.terms.quanto = Some(
             finstack_quant_valuations_core::instruments::QuantoSpec::new(
@@ -711,16 +729,16 @@ fn positive_vol_quanto_range_matches_lognormal_probability() {
             .expect("quanto analytical")
             .amount();
         assert!(
-            (analytical - expected).abs() < 0.01,
-            "rho={correlation}: analytic={analytical}, expected={expected}"
+            (analytical - expected_outer).abs() < 1e-4,
+            "rho={correlation}: analytic={analytical}, expected={expected_outer}"
         );
         let mc = pricer
             .price_internal(&inst, &curves, as_of)
             .expect("quanto MC")
             .amount();
         assert!(
-            (mc - expected).abs() < 5.0 * sampling_stderr,
-            "rho={correlation}: MC={mc}, expected={expected}, binomial stderr={sampling_stderr}"
+            (mc - expected_mc).abs() < 5.0 * sampling_stderr,
+            "rho={correlation}: MC={mc}, expected={expected_mc}, binomial stderr={sampling_stderr}"
         );
     }
 }
@@ -801,6 +819,7 @@ fn static_replication_is_scale_invariant_across_spx_and_jpy_usd() {
             .insert_price("SPX-DIV", MarketScalar::unitless(0.0).expect("div"));
 
         let mut inst = RangeAccrual::example().expect("example");
+        inst.static_replication_bandwidth = Some(1e-4);
         inst.terms.start_date = as_of;
         inst.terms.observation_dates = vec![obs];
         inst.terms.payment_date = Some(obs);
@@ -901,34 +920,37 @@ fn seasoned_market(as_of: Date, spot: f64) -> MarketContext {
 fn relative_band_stays_at_the_inception_level_when_spot_moves() {
     let as_of = date(2025, 1, 1);
     let mut inst = seasoned_relative_range();
+    inst.static_replication_bandwidth = Some(1e-4);
     inst.instrument_pricing_overrides = inst
         .instrument_pricing_overrides
         .clone()
         .with_mc_paths(40_000);
-    // Offline 50-digit lognormal probabilities of [87.5, 112.5] at one and two
-    // years: 20% volatility, 2% dividend yield, discount factors .97 and .94.
-    // USD 100,000 at 8% over 1,096/365 years, history one of two, paid at two
-    // years. The documented 1 bp call spreads differ from these digitals by
-    // less than 0.00001.
+    // Offline outer collar (b = 1e-4) and exact lognormal probabilities of
+    // [87.5, 112.5] at one and two years: 20% volatility, 2% dividend yield,
+    // discount factors .97 and .94. USD 100,000 at 8% over 1,096/365 years,
+    // history one of two, paid at two years.
     // One path has a standard deviation of at most 4,153, so the 40,000-path
     // tolerance is four standard errors. A band rescaled to spot would give
     // 10,235.27 in both cases.
-    for (spot, expected) in [(85.0, 9_247.581_006_902_25), (130.0, 8_239.933_105_864_386)] {
+    for (spot, expected_outer, expected_mc) in [
+        (85.0, 9_248.951_457_625_34, 9_247.581_006_902_25),
+        (130.0, 8_240.991_917_431_964, 8_239.933_105_864_386),
+    ] {
         let curves = seasoned_market(as_of, spot);
         let analytic = compute_pv(&inst, &curves, as_of)
             .expect("static replication")
             .amount();
         assert!(
-            (analytic - expected).abs() < 1e-3,
-            "spot {spot}: static {analytic} vs {expected}"
+            (analytic - expected_outer).abs() < 1e-5,
+            "spot {spot}: static {analytic} vs {expected_outer}"
         );
         let simulated = RangeAccrualMcPricer::new()
             .price_internal(&inst, &curves, as_of)
             .expect("Monte Carlo")
             .amount();
         assert!(
-            (simulated - expected).abs() < 84.0,
-            "spot {spot}: Monte Carlo {simulated} vs {expected}"
+            (simulated - expected_mc).abs() < 84.0,
+            "spot {spot}: Monte Carlo {simulated} vs {expected_mc}"
         );
     }
 }
@@ -983,15 +1005,176 @@ fn theta_tests_a_crossed_observation_against_the_inception_band() {
 }
 
 #[test]
-fn static_replication_rejects_non_positive_call_spread_width() {
+fn static_replication_rejects_non_representable_call_spread_width() {
     let as_of = date(2025, 1, 1);
     let mut inst = deterministic_range(as_of);
-    inst.terms.lower_bound = 1e-13;
-    inst.terms.upper_bound = 2e-13;
+    inst.static_replication_bandwidth = Some(1e-17);
     let err = compute_pv(&inst, &market(as_of), as_of)
-        .expect_err("non-positive call-spread width must error instead of binary fallback");
+        .expect_err("non-representable outer call-spread width must error");
     assert!(
-        err.to_string().contains("call-spread width"),
+        err.to_string().contains("not representable"),
         "unexpected error: {err}"
     );
+}
+
+#[test]
+fn outer_call_spread_matches_accepted_record_calculations_and_rejects_convexity_arbitrage() {
+    use finstack_quant_core::dates::DayCount;
+
+    // Accepted record `asset-range-accrual.md` independent calculations:
+    // F = 100, T = 0.5, vol = 0.20, band = [95, 105]
+    // Outer collar weights:
+    //   b = 0.01  -> 0.30226723114124
+    //   b = 0.005 -> 0.28921165634651
+    // Convexity arbitrage check: changing only lower-limit vol (K=95) to 0.21 at b=0.01
+    // yields slopes (0.35717832, 0.49927858, 0.32604728), violating convexity despite s0 - s2 in [0, 1].
+    let as_of = date(2025, 1, 1);
+    let obs = date(2025, 7, 2); // 182 days -> use 182.5/365 or exact 0.5 via Act360 (180 days)!
+    let obs_180 = date(2025, 6, 30); // 180 / 360 = 0.5 exact!
+    let curve = DiscountCurve::builder("USD-OIS")
+        .base_date(as_of)
+        .day_count(DayCount::Act360)
+        .knots([(0.0, 1.0), (1.0, 1.0)])
+        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Flat)
+        .build()
+        .expect("flat zero curve");
+    let flat_surface = VolSurface::builder("SPX-VOL")
+        .secondary_axis(VolSurfaceAxis::Strike)
+        .quote_type(VolQuoteType::BlackLognormal)
+        .interpolation_mode(VolInterpolationMode::Vol)
+        .expiries(&[0.25, 0.5, 1.0])
+        .secondary_values(&[90.0, 94.05, 95.0, 105.0, 106.05, 110.0])
+        .row(&[0.20, 0.20, 0.20, 0.20, 0.20, 0.20])
+        .row(&[0.20, 0.20, 0.20, 0.20, 0.20, 0.20])
+        .row(&[0.20, 0.20, 0.20, 0.20, 0.20, 0.20])
+        .build()
+        .expect("flat surface");
+    let mkt = MarketContext::new()
+        .insert(curve.clone())
+        .expect("curve")
+        .insert_surface(flat_surface)
+        .insert_price(
+            "SPX-SPOT",
+            MarketScalar::unitless(100.0).expect("valid scalar"),
+        )
+        .insert_price(
+            "SPX-DIV",
+            MarketScalar::unitless(0.0).expect("valid scalar"),
+        );
+
+    let mut inst = RangeAccrual::example().expect("example");
+    inst.terms.start_date = date(2024, 7, 5); // 360 days before 2025-06-30 -> Act360 accrual = 1.0
+    inst.terms.day_count = DayCount::Act360;
+    inst.terms.observation_dates = vec![obs_180];
+    inst.terms.payment_date = Some(obs_180);
+    inst.terms.bounds_type = crate::exotics::range_accrual::BoundsType::Absolute;
+    inst.terms.initial_level = None;
+    inst.terms.lower_bound = 95.0;
+    inst.terms.upper_bound = 105.0;
+    inst.terms.notional = Money::from((1_i64, Currency::USD));
+    inst.terms.coupon_rate = 1.0;
+
+    // Missing explicit bandwidth must error.
+    inst.static_replication_bandwidth = None;
+    let err = compute_pv(&inst, &mkt, as_of).expect_err("missing bandwidth must fail");
+    assert!(
+        err.to_string().contains("static_replication_bandwidth"),
+        "{err}"
+    );
+
+    // Exact match to independent calculations at b = 0.01 and b = 0.005.
+    let _ = obs;
+    for (b, expected) in [(0.01, 0.302_267_231_141_24), (0.005, 0.289_211_656_346_51)] {
+        inst.static_replication_bandwidth = Some(b);
+        let pv = compute_pv(&inst, &mkt, as_of).expect("outer collar pv");
+        assert!(
+            (pv.amount() - expected).abs() < 1e-11,
+            "b={b}: got {}, expected {expected}",
+            pv.amount()
+        );
+    }
+
+    // Convexity violation: raise only lower-limit vol (K = 95) to 0.21 at b = 0.01.
+    let arb_surface = VolSurface::builder("SPX-VOL")
+        .secondary_axis(VolSurfaceAxis::Strike)
+        .quote_type(VolQuoteType::BlackLognormal)
+        .interpolation_mode(VolInterpolationMode::Vol)
+        .expiries(&[0.25, 0.5, 1.0])
+        .secondary_values(&[90.0, 94.05, 95.0, 105.0, 106.05, 110.0])
+        .row(&[0.20, 0.20, 0.21, 0.20, 0.20, 0.20])
+        .row(&[0.20, 0.20, 0.21, 0.20, 0.20, 0.20])
+        .row(&[0.20, 0.20, 0.21, 0.20, 0.20, 0.20])
+        .build()
+        .expect("arb surface");
+    let arb_mkt = MarketContext::new()
+        .insert(curve)
+        .expect("curve")
+        .insert_surface(arb_surface)
+        .insert_price(
+            "SPX-SPOT",
+            MarketScalar::unitless(100.0).expect("valid scalar"),
+        )
+        .insert_price(
+            "SPX-DIV",
+            MarketScalar::unitless(0.0).expect("valid scalar"),
+        );
+    inst.static_replication_bandwidth = Some(0.01);
+    let arb_err = compute_pv(&inst, &arb_mkt, as_of)
+        .expect_err("convexity-violating smile must be rejected, not clamped");
+    assert!(
+        arb_err.to_string().contains("convexity"),
+        "unexpected error: {arb_err}"
+    );
+}
+
+#[test]
+fn range_accrual_position_authority_and_floating_accrual_schedule() {
+    use finstack_quant_cashflows::CashflowScheduleSource;
+    use finstack_quant_core::cashflow::CFKind;
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_valuations_core::instruments::Position;
+
+    let as_of = date(2025, 1, 1);
+    let mut inst = RangeAccrual::example().expect("example");
+    inst.terms.start_date = date(2024, 1, 1);
+    inst.terms.observation_dates = vec![date(2024, 7, 1), date(2024, 12, 31)];
+    inst.terms.payment_date = Some(date(2025, 1, 15));
+    inst.terms.day_count = DayCount::Act365F;
+    inst.terms.coupon_rate = 0.08;
+    inst.terms.notional = Money::from((100_000_i64, Currency::USD));
+    inst.terms.past_observations_in_range = Some(1);
+    inst.terms.total_past_observations = Some(2);
+    inst.payment_status = Some(PaymentDisposition::Pending);
+
+    // Missing observation_authority with historical tallies is rejected.
+    let mut missing_auth = inst.clone();
+    missing_auth.observation_authority = None;
+    assert!(missing_auth.validate().is_err());
+
+    let curves = market(as_of);
+    let long_pv = compute_pv(&inst, &curves, as_of).expect("long pv").amount();
+    let mut short_inst = inst.clone();
+    short_inst.position = Position::Short;
+    let short_pv = compute_pv(&short_inst, &curves, as_of)
+        .expect("short pv")
+        .amount();
+    assert!((long_pv + short_pv).abs() < 1e-12);
+    assert!(short_pv < 0.0);
+
+    // Floating row attaches CashFlowAccrual context and respects holder position sign.
+    let sched = short_inst
+        .raw_cashflow_schedule(&curves, as_of)
+        .expect("short floating schedule");
+    let flows = sched.get_flows();
+    assert_eq!(flows.len(), 1);
+    assert_eq!(flows[0].get_kind(), CFKind::Floating);
+    assert!((flows[0].get_amount().amount() + 4_000.0).abs() < 1e-9);
+    let accrual = flows[0]
+        .get_accrual()
+        .as_ref()
+        .expect("CashFlowAccrual must be attached on CFKind::Floating");
+    assert_eq!(accrual.get_start(), date(2024, 1, 1));
+    assert_eq!(accrual.get_end(), date(2024, 12, 31));
+    assert_eq!(accrual.get_day_count(), DayCount::Act365F);
 }

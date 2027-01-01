@@ -7,9 +7,11 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{BarrierType, PayoutTiming};
 use finstack_quant_models::types::OptionType;
-use finstack_quant_valuations_core::instruments::{Instrument, Monitoring};
+use finstack_quant_valuations_core::instruments::{Instrument, Monitoring, Position};
 use finstack_quant_valuations_core::pricer::{InstrumentType, ModelKey, PricerKey};
-use finstack_quant_valuations_exotics::exotics::barrier_option::BarrierOption;
+use finstack_quant_valuations_exotics::exotics::barrier_option::{
+    BarrierOption, BarrierPdeConfig, FlatCarryPolicy,
+};
 use time::macros::date;
 
 const AS_OF: Date = date!(2026 - 04 - 30);
@@ -31,8 +33,20 @@ fn option(seasoned: bool) -> BarrierOption {
         rebate: Some(Money::new(3.0, Currency::USD).expect("rebate")),
         rebate_timing: Some(PayoutTiming::AtExpiry),
         option_type: OptionType::Call,
+        position: Position::Long,
         barrier_type: BarrierType::UpAndIn,
         expiry: EXPIRY,
+        payment_date: None,
+        payment_status: None,
+        flat_carry_policy: FlatCarryPolicy::ExactConstant,
+        pde_config: Some(BarrierPdeConfig {
+            space_points: 200,
+            time_steps: 100,
+            truncation_std_devs: 5.0,
+            min_truncation_half_width: 0.5,
+            grid_concentration: 0.1,
+            max_grid_work: 50_000_000,
+        }),
         monitoring_start_date: Some(AS_OF),
         at_hit_payment: None,
         observed_barrier_breached: None,

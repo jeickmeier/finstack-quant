@@ -21,7 +21,7 @@
 //! use the same wide spatial domain. Independent closed-form and observation-
 //! date checks establish the numerical accuracy of each calculation.
 
-use crate::exotics::barrier_option::types::BarrierOption;
+use crate::exotics::barrier_option::types::{BarrierOption, BarrierPdeConfig};
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
@@ -50,6 +50,9 @@ struct BarrierPde<'a> {
     maturity: f64,
     /// Knock-out rebate per unit with its payment timing; `None` without one.
     rebate: Option<(f64, PayoutTiming)>,
+    /// Expiry-to-payment discount factor (`DF(as_of, payment_date) / DF(as_of, expiry)`),
+    /// scaling terminal intrinsic and deferred (`AtExpiry`) rebates.
+    pay_ratio: f64,
     terminal_cash: Option<f64>,
     continuous: bool,
     next_observation: Option<f64>,
@@ -61,7 +64,7 @@ impl BarrierPde<'_> {
             None => 0.0,
             Some((rebate, PayoutTiming::AtHit)) => rebate,
             Some((rebate, PayoutTiming::AtExpiry)) => {
-                rebate * (-self.rate * (self.maturity - time)).exp()
+                rebate * self.pay_ratio * (-self.rate * (self.maturity - time)).exp()
             }
         }
     }
@@ -87,7 +90,8 @@ impl PdeProblem1D for BarrierPde<'_> {
     }
     fn terminal_condition(&self, x: f64) -> f64 {
         self.terminal_cash
-            .unwrap_or_else(|| self.vanilla.terminal_condition(x))
+            .map(|c| c * self.pay_ratio)
+            .unwrap_or_else(|| self.vanilla.terminal_condition(x) * self.pay_ratio)
     }
 
     fn lower_boundary(&self, time: f64) -> BoundaryCondition {
@@ -97,9 +101,11 @@ impl PdeProblem1D for BarrierPde<'_> {
             return BoundaryCondition::Dirichlet(value);
         }
         if let Some(cash) = self.terminal_cash {
-            BoundaryCondition::Dirichlet(cash * (-self.rate * (self.maturity - time)).exp())
+            BoundaryCondition::Dirichlet(
+                cash * self.pay_ratio * (-self.rate * (self.maturity - time)).exp(),
+            )
         } else {
-            self.vanilla.lower_boundary(time)
+            scale_boundary(self.vanilla.lower_boundary(time), self.pay_ratio)
         }
     }
 
@@ -110,14 +116,26 @@ impl PdeProblem1D for BarrierPde<'_> {
             return BoundaryCondition::Dirichlet(value);
         }
         if let Some(cash) = self.terminal_cash {
-            BoundaryCondition::Dirichlet(cash * (-self.rate * (self.maturity - time)).exp())
+            BoundaryCondition::Dirichlet(
+                cash * self.pay_ratio * (-self.rate * (self.maturity - time)).exp(),
+            )
         } else {
-            self.vanilla.upper_boundary(time)
+            scale_boundary(self.vanilla.upper_boundary(time), self.pay_ratio)
         }
     }
 
     fn is_time_homogeneous(&self) -> bool {
         false
+    }
+}
+
+fn scale_boundary(bc: BoundaryCondition, scale: f64) -> BoundaryCondition {
+    match bc {
+        BoundaryCondition::Dirichlet(v) => BoundaryCondition::Dirichlet(v * scale),
+        BoundaryCondition::Neumann(v) => BoundaryCondition::Neumann(v * scale),
+        BoundaryCondition::Linear
+        | BoundaryCondition::LinearInExp
+        | BoundaryCondition::Degenerate => bc,
     }
 }
 
@@ -129,35 +147,24 @@ const DAMPING_IMPLICIT_STEPS: usize = 2;
 
 /// Minimum number of time steps between consecutive barrier observations:
 /// the damped Crank-Nicolson implicit steps that damp the re-introduced barrier jump
-/// plus Crank-Nicolson steps after them. On a daily-monitored one-year
-/// up-and-out call at a fixed 3,201-node grid the time error falls by about
-/// four per step doubling (0.24% at 4 steps, 0.06% at 8, none visible at 32),
-/// so 16 steps leave it near 0.015%; at 1,601 nodes with 16 steps the price
-/// is within 0.001% of an independent quadrature.
+/// plus Crank-Nicolson steps after them.
 const MIN_STEPS_PER_OBSERVATION_INTERVAL: usize = 16;
-
-/// Sinh concentration intensity of the discrete-monitoring grid around the
-/// barrier.
-const DISCRETE_GRID_INTENSITY: f64 = 0.1;
 
 /// Grid nodes per diffusion length `sigma * sqrt(dt)` of the shortest
 /// observation interval at the barrier of the discrete-monitoring grid.
 const DISCRETE_BARRIER_NODES_PER_DIFFUSION_LENGTH: f64 = 4.0;
 
 /// Barrier option pricer using a 1D PDE (damped Crank-Nicolson startup + Crank-Nicolson)
-/// with barrier enforcement.
+/// with explicit caller-supplied mesh, truncation, and work controls.
 ///
 /// European exercise only. Continuous barriers impose rebate boundary values;
 /// discrete barriers enforce observation-date events. Knock-in value is the
 /// vanilla minus zero-rebate knock-out value plus the discounted no-hit rebate.
-pub(crate) struct BarrierOptionPdePricer {
-    /// Number of spatial grid points; for discrete monitoring a floor that
-    /// the grid raises to resolve the shortest observation interval.
-    space_points: usize,
-    /// Number of time steps; for discrete monitoring it caps the step length
-    /// at `maturity / time_steps`, with at least
-    /// [`MIN_STEPS_PER_OBSERVATION_INTERVAL`] steps per observation interval.
-    time_steps: usize,
+#[derive(Default)]
+pub struct BarrierOptionPdePricer {
+    /// Optional pricer-level PDE controls. When `None`, the instrument's
+    /// `BarrierOption::pde_config` must supply explicit controls.
+    config: Option<BarrierPdeConfig>,
 }
 
 struct KnockOutPdeInputs {
@@ -172,6 +179,8 @@ struct KnockOutPdeInputs {
     barrier_is_upper: bool,
     /// Knock-out rebate per unit with its payment timing; `None` without one.
     rebate: Option<(f64, PayoutTiming)>,
+    /// Expiry-to-payment discount ratio (`DF(as_of, due) / DF(as_of, expiry)`).
+    pay_ratio: f64,
     terminal_cash: Option<f64>,
     observation_times: Option<Vec<f64>>,
 }
@@ -184,18 +193,50 @@ struct VanillaPdeInputs {
     sigma: f64,
     maturity: f64,
     is_call: bool,
+    pay_ratio: f64,
 }
 
-impl Default for BarrierOptionPdePricer {
-    fn default() -> Self {
-        Self {
-            space_points: 200,
-            time_steps: 100,
-        }
+fn check_pde_work(
+    nodes: usize,
+    steps: usize,
+    max_grid_work: usize,
+) -> std::result::Result<(), PricingError> {
+    let work = nodes.checked_mul(steps).ok_or_else(|| {
+        PricingError::invalid_input_with_context(
+            "barrier PDE grid work count overflows usize",
+            PricingErrorContext::default(),
+        )
+    })?;
+    if work > max_grid_work {
+        return Err(PricingError::invalid_input_with_context(
+            format!(
+                "barrier PDE grid work ({nodes} nodes × {steps} steps = {work}) exceeds max_grid_work ({max_grid_work})"
+            ),
+            PricingErrorContext::default(),
+        ));
     }
+    Ok(())
 }
 
 impl BarrierOptionPdePricer {
+    /// Create a new barrier option PDE pricer with explicit caller-supplied mesh,
+    /// truncation, and work-limit controls.
+    ///
+    /// # Arguments
+    ///
+    /// * `config` - Validated spatial node count, time steps, log-spot truncation
+    ///   bounds, sinh concentration, and maximum grid-work budget.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if any field of `config` is out of domain.
+    pub fn new(config: BarrierPdeConfig) -> finstack_quant_core::Result<Self> {
+        config.validate()?;
+        Ok(Self {
+            config: Some(config),
+        })
+    }
+
     /// Raw full-precision present value via the 1D PDE with barrier enforcement.
     fn price_raw_internal(
         &self,
@@ -210,6 +251,13 @@ impl BarrierOptionPdePricer {
         {
             return Ok(value.amount());
         }
+        let cfg = inst.pde_config.or(self.config).ok_or_else(|| {
+            wrap(finstack_quant_core::Error::Validation(format!(
+                "BarrierOption '{}' PDE pricer requires explicit pde_config (mesh, truncation, and work controls)",
+                inst.id
+            )))
+        })?;
+        cfg.validate().map_err(wrap)?;
         if matches!(
             inst.monitoring,
             finstack_quant_valuations_core::instruments::Monitoring::Continuous
@@ -220,7 +268,9 @@ impl BarrierOptionPdePricer {
             )));
         }
         let bs_inputs = super::pricer::collect_barrier_inputs(inst, market, as_of)?;
-        if let Some(value) = super::pricer::vanilla_value(inst, as_of, &bs_inputs).map_err(wrap)? {
+        if let Some(value) =
+            super::pricer::vanilla_value(inst, market, as_of, &bs_inputs).map_err(wrap)?
+        {
             return Ok(value.amount());
         }
 
@@ -230,6 +280,21 @@ impl BarrierOptionPdePricer {
         let t = bs_inputs.t;
 
         let r = bs_inputs.r_eff().map_err(wrap)?;
+        let disc_curve = market
+            .get_discount(inst.discount_curve_id.as_str())
+            .map_err(wrap)?;
+        super::pricer::verify_constant_or_elected_flat_carry(
+            disc_curve.as_ref(),
+            as_of,
+            inst.expiry,
+            inst.day_count,
+            r,
+            inst.flat_carry_policy,
+            inst.id.as_str(),
+        )
+        .map_err(wrap)?;
+        let pay_ratio =
+            super::pricer::expiry_to_payment_df(inst, market, as_of, bs_inputs.df).map_err(wrap)?;
 
         let barrier_level = inst.barrier;
         let is_call = matches!(
@@ -269,7 +334,7 @@ impl BarrierOptionPdePricer {
             }
         {
             if is_knock_out && inst.rebate_timing == Some(PayoutTiming::AtHit) {
-                let rebate = inst.rebate.map_or(0.0, |m| m.amount());
+                let rebate = inst.rebate.map_or(0.0, |m| m.amount()) * inst.position.sign();
                 return Ok(rebate);
             }
             let mut observed = inst.clone();
@@ -293,6 +358,7 @@ impl BarrierOptionPdePricer {
             } else {
                 None
             },
+            pay_ratio,
             terminal_cash: None,
             observation_times,
         };
@@ -300,7 +366,8 @@ impl BarrierOptionPdePricer {
         // Build the barrier-truncated knock-out grid. The barrier sits exactly
         // on the truncated edge node.
         let ko_grid = if ko_inputs.observation_times.is_some() {
-            self.build_discrete_grid(
+            Self::build_discrete_grid(
+                &cfg,
                 &ko_inputs,
                 ko_inputs.observation_times.as_deref().unwrap_or_default(),
             )
@@ -311,11 +378,11 @@ impl BarrierOptionPdePricer {
                 )
             })?
         } else {
-            self.build_barrier_grid(&ko_inputs)?
+            Self::build_barrier_grid(&cfg, &ko_inputs)?
         };
 
         // Compute knock-out price (knock-in will use parity).
-        let ko_price = self.price_knock_out(&ko_grid, &ko_inputs)?;
+        let ko_price = Self::price_knock_out(&cfg, &ko_grid, &ko_inputs)?;
 
         let unit_price = if is_knock_out {
             ko_price
@@ -337,6 +404,7 @@ impl BarrierOptionPdePricer {
                 sigma,
                 maturity: t,
                 is_call,
+                pay_ratio,
             };
             let vanilla_price = if let Some(observations) = &ko_inputs.observation_times {
                 let pde = finstack_quant_models::pde::BlackScholesPde::new(
@@ -347,10 +415,11 @@ impl BarrierOptionPdePricer {
                     is_call,
                 )
                 .map_err(|err| PricingError::from_core(err, PricingErrorContext::default()))?;
-                self.price_discrete(&ko_grid, &ko_inputs, &pde, observations, None)?
+                Self::price_discrete(&cfg, &ko_grid, &ko_inputs, &pde, observations, None)?
+                    * pay_ratio
             } else {
-                let vanilla_grid = self.build_vanilla_grid_extending(&ko_grid, &ko_inputs)?;
-                self.price_vanilla(&vanilla_grid, vanilla_inputs)?
+                let vanilla_grid = Self::build_vanilla_grid_extending(&cfg, &ko_grid, &ko_inputs)?;
+                Self::price_vanilla(&cfg, &vanilla_grid, vanilla_inputs)?
             };
             let parity = vanilla_price - ko_price;
             let tolerance = 1e-6 * vanilla_price.abs().max(1.0);
@@ -364,14 +433,14 @@ impl BarrierOptionPdePricer {
             // a hit. Price the discounted survival indicator on the same grid.
             ko_inputs.terminal_cash = Some(inst.rebate.map_or(0.0, |m| m.amount() / inst.quantity));
             let survival_rebate = if inst.rebate.is_some() {
-                self.price_knock_out(&ko_grid, &ko_inputs)?
+                Self::price_knock_out(&cfg, &ko_grid, &ko_inputs)?
             } else {
                 0.0
             };
             parity.max(0.0) + survival_rebate
         };
 
-        Ok(unit_price * inst.quantity)
+        Ok(unit_price * inst.quantity * inst.position.sign())
     }
 
     /// Price a barrier option via the 1D PDE with barrier enforcement.
@@ -407,11 +476,12 @@ impl BarrierOptionPdePricer {
     /// at most [`DISCRETE_BARRIER_NODES_PER_DIFFUSION_LENGTH`] nodes per
     /// `sigma * sqrt(dt)` of that interval.
     fn build_discrete_grid(
-        &self,
+        cfg: &BarrierPdeConfig,
         inputs: &KnockOutPdeInputs,
         observations: &[f64],
     ) -> finstack_quant_core::Result<Grid1D> {
-        let spread = (7.0 * inputs.sigma * inputs.maturity.sqrt()).max(1.0);
+        let spread = (cfg.truncation_std_devs * inputs.sigma * inputs.maturity.sqrt())
+            .max(cfg.min_truncation_half_width);
         let center = inputs.barrier.ln();
         let half_width = [inputs.spot.ln(), inputs.strike.ln()]
             .iter()
@@ -424,7 +494,7 @@ impl BarrierOptionPdePricer {
             .fold(inputs.maturity, f64::min);
         // Spacing at the centre of a sinh grid is d * a_range / (n - 1) with
         // d = intensity * width and a_range = 2 * asinh(half_width / d).
-        let d = DISCRETE_GRID_INTENSITY * 2.0 * half_width;
+        let d = cfg.grid_concentration * 2.0 * half_width;
         let center_spacing_times_intervals = d * 2.0 * (half_width / d).asinh();
         let target_spacing =
             inputs.sigma * shortest_interval.sqrt() / DISCRETE_BARRIER_NODES_PER_DIFFUSION_LENGTH;
@@ -433,13 +503,13 @@ impl BarrierOptionPdePricer {
             .ok_or_else(|| {
                 finstack_quant_core::Error::Validation("unrepresentable barrier PDE axis".into())
             })?;
-        let nodes = self.space_points.max(required) | 1;
+        let nodes = cfg.space_points.max(required) | 1;
         let mut points = Grid1D::sinh_concentrated(
             center - half_width,
             center + half_width,
             nodes,
             center,
-            DISCRETE_GRID_INTENSITY,
+            cfg.grid_concentration,
         )?
         .points()
         .to_vec();
@@ -452,12 +522,13 @@ impl BarrierOptionPdePricer {
     /// The grid is built once and shared by the knock-out and vanilla solves
     /// so that the knock-in parity difference is consistent (W-08).
     fn build_barrier_grid(
-        &self,
+        cfg: &BarrierPdeConfig,
         inputs: &KnockOutPdeInputs,
     ) -> std::result::Result<Grid1D, PricingError> {
         let ln_barrier = inputs.barrier.ln();
         let ln_spot = inputs.spot.ln();
-        let spread = (5.0 * inputs.sigma * inputs.maturity.sqrt()).max(0.5);
+        let spread = (cfg.truncation_std_devs * inputs.sigma * inputs.maturity.sqrt())
+            .max(cfg.min_truncation_half_width);
 
         // Set grid bounds so the barrier is at one edge
         let (x_min, x_max) = if inputs.barrier_is_upper {
@@ -472,35 +543,35 @@ impl BarrierOptionPdePricer {
 
         // Concentrate grid near the strike
         let center = inputs.strike.ln();
-        Grid1D::sinh_concentrated(x_min, x_max, self.space_points, center, 0.1).map_err(|e| {
+        Grid1D::sinh_concentrated(
+            x_min,
+            x_max,
+            cfg.space_points,
+            center,
+            cfg.grid_concentration,
+        )
+        .map_err(|e| {
             PricingError::model_failure_with_context(e.to_string(), PricingErrorContext::default())
         })
     }
 
     /// Build the vanilla-option grid by extending the knock-out grid across the
     /// barrier (W-08).
-    ///
-    /// The vanilla solve needs the domain on the far side of the barrier (the
-    /// vanilla value there is non-zero), so it cannot reuse the
-    /// barrier-truncated grid. To keep `KI = Vanilla - KO` consistent, the
-    /// vanilla grid is the knock-out grid's nodes PLUS extra nodes on the
-    /// far-barrier side. Every knock-out node — in particular the region
-    /// containing the spot — is a node of the vanilla grid, so the two solves
-    /// agree node-for-node there.
     fn build_vanilla_grid_extending(
-        &self,
+        cfg: &BarrierPdeConfig,
         ko_grid: &Grid1D,
         inputs: &KnockOutPdeInputs,
     ) -> std::result::Result<Grid1D, PricingError> {
         let ln_barrier = inputs.barrier.ln();
         let ln_spot = inputs.spot.ln();
         let ln_strike = inputs.strike.ln();
-        let spread = (5.0 * inputs.sigma * inputs.maturity.sqrt()).max(0.5);
+        let spread = (cfg.truncation_std_devs * inputs.sigma * inputs.maturity.sqrt())
+            .max(cfg.min_truncation_half_width);
         let barrier_is_upper = inputs.barrier_is_upper;
         let ko_points = ko_grid.points();
 
         // How far the vanilla domain must reach on the far side of the barrier.
-        let extra_count = self.space_points.max(3);
+        let extra_count = cfg.space_points.max(3);
         let mut points: Vec<f64> = Vec::with_capacity(ko_points.len() + extra_count);
 
         if barrier_is_upper {
@@ -536,7 +607,7 @@ impl BarrierOptionPdePricer {
 
     /// Price a knock-out barrier option via PDE on the supplied grid.
     fn price_knock_out(
-        &self,
+        cfg: &BarrierPdeConfig,
         grid: &Grid1D,
         inputs: &KnockOutPdeInputs,
     ) -> std::result::Result<f64, PricingError> {
@@ -556,20 +627,23 @@ impl BarrierOptionPdePricer {
             barrier_is_upper: inputs.barrier_is_upper,
             maturity: inputs.maturity,
             rebate: inputs.rebate,
+            pay_ratio: inputs.pay_ratio,
             terminal_cash: inputs.terminal_cash,
             continuous: inputs.observation_times.is_none(),
             next_observation: None,
         };
         if let Some(observations) = &inputs.observation_times {
-            return self.price_discrete(grid, inputs, &vanilla, observations, Some(pde));
+            return Self::price_discrete(cfg, grid, inputs, &vanilla, observations, Some(pde));
         }
+
+        check_pde_work(grid.n(), cfg.time_steps, cfg.max_grid_work)?;
 
         // damped Crank-Nicolson startup: a few fully-implicit steps damp the price and
         // delta/gamma oscillations that plain Crank-Nicolson produces at the
         // payoff kink and the knock-out Dirichlet discontinuity (W-01).
         let solver = Solver1D::builder()
             .grid(grid.clone())
-            .damped_crank_nicolson(DAMPING_IMPLICIT_STEPS, self.time_steps)
+            .damped_crank_nicolson(DAMPING_IMPLICIT_STEPS, cfg.time_steps)
             .build()
             .map_err(|e| {
                 PricingError::model_failure_with_context(
@@ -586,25 +660,8 @@ impl BarrierOptionPdePricer {
             .map_err(|err| PricingError::from_core(err, PricingErrorContext::default()))
     }
 
-    /// Step the wide-domain PDE between exact observation times, applying
-    /// the contractual hit condition only at those times.
-    ///
-    /// Every interval between consecutive observations is split into at
-    /// least [`MIN_STEPS_PER_OBSERVATION_INTERVAL`] steps and no step is
-    /// longer than `maturity / time_steps`. Each observation re-introduces
-    /// the barrier jump and restarts the damped Crank-Nicolson implicit steps, so with
-    /// frequent (daily) monitoring a single step per interval would leave
-    /// the whole solve on first-order implicit steps across the jump.
-    ///
-    /// With a barrier, at an observation nodes beyond the barrier take
-    /// the rebate and the barrier node (see [`Self::build_discrete_grid`])
-    /// takes the mean of the continuation value and the rebate, the
-    /// second-order nodal value of a jump located at a node. Without it the
-    /// solve is the vanilla leg of knock-in parity: the same grid, time
-    /// levels and damped Crank-Nicolson restarts as the knock-out, so their
-    /// discretisation errors cancel in the difference.
     fn price_discrete(
-        &self,
+        cfg: &BarrierPdeConfig,
         grid: &Grid1D,
         inputs: &KnockOutPdeInputs,
         vanilla: &BlackScholesPde,
@@ -614,7 +671,7 @@ impl BarrierOptionPdePricer {
         let invalid = |msg: &str| {
             PricingError::model_failure_with_context(msg, PricingErrorContext::default())
         };
-        if self.time_steps == 0
+        if cfg.time_steps == 0
             || observations.windows(2).any(|t| t[1] <= t[0])
             || observations
                 .iter()
@@ -622,7 +679,7 @@ impl BarrierOptionPdePricer {
         {
             return Err(invalid("invalid discrete PDE monitoring grid"));
         }
-        let max_step = inputs.maturity / self.time_steps as f64;
+        let max_step = inputs.maturity / cfg.time_steps as f64;
         let anchors = observation_anchors(observations, inputs.maturity);
         let mut levels = Vec::new();
         for interval in anchors.windows(2) {
@@ -640,6 +697,7 @@ impl BarrierOptionPdePricer {
             levels.extend((0..steps).map(|step| interval[0] + length * step as f64 / steps as f64));
         }
         levels.extend(anchors.last().copied());
+        check_pde_work(grid.n(), levels.len().saturating_sub(1), cfg.max_grid_work)?;
         let timeline = finstack_quant_core::math::time_grid::TimeGrid::from_times(levels)
             .map_err(|err| PricingError::from_core(err, PricingErrorContext::default()))?;
         let levels: Vec<_> = timeline.get_times().iter().rev().copied().collect();
@@ -648,9 +706,13 @@ impl BarrierOptionPdePricer {
         let barrier_node = grid.n() / 2 - 1;
         let points = &grid.points()[1..grid.n() - 1];
         let cash = barrier.and_then(|edge| edge.terminal_cash);
+        let pay_ratio = barrier.map_or(1.0, |edge| edge.pay_ratio);
         let mut values: Vec<f64> = points
             .iter()
-            .map(|&x| cash.unwrap_or_else(|| vanilla.terminal_condition(x)))
+            .map(|&x| {
+                cash.map(|c| c * pay_ratio)
+                    .unwrap_or_else(|| vanilla.terminal_condition(x) * pay_ratio)
+            })
             .collect();
         let apply_observation = |time: f64, values: &mut [f64]| {
             if !observations.contains(&time) {
@@ -723,10 +785,11 @@ impl BarrierOptionPdePricer {
     /// Uses the same grid and damped Crank-Nicolson stepper as [`Self::price_knock_out`] so
     /// that `KI = Vanilla - KO` is a consistent finite-difference difference.
     fn price_vanilla(
-        &self,
+        cfg: &BarrierPdeConfig,
         grid: &Grid1D,
         inputs: VanillaPdeInputs,
     ) -> std::result::Result<f64, PricingError> {
+        check_pde_work(grid.n(), cfg.time_steps, cfg.max_grid_work)?;
         let pde = BlackScholesPde::new(
             inputs.sigma,
             inputs.rate,
@@ -739,7 +802,7 @@ impl BarrierOptionPdePricer {
         // Same grid + same damped Crank-Nicolson stepper as the knock-out solve (W-08).
         let solver = Solver1D::builder()
             .grid(grid.clone())
-            .damped_crank_nicolson(DAMPING_IMPLICIT_STEPS, self.time_steps)
+            .damped_crank_nicolson(DAMPING_IMPLICIT_STEPS, cfg.time_steps)
             .build()
             .map_err(|e| {
                 PricingError::model_failure_with_context(
@@ -751,9 +814,10 @@ impl BarrierOptionPdePricer {
         let solution = solver.solve(&pde, inputs.maturity).map_err(|e| {
             PricingError::model_failure_with_context(e.to_string(), PricingErrorContext::default())
         })?;
-        solution
+        let unit = solution
             .interpolate(inputs.spot.ln())
-            .map_err(|err| PricingError::from_core(err, PricingErrorContext::default()))
+            .map_err(|err| PricingError::from_core(err, PricingErrorContext::default()))?;
+        Ok(unit * inputs.pay_ratio)
     }
 }
 
@@ -779,8 +843,6 @@ impl Pricer for BarrierOptionPdePricer {
         fields(
             inst_id = %instrument.id(),
             as_of = %as_of,
-            space_points = self.space_points,
-            time_steps = self.time_steps,
         ),
         err,
     )]

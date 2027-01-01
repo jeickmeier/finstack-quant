@@ -33,7 +33,7 @@ fn price_raw(
         None => {
             let (_, params) = live_inputs(asian, market, as_of).map_err(error)?;
             let premium = asian_option_price(&params).map_err(error)?;
-            premium * asian.quantity
+            premium * asian.quantity * asian.position.sign()
         }
     };
     Ok((raw, asian.currency))

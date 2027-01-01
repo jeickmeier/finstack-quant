@@ -46,4 +46,5 @@ pub(crate) mod types;
 
 pub(crate) mod heston_mc_pricer;
 
-pub use types::{BarrierOption, BarrierOptionBuilder};
+pub use pde_pricer::BarrierOptionPdePricer;
+pub use types::{BarrierOption, BarrierOptionBuilder, BarrierPdeConfig, FlatCarryPolicy};

@@ -59,13 +59,15 @@ impl BarrierOptionHestonMcPricer {
             .year_fraction(as_of, inst.expiry, DayCountContext::default())?;
 
         let disc_curve = market.get_discount(inst.discount_curve_id.as_str())?;
-        let discount_factor = disc_curve.df_between_dates(as_of, inst.expiry)?;
-        let r =
-            finstack_quant_valuations_core::instruments::pricing::discounting::zero_rate_from_df(
-                discount_factor,
-                t,
-                "BarrierOption Heston MC discount curve",
-            )?;
+        let expiry_df = disc_curve.df_between_dates(as_of, inst.expiry)?;
+        let pay_ratio = super::pricer::expiry_to_payment_df(inst, market, as_of, expiry_df)?;
+        let due = inst.effective_payment_date();
+        let at_hit = super::pricer::wants_at_hit_rebate(inst);
+        let (discount_factor, notional_scale, settlement_date) = if at_hit {
+            (expiry_df, pay_ratio, inst.expiry)
+        } else {
+            (expiry_df * pay_ratio, 1.0, due)
+        };
         let spot = crate::exotics::bs_gbm::resolve_positive_spot(
             market,
             &inst.spot_id,
@@ -106,37 +108,49 @@ impl BarrierOptionHestonMcPricer {
         let request = HestonMcRequest {
             instrument_id: &inst.id,
             underlying: &inst.underlying_ticker,
-            settlement_date: inst.expiry,
+            settlement_date,
             model_config: &inst.instrument_pricing_overrides.model_config,
             default_num_paths: None,
             spot,
-            r,
+            r: 0.0,
             q,
             discount_factor,
             currency: inst.currency,
             time_grid,
             drift_schedule: Some(drift_schedule),
         };
-        if inst.observed_barrier_breached == Some(true) || inst.monitoring.closed_before(as_of) {
-            return price_heston_mc(market, request, |grid| {
+        let mut estimate = if inst.observed_barrier_breached == Some(true)
+            || inst.monitoring.closed_before(as_of)
+        {
+            price_heston_mc(market, request, |grid| {
                 finstack_quant_models::monte_carlo::payoff::vanilla::European::new(
                     inst.option_type,
                     inst.strike,
-                    inst.quantity,
+                    inst.quantity * notional_scale,
                     grid.get_num_steps(),
                 )
-            });
+            })?
+        } else {
+            price_heston_mc(market, request, |grid| {
+                super::pricer::barrier_payoff(
+                    inst,
+                    as_of,
+                    BarrierBridge::Heston,
+                    grid,
+                    monitoring,
+                    factors,
+                    notional_scale,
+                )
+            })?
+        };
+        let sign = inst.position.sign();
+        if sign < 0.0 {
+            estimate.mean = finstack_quant_core::money::Money::from_model_value(
+                estimate.mean.amount() * sign,
+                inst.currency,
+            )?;
         }
-        price_heston_mc(market, request, |grid| {
-            super::pricer::barrier_payoff(
-                inst,
-                as_of,
-                BarrierBridge::Heston,
-                grid,
-                monitoring,
-                factors,
-            )
-        })
+        Ok(estimate)
     }
 }
 

@@ -186,15 +186,15 @@ impl RangeAccrualMcPricer {
         if !PaymentDisposition::payable(inst.payment_status, final_date, as_of)? {
             return Ok(Money::from((0_i64, inst.terms.notional.currency())));
         }
-        inst.terms
-            .validate_historical_observations("RangeAccrual", &inst.id, as_of)?;
+        let known = curves.get_information_date(as_of);
+        inst.validate_historical_observations_at(known)?;
 
         let future_dates: Vec<Date> = inst
             .terms
             .observation_dates
             .iter()
             .copied()
-            .filter(|&date| date > as_of)
+            .filter(|&date| date > known)
             .collect();
         let observation_times = future_dates
             .iter()
@@ -312,7 +312,15 @@ impl RangeAccrualMcPricer {
             discount_factor,
         )?;
 
-        Ok(result.estimate.mean)
+        let sign = inst.position.sign();
+        if sign < 0.0 {
+            Money::from_model_value(
+                result.estimate.mean.amount() * sign,
+                inst.terms.notional.currency(),
+            )
+        } else {
+            Ok(result.estimate.mean)
+        }
     }
 }
 
@@ -324,13 +332,18 @@ fn compute_known_value(
     payment_date: Date,
 ) -> Result<Money> {
     let coupon = inst.terms.fixed_coupon("RangeAccrual", &inst.id)?;
+    let signed_coupon = if inst.position.sign() < 0.0 {
+        coupon.checked_mul_f64(-1.0)?
+    } else {
+        coupon
+    };
     if as_of == payment_date {
-        return Ok(coupon);
+        return Ok(signed_coupon);
     }
     let discount_factor = curves
         .get_discount(inst.terms.discount_curve_id.as_str())?
         .df_between_dates(as_of, payment_date)?;
-    coupon.checked_mul_f64(discount_factor)
+    signed_coupon.checked_mul_f64(discount_factor)
 }
 
 impl Default for RangeAccrualMcPricer {
@@ -454,15 +467,15 @@ pub(crate) fn compute_pv_raw(
     if !PaymentDisposition::payable(inst.payment_status, final_date, as_of)? {
         return Ok(0.0);
     }
-    inst.terms
-        .validate_historical_observations("RangeAccrual", &inst.id, as_of)?;
+    let known = market.get_information_date(as_of);
+    inst.validate_historical_observations_at(known)?;
 
     let future_dates: Vec<Date> = inst
         .terms
         .observation_dates
         .iter()
         .copied()
-        .filter(|&date| date > as_of)
+        .filter(|&date| date > known)
         .collect();
     if future_dates.is_empty() {
         return compute_known_value(inst, market, as_of, final_date).map(|m| m.amount());
@@ -528,20 +541,43 @@ pub(crate) fn compute_pv_raw(
             continue;
         }
 
-        // Digital Call Probability P(S_t > K) via finite-width call spread.
+        // Outer call-spread static replication (`VALUATIONS-FX-AND-EXOTICS-ASSET-RANGE-ACCRUAL` #4):
         //
-        // Using a relative 1bp spread replaces the analytically thin N(d₂)
-        // digital with a hedgeable call spread that captures the volatility
-        // skew across arbitrary underlying scales (equity index vs FX rate).
+        // For positive bounds L < U and explicit relative bandwidth 0 < b < 1,
+        // define K_0 = L(1 - b), K_1 = L, K_2 = U, K_3 = U(1 + b).
+        // Evaluate undiscounted Black-76 calls on the same fixing forward F,
+        // verify call bounds, monotonicity (0 <= s_i <= 1), and convexity
+        // (s_0 >= s_1 >= s_2) without clamping, and take:
         //
-        //   P(S > K) ≈ [Call(K - h/2) - Call(K + h/2)] / h
-        //
-        // where h = K * DIGITAL_SPREAD_REL and Call(k) is the undiscounted
-        // Black-76 call price at strike k.
-        //
-        // Lower node is clamped to DIGITAL_SPREAD_FLOOR to ensure K - h/2 > 0.
-        const DIGITAL_SPREAD_REL: f64 = 1e-4; // 1 bp of strike
-        const DIGITAL_SPREAD_FLOOR: f64 = 1e-12; // prevent non-positive strikes
+        //   P_collar([L, U]) = (C(K_0) - C(L)) / (L - K_0) - (C(U) - C(K_3)) / (K_3 - U).
+        let bandwidth = inst.static_replication_bandwidth.ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "RangeAccrual '{}' static replication requires explicit static_replication_bandwidth in (0, 1)",
+                inst.id
+            ))
+        })?;
+        let k0 = effective_lower * (1.0 - bandwidth);
+        let k1 = effective_lower;
+        let k2 = effective_upper;
+        let k3 = effective_upper * (1.0 + bandwidth);
+        let w0 = k1 - k0;
+        let w1 = k2 - k1;
+        let w2 = k3 - k2;
+        if !(k0.is_finite()
+            && k3.is_finite()
+            && k0 > 0.0
+            && k0 < k1
+            && k1 < k2
+            && k2 < k3
+            && w0 > 0.0
+            && w1 > 0.0
+            && w2 > 0.0)
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "RangeAccrual '{}' outer call-spread strikes [{k0}, {k1}, {k2}, {k3}] are not representable and strictly increasing",
+                inst.id
+            )));
+        }
 
         // Undiscounted Black-76 call price: F·N(d1) - K·N(d2)
         let black_call = |k: f64| -> Result<f64> {
@@ -559,52 +595,79 @@ pub(crate) fn compute_pv_raw(
             black76_price(forward, k, vol, t_obs, OptionType::Call)
         };
 
-        let spread_edges = |strike: f64| {
-            let half_h = 0.5 * strike * DIGITAL_SPREAD_REL;
-            ((strike - half_h).max(DIGITAL_SPREAD_FLOOR), strike + half_h)
+        let c0 = black_call(k0)?;
+        let c1 = black_call(k1)?;
+        let s0_preview = (c0 - c1) / w0;
+        // With a single positive flat-vol override, if even the upper Chernoff
+        // bound on P(S > K_2) = Phi(d2(K_2)) cannot affect the binary64 value
+        // of s0, treat the negligible deep-OTM upper calls (c2, c3) as exact 0.0
+        // rather than triggering subnormal underflow in `black76_price`.
+        let upper_negligible = if let Some(vol) = quotes.implied_volatility
+            && vol > 0.0
+            && s0_preview > 0.0
+        {
+            let (_, d2) =
+                finstack_quant_models::closed_form::d1_d2_black76(forward, k2, vol, t_obs)?;
+            let half_gap_log = (s0_preview - s0_preview.next_down()).ln() - std::f64::consts::LN_2;
+            d2 < 0.0 && -0.5 * d2 * d2 < half_gap_log
+        } else {
+            false
         };
-        // Digital call probability using finite-width call spread.
-        let calc_prob_above = |strike: f64| -> finstack_quant_core::Result<f64> {
-            let (k_lo, k_hi) = spread_edges(strike);
-            // Effective spread width (may be narrower near zero)
-            let spread = k_hi - k_lo;
-            if spread <= 0.0 {
+        let (c2, c3) = if upper_negligible {
+            (0.0, 0.0)
+        } else {
+            (black_call(k2)?, black_call(k3)?)
+        };
+
+        // Verify sampled no-arbitrage call bounds: max(F - K, 0) <= C(K) <= F.
+        let bound_tol = 1e-12 * forward.max(1.0);
+        for (strike, call) in [(k0, c0), (k1, c1), (k2, c2), (k3, c3)] {
+            let intrinsic = (forward - strike).max(0.0);
+            if !call.is_finite() || call < intrinsic - bound_tol || call > forward + bound_tol {
                 return Err(finstack_quant_core::Error::Validation(format!(
-                    "RangeAccrual '{}' call-spread width at strike {strike} is non-positive",
+                    "RangeAccrual '{}' sampled call price {call} at strike {strike} violates no-arbitrage bounds [{intrinsic}, {forward}] on {date}",
                     inst.id
                 )));
             }
-            let c_lo = black_call(k_lo)?;
-            let c_hi = black_call(k_hi)?;
-            let prob = (c_lo - c_hi) / spread;
-            Ok(prob.clamp(0.0, 1.0))
-        };
-
-        let p_lower = calc_prob_above(effective_lower)?;
-        // With a single positive override, the upper call spread is
-        // bounded by P(S > K_lo) = Phi(d2(K_lo)). If even that bound
-        // cannot affect the rounded difference, avoid materializing two
-        // strictly positive but unrepresentable standalone premiums.
-        // This bound does not apply to independent strike quotes.
-        if let Some(vol) = quotes.implied_volatility
-            && vol > 0.0
-            && p_lower > 0.0
-        {
-            let (k_lo, _) = spread_edges(effective_upper);
-            let (_, d2) =
-                finstack_quant_models::closed_form::d1_d2_black76(forward, k_lo, vol, t_obs)?;
-            // Chernoff bound Phi(d2) <= exp(-d2²/2) for d2 < 0.
-            // Compare in logs to half the exact binary64 gap below p_lower.
-            let half_gap_log = (p_lower - p_lower.next_down()).ln() - std::f64::consts::LN_2;
-            if d2 < 0.0 && -0.5 * d2 * d2 < half_gap_log {
-                total_expected_in_range += p_lower;
-                continue;
-            }
         }
-        let p_upper = calc_prob_above(effective_upper)?;
 
-        // Prob in range [L, U] = P(S > L) - P(S > U).
-        let p_in_range = (p_lower - p_upper).clamp(0.0, 1.0);
+        // Decreasing call slope magnitudes on [K_0, L], [L, U], [U, K_3].
+        let s0 = (c0 - c1) / w0;
+        let s1 = (c1 - c2) / w1;
+        let s2 = (c2 - c3) / w2;
+        let slope_tol = 1e-12;
+        if !(s0.is_finite() && s1.is_finite() && s2.is_finite()) {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "RangeAccrual '{}' non-finite outer call-spread slopes on {date}",
+                inst.id
+            )));
+        }
+        if s0 < -slope_tol
+            || s1 < -slope_tol
+            || s2 < -slope_tol
+            || s0 > 1.0 + slope_tol
+            || s1 > 1.0 + slope_tol
+            || s2 > 1.0 + slope_tol
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "RangeAccrual '{}' sampled call-spread slopes ({s0:.8}, {s1:.8}, {s2:.8}) violate monotonicity/unit-slope bounds on {date}",
+                inst.id
+            )));
+        }
+        if s0 + slope_tol < s1 || s1 + slope_tol < s2 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "RangeAccrual '{}' sampled call-spread slopes ({s0:.8}, {s1:.8}, {s2:.8}) violate convexity (smile arbitrage) on {date}",
+                inst.id
+            )));
+        }
+
+        let p_in_range = (s0 - s2).max(0.0);
+        if p_in_range > 1.0 + slope_tol {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "RangeAccrual '{}' outer call-spread weight {p_in_range} exceeds 1 on {date}",
+                inst.id
+            )));
+        }
         total_expected_in_range += p_in_range;
     }
 
@@ -629,7 +692,8 @@ pub(crate) fn compute_pv_raw(
     let fv = inst.terms.notional.amount()
         * inst.terms.coupon_rate
         * inst.terms.accrual_year_fraction()?
-        * expected_fraction;
+        * expected_fraction
+        * inst.position.sign();
     Ok(fv * discount_factor)
 }
 

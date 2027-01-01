@@ -37,4 +37,4 @@ pub(crate) mod heston_mc_pricer;
 pub use pricer::analytic::{
     AsianOptionAnalyticalGeometricPricer, AsianOptionSemiAnalyticalTwPricer,
 };
-pub use types::{AsianOption, AsianOptionBuilder};
+pub use types::{AsianMcEstimator, AsianOption, AsianOptionBuilder};
