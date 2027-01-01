@@ -2,7 +2,7 @@
 //!
 //! [`FactorModelConfig`] is the top-level configuration consumed by pricing
 //! engines in `finstack-quant-portfolio::sensitivity`. It bundles factor
-//! definitions, a matching config, an optional covariance matrix, and
+//! definitions, a matching config, a horizon-specific covariance matrix, and
 //! sensitivity extraction settings ([`RiskMeasure`],
 //! [`BumpSizeConfig`]).
 
@@ -10,8 +10,10 @@ use super::covariance::FactorCovarianceMatrix;
 use super::matching::MatchingConfig;
 use crate::FactorDefinition;
 use crate::{FactorId, FactorType};
+use finstack_quant_core::Error;
+use finstack_quant_core::validation::validate_f64_positive;
 use serde::{Deserialize, Deserializer, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 /// Policy for handling dependencies that do not match any factor.
@@ -49,11 +51,9 @@ impl fmt::Display for UnmatchedPolicy {
 /// Risk measure used when aggregating factor exposures.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
-#[derive(Default)]
 #[non_exhaustive]
 pub enum RiskMeasure {
     /// Aggregate exposures using factor covariance and portfolio variance.
-    #[default]
     Variance,
     /// Aggregate exposures using portfolio volatility.
     Volatility,
@@ -67,8 +67,8 @@ pub enum RiskMeasure {
     ///
     /// VaR is reported as a **negative** number on the P&L axis: for a long-risk
     /// portfolio, `total_risk` at 99% is approximately `-sigma * z_{0.99}`.
-    /// Factor contributions carry the same sign as the total. Downstream
-    /// aggregators and visualizations rely on this convention.
+    /// Contributions retain their signs. A hedge may contribute positive
+    /// P&L against the negative total.
     #[serde(rename = "var")]
     VaR {
         /// Confidence level in the open interval `(0.5, 1)`.
@@ -168,77 +168,120 @@ impl<'de> Deserialize<'de> for RiskMeasure {
     }
 }
 
-/// Per-factor-type bump magnitudes for finite-difference sensitivity engines.
-///
-/// Unknown fields are rejected on deserialization: every field here has a
-/// serde default, so a typo'd key (e.g. `"credit_bp"`) would otherwise be
-/// silently dropped and the bump would silently revert to 1.0.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+/// Explicit finite-difference magnitudes. A supplied ID overrides the asset
+/// class. Custom factors always require an ID-specific magnitude.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BumpSizeConfig {
-    /// Default rates bump in basis points.
-    #[serde(default = "default_one")]
-    pub rates_bp: f64,
-    /// Default credit bump in CDS par-spread basis points: the issuer's stored
-    /// par spreads move by this amount and the hazard curve is re-solved, for
-    /// curve-mapped and hierarchy credit factors alike (never a
-    /// hazard-intensity bp, which is about `(1 − R)` of a spread bp).
-    #[serde(default = "default_one")]
-    pub credit_bp: f64,
-    /// Relative percent bump for equities and commodity price curves (`5.0` moves `80` to `84`).
-    #[serde(default = "default_one")]
-    pub equity_pct: f64,
-    /// Relative percent bump for FX spot (`1.0` multiplies spot by `1.01`).
-    #[serde(default = "default_one")]
-    pub fx_pct: f64,
-    /// Default volatility bump in vol points (`1.0` = one vol point =
-    /// `0.01` absolute vol).
-    #[serde(default = "default_one")]
-    pub vol_points: f64,
-    /// Per-factor overrides that take precedence over factor-type defaults.
+    /// Additive basis points for rates and CPI growth.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("exclusiveMinimum" = 0.0))]
+    pub rates_bp: Option<f64>,
+    /// Basis points of hazard intensity for direct curves or CDS par spread
+    /// for quote replay and assignment-driven credit. The mapping selects the route.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("exclusiveMinimum" = 0.0))]
+    pub credit_bp: Option<f64>,
+    /// Relative percent for equity and commodity prices (5 moves 80 to 84).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("exclusiveMinimum" = 0.0))]
+    pub equity_pct: Option<f64>,
+    /// Relative percent for FX spot (1 multiplies spot by 1.01).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("exclusiveMinimum" = 0.0))]
+    pub fx_pct: Option<f64>,
+    /// Additive volatility points (1 adds 0.01 to decimal sigma).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("exclusiveMinimum" = 0.0))]
+    pub vol_points: Option<f64>,
+    /// Positive finite magnitudes in the named factors' declared units.
     #[serde(default)]
+    #[schemars(extend(
+        "propertyNames" = {"pattern": r"\S"},
+        "additionalProperties" = {"type": "number", "format": "double", "exclusiveMinimum": 0.0}
+    ))]
     pub overrides: BTreeMap<FactorId, f64>,
 }
 
-fn default_one() -> f64 {
-    1.0
-}
-
-impl Default for BumpSizeConfig {
-    fn default() -> Self {
-        Self {
-            rates_bp: 1.0,
-            credit_bp: 1.0,
-            equity_pct: 1.0,
-            fx_pct: 1.0,
-            vol_points: 1.0,
-            overrides: BTreeMap::new(),
-        }
-    }
-}
-
 impl BumpSizeConfig {
-    /// Return the configured bump size for `factor_id`, checking overrides first.
+    /// Return a checked step in the factor's declared unit.
     ///
-    /// The returned `f64` is in the *canonical* units for the factor type:
-    /// basis points for rates/credit/inflation, relative percent for equity/commodity/FX,
-    /// absolute vol points for volatility. Callers that cannot statically
-    /// know the unit pair this with [`FactorType::bump_units`], which
-    /// carries the unit as a `BumpUnits` tag. Per-factor `overrides`
-    /// inherit the factor type's canonical unit.
-    #[must_use]
-    pub fn bump_size_for_factor(&self, factor_id: &FactorId, factor_type: &FactorType) -> f64 {
-        if let Some(&size) = self.overrides.get(factor_id) {
-            return size;
+    /// # Arguments
+    ///
+    /// * `factor_id` - Exact key for an optional override.
+    /// * `factor_type` - Asset class and coordinate used when no override exists.
+    ///
+    /// # Errors
+    ///
+    /// Rejects absent, nonfinite or nonpositive steps.
+    pub fn bump_size_for_factor(
+        &self,
+        factor_id: &FactorId,
+        factor_type: &FactorType,
+    ) -> finstack_quant_core::Result<f64> {
+        let size = self
+            .overrides
+            .get(factor_id)
+            .copied()
+            .or(match factor_type {
+                FactorType::Rates | FactorType::Inflation => self.rates_bp,
+                FactorType::Credit => self.credit_bp,
+                FactorType::Equity | FactorType::Commodity => self.equity_pct,
+                FactorType::Fx => self.fx_pct,
+                FactorType::Volatility => self.vol_points,
+                FactorType::Custom { .. } => None,
+            })
+            .ok_or_else(|| {
+                Error::Validation(format!("missing explicit bump for factor '{factor_id}'"))
+            })?;
+        if !size.is_finite() || size <= 0.0 {
+            return Err(Error::Validation(format!(
+                "bump magnitude for factor '{factor_id}' must be finite and positive"
+            )));
         }
+        Ok(size)
+    }
 
-        match factor_type {
-            FactorType::Rates | FactorType::Inflation | FactorType::Custom(_) => self.rates_bp,
-            FactorType::Credit => self.credit_bp,
-            FactorType::Equity | FactorType::Commodity => self.equity_pct,
-            FactorType::Fx => self.fx_pct,
-            FactorType::Volatility => self.vol_points,
+    /// Admit a complete finite-difference request before dispatch.
+    ///
+    /// # Arguments
+    ///
+    /// * `factors` - Ordered active definitions with unique IDs and explicit mappings.
+    ///
+    /// # Errors
+    ///
+    /// Rejects invalid definitions, missing steps, undeclared overrides and
+    /// nonpositive or nonfinite settings, including unused asset-class settings.
+    pub fn validate(&self, factors: &[FactorDefinition]) -> finstack_quant_core::Result<()> {
+        let mut ids = BTreeSet::new();
+        for factor in factors {
+            factor.validate_mapping()?;
+            if !ids.insert(&factor.id) {
+                return Err(Error::Validation(format!(
+                    "duplicate factor ID '{}'",
+                    factor.id
+                )));
+            }
+            self.bump_size_for_factor(&factor.id, &factor.factor_type)?;
         }
+        for id in self.overrides.keys() {
+            if !ids.contains(id) {
+                return Err(Error::Validation(format!("unknown bump factor ID '{id}'")));
+            }
+        }
+        for step in [
+            self.rates_bp,
+            self.credit_bp,
+            self.equity_pct,
+            self.fx_pct,
+            self.vol_points,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            validate_f64_positive(step, "factor bump magnitude")?;
+        }
+        Ok(())
     }
 }
 
@@ -247,7 +290,7 @@ impl BumpSizeConfig {
 /// The `factors` vector defines the canonical factor ordering. The covariance
 /// matrix must use the same factor IDs and ordering, and the matching
 /// configuration is expected to emit exposures against that same universe.
-#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FactorModelConfig {
     /// Factor definitions spanning the model universe.
@@ -257,11 +300,12 @@ pub struct FactorModelConfig {
     /// Declarative dependency-to-factor matching configuration.
     pub matching: MatchingConfig,
     /// Risk measure used when aggregating factor sensitivities.
-    #[serde(default)]
     pub risk_measure: RiskMeasure,
-    /// Optional finite-difference bump overrides for sensitivity engines;
-    /// `None` uses [`BumpSizeConfig::default`] (1 bp rates/credit, 1 %
-    /// equity/commodity/FX, one vol point).
+    /// Finite nonnegative year fraction already represented by the covariance.
+    #[schemars(range(min = 0.0))]
+    pub horizon_years: f64,
+    /// Finite-difference settings. Omit only for workflows without bumping,
+    /// such as storing the annual covariance of a calibration.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bump_config: Option<BumpSizeConfig>,
     /// Policy used when a dependency does not map to a configured factor.
@@ -281,10 +325,10 @@ impl FactorModelConfig {
     ///   ids must equal the factors' ids in the same order.
     /// * `matching` - Matcher assigning position dependencies to factors.
     /// * `risk_measure` - Reported risk measure (variance, volatility, VaR or ES).
-    /// * `bump_config` - Per-asset-class bump sizes for sensitivities; `None`
-    ///   bumps one unit of each factor.
+    /// * `bump_config` - Complete step settings, or `None` for a model without finite differences.
     /// * `unmatched_policy` - Handling of a dependency no factor matches; `None`
     ///   is [`UnmatchedPolicy::Strict`].
+    /// * `horizon_years` - Finite nonnegative years covered by the covariance and residuals.
     ///
     /// # Errors
     ///
@@ -297,6 +341,7 @@ impl FactorModelConfig {
         risk_measure: RiskMeasure,
         bump_config: Option<BumpSizeConfig>,
         unmatched_policy: Option<UnmatchedPolicy>,
+        horizon_years: f64,
     ) -> finstack_quant_core::Result<Self> {
         let config = Self {
             factors,
@@ -305,6 +350,7 @@ impl FactorModelConfig {
             risk_measure,
             bump_config,
             unmatched_policy,
+            horizon_years,
         };
         config.validate()?;
         Ok(config)
@@ -335,110 +381,70 @@ impl FactorModelConfig {
             )));
         }
         self.risk_measure.validate()?;
-        for factor in &self.factors {
-            factor.validate_mapping()?;
+        self.covariance.validate_basis(
+            self.horizon_years,
+            self.factors.iter().map(FactorDefinition::coordinate),
+        )?;
+        if let Some(bumps) = &self.bump_config {
+            bumps.validate(&self.factors)?;
+        } else {
+            for factor in &self.factors {
+                factor.validate_mapping()?;
+            }
         }
-        self.validate_matching_factor_ids()
-    }
-
-    /// Validates that every factor identifier the matcher can emit is also
-    /// present in `factors` and no issuer beta row is duplicated.
-    fn validate_matching_factor_ids(&self) -> finstack_quant_core::Result<()> {
-        use std::collections::BTreeSet;
-        let known: BTreeSet<&FactorId> = self.factors.iter().map(|f| &f.id).collect();
-        for fid in self.matching.enumerate_factor_ids() {
-            if !known.contains(&fid) {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "FactorModelConfig: matcher references factor_id {fid:?} not present in factors"
+        let descriptive = self.matching.validate(self.covariance.factor_ids())?;
+        let credits = self.matching.credit_configs();
+        for factor in &self.factors {
+            let id = factor.id.as_str();
+            if factor.is_assignment_driven() && descriptive.contains(&factor.id) {
+                return Err(Error::Validation(format!(
+                    "table or tree cannot supply assignment_credit loading for '{id}'"
+                )));
+            }
+            let hierarchy_id =
+                id == crate::CREDIT_GENERIC_FACTOR_ID || id.starts_with("credit::level");
+            if !credits.is_empty() && hierarchy_id != factor.is_assignment_driven() {
+                return Err(Error::Validation(format!(
+                    "factor '{id}' must use assignment_credit exactly for the declared credit hierarchy"
                 )));
             }
         }
-        validate_credit_rows(self)
+        for credit in credits {
+            if credit.horizon_years.partial_cmp(&self.horizon_years)
+                != Some(std::cmp::Ordering::Equal)
+            {
+                return Err(Error::Validation(
+                    "credit and covariance must share one horizon_years (1.0 for annual calibration)".into(),
+                ));
+            }
+        }
+        Ok(())
     }
 }
 
-/// All credit rows share the covariance horizon, even across cascade members.
-fn validate_credit_rows(model: &FactorModelConfig) -> finstack_quant_core::Result<()> {
-    use finstack_quant_core::validation::validate_f64_non_negative;
-    use std::cmp::Ordering;
-    use std::collections::BTreeSet;
-    let mut seen = BTreeSet::new();
-    let mut horizon = None;
-    let configs = model.matching.credit_configs();
-    if !configs.is_empty() {
-        for id in model
-            .covariance
-            .factor_ids()
-            .iter()
-            .filter(|id| id.as_str().starts_with("credit::level"))
-        {
-            if !configs
-                .iter()
-                .any(|credit| credit.hierarchy.parse_bucket_factor_id(id).is_some())
-            {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "credit bucket factor {id} disagrees with declared hierarchy"
-                )));
-            }
+impl<'de> Deserialize<'de> for FactorModelConfig {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Wire {
+            factors: Vec<FactorDefinition>,
+            covariance: FactorCovarianceMatrix,
+            matching: MatchingConfig,
+            risk_measure: RiskMeasure,
+            horizon_years: f64,
+            bump_config: Option<BumpSizeConfig>,
+            unmatched_policy: Option<UnmatchedPolicy>,
         }
+        let wire = Wire::deserialize(deserializer)?;
+        Self::new(
+            wire.factors,
+            wire.covariance,
+            wire.matching,
+            wire.risk_measure,
+            wire.bump_config,
+            wire.unmatched_policy,
+            wire.horizon_years,
+        )
+        .map_err(serde::de::Error::custom)
     }
-    for config in configs {
-        validate_f64_non_negative(config.horizon_years, "credit horizon_years")?;
-        if horizon
-            .replace(config.horizon_years)
-            .is_some_and(|h| h.partial_cmp(&config.horizon_years) != Some(Ordering::Equal))
-        {
-            return Err(finstack_quant_core::Error::Validation(
-                "credit matching configurations must share one horizon_years".into(),
-            ));
-        }
-        use crate::credit::hierarchy::{dimension_key, valid_segment};
-        let mut dimensions = BTreeSet::new();
-        for dimension in &config.hierarchy.levels {
-            let key = dimension_key(dimension);
-            if !valid_segment(key) || !dimensions.insert(key) {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "invalid or duplicate credit hierarchy dimension {key:?}"
-                )));
-            }
-        }
-        for (id, proxy) in &config.proxies {
-            if id.as_str().trim().is_empty()
-                || !proxy.valid_for(&config.hierarchy)
-                || !seen.insert(id.as_str())
-            {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "invalid or duplicate credit proxy {id}"
-                )));
-            }
-        }
-        for row in &config.issuer_betas {
-            if row.issuer_id.as_str().trim().is_empty()
-                || row.betas.levels.len() != config.hierarchy.levels.len()
-                || !row.matching_loadings_valid()
-                || config.hierarchy.bucket_paths(&row.tags).is_err()
-            {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "invalid credit tags or loading dimensions for issuer {}",
-                    row.issuer_id
-                )));
-            }
-
-            row.residual_variance(config.horizon_years)?;
-            if !seen.insert(row.issuer_id.as_str()) {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "FactorModelConfig: duplicate issuer_id {:?} in credit \
-                     hierarchical matching config (within one config or \
-                     across cascade members)",
-                    row.issuer_id.as_str()
-                )));
-            }
-        }
-    }
-    if horizon == Some(0.0) && model.covariance.as_slice().iter().any(|&v| v != 0.0) {
-        return Err(finstack_quant_core::Error::Validation(
-            "credit horizon_years of zero requires zero covariance".into(),
-        ));
-    }
-    Ok(())
 }

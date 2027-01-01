@@ -7,6 +7,7 @@
     "confidence": 0.95,
     "tail_mass": null,
     "method": "parametric",
+    "var_allocation": "euler",
     "var_contributions": [
       {
         "position_id": "A",
@@ -40,16 +41,18 @@
     "n_positions": 2,
     "euler_residual": 0.0
   },
-  "targets": [
-    0.5,
-    0.5
-  ],
+  "targets": {
+    "A": 0.5,
+    "B": 0.5
+  },
   "result": {
+    "portfolio_var": -0.20805935515022297,
     "positions": [
       {
         "position_id": "A",
         "actual_component_var": -0.18725341963520067,
         "target_component_var": 0.10402967757511149,
+        "target_var_share": 0.5,
         "utilization": 1.8,
         "excess": 0.08322374206008919,
         "breach": true
@@ -58,6 +61,7 @@
         "position_id": "B",
         "actual_component_var": -0.0208059355150223,
         "target_component_var": 0.10402967757511149,
+        "target_var_share": 0.5,
         "utilization": 0.20000000000000004,
         "excess": -0.08322374206008919,
         "breach": false

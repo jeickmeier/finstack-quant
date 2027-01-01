@@ -96,9 +96,18 @@ fn bench_full_repricing(c: &mut Criterion) {
                 let factors = repricing_factors(n_factors);
 
                 b.iter(|| {
-                    let profiles =
-                        compute_pnl_profiles(&portfolio, &factors, &market, as_of, None, Some(5))
-                            .expect("bench: pnl profiles should compute");
+                    let profiles = compute_pnl_profiles(
+                        &portfolio,
+                        &factors,
+                        &market,
+                        as_of,
+                        Some(BumpSizeConfig {
+                            rates_bp: Some(1.0),
+                            ..Default::default()
+                        }),
+                        Some(5),
+                    )
+                    .expect("bench: pnl profiles should compute");
                     std::hint::black_box(profiles);
                 });
             },
@@ -122,7 +131,10 @@ fn bench_full_repricing(c: &mut Criterion) {
                         &sparse_factors,
                         &sparse_market,
                         as_of,
-                        None,
+                        Some(BumpSizeConfig {
+                            rates_bp: Some(1.0),
+                            ..Default::default()
+                        }),
                         Some(5),
                     )
                     .expect("bench: dependency-routed pnl profiles should compute");
@@ -153,9 +165,17 @@ fn bench_delta_based_sensitivities(c: &mut Criterion) {
                 let factors = repricing_factors(n_factors);
 
                 b.iter(|| {
-                    let matrix =
-                        compute_factor_sensitivities(&portfolio, &factors, &market, as_of, None)
-                            .expect("bench: delta sensitivities should compute");
+                    let matrix = compute_factor_sensitivities(
+                        &portfolio,
+                        &factors,
+                        &market,
+                        as_of,
+                        Some(BumpSizeConfig {
+                            rates_bp: Some(1.0),
+                            ..Default::default()
+                        }),
+                    )
+                    .expect("bench: delta sensitivities should compute");
                     std::hint::black_box(matrix);
                 });
             },
@@ -179,7 +199,10 @@ fn bench_delta_based_sensitivities(c: &mut Criterion) {
                         &sparse_factors,
                         &sparse_market,
                         as_of,
-                        None,
+                        Some(BumpSizeConfig {
+                            rates_bp: Some(1.0),
+                            ..Default::default()
+                        }),
                     )
                     .expect("bench: dependency-routed delta sensitivities should compute");
                     std::hint::black_box(matrix);
@@ -220,8 +243,12 @@ fn factor_stress_model() -> finstack_quant_portfolio::factor_model::FactorModel 
             factor_id,
         }]),
 
+        horizon_years: 1.0,
         risk_measure: RiskMeasure::Variance,
-        bump_config: Some(BumpSizeConfig::default()),
+        bump_config: Some(BumpSizeConfig {
+            rates_bp: Some(1.0),
+            ..Default::default()
+        }),
         unmatched_policy: Some(UnmatchedPolicy::Warn),
     })
     .expect("bench: factor model should build")
@@ -308,7 +335,7 @@ fn diagonal_covariance(n_factors: usize) -> FactorCovarianceMatrix {
         .collect();
     let mut data = vec![0.0_f64; n_factors * n_factors];
     for i in 0..n_factors {
-        data[i * n_factors + i] = 0.04; // 20% vol per factor
+        data[i * n_factors + i] = 0.04; // 0.2 bp volatility per factor
     }
     FactorCovarianceMatrix::new(factor_ids, data).expect("bench: covariance should build")
 }
@@ -317,7 +344,15 @@ fn bench_parametric_decomposition(c: &mut Criterion) {
     let mut group = c.benchmark_group("parametric_factor_decomposition");
     group.sample_size(10);
 
-    for (n_positions, n_factors) in [(256_usize, 24_usize), (1024, 24), (1024, 64)] {
+    // Independent decimal controls. Each column is an arithmetic progression
+    // with step .01. Its sum is the midpoint times the row count. Sum squared
+    // column totals on a 0.04 bp² diagonal. A 1e-14 relative allowance covers
+    // binary conversion and reduction rounding.
+    for (n_positions, n_factors, expected) in [
+        (256_usize, 24_usize, 574_850_636.185_6),
+        (1024, 24, 9_950_951_737.655_296),
+        (1024, 64, 21_666_541_607.059_456),
+    ] {
         group.bench_with_input(
             BenchmarkId::new(
                 "decompose_variance",
@@ -330,15 +365,33 @@ fn bench_parametric_decomposition(c: &mut Criterion) {
                 let factor_ids: Vec<finstack_quant_factor::FactorId> = (0..n_factors)
                     .map(|i| FactorId::new(format!("F{i}")))
                     .collect();
-                let mut matrix = SensitivityMatrix::zeros(position_ids, factor_ids);
+                let mut matrix = SensitivityMatrix::zeros(position_ids, factor_ids)
+                    .expect("valid sensitivity axes");
                 for p in 0..n_positions {
                     for f in 0..n_factors {
-                        matrix.set_delta(p, f, 100.0 + (p as f64) * 0.01 - (f as f64) * 0.5);
+                        matrix
+                            .set_delta(p, f, 100.0 + (p as f64) * 0.01 - (f as f64) * 0.5)
+                            .expect("in-range sensitivity");
                     }
                 }
                 let covariance = diagonal_covariance(n_factors);
+                let basis = finstack_quant_factor::FactorBasis {
+                    reporting_currency: Currency::USD,
+                    horizon_years: 1.0,
+                    sensitivity_units: vec![
+                        finstack_quant_factor::FactorCoordinate::RatesBp;
+                        n_factors
+                    ],
+                    covariance_units: vec![
+                        finstack_quant_factor::FactorCoordinate::RatesBp;
+                        n_factors
+                    ],
+                };
+                let control = decompose_factors(&matrix, &covariance, &measure, &basis)
+                    .expect("variance control");
+                assert!((control.total_risk - expected).abs() <= expected * 1e-14);
                 b.iter(|| {
-                    let decomposition = decompose_factors(&matrix, &covariance, &measure)
+                    let decomposition = decompose_factors(&matrix, &covariance, &measure, &basis)
                         .expect("bench: parametric decomposition should succeed");
                     std::hint::black_box(decomposition);
                 });
@@ -422,11 +475,11 @@ fn bench_context_bump_equity_delta(c: &mut Criterion) {
             let market = equity_market(as_of, 1024);
             let portfolio = bench_portfolio(vec![equity_call(as_of)], as_of);
             let bump_config = BumpSizeConfig {
-                rates_bp: 1.0,
-                credit_bp: 1.0,
-                equity_pct: 1.0,
-                fx_pct: 1.0,
-                vol_points: 1.0,
+                rates_bp: Some(1.0),
+                credit_bp: Some(1.0),
+                equity_pct: Some(1.0),
+                fx_pct: Some(1.0),
+                vol_points: Some(1.0),
                 overrides: Default::default(),
             };
             let factors = [FactorDefinition {

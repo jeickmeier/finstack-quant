@@ -33,11 +33,15 @@ impl FactorModelConfigEnvelope {
     /// # Arguments
     ///
     /// * `config` - Bare factor-model configuration to persist.
-    #[must_use]
-    pub fn new(config: FactorModelConfig) -> Self {
-        Self {
+    ///
+    /// # Errors
+    ///
+    /// Rejects any invalid configuration, including mutations since construction.
+    pub fn new(config: FactorModelConfig) -> finstack_quant_core::Result<Self> {
+        config.validate()?;
+        Ok(Self {
             schema: FactorModelConfigSchema::CURRENT,
             config,
-        }
+        })
     }
 }

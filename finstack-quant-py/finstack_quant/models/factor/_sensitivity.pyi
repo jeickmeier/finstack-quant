@@ -8,6 +8,7 @@ import pandas as pd
 import polars as pl
 
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant._wire._common import FactorCoordinate
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.reporting.accessors import SensitivityMatrixPlots
 
@@ -24,7 +25,9 @@ class SensitivityMatrix(_FactoryOnly):
 
     JSON interchange matches WASM: ``base_currency``, ordered ``position_ids``
     and ``factor_ids``, and nested ``data[position][factor]`` rows. Row and
-    column counts must match the axes, and every entry must be finite.
+    column counts must match the axes. Each axis needs unique, nonblank IDs.
+    Every entry must be finite. Portfolio results also preserve ordered
+    ``sensitivity_units``, checked against the basis before risk aggregation.
 
     Examples
     --------
@@ -77,9 +80,10 @@ class SensitivityMatrix(_FactoryOnly):
         """
         Parse the canonical sensitivity-matrix wire JSON.
 
-        The wire object is ``{base_currency, position_ids, factor_ids, data}``
-        with ``data`` as one row per position (``data[position][factor]``):
-        the JSON :meth:`to_json` emits, the WASM
+        The wire object requires ``base_currency``, ``position_ids``, ``factor_ids``
+        and ``data`` with one row per position (``data[position][factor]``).
+        Optional ``sensitivity_units`` declares the coordinate of every factor
+        in column order. This is the JSON :meth:`to_json` emits, the WASM
         ``computeFactorSensitivities`` returns and ``models.factor.risk.decomposeFactors``
         accepts.
 
@@ -89,7 +93,9 @@ class SensitivityMatrix(_FactoryOnly):
             Canonical object with required ``base_currency`` (ISO reporting
             currency), ordered ``position_ids``/``factor_ids``, and nested
             ``data[position][factor]`` rows. Empty factor axes require one
-            empty row per position. Unknown fields are rejected.
+            empty row per position. Portfolio matrices carry ``sensitivity_units``
+            in factor order. For external rows the risk basis may supply the
+            units instead. Unknown fields are rejected.
 
         Returns
         -------
@@ -100,7 +106,8 @@ class SensitivityMatrix(_FactoryOnly):
         ------
         ValueError
             If JSON is malformed, the currency is unknown or missing, row or
-            column counts disagree with the axes, an entry is non-finite, or
+            column counts disagree with the axes, an ID is blank or repeated,
+            supplied units are invalid or have the wrong length, an entry is non-finite, or
             an unknown field (including obsolete ``n_factors``) is supplied.
 
         Examples
@@ -163,6 +170,23 @@ class SensitivityMatrix(_FactoryOnly):
         Notes
         -----
         This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def sensitivity_units(self) -> list[FactorCoordinate] | None:
+        """Return the original shock coordinates in factor order.
+
+        Returns
+        -------
+        list[FactorCoordinate] or None
+            The units used by the sensitivity engine, including ``hazard_bp`` for
+            native hazard shifts and ``credit_bp`` for CDS spread shifts. External
+            rows without this field return ``None`` and require units in the risk basis.
+
+        Notes
+        -----
+        Reading this stored field does not raise.
         """
         ...
 

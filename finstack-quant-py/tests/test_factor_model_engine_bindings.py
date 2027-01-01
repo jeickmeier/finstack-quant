@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -14,7 +15,6 @@ from finstack_quant.models.factor.risk import (
 )
 from finstack_quant.portfolio import (
     CreditVolReport,
-    PortfolioError,
     build_credit_vol_report,
 )
 
@@ -68,6 +68,8 @@ def _two_level_model() -> CreditFactorModel:
             "use_returns_or_levels": "returns",
             "bucket_weighting": "equal",
             "config": {
+                "horizon_years": 1.0,
+                "risk_measure": "variance",
                 "factors": [],
                 "covariance": {"n": 0, "factor_ids": [], "data": []},
                 "matching": {"mapping_table": []},
@@ -90,48 +92,16 @@ def _two_level_model() -> CreditFactorModel:
 
 def test_build_credit_vol_report_from_typed_inputs() -> None:
     model = _two_level_model()
-    decomposition = RiskDecomposition.from_json(
-        json.dumps({
-            "total_risk": 1.0,
-            "measure": "variance",
-            "factor_contributions": [
-                {
-                    "factor_id": "credit::generic",
-                    "absolute_risk": 0.10,
-                    "relative_risk": 0.10,
-                    "marginal_risk": 0.0,
-                },
-                {
-                    "factor_id": "credit::level0::Rating::IG",
-                    "absolute_risk": 0.20,
-                    "relative_risk": 0.20,
-                    "marginal_risk": 0.0,
-                },
-                {
-                    "factor_id": "credit::level1::Rating.Region::IG.EU",
-                    "absolute_risk": 0.30,
-                    "relative_risk": 0.30,
-                    "marginal_risk": 0.0,
-                },
-            ],
-            "residual_risk": 0.40,
-            "position_factor_contributions": [
-                {
-                    "position_id": "POS1",
-                    "factor_id": "credit::generic",
-                    "risk_contribution": 0.10,
-                },
-                {
-                    "position_id": "POS1",
-                    "factor_id": "credit::level0::Rating::IG",
-                    "risk_contribution": 0.20,
-                },
-            ],
-            "position_residual_contributions": [
-                {"position_id": "POS1", "residual_variance": 0.40, "source": {"kind": "other"}},
-            ],
-        })
-    )
+    # FACTOR-005/006: unit exposures [1,1,0], [0,0,1], diagonal [0.1,0.2,0.3].
+    # The region risk belongs to POS2. POS1 alone has a 0.4 residual overlay.
+    path = Path(__file__).parents[2] / "finstack-quant/portfolio/tests/fixtures/host_parity.json"
+    wire = json.loads(path.read_text())["inputs"]["credit_decomposition"]
+    decomposition = RiskDecomposition.from_json(json.dumps(wire))
+    # Reject the earlier partial allocation, even though the factor totals add up.
+    with pytest.raises(ValueError, match="position-factor"):
+        RiskDecomposition.from_json(
+            json.dumps({**wire, "position_factor_contributions": wire["position_factor_contributions"][:2]})
+        )
 
     report = build_credit_vol_report(decomposition, model, by_position=True)
 
@@ -148,51 +118,71 @@ def test_build_credit_vol_report_from_typed_inputs() -> None:
     assert report.by_position[0].factor_total == pytest.approx(0.30)
     assert report.by_position[0].idiosyncratic == pytest.approx(0.40)
     assert report.by_position[0].total == pytest.approx(0.70)
+    assert report.by_position[1].position_id == "POS2"
+    assert report.by_position[1].total == pytest.approx(0.30)
+    assert report.reporting_currency == "USD"
+    assert report.horizon_years == 1.0
 
 
 def test_build_credit_vol_report_rejects_missing_position_residuals_when_by_position() -> None:
-    model = _two_level_model()
-    decomposition = RiskDecomposition.from_json(
-        json.dumps({
-            "total_risk": 0.50,
-            "measure": "variance",
-            "factor_contributions": [
-                {
-                    "factor_id": "credit::generic",
-                    "absolute_risk": 0.10,
-                    "relative_risk": 0.20,
-                    "marginal_risk": 0.0,
+    # Restoration now enforces source coverage before a report can consume this state.
+    with pytest.raises(ValueError, match="residual"):
+        RiskDecomposition.from_json(
+            json.dumps({
+                "basis": {
+                    "reporting_currency": "USD",
+                    "horizon_years": 1.0,
+                    "sensitivity_units": ["credit_bp"],
+                    "covariance_units": ["credit_bp"],
                 },
-            ],
-            "residual_risk": 0.40,
-            "position_factor_contributions": [
-                {
-                    "position_id": "POS1",
-                    "factor_id": "credit::generic",
-                    "risk_contribution": 0.10,
-                },
-            ],
-            "position_residual_contributions": [],
-        })
-    )
-
-    with pytest.raises(PortfolioError, match="residual"):
-        build_credit_vol_report(decomposition, model, by_position=True)
+                "position_ids": ["POS1"],
+                "systematic_variance": 0.10,
+                "residual_variance": 0.40,
+                "residual_sources": [{"source": {"kind": "other"}, "variance": 0.40}],
+                "total_risk": 0.50,
+                "measure": "variance",
+                "factor_contributions": [
+                    {
+                        "factor_id": "credit::generic",
+                        "absolute_risk": 0.10,
+                        "relative_risk": 0.20,
+                        "marginal_risk": 0.20,
+                        "variance_derivative": 0.20,
+                        "variance_contribution": 0.10,
+                    }
+                ],
+                "residual_risk": 0.40,
+                "position_factor_contributions": [
+                    {
+                        "position_id": "POS1",
+                        "factor_id": "credit::generic",
+                        "risk_contribution": 0.10,
+                        "variance_contribution": 0.10,
+                    }
+                ],
+                "position_residual_contributions": [],
+            })
+        )
 
 
 @pytest.mark.parametrize("factor_id", ["usd_rates", "credit::level2::a.b.c::x.y.z"])
 def test_build_credit_vol_report_rejects_unattributable_factors(factor_id: str) -> None:
-    decomposition = RiskDecomposition.from_json(
-        json.dumps({
-            "total_risk": 1.0,
-            "measure": "variance",
-            "factor_contributions": [
-                {"factor_id": factor_id, "absolute_risk": 1.0, "relative_risk": 1.0, "marginal_risk": 0.0}
-            ],
-            "residual_risk": 0.0,
-            "position_factor_contributions": [],
-            "position_residual_contributions": [],
-        })
+    from finstack_quant.models.factor import FactorCovarianceMatrix, SensitivityMatrix
+    from finstack_quant.models.factor.risk import decompose_factors
+
+    matrix = SensitivityMatrix.from_json(
+        json.dumps({"position_ids": ["POS1"], "factor_ids": [factor_id], "data": [[1.0]], "base_currency": "USD"})
+    )
+    decomposition = decompose_factors(
+        matrix,
+        FactorCovarianceMatrix([factor_id], [[1.0]]),
+        "variance",
+        {
+            "reporting_currency": "USD",
+            "horizon_years": 1.0,
+            "sensitivity_units": ["credit_bp"],
+            "covariance_units": ["credit_bp"],
+        },
     )
 
     with pytest.raises(ValueError, match=factor_id.replace(".", r"\.")):

@@ -69,6 +69,7 @@ fn credit_calibration_config_fixture() -> Value {
         "use_returns_or_levels": "returns",
         "panel_frequency": "monthly",
         "bucket_weighting": "equal",
+        "correlation_repair": {"max_iter":200,"tol":1e-10,"max_distance":0.25},
         "min_residual_peers": 2
     })
 }
@@ -318,11 +319,13 @@ fn credit_calibration_schemas_reject_malformed_nested_fixtures() {
 
     let mut inputs = json!({
         "history_panel": {
+            "observation_cut": "close",
             "dates": ["2024-01-31", "2024-02-29"],
             "spreads": {"ISSUER-A": [100.0, null]}
         },
         "issuer_tags": {"tags": {"ISSUER-A": {"rating": "IG"}}},
         "generic_factor": {
+            "observation_cut": "close",
             "spec": {"name": "CDX IG", "series_id": "cdx.ig.5y"},
             "values": [99.0, 100.0]
         },
@@ -343,6 +346,21 @@ fn credit_calibration_schemas_reject_malformed_nested_fixtures() {
 fn credit_calibration_schema_rejects_runtime_invalid_numeric_bounds() {
     let schema = registry_schema(CREDIT_CALIBRATION_CONFIG_SCHEMA_FILENAME);
     let cases = [
+        (
+            "zero threshold",
+            "/min_bucket_size_per_level/per_level/0",
+            json!(0),
+        ),
+        (
+            "zero repair iterations",
+            "/correlation_repair/max_iter",
+            json!(0),
+        ),
+        (
+            "zero repair tolerance",
+            "/correlation_repair/tol",
+            json!(0.0),
+        ),
         ("single residual peer", "/min_residual_peers", json!(1)),
         (
             "ewma lambda zero",
@@ -505,4 +523,127 @@ fn credit_factor_model_schema_shares_vol_model_and_market_dependency_drops_credi
         }),
         "MarketDependency schema must not retain unused credit_index variant"
     );
+}
+
+#[test]
+fn envelope_schema_requires_measure_horizon_and_positive_steps() {
+    let schema = generated_schema();
+    let base: Value =
+        serde_json::from_str(include_str!("../data/canonical/factor_model_config.json")).unwrap();
+    for key in ["risk_measure", "horizon_years"] {
+        let mut bad = base.clone();
+        bad["config"].as_object_mut().unwrap().remove(key);
+        assert!(validate(&schema, &bad).is_err());
+        assert!(serde_json::from_value::<FactorModelConfigEnvelope>(bad).is_err());
+    }
+    for key in [
+        "rates_bp",
+        "credit_bp",
+        "equity_pct",
+        "fx_pct",
+        "vol_points",
+    ] {
+        let mut bad = base.clone();
+        bad["config"]["bump_config"][key] = json!(0.0);
+        assert!(
+            validate(&schema, &bad).is_err(),
+            "zero step accepted for {key}"
+        );
+        assert!(serde_json::from_value::<FactorModelConfigEnvelope>(bad).is_err());
+    }
+    let mut bad = base;
+    bad["config"]["horizon_years"] = json!(-0.1);
+    assert!(validate(&schema, &bad).is_err());
+    assert!(serde_json::from_value::<FactorModelConfigEnvelope>(bad).is_err());
+}
+
+#[test]
+fn schema_rejects_blank_and_duplicate_matrix_axes() {
+    let sensitivities = registry_schema("sensitivity_matrix_json.schema.json");
+    let matrix = json!({
+        "base_currency":"USD", "position_ids":["A","B"],
+        "factor_ids":["C","D"], "data":[[1.0,2.0],[0.0,-1.0]]
+    });
+    validate(&sensitivities, &matrix).unwrap();
+    for axis in ["position_ids", "factor_ids"] {
+        for ids in [json!([" ", "D"]), json!(["D", "D"])] {
+            let mut invalid = matrix.clone();
+            invalid[axis] = ids;
+            assert!(validate(&sensitivities, &invalid).is_err(), "{axis}");
+        }
+    }
+
+    let credit = registry_schema(CREDIT_FACTOR_MODEL_SCHEMA_FILENAME);
+    let model: Value =
+        serde_json::from_str(include_str!("../data/canonical/credit_factor_model.json")).unwrap();
+    validate(&credit, &model).unwrap();
+    for matrix in ["/config/covariance", "/static_correlation"] {
+        for id in [" ", "credit::generic"] {
+            let mut invalid = model.clone();
+            invalid.pointer_mut(matrix).unwrap()["factor_ids"][1] = json!(id);
+            assert!(validate(&credit, &invalid).is_err(), "{matrix}: {id:?}");
+        }
+    }
+}
+
+#[test]
+fn schema_rejects_invalid_bump_overrides_and_blank_factor_targets() {
+    let schema = generated_schema();
+    let base: Value =
+        serde_json::from_str(include_str!("../data/canonical/factor_model_config.json")).unwrap();
+    validate(&schema, &base).unwrap();
+    for (key, step) in [("credit:acme", 0.0), ("rates:usd", -1.0), (" ", 1.0)] {
+        let mut invalid = base.clone();
+        invalid["config"]["bump_config"]["overrides"][key] = json!(step);
+        assert!(validate(&schema, &invalid).is_err(), "{key:?} = {step}");
+        assert!(serde_json::from_value::<FactorModelConfigEnvelope>(invalid).is_err());
+    }
+    for pointer in [
+        "/config/factors/0/id",
+        "/config/factors/0/market_mapping/curve_parallel/curve_ids/0",
+    ] {
+        let mut invalid = base.clone();
+        *invalid.pointer_mut(pointer).unwrap() = json!(" ");
+        assert!(validate(&schema, &invalid).is_err(), "{pointer}");
+    }
+}
+
+#[test]
+fn schema_rejects_invalid_budget_members_and_scenario_labels() {
+    use finstack_quant_factor::risk::PositionRiskRequest;
+    let schema = registry_schema("position_risk_request.schema.json");
+    let base = json!({
+        "position_ids": ["A","B"],
+        "confidence": 0.75,
+        "horizon_years": 1.0,
+        "units": "USD",
+        "source": {
+            "kind": "historical",
+            "pnls": [[-6,-3,-2,-1,0,2,3,4],[-2,-1,1,3,2,3,-1,2]],
+            "scenario_ids": ["a","b","c","d","e","f","g","h"]
+        },
+        "budget": {"targets": {"A":0.0, "B":1.0}, "utilization_threshold":1.2}
+    });
+    validate(&schema, &base).unwrap();
+    serde_json::from_value::<PositionRiskRequest>(base.clone()).unwrap();
+    for targets in [
+        json!({"A":-1.0,"B":2.0}),
+        json!({"A":-1.0,"B":1.0}),
+        json!({"A":0.0,"B":2.0}),
+        json!({" ":0.0,"B":1.0}),
+    ] {
+        let mut invalid = base.clone();
+        invalid["budget"]["targets"] = targets;
+        assert!(validate(&schema, &invalid).is_err());
+        assert!(serde_json::from_value::<PositionRiskRequest>(invalid).is_err());
+    }
+    for labels in [
+        json!(["d", "d", "d", "d", "d", "d", "d", "d"]),
+        json!(["a", "b", "c", " ", "e", "f", "g", "h"]),
+    ] {
+        let mut invalid = base.clone();
+        invalid["source"]["scenario_ids"] = labels;
+        assert!(validate(&schema, &invalid).is_err());
+        assert!(serde_json::from_value::<PositionRiskRequest>(invalid).is_err());
+    }
 }

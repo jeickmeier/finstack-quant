@@ -4,7 +4,7 @@
 identified in linked records; runtime-change authorization is not implied. **Audit:** 2026-11-05, source revision
 `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
-This backlog consolidates **427 review items across 19 source scopes with open items**
+This backlog consolidates **405 review items across 18 source scopes with open items**
 in the [algorithm catalogue](README.md). Accepted methodology is identified
 in the owning records; other pending decisions retain their labels.
 Owning records provide formulas, source/test/reference evidence and scope
@@ -21,14 +21,14 @@ The labels distinguish the work required:
 
 - **Observed** (27): a static implementation, contract, dispatch or
   documentation difference. Its financial impact is not necessarily reproduced.
-- **Investigate** (11): a source-derived numerical or economic concern
+- **Investigate** (10): a source-derived numerical or economic concern
   requiring targeted reproduction, an independent reference or convergence
   study before a defect conclusion.
 - **Decision** (10): a financial convention, supported domain, approximation,
   failure policy or result meaning requiring explicit agreement.
-- **Reconciliation** (351): implementation and verification work against an
+- **Reconciliation** (331): implementation and verification work against an
   accepted contract, including items labelled **Accepted, implementation pending**.
-- **Evidence** (28): a particular primary-reference, empirical-calibration,
+- **Evidence** (27): a particular primary-reference, empirical-calibration,
   independent-fixture or numerical-qualification gap.
 
 These categories are not severity rankings. A decision can expose implementation
@@ -75,7 +75,7 @@ product consequences remain in their product scope.
 | [Portfolio attribution](#portfolio-attribution) | 19 |
 | [Attribution](#attribution) | 19 |
 | [Margin regulatory capital and XVA](#margin-regulatory-capital-and-xva) | 30 |
-| [Factor models](#factor-models) | 22 |
+| [Factor models](#factor-models) | 0 |
 | [Features](#features) | 30 |
 | [Curve fit](#curve-fit) | 16 |
 | [Arrow interchange](#arrow-interchange) | 0 |
@@ -944,51 +944,12 @@ for the supported scope and verification.
 
 ## Factor models
 
-[Scope inventory](factor/README.md).
+[19 accepted records](factor/README.md). No active items.
 
-- **Investigate — Finite position-risk inputs can overflow intermediate results.** Historical/stress scenario sums and budget positive-excess sums lack final finite checks. Reproduce these paths and reconcile accepted finite-boundary requirements; this is not an executed reproduction. Records: [005](factor/factor-risk.md), [007](factor/position-normal-risk.md), [008](factor/position-historical-risk.md), [009](factor/tail-stress.md), [010](factor/risk-budgets-and-reports.md).
-
-- **Reconciliation — Credit artifact replay across hosts.** The [central semantic-validation entry](../FOLLOW_UPS.md#credit-artifact-validation) tracks independent replay. Validation of the wire marker, state, folds, edits and consumers is implemented. Records: [017](factor/credit-snapshots.md), [019](factor/credit-artifacts.md).
-
-- **Accepted, implementation pending — Reconcile normal position risk at all admitted scales.** Require explicit confidence and the admitted position covariance basis. Preserve signed Euler components and separate marginals, remove the fixed small-risk cutoff, and check both-measure conservation. Validate signed removal VaR with original remaining weights and checked reduced variance. Qualify small positive risk, hedges, zero risk, extreme scales and host results. Record: [007](factor/position-normal-risk.md).
-
-- **Accepted, implementation pending — Check empirical historical VaR and ES allocation.** Require checked scenario axes and explicit confidence. Use unsnapped tail mass, require two observation-equivalents for a nonempty portfolio and share boundary ties. Retain raw tail statistics and zero-floor gain loss measures. Label ES-proportional VaR allocation, remove small-ES shortcuts and check finite arithmetic and closure. Qualify tiny losses, ties, gain tails and sample resolution. Record: [008](factor/position-historical-risk.md).
-
-- **Accepted, implementation pending — Finish covariance and sensitivity matrix admission and access.** Exact symmetry, zero-axis couplings, unit-diagonal PSD admission and typed errors for unknown factor IDs are implemented. Still required: nonblank covariance IDs, unique nonblank sensitivity IDs, a checked capacity for `zeros`, checked and finite writes, typed errors for out-of-range indices in covariance reads and sensitivity writes, and an undefined correlation for a zero-variance factor. Qualify empty shapes, restoration and failed writes. Record: [002](factor/matrix-invariants.md).
-
-- **Accepted, implementation pending — Reconcile historical stress explanations to the same empirical tail.** Reuse historical risk admission and fractional tie weights. Retain stable scenario IDs, original P&L and applied weights. Report tail mass, raw weighted P&L and within-tail minima, and make loss shares unavailable for flat or gain tails. Qualify tie-order invariance, finite results and closure. Record: [009](factor/tail-stress.md).
-
-- **Accepted, implementation pending — Require complete credit panels and the elected clock and methods.** Validate calendar completeness and a common observation cut. Keep explicit daily, monthly or quarterly clocks with annualization 252, 12 or 4, respectively. Require two usable spread changes and any stricter estimator minimum and explicit methods. Qualify missed trading observations, holidays, monthly and quarterly date grids and short histories. Record: [011](factor/credit-panel.md).
-
-- **Accepted, implementation pending — Bind DTS weights and anchor inputs to the observed panel.** Use sourced positive fixed durations with opening spread for changes and same-date spread for levels. Require finite positive weights and anchor to the final qualified panel observation over the same issuer universe. Qualify weight timing and exact anchor reconstruction. Later snapshot admission belongs to [017](factor/credit-snapshots.md). Record: [011](factor/credit-panel.md).
-
-- **Accepted, implementation pending — Validate explicit bucket thresholds and operative folds.** Count eligible panel members, including BucketOnly, once per level. Require exact positive thresholds and compare original membership independently at each level. Skip folded levels, preserve later active levels and validate persisted issuer, level, bucket, count and threshold. Qualify thresholds, membership discontinuities and replay with active children under folded parents. Record: [012](factor/credit-buckets.md).
-
-- **Accepted, implementation pending — Sequential OLS peel and explicit unit proxies.** Apply the centered generic slope without an intercept, then fit active issuer bucket slopes against leave-one-out residual means and apply them to inclusive factors. Keep folded betas at zero. Require an identifiable fit with at least three aligned observations, distinguish estimated and elected loadings from explicitly authorized unit proxies, record proxy reasons, and reject nonfinite arithmetic. Report raw slope, applied loading, and application residual diagnostics, including negative R². Independently qualify fit admission, proxy provenance, and held-out performance. Record: [013](factor/credit-beta-peel.md).
-
-- **Accepted, implementation pending — Credit variance estimators and insufficient history.** Explicitly select demeaned sample or normalized zero-mean EWMA on aligned bp changes with declared annualization. Reject unavailable active-factor estimates and pass unavailable issuer estimates to the residual source policy. Preserve zero when the history qualifies. Record the estimation span, count, estimator, frequency and applicable decay. Independently qualify stable near-one decay, frequency, history admission and behavior across regimes. Record: [014](factor/credit-variance.md).
-
-- **Accepted, implementation pending — Issuer residual volatility source cascade.** Prefer caller override, qualified own history, and the deepest eligible peer pool, with global pooling only by explicit election. Require a selected minimum of at least two peers and average their qualified historical volatilities. Detect mechanically erased residual history from the peel structure, preserve qualified zero, and fail when no authorized source is available. Record source, reason, and proxy population. Qualify eligibility, unavailable-source failure, held-out error, and proxy concentration. Record: [015](factor/credit-residual-volatility.md).
-
-- **Accepted, implementation pending — Explicit credit covariance strategy and stored covariance authority.** Use one complete aligned panel and an explicit estimator. Require defined Pearson correlation between positive-variance factors and explicit bounded repair controls for the correlation strategies. Derive published systematic measures and forecasts from validated stored covariance, with any pre-ridge correlation and standalone marginal estimates identified as diagnostics. Qualify repair distance, rejection, conditioning and held-out performance. Records: [016](factor/credit-covariance.md), [018](factor/credit-horizons.md), [019](factor/credit-artifacts.md).
-
-- **Accepted, implementation pending — Credit snapshot proxy admission and period population.** Preserve the shared peel and operative folds. Require authorized new-issuer proxies and sourced positive duration and weight for every contributing DTS issuer. Compare ordered snapshots on one frozen model basis with consistent continuing-issuer loadings, tags, and folds. Report common-key bp changes, entries and exits, and changed continuing-bucket membership. Qualify proxy and DTS admission, reconstruction, and population sensitivity. Record: [017](factor/credit-snapshots.md).
-
-- **Accepted, implementation pending — One explicit credit forecast horizon.** Require finite nonnegative years across hosts. Apply the same multiplier once to authoritative annual systematic covariance and validated issuer residual variance. Carry the horizon into portfolio risk, preserve systematic regularization, and reject invalid scales, unavailable required state, and nonfinite results. Qualify host admission, portfolio handoff, and flat variance scaling for supported horizons. Record: [018](factor/credit-horizons.md).
-
-- **Accepted, implementation pending — Validate covariance risk arithmetic and allocations.** Use the admitted weighted exposures, covariance basis, horizon and currency. Preserve signed variance and normal P&L allocations and their separate derivatives. Retire the fixed variance clamp, check finite results and conservation, and leave relative shares and transformed marginals undefined at verified zero risk. Qualify hedged portfolios, cancellation, finite-difference marginals and extreme scales. Record: [005](factor/factor-risk.md).
-
-- **Accepted, implementation pending — Add residual variance on the admitted systematic basis.** Carry validated systematic variance and allocations directly. Require a shared currency and horizon, explicit zero cross-covariance, and nonnegative sourced residual totals that reconcile to signed positions. Transform combined variance once. Check identities and conservation before committing one overlay, including a zero overlay. Qualify source closure, covered zeros and repeat rejection. Record: [006](factor/residual-risk.md).
-
-- **Accepted, implementation pending — Check exact signed VaR budgets and source reports.** Require exact position IDs and decimal shares summing to one, explicit utilization threshold and component closure to signed VaR. Preserve hedge credits, distinguish zero-target outcomes and check excess arithmetic. Assemble checked normal or historical reports from the selected basis, including fractional historical stress and the same VaR decomposition for any budget. Qualify exact shares, zero targets, threshold equality and host reporting. Record: [010](factor/risk-budgets-and-reports.md).
-
-- **Evidence — Credit factor methods need independent statistical provenance.** Hand Sample/EWMA/LedoitWolf fixtures, leave-one-out beta examples, DTS examples and fractional/tied historical ES cases provide specific formula evidence. They do not establish out-of-sample behavior or regime robustness. Attach primary provenance for the bespoke hierarchical peel, fallback/statistical choices and calibration studies; broad Meucci/Tasche/Hallerbach/RiskMetrics/LedoitWolf/BenDor citations do not certify the whole pipeline. Record methodology/config provenance for shrinkage, thresholds, covariance strategy and numerical controls. Include hierarchy-order and degeneracy choices, held-out beta/residual behavior across bucket sizes, near-one EWMA lambda and serial dependence, and peer-substitution error/concentration. Records: [008](factor/position-historical-risk.md), [011](factor/credit-panel.md), [012](factor/credit-buckets.md), [013](factor/credit-beta-peel.md), [014](factor/credit-variance.md), [015](factor/credit-residual-volatility.md), [016](factor/credit-covariance.md), [017](factor/credit-snapshots.md).
-
-- **Accepted, implementation pending — Validate and trace ordered rulebooks.** Preserve authored wildcard and exact-rule priority, deepest hierarchy selection with authored ties, and first-nonempty cascades with error propagation. Check factor references and size and depth bounds before recursive operations. Retain the selected rule or node and qualify overlaps and coverage on the intended dependency inventory. Record: [003](factor/dependency-matching.md).
-
-- **Accepted, implementation pending — Check credit issuer identity and require explicit proxies.** Use the unique calibrated row for known issuers, validate signed betas and retain zero and fold evidence. Require authorized and sourced proxies with declared factor IDs and finite loadings. Otherwise return typed unmatched coverage. Check the full canonical bucket identity consistently across calibration, matching and snapshots. Qualify malformed IDs, out-of-universe emissions, Strict and Warn coverage and proxy consumers. Record: [004](factor/credit-matching.md).
-
-- **Accepted, implementation pending — Admit explicit factor configurations and validate the shared basis.** Require exact ordered axes, declared covariance horizon and reporting currency for sensitivities. Reject incompatible mappings, invalid bucket grids, duplicate targets, undeclared matcher outputs and unknown bump IDs through shared Rust validation. Require explicit finite-difference magnitudes, typed volatility and custom units, and explicit risk selection. Preserve Strict as the default with structured incomplete reports under Warn. Qualify construction, restoration and downstream host and portfolio consumers. Record: [001](factor/factor-configuration.md).
+All 22 entries were reconciled on 2027-01-01. The [baseline inventory](factor/verification.md#baseline-and-implementation-trace)
+links the original findings to implementations, consumers and controls.
+The [qualification results](factor/verification.md#verification-and-limits)
+record independent checks, scope limits and the [sovereign study](factor/sovereign-study.md).
 
 ## Features
 

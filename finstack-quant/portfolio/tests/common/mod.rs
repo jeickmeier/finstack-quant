@@ -174,3 +174,15 @@ fn quote_directions_and_missing_pair() {
     assert_eq!(q(Currency::EUR, Currency::JPY).unwrap().rate, 187.5);
     assert!(q(Currency::GBP, Currency::JPY).is_err());
 }
+
+/// One bp for each curve, one relative percent for spot and FX, and one absolute vol point.
+pub(crate) fn one_unit_bumps() -> finstack_quant_factor::BumpSizeConfig {
+    finstack_quant_factor::BumpSizeConfig {
+        rates_bp: Some(1.0),
+        credit_bp: Some(1.0),
+        equity_pct: Some(1.0),
+        fx_pct: Some(1.0),
+        vol_points: Some(1.0),
+        overrides: Default::default(),
+    }
+}

@@ -20,7 +20,7 @@ pub(super) struct PeelOutcome {
     /// Calibrated betas per issuer.
     pub(super) betas: BTreeMap<IssuerId, IssuerBetas>,
     /// Adder return series per issuer (length = working panel length).
-    pub(super) adder_series: BTreeMap<IssuerId, Vec<Option<f64>>>,
+    pub(super) adder_series: BTreeMap<IssuerId, Vec<f64>>,
     /// PC-fit quality stats for IssuerBeta issuers.
     pub(super) fit_quality: BTreeMap<IssuerId, FitQuality>,
     /// Per-level fit quality for IssuerBeta issuers, aligned with
@@ -52,6 +52,7 @@ pub(super) fn run_peel(
     let mut loadings = BTreeMap::new();
     let mut structural_singletons = BTreeSet::new();
     let mut residuals = panel.issuers;
+    let mut pre_step = Vec::new();
     let mut fit_quality = BTreeMap::new();
     let mut level_fit_quality = BTreeMap::new();
     let mut factor_returns = BTreeMap::new();
@@ -86,7 +87,7 @@ pub(super) fn run_peel(
                 select_loading(config, issuer, "generic", &panel.generic, values, None)?
             }
         };
-        if let Some(stats) = apply(values, &panel.generic, &pc)? {
+        if let Some(stats) = apply(values, &panel.generic, &pc, &mut pre_step)? {
             fit_quality.insert(issuer.clone(), stats);
         }
         betas.insert(
@@ -173,7 +174,7 @@ pub(super) fn run_peel(
                     };
                     select_loading(config, issuer, name, &predictor, values, reason)?
                 };
-                if let Some(stats) = apply(values, &factor, &decision)? {
+                if let Some(stats) = apply(values, &factor, &decision, &mut pre_step)? {
                     let slots = level_fit_quality
                         .get_mut(issuer)
                         .ok_or_else(|| Error::Internal("missing credit diagnostic row".into()))?;
@@ -197,15 +198,11 @@ pub(super) fn run_peel(
         }
         active_ancestors.extend(buckets);
     }
-    let adder_series: BTreeMap<IssuerId, Vec<Option<f64>>> = residuals
-        .into_iter()
-        .map(|(id, col)| (id, col.into_iter().map(Some).collect()))
-        .collect();
     Ok(PeelOutcome {
         structural_singletons,
         loadings,
         betas,
-        adder_series,
+        adder_series: residuals,
         fit_quality,
         level_fit_quality,
         factor_returns,
@@ -266,14 +263,23 @@ fn select_loading(
 }
 
 /// Residual RMS and signed R² use the inclusive application factor.
-fn apply(ys: &mut [f64], xs: &[f64], decision: &LoadingDecision) -> Result<Option<FitQuality>> {
+fn apply(
+    ys: &mut [f64],
+    xs: &[f64],
+    decision: &LoadingDecision,
+    pre_step: &mut Vec<f64>,
+) -> Result<Option<FitQuality>> {
     use finstack_quant_core::math::{
-        scaled::ScaledFloat, stats::CenterScale, summation::scaled_rms,
+        scaled::ScaledFloat,
+        stats::{CenterScale, exact},
+        summation::scaled_rms,
     };
     if ys.len() != xs.len() {
         return Err(finstack_quant_core::InputError::DimensionMismatch.into());
     }
     let response = if decision.source == BetaSource::Fitted {
+        pre_step.clear();
+        pre_step.extend_from_slice(ys);
         Some(CenterScale::fit(ys)?)
     } else {
         None
@@ -301,7 +307,16 @@ fn apply(ys: &mut [f64], xs: &[f64], decision: &LoadingDecision) -> Result<Optio
                 "credit application R² outside binary64 range".into(),
             ));
         }
-        r2
+        if r2.abs() <= f64::EPSILON.sqrt() {
+            // Nearly equal rounded RMS and standard deviation can lose
+            // the sign of R². Recover (TSS − RSS) / TSS using the actual
+            // pre-step response and inclusive application residuals.
+            let pair = exact::exact_pair(pre_step, ys)?;
+            let rss = pair.syy + exact::rational(ys.len() as f64)? * &pair.mean_y * &pair.mean_y;
+            exact::rational_to_f64(&((&pair.sxx - rss) / &pair.sxx))?
+        } else {
+            r2
+        }
     };
     Ok(Some(FitQuality {
         r_squared,
@@ -313,15 +328,70 @@ fn apply(ys: &mut [f64], xs: &[f64], decision: &LoadingDecision) -> Result<Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::credit::calibration::{
+        BucketSizeThresholds, BucketWeighting, CreditCalibrationInputs, CreditCalibrator,
+        GenericFactorSeries, HistoryPanel, IssuerTagPanel, monthly_config,
+    };
+    use crate::credit::hierarchy::{
+        CreditHierarchySpec, GenericFactorSpec, HierarchyDimension, IssuerBetaOverride,
+        IssuerBetaPolicy, IssuerTags,
+    };
+    use time::macros::date;
+
+    fn monthly_inputs(
+        rows: &[(&str, [f64; 4])],
+        durations: BTreeMap<IssuerId, f64>,
+    ) -> CreditCalibrationInputs {
+        let mut spreads = BTreeMap::new();
+        let mut tags = BTreeMap::new();
+        for &(id, levels) in rows {
+            spreads.insert(IssuerId::new(id), levels.map(Some).to_vec());
+            tags.insert(
+                IssuerId::new(id),
+                IssuerTags(BTreeMap::from([
+                    ("rating".into(), "IG".into()),
+                    ("region".into(), "EU".into()),
+                    ("sector".into(), "FIN".into()),
+                ])),
+            );
+        }
+        CreditCalibrationInputs::from_panel(
+            HistoryPanel {
+                observation_cut: "close".into(),
+                dates: vec![
+                    date!(2024 - 01 - 31),
+                    date!(2024 - 02 - 29),
+                    date!(2024 - 03 - 31),
+                    date!(2024 - 04 - 30),
+                ],
+                spreads,
+            },
+            IssuerTagPanel { tags },
+            GenericFactorSeries {
+                observation_cut: "close".into(),
+                spec: GenericFactorSpec {
+                    name: "Generic".into(),
+                    series_id: "generic".into(),
+                },
+                values: vec![0.0110, 0.0111, 0.0109, 0.0110],
+            },
+            durations,
+        )
+        .unwrap()
+    }
 
     #[test]
     fn one_batched_pass_per_stage_and_preserved_dominant_peer_fit() {
-        use crate::credit::hierarchy::{CreditHierarchySpec, HierarchyDimension};
         let config = CreditCalibrationConfig {
+            policy: IssuerBetaPolicy::Dynamic {
+                min_history: 3,
+                overrides: BTreeMap::new(),
+            },
             hierarchy: CreditHierarchySpec {
                 levels: vec![HierarchyDimension::Rating],
             },
-            ..CreditCalibrationConfig::default()
+            min_bucket_size_per_level: BucketSizeThresholds { per_level: vec![2] },
+            ..monthly_config()
         };
         let a = IssuerId::new("A");
         let b = IssuerId::new("B");
@@ -329,77 +399,89 @@ mod tests {
         // All responses are orthogonal to generic [1,-2,1]. The pre-step
         // peer slopes against time are 1 and 3, hence A's slope against
         // their equal mean is 2. B and C see A's *unpeeled* slope 4.
-        let panel = WorkingPanel {
-            generic: vec![1., -2., 1.],
-            issuers: BTreeMap::from([
-                (a.clone(), vec![4., 8., 12.]),
-                (b.clone(), vec![1., 2., 3.]),
-                (c.clone(), vec![3., 6., 9.]),
-            ]),
-        };
-        let modes = panel
-            .issuers
-            .keys()
-            .map(|id| (id.clone(), IssuerBetaMode::IssuerBeta))
-            .collect();
-        let paths = panel
-            .issuers
-            .keys()
-            .map(|id| (id.clone(), vec!["IG".to_string()]))
-            .collect();
-        let weights = BTreeMap::from([
-            (a.clone(), vec![1e300; 3]),
-            (b.clone(), vec![1.; 3]),
-            (c.clone(), vec![1.; 3]),
-        ]);
-        let result = run_peel(&config, panel, &modes, &paths, &BTreeMap::new(), &weights).unwrap();
+        // B and C have identical opening DTS on every date. The extreme
+        // duration on A stresses numerical cancellation of both peers.
+        let inputs = monthly_inputs(
+            &[
+                ("A", [0.0400, 0.0404, 0.0412, 0.0424]),
+                ("B", [0.0100, 0.0101, 0.0103, 0.0106]),
+                ("C", [0.0300, 0.0303, 0.0309, 0.0318]),
+            ],
+            BTreeMap::from([(a.clone(), 1e300), (b.clone(), 3.), (c.clone(), 1.)]),
+        );
+        let result = CreditCalibrator::new(config).peel(&inputs).unwrap().outcome;
         assert_eq!(result.loadings[&a][1].raw_slope, Some(2.0));
         assert_eq!(result.loadings[&b][1].raw_slope, Some(0.25));
         assert_eq!(result.loadings[&c][1].raw_slope, Some(0.75));
-        assert_eq!(result.adder_series[&a], [Some(-4.), Some(-8.), Some(-12.)]);
+        assert_eq!(result.adder_series[&a], [-4., -8., -12.]);
     }
 
     #[test]
     fn late_fitted_member_sees_elected_rows_before_the_bucket_peel() {
-        use crate::credit::hierarchy::{CreditHierarchySpec, HierarchyDimension};
         let config = CreditCalibrationConfig {
+            policy: IssuerBetaPolicy::Dynamic {
+                min_history: 3,
+                overrides: BTreeMap::from([
+                    (IssuerId::new("A"), IssuerBetaOverride::ForceBucketOnly),
+                    (IssuerId::new("B"), IssuerBetaOverride::ForceBucketOnly),
+                ]),
+            },
             hierarchy: CreditHierarchySpec {
                 levels: vec![HierarchyDimension::Rating],
             },
-            ..Default::default()
+            min_bucket_size_per_level: BucketSizeThresholds { per_level: vec![2] },
+            ..monthly_config()
         };
         let a = IssuerId::new("A");
         let b = IssuerId::new("B");
         let c = IssuerId::new("C");
-        // Elected A and B leave [1,2,3] and [3,6,9] after applying
-        // the generic. Their frozen mean [2,4,6] gives C a slope of 2.
-        let panel = WorkingPanel {
-            generic: vec![1., -2., 1.],
-            issuers: BTreeMap::from([
-                (a.clone(), vec![2., 0., 4.]),
-                (b.clone(), vec![4., 4., 10.]),
-                (c.clone(), vec![4., 8., 12.]),
-            ]),
-        };
-        let modes = BTreeMap::from([
-            (a.clone(), IssuerBetaMode::BucketOnly),
-            (b.clone(), IssuerBetaMode::BucketOnly),
-            (c.clone(), IssuerBetaMode::IssuerBeta),
-        ]);
-        let paths = panel
-            .issuers
-            .keys()
-            .map(|id| (id.clone(), vec!["IG".to_string()]))
-            .collect();
-        let weights = BTreeMap::from([
-            (a.clone(), vec![1.; 3]),
-            (b, vec![1.; 3]),
-            (c.clone(), vec![1e300; 3]),
-        ]);
-        let result = run_peel(&config, panel, &modes, &paths, &BTreeMap::new(), &weights).unwrap();
+        // B spreads are triple A's, so fixed durations of 3 and 1 give
+        // equal opening DTS. Their mean change [3,2,7] less the elected
+        // generic [1,-2,1] yields a frozen LOO regressor [2,4,6] for C.
+        let inputs = monthly_inputs(
+            &[
+                ("A", [0.0100, 0.01015, 0.01025, 0.0106]),
+                ("B", [0.0300, 0.03045, 0.03075, 0.0318]),
+                ("C", [0.0400, 0.0404, 0.0412, 0.0424]),
+            ],
+            BTreeMap::from([(a.clone(), 3.), (b, 1.), (c.clone(), 1e300)]),
+        );
+        let result = CreditCalibrator::new(config).peel(&inputs).unwrap().outcome;
         assert_eq!(result.loadings[&a][1].source, BetaSource::Elected);
         assert_eq!(result.loadings[&c][1].raw_slope, Some(2.0));
-        assert_eq!(result.adder_series[&c], [Some(-4.), Some(-8.), Some(-12.)]);
+        assert_eq!(result.adder_series[&c], [-4., -8., -12.]);
+    }
+
+    #[test]
+    fn elected_peel_retains_each_peers_own_changes() {
+        // Elected generic subtraction is independent of the bucket weights.
+        let decision = LoadingDecision::fixed(BetaSource::Elected, 1.);
+        for (mut changes, remaining) in
+            [([2., 0., 4.], [1., 2., 3.]), ([4., 4., 10.], [3., 6., 9.])]
+        {
+            let stats = apply(&mut changes, &[1., -2., 1.], &decision, &mut Vec::new()).unwrap();
+            assert!(stats.is_none());
+            assert_eq!(changes, remaining);
+        }
+    }
+
+    #[test]
+    fn dominant_weight_preserves_other_members_in_both_orders() {
+        // Isolated weighted means with the dominant issuer first or last.
+        // Excluding its term leaves two equally weighted observations.
+        let mut scratch = finstack_quant_core::math::scaled::ScaledSum::default();
+        for (pairs, exclude, full, peers) in [
+            ([(4., 1e300), (1., 1.), (3., 1.)], 0, 4., 2.),
+            ([(8., 1e300), (2., 1.), (6., 1.)], 0, 8., 4.),
+            ([(12., 1e300), (3., 1.), (9., 1.)], 0, 12., 6.),
+            ([(1., 1.), (3., 1.), (4., 1e300)], 2, 4., 2.),
+            ([(2., 1.), (6., 1.), (8., 1e300)], 2, 8., 4.),
+            ([(3., 1.), (9., 1.), (12., 1e300)], 2, 12., 6.),
+        ] {
+            let bucket = BucketMean::new(pairs.to_vec(), &mut scratch).unwrap();
+            assert_eq!(bucket.mean(None).unwrap(), full);
+            assert_eq!(bucket.mean(Some(exclude)).unwrap(), peers);
+        }
     }
 
     #[test]
@@ -407,12 +489,14 @@ mod tests {
         let xs = [-1.0, 0.0, 1.0];
         let ys = [8.0, 10.0, 12.0];
         let id = IssuerId::new("A");
-        let config = CreditCalibrationConfig::default();
+        let config = monthly_config();
         let fit = select_loading(&config, &id, "generic", &xs, &ys, None).unwrap();
         assert_eq!(fit.raw_slope, Some(2.0));
         assert_eq!(fit.applied, 2.0);
         let mut peeled = ys;
-        let q = apply(&mut peeled, &xs, &fit).unwrap().unwrap();
+        let q = apply(&mut peeled, &xs, &fit, &mut Vec::new())
+            .unwrap()
+            .unwrap();
         assert_eq!(q.residual_std, 10.0);
         assert!((q.r_squared + 36.5).abs() < 1e-13);
         assert_eq!(peeled, [10.0, 10.0, 10.0]);
@@ -426,7 +510,7 @@ mod tests {
         // contribution to the centered cross-product is zero.
         let core = SimpleLinearFit::fit(&x, &y).unwrap().unwrap();
         assert_eq!(core.slope().unwrap(), -0.5);
-        let config = CreditCalibrationConfig::default();
+        let config = monthly_config();
         let id = IssuerId::new("A");
         // A numerical answer alone does not clear the credit relative
         // dispersion gate. Tiny but proportionate variation does.
@@ -462,7 +546,7 @@ mod tests {
     #[test]
     fn identification_requires_an_explicit_proxy() {
         let id = IssuerId::new("A");
-        let mut config = CreditCalibrationConfig::default();
+        let mut config = monthly_config();
         assert!(select_loading(&config, &id, "generic", &[0.0, 1.0], &[2.0, 3.0], None).is_err());
         config.allow_unit_beta_proxy = true;
         let proxy =
@@ -484,8 +568,11 @@ mod tests {
 
     #[test]
     fn non_refining_check_walks_past_folded_intermediate_level() {
-        use crate::credit::hierarchy::{CreditHierarchySpec, HierarchyDimension};
         let config = CreditCalibrationConfig {
+            policy: IssuerBetaPolicy::Dynamic {
+                min_history: 3,
+                overrides: BTreeMap::new(),
+            },
             hierarchy: CreditHierarchySpec {
                 levels: vec![
                     HierarchyDimension::Rating,
@@ -494,38 +581,26 @@ mod tests {
                 ],
             },
             allow_unit_beta_proxy: true,
-            ..CreditCalibrationConfig::default()
+            bucket_weighting: BucketWeighting::Equal,
+            min_bucket_size_per_level: BucketSizeThresholds {
+                per_level: vec![2, 3, 2],
+            },
+            ..monthly_config()
         };
         let a = IssuerId::new("A");
         let b = IssuerId::new("B");
-        let panel = WorkingPanel {
-            generic: vec![1.0, -2.0, 1.0],
-            issuers: BTreeMap::from([
-                (a.clone(), vec![1.0, 2.0, 3.0]),
-                (b.clone(), vec![2.0, 4.0, 6.0]),
-            ]),
-        };
-        let modes = BTreeMap::from([
-            (a.clone(), IssuerBetaMode::IssuerBeta),
-            (b.clone(), IssuerBetaMode::IssuerBeta),
-        ]);
-        let paths = BTreeMap::from([
-            (
-                a.clone(),
-                vec!["IG".into(), "IG.EU".into(), "IG.EU.FIN".into()],
-            ),
-            (
-                b.clone(),
-                vec!["IG".into(), "IG.EU".into(), "IG.EU.FIN".into()],
-            ),
-        ]);
-        // Level 1 is folded while levels 0 and 2 stay active with identical membership.
-        let folded = BTreeMap::from([
-            (a.clone(), vec![false, true, false]),
-            (b.clone(), vec![false, true, false]),
-        ]);
-        let weights = BTreeMap::from([(a.clone(), vec![1.0; 3]), (b.clone(), vec![1.0; 3])]);
-        let result = run_peel(&config, panel, &modes, &paths, &folded, &weights).unwrap();
+        // The middle level folds at three members while the child and
+        // parent remain active with identical two-name membership.
+        let inputs = monthly_inputs(
+            &[
+                ("A", [0.0100, 0.0101, 0.0103, 0.0106]),
+                ("B", [0.0200, 0.0202, 0.0206, 0.0212]),
+            ],
+            BTreeMap::new(),
+        );
+        let result = CreditCalibrator::new(config).peel(&inputs).unwrap().outcome;
+        assert_eq!(result.loadings[&a][2].source, BetaSource::Folded);
+        assert_eq!(result.loadings[&b][2].source, BetaSource::Folded);
         assert_eq!(result.loadings[&a][3].source, BetaSource::UnitProxy);
         assert_eq!(
             result.loadings[&a][3].reason.as_deref(),

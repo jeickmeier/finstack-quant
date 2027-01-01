@@ -54,6 +54,14 @@ py_py_getters!(PyPositionAssignment("PositionAssignment", module = "finstack_qua
             Ok((serde_to_py(py, dependency)?, factor_id.to_string(), *beta))
         })
         .collect();
+    evidence -> PyResult<Vec<(Bound<'py, PyAny>, Bound<'py, PyAny>)>> = s
+        .inner
+        .evidence
+        .iter()
+        .map(|(dependency, evidence)| {
+            Ok((serde_to_py(py, dependency)?, serde_to_py(py, evidence)?))
+        })
+        .collect();
 });
 serde_repr!(PyPositionAssignment, "PositionAssignment");
 

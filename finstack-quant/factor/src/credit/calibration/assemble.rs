@@ -2,9 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
-use finstack_quant_core::market_data::bumps::BumpUnits;
 use finstack_quant_core::math::linalg::{
-    NearestCorrelationOpts, nearest_correlation, pearson_correlation_matrix,
+    NearestCorrelationOpts, nearest_correlation, pearson_correlation_estimate,
     validate_correlation_matrix,
 };
 use finstack_quant_core::math::summation::scaled_norm;
@@ -96,35 +95,42 @@ pub(super) fn build_factor_id_order(
 }
 
 pub(super) fn repair_correlation_if_needed(
-    rho_raw: Vec<f64>,
+    rho_raw: &[f64],
     k: usize,
     repair: CorrelationRepairConfig,
-) -> Result<(Vec<f64>, bool, Option<f64>)> {
+) -> Result<Option<(Vec<f64>, f64)>> {
+    // Use the same strict computed-pivot gate for raw and projected
+    // correlations as for the resulting factor covariance (FACTOR-002).
     let opts = NearestCorrelationOpts::new(
         repair.tol,
         repair.max_iter,
         f64::EPSILON,
         1000,
-        1e-10,
+        0.0,
         repair.max_distance,
     )?;
-    match validate_correlation_matrix(&rho_raw, k, 1e-10) {
-        Ok(()) => return Ok((rho_raw, false, None)),
+    match validate_correlation_matrix(rho_raw, k, 0.0) {
+        Ok(()) => return Ok(None),
         Err(finstack_quant_core::math::linalg::CorrelationError::NotPositiveSemiDefinite {
             ..
         }) => {}
         Err(e) => return Err(e.into()),
     }
-    let repaired = nearest_correlation(&rho_raw, k, opts)?;
-    let diffs: Vec<f64> = repaired.iter().zip(&rho_raw).map(|(a, b)| a - b).collect();
+    let repaired = nearest_correlation(rho_raw, k, opts)?;
+    let diffs: Vec<f64> = repaired.iter().zip(rho_raw).map(|(a, b)| a - b).collect();
     let dist = scaled_norm(&diffs)?;
-    Ok((repaired, true, Some(dist)))
+    Ok(Some((repaired, dist)))
+}
+
+struct Projection {
+    original: Vec<f64>,
+    repaired: Vec<f64>,
+    distance: f64,
 }
 
 struct SampleCovarianceOutcome {
     data: Vec<f64>,
-    repair_applied: bool,
-    repair_distance: Option<f64>,
+    projection: Option<Projection>,
     pre_ridge_correlation: Option<FactorCorrelationMatrix>,
 }
 
@@ -151,9 +157,8 @@ fn sample_or_repaired_covariance(
         }
     }
 
-    let mut full_corr = vec![vec![None; n]; n];
-    let mut repair_applied = false;
-    let mut repair_distance: Option<f64> = None;
+    let mut full_corr = ridge_alpha.map(|_| vec![vec![None; n]; n]);
+    let mut projection = None;
 
     let cov_data = if positive_indices.is_empty() {
         vec![0.0_f64; n * n]
@@ -163,43 +168,47 @@ fn sample_or_repaired_covariance(
             .iter()
             .map(|&idx| aligned.columns[idx].as_slice())
             .collect();
-        let rho_raw = pearson_correlation_matrix(&pos_cols).map_err(|e| {
-            validation_err(format!(
-                "{label}: undefined sample Pearson correlation among positive-variance factors: {e}"
-            ))
+        let rho_raw = pearson_correlation_estimate(&pos_cols).map_err(|e| match e {
+            finstack_quant_core::Error::Validation(reason) => validation_err(format!(
+                "{label}: undefined sample Pearson correlation among positive-variance factors: {reason}"
+            )),
+            other => other,
         })?;
 
-        let (rho_pos, applied, dist) = repair_correlation_if_needed(rho_raw, k, repair)?;
-        repair_applied = applied;
-        repair_distance = dist;
+        let result = repair_correlation_if_needed(&rho_raw, k, repair)?;
+        let rho_pos = result.as_ref().map_or(&rho_raw, |(rho, _)| rho);
 
         let mut rho_full = vec![0.0_f64; n * n];
         for (ai, &i) in positive_indices.iter().enumerate() {
             for (aj, &j) in positive_indices.iter().enumerate() {
                 let entry = rho_pos[ai * k + aj];
                 rho_full[i * n + j] = entry;
-                full_corr[i][j] = Some(entry);
+                if let Some(corr) = &mut full_corr {
+                    corr[i][j] = Some(entry);
+                }
             }
         }
+        projection = result.map(|(repaired, distance)| Projection {
+            original: rho_raw,
+            repaired,
+            distance,
+        });
         d_rho_d(&variances, &rho_full, n)?
     };
 
     let mut data = cov_data;
-    let pre_ridge_correlation = if let Some(alpha) = ridge_alpha {
-        let corr = FactorCorrelationMatrix::new(aligned.factor_ids.clone(), full_corr)
-            .map_err(|e| validation_err(format!("{label}: pre-ridge correlation invalid: {e}")))?;
+    let pre_ridge_correlation = full_corr
+        .map(|matrix| FactorCorrelationMatrix::new(aligned.factor_ids.clone(), matrix))
+        .transpose()?;
+    if let Some(alpha) = ridge_alpha {
         for i in 0..n {
             data[i * n + i] += alpha;
         }
-        Some(corr)
-    } else {
-        None
-    };
+    }
 
     Ok(SampleCovarianceOutcome {
         data,
-        repair_applied,
-        repair_distance,
+        projection,
         pre_ridge_correlation,
     })
 }
@@ -240,23 +249,16 @@ pub(super) fn assemble_factor_model_config(
     let factor_id_order = &aligned.factor_ids;
     let mut factors = Vec::with_capacity(factor_id_order.len());
     for fid in factor_id_order {
-        // Empty curve_ids are an honest no-op for hierarchy-derived factors;
-        // downstream attribution uses the credit hierarchical matcher rather
-        // than these placeholder curve mappings.
         factors.push(FactorDefinition {
             id: fid.clone(),
             factor_type: FactorType::Credit,
-            market_mapping: MarketMapping::CurveParallel {
-                curve_ids: vec![],
-                units: BumpUnits::RateBp,
-            },
+            market_mapping: MarketMapping::AssignmentCredit,
             description: None,
         });
     }
 
     let n = factor_id_order.len();
-    let mut repair_applied = false;
-    let mut repair_distance: Option<f64> = None;
+    let mut projection = None;
     let mut max_repair_distance: Option<f64> = None;
     let mut shrinkage_intensity: Option<f64> = None;
     let mut pre_ridge_correlation: Option<FactorCorrelationMatrix> = None;
@@ -289,8 +291,7 @@ pub(super) fn assemble_factor_model_config(
                 Some(alpha),
                 "Ridge",
             )?;
-            repair_applied = outcome.repair_applied;
-            repair_distance = outcome.repair_distance;
+            projection = outcome.projection;
             pre_ridge_correlation = outcome.pre_ridge_correlation;
             ("ridge", outcome.data)
         }
@@ -303,8 +304,7 @@ pub(super) fn assemble_factor_model_config(
                 None,
                 "FullSampleRepaired",
             )?;
-            repair_applied = outcome.repair_applied;
-            repair_distance = outcome.repair_distance;
+            projection = outcome.projection;
             ("full_sample_repaired", outcome.data)
         }
         CovarianceStrategy::LedoitWolf => {
@@ -314,12 +314,8 @@ pub(super) fn assemble_factor_model_config(
         }
     };
 
-    let covariance = FactorCovarianceMatrix::new(factor_id_order.to_vec(), cov_data)
-        .map_err(|e| validation_err(format!("FactorCovarianceMatrix::new failed: {e}")))?;
-    let static_correlation =
-        FactorCorrelationMatrix::from_covariance(&covariance).map_err(|e| {
-            validation_err(format!("{strategy_name}: derived correlation invalid: {e}"))
-        })?;
+    let covariance = FactorCovarianceMatrix::from_model(&factors, cov_data, 1.0)?;
+    let static_correlation = FactorCorrelationMatrix::from_covariance(&covariance)?;
 
     let matching = MatchingConfig::CreditHierarchical(CreditHierarchicalConfig {
         horizon_years: 1.0,
@@ -338,21 +334,26 @@ pub(super) fn assemble_factor_model_config(
         covariance,
         matching,
 
-        risk_measure: Default::default(),
+        horizon_years: 1.0,
+        risk_measure: crate::RiskMeasure::Variance,
         bump_config: None,
-        // Calibrated artifacts explicitly select Warn: a runtime issuer
-        // matching a bucket outside their factor universe is surfaced as a
-        // data gap without rejecting the exploratory analysis.
-        unmatched_policy: Some(crate::UnmatchedPolicy::Warn),
+        // Incomplete coverage requires a separate explicit Warn election.
+        unmatched_policy: Some(crate::UnmatchedPolicy::Strict),
     };
 
+    let (raw_active_correlation, repaired_active_correlation, repair_distance) = match projection {
+        Some(p) => (Some(p.original), Some(p.repaired), Some(p.distance)),
+        None => (None, None, None),
+    };
     let cov_diag = CovarianceCalibrationDiagnostics {
         strategy: strategy_name.to_owned(),
         observation_count: aligned.n_obs,
         observation_span,
         annualization_factor,
         vol_model,
-        repair_applied,
+        repair_applied: repair_distance.is_some(),
+        raw_active_correlation,
+        repaired_active_correlation,
         repair_distance,
         max_repair_distance,
         shrinkage_intensity,
@@ -410,8 +411,8 @@ pub(super) fn build_vol_state(
         .factor_ids()
         .iter()
         .enumerate()
-        .map(|(i, fid)| (fid.clone(), make_model(covariance.variance_at(i))))
-        .collect();
+        .map(|(i, fid)| Ok((fid.clone(), make_model(covariance.variance_at(i)?))))
+        .collect::<Result<_>>()?;
     let mut idiosyncratic = BTreeMap::new();
     for row in issuer_betas {
         idiosyncratic.insert(

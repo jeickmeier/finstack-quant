@@ -30,7 +30,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::credit::hierarchy::{
     CreditFactorModel, CreditHierarchySpec, HierarchyDimension, IssuerBetas, IssuerProxy,
-    IssuerTags, dimension_key, valid_segment,
+    IssuerTags, valid_segment,
 };
 use crate::credit::units::{decimal_to_bp, validate_decimal_spread};
 use finstack_quant_core::dates::Date;
@@ -242,6 +242,7 @@ impl LevelsAtDate {
         let hierarchy = CreditHierarchySpec {
             levels: self.by_level.iter().map(|l| l.dimension.clone()).collect(),
         };
+        hierarchy.validate_dimensions()?;
         let n = self.by_level.len();
         let mut members: Membership<'_> = vec![BTreeMap::new(); n];
         for (issuer, row) in &self.issuers {
@@ -250,12 +251,12 @@ impl LevelsAtDate {
                     && row.folded.len() == n
                     && row.betas.levels.len() == n
                     && row.betas.pc.is_finite()
-                    && row
-                        .betas
-                        .levels
-                        .iter()
-                        .zip(&row.folded)
-                        .all(|(&v, &fold)| v.is_finite() && (!fold || v == 0.0))
+                    && row.betas.levels.iter().zip(&row.folded).all(|(&v, &fold)| {
+                        // Only a calibrated row can have an active, fitted zero.
+                        v.is_finite()
+                            && (!fold || v == 0.0)
+                            && (row.proxy_source.is_none() || fold || v != 0.0)
+                    })
                     && row
                         .proxy_source
                         .as_ref()
@@ -272,14 +273,9 @@ impl LevelsAtDate {
                 }
             }
         }
-        let mut dimensions = BTreeSet::new();
         for (i, level) in self.by_level.iter().enumerate() {
-            let key = dimension_key(&level.dimension);
             require_with(
-                level.level_index == i
-                    && valid_segment(key)
-                    && dimensions.insert(key)
-                    && members[i].keys().eq(level.values.keys()),
+                level.level_index == i && members[i].keys().eq(level.values.keys()),
                 || format!("inconsistent snapshot membership at level {i}"),
             )?;
             for (bucket, value) in &level.values {
@@ -372,13 +368,17 @@ impl PeriodDecomposition {
                     .all(|id| !id.as_str().trim().is_empty()),
             || "invalid period dates or issuer changes".into(),
         )?;
-        let mut dimensions = BTreeSet::new();
+        CreditHierarchySpec {
+            levels: self
+                .by_level
+                .iter()
+                .map(|level| level.dimension.clone())
+                .collect(),
+        }
+        .validate_dimensions()?;
         for (i, level) in self.by_level.iter().enumerate() {
-            let key = dimension_key(&level.dimension);
             require_with(
                 level.level_index == i
-                    && valid_segment(key)
-                    && dimensions.insert(key)
                     && consistent_changes(
                         &level.deltas,
                         &level.entered_buckets,
@@ -644,9 +644,13 @@ pub fn decompose_levels(
                     .cloned()
                     .unwrap_or_else(|| vec![false; num_levels]),
                 proxy_source: None,
-                spread_duration: (model.bucket_weighting
-                    == super::calibration::BucketWeighting::Dts)
-                    .then_some(row.spread_duration),
+                spread_duration: if model.bucket_weighting
+                    == super::calibration::BucketWeighting::Dts
+                {
+                    row.spread_duration
+                } else {
+                    None
+                },
             }
         } else {
             let requested = proxies.and_then(|m| m.get(issuer));
@@ -668,7 +672,7 @@ pub fn decompose_levels(
             if issuer.as_str().trim().is_empty() || !proxy.valid_for(&model.hierarchy) {
                 return Err(DecompositionError::InvalidProxy{issuer_id:issuer.clone(),reason:"expected a named source, canonical tags, finite loadings and positive duration when supplied".into()});
             }
-            let folded: Vec<bool> = proxy.betas.levels.iter().map(|&beta| beta == 0.0).collect();
+            let folded: Vec<bool> = proxy.folds().collect();
             if folded.iter().any(|&f| f) {
                 folded_owned.insert(issuer.clone(), folded.clone());
             }
@@ -871,61 +875,89 @@ mod tests {
     use super::*;
     use time::Month;
 
-    fn levels(day: u8, generic: f64) -> LevelsAtDate {
-        LevelsAtDate {
-            basis: "frozen-model".into(),
-            issuers: BTreeMap::from([(
-                IssuerId::new("A"),
-                SnapshotIssuer {
-                    tags: IssuerTags(BTreeMap::from([("rating".into(), "IG".into())])),
-                    betas: IssuerBetas {
-                        pc: 1.0,
-                        levels: vec![1.0],
-                    },
-                    folded: vec![false],
-                    proxy_source: None,
-                    spread_duration: None,
-                },
-            )]),
-            date: finstack_quant_core::dates::create_date(2024, Month::March, day).unwrap(),
-            generic,
-            by_level: vec![LevelValuesAtDate {
-                level_index: 0,
-                dimension: HierarchyDimension::Rating,
-                values: BTreeMap::from([("IG".to_owned(), 10.0)]),
-            }],
-            adder: BTreeMap::from([(IssuerId::new("A"), 1.5)]),
-        }
+    fn levels() -> (LevelsAtDate, LevelsAtDate) {
+        let model = CreditFactorModel::from_json(include_str!(
+            "../../tests/data/canonical/credit_factor_model.json"
+        ))
+        .unwrap();
+        let proxy = IssuerProxy {
+            source: "desk-auth".into(),
+            tags: IssuerTags(BTreeMap::from([
+                ("rating".into(), "IG".into()),
+                ("region".into(), "EU".into()),
+            ])),
+            betas: IssuerBetas {
+                pc: 1.0,
+                levels: vec![0.85, 0.0],
+            },
+            spread_duration: Some(1.0),
+        };
+        let proxies = BTreeMap::from([(IssuerId::new("A"), proxy)]);
+        let observe = |day, spread, generic| {
+            decompose_levels(
+                &model,
+                &BTreeMap::from([(IssuerId::new("A"), spread)]),
+                generic,
+                finstack_quant_core::dates::create_date(2024, Month::March, day).unwrap(),
+                Some(&proxies),
+            )
+            .unwrap()
+        };
+        (observe(28, 0.0110, 0.0100), observe(29, 0.0111, 0.0101))
     }
 
     #[test]
     fn period_checks_frozen_assignments_and_derived_range() {
-        let from = levels(28, 100.);
-        let mut to = levels(29, 101.);
-        to.issuers.get_mut(&IssuerId::new("A")).unwrap().betas.pc = 0.5;
+        let (mut from, mut to) = levels();
+        let mut changed = to.clone();
+        changed
+            .issuers
+            .get_mut(&IssuerId::new("A"))
+            .unwrap()
+            .betas
+            .pc = 0.5;
         assert!(matches!(
-            decompose_period(&from, &to),
+            decompose_period(&from, &changed),
             Err(DecompositionError::SnapshotShapeMismatch { .. })
         ));
-        let mut malformed = levels(29, 101.);
+        let mut malformed = to.clone();
         malformed.by_level[0].values.insert("HY".into(), 0.);
         assert!(malformed.validate().is_err());
-        assert!(decompose_period(&levels(28, -1e308), &levels(29, 1e308)).is_err());
+        from.generic = -1e308;
+        to.generic = 1e308;
+        let error = decompose_period(&from, &to).unwrap_err();
+        assert!(error.to_string().contains("d_generic"), "{error}");
     }
 
     #[test]
     fn json_round_trips_and_rejects_non_finite_values() {
-        let from = levels(28, 100.0);
+        let (mut from, to) = levels();
+        // The issuer is 10 bp over the index on each date. The 0.85
+        // loading leaves 1.5 bp after the IG peel. The regional level
+        // folds. In exact binary64 input arithmetic, 10 − 10 × 0.85 is
+        // 6755399441055745 / 2^52, one ulp above 1.5 after a fused peel.
+        let issuer = IssuerId::new("A");
+        for snapshot in [&from, &to] {
+            assert_eq!(snapshot.by_level[0].values["IG"], 10.0);
+            assert_eq!(snapshot.issuers[&issuer].folded, vec![false, true]);
+            assert!(snapshot.by_level[1].values.is_empty());
+            assert!((snapshot.adder[&issuer] - 1.5).abs() <= f64::EPSILON);
+            assert_eq!(snapshot.adder[&issuer], 1.5000000000000002);
+        }
         let json = from.to_json().unwrap();
         assert_eq!(LevelsAtDate::from_json(&json).unwrap(), from);
 
-        let period = decompose_period(&from, &levels(29, 101.0)).unwrap();
+        let period = decompose_period(&from, &to).unwrap();
+        assert_eq!(period.d_generic, 1.0);
+        assert_eq!(period.by_level[0].deltas["IG"], 0.0);
+        assert_eq!(period.d_adder[&issuer], 0.0);
         let json = period.to_json().unwrap();
         assert_eq!(PeriodDecomposition::from_json(&json).unwrap(), period);
 
         // NaN cannot be written, and the `null` serde_json would write for it
         // cannot be read back.
-        assert!(levels(28, f64::NAN).to_json().is_err());
+        from.generic = f64::NAN;
+        assert!(from.to_json().is_err());
         let null_generic = json.replace("\"d_generic\":1.0", "\"d_generic\":null");
         assert_ne!(null_generic, json);
         assert!(PeriodDecomposition::from_json(&null_generic).is_err());

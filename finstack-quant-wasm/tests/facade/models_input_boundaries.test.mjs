@@ -338,6 +338,27 @@ test('risk budget rejects invalid finite-share and threshold inputs', () => {
     assert.throws(() => risk.evaluateRiskBudget(['A'], [1], [1], 1, invalid));
   }
   assert.throws(() => risk.evaluateRiskBudget(['A'], [1], [1], 1, 0));
+
+  // Both positions consume exactly their unit targets under the signed convention.
+  const control = risk.evaluateRiskBudget(['A', 'B'], [-1, -1], [0.5, 0.5], -2, 1.2);
+  assert.equal(control.total_overbudget, 0);
+  assert.deepEqual(
+    control.positions.map((row) => row.utilization),
+    [1, 1]
+  );
+  assert.throws(
+    () => risk.evaluateRiskBudget(['A', 'B'], [-1, -1], [-0.5, 1.5], -2, 1.2),
+    /risk budget targets/
+  );
+  for (const invalid of [NaN, Infinity, -Infinity]) {
+    assert.throws(() => risk.evaluateRiskBudget(['A'], [invalid], [1], -1, 1.2), /component VaR/);
+    assert.throws(() => risk.evaluateRiskBudget(['A'], [-1], [1], invalid, 1.2), /portfolio_var/);
+    assert.throws(
+      () => risk.evaluateRiskBudget(['A'], [-1], [1], -1, invalid),
+      /utilization_threshold/
+    );
+  }
+  assert.throws(() => risk.evaluateRiskBudget(['A'], [-1], [1], -1, 0), /utilization_threshold/);
 });
 
 test('Cheyette consumes decimal rate amplitudes supplied by the caller', () => {

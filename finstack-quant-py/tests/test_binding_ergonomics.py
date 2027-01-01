@@ -403,6 +403,7 @@ class TestDateAcceptanceIsUniform:
         from finstack_quant.models.factor.credit import CreditCalibrator, decompose_levels
 
         config = {
+            "correlation_repair": {"max_iter": 200, "tol": 1e-10, "max_distance": 0.25},
             "policy": "globally_off",
             "hierarchy": {"levels": []},
             "min_bucket_size_per_level": {"per_level": []},
@@ -415,11 +416,13 @@ class TestDateAcceptanceIsUniform:
         }
         inputs = {
             "history_panel": {
+                "observation_cut": "close",
                 "dates": ["2024-01-01", "2024-02-01", "2024-03-01"],
                 "spreads": {"A": [0.010, 0.0101, 0.0102]},
             },
             "issuer_tags": {"tags": {"A": {}}},
             "generic_factor": {
+                "observation_cut": "close",
                 "spec": {"name": "G", "series_id": "G"},
                 "values": [0.010, 0.0101, 0.0102],
             },

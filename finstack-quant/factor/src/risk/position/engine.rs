@@ -1,5 +1,6 @@
 //! Position risk decomposition implementation.
 
+use finstack_quant_core::math::scaled::{ScaledFloat, scaled_float_dot};
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::{FxHashMap, Result};
 use serde::{Deserialize, Serialize};
@@ -17,12 +18,20 @@ pub enum DecompositionMethod {
 
     /// Full historical simulation with per-position P&L attribution.
     ///
-    /// Slow (O(n * scenarios)). Approximate Euler property.
+    /// Allocates VaR in proportion to signed position ES.
     /// Handles non-normality and non-linear positions.
     Historical,
 }
 
-// Per-position result structs
+/// Allocation rule for signed position VaR components.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum VarAllocation {
+    /// Normal Euler allocation by weight times marginal VaR.
+    Euler,
+    /// Historical allocation in proportion to the position's signed ES.
+    EsProportional,
+}
 
 /// Risk decomposition result for a single portfolio position.
 ///
@@ -32,12 +41,12 @@ pub enum DecompositionMethod {
 #[serde(deny_unknown_fields)]
 pub struct PositionVarContribution {
     /// Position identifier.
+    #[schemars(regex(pattern = r"\S"))]
     pub position_id: String,
 
-    /// Component VaR: position's Euler-allocated share of portfolio VaR.
+    /// Component VaR: position's allocated share of portfolio VaR.
     ///
-    /// Sum of all component VaRs equals total portfolio VaR (exact under
-    /// the parametric normal assumption; approximate for historical).
+    /// Sum of all component VaRs reconciles to total portfolio VaR.
     ///
     /// Formula (parametric, loss-signed):
     /// ```text
@@ -73,8 +82,8 @@ pub struct PositionVarContribution {
     /// IVaR_i = VaR(portfolio) - VaR(portfolio \ {i})
     /// ```
     ///
-    /// Requires full repricing for each position removal. `None` if
-    /// incremental VaR was not requested (it is expensive).
+    /// Uses the original remaining weights. `None` for historical risk or
+    /// if incremental VaR was not requested.
     pub incremental_var: Option<f64>,
 }
 
@@ -83,6 +92,7 @@ pub struct PositionVarContribution {
 #[serde(deny_unknown_fields)]
 pub struct PositionEsContribution {
     /// Position identifier.
+    #[schemars(regex(pattern = r"\S"))]
     pub position_id: String,
 
     /// Component ES: position's contribution to portfolio Expected Shortfall.
@@ -116,7 +126,8 @@ finstack_quant_core::wire_fields! {
     /// Complete position-level risk decomposition of a portfolio.
     ///
     /// Contains VaR and ES decompositions for every position, along with
-    /// portfolio-level totals. All values are in the portfolio's base currency.
+    /// portfolio-level totals. Values retain the original exposure basis
+    /// (return units or a common reporting currency) and source horizon.
     ///
     /// # Euler Decomposition Property
     ///
@@ -126,7 +137,8 @@ finstack_quant_core::wire_fields! {
     /// sum(component_es_i)  == portfolio_es   (exact)
     /// ```
     ///
-    /// Under historical simulation, the Euler property holds approximately.
+    /// Historical VaR uses ES-proportional allocation. Both sets of signed
+    /// allocations reconcile to their respective loss-clipped totals.
     ///
     /// # References
     ///
@@ -165,11 +177,17 @@ finstack_quant_core::wire_fields! {
         pub confidence: f64,
 
         /// Empirical tail mass `(1 - confidence) * n_scenarios` in observation
-        /// equivalents (`None` in parametric mode).
+        /// equivalents (`None` in parametric mode). Confidence uses its shortest
+        /// round-trip decimal spelling. Only the published mass is rounded to
+        /// binary64. Two observations qualify a calculation without establishing
+        /// statistical adequacy.
         pub tail_mass: Option<f64>,
 
         /// Method used for decomposition.
         pub method: DecompositionMethod,
+
+        /// Rule used to allocate signed VaR to positions.
+        pub var_allocation: VarAllocation,
 
         /// Per-position VaR decomposition.
         pub var_contributions: Vec<PositionVarContribution>,
@@ -187,7 +205,7 @@ finstack_quant_core::wire_fields! {
         /// signals a numerical issue (ill-conditioned covariance, floating-point
         /// accumulation error).
         ///
-        /// `None` in historical mode: the Tasche scaling used there makes the
+        /// `None` in historical mode. ES-proportional allocation makes the
         /// residual algebraically zero by construction, so it carries no
         /// diagnostic information.
         pub euler_residual: Option<f64>,
@@ -197,38 +215,178 @@ finstack_quant_core::wire_fields! {
     struct DecompositionWire;
 }
 
-impl Serialize for PositionRiskDecomposition {
-    fn serialize<S: serde::Serializer>(
-        &self,
-        serializer: S,
-    ) -> std::result::Result<S::Ok, S::Error> {
-        self.validate_positions()
-            .map_err(serde::ser::Error::custom)?;
-        DecompositionWire::serialize(self, serializer)
-    }
-}
-
-impl<'de> Deserialize<'de> for PositionRiskDecomposition {
-    fn deserialize<D: serde::Deserializer<'de>>(
-        deserializer: D,
-    ) -> std::result::Result<Self, D::Error> {
-        let value = DecompositionWire::deserialize(deserializer)?;
-        value
-            .validate_positions()
-            .map_err(serde::de::Error::custom)?;
-        Ok(value)
-    }
-}
+finstack_quant_core::checked_wire!(
+    PositionRiskDecomposition,
+    DecompositionWire,
+    PositionRiskDecomposition::validate_positions
+);
 
 impl PositionRiskDecomposition {
     pub(in crate::risk) fn validate_positions(&self) -> Result<()> {
+        if !matches!(
+            (self.method, self.var_allocation),
+            (DecompositionMethod::Parametric, VarAllocation::Euler)
+                | (
+                    DecompositionMethod::Historical,
+                    VarAllocation::EsProportional
+                )
+        ) {
+            return Err(finstack_quant_core::Error::Validation(
+                "var_allocation does not match decomposition method".into(),
+            ));
+        }
         let var = validate_position_ids(self.var_contributions.iter().map(|row| &row.position_id))?;
         let es = validate_position_ids(self.es_contributions.iter().map(|row| &row.position_id))?;
-        // ES rows are optional and joined by ID, but cannot introduce positions.
+        // ES rows are joined by ID and cannot introduce positions.
         if var.len() != self.n_positions || !es.is_subset(&var) {
             return Err(finstack_quant_core::Error::Validation(
                 "VaR position_ids must match n_positions and include all ES position_ids".into(),
             ));
+        }
+        finstack_quant_core::validation::validate_tail_confidence(self.confidence, "confidence")?;
+        let historical = self.method == DecompositionMethod::Historical;
+        let raw = (self.raw_portfolio_var, self.raw_portfolio_es);
+        let clipped = (self.portfolio_var, self.portfolio_es);
+        let valid_mass = match self.tail_mass {
+            Some(mass) if historical => {
+                mass.is_finite()
+                    && if self.n_positions == 0 {
+                        mass == 0.0
+                    } else {
+                        mass >= 2.0
+                    }
+            }
+            None => !historical,
+            _ => false,
+        };
+        if !valid_mass
+            || !self.raw_portfolio_var.is_finite()
+            || !self.raw_portfolio_es.is_finite()
+            || clipped
+                != (
+                    self.raw_portfolio_var.min(0.0),
+                    self.raw_portfolio_es.min(0.0),
+                )
+            || (!historical && clipped != raw)
+            || self.euler_residual.is_some() == historical
+            || self.euler_residual.is_some_and(|x| !x.is_finite())
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "risk totals, residual or tail mass disagree with the method".into(),
+            ));
+        }
+        let es_by_id: FxHashMap<_, _> = self
+            .es_contributions
+            .iter()
+            .map(|row| (row.position_id.as_str(), row))
+            .collect();
+        let normal_ratio = if historical {
+            if self.raw_portfolio_es > self.raw_portfolio_var {
+                return Err(finstack_quant_core::Error::Validation(
+                    "historical ES cannot exceed the signed VaR boundary".into(),
+                ));
+            }
+            None
+        } else {
+            let (z, multiplier) = tail_multipliers(self.confidence)?;
+            let ratio = z / multiplier;
+            if !valid_product(self.portfolio_var, self.portfolio_es, ratio) {
+                return Err(finstack_quant_core::Error::Validation(
+                    "normal VaR/ES disagree with confidence".into(),
+                ));
+            }
+            Some(ratio)
+        };
+        for row in &self.es_contributions {
+            validate_component(
+                row.component_es,
+                self.portfolio_es,
+                row.relative_es,
+                row.marginal_es,
+                historical,
+            )?;
+        }
+        // Removal risk is elected once for the entire portfolio.
+        let incremental = self
+            .var_contributions
+            .first()
+            .is_some_and(|row| row.incremental_var.is_some());
+        for row in &self.var_contributions {
+            if row.incremental_var.is_some() != incremental {
+                return Err(finstack_quant_core::Error::Validation(
+                    "partial incremental VaR vector".into(),
+                ));
+            }
+            validate_component(
+                row.component_var,
+                self.portfolio_var,
+                row.relative_var,
+                row.marginal_var,
+                historical,
+            )?;
+            // Removing a position leaves nonpositive signed VaR. The
+            // last removal always leaves an empty portfolio.
+            if row.incremental_var.is_some_and(|x| {
+                historical
+                    || !x.is_finite()
+                    || x < self.portfolio_var
+                    || (self.n_positions == 1 && Some(x) != Some(self.portfolio_var))
+            }) {
+                return Err(finstack_quant_core::Error::Validation(
+                    "invalid incremental VaR".into(),
+                ));
+            }
+            // A standalone display projection can omit ES rows. A report
+            // requires every ID and therefore checks every linked pair.
+            let Some(ces) = es_by_id.get(row.position_id.as_str()) else {
+                continue;
+            };
+            if let Some(ratio) = normal_ratio {
+                if row.relative_var != ces.relative_es
+                    || !valid_product(row.component_var, ces.component_es, ratio)
+                    || row
+                        .marginal_var
+                        .zip(ces.marginal_es)
+                        .is_some_and(|(v, e)| !valid_product(v, e, ratio))
+                {
+                    return Err(finstack_quant_core::Error::Validation(
+                        "inconsistent normal VaR/ES allocation".into(),
+                    ));
+                }
+            } else {
+                let expected = historical_component_var(
+                    ces.component_es,
+                    self.portfolio_var,
+                    self.portfolio_es,
+                )?;
+                if row.component_var.partial_cmp(&expected) != Some(std::cmp::Ordering::Equal) {
+                    return Err(finstack_quant_core::Error::Validation(
+                        "historical VaR allocation disagrees with position ES".into(),
+                    ));
+                }
+            }
+        }
+        let components: Vec<_> = self
+            .var_contributions
+            .iter()
+            .map(|row| row.component_var)
+            .collect();
+        let sum =
+            super::super::verify_conservation(self.portfolio_var, &components, "component VaR")
+                .map_err(|error| finstack_quant_core::Error::Validation(error.to_string()))?;
+        if !historical && self.euler_residual != Some(self.portfolio_var - sum) {
+            return Err(finstack_quant_core::Error::Validation(
+                "inconsistent Euler residual".into(),
+            ));
+        }
+        if es.len() == self.n_positions {
+            let components: Vec<_> = self
+                .es_contributions
+                .iter()
+                .map(|row| row.component_es)
+                .collect();
+            super::super::verify_conservation(self.portfolio_es, &components, "component ES")
+                .map_err(|error| finstack_quant_core::Error::Validation(error.to_string()))?;
         }
         Ok(())
     }
@@ -241,7 +399,8 @@ impl PositionRiskDecomposition {
     ///
     /// # Errors
     ///
-    /// Rejects blank, duplicate or inconsistent position IDs and invalid table data.
+    /// Rejects blank, duplicate or inconsistent position IDs, invalid
+    /// decomposition fields or nonconserving complete allocations.
     pub fn to_table(&self) -> Result<TableEnvelope> {
         self.validate_positions()?;
         let es_by_position: FxHashMap<_, _> = self
@@ -325,14 +484,15 @@ impl PositionRiskDecomposition {
     ///
     /// # Returns
     ///
-    /// The position's Euler-allocated component VaR (loss convention, same
+    /// The position's allocated component VaR (loss convention, same
     /// units as [`Self::portfolio_var`]).
     ///
     /// # Errors
     ///
     /// Returns [`finstack_quant_core::InputError::NotFound`] when the
     /// decomposition holds no contribution for `position_id`, and a validation
-    /// error for blank, duplicate or inconsistent position IDs.
+    /// error for invalid identifiers, incompatible method and tail fields
+    /// or nonconserving complete allocations.
     pub fn component_var(&self, position_id: &str) -> finstack_quant_core::Result<f64> {
         self.validate_positions()?;
         self.var_contributions
@@ -350,6 +510,57 @@ impl PositionRiskDecomposition {
 // Shared math helpers
 
 use super::super::{PreparedHistoricalScenarios, kernel::validate_position_ids, tail_multipliers};
+
+// Normal components, totals and shares are rounded independently from
+// scaled quantities. Compare in one binary exponent to avoid intermediate
+// overflow, including an absolute rounding quantum for subnormal operands.
+fn valid_product(value: f64, lhs: f64, rhs: f64) -> bool {
+    if value == 0.0 || lhs == 0.0 || rhs == 0.0 {
+        return value == 0.0 && (lhs == 0.0 || rhs == 0.0);
+    }
+    let product = ScaledFloat::new(lhs).mul_scaled(ScaledFloat::new(rhs));
+    let actual = ScaledFloat::new(value);
+    let exponent = product.exponent().max(actual.exponent());
+    // Each subnormal operand carries at most half a binary64 quantum
+    // of absolute error. Propagate that uncertainty in product units:
+    // q for the output and q*(|lhs|+|rhs|+q) for its two factors.
+    let q = ScaledFloat::normalize(1., -1075);
+    let bound = 16.0 * f64::EPSILON
+        + q.at_exponent(exponent)
+        + q.mul_scaled(ScaledFloat::new(lhs.abs()))
+            .at_exponent(exponent)
+        + q.mul_scaled(ScaledFloat::new(rhs.abs()))
+            .at_exponent(exponent)
+        + q.mul_scaled(q).at_exponent(exponent);
+    value.is_sign_negative() == product.significand().is_sign_negative()
+        && (product.at_exponent(exponent) - actual.at_exponent(exponent)).abs() <= bound
+}
+
+fn validate_component(
+    component: f64,
+    total: f64,
+    share: Option<f64>,
+    marginal: Option<f64>,
+    historical: bool,
+) -> Result<()> {
+    let valid = component.is_finite()
+        && share.is_none_or(f64::is_finite)
+        && marginal.is_none_or(f64::is_finite)
+        && if total == 0.0 {
+            component == 0.0 && share.is_none() && marginal.is_none()
+        } else if historical {
+            marginal.is_none() && share == super::super::kernel::loss_share(component, total)?
+        } else {
+            marginal.is_some_and(|x| x != 0.0 || component == 0.0)
+                && share.is_some_and(|fraction| valid_product(component, total, fraction))
+        };
+    if !valid {
+        return Err(finstack_quant_core::Error::Validation(
+            "invalid component, signed share or marginal".into(),
+        ));
+    }
+    Ok(())
+}
 
 // Validation helpers
 
@@ -369,13 +580,10 @@ fn validate_decomposition_inputs(
         )));
     }
 
-    if covariance.len() != n * n {
+    if n.checked_mul(n) != Some(covariance.len()) {
         return Err(finstack_quant_core::Error::Validation(format!(
-            "covariance length ({}) must be {}x{} = {}",
-            covariance.len(),
-            n,
-            n,
-            n * n
+            "covariance length ({}) must be {n}x{n}",
+            covariance.len()
         )));
     }
 
@@ -397,7 +605,7 @@ fn validate_decomposition_inputs(
     // which are valid risk inputs: Euler allocation only requires
     // `σ_p = √(wᵀΣw) ≥ 0`.
     if n > 0 {
-        finstack_quant_core::math::linalg::validate_covariance_matrix(covariance, n)?;
+        crate::covariance::validate_covariance_matrix(covariance, n)?;
     }
 
     Ok(())
@@ -426,14 +634,18 @@ fn validate_decomposition_inputs(
 ///
 /// # Arguments
 ///
-/// * `position_ids` - Position identifiers aligned with `weights`.
-/// * `weights` - Position weights or exposures (length `n_positions`).
+/// * `position_ids` - Ordered, unique, nonblank position identifiers matching
+///   the weights and both covariance axes.
+/// * `weights` - Signed dimensionless weights for return risk or exposures in
+///   one currency for monetary risk. These are used without normalization.
 /// * `covariance` - Position-return covariance matrix (`n x n`, row-major,
-///   symmetric positive semidefinite).
+///   symmetric positive semidefinite) for the requested common horizon.
+///   The kernel applies no time scaling. Use [`crate::risk::position_risk_report`]
+///   to carry the horizon and units explicitly.
 /// * `confidence` - Tail confidence as a decimal probability strictly inside
 ///   `(0.5, 1)`.
 /// * `compute_incremental` - Whether to compute leave-one-out incremental VaR
-///   (one full repricing per position).
+///   (one reduced covariance calculation per position).
 ///
 /// # Errors
 ///
@@ -464,6 +676,7 @@ pub fn parametric_var_decomposition(
             confidence,
             tail_mass: None,
             method: DecompositionMethod::Parametric,
+            var_allocation: VarAllocation::Euler,
             var_contributions: Vec::new(),
             es_contributions: Vec::new(),
             n_positions: 0,
@@ -516,12 +729,44 @@ pub fn parametric_var_decomposition(
 
     // Leave-one-out incremental VaR using checked quadratic evaluation on original weights.
     if compute_incremental && n > 1 {
+        // Rationalize sigma - sigma_without. Direct subtraction of the
+        // rounded risks can erase a representable incremental VaR entirely.
+        // v - v_without = w_k * row_k dot (2w with w_k counted only once).
+        let sigma = quad.volatility_scaled()?;
+        let mut doubled: Vec<_> = weights
+            .iter()
+            .map(|&w| ScaledFloat::normalize(w, 1))
+            .collect();
         for (k, contribution) in var_contributions.iter_mut().enumerate() {
             let reduced = finstack_quant_core::math::linalg::symmetric_quadratic_form_excluding(
                 covariance, weights, k,
             )?;
-            let var_excl = reduced.scaled_total(-z_alpha)?;
-            contribution.incremental_var = Some(portfolio_var - var_excl);
+            let without = reduced.volatility_scaled()?;
+            let change = if weights[k] == 0.0 {
+                0.0
+            } else if without.is_zero() {
+                portfolio_var
+            } else if sigma.is_zero() || without.exponent() + 2 <= sigma.exponent() {
+                // With the smaller volatility below half the larger,
+                // subtraction is well conditioned. Add the nonnegative
+                // removal benefit directly so rounding can never produce
+                // an increment below full VaR near a zero reduced book.
+                sigma
+                    .mul_scaled(ScaledFloat::new(-z_alpha))
+                    .add_scaled(without.mul_scaled(ScaledFloat::new(z_alpha)))
+                    .checked_value()?
+            } else {
+                let weight = ScaledFloat::new(weights[k]);
+                doubled[k] = weight;
+                let variance_delta =
+                    scaled_float_dot(&covariance[k * n..(k + 1) * n], &doubled)?.mul_scaled(weight);
+                doubled[k] = ScaledFloat::normalize(weights[k], 1);
+                variance_delta
+                    .div_scaled(sigma.add_scaled(without))
+                    .mul_scaled(ScaledFloat::new(-z_alpha))
+                    .checked_value()?
+            };
+            contribution.incremental_var = Some(change);
         }
     } else if compute_incremental && n == 1 {
         var_contributions[0].incremental_var = Some(portfolio_var);
@@ -537,6 +782,7 @@ pub fn parametric_var_decomposition(
         confidence,
         tail_mass: None,
         method: DecompositionMethod::Parametric,
+        var_allocation: VarAllocation::Euler,
         var_contributions,
         es_contributions,
         n_positions: n,
@@ -545,6 +791,27 @@ pub fn parametric_var_decomposition(
 }
 
 // Historical simulation engine
+
+fn historical_component_var(
+    component_es: f64,
+    portfolio_var: f64,
+    portfolio_es: f64,
+) -> Result<f64> {
+    if portfolio_var == 0.0 {
+        return Ok(0.0);
+    }
+    if portfolio_es >= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(
+            "negative VaR requires negative ES".into(),
+        ));
+    }
+    // The ratio can be smaller than binary64 even when every requested
+    // component is representable. Keep its exponent until after scaling.
+    let ratio = ScaledFloat::new(portfolio_var).div_scaled(ScaledFloat::new(portfolio_es));
+    ScaledFloat::new(component_es)
+        .mul_scaled(ratio)
+        .checked_value()
+}
 
 /// Decompose portfolio VaR and ES from per-position scenario P&Ls via
 /// historical simulation.
@@ -560,7 +827,8 @@ pub fn parametric_var_decomposition(
 /// 3. Assign exactly `(1-confidence) * n_scenarios` observations of tail mass,
 ///    sharing fractional boundary mass equally across tied portfolio P&Ls.
 /// 4. Component ES: weighted mean of each position's signed P&L in that tail.
-/// 5. Component VaR: CVaR_i = CES_i * (VaR_p / ES_p)  (Tasche scaling)
+/// 5. Component VaR: CVaR_i = CES_i * (VaR_p / ES_p) when VaR is negative.
+///    A clipped zero measure has zero components and undefined shares.
 ///
 /// The scenarios arrive already validated and sorted by
 /// `PreparedHistoricalScenarios::prepare`, which is shared with the stress
@@ -586,6 +854,7 @@ pub(in crate::risk) fn historical_var_decomposition_prepared(
             confidence,
             tail_mass: Some(0.0),
             method: DecompositionMethod::Historical,
+            var_allocation: VarAllocation::EsProportional,
             var_contributions: Vec::new(),
             es_contributions: Vec::new(),
             n_positions: n,
@@ -621,30 +890,13 @@ pub(in crate::risk) fn historical_var_decomposition_prepared(
         )));
     }
 
-    // Component VaR via Tasche scaling: CVaR_i = CES_i * (VaR / ES).
+    // ES-proportional VaR allocation: CVaR_i = CES_i * (VaR / ES).
     // No small-ES cutoff: a tiny nonzero ES still allocates portfolio VaR
     // unless VaR itself or ES is genuinely zero.
-    let component_var_vec: Vec<f64> = if portfolio_var == 0.0 || portfolio_es == 0.0 {
-        vec![0.0; n]
-    } else {
-        let var_es_ratio = portfolio_var / portfolio_es;
-        if !var_es_ratio.is_finite() {
-            return Err(finstack_quant_core::Error::Validation(
-                "non-finite VaR/ES scaling ratio in historical decomposition".into(),
-            ));
-        }
-        let mut out = Vec::with_capacity(n);
-        for &ces in &component_es_vec {
-            let cv = ces * var_es_ratio;
-            if !cv.is_finite() {
-                return Err(finstack_quant_core::Error::Validation(
-                    "non-finite ES-proportional component VaR in historical decomposition".into(),
-                ));
-            }
-            out.push(cv);
-        }
-        out
-    };
+    let component_var_vec: Vec<f64> = component_es_vec
+        .iter()
+        .map(|&ces| historical_component_var(ces, portfolio_var, portfolio_es))
+        .collect::<Result<_>>()?;
 
     super::super::verify_conservation(portfolio_es, &component_es_vec, "historical component ES")?;
     super::super::verify_conservation(
@@ -661,29 +913,8 @@ pub(in crate::risk) fn historical_var_decomposition_prepared(
     let mut es_contributions = Vec::with_capacity(n);
 
     for i in 0..n {
-        let relative_var = if portfolio_var != 0.0 {
-            let share = component_var_vec[i] / portfolio_var;
-            if !share.is_finite() {
-                return Err(finstack_quant_core::Error::Validation(
-                    "non-finite historical component VaR share".into(),
-                ));
-            }
-            Some(share)
-        } else {
-            None
-        };
-
-        let relative_es = if portfolio_es != 0.0 {
-            let share = component_es_vec[i] / portfolio_es;
-            if !share.is_finite() {
-                return Err(finstack_quant_core::Error::Validation(
-                    "non-finite historical component ES share".into(),
-                ));
-            }
-            Some(share)
-        } else {
-            None
-        };
+        let relative_var = super::super::kernel::loss_share(component_var_vec[i], portfolio_var)?;
+        let relative_es = prepared.position_loss_shares[i];
 
         var_contributions.push(PositionVarContribution {
             position_id: position_ids[i].clone(),
@@ -709,6 +940,7 @@ pub(in crate::risk) fn historical_var_decomposition_prepared(
         confidence,
         tail_mass: Some(tail.tail_mass),
         method: DecompositionMethod::Historical,
+        var_allocation: VarAllocation::EsProportional,
         var_contributions,
         es_contributions,
         n_positions: n,

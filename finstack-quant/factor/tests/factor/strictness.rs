@@ -18,6 +18,8 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 fn assert_rejects_unknown_at<T: DeserializeOwned>(mut value: Value, pointer: &str) {
+    // Isolate unknown-field rejection from missing data and financial errors.
+    serde_json::from_value::<T>(value.clone()).expect("unmodified wire must be valid");
     let target = if pointer.is_empty() {
         value.as_object_mut()
     } else {
@@ -66,33 +68,43 @@ fn closed_factor_enums_and_credit_wires_reject_unknown_fields() {
         "/dynamic",
     );
     assert_rejects_unknown_at::<AdderVolSource>(
-        json!({"bucket_peer_proxy": {"peer_bucket": "IG.EU"}}),
+        json!({"bucket_peer_proxy": {"peer_bucket": "IG.EU", "eligible_count":2, "reason":"insufficient_history"}}),
         "/bucket_peer_proxy",
     );
     assert_rejects_unknown_at::<VolModel>(json!({"sample": {"variance": 0.04}}), "/sample");
-    assert_rejects_unknown_at::<VolModel>(
-        json!({"ewma": {"lambda": 0.94, "variance": 0.04}}),
-        "/ewma",
+    // Decay belongs on the elected estimator. The stored variance rejects it.
+    let original = json!({"ewma": {"lambda": 0.94, "variance": 0.04}});
+    assert!(
+        serde_json::from_value::<VolModel>(original)
+            .unwrap_err()
+            .to_string()
+            .contains("unknown field")
     );
+    assert_rejects_unknown_at::<VolModel>(json!({"ewma": {"variance": 0.04}}), "/ewma");
     assert_rejects_unknown_at::<VolState>(json!({"factors": {}, "idiosyncratic": {}}), "");
     assert_rejects_unknown_at::<FactorHistories>(json!({"dates": [], "values": {}}), "");
 
-    let levels = json!({
-        "date": "2024-03-29",
-        "generic": 100.0,
-        "by_level": [{"level_index": 0, "dimension": "rating", "values": {}}],
-        "adder": {}
-    });
+    use finstack_quant_factor::credit::decomposition::{decompose_levels, decompose_period};
+    use finstack_quant_factor::credit::hierarchy::CreditFactorModel;
+    use time::macros::date;
+
+    let model =
+        CreditFactorModel::from_json(include_str!("../data/canonical/credit_factor_model.json"))
+            .unwrap();
+    let spreads = std::collections::BTreeMap::new();
+    let first = decompose_levels(&model, &spreads, 0.0099, date!(2024 - 03 - 28), None).unwrap();
+    let last = decompose_levels(&model, &spreads, 0.0100, date!(2024 - 03 - 29), None).unwrap();
+    assert_eq!(last.generic, 100.);
+    let levels = serde_json::to_value(&last).unwrap();
     assert_rejects_unknown_at::<LevelsAtDate>(levels.clone(), "");
     assert_rejects_unknown_at::<LevelsAtDate>(levels, "/by_level/0");
 
-    let period = json!({
-        "from": "2024-03-28",
-        "to": "2024-03-29",
-        "d_generic": 1.0,
-        "by_level": [{"level_index": 0, "dimension": "rating", "deltas": {}}],
-        "d_adder": {}
-    });
+    let period = decompose_period(&first, &last).unwrap();
+    // Each decimal spread is converted to bp before subtraction.
+    // Binary64 0.0099 × 10000 rounds to 99 + 2^-46. The second level
+    // rounds to 100, giving exactly 70368744177663 / 70368744177664.
+    assert_eq!(period.d_generic, 0.9999999999999858);
+    let period = serde_json::to_value(period).unwrap();
     assert_rejects_unknown_at::<PeriodDecomposition>(period.clone(), "");
     assert_rejects_unknown_at::<PeriodDecomposition>(period, "/by_level/0");
 }
@@ -100,10 +112,12 @@ fn closed_factor_enums_and_credit_wires_reject_unknown_fields() {
 #[test]
 fn closed_risk_wires_reject_unknown_fields() {
     let budget = json!({
+        "portfolio_var": -1.0,
         "positions": [{
             "position_id": "A",
             "actual_component_var": -1.0,
             "target_component_var": 1.0,
+            "target_var_share": 1.0,
             "utilization": 1.0,
             "excess": 0.0,
             "breach": false
@@ -115,30 +129,18 @@ fn closed_risk_wires_reject_unknown_fields() {
     assert_rejects_unknown_at::<RiskBudgetResult>(budget.clone(), "");
     assert_rejects_unknown_at::<RiskBudgetResult>(budget, "/positions/0");
 
-    let pos_decomp = json!({
-        "raw_portfolio_var": -1.0,
-        "raw_portfolio_es": -1.2,
-        "portfolio_var": -1.0,
-        "portfolio_es": -1.2,
-        "confidence": 0.95,
-        "tail_mass": null,
-        "method": "parametric",
-        "var_contributions": [{
-            "position_id": "A",
-            "component_var": -1.0,
-            "relative_var": 1.0,
-            "marginal_var": null,
-            "incremental_var": null
-        }],
-        "es_contributions": [{
-            "position_id": "A",
-            "component_es": -1.2,
-            "relative_es": 1.0,
-            "marginal_es": null
-        }],
-        "n_positions": 1,
-        "euler_residual": 0.0
-    });
+    // Mutate a genuine normal allocation including its mandatory marginals.
+    let pos_decomp = serde_json::to_value(
+        finstack_quant_factor::risk::parametric_var_decomposition(
+            &["A".into()],
+            &[1.0],
+            &[0.04],
+            0.95,
+            false,
+        )
+        .expect("single-position normal decomposition"),
+    )
+    .expect("serialize position risk");
     assert_rejects_unknown_at::<PositionRiskDecomposition>(pos_decomp.clone(), "");
     assert_rejects_unknown_at::<PositionRiskDecomposition>(
         pos_decomp.clone(),
@@ -148,6 +150,9 @@ fn closed_risk_wires_reject_unknown_fields() {
 
     let stress = json!({
         "var_threshold": -1.0,
+        "portfolio_tail_mean": -1.0,
+        "n_scenarios": 8,
+        "confidence": 0.75,
         "n_tail_scenarios": 2,
         "tail_mass": 2.0,
         "position_ids": ["A"],
@@ -178,15 +183,15 @@ fn closed_risk_wires_reject_unknown_fields() {
         "",
     );
     assert_rejects_unknown_at::<PositionResidualContribution>(
-        json!({"position_id": "A", "residual_variance": 0.01, "source": {"kind": "other"}}),
+        json!({"position_id": "A", "residual_variance": 0.01, "risk_contribution": 0.01, "source": {"kind": "other"}}),
         "",
     );
     assert_rejects_unknown_at::<FactorContribution>(
-        json!({"factor_id": "RATES", "absolute_risk": 0.04, "relative_risk": 1.0, "marginal_risk": 0.04}),
+        json!({"factor_id": "RATES", "variance_contribution": 0.04, "variance_derivative": 0.04, "absolute_risk": 0.04, "relative_risk": 1.0, "marginal_risk": 0.04}),
         "",
     );
     assert_rejects_unknown_at::<PositionFactorContribution>(
-        json!({"position_id": "A", "factor_id": "RATES", "risk_contribution": 0.04}),
+        json!({"position_id": "A", "factor_id": "RATES", "variance_contribution": 0.04, "risk_contribution": 0.04}),
         "",
     );
 }

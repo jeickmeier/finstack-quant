@@ -26,6 +26,8 @@ fn bench_historical_tail_threshold(c: &mut Criterion) {
         let request = PositionRiskRequest {
             position_ids: (0..n).map(|i| format!("P{i}")).collect(),
             confidence: 0.95,
+            horizon_years: 1.0,
+            units: "USD".into(),
             source: PositionRiskSource::Historical {
                 pnls,
                 scenario_ids: None,

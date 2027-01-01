@@ -588,6 +588,8 @@ PANEL_TRANSFORM = {
     "operations": [{"name": "rank", "family": "cross_sectional", "op": "rank"}],
 }
 POSITION_RISK_REQUEST = {
+    "horizon_years": 1.0,
+    "units": "USD",
     "position_ids": ["A", "B"],
     "source": {
         "kind": "parametric",
@@ -596,7 +598,13 @@ POSITION_RISK_REQUEST = {
         "compute_incremental": True,
     },
     "confidence": 0.975,
-    "budget": {"targets": [0.4, 0.6], "utilization_threshold": 1.2},
+    "budget": {"targets": {"A": 0.4, "B": 0.6}, "utilization_threshold": 1.2},
+}
+FACTOR_BASIS = {
+    "reporting_currency": "EUR",
+    "horizon_years": 1.0,
+    "sensitivity_units": ["rates_bp", "equity_pct"],
+    "covariance_units": ["rates_bp", "equity_pct"],
 }
 FACTOR_COVARIANCE = {"factor_ids": ["F", "G"], "n": 2, "data": [0.04, 0.01, 0.01, 0.09]}
 FACTOR_MODEL = {
@@ -611,6 +619,8 @@ FACTOR_MODEL = {
     "covariance": {"factor_ids": ["usd_rates"], "n": 1, "data": [0.0001]},
     "matching": {"mapping_table": [{"dependency_filter": {}, "attribute_filter": {}, "factor_id": "usd_rates"}]},
     "risk_measure": "variance",
+    "horizon_years": 1.0,
+    "bump_config": {"rates_bp": 1.0},
 }
 WEIGHT_ALLOCATION = {
     "scheme": "inverse_volatility",
@@ -1229,7 +1239,7 @@ CASES = [
     ),
     Case(
         "factor_covariance_matrix",
-        lambda covariance: decompose_factors(_sensitivities(), covariance),
+        lambda covariance: decompose_factors(_sensitivities(), covariance, "variance", FACTOR_BASIS),
         FactorCovarianceMatrix.from_json,
         lambda: json.dumps(FACTOR_COVARIANCE),
         rejects_text=ValueError,
@@ -1311,7 +1321,7 @@ CASES = [
     ),
     Case(
         "dict_risk_measure",
-        lambda measure: decompose_factors(_sensitivities(), FACTOR_COVARIANCE, measure),
+        lambda measure: decompose_factors(_sensitivities(), FACTOR_COVARIANCE, measure, FACTOR_BASIS),
         json.loads,
         lambda: json.dumps({"var": {"confidence": 0.99}}),
         rejects_text=ValueError,

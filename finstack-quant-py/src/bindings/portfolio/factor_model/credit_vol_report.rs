@@ -105,6 +105,8 @@ wire_methods!(
 );
 py_getters!(PyCreditVolReport("CreditVolReport", module = "finstack_quant.portfolio._factor_model.credit_vol_report") |s| {
     total -> f64 = s.inner.total;
+    horizon_years -> f64 = s.inner.horizon_years;
+    reporting_currency -> String = s.inner.reporting_currency.code().to_owned();
     generic -> f64 = s.inner.generic;
     idiosyncratic_total -> f64 = s.inner.idiosyncratic_total;
     by_level -> Vec<PyLevelVolContribution> = s

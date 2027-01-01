@@ -185,7 +185,7 @@ fn build_quadratic_form(
 ///
 /// Rejects inconsistent dimensions, nonfinite values, invalid scores,
 /// excessive numerical workspace and negative quadratic forms.
-pub(super) fn symmetric_quadratic_form_scaled(
+pub fn symmetric_quadratic_form_scaled(
     covariance: &[f64],
     scores: &[ScaledFloat],
 ) -> Result<SymmetricQuadraticForm> {
@@ -569,86 +569,34 @@ impl SymmetricQuadraticForm {
             .mul_scaled(ScaledFloat::new(multiplier));
         scaled_to_f64_checked(val, "position scaled contribution")
     }
-}
 
-/// Convert a finite risk figure into its implied scaled variance without squaring overflow/underflow.
-///
-/// # Arguments
-///
-/// * `total` - Materialized finite risk figure (variance, volatility, VaR, or ES).
-/// * `multiplier` - `None` when `total` is already a variance, or `Some(m)` when `total = m * σ`.
-///
-/// # Errors
-///
-/// Returns [`Error::Input`] on non-finite inputs.
-fn implied_scaled_variance(total: f64, multiplier: Option<f64>) -> Result<ScaledFloat> {
-    validate_finite_value(total)?;
-    if let Some(m) = multiplier {
-        validate_finite_value(m)?;
-        if total == 0.0 || m == 0.0 {
-            return Ok(ScaledFloat::new(0.0));
-        }
-        let sigma = ScaledFloat::new(total).div_scaled(ScaledFloat::new(m));
-        Ok(sigma.mul_scaled(sigma))
-    } else {
-        Ok(ScaledFloat::new(total.max(0.0)))
+    /// Retain the raw variance even when only its square root fits binary64.
+    #[must_use]
+    pub fn variance_scaled(&self) -> ScaledFloat {
+        self.variance
     }
-}
 
-/// Combine systematic risk and additive residual variance in scaled representation.
-///
-/// Returns `(combined_total, factor_rescale, residual_variance_scale)` where:
-/// - `combined_total` is the merged portfolio risk under the measure,
-/// - `factor_rescale` is `sigma_sys / sigma_combined` for sigma-homogeneous measures
-///   (`1.0` for `Variance`, `None` when systematic risk was zero), and
-/// - `residual_variance_scale` multiplies variance-unit contributions into measure units.
-///
-/// # Arguments
-///
-/// * `systematic_total` - Materialized finite systematic risk in measure units.
-/// * `residual_variance` - Finite non-negative aggregate residual variance.
-/// * `multiplier` - `None` for `Variance`, or `Some(m)` for sigma-homogeneous measures (`total = m * σ`).
-///
-/// # Errors
-///
-/// Returns [`Error::Input`] on non-finite inputs, [`Error::Validation`] for negative
-/// `residual_variance`, or [`Error::Internal`] if combined outputs cannot be represented.
-pub fn combine_risk_with_residual(
-    systematic_total: f64,
-    residual_variance: f64,
-    multiplier: Option<f64>,
-) -> Result<(f64, Option<f64>, f64)> {
-    validate_finite_value(systematic_total)?;
-    validate_finite_value(residual_variance)?;
-    if residual_variance < 0.0 {
-        return Err(Error::Validation(
-            "aggregate residual variance must be non-negative".into(),
-        ));
-    }
-    let sys_var = implied_scaled_variance(systematic_total, multiplier)?;
-    let res_var = ScaledFloat::new(residual_variance);
-    let combined_var = scaled_float_sum([sys_var, res_var])?;
-    if let Some(m) = multiplier {
-        validate_finite_value(m)?;
-        let m_sf = ScaledFloat::new(m);
-        if combined_var.is_zero() || m == 0.0 {
-            return Ok((0.0, None, 0.0));
-        }
-        let sys_sigma = sys_var.sqrt()?;
-        let comb_sigma = combined_var.sqrt()?;
-        let combined_total = scaled_to_f64_checked(comb_sigma.mul_scaled(m_sf), "combined risk")?;
-        let residual_scale = scaled_to_f64_checked(m_sf.div_scaled(comb_sigma), "residual scale")?;
-        let factor_rescale = if sys_sigma.is_zero() {
-            None
-        } else {
-            Some(scaled_to_f64_checked(
-                sys_sigma.div_scaled(comb_sigma),
-                "factor rescale",
-            )?)
-        };
-        Ok((combined_total, factor_rescale, residual_scale))
-    } else {
-        let combined_total = scaled_to_f64_checked(combined_var, "combined variance")?;
-        Ok((combined_total, Some(1.0), 1.0))
+    /// Return the raw Euler component and linear product for one coordinate.
+    ///
+    /// # Arguments
+    ///
+    /// * `idx` - Zero-based index in the ordered covariance basis.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if the coordinate is out of range.
+    pub fn allocation_scaled(&self, idx: usize) -> Result<(ScaledFloat, ScaledFloat)> {
+        let q = *self
+            .q
+            .get(idx)
+            .ok_or_else(|| Error::Validation(format!("index {idx} out of bounds")))?;
+        Ok((
+            if self.is_zero() {
+                ScaledFloat::new(0.0)
+            } else {
+                self.components[idx]
+            },
+            q,
+        ))
     }
 }

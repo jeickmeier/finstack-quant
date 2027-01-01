@@ -89,12 +89,12 @@ pub use errors::{CholeskyError, CorrelationError};
 pub use factor::{
     PivotedCholesky, PsdFactor, cholesky_pivoted, cholesky_psd, covariance_from_correlation,
     covariance_pair_correlation, covariance_to_correlation, normalized_covariance,
-    pearson_correlation_matrix, validate_covariance_matrix,
+    pearson_correlation_estimate, pearson_correlation_matrix, validate_covariance_matrix,
 };
 pub use nearest_correlation::{NearestCorrelationOpts, nearest_correlation};
 pub use quad::{
-    QUADRATIC_BYTES_PER_AXIS, SymmetricQuadraticForm, combine_risk_with_residual,
-    exact_risk_shares, symmetric_quadratic_form, symmetric_quadratic_form_excluding,
+    QUADRATIC_BYTES_PER_AXIS, SymmetricQuadraticForm, exact_risk_shares, symmetric_quadratic_form,
+    symmetric_quadratic_form_excluding, symmetric_quadratic_form_scaled,
 };
 pub use shrinkage::{
     LedoitWolfResult, ledoit_wolf_shrinkage, ledoit_wolf_shrinkage_with_multiplier,

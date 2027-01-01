@@ -152,12 +152,13 @@ impl Instrument for CountedDeposit {
 
 #[test]
 fn profile_deserialization_rejects_bad_axes_unknown_fields_and_duplicate_ids() {
-    let valid = serde_json::json!({"base_currency":"USD","factor_id":"rates","position_ids":["p"],"shifts":[0.0],"bump_size":1.0,"bump_units":"rate_bp","position_pnls":[[0.0]]});
+    let valid = serde_json::json!({"base_currency":"USD","factor_id":"rates","position_ids":["p"],"shifts":[0.0],"bump_size":1.0,"coordinate":"rates_bp","bump_units":"rate_bp","position_pnls":[[0.0]]});
     assert!(serde_json::from_value::<FactorPnlProfile>(valid.clone()).is_ok());
     for (field, value) in [
         ("position_pnls", serde_json::json!([[]])),
         ("shifts", serde_json::json!([])),
         ("bump_size", serde_json::json!(0.0)),
+        ("coordinate", serde_json::json!("vol_points")),
         ("stale", serde_json::json!(true)),
     ] {
         let mut malformed = valid.clone();
@@ -174,6 +175,7 @@ fn profile_validation_rejects_duplicate_ids_and_non_finite_values() {
         position_ids: vec!["p".to_string(), "p".to_string()],
         shifts: vec![0.0],
         bump_size: 1.0,
+        coordinate: finstack_quant_factor::FactorCoordinate::RatesBp,
         bump_units: BumpUnits::RateBp,
         position_pnls: vec![vec![0.0, 0.0]],
     };
@@ -238,7 +240,13 @@ fn delta_engine_usd_per_basis_point() -> Result<()> {
         description: None,
     }];
 
-    let matrix = compute_factor_sensitivities(&book, &factors, &market, as_of, None)?;
+    let matrix = compute_factor_sensitivities(
+        &book,
+        &factors,
+        &market,
+        as_of,
+        Some(crate::common::one_unit_bumps()),
+    )?;
 
     // 100,000 face at DF(1Y)=0.97. Central USD per bp.
     assert!((matrix.delta(0, 0).unwrap() + 9.700000016166667).abs() < 1e-10);
@@ -260,7 +268,14 @@ fn full_repricing_reprices_triangulated_fx_cross_for_any_leg_change() -> Result<
         description: None,
     }];
 
-    let profiles = compute_pnl_profiles(&book, &factors, &market, as_of, None, Some(5))?;
+    let profiles = compute_pnl_profiles(
+        &book,
+        &factors,
+        &market,
+        as_of,
+        Some(crate::common::one_unit_bumps()),
+        Some(5),
+    )?;
     // EUR 100 at JPY 165. Spot 1.10 and JPY 150 per USD.
     assert_eq!(profiles[0].shifts, [-2., -1., 0., 1., 2.]);
     for (row, amount) in profiles[0].position_pnls.iter().zip([
@@ -414,8 +429,15 @@ fn full_repricing_rejects_non_finite_base_pv() -> Result<()> {
         description: None,
     }];
 
-    let err = compute_pnl_profiles(&book, &factors, &market, as_of, None, Some(5))
-        .expect_err("non-finite base PV must fail fast");
+    let err = compute_pnl_profiles(
+        &book,
+        &factors,
+        &market,
+        as_of,
+        Some(crate::common::one_unit_bumps()),
+        Some(5),
+    )
+    .expect_err("non-finite base PV must fail fast");
     let msg = err.to_string();
     assert!(
         msg.contains("non-finite base PV") && !msg.contains("minor 15"),
@@ -440,7 +462,14 @@ fn test_full_repricing_engine_pnl_profiles_include_center_scenario() -> Result<(
         description: None,
     }];
 
-    let profiles = compute_pnl_profiles(&book, &factors, &market, as_of, None, Some(5))?;
+    let profiles = compute_pnl_profiles(
+        &book,
+        &factors,
+        &market,
+        as_of,
+        Some(crate::common::one_unit_bumps()),
+        Some(5),
+    )?;
 
     assert_eq!(profiles.len(), 1);
     let profile = &profiles[0];
@@ -478,7 +507,14 @@ fn full_repricing_reuses_base_pv_for_zero_shift() -> Result<()> {
         description: None,
     }];
 
-    let profiles = compute_pnl_profiles(&book, &factors, &market, as_of, None, Some(5))?;
+    let profiles = compute_pnl_profiles(
+        &book,
+        &factors,
+        &market,
+        as_of,
+        Some(crate::common::one_unit_bumps()),
+        Some(5),
+    )?;
 
     assert_eq!(profiles[0].position_pnls[2], vec![0.0]);
     assert_eq!(
@@ -518,8 +554,15 @@ fn full_repricing_fails_closed_when_cross_currency_fx_is_missing() -> Result<()>
         description: None,
     }];
 
-    let error = compute_pnl_profiles(&book, &factors, &market, as_of, None, Some(5))
-        .expect_err("cross-currency conversion without FX must fail");
+    let error = compute_pnl_profiles(
+        &book,
+        &factors,
+        &market,
+        as_of,
+        Some(crate::common::one_unit_bumps()),
+        Some(5),
+    )
+    .expect_err("cross-currency conversion without FX must fail");
     let message = error.to_string();
     assert!(
         message.contains("FX matrix") || message.contains("FX conversion"),
@@ -555,7 +598,13 @@ fn delta_skips_unaffected_and_profiles_keep_zero_rows() -> Result<()> {
         description: None,
     }];
 
-    let matrix = compute_factor_sensitivities(&book, &factors, &market, as_of, None)?;
+    let matrix = compute_factor_sensitivities(
+        &book,
+        &factors,
+        &market,
+        as_of,
+        Some(crate::common::one_unit_bumps()),
+    )?;
     assert!((matrix.delta(0, 0).unwrap() + 9.700000016166667).abs() < 1e-10);
     assert_eq!(matrix.delta(1, 0).expect("in range"), 0.0);
     assert_eq!(
@@ -568,7 +617,14 @@ fn delta_skips_unaffected_and_profiles_keep_zero_rows() -> Result<()> {
         0,
         "a proven-unaffected sensitivity row needs no endpoint pricing"
     );
-    let profile = compute_pnl_profiles(&book, &factors, &market, as_of, None, Some(5))?;
+    let profile = compute_pnl_profiles(
+        &book,
+        &factors,
+        &market,
+        as_of,
+        Some(crate::common::one_unit_bumps()),
+        Some(5),
+    )?;
     for (row, target) in profile[0].position_pnls.iter().zip([
         19.40194012934,
         9.70048501617,
@@ -600,7 +656,13 @@ fn delta_reprices_dependency_failures_conservatively() -> Result<()> {
         description: None,
     }];
 
-    let matrix = compute_factor_sensitivities(&book, &factors, &market, as_of, None)?;
+    let matrix = compute_factor_sensitivities(
+        &book,
+        &factors,
+        &market,
+        as_of,
+        Some(crate::common::one_unit_bumps()),
+    )?;
 
     assert_eq!(matrix.delta(0, 0).expect("in range"), 0.0);
     assert_eq!(
@@ -621,7 +683,10 @@ fn delta_routes_curve_mapping_by_actual_market_storage() -> Result<()> {
     let book = portfolio(as_of, vec![("custom", Arc::new(instrument), 1.0)]);
     let factors = vec![FactorDefinition {
         id: FactorId::new("custom"),
-        factor_type: FactorType::Custom("curve".to_string()),
+        factor_type: FactorType::Custom {
+            name: "curve".to_string(),
+            units: BumpUnits::RateBp,
+        },
         market_mapping: MarketMapping::CurveParallel {
             curve_ids: vec![CurveId::new("USD-OIS")],
             units: BumpUnits::RateBp,
@@ -629,7 +694,16 @@ fn delta_routes_curve_mapping_by_actual_market_storage() -> Result<()> {
         description: None,
     }];
 
-    compute_factor_sensitivities(&book, &factors, &market, as_of, None)?;
+    compute_factor_sensitivities(
+        &book,
+        &factors,
+        &market,
+        as_of,
+        Some(BumpSizeConfig {
+            overrides: [(finstack_quant_factor::FactorId::new("custom"), 1.0)].into(),
+            ..Default::default()
+        }),
+    )?;
 
     assert_eq!(
         calls.load(Ordering::Relaxed),
@@ -656,10 +730,23 @@ fn sensitivity_extraction_prices_two_endpoints_independent_of_profile_grid() -> 
         },
         description: None,
     }];
-    let _reference = compute_factor_sensitivities(&book, &factors, &market, as_of, None)?;
+    let _reference = compute_factor_sensitivities(
+        &book,
+        &factors,
+        &market,
+        as_of,
+        Some(crate::common::one_unit_bumps()),
+    )?;
     assert_eq!(calls.swap(0, Ordering::Relaxed), 2);
     for points in [3, 5, 7] {
-        let profiles = compute_pnl_profiles(&book, &factors, &market, as_of, None, Some(points))?;
+        let profiles = compute_pnl_profiles(
+            &book,
+            &factors,
+            &market,
+            as_of,
+            Some(crate::common::one_unit_bumps()),
+            Some(points),
+        )?;
         assert_eq!(profiles[0].position_pnls.len(), points);
         assert_eq!(calls.swap(0, Ordering::Relaxed), points);
     }
@@ -681,15 +768,28 @@ fn weighted_sensitivity_and_profile_overflow_fail_with_finite_endpoint_pvs() -> 
         },
         description: None,
     }];
-    let error = compute_factor_sensitivities(&book, &factors, &market, as_of, None)
-        .expect_err("finite endpoints must not produce an infinite weighted sensitivity");
+    let error = compute_factor_sensitivities(
+        &book,
+        &factors,
+        &market,
+        as_of,
+        Some(crate::common::one_unit_bumps()),
+    )
+    .expect_err("finite endpoints must not produce an infinite weighted sensitivity");
     assert!(
         error
             .to_string()
             .contains("non-finite weighted sensitivity")
     );
-    let error = compute_pnl_profiles(&book, &factors, &market, as_of, None, Some(5))
-        .expect_err("weighted profile overflow must fail before JSON serialization");
+    let error = compute_pnl_profiles(
+        &book,
+        &factors,
+        &market,
+        as_of,
+        Some(crate::common::one_unit_bumps()),
+        Some(5),
+    )
+    .expect_err("weighted profile overflow must fail before JSON serialization");
     assert!(error.to_string().contains("non-finite weighted P&L"));
     Ok(())
 }
@@ -703,14 +803,18 @@ fn full_repricing_engine_directly_rejects_factors_without_exposure() -> Result<(
     let credit_hierarchy = vec![FactorDefinition {
         id: FactorId::new("credit::generic"),
         factor_type: FactorType::Credit,
-        market_mapping: MarketMapping::CurveParallel {
-            curve_ids: vec![],
-            units: BumpUnits::RateBp,
-        },
+        market_mapping: MarketMapping::AssignmentCredit,
         description: None,
     }];
-    let err = compute_pnl_profiles(&empty, &credit_hierarchy, &market, as_of, None, Some(5))
-        .expect_err("assignment-driven credit factor must be rejected directly by engine");
+    let err = compute_pnl_profiles(
+        &empty,
+        &credit_hierarchy,
+        &market,
+        as_of,
+        Some(crate::common::one_unit_bumps()),
+        Some(5),
+    )
+    .expect_err("assignment-driven credit factor must be rejected directly by engine");
     assert!(
         matches!(err, finstack_quant_portfolio::Error::InvalidInput(_))
             && err.to_string().contains("credit::generic"),
@@ -726,8 +830,15 @@ fn full_repricing_engine_directly_rejects_factors_without_exposure() -> Result<(
         },
         description: None,
     }];
-    let err = compute_pnl_profiles(&empty, &empty_bucketed, &market, as_of, None, Some(5))
-        .expect_err("empty bucketed mapping must be rejected directly by engine");
+    let err = compute_pnl_profiles(
+        &empty,
+        &empty_bucketed,
+        &market,
+        as_of,
+        Some(crate::common::one_unit_bumps()),
+        Some(5),
+    )
+    .expect_err("empty bucketed mapping must be rejected directly by engine");
     assert!(
         matches!(
             err,
@@ -765,7 +876,7 @@ fn full_repricing_engine_rejects_full_multiplicative_move_on_price_curve() -> Re
 
     // 5-point grid with 50% bump reaches ±100% -> must fail before scenario repricing.
     let too_wide = BumpSizeConfig {
-        equity_pct: 50.0,
+        equity_pct: Some(50.0),
         ..Default::default()
     };
     let err = compute_pnl_profiles(&empty, &factors, &market, as_of, Some(too_wide), Some(5))
@@ -780,7 +891,7 @@ fn full_repricing_engine_rejects_full_multiplicative_move_on_price_curve() -> Re
 
     // 5-point grid with 5% bump reaches ±10% -> valid.
     let valid = BumpSizeConfig {
-        equity_pct: 5.0,
+        equity_pct: Some(5.0),
         ..Default::default()
     };
     let profiles = compute_pnl_profiles(&empty, &factors, &market, as_of, Some(valid), Some(5))?;

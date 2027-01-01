@@ -7,7 +7,7 @@ use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::extract::extract_records;
 use crate::bindings::macros::{
-    plot_accessor, py_getters, serde_repr, tabular_methods, wire_methods,
+    plot_accessor, py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
 use crate::bindings::models::factor::sensitivity::PySensitivityMatrix;
 use crate::bindings::portfolio::container::PyPortfolio;
@@ -42,6 +42,15 @@ py_getters!(PyFactorPnlProfile("FactorPnlProfile", module = "finstack_quant.port
     bump_units -> PyResult<String> = crate::bindings::extract::label(&s.inner.bump_units);
     position_pnls -> Vec<Vec<f64>> = s.inner.position_pnls.clone();
 });
+serde_getters!(
+    PyFactorPnlProfile(
+        "FactorPnlProfile",
+        module = "finstack_quant.portfolio._sensitivity"
+    ) | s
+        | {
+            coordinate = &s.inner.coordinate;
+        }
+);
 serde_repr!(PyFactorPnlProfile, "FactorPnlProfile");
 
 impl PyFactorPnlProfile {
@@ -101,7 +110,6 @@ fn compute_factor_sensitivities(
     let market = &market.inner;
     let as_of = crate::bindings::date_utils::py_to_date(as_of)?;
     let bump_config = extract_bump_config(py, bump_config)?;
-    let base_currency = portfolio.base_currency;
     py.detach(move || {
         finstack_quant_portfolio::sensitivity::compute_factor_sensitivities(
             portfolio,
@@ -111,7 +119,7 @@ fn compute_factor_sensitivities(
             bump_config,
         )
     })
-    .map(|matrix| PySensitivityMatrix::from_inner(matrix, base_currency))
+    .map(PySensitivityMatrix::from_inner)
     .map_err(portfolio_to_py)
 }
 

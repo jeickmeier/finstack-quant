@@ -124,10 +124,9 @@ impl PyFactorModel {
         let portfolio = &portfolio.inner;
         let market = &market.inner;
         let as_of = crate::bindings::date_utils::py_to_date(as_of)?;
-        let base_currency = portfolio.base_currency;
         let inner = &self.inner;
         py.detach(move || inner.compute_sensitivities(portfolio, market, as_of))
-            .map(|matrix| PySensitivityMatrix::from_inner(matrix, base_currency))
+            .map(PySensitivityMatrix::from_inner)
             .map_err(portfolio_to_py)
     }
 
@@ -145,6 +144,24 @@ impl PyFactorModel {
         let as_of = crate::bindings::date_utils::py_to_date(as_of)?;
         let inner = &self.inner;
         py.detach(move || inner.analyze(portfolio, market, as_of))
+            .map(PyRiskDecomposition::from_inner)
+            .map_err(portfolio_to_py)
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._factor_model.model", "FactorModel.analyze_systematic")]
+    #[pyo3(text_signature = "($self, portfolio, market, as_of)")]
+    fn analyze_systematic(
+        &self,
+        py: Python<'_>,
+        portfolio: PyRef<'_, PyPortfolio>,
+        market: PyRef<'_, PyMarketContext>,
+        as_of: &Bound<'_, PyAny>,
+    ) -> PyResult<PyRiskDecomposition> {
+        let portfolio = &portfolio.inner;
+        let market = &market.inner;
+        let as_of = crate::bindings::date_utils::py_to_date(as_of)?;
+        let inner = &self.inner;
+        py.detach(move || inner.analyze_systematic(portfolio, market, as_of))
             .map(PyRiskDecomposition::from_inner)
             .map_err(portfolio_to_py)
     }

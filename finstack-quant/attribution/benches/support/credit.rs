@@ -74,7 +74,7 @@ fn build_credit_model_for_n(n: usize) -> CreditFactorModel {
                 adder_vol_source: AdderVolSource::CallerSupplied,
                 fit_quality: None,
                 level_fit_quality: vec![],
-                spread_duration: 1.0,
+                spread_duration: Some(1.0),
             }
         })
         .collect();
@@ -90,7 +90,8 @@ fn build_credit_model_for_n(n: usize) -> CreditFactorModel {
         covariance: FactorCovarianceMatrix::new(vec![], vec![]).unwrap(),
         matching: MatchingConfig::MappingTable(vec![]),
 
-        risk_measure: Default::default(),
+        horizon_years: 1.0,
+        risk_measure: finstack_quant_factor::RiskMeasure::Variance,
         bump_config: None,
         unmatched_policy: None,
     };

@@ -50,7 +50,11 @@ fn scaling_mapping_table(c: &mut Criterion) {
     let mut group = c.benchmark_group("scaling_mapping_table");
     let attrs = Attributes::default();
     for n in [50_usize, 200, 500] {
-        let matcher = MatchingConfig::MappingTable(mapping_rules(n)).build_matcher();
+        let rules = mapping_rules(n);
+        let axis: Vec<_> = rules.iter().map(|rule| rule.factor_id.clone()).collect();
+        let matcher = MatchingConfig::MappingTable(rules)
+            .build_matcher(&axis)
+            .expect("table");
         let last_dep = MarketDependency::Curve {
             id: finstack_quant_core::types::CurveId::new(format!("CURVE-{}", n - 1)),
             curve_type: CurveType::Discount,
@@ -74,7 +78,9 @@ fn scaling_credit_matcher(c: &mut Criterion) {
     let mut group = c.benchmark_group("scaling_credit_matcher");
     for n in [50_usize, 200, 1_000] {
         let config = credit_hierarchical_config(n);
-        let matcher = MatchingConfig::CreditHierarchical(config.clone()).build_matcher();
+        let matcher = MatchingConfig::CreditHierarchical(config.clone())
+            .build_matcher(&fixtures::credit_factor_ids())
+            .expect("credit");
         let dep = credit_dependency(&format!("ISSUER-{:04}-HAZARD", n - 1));
         let attrs = known_issuer_attrs(n - 1);
         group.throughput(Throughput::Elements(n as u64));
@@ -82,7 +88,7 @@ fn scaling_credit_matcher(c: &mut Criterion) {
             b.iter(|| black_box(matcher.match_factor(&dep, &attrs).unwrap()))
         });
         group.bench_with_input(BenchmarkId::new("enumerate", n), &n, |b, _| {
-            b.iter(|| black_box(config.enumerate_factor_ids()))
+            b.iter(|| black_box(config.enumerate_factor_ids().expect("credit factor IDs")))
         });
     }
     group.finish();
@@ -243,7 +249,9 @@ fn scaling_sensitivity_matrix(c: &mut Criterion) {
         let mut fill = || {
             for p in 0..n_pos {
                 for f in 0..n_fac {
-                    matrix.set_delta(p, f, (p + f) as f64 * 0.01);
+                    matrix
+                        .set_delta(p, f, (p + f) as f64 * 0.01)
+                        .expect("in-range sensitivity");
                 }
             }
             black_box(matrix.as_slice()[0]);

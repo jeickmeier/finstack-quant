@@ -129,14 +129,23 @@ def _assert_pickle_state(value: object) -> None:
 
 def test_tail_breakdown_pickle_preserves_position_order() -> None:
     """An extracted tail row keeps its position IDs and usable table after pickle."""
-    attribution = StressAttribution.from_json(
-        '{"var_threshold":-5.0,"n_tail_scenarios":2,"tail_mass":2.0,"position_ids":["P2","P1"],'
+    wire = (
+        '{"n_scenarios":8,"confidence":0.75,'
+        '"portfolio_tail_mean":-5.0,"var_threshold":-5.0,"n_tail_scenarios":2,"tail_mass":2.0,"position_ids":["P2","P1"],'
         '"position_contributions":['
         '{"position_id":"P2","avg_tail_pnl":-3.0,"tail_loss_share":0.6,"worst_scenario_pnl":-3.0},'
         '{"position_id":"P1","avg_tail_pnl":-2.0,"tail_loss_share":0.4,"worst_scenario_pnl":-2.0}],"tail_scenarios":['
         '{"scenario_index":1,"weight":1.0,"portfolio_pnl":-5.0,"position_pnls":[-3.0,-2.0]},'
         '{"scenario_index":0,"weight":1.0,"portfolio_pnl":-5.0,"position_pnls":[-3.0,-2.0]}]}'
     )
+    # Equal unnamed losses must be in source-index order. The reversed
+    # indices are valid for named scenarios ordered by their identifiers.
+    with pytest.raises(ValueError, match="stress tail order"):
+        StressAttribution.from_json(wire)
+    labeled = json.loads(wire)
+    labeled["tail_scenarios"][0]["scenario_id"] = "a"
+    labeled["tail_scenarios"][1]["scenario_id"] = "b"
+    attribution = StressAttribution.from_json(json.dumps(labeled))
     breakdown = attribution.tail_scenarios[0]
     restored = pickle.loads(pickle.dumps(breakdown, protocol=pickle.HIGHEST_PROTOCOL))  # noqa: S301
     assert restored.position_ids == breakdown.position_ids == ["P2", "P1"]

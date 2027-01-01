@@ -44,7 +44,8 @@ fn empty_factor_config() -> FactorModelConfig {
         covariance: FactorCovarianceMatrix::new(vec![], vec![]).unwrap(),
         matching: MatchingConfig::MappingTable(vec![]),
 
-        risk_measure: Default::default(),
+        horizon_years: 1.0,
+        risk_measure: finstack_quant_factor::RiskMeasure::Variance,
         bump_config: None,
         unmatched_policy: None,
     }
@@ -63,7 +64,7 @@ fn issuer_row(id: &str, rating: &str, region: &str, pc: f64, lv: Vec<f64>) -> Is
         adder_vol_source: AdderVolSource::CallerSupplied,
         fit_quality: None,
         level_fit_quality: vec![],
-        spread_duration: 1.0,
+        spread_duration: Some(1.0),
     }
 }
 
@@ -97,7 +98,7 @@ fn make_model() -> CreditFactorModel {
             pc: 0.0,
             by_level: vec![],
         },
-        static_correlation: FactorCorrelationMatrix::identity(vec![]),
+        static_correlation: FactorCorrelationMatrix::identity(vec![]).expect("empty correlation"),
         vol_state: VolState {
             factors: BTreeMap::new(),
             idiosyncratic: std::collections::BTreeMap::from([

@@ -1,9 +1,11 @@
 //! Canonical calibrated credit factor model artifact, diagnostics, and validation.
 
 use super::correlation::FactorCorrelationMatrix;
+#[cfg(doc)]
+use super::spec::IssuerBetaMode;
 use super::spec::{
-    AdderVolSource, CreditHierarchySpec, HierarchyDimension, IssuerBetaMode, IssuerBetaPolicy,
-    IssuerBetaRow, dimension_key, valid_segment,
+    AdderVolSource, CreditHierarchySpec, HierarchyDimension, IssuerBetaPolicy, IssuerBetaRow,
+    dimension_key, valid_segment,
 };
 use crate::credit::calibration::{BucketWeighting, PanelFrequency, PanelSpace, VolModelChoice};
 use crate::credit::calibration::{
@@ -83,8 +85,8 @@ pub struct LevelsAtAnchor {
 
 /// Volatility model for a systematic factor or an issuer's idiosyncratic adder.
 ///
-/// The `Sample` variant stores a single variance estimate; `Ewma` additionally
-/// persists the smoothing parameter used at calibration time.
+/// Both variants hold annual variance in bp². The source settings record
+/// the smoothing parameter of a calibrated EWMA estimate.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 #[non_exhaustive]
@@ -112,13 +114,14 @@ pub enum VolModel {
 
 /// Complete vol state for all factors and all issuers at the calibration date.
 ///
-/// Records unregularized per-factor variance estimates and drives per-issuer
-/// idiosyncratic volatility forecasts. Systematic covariance forecasts scale
-/// the calibrated covariance, preserving the selected covariance estimator.
+/// Records the annual variance on the final systematic covariance diagonal
+/// and the annual issuer residual variance. Standalone marginal estimates
+/// before regularization belong to [`CovarianceCalibrationDiagnostics`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct VolState {
-    /// EWMA or sample vol model for each systematic factor.
+    /// Final annual variance in bp² for each systematic factor. The tag records
+    /// the elected marginal estimator, even when Ridge or Ledoit-Wolf changes the variance.
     ///
     /// Keys are factor IDs from [`crate::FactorModelConfig`].
     /// `BTreeMap` for deterministic serialization order.
@@ -129,7 +132,7 @@ pub struct VolState {
     pub idiosyncratic: BTreeMap<IssuerId, VolModel>,
 }
 
-/// Embedded time-series of factor **moves in bp**.
+/// Embedded time series of factor levels or moves in bp, in the elected peel space.
 ///
 /// These are the official series for rebuilding vol/correlation and for
 /// historical-simulation factor P&L. Every date is a real observation
@@ -185,6 +188,12 @@ pub struct FoldUpRecord {
     /// active); the sparse bucket's own variation moves into the issuer adder
     /// instead.
     pub folded_to: String,
+    /// Eligible issuer count in this bucket before applying any folds.
+    #[schemars(range(min = 1))]
+    pub member_count: usize,
+    /// Elected minimum for this level, strictly larger than the observed count.
+    #[schemars(range(min = 2))]
+    pub threshold: usize,
     /// Human-readable reason for the fold-up (e.g. `"fewer than 5 issuers"`).
     pub reason: String,
 }
@@ -206,6 +215,14 @@ pub struct CovarianceCalibrationDiagnostics {
     pub vol_model: VolModelChoice,
     /// Whether nearest-correlation PSD projection ran on the sample correlation matrix.
     pub repair_applied: bool,
+    /// Original Pearson block when projection ran, flattened row-major in covariance
+    /// order restricted to positive standalone variances. This block failed PSD admission.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub raw_active_correlation: Option<Vec<f64>>,
+    /// Admitted nearest-correlation iterate, in the same order as `raw_active_correlation`,
+    /// before conversion to covariance or any ridge addition.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repaired_active_correlation: Option<Vec<f64>>,
     /// Actual Frobenius projection distance `||rho_repaired - rho_raw||_F` when projection ran.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repair_distance: Option<f64>,
@@ -291,7 +308,7 @@ pub enum CreditModelSource {
         inputs: Box<CreditCalibrationInputs>,
         /// Canonical digest of input observations, overrides and effective settings.
         input_id: String,
-        /// Canonical digest of the actual observed dates and sampling frequency.
+        /// Canonical digest of the frequency, calendar, observation cut and exact session grid.
         calendar_id: String,
     },
 }
@@ -304,7 +321,12 @@ impl CreditModelSource {
         let input_id = content_hash(&(config, &inputs))?;
         Ok(Self::CalibratedV1 {
             input_id,
-            calendar_id: content_hash(&(config.panel_frequency, &inputs.history_panel.dates))?,
+            calendar_id: content_hash(&(
+                config.panel_frequency,
+                &config.daily_calendar,
+                &inputs.history_panel.observation_cut,
+                &inputs.history_panel.dates,
+            ))?,
             config: Box::new(config.clone()),
             inputs: Box::new(inputs),
         })
@@ -560,6 +582,11 @@ impl CreditFactorModel {
     /// Annual issuer variances in bp² must agree in calibration and portfolio risk.
     fn validate_annual_basis(&self) -> finstack_quant_core::Result<()> {
         use finstack_quant_core::Error;
+        if self.config.horizon_years.to_bits() != 1.0_f64.to_bits() {
+            return Err(Error::Validation(
+                "credit forecast requires annual calibration".into(),
+            ));
+        }
         for credit in self.config.matching.credit_configs() {
             if credit.horizon_years.to_bits() != 1.0_f64.to_bits() {
                 return Err(Error::Validation(
@@ -641,8 +668,7 @@ impl CreditFactorModel {
                 || self.issuer_betas != replay.issuer_betas
                 || self.anchor_state != replay.anchor_state
                 || self.config.factors != replay.config.factors
-                || self.config.covariance.factor_ids() != replay.config.covariance.factor_ids()
-                || self.config.covariance.as_slice() != replay.config.covariance.as_slice()
+                || self.config.covariance != replay.config.covariance
                 || self.vol_state != replay.vol_state
                 || self.static_correlation != replay.static_correlation
                 || self.diagnostics != replay.diagnostics
@@ -735,33 +761,22 @@ impl CreditFactorModel {
                 )));
             }
         }
+        let mut thresholds = BTreeMap::new();
         let mut folded = BTreeSet::new();
         for fold in &self.diagnostics.fold_ups {
             if fold.level_index >= self.hierarchy.levels.len()
                 || !folded.insert((&fold.issuer_id, fold.level_index))
                 || fold.reason.trim().is_empty()
+                || fold.member_count == 0
+                || fold.member_count >= fold.threshold
+                || thresholds
+                    .insert(fold.level_index, fold.threshold)
+                    .is_some_and(|threshold| threshold != fold.threshold)
             {
                 return Err(Error::Validation("invalid credit fold record".into()));
             }
         }
-        // Duplicate hierarchy dimension keys. Dedup on `dimension_key` — the
-        // exact key used to read tags at runtime — so `Rating` and
-        // `Custom("rating")` collide here just as they do at lookup time
-        // (both read `tags["rating"]`, i.e. the same information twice).
-        let mut seen_dims: BTreeSet<&str> = BTreeSet::new();
-        for dim in &self.hierarchy.levels {
-            let key = dimension_key(dim);
-            if !valid_segment(key) {
-                return Err(Error::Validation(format!(
-                    "invalid hierarchy dimension {key:?}"
-                )));
-            }
-            if !seen_dims.insert(key) {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "CreditFactorModel: duplicate hierarchy dimension key {key:?}"
-                )));
-            }
-        }
+        self.hierarchy.validate_dimensions()?;
 
         if let Some(pair) = self
             .issuer_betas
@@ -773,6 +788,19 @@ impl CreditFactorModel {
                 pair[0].issuer_id, pair[1].issuer_id,
             )));
         }
+        // Supplied models lack a calibration recipe. Check the original
+        // membership of every level with a recorded fold directly, including
+        // all sibling buckets and any members omitted from the fold log.
+        let mut counts = BTreeMap::new();
+        for &level in thresholds.keys() {
+            for row in &self.issuer_betas {
+                let path = self
+                    .hierarchy
+                    .bucket_path(&row.tags, level)
+                    .ok_or_else(|| Error::Validation("invalid credit fold membership".into()))?;
+                *counts.entry((level, path)).or_insert(0_usize) += 1;
+            }
+        }
         for fold in &self.diagnostics.fold_ups {
             let i = self
                 .issuer_betas
@@ -782,6 +810,8 @@ impl CreditFactorModel {
                 .hierarchy
                 .bucket_path(&self.issuer_betas[i].tags, fold.level_index);
             if path.as_deref() != Some(&fold.original_bucket)
+                || counts.get(&(fold.level_index, fold.original_bucket.clone()))
+                    != Some(&fold.member_count)
                 || fold
                     .original_bucket
                     .rsplit_once('.')
@@ -804,6 +834,14 @@ impl CreditFactorModel {
                     row.issuer_id
                 ))
             })?;
+            for (&level, &threshold) in &thresholds {
+                let count = counts.get(&(level, paths[level].clone()));
+                if count.is_none_or(|&n| (n < threshold) != folds[level]) {
+                    return Err(Error::Validation(
+                        "inconsistent credit fold membership".into(),
+                    ));
+                }
+            }
             row.validate_loadings(settings, &folds)?;
             for (level, anchor) in self.anchor_state.by_level.iter().enumerate() {
                 if !folds[level] && !anchor.values.contains_key(&paths[level]) {
@@ -812,18 +850,6 @@ impl CreditFactorModel {
                         row.issuer_id
                     )));
                 }
-            }
-            if settings.is_none()
-                && row.mode == IssuerBetaMode::BucketOnly
-                && (row.betas.pc.to_bits() != 1.0_f64.to_bits()
-                    || row.betas.levels.iter().zip(&folds).any(|(&beta, &fold)| {
-                        beta.to_bits() != if fold { 0.0_f64 } else { 1.0_f64 }.to_bits()
-                    }))
-            {
-                return Err(Error::Validation(format!(
-                    "BucketOnly issuer {} requires unit betas except at folded levels",
-                    row.issuer_id
-                )));
             }
             if settings.is_none()
                 && (row.adder_vol_source != AdderVolSource::CallerSupplied
@@ -837,8 +863,10 @@ impl CreditFactorModel {
             }
             if !row.adder_at_anchor.is_finite()
                 || !row.adder_vol_annualized.is_finite()
-                || !row.spread_duration.is_finite()
-                || (self.bucket_weighting == BucketWeighting::Dts && row.spread_duration <= 0.0)
+                || row
+                    .spread_duration
+                    .is_some_and(|years| !years.is_finite() || years <= 0.0)
+                || (self.bucket_weighting == BucketWeighting::Dts && row.spread_duration.is_none())
             {
                 return Err(Error::Validation(format!(
                     "invalid residual or duration for {}",
@@ -856,29 +884,10 @@ impl CreditFactorModel {
         self.validate_annual_basis()?;
 
         let expected_corr = FactorCorrelationMatrix::from_covariance(&self.config.covariance)?;
-        if expected_corr.factor_ids != self.static_correlation.factor_ids {
-            return Err(finstack_quant_core::Error::Validation(
-                "CreditFactorModel: static_correlation factor_ids disagree with config.covariance"
-                    .to_string(),
+        if expected_corr != self.static_correlation {
+            return Err(Error::Validation(
+                "CreditFactorModel: static_correlation disagrees with config.covariance".into(),
             ));
-        }
-        for (i, (exp_row, got_row)) in expected_corr
-            .data
-            .iter()
-            .zip(&self.static_correlation.data)
-            .enumerate()
-        {
-            for (j, (&exp, &got)) in exp_row.iter().zip(got_row).enumerate() {
-                match (exp, got) {
-                    (Some(e), Some(g)) if (e - g).abs() <= 1e-9 => {}
-                    (None, None) => {}
-                    _ => {
-                        return Err(finstack_quant_core::Error::Validation(format!(
-                            "CreditFactorModel: static_correlation[{i}][{j}] = {got:?} disagrees with config.covariance ({exp:?})"
-                        )));
-                    }
-                }
-            }
         }
 
         if let Some(cov_diag) = &self.diagnostics.covariance {
@@ -939,7 +948,7 @@ impl CreditFactorModel {
                     "credit bucket factor {fid} disagrees with supplied hierarchy"
                 )));
             }
-            let cov_var = self.config.covariance.variance_at(i);
+            let cov_var = self.config.covariance.variance_at(i)?;
             let stored_var = match self.vol_state.factors.get(fid) {
                 Some(VolModel::Sample { variance } | VolModel::Ewma { variance }) => *variance,
                 None => {

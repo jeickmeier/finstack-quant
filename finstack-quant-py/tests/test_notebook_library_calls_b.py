@@ -104,11 +104,20 @@ def test_factor_model_config_from_typed_parts() -> None:
         covariance=FactorCovarianceMatrix(["usd_ois"], [[10_000.0]]),
         matching=matching,
         risk_measure="volatility",
+        horizon_years=1.0,
+        bump_config={"rates_bp": 1.0},
     )
     assert config.factor_ids == ["usd_ois"]
     assert FactorModelConfig.from_json(config.to_json()).to_json() == config.to_json()
     with pytest.raises(ValueError, match="covariance factor ids"):
-        FactorModelConfig([rates], FactorCovarianceMatrix(["other"], [[1.0]]), matching)
+        FactorModelConfig(
+            [rates],
+            FactorCovarianceMatrix(["other"], [[1.0]]),
+            matching,
+            risk_measure="variance",
+            horizon_years=1.0,
+            bump_config={"rates_bp": 1.0},
+        )
 
 
 def test_margin_presets_take_their_collateral_curve() -> None:

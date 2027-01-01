@@ -10,6 +10,7 @@ description = "Multi-asset factor models for Finstack Quant: factor definitions,
 autobenches = false
 
 [dependencies]
+num-rational = { workspace = true }
 finstack-quant-core = { path = "../core", version = "0.11.0" }
 serde = { workspace = true }
 serde_json = { workspace = true }

@@ -124,14 +124,14 @@ class StressPositionEntry(_FactoryOnly):
         ...
 
     @property
-    def tail_loss_share(self) -> float:
+    def tail_loss_share(self) -> float | None:
         """
         Share of aggregate tail loss.
 
         Returns
         -------
-        float
-            Share of aggregate tail loss.
+        float | None
+            Signed fraction of aggregate tail loss, undefined for a flat or profitable tail.
 
         Notes
         -----
@@ -272,8 +272,9 @@ class TailScenarioBreakdown(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the payload is malformed or the position IDs and P&Ls have
-            different lengths.
+            If the weight or identifiers are invalid, P&Ls are missing or
+            nonfinite, the portfolio total disagrees with its positions, or
+            attached IDs do not align with the P&Ls.
 
         Examples
         --------
@@ -430,7 +431,8 @@ class TailScenarioBreakdown(_FactoryOnly):
         position_ids : list[str] | None, default None
             Position identifiers aligned with :attr:`position_pnls`. Defaults
             to the ordering carried by this breakdown. An explicit ordering
-            is required when the breakdown has none.
+            is required when the breakdown has none. Supplied IDs must
+            match any attached ordering exactly.
 
         Returns
         -------
@@ -440,8 +442,8 @@ class TailScenarioBreakdown(_FactoryOnly):
         Raises
         ------
         ValueError
-            If no identifiers are available or their count does not match
-            ``len(position_pnls)``.
+            If identifiers are missing, blank, repeated, or inconsistent
+            with the P&L count or attached ordering.
         """
         ...
 
@@ -457,7 +459,8 @@ class TailScenarioBreakdown(_FactoryOnly):
         position_ids : list[str] | None, default None
             Position identifiers aligned with :attr:`position_pnls`. Defaults
             to the ordering carried by this breakdown. An explicit ordering
-            is required when the breakdown has none.
+            is required when the breakdown has none. Supplied IDs must
+            match any attached ordering exactly.
 
         Returns
         -------
@@ -469,8 +472,8 @@ class TailScenarioBreakdown(_FactoryOnly):
         ImportError
             If pandas is not installed.
         ValueError
-            If no identifiers are available or their count does not match
-            ``len(position_pnls)``.
+            If identifiers are missing, blank, repeated, or inconsistent
+            with the P&L count or attached ordering.
         """
         ...
 
@@ -486,7 +489,8 @@ class TailScenarioBreakdown(_FactoryOnly):
         position_ids : list[str] | None, default None
             Position identifiers aligned with :attr:`position_pnls`. Defaults
             to the ordering carried by this breakdown. An explicit ordering
-            is required when the breakdown has none.
+            is required when the breakdown has none. Supplied IDs must
+            match any attached ordering exactly.
 
         Returns
         -------
@@ -498,8 +502,8 @@ class TailScenarioBreakdown(_FactoryOnly):
         ImportError
             If polars is not installed.
         ValueError
-            If no identifiers are available or their count does not match
-            ``len(position_pnls)``.
+            If identifiers are missing, blank, repeated, or inconsistent
+            with the P&L count or attached ordering.
         """
         ...
 
@@ -515,7 +519,8 @@ class TailScenarioBreakdown(_FactoryOnly):
         position_ids : list[str] | None, default None
             Position identifiers aligned with :attr:`position_pnls`. Defaults
             to the ordering carried by this breakdown. An explicit ordering
-            is required when the breakdown has none.
+            is required when the breakdown has none. Supplied IDs must
+            match any attached ordering exactly.
 
         Returns
         -------
@@ -527,8 +532,8 @@ class TailScenarioBreakdown(_FactoryOnly):
         ImportError
             If pyarrow is not installed.
         ValueError
-            If no identifiers are available or their count does not match
-            ``len(position_pnls)``.
+            If identifiers are missing, blank, repeated, or inconsistent
+            with the P&L count or attached ordering.
         """
         ...
 
@@ -637,6 +642,51 @@ class StressAttribution(_FactoryOnly):
         -----
         This accessor does not raise and does not import Matplotlib. Drawing a
         chart does.
+        """
+        ...
+
+    @property
+    def confidence(self) -> float:
+        """Return the loss confidence used for tail selection.
+
+        Returns
+        -------
+        float
+            Decimal probability strictly between one half and one.
+
+        Notes
+        -----
+        Reading this stored field does not raise.
+        """
+        ...
+
+    @property
+    def n_scenarios(self) -> int:
+        """Count all scenarios supplied for tail selection.
+
+        Returns
+        -------
+        int
+            Number of observations before ranking and selecting the fractional tail.
+
+        Notes
+        -----
+        Reading this stored field does not raise.
+        """
+        ...
+
+    @property
+    def portfolio_tail_mean(self) -> float:
+        """Return the raw portfolio mean over the fractional tail.
+
+        Returns
+        -------
+        float
+            Signed reporting-currency P&L, including any positive mean.
+
+        Notes
+        -----
+        Reading this stored field does not raise.
         """
         ...
 
@@ -871,7 +921,8 @@ def build_stress_attribution(
         column labels in the same order. The text labels ``"0"``, ``"1"`` or
         ``"column_0"``, ``"column_1"`` count as unnamed and are read by position.
     position_pnls : sequence[sequence[float]] | numpy.ndarray | pd.DataFrame | pl.DataFrame | Any
-        P&L matrix, losses negative. A pandas/Polars DataFrame or Arrow table is
+        P&L matrix, losses negative, in one reporting currency over one shared
+        horizon. No currency conversion or time scaling is applied. A pandas/Polars DataFrame or Arrow table is
         read as rows = scenarios, columns = positions. A nested list or 2-D
         numeric array is read as ``n_positions x n_scenarios`` (position-major,
         one row per position). C-contiguous ``float64`` arrays use the direct
@@ -884,7 +935,8 @@ def build_stress_attribution(
     Returns
     -------
     StressAttribution
-        VaR threshold, tail mass, count of scenarios with positive weight,
+        VaR threshold, signed portfolio tail mean, tail mass, confidence, panel
+        size, count of scenarios with positive weight,
         per-position tail contributions and scenario-level P&L breakdowns.
 
     Raises

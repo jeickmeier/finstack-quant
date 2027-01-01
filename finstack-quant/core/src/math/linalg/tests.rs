@@ -2120,6 +2120,84 @@ mod ledoit_wolf_tests {
     }
 
     #[test]
+    fn covariance_construction_rounds_only_after_scaling() -> crate::Result<()> {
+        use crate::math::linalg::covariance_from_correlation;
+        // Round 3√6/4 and -3√2/4 once from 70-digit decimal arithmetic.
+        // Rounding the root first misses by one ulp in opposite directions.
+        assert_eq!(
+            covariance_from_correlation(0.75, 2., 3.)?,
+            1.8371173070873836
+        );
+        assert_eq!(
+            covariance_from_correlation(-0.75, 2., 1.)?,
+            -1.0606601717798212
+        );
+
+        // u = 2^-53. With variance product 1-u and rho = (1-u)/2,
+        // the exact squared covariance (1-u)^3/4 exceeds the lower
+        // midpoint squared (1-1.5u)^2/4 by u²(3-4u)/16.
+        let v = f64::from_bits(0x3fef_ffff_ffff_ffff);
+        let rho = f64::from_bits(0x3fdf_ffff_ffff_ffff);
+        assert_eq!(
+            covariance_from_correlation(rho, 1., v)?,
+            f64::from_bits(0x3fdf_ffff_ffff_ffff)
+        );
+        // Binary64 0.1 exceeds 1/10. Five subnormal units times that
+        // correlation lie strictly above the midpoint between zero and one.
+        let tiny = f64::from_bits(5);
+        assert_eq!(
+            covariance_from_correlation(0.1, tiny, tiny)?,
+            f64::from_bits(1)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn covariance_normalization_resolves_a_near_tie_on_a_normal_binade() -> crate::Result<()> {
+        use crate::math::linalg::covariance_pair_correlation;
+        // u = 2^-52, cov = (1 + 2u)/2, v = 1 + 3u. The square of
+        // cov/√v exceeds the lower midpoint squared, (1 + u/2)²/4,
+        // by just 3u²(1-u)/(16v). A compensated quotient alone ties
+        // and rounds down. The nearest value is (1 + u)/2.
+        let cov = f64::from_bits(0x3fe0_0000_0000_0002);
+        let v = f64::from_bits(0x3ff0_0000_0000_0003);
+        let nearest = f64::from_bits(0x3fe0_0000_0000_0001);
+        assert_eq!(covariance_pair_correlation(cov, 1., v)?, Some(nearest));
+        assert_eq!(covariance_pair_correlation(-cov, v, 1.)?, Some(-nearest));
+        // For cov = 3/4 + u and v = 1 + 2u the excess over (3/4 + u/4)²
+        // is u²(3-2u)/(16v). Both dividing by the rounded root and using
+        // only the compensated quotient return 3/4.
+        let cov = f64::from_bits(0x3fe8_0000_0000_0002);
+        let v = f64::from_bits(0x3ff0_0000_0000_0002);
+        let nearest = f64::from_bits(0x3fe8_0000_0000_0001);
+        assert_eq!(covariance_pair_correlation(cov, 1., v)?, Some(nearest));
+        Ok(())
+    }
+
+    #[test]
+    fn covariance_normalization_resolves_the_subnormal_midpoint() -> crate::Result<()> {
+        use crate::math::linalg::covariance_pair_correlation;
+        // u is the least positive subnormal. For variance product 4, u/2
+        // ties to zero. The preceding product puts the exact quotient
+        // strictly above u/2 even though the normalized mantissa can tie.
+        let u = f64::from_bits(1);
+        let below_four = f64::from_bits(0x400f_ffff_ffff_ffff);
+        assert!(covariance_pair_correlation(u, 1., 4.).is_err());
+        assert_eq!(covariance_pair_correlation(u, 1., below_four)?, Some(u));
+        assert_eq!(covariance_pair_correlation(-u, below_four, 1.)?, Some(-u));
+        // With cov = 1.25 × 2^-1022 and v = 1.5625 + 2^-51, cov²/v lies
+        // strictly between (2^52 − 1.5)²u² and (2^52 − 0.5)²u².
+        // Double rounding would report the first normal instead.
+        let cov = f64::from_bits(0x0014_0000_0000_0000);
+        let v = f64::from_bits(0x3ff9_0000_0000_0002);
+        assert_eq!(
+            covariance_pair_correlation(cov, 1., v)?,
+            Some(f64::from_bits(0x000f_ffff_ffff_ffff))
+        );
+        Ok(())
+    }
+
+    #[test]
     fn covariance_to_correlation_handles_scales_and_zero_axes() {
         use crate::math::linalg::covariance_to_correlation;
         // Tiny & huge diagonal scales keep exact unit correlation and reject coupling to zero axes.

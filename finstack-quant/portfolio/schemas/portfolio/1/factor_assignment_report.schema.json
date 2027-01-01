@@ -997,10 +997,169 @@
         }
       ]
     },
+    "MatchEvidence": {
+      "additionalProperties": false,
+      "description": "Authored matcher positions for one dependency and instrument.",
+      "properties": {
+        "cascade": {
+          "description": "Zero-based matcher indices, outermost cascade first.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "selection": {
+          "$ref": "#/$defs/MatchSelection",
+          "description": "Winner within the selected matcher."
+        }
+      },
+      "required": [
+        "cascade",
+        "selection"
+      ],
+      "type": "object"
+    },
+    "MatchSelection": {
+      "description": "Evidence retained for a single winning matcher.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "All matching rules, in authored priority order.",
+          "properties": {
+            "mapping_table": {
+              "additionalProperties": false,
+              "properties": {
+                "overlaps": {
+                  "description": "Later matching rule indices shadowed by the winning rule.",
+                  "items": {
+                    "format": "uint",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                "rule": {
+                  "description": "Zero-based index of the first matching rule.",
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "rule",
+                "overlaps"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "mapping_table"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Deepest eligible factor-bearing node, first in authored order on ties.",
+          "properties": {
+            "hierarchical": {
+              "additionalProperties": false,
+              "properties": {
+                "path": {
+                  "description": "Zero-based child indices from the root. Empty selects the root.",
+                  "items": {
+                    "format": "uint",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "hierarchical"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Issuer row or explicitly authorized new-name proxy.",
+          "properties": {
+            "credit": {
+              "additionalProperties": false,
+              "properties": {
+                "folded_levels": {
+                  "description": "Zero-based hierarchy indices skipped by a structural fold.",
+                  "items": {
+                    "format": "uint",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                "issuer_id": {
+                  "description": "Exact issuer metadata key value.",
+                  "type": "string"
+                },
+                "proxy_source": {
+                  "description": "Proxy authorization source, absent for a known issuer row.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "zero_levels": {
+                  "description": "Zero-based hierarchy indices omitted because of a zero loading.",
+                  "items": {
+                    "format": "uint",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "issuer_id",
+                "zero_levels",
+                "folded_levels"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "credit"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "PositionAssignment": {
       "additionalProperties": false,
       "description": "Matched factor assignments for a single portfolio position.\n\nEvery factor matched for a dependency is recorded — hierarchical matchers\n(e.g. the credit matcher) emit one `(dependency, factor_id, beta)` triple\nper level, so a single dependency may appear in several mappings.",
       "properties": {
+        "evidence": {
+          "description": "Selected rule, hierarchy path or issuer authorization per matched dependency.",
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "$ref": "#/$defs/MarketDependency"
+              },
+              {
+                "$ref": "#/$defs/MatchEvidence"
+              }
+            ],
+            "type": "array"
+          },
+          "type": "array"
+        },
         "mappings": {
           "description": "Matched `(dependency, factor_id, beta)` triples for this position.",
           "items": {
@@ -1029,7 +1188,8 @@
       },
       "required": [
         "position_id",
-        "mappings"
+        "mappings",
+        "evidence"
       ],
       "type": "object"
     },
@@ -1061,6 +1221,25 @@
     {
       "assignments": [
         {
+          "evidence": [
+            [
+              {
+                "curve": {
+                  "curve_type": "discount",
+                  "id": "USD-OIS"
+                }
+              },
+              {
+                "cascade": [],
+                "selection": {
+                  "mapping_table": {
+                    "overlaps": [],
+                    "rule": 0
+                  }
+                }
+              }
+            ]
+          ],
           "mappings": [
             [
               {
@@ -1074,6 +1253,11 @@
             ]
           ],
           "position_id": "POS_001"
+        },
+        {
+          "evidence": [],
+          "mappings": [],
+          "position_id": "POS_002"
         }
       ],
       "unmatched": [

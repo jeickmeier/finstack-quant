@@ -30,4 +30,4 @@ def test_result_matches_the_record_pinned_for_both_hosts() -> None:
 
 def test_rejects_targets_that_do_not_cover_every_position() -> None:
     with pytest.raises(ValueError, match="target_var_share length"):
-        evaluate_risk_budget_from_decomposition(_decomposition(), [1.0], 1.2)
+        evaluate_risk_budget_from_decomposition(_decomposition(), {"A": 1.0}, 1.2)

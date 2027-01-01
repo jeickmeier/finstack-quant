@@ -1,9 +1,7 @@
 //! Full-repricing engine for per-factor scenario P&L profiles.
 //!
 use super::delta_engine::{bump_factor_market, validate_position_weights};
-use super::routing::{
-    FactorRepricingPlan, factor_bump, mapping_bumps_fx, reject_factors_without_exposure,
-};
+use super::routing::{FactorRepricingPlan, factor_bump, mapping_bumps_fx, validate_market_factors};
 use crate::{Error, Result};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
@@ -11,7 +9,10 @@ use finstack_quant_core::market_data::bumps::{
     BumpMode, BumpSpec, BumpType, BumpUnits, MarketDataTarget,
 };
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_factor::{BumpSizeConfig, FactorDefinition, FactorId, MarketMapping};
+use finstack_quant_core::math::scaled::ScaledFloat;
+use finstack_quant_factor::{
+    BumpSizeConfig, FactorCoordinate, FactorDefinition, FactorId, MarketMapping,
+};
 use finstack_quant_valuations::instruments::Instrument;
 
 /// P&L profile for one factor across a scenario grid.
@@ -30,9 +31,11 @@ pub struct FactorPnlProfile {
     /// `BumpSizeConfig` (for example `25.0` for a 25 bp rates bump). The
     /// market move at a grid point is `shift * bump_size` in `bump_units`.
     pub bump_size: f64,
-    /// Units of `bump_size` and of every market move: `rate_bp` for rates
-    /// and credit, `percent` for equity, commodity and FX spot, and the
-    /// factor type's own units otherwise.
+    /// Financial operation, including relative spot moves and absolute sigma points.
+    pub coordinate: FactorCoordinate,
+    /// Conversion unit of `bump_size` and every move, checked against `coordinate`.
+    /// One percent denotes 0.01 additive sigma for `vol_points`, or a relative
+    /// 1% for equity, commodity and FX spot.
     pub bump_units: BumpUnits,
     /// Per-shift P&L vectors indexed as `[shift_idx][position_idx]`.
     pub position_pnls: Vec<Vec<f64>>,
@@ -56,18 +59,30 @@ impl FactorPnlProfile {
     ///
     /// Returns a validation error for duplicate identifiers, non-finite values, or a row/column mismatch.
     pub fn validate(&self) -> Result<()> {
+        self.coordinate.validate()?;
+        if self.coordinate.bump_units() != self.bump_units {
+            return Err(Error::invalid_input(
+                "profile bump units conflict with its factor coordinate",
+            ));
+        }
         let ids: std::collections::HashSet<_> = self.position_ids.iter().collect();
         if ids.len() != self.position_ids.len()
+            || self.factor_id.as_str().trim().is_empty()
+            || self.position_ids.iter().any(|id| id.trim().is_empty())
             || self.shifts.len() != self.position_pnls.len()
             || self.shifts.iter().any(|value| !value.is_finite())
             || !self.bump_size.is_finite()
-            || self.bump_size == 0.0
+            || self.bump_size <= 0.0
+            || self
+                .shifts
+                .iter()
+                .any(|shift| !(shift * self.bump_size).is_finite())
             || self.position_pnls.iter().any(|row| {
                 row.len() != self.position_ids.len() || row.iter().any(|value| !value.is_finite())
             })
         {
             return Err(Error::invalid_input(
-                "factor P&L profile requires unique position IDs, finite values, a finite nonzero bump size, and matching axes"
+                "factor P&L profile requires unique position IDs, finite values, a finite positive bump size, and matching axes"
                     .to_string(),
             ));
         }
@@ -87,6 +102,7 @@ impl<'de> serde::Deserialize<'de> for FactorPnlProfile {
             position_ids: Vec<String>,
             shifts: Vec<f64>,
             bump_size: f64,
+            coordinate: FactorCoordinate,
             bump_units: BumpUnits,
             position_pnls: Vec<Vec<f64>>,
         }
@@ -97,6 +113,7 @@ impl<'de> serde::Deserialize<'de> for FactorPnlProfile {
             position_ids: wire.position_ids,
             shifts: wire.shifts,
             bump_size: wire.bump_size,
+            coordinate: wire.coordinate,
             bump_units: wire.bump_units,
             position_pnls: wire.position_pnls,
         };
@@ -209,7 +226,10 @@ impl FullRepricingEngine {
             MarketMapping::CurveParallel { curve_ids, .. } => curve_ids
                 .iter()
                 .any(|id| matches!(market.curve_target(id), Ok(MarketDataTarget::PriceCurve(_)))),
-            MarketMapping::CurveBucketed { .. } | MarketMapping::VolShift { .. } => false,
+            MarketMapping::AssignmentCredit
+            | MarketMapping::CreditSpread { .. }
+            | MarketMapping::CurveBucketed { .. }
+            | MarketMapping::VolShift { .. } => false,
         };
         if !is_multiplicative {
             return Ok(());
@@ -300,7 +320,10 @@ impl FullRepricingEngine {
         base_currency: Currency,
     ) -> Result<Vec<FactorPnlProfile>> {
         validate_position_weights(positions)?;
-        reject_factors_without_exposure(factors)?;
+        validate_market_factors(factors, market, &self.bump_config)?;
+        if factors.is_empty() {
+            return Ok(Vec::new());
+        }
         let base_pvs = Self::collect_base_pvs(positions, market, as_of, base_currency)?;
         let repricing_plan = FactorRepricingPlan::build(positions, factors, market);
 
@@ -341,15 +364,17 @@ impl FullRepricingEngine {
                                     factor.id.as_str()
                                 )));
                             }
-                            let pnl = (pv - base_pvs[position_idx]) * *weight;
-                            if !pnl.is_finite() {
-                                let position_id = &positions[position_idx].0;
-                                return Err(Error::invalid_input(format!(
-                                    "non-finite weighted P&L for position '{position_id}' on factor '{}' at shift {shift} ({pnl}); check the position weight and bumped PV difference",
-                                    factor.id.as_str()
-                                )));
-                            }
-                            Ok(pnl)
+                            ScaledFloat::new(pv)
+                                .add_scaled(ScaledFloat::new(-base_pvs[position_idx]))
+                                .mul_scaled(ScaledFloat::new(*weight))
+                                .checked_value()
+                                .map_err(|error| {
+                                    let position_id = &positions[position_idx].0;
+                                    Error::invalid_input(format!(
+                                        "non-finite weighted P&L or underflow for position '{position_id}' on factor '{}' at shift {shift}: {error}",
+                                        factor.id.as_str()
+                                    ))
+                                })
                             },
                         )
                         .collect::<Result<_>>()?;
@@ -362,6 +387,7 @@ impl FullRepricingEngine {
                 position_ids: positions.iter().map(|(id, _, _)| id.clone()).collect(),
                 shifts: self.scenario_grid.shifts().to_vec(),
                 bump_size,
+                coordinate: factor.coordinate(),
                 bump_units,
                 position_pnls,
             };

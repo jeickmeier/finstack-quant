@@ -29,6 +29,20 @@ pub fn to_js_value<T: serde::Serialize>(value: &T) -> Result<JsValue, JsValue> {
         .map_err(to_js_err)
 }
 
+/// Serialize JSON-safe results with arbitrary map keys as own data properties.
+///
+/// The default object serializer assigns through inherited setters and drops
+/// `__proto__`. JSON.parse defines every key, including nested dictionary keys.
+///
+/// # Arguments
+///
+/// * `value` - A validated wire result with finite numbers or explicit wire
+///   sentinels and integers in the JavaScript safe range.
+pub(crate) fn keyed_result(value: &impl serde::Serialize) -> Result<JsValue, JsValue> {
+    let json = serde_json::to_string(value).map_err(to_js_err)?;
+    js_sys::JSON::parse(&json)
+}
+
 /// Serialize a validated table while keeping nonfinite float64 results numeric.
 ///
 /// # Arguments

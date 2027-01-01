@@ -747,7 +747,6 @@ mod tests {
     use super::*;
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::dates::create_date;
-    use finstack_quant_core::market_data::bumps::BumpUnits;
     use finstack_quant_core::market_data::scalars::MarketScalar;
     use finstack_quant_core::market_data::term_structures::HazardCurve;
     use finstack_quant_core::money::Money;
@@ -772,7 +771,8 @@ mod tests {
             covariance: FactorCovarianceMatrix::new(vec![], vec![]).unwrap(),
             matching: MatchingConfig::MappingTable(vec![]),
 
-            risk_measure: Default::default(),
+            horizon_years: 1.0,
+            risk_measure: finstack_quant_factor::RiskMeasure::Variance,
             bump_config: None,
             unmatched_policy: None,
         }
@@ -819,14 +819,15 @@ mod tests {
                     adder_vol_source: AdderVolSource::CallerSupplied,
                     fit_quality: None,
                     level_fit_quality: vec![],
-                    spread_duration: 1.0,
+                    spread_duration: Some(1.0),
                 }
             }],
             anchor_state: LevelsAtAnchor {
                 pc: 0.0,
                 by_level: vec![],
             },
-            static_correlation: FactorCorrelationMatrix::identity(vec![]),
+            static_correlation: FactorCorrelationMatrix::identity(vec![])
+                .expect("empty correlation"),
             vol_state: VolState {
                 factors: std::collections::BTreeMap::new(),
                 idiosyncratic: std::collections::BTreeMap::from([(
@@ -853,10 +854,7 @@ mod tests {
             .map(|id| FactorDefinition {
                 id: FactorId::new(*id),
                 factor_type: FactorType::Credit,
-                market_mapping: MarketMapping::CurveParallel {
-                    curve_ids: vec![],
-                    units: BumpUnits::RateBp,
-                },
+                market_mapping: MarketMapping::AssignmentCredit,
                 description: None,
             })
             .collect();

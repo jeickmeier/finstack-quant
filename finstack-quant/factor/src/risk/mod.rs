@@ -19,16 +19,20 @@ pub use budget::{
     PositionBudgetEntry, RiskBudgetResult, evaluate_risk_budget,
     evaluate_risk_budget_from_decomposition,
 };
+pub use kernel::verify_net_conservation;
 pub use parametric::decompose_factors;
 pub use position::engine::{
     DecompositionMethod, PositionEsContribution, PositionRiskDecomposition,
-    PositionVarContribution, flatten_position_pnls, parametric_var_decomposition,
+    PositionVarContribution, VarAllocation, flatten_position_pnls, parametric_var_decomposition,
 };
 pub use report::{
     PositionRiskBudget, PositionRiskReport, PositionRiskRequest, PositionRiskSource,
     position_risk_report,
 };
-pub use residual::apply_residual_contributions;
+pub use residual::{
+    ResidualAllocation, ResidualOverlay, ResidualSource, VarianceAmount,
+    apply_residual_contributions,
+};
 pub use stress::{
     StressAttribution, StressPositionEntry, TailScenarioBreakdown, build_stress_attribution,
 };

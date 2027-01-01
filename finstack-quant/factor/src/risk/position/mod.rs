@@ -13,7 +13,7 @@
 //! sum(component_es_i)  == portfolio_es   (exact)
 //! ```
 //!
-//! Under historical simulation the Euler property holds approximately.
+//! Historical VaR uses ES-proportional allocation, with no marginal estimate.
 //!
 //! # References
 //!

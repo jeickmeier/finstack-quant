@@ -1,8 +1,7 @@
 //! Structural policy, estimation, heterogeneous agents and counterfactuals.
 
-use super::evaluation::keyed_result;
 use super::input::specification;
-use crate::utils::{to_js_err, to_js_value};
+use crate::utils::{keyed_result, to_js_err, to_js_value};
 use finstack_quant_econ as econ;
 use wasm_bindgen::prelude::*;
 

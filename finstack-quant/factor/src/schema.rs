@@ -73,11 +73,13 @@ fn example_credit_inputs() -> finstack_quant_core::Result<CreditCalibrationInput
 
     Ok(CreditCalibrationInputs {
         history_panel: HistoryPanel {
+            observation_cut: "close".into(),
             dates: dates.clone(),
             spreads,
         },
         issuer_tags: IssuerTagPanel { tags },
         generic_factor: GenericFactorSeries {
+            observation_cut: "close".into(),
             spec: GenericFactorSpec {
                 name: "credit_pc1".to_string(),
                 series_id: "CREDIT-PC1".to_string(),
@@ -112,7 +114,7 @@ fn credit_calibration_inputs_examples() -> finstack_quant_core::Result<Vec<serde
 /// the published example is exactly what a caller would get back. `CreditCalibrator`
 /// is deterministic, which is what lets a computed artifact be checked in.
 fn credit_factor_model_examples() -> finstack_quant_core::Result<Vec<serde_json::Value>> {
-    let config = crate::credit::calibration::CreditCalibrationConfig::default();
+    let config = example_credit_config();
     let model = crate::credit::calibration::CreditCalibrator::new(config)
         .calibrate(example_credit_inputs()?)?;
     Ok(vec![json_fixed_point_value(&model)?])
@@ -176,30 +178,61 @@ fn factor_model_config_examples() -> finstack_quant_core::Result<Vec<serde_json:
         covariance,
         matching,
 
-        risk_measure: Default::default(),
-        bump_config: None,
+        horizon_years: 1.0,
+        risk_measure: crate::RiskMeasure::Variance,
+        bump_config: Some(crate::BumpSizeConfig {
+            rates_bp: Some(1.0),
+            ..Default::default()
+        }),
         unmatched_policy: None,
     };
     let value =
-        finstack_quant_core::schema::example_value(crate::FactorModelConfigEnvelope::new(config))
+        finstack_quant_core::schema::example_value(crate::FactorModelConfigEnvelope::new(config)?)
             .map_err(|error| {
-            finstack_quant_core::Error::Internal(format!(
-                "serialize factor-model config example: {error}"
-            ))
-        })?;
+                finstack_quant_core::Error::Internal(format!(
+                    "serialize factor-model config example: {error}"
+                ))
+            })?;
     Ok(vec![value])
 }
 
-/// Canonical `CreditCalibrationConfig`: the shipped defaults.
+fn example_credit_config() -> CreditCalibrationConfig {
+    use crate::credit::calibration::{
+        BetaShrinkage, BucketSizeThresholds, BucketWeighting, CorrelationRepairConfig,
+        CovarianceStrategy, PanelFrequency, PanelSpace, VolModelChoice,
+    };
+    use crate::credit::hierarchy::{CreditHierarchySpec, IssuerBetaPolicy};
+
+    CreditCalibrationConfig {
+        policy: IssuerBetaPolicy::GloballyOff,
+        allow_unit_beta_proxy: false,
+        min_residual_peers: None,
+        allow_global_residual_proxy: false,
+        hierarchy: CreditHierarchySpec { levels: vec![] },
+        min_bucket_size_per_level: BucketSizeThresholds { per_level: vec![] },
+        vol_model: VolModelChoice::Sample,
+        covariance_strategy: CovarianceStrategy::FullSampleRepaired,
+        beta_shrinkage: BetaShrinkage::None,
+        use_returns_or_levels: PanelSpace::Returns,
+        panel_frequency: PanelFrequency::Monthly,
+        daily_calendar: None,
+        bucket_weighting: BucketWeighting::Dts,
+        correlation_repair: CorrelationRepairConfig {
+            max_iter: 200,
+            tol: 1e-10,
+            max_distance: 0.25,
+        },
+    }
+}
+
+/// Settings used to produce the credit model example.
 fn credit_calibration_config_examples() -> finstack_quant_core::Result<Vec<serde_json::Value>> {
-    let value = finstack_quant_core::schema::example_value(
-        crate::credit::calibration::CreditCalibrationConfig::default(),
-    )
-    .map_err(|error| {
-        finstack_quant_core::Error::Internal(format!(
-            "serialize credit calibration config example: {error}"
-        ))
-    })?;
+    let value =
+        finstack_quant_core::schema::example_value(example_credit_config()).map_err(|error| {
+            finstack_quant_core::Error::Internal(format!(
+                "serialize credit calibration config example: {error}"
+            ))
+        })?;
     Ok(vec![value])
 }
 
@@ -254,7 +287,7 @@ pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
         Component,
         "Snapshot of all hierarchy-level factor values at a single date, produced from observed issuer spreads."
     )
-    .with_examples(|| example(&example_levels()[1])),
+    .with_examples(|| example(&example_levels()?[1])),
     finstack_quant_core::schema_artifact!(
         MarketDependency,
         "factor_model",
@@ -276,7 +309,7 @@ pub const ARTIFACTS: &[finstack_quant_core::schema::SchemaArtifact] = &[
         "Difference between two `LevelsAtDate` snapshots."
     )
     .with_examples(|| {
-        let [from, to] = example_levels();
+        let [from, to] = example_levels()?;
         let period = crate::credit::decomposition::decompose_period(&from, &to)
             .map_err(|error| finstack_quant_core::Error::Internal(error.to_string()))?;
         example(&period)
@@ -347,51 +380,36 @@ fn sensitivity_matrix_json_examples() -> finstack_quant_core::Result<Vec<serde_j
             crate::FactorId::new("IG-CREDIT"),
         ],
         vec![vec![-4_600.0, 0.0], vec![-7_400.0, -6_900.0]],
-    )?;
-    example(&crate::SensitivityMatrixJson::from_matrix(
-        &matrix,
-        finstack_quant_core::currency::Currency::USD,
-    ))
+    )?
+    .with_base_currency(finstack_quant_core::currency::Currency::USD)?;
+    example(&crate::SensitivityMatrixJson::from_matrix(&matrix)?)
 }
 
-/// Two snapshots in basis points for the investment-grade issuers in the panel.
-fn example_levels() -> [LevelsAtDate; 2] {
-    use crate::credit::decomposition::LevelValuesAtDate;
-    use crate::credit::hierarchy::HierarchyDimension;
+/// May and June issuer quotes on one frozen equal-weight rating model.
+fn example_levels() -> finstack_quant_core::Result<[LevelsAtDate; 2]> {
+    use crate::credit::calibration::{BucketSizeThresholds, BucketWeighting, CreditCalibrator};
+    use crate::credit::decomposition::decompose_levels;
+    use crate::credit::hierarchy::{CreditHierarchySpec, HierarchyDimension};
     use time::macros::date;
 
-    use crate::credit::decomposition::SnapshotIssuer;
-    use crate::credit::hierarchy::{IssuerBetas, IssuerTags};
-    let issuer = SnapshotIssuer {
-        tags: IssuerTags([("rating".into(), "ig".into())].into()),
-        betas: IssuerBetas {
-            pc: 1.0,
-            levels: vec![1.0],
+    let model = CreditCalibrator::new(CreditCalibrationConfig {
+        hierarchy: CreditHierarchySpec {
+            levels: vec![HierarchyDimension::Rating],
         },
-        folded: vec![false],
-        proxy_source: None,
-        spread_duration: None,
+        min_bucket_size_per_level: BucketSizeThresholds { per_level: vec![2] },
+        bucket_weighting: BucketWeighting::Equal,
+        ..example_credit_config()
+    })
+    .calibrate(example_credit_inputs()?)?;
+    let snapshot = |date, generic, acme, boreas| {
+        let spreads = [("ACME".into(), acme), ("BOREAS".into(), boreas)].into();
+        decompose_levels(&model, &spreads, generic, date, None)
+            .map_err(|error| finstack_quant_core::Error::Internal(error.to_string()))
     };
-    let snapshot = |date, generic, bucket, residual: f64| LevelsAtDate {
-        basis: "example-frozen-credit-model".into(),
-        issuers: [
-            ("ACME".into(), issuer.clone()),
-            ("BOREAS".into(), issuer.clone()),
-        ]
-        .into(),
-        date,
-        generic,
-        by_level: vec![LevelValuesAtDate {
-            level_index: 0,
-            dimension: HierarchyDimension::Rating,
-            values: [("ig".into(), bucket)].into(),
-        }],
-        adder: [("ACME".into(), residual), ("BOREAS".into(), -residual)].into(),
-    };
-    [
-        snapshot(date!(2024 - 05 - 01), 106.0, 8.0, 13.0),
-        snapshot(date!(2024 - 06 - 01), 102.0, 7.5, 12.5),
-    ]
+    Ok([
+        snapshot(date!(2024 - 05 - 01), 0.0106, 0.0127, 0.0101)?,
+        snapshot(date!(2024 - 06 - 01), 0.0102, 0.0122, 0.0097)?,
+    ])
 }
 
 /// Eight scenarios at 75% confidence give two tail losses to attribute.
@@ -408,7 +426,12 @@ fn example_position_request() -> finstack_quant_core::Result<PositionRiskRequest
             None,
         )?,
         0.75,
-        Some(PositionRiskBudget::new(vec![0.5, 0.5], 1.2)?),
+        1.0,
+        "USD".into(),
+        Some(PositionRiskBudget::new(
+            [("ACME".into(), 0.5), ("BOREAS".into(), 0.5)].into(),
+            1.2,
+        )?),
     )
 }
 
@@ -425,5 +448,11 @@ fn risk_decomposition_examples() -> finstack_quant_core::Result<Vec<serde_json::
         &sensitivities,
         &covariance,
         &crate::RiskMeasure::Volatility,
+        &crate::FactorBasis {
+            reporting_currency: finstack_quant_core::currency::Currency::USD,
+            horizon_years: 1.,
+            sensitivity_units: vec![crate::FactorCoordinate::RatesBp],
+            covariance_units: vec![crate::FactorCoordinate::RatesBp],
+        },
     )?)
 }

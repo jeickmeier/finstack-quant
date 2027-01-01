@@ -27,9 +27,12 @@ export type {
   DateWire,
   DependencyFilter,
   DependencyType,
+  FactorBasis,
   FactorContribution,
+  FactorCoordinate,
   FactorCorrelationMatrix,
   FactorCovarianceMatrix,
+  FactorCovarianceOrigin,
   FactorDefinition,
   FactorHistories,
   FactorModelConfig,
@@ -66,12 +69,14 @@ export type {
   PositionFactorContribution,
   PositionResidualContribution,
   ResidualContributionSource,
+  ResidualSource,
   ResidualUnavailable,
   RiskDecomposition,
   RiskMeasure,
   UnmatchedPolicy,
   UnmodelledReason,
   UnmodelledRisk,
+  VarianceAmount,
   VolModel,
   VolModelChoice,
   VolState,
@@ -85,6 +90,10 @@ export type DecompositionMethod = "parametric" | "historical";
  * Exact schema marker accepted by [`FactorModelConfigEnvelope`].
  */
 export type FactorModelConfigSchema = "finstack_quant.factor_model_config/1";
+/**
+ * Allocation rule for signed position VaR components.
+ */
+export type VarAllocation = "euler" | "es_proportional";
 /**
  * Where a position VaR/ES decomposition comes from.
  */
@@ -316,6 +325,10 @@ export interface PositionBudgetEntry {
    */
   target_component_var: number;
   /**
+   * Applied fraction of portfolio VaR for this exact position ID.
+   */
+  target_var_share: number;
+  /**
    * Utilization ratio: consuming-side component VaR over the target level.
    *
    * The component is measured on the consuming side (positive when it has
@@ -323,7 +336,8 @@ export interface PositionBudgetEntry {
    * uses more risk than budgeted; values in (0, 1) indicate unused
    * budget; **negative values indicate a diversifier** whose component
    * VaR offsets portfolio risk — a diversifier can never breach.
-   * `±inf` marks a non-zero component against a zero target.
+   * At zero target, `inf` indicates consumption, `-inf` a hedge and
+   * `nan` undefined utilization for zero use. Only consumption breaches.
    */
   utilization: _common.NonFiniteF64Wire;
 }
@@ -368,10 +382,11 @@ export interface PositionEsContribution {
  */
 export interface PositionRiskBudget {
   /**
-   * Target fraction of portfolio VaR per position, in `[0, 1]` and summing
-   * to ~1.0, in position order.
+   * Decimal shares by exact ID. The shares of a nonempty book sum to one.
    */
-  targets: number[];
+  targets: {
+    [k: string]: number;
+  };
   /**
    * Explicit positive actual-to-target ratio above which a breach is flagged.
    */
@@ -397,7 +412,7 @@ export interface PositionRiskDecomposition {
    * signals a numerical issue (ill-conditioned covariance, floating-point
    * accumulation error).
    *
-   * `None` in historical mode: the Tasche scaling used there makes the
+   * `None` in historical mode. ES-proportional allocation makes the
    * residual algebraically zero by construction, so it carries no
    * diagnostic information.
    */
@@ -441,9 +456,16 @@ export interface PositionRiskDecomposition {
   raw_portfolio_var: number;
   /**
    * Empirical tail mass `(1 - confidence) * n_scenarios` in observation
-   * equivalents (`None` in parametric mode).
+   * equivalents (`None` in parametric mode). Confidence uses its shortest
+   * round-trip decimal spelling. Only the published mass is rounded to
+   * binary64. Two observations qualify a calculation without establishing
+   * statistical adequacy.
    */
   tail_mass?: number | null;
+  /**
+   * Rule used to allocate signed VaR to positions.
+   */
+  var_allocation: VarAllocation;
   /**
    * Per-position VaR decomposition.
    */
@@ -457,10 +479,9 @@ export interface PositionRiskDecomposition {
  */
 export interface PositionVarContribution {
   /**
-   * Component VaR: position's Euler-allocated share of portfolio VaR.
+   * Component VaR: position's allocated share of portfolio VaR.
    *
-   * Sum of all component VaRs equals total portfolio VaR (exact under
-   * the parametric normal assumption; approximate for historical).
+   * Sum of all component VaRs reconciles to total portfolio VaR.
    *
    * Formula (parametric, loss-signed):
    * ```text
@@ -475,8 +496,8 @@ export interface PositionVarContribution {
    * IVaR_i = VaR(portfolio) - VaR(portfolio \ {i})
    * ```
    *
-   * Requires full repricing for each position removal. `None` if
-   * incremental VaR was not requested (it is expensive).
+   * Uses the original remaining weights. `None` for historical risk or
+   * if incremental VaR was not requested.
    */
   incremental_var?: number | null;
   /**
@@ -521,19 +542,24 @@ export interface PositionRiskReport {
    */
   decomposition: PositionRiskDecomposition;
   /**
+   * Declared horizon in years of the covariance or historical P&L.
+   */
+  horizon_years: number;
+  /**
    * Tail stress attribution of a historical source's P&L; `None` for a
    * parametric source.
    */
   stress?: StressAttribution | null;
+  /**
+   * ISO reporting currency or `returns` for a dimensionless normal allocation.
+   */
+  units: string;
 }
 /**
- * Result of comparing actual risk decomposition against a risk budget.
+ * Comparison of a signed portfolio VaR allocation to an explicit budget.
  *
- * Utilization is measured on the *consuming* side: a position's component
- * VaR is positive utilization when it carries the same sign as the portfolio
- * VaR (it consumes risk) and negative utilization when it offsets portfolio
- * risk (a diversifier / hedge). Diversifiers can never breach the budget and
- * never contribute to [`Self::total_overbudget`].
+ * Exposure that offsets the portfolio loss earns hedge credit and never
+ * contributes to the sum of positive exceedances.
  */
 export interface RiskBudgetResult {
   /**
@@ -541,16 +567,21 @@ export interface RiskBudgetResult {
    */
   has_breach: boolean;
   /**
-   * Per-position budget comparison in source order, with unique nonblank IDs.
+   * Signed portfolio VaR on which the targets are based. Keep this
+   * amount because the individually rounded allocations need not sum
+   * to its exact last bit.
+   */
+  portfolio_var: number;
+  /**
+   * Per-position comparison in source order, with unique nonblank IDs.
    */
   positions: PositionBudgetEntry[];
   /**
-   * Total over-budget amount: sum of positive consuming-side exceedances.
+   * Sum of positive consuming-side excesses, in the portfolio VaR units.
    */
   total_overbudget: number;
   /**
-   * Utilization ratio above which a position breaches, as supplied to the
-   * evaluation (`1.10` flags component VaR more than 10% above target).
+   * Positive utilization ratio above which a position breaches.
    */
   utilization_threshold: number;
 }
@@ -562,12 +593,25 @@ export interface RiskBudgetResult {
  */
 export interface StressAttribution {
   /**
+   * Decimal confidence used to reconstruct exact fractional tail weights.
+   */
+  confidence: number;
+  /**
+   * Full panel scenario count before selecting tail observations.
+   */
+  n_scenarios: number;
+  /**
    * Number of tail scenarios analyzed: every scenario carrying tail
    * weight. The tail holds exactly `(1 − confidence)·n` of probability
    * mass, as historical expected shortfall does, so scenarios tied at the
    * boundary P&L share a fractional weight.
    */
   n_tail_scenarios: number;
+  /**
+   * Raw probability-weighted portfolio P&L in the selected tail,
+   * retaining gains even when reported historical ES is zero.
+   */
+  portfolio_tail_mean: number;
   /**
    * Per-position average contribution to tail losses.
    *
@@ -593,7 +637,7 @@ export interface StressAttribution {
    *
    * Contains `n_tail_scenarios` entries, each with per-position P&L
    * index-aligned to [`position_ids`](Self::position_ids).
-   * Sorted by portfolio loss (worst first).
+   * Sorted by ascending portfolio P&L, then label or source index.
    */
   tail_scenarios: TailScenarioBreakdown[];
   /**
@@ -607,9 +651,8 @@ export interface StressAttribution {
  */
 export interface StressPositionEntry {
   /**
-   * Average P&L contribution in tail scenarios, weighted by tail mass
-   * (boundary ties at a fractional weight), so it equals the position's
-   * historical expected-shortfall contribution.
+   * Raw position mean under the tail weights. Equals its historical ES
+   * component when the portfolio tail mean is negative.
    */
   avg_tail_pnl: number;
   /**
@@ -617,9 +660,9 @@ export interface StressPositionEntry {
    */
   position_id: string;
   /**
-   * Fraction of total portfolio tail loss attributable to this position.
+   * Signed fraction of portfolio tail loss. Undefined for a flat or gain tail.
    */
-  tail_loss_share: number;
+  tail_loss_share?: number | null;
   /**
    * Worst single-scenario P&L for this position.
    */
@@ -671,6 +714,10 @@ export interface PositionRiskRequest {
    */
   confidence: number;
   /**
+   * Horizon of the supplied covariance or P&L in years. No scaling is applied.
+   */
+  horizon_years: number;
+  /**
    * Unique nonblank position identifiers in the order of the source's rows.
    */
   position_ids: string[];
@@ -678,6 +725,10 @@ export interface PositionRiskRequest {
    * Parametric covariance or historical scenario P&L.
    */
   source: PositionRiskSource;
+  /**
+   * ISO reporting currency or `returns` for a dimensionless normal allocation.
+   */
+  units: string;
 }
 /**
  * Canonical wire form of a factor-sensitivity matrix, shared by both hosts.
@@ -692,11 +743,16 @@ export interface SensitivityMatrixJson {
    */
   data: number[][];
   /**
-   * Ordered factor identifiers, one per column of `data`.
+   * Ordered, unique, nonblank factor identifiers, one per column of `data`.
    */
-  factor_ids: _common.Id[];
+  factor_ids: string[];
   /**
-   * Ordered position identifiers, one per row of `data`.
+   * Ordered, unique, nonblank position identifiers, one per row of `data`.
    */
   position_ids: string[];
+  /**
+   * Coordinate of each delta in factor order. Engine outputs always carry
+   * this field. For external rows it may be supplied in the risk basis.
+   */
+  sensitivity_units?: _common.FactorCoordinate[];
 }

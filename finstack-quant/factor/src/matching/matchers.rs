@@ -29,6 +29,66 @@ pub struct FactorMatchEntry {
     pub beta: f64,
 }
 
+/// Successful match, including the path used to select the loading vector.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FactorMatch {
+    /// Ordered factors, with signed, dimensionless loadings.
+    pub entries: Vec<FactorMatchEntry>,
+    /// Origin of this assignment, including observed rule overlaps.
+    pub evidence: MatchEvidence,
+}
+
+/// Authored matcher positions for one dependency and instrument.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MatchEvidence {
+    /// Zero-based matcher indices, outermost cascade first.
+    pub cascade: Vec<usize>,
+    /// Winner within the selected matcher.
+    pub selection: MatchSelection,
+}
+
+/// Evidence retained for a single winning matcher.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum MatchSelection {
+    /// All matching rules, in authored priority order.
+    MappingTable {
+        /// Zero-based index of the first matching rule.
+        rule: usize,
+        /// Later matching rule indices shadowed by the winning rule.
+        overlaps: Vec<usize>,
+    },
+    /// Deepest eligible factor-bearing node, first in authored order on ties.
+    Hierarchical {
+        /// Zero-based child indices from the root. Empty selects the root.
+        path: Vec<usize>,
+    },
+    /// Issuer row or explicitly authorized new-name proxy.
+    Credit {
+        /// Exact issuer metadata key value.
+        issuer_id: String,
+        /// Proxy authorization source, absent for a known issuer row.
+        proxy_source: Option<String>,
+        /// Zero-based hierarchy indices omitted because of a zero loading.
+        zero_levels: Vec<usize>,
+        /// Zero-based hierarchy indices skipped by a structural fold.
+        folded_levels: Vec<usize>,
+    },
+}
+
+impl FactorMatch {
+    pub(super) fn new(entries: Vec<FactorMatchEntry>, selection: MatchSelection) -> Self {
+        Self {
+            entries,
+            evidence: MatchEvidence {
+                cascade: Vec::new(),
+                selection,
+            },
+        }
+    }
+}
+
 /// Error returned by [`FactorMatcher::match_factor`] when the
 /// matcher can determine the dependency is in scope but cannot produce
 /// a deterministic answer (e.g. a required issuer tag is missing).
@@ -84,7 +144,7 @@ pub enum FactorMatchError {
 
 /// Matches a market dependency and instrument attributes to factor identifiers.
 pub trait FactorMatcher: Send + Sync {
-    /// Returns the matched `(factor_id, beta)` entries for a dependency.
+    /// Returns ordered factor loadings and assignment evidence, or `None` for no match.
     ///
     /// Most matchers produce a single entry with `beta = 1.0`; the credit
     /// hierarchy matcher emits multiple entries per dependency.
@@ -106,7 +166,7 @@ pub trait FactorMatcher: Send + Sync {
         &self,
         dependency: &MarketDependency,
         attributes: &Attributes,
-    ) -> Result<Option<Vec<FactorMatchEntry>>, FactorMatchError>;
+    ) -> Result<Option<FactorMatch>, FactorMatchError>;
 }
 
 /// Helper: lift a single matched factor id into the canonical
@@ -128,6 +188,7 @@ pub struct MappingRule {
     /// Instrument metadata filter.
     pub attribute_filter: AttributeFilter,
     /// Factor assigned when both filters match.
+    #[schemars(with = "String", regex(pattern = r"\S"))]
     pub factor_id: FactorId,
 }
 
@@ -189,38 +250,33 @@ impl FactorMatcher for MappingTableMatcher {
         &self,
         dependency: &MarketDependency,
         attributes: &Attributes,
-    ) -> Result<Option<Vec<FactorMatchEntry>>, FactorMatchError> {
+    ) -> Result<Option<FactorMatch>, FactorMatchError> {
         let lookup_id = dependency.lookup_id();
-        let mut best: Option<usize> = None;
-        if let Some(indices) = self.exact_by_id.get(lookup_id.as_ref()) {
-            for &idx in indices {
-                if self
-                    .rules
+        let mut hits: Vec<usize> = self
+            .exact_by_id
+            .get(lookup_id.as_ref())
+            .into_iter()
+            .flatten()
+            .chain(&self.wildcards)
+            .copied()
+            .filter(|&idx| {
+                self.rules
                     .get(idx)
                     .is_some_and(|rule| rule_matches(rule, dependency, attributes))
-                {
-                    best = Some(idx);
-                    break;
-                }
-            }
-        }
-        for &idx in &self.wildcards {
-            if best.is_some_and(|b| idx >= b) {
-                break;
-            }
-            if self
-                .rules
-                .get(idx)
-                .is_some_and(|rule| rule_matches(rule, dependency, attributes))
-            {
-                best = Some(idx);
-                break;
-            }
-        }
-        Ok(best.and_then(|idx| {
-            self.rules
-                .get(idx)
-                .map(|rule| one_entry(rule.factor_id.clone()))
+            })
+            .collect();
+        hits.sort_unstable();
+        let Some((&rule, overlaps)) = hits.split_first() else {
+            return Ok(None);
+        };
+        Ok(self.rules.get(rule).map(|selected| {
+            FactorMatch::new(
+                one_entry(selected.factor_id.clone()),
+                MatchSelection::MappingTable {
+                    rule,
+                    overlaps: overlaps.to_vec(),
+                },
+            )
         }))
     }
 }
@@ -231,6 +287,7 @@ impl FactorMatcher for MappingTableMatcher {
 pub struct FactorNode {
     /// Factor assigned at this node when it is a valid classification level.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("pattern" = r"\S"))]
     pub factor_id: Option<FactorId>,
     /// Filter that must match for this node to participate in traversal.
     pub filter: AttributeFilter,
@@ -259,27 +316,24 @@ impl HierarchicalMatcher {
     fn find_best_match(
         node: &FactorNode,
         attrs: &Attributes,
-        depth: usize,
-    ) -> Option<(usize, FactorId)> {
+        path: &mut Vec<usize>,
+        best: &mut Option<(Vec<usize>, FactorId)>,
+    ) {
         if !node.filter.matches(attrs) {
-            return None;
+            return;
         }
-
-        let mut best = node.factor_id.clone().map(|factor_id| (depth, factor_id));
-
-        for child in &node.children {
-            if let Some(candidate) = Self::find_best_match(child, attrs, depth + 1) {
-                let should_replace = match &best {
-                    Some((best_depth, _)) => candidate.0 > *best_depth,
-                    None => true,
-                };
-                if should_replace {
-                    best = Some(candidate);
-                }
-            }
+        if let Some(id) = &node.factor_id
+            && best
+                .as_ref()
+                .is_none_or(|(prior, _)| prior.len() < path.len())
+        {
+            *best = Some((path.clone(), id.clone()));
         }
-
-        best
+        for (index, child) in node.children.iter().enumerate() {
+            path.push(index);
+            Self::find_best_match(child, attrs, path, best);
+            path.pop();
+        }
     }
 }
 
@@ -288,12 +342,15 @@ impl FactorMatcher for HierarchicalMatcher {
         &self,
         dependency: &MarketDependency,
         attributes: &Attributes,
-    ) -> Result<Option<Vec<FactorMatchEntry>>, FactorMatchError> {
+    ) -> Result<Option<FactorMatch>, FactorMatchError> {
         if !self.dependency_filter.matches(dependency) {
             return Ok(None);
         }
-        Ok(Self::find_best_match(&self.root, attributes, 0)
-            .map(|(_, factor_id)| one_entry(factor_id)))
+        let mut best = None;
+        Self::find_best_match(&self.root, attributes, &mut Vec::new(), &mut best);
+        Ok(best.map(|(path, factor_id)| {
+            FactorMatch::new(one_entry(factor_id), MatchSelection::Hierarchical { path })
+        }))
     }
 }
 
@@ -315,11 +372,13 @@ impl FactorMatcher for CascadeMatcher {
         &self,
         dependency: &MarketDependency,
         attributes: &Attributes,
-    ) -> Result<Option<Vec<FactorMatchEntry>>, FactorMatchError> {
-        for matcher in &self.matchers {
-            match matcher.match_factor(dependency, attributes)? {
-                Some(entries) if !entries.is_empty() => return Ok(Some(entries)),
-                _ => continue,
+    ) -> Result<Option<FactorMatch>, FactorMatchError> {
+        for (index, matcher) in self.matchers.iter().enumerate() {
+            if let Some(mut matched) = matcher.match_factor(dependency, attributes)?
+                && !matched.entries.is_empty()
+            {
+                matched.evidence.cascade.insert(0, index);
+                return Ok(Some(matched));
             }
         }
         Ok(None)
@@ -334,9 +393,8 @@ pub(crate) fn deepest_match(
 ) -> Option<crate::FactorId> {
     matcher
         .match_factor(dependency, attributes)
-        .ok()
-        .flatten()
-        .and_then(|entries| entries.last().map(|entry| entry.factor_id.clone()))
+        .expect("valid dependency and matcher")
+        .and_then(|matched| matched.entries.last().map(|entry| entry.factor_id.clone()))
 }
 
 #[cfg(test)]

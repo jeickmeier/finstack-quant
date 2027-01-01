@@ -397,11 +397,13 @@ mod tests {
         }
         let inputs = CreditCalibrationInputs::from_panel(
             HistoryPanel {
+                observation_cut: "New York close".into(),
                 dates: (0..36).map(|i| first.add_months(i).unwrap()).collect(),
                 spreads,
             },
             IssuerTagPanel { tags },
             GenericFactorSeries {
+                observation_cut: "New York close".into(),
                 spec: GenericFactorSpec {
                     name: "CDX IG 5Y".into(),
                     series_id: "cdx.ig.5y".into(),
@@ -420,7 +422,7 @@ mod tests {
             },
             covariance_strategy: CovarianceStrategy::Diagonal,
             bucket_weighting: BucketWeighting::Equal,
-            ..Default::default()
+            ..crate::credit::calibration::monthly_config()
         };
         let model = CreditCalibrator::new(config).calibrate(inputs).unwrap();
         assert!((model.anchor_state.by_level[0].values["IG"] - 16.10719317302212).abs() < 1e-10);

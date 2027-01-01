@@ -53,28 +53,34 @@ fn valuation() -> Value {
 }
 
 /// A two-factor variance decomposition of a two-position book.
-fn risk_decomposition(scale: f64) -> Value {
-    json!({
-        "total_risk": 0.0004 * scale,
-        "measure": "variance",
-        "factor_contributions": [
-            {
-                "factor_id": "USD-RATES",
-                "absolute_risk": 0.00025 * scale,
-                "relative_risk": 0.625,
-                "marginal_risk": 0.0125 * scale
-            },
-            {
-                "factor_id": "IG-CREDIT",
-                "absolute_risk": 0.0001 * scale,
-                "relative_risk": 0.25,
-                "marginal_risk": 0.005 * scale
-            }
-        ],
-        "residual_risk": 0.00005 * scale,
-        "position_factor_contributions": [],
-        "position_residual_contributions": []
-    })
+fn risk_decomposition(
+    first: [f64; 2],
+    second: [f64; 2],
+) -> Result<finstack_quant_factor::risk::RiskDecomposition> {
+    use finstack_quant_factor::{
+        FactorBasis, FactorCoordinate, FactorCovarianceMatrix, FactorId, RiskMeasure,
+        SensitivityMatrix, risk::decompose_factors,
+    };
+
+    let ids = vec![FactorId::new("USD-RATES"), FactorId::new("IG-CREDIT")];
+    let sensitivities = SensitivityMatrix::from_rows(
+        vec!["POS_001".to_string(), "POS_002".to_string()],
+        ids.clone(),
+        vec![first.to_vec(), second.to_vec()],
+    )?;
+    let covariance = FactorCovarianceMatrix::new(ids, vec![0.15625, 0.0, 0.0, 0.0625])?;
+    let units = vec![FactorCoordinate::RatesBp, FactorCoordinate::CreditBp];
+    decompose_factors(
+        &sensitivities,
+        &covariance,
+        &RiskMeasure::Variance,
+        &FactorBasis {
+            reporting_currency: Currency::USD,
+            horizon_years: 1.0,
+            sensitivity_units: units.clone(),
+            covariance_units: units,
+        },
+    )
 }
 
 pub(super) fn materialization_report() -> Result<Vec<Value>> {
@@ -860,6 +866,7 @@ pub(super) fn factor_pnl_profile() -> Result<Vec<Value>> {
         "position_ids": ["POS_001", "POS_002"],
         "shifts": [-1.0, 0.0, 1.0],
         "bump_size": 1.0,
+        "coordinate": "rates_bp",
         "bump_units": "rate_bp",
         "position_pnls": [[4_612.0, 7_431.0], [0.0, 0.0], [-4_588.0, -7_369.0]]
     }))
@@ -869,11 +876,19 @@ pub(super) fn factor_assignment_report() -> Result<Vec<Value>> {
     example_from_json::<crate::factor_model::FactorAssignmentReport>(json!({
         "assignments": [{
             "position_id": "POS_001",
+            "evidence": [[
+                {"curve": {"id": "USD-OIS", "curve_type": "discount"}},
+                {"cascade": [], "selection": {"mapping_table": {"rule": 0, "overlaps": []}}}
+            ]],
             "mappings": [[
                 {"curve": {"id": "USD-OIS", "curve_type": "discount"}},
                 "USD-RATES",
                 1.0
             ]]
+        }, {
+            "position_id": "POS_002",
+            "mappings": [],
+            "evidence": []
         }],
         "unmatched": [{
             "position_id": "POS_002",
@@ -884,7 +899,9 @@ pub(super) fn factor_assignment_report() -> Result<Vec<Value>> {
 
 pub(super) fn credit_vol_report() -> Result<Vec<Value>> {
     example_from_json::<crate::factor_model::CreditVolReport>(json!({
-        "total": 0.0185,
+        "reporting_currency": "USD",
+        "horizon_years": 1.0,
+        "total": 0.0318,
         "measure": "volatility",
         "generic": 0.0120,
         "by_level": [{
@@ -915,18 +932,18 @@ pub(super) fn stress_result() -> Result<Vec<Value>> {
     example_from_json::<crate::factor_model::StressResult>(json!({
         "total_pnl": -12_000.0,
         "position_pnl": [["POS_001", -4_600.0], ["POS_002", -7_400.0]],
-        "stressed_decomposition": risk_decomposition(1.5)
+        "stressed_decomposition": risk_decomposition([0.03, 0.03], [0.02, 0.02])?
     }))
 }
 
 /// Halving one position: every factor's variance contribution falls.
 pub(super) fn what_if_result() -> Result<Vec<Value>> {
-    example_from_json::<crate::factor_model::WhatIfResult>(json!({
-        "before": risk_decomposition(1.0),
-        "after": risk_decomposition(0.5),
-        "delta": [
-            {"factor_id": "USD-RATES", "absolute_change": -0.000125, "relative_change": -0.5},
-            {"factor_id": "IG-CREDIT", "absolute_change": -0.00005, "relative_change": -0.5}
-        ]
-    }))
+    let before = risk_decomposition([0.02, 0.02], [0.02, 0.02])?;
+    let after = risk_decomposition([0.01, 0.01], [0.02, 0.02])?;
+    example(&crate::factor_model::WhatIfResult {
+        delta: crate::factor_model::factor_deltas(&before, &after)
+            .map_err(|err| finstack_quant_core::Error::Validation(err.to_string()))?,
+        before,
+        after,
+    })
 }

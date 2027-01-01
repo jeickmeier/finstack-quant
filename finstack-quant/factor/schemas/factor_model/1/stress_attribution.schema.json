@@ -5,18 +5,22 @@
       "description": "Single position's contribution to tail stress.",
       "properties": {
         "avg_tail_pnl": {
-          "description": "Average P&L contribution in tail scenarios, weighted by tail mass\n(boundary ties at a fractional weight), so it equals the position's\nhistorical expected-shortfall contribution.",
+          "description": "Raw position mean under the tail weights. Equals its historical ES\ncomponent when the portfolio tail mean is negative.",
           "format": "double",
           "type": "number"
         },
         "position_id": {
           "description": "Position identifier.",
+          "pattern": "\\S",
           "type": "string"
         },
         "tail_loss_share": {
-          "description": "Fraction of total portfolio tail loss attributable to this position.",
+          "description": "Signed fraction of portfolio tail loss. Undefined for a flat or gain tail.",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "worst_scenario_pnl": {
           "description": "Worst single-scenario P&L for this position.",
@@ -27,7 +31,6 @@
       "required": [
         "position_id",
         "avg_tail_pnl",
-        "tail_loss_share",
         "worst_scenario_pnl"
       ],
       "type": "object"
@@ -61,6 +64,7 @@
         },
         "scenario_id": {
           "description": "Label of the scenario in the original history (for example its date),\nwhen the historical source carried scenario labels.",
+          "pattern": "\\S",
           "type": [
             "string",
             "null"
@@ -95,7 +99,10 @@
   "description": "Per-position attribution of portfolio losses in tail scenarios.",
   "examples": [
     {
+      "confidence": 0.75,
+      "n_scenarios": 8,
       "n_tail_scenarios": 2,
+      "portfolio_tail_mean": -6.0,
       "position_contributions": [
         {
           "avg_tail_pnl": -4.5,
@@ -139,11 +146,29 @@
     }
   ],
   "properties": {
+    "confidence": {
+      "description": "Decimal confidence used to reconstruct exact fractional tail weights.",
+      "exclusiveMaximum": 1.0,
+      "exclusiveMinimum": 0.5,
+      "format": "double",
+      "type": "number"
+    },
+    "n_scenarios": {
+      "description": "Full panel scenario count before selecting tail observations.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
     "n_tail_scenarios": {
       "description": "Number of tail scenarios analyzed: every scenario carrying tail\nweight. The tail holds exactly `(1 − confidence)·n` of probability\nmass, as historical expected shortfall does, so scenarios tied at the\nboundary P&L share a fractional weight.",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
+    },
+    "portfolio_tail_mean": {
+      "description": "Raw probability-weighted portfolio P&L in the selected tail,\nretaining gains even when reported historical ES is zero.",
+      "format": "double",
+      "type": "number"
     },
     "position_contributions": {
       "description": "Per-position average contribution to tail losses.\n\nSorted by absolute contribution (largest risk driver first).",
@@ -168,7 +193,7 @@
       "type": "number"
     },
     "tail_scenarios": {
-      "description": "Individual tail scenario breakdowns.\n\nContains `n_tail_scenarios` entries, each with per-position P&L\nindex-aligned to [`position_ids`](Self::position_ids).\nSorted by portfolio loss (worst first).",
+      "description": "Individual tail scenario breakdowns.\n\nContains `n_tail_scenarios` entries, each with per-position P&L\nindex-aligned to [`position_ids`](Self::position_ids).\nSorted by ascending portfolio P&L, then label or source index.",
       "items": {
         "$ref": "#/$defs/TailScenarioBreakdown"
       },
@@ -182,6 +207,9 @@
   },
   "required": [
     "var_threshold",
+    "n_scenarios",
+    "confidence",
+    "portfolio_tail_mean",
     "n_tail_scenarios",
     "tail_mass",
     "position_ids",

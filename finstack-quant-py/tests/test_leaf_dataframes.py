@@ -458,6 +458,7 @@ _ADDER_DELTA_COLUMNS = ["from_date", "to_date", "issuer_id", "d_adder"]
 
 def _hierarchy_period_decomposition() -> PeriodDecomposition:
     config = {
+        "correlation_repair": {"max_iter": 200, "tol": 1e-10, "max_distance": 0.25},
         "policy": "globally_off",
         "hierarchy": {"levels": ["rating", "region"]},
         # Level-1 threshold of 1 keeps the singleton rating x region buckets:
@@ -506,6 +507,7 @@ def _flat_period_decomposition(issuers: tuple[str, str] = ("ZEBRA", "ALPHA")) ->
         return {first: values[first], second: values[second]}
 
     config = {
+        "correlation_repair": {"max_iter": 200, "tol": 1e-10, "max_distance": 0.25},
         "policy": "globally_off",
         "hierarchy": {"levels": []},
         "min_bucket_size_per_level": {"per_level": []},
@@ -518,11 +520,13 @@ def _flat_period_decomposition(issuers: tuple[str, str] = ("ZEBRA", "ALPHA")) ->
     }
     inputs = {
         "history_panel": {
+            "observation_cut": "close",
             "dates": ["2024-01-01", "2024-02-01", "2024-03-01"],
             "spreads": ordered(series),
         },
         "issuer_tags": {"tags": ordered({"ZEBRA": {}, "ALPHA": {}})},
         "generic_factor": {
+            "observation_cut": "close",
             "spec": {"name": "G", "series_id": "G"},
             "values": [0.0100, 0.0101, 0.0102],
         },

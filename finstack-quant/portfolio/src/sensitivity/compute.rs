@@ -51,9 +51,8 @@ pub(crate) fn portfolio_rows(portfolio: &Portfolio) -> Vec<(String, &dyn Instrum
 /// `portfolio.base_currency` with spot FX on each bumped market at `as_of`.
 /// Rows follow portfolio position order and columns follow `factors`.
 ///
-/// Credit hierarchy factors ([`FactorType::Credit`](finstack_quant_factor::FactorType::Credit) with an empty
-/// [`MarketMapping::CurveParallel`](finstack_quant_factor::MarketMapping::CurveParallel) curve list, as emitted by credit-factor
-/// calibration) are rejected: their exposure is the issuer CS01 scaled by the
+/// Assignment-driven credit factors are rejected. Their exposure is the
+/// issuer CS01 scaled by the
 /// calibrated beta of each factor assignment, which needs a
 /// [`crate::factor_model::FactorModel`] and its
 /// [`compute_sensitivities`](crate::factor_model::FactorModel::compute_sensitivities).
@@ -67,12 +66,10 @@ pub(crate) fn portfolio_rows(portfolio: &Portfolio) -> Vec<(String, &dyn Instrum
 /// * `market` - Unbumped market snapshot, including the FX matrix required to
 ///   convert cross-currency positions.
 /// * `as_of` - Valuation date for pricing and spot FX lookup.
-/// * `bump_config` - Bump sizes per factor; `None` selects
-///   [`BumpSizeConfig::default`] (1 bp for rates, 1 CDS par-spread bp for
-///   credit, 1% relative for equity, commodity and FX prices, one absolute
-///   percentage point for volatility). A credit factor mapped to a hazard
-///   curve re-solves the curve from its shocked par spreads, so the curve
-///   needs a calibration recipe.
+/// * `bump_config` - Explicit positive magnitudes in the factors' declared
+///   coordinates. Required for every nonempty factor set. Direct hazard
+///   curve bumps move annual intensity. Only `CreditSpread` re-solves a
+///   hazard curve from shocked par spreads and needs a calibration recipe.
 ///
 /// # Returns
 ///
@@ -141,8 +138,8 @@ pub fn compute_factor_sensitivities(
 /// * `factors` - Factor definitions to shock, in returned profile order.
 /// * `market` - Unbumped market snapshot reused by every scenario.
 /// * `as_of` - Valuation date for pricing and spot FX lookup.
-/// * `bump_config` - Bump sizes per factor; `None` selects
-///   [`BumpSizeConfig::default`].
+/// * `bump_config` - Explicit positive bump magnitudes in each factor's
+///   declared coordinate. Required for every nonempty factor set.
 /// * `n_points` - Odd number of grid points, including the unshifted base,
 ///   in `3..=1001`; `None` defaults to `5` (shifts `[-2, -1, 0, 1, 2]`).
 ///
@@ -204,9 +201,7 @@ mod tests {
     use crate::position::{Position, PositionUnit};
     use crate::types::DUMMY_ENTITY_ID;
     use finstack_quant_core::currency::Currency;
-    use finstack_quant_core::market_data::bumps::BumpUnits;
     use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
-    use finstack_quant_core::types::CurveId;
     use finstack_quant_factor::MatchingConfig;
     use finstack_quant_factor::{
         FactorCovarianceMatrix, FactorId, FactorModelConfig, RiskMeasure, UnmatchedPolicy,
@@ -214,6 +209,15 @@ mod tests {
     use finstack_quant_factor::{FactorType, MarketMapping};
     use finstack_quant_valuations::instruments::equity::spot::Equity;
     use std::sync::Arc;
+
+    fn bumps() -> BumpSizeConfig {
+        BumpSizeConfig {
+            equity_pct: Some(1.0),
+            fx_pct: Some(1.0),
+            credit_bp: Some(1.0),
+            ..Default::default()
+        }
+    }
 
     fn as_of() -> Date {
         time::macros::date!(2025 - 01 - 01)
@@ -296,7 +300,7 @@ mod tests {
             description: None,
         }];
 
-        let err = compute_pnl_profiles(&book, &factors, &market, as_of(), None, Some(301))
+        let err = compute_pnl_profiles(&book, &factors, &market, as_of(), Some(bumps()), Some(301))
             .expect_err("±150% spot move");
         let message = err.to_string();
         assert!(
@@ -304,8 +308,9 @@ mod tests {
             "{message}"
         );
 
-        let full = compute_pnl_profiles(&book, &factors, &market, as_of(), None, Some(101))
-            .expect("valid ±50% grid");
+        let full =
+            compute_pnl_profiles(&book, &factors, &market, as_of(), Some(bumps()), Some(101))
+                .expect("valid ±50% grid");
         let profile = &full[0];
         assert_eq!(profile.position_pnls.len(), 101);
         for (i, shift, pnl) in [(0, -50., -50.), (50, 0., 0.), (100, 50., 50.)] {
@@ -326,18 +331,23 @@ mod tests {
             equity_position("EUR", Currency::EUR, 1.0),
             equity_position("USD", Currency::USD, 1.0),
         ]);
-        let first = compute_factor_sensitivities(&forward, &factors, &market, as_of(), None)
-            .expect("sensitivities");
-        let second = compute_factor_sensitivities(&reversed, &factors, &market, as_of(), None)
-            .expect("sensitivities");
+        let first =
+            compute_factor_sensitivities(&forward, &factors, &market, as_of(), Some(bumps()))
+                .expect("sensitivities");
+        let second =
+            compute_factor_sensitivities(&reversed, &factors, &market, as_of(), Some(bumps()))
+                .expect("sensitivities");
+        assert_eq!(first.get_base_currency(), Some(Currency::USD));
+        assert_eq!(second.get_base_currency(), Some(Currency::USD));
         assert_eq!(first.position_ids(), ["USD", "EUR"]);
         assert_eq!(first.delta(0, 0).expect("in range"), 0.0);
         // EUR 100 translated at 1.10 changes USD 1.10 per percent.
         assert!((first.delta(1, 0).unwrap() - 1.1).abs() < 1e-12);
         assert!((second.delta(0, 0).unwrap() - 1.1).abs() < 1e-12);
         assert_eq!(second.delta(1, 0).unwrap(), 0.0);
-        let profiles = compute_pnl_profiles(&forward, &factors, &market, as_of(), None, Some(3))
-            .expect("profiles");
+        let profiles =
+            compute_pnl_profiles(&forward, &factors, &market, as_of(), Some(bumps()), Some(3))
+                .expect("profiles");
         assert_eq!(profiles[0].base_currency, Currency::USD);
         assert_eq!(profiles[0].position_ids, vec!["USD", "EUR"]);
         assert_eq!(profiles[0].shifts, [-1., 0., 1.]);
@@ -361,15 +371,16 @@ mod tests {
             covariance: FactorCovarianceMatrix::new(vec![factor.id.clone()], vec![0.01])
                 .expect("covariance"),
             matching: MatchingConfig::MappingTable(Vec::new()),
+            horizon_years: 1.0,
             risk_measure: RiskMeasure::Variance,
-            bump_config: None,
+            bump_config: Some(bumps()),
             unmatched_policy: Some(UnmatchedPolicy::Warn),
         })
         .expect("model");
         let from_model = model
             .compute_sensitivities(&book, &market, as_of())
             .expect("model sensitivities");
-        let free = compute_factor_sensitivities(&book, &[factor], &market, as_of(), None)
+        let free = compute_factor_sensitivities(&book, &[factor], &market, as_of(), Some(bumps()))
             .expect("free sensitivities");
         for matrix in [free, from_model] {
             assert!((matrix.delta(0, 0).unwrap() - 3.3).abs() < 1e-12);
@@ -383,17 +394,14 @@ mod tests {
         let factors = vec![FactorDefinition {
             id: FactorId::new("credit::generic"),
             factor_type: FactorType::Credit,
-            market_mapping: MarketMapping::CurveParallel {
-                curve_ids: Vec::<CurveId>::new(),
-                units: BumpUnits::RateBp,
-            },
+            market_mapping: MarketMapping::AssignmentCredit,
             description: None,
         }];
         let book = portfolio(Vec::new());
         let market = MarketContext::new();
         for err in [
-            compute_factor_sensitivities(&book, &factors, &market, as_of(), None).err(),
-            compute_pnl_profiles(&book, &factors, &market, as_of(), None, None).err(),
+            compute_factor_sensitivities(&book, &factors, &market, as_of(), Some(bumps())).err(),
+            compute_pnl_profiles(&book, &factors, &market, as_of(), Some(bumps()), None).err(),
         ] {
             let err = err.expect("hierarchy credit factor must be rejected");
             assert!(matches!(err, crate::Error::InvalidInput(_)), "{err}");

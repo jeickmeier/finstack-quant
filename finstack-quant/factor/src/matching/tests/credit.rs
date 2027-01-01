@@ -34,7 +34,7 @@ fn issuer_row(
         adder_vol_source: AdderVolSource::CallerSupplied,
         fit_quality: None,
         level_fit_quality: vec![],
-        spread_duration: 1.0,
+        spread_duration: Some(1.0),
     }
 }
 
@@ -101,7 +101,7 @@ fn runtime_tags_cannot_authorize_a_proxy_or_override_an_exact_row() {
         })
     );
     let known = attrs.with_meta(ISSUER_ID_META_KEY, "ISSUER-A");
-    let entries = matcher.match_factor(&dep, &known).unwrap().unwrap();
+    let entries = matcher.match_factor(&dep, &known).unwrap().unwrap().entries;
     assert_eq!(
         entries[1].factor_id,
         FactorId::new("credit::level0::Rating::IG")
@@ -156,7 +156,8 @@ fn credit_hierarchical_matcher_returns_generic_and_bucket_factors() {
     let entries = matcher
         .match_factor(&dep, &attrs)
         .expect("must succeed")
-        .expect("must match");
+        .expect("must match")
+        .entries;
 
     assert_eq!(entries.len(), 4, "PC + 3 levels");
     assert_eq!(
@@ -238,7 +239,8 @@ fn matcher_indexes_unsorted_issuer_betas() {
     let entries = matcher
         .match_factor(&dep, &attrs)
         .expect("must succeed")
-        .expect("must match");
+        .expect("must match")
+        .entries;
     assert!(
         (entries[0].beta - 0.9).abs() < 1e-12,
         "calibrated pc beta must be found despite unsorted input; got {}",
@@ -281,11 +283,82 @@ fn matcher_errors_on_beta_shape_mismatch() {
     }
 }
 
-// Folded-level sentinel: β = 0.0 levels emit no entry and are not
-// enumerated
+#[test]
+fn supplied_bucket_only_rows_require_unit_loadings_on_every_active_factor() {
+    use crate::MatchingConfig;
+    use crate::credit::hierarchy::LoadingDecision;
+
+    let ids = [
+        "credit::generic",
+        "credit::level0::Rating::IG",
+        "credit::level1::Rating.Region::IG.EU",
+        "credit::level2::Rating.Region.Sector::IG.EU.FIN",
+    ]
+    .map(FactorId::new);
+    let config = |pc, levels| {
+        let mut row = issuer_row("A", pc, levels, three_level_tags());
+        row.mode = IssuerBetaMode::BucketOnly;
+        CreditHierarchicalConfig {
+            horizon_years: 1.0,
+            dependency_filter: DependencyFilter::default(),
+            hierarchy: three_level_spec(),
+            issuer_betas: vec![row],
+            proxies: Default::default(),
+            require_issuer_id: true,
+        }
+    };
+
+    // The supplied decisions agree with their coefficients in every case.
+    // Only the declared BucketOnly mode contradicts the active loadings.
+    for invalid in [
+        config(5.0, vec![1.0, 1.0, 1.0]),
+        config(1.0, vec![1.0, 0.0, 1.0]),
+        config(1.0, vec![-1.0, 1.0, 1.0]),
+        config(1.0, vec![1.0, 1.0, 1.0000000000000002]),
+    ] {
+        assert!(invalid.enumerate_factor_ids().is_err());
+        let rule = MatchingConfig::CreditHierarchical(invalid);
+        assert!(rule.build_matcher(&ids).is_err());
+        let cascade = MatchingConfig::Cascade(vec![rule]);
+        assert!(cascade.enumerate_factor_ids().is_err());
+        assert!(cascade.build_matcher(&ids).is_err());
+    }
+
+    // With explicit fold evidence the zero at level one skips only that
+    // bucket. The active child at level two still emits a unit exposure.
+    let mut valid = config(1.0, vec![1.0, 0.0, 1.0]);
+    valid.issuer_betas[0].loadings[2] = LoadingDecision::fixed(BetaSource::Folded, 0.0);
+    assert_eq!(
+        valid.enumerate_factor_ids().unwrap(),
+        vec![ids[0].clone(), ids[1].clone(), ids[3].clone()]
+    );
+    let matcher = MatchingConfig::CreditHierarchical(valid)
+        .build_matcher(&ids)
+        .unwrap();
+    let dep = MarketDependency::CreditCurve {
+        id: CurveId::new("A-HAZARD"),
+    };
+    let attrs = Attributes::default().with_meta(ISSUER_ID_META_KEY, "A");
+    let matched = matcher.match_factor(&dep, &attrs).unwrap().unwrap();
+    assert_eq!(matched.entries.len(), 3);
+    assert_eq!(matched.entries[2].factor_id, ids[3]);
+    assert_eq!(matched.entries[2].beta, 1.0);
+    assert_eq!(
+        matched.evidence.selection,
+        MatchSelection::Credit {
+            issuer_id: "A".into(),
+            proxy_source: None,
+            zero_levels: vec![],
+            folded_levels: vec![1],
+        }
+    );
+}
+
+// A supplied zero level is omitted, without claiming the level folded.
+// The calibrated fold case is exercised by sparse_bucket_folds_to_parent.
 #[test]
 fn zero_beta_levels_are_skipped_in_matching_and_enumeration() {
-    // Level 1 folded (β = 0.0).
+    // Supplied level 1 has β = 0.0.
     let row = issuer_row("ISSUER-F", 0.9, vec![0.85, 0.0, 0.75], three_level_tags());
     let config = CreditHierarchicalConfig {
         horizon_years: 1.0,
@@ -296,11 +369,11 @@ fn zero_beta_levels_are_skipped_in_matching_and_enumeration() {
         require_issuer_id: false,
     };
 
-    let ids = config.enumerate_factor_ids();
+    let ids = config.enumerate_factor_ids().unwrap();
     assert!(
         !ids.iter()
             .any(|id| id.as_str() == "credit::level1::Rating.Region::IG.EU"),
-        "folded level-1 bucket must not be enumerated: {ids:?}"
+        "zero level-1 bucket must not be enumerated: {ids:?}"
     );
 
     let matcher = CreditHierarchicalMatcher::new(config);
@@ -311,13 +384,14 @@ fn zero_beta_levels_are_skipped_in_matching_and_enumeration() {
     let entries = matcher
         .match_factor(&dep, &attrs)
         .expect("must succeed")
-        .expect("must match");
+        .expect("must match")
+        .entries;
     assert_eq!(entries.len(), 3, "PC + levels 0 and 2 only");
     assert!(
         entries
             .iter()
             .all(|e| e.factor_id.as_str() != "credit::level1::Rating.Region::IG.EU"),
-        "folded level must not be emitted: {entries:?}"
+        "zero level must not be emitted: {entries:?}"
     );
 }
 
@@ -346,10 +420,20 @@ fn explicit_proxy_emits_signed_authorized_loadings_only() {
         id: CurveId::new("NEW-HAZARD"),
     };
     let attrs = Attributes::default().with_meta(ISSUER_ID_META_KEY, "NEW");
-    let entries = CreditHierarchicalMatcher::new(config.clone())
+    let matched = CreditHierarchicalMatcher::new(config.clone())
         .match_factor(&dep, &attrs)
         .unwrap()
         .unwrap();
+    assert_eq!(
+        matched.evidence.selection,
+        MatchSelection::Credit {
+            issuer_id: "NEW".into(),
+            proxy_source: Some("desk".into()),
+            zero_levels: vec![],
+            folded_levels: vec![0],
+        }
+    );
+    let entries = matched.entries;
     assert_eq!(entries.len(), 3);
     assert_eq!(entries[0].beta, 0.5);
     assert_eq!(entries[1].beta, -0.4);
@@ -361,6 +445,7 @@ fn explicit_proxy_emits_signed_authorized_loadings_only() {
     assert!(
         config
             .enumerate_factor_ids()
+            .unwrap()
             .contains(&entries[2].factor_id)
     );
     config.proxies.values_mut().next().unwrap().source.clear();
@@ -409,7 +494,7 @@ fn custom_hierarchy_dimension_uses_caller_supplied_key() {
     };
     let attrs = Attributes::default().with_meta(ISSUER_ID_META_KEY, "ISS-X");
 
-    let entries = matcher.match_factor(&dep, &attrs).unwrap().unwrap();
+    let entries = matcher.match_factor(&dep, &attrs).unwrap().unwrap().entries;
     assert_eq!(entries.len(), 3);
     assert_eq!(
         entries[2].factor_id,
@@ -433,7 +518,7 @@ fn enumerate_factor_ids_returns_pc_and_all_buckets() {
         proxies: Default::default(),
         require_issuer_id: false,
     };
-    let ids = config.enumerate_factor_ids();
+    let ids = config.enumerate_factor_ids().unwrap();
     assert!(ids.contains(&FactorId::new("credit::generic")));
     assert!(ids.contains(&FactorId::new("credit::level0::Rating::IG")));
     assert!(ids.contains(&FactorId::new("credit::level1::Rating.Region::IG.EU")));
@@ -466,7 +551,7 @@ fn matcher_finds_issuer_in_sorted_vec() {
         id: CurveId::new("X"),
     };
     let attrs = Attributes::default().with_meta(ISSUER_ID_META_KEY, "CCC");
-    let entries = matcher.match_factor(&dep, &attrs).unwrap().unwrap();
+    let entries = matcher.match_factor(&dep, &attrs).unwrap().unwrap().entries;
     assert!((entries[0].beta - 1.5).abs() < 1e-12);
 }
 
@@ -531,5 +616,124 @@ fn matcher_rejects_issuer_id_colliding_between_betas_and_proxies() {
         Err(FactorMatchError::InvalidCreditRow {
             issuer_id: "ISSUER-A".into(),
         })
+    );
+}
+
+#[test]
+fn checked_credit_dispatch_stops_unauthorized_cascade_and_keeps_zero_loading() {
+    use crate::{AttributeFilter, MappingRule, MatchingConfig};
+    let config = CreditHierarchicalConfig {
+        horizon_years: 1.0,
+        dependency_filter: DependencyFilter::default(),
+        hierarchy: three_level_spec(),
+        issuer_betas: vec![issuer_row("A", 0., vec![0., -0.75, 0.], three_level_tags())],
+        proxies: BTreeMap::from([(
+            IssuerId::new("B"),
+            IssuerProxy {
+                tags: IssuerTags(three_level_tags()),
+                betas: IssuerBetas {
+                    pc: 1.,
+                    levels: vec![0., 0., -0.5],
+                },
+                source: "issuer committee".into(),
+                spread_duration: None,
+            },
+        )]),
+        require_issuer_id: true,
+    };
+    let rulebook = MatchingConfig::Cascade(vec![
+        MatchingConfig::CreditHierarchical(config.clone()),
+        MatchingConfig::MappingTable(vec![MappingRule {
+            dependency_filter: DependencyFilter::default(),
+            attribute_filter: AttributeFilter::default(),
+            factor_id: FactorId::new("wildcard"),
+        }]),
+    ]);
+    let mut ids = [
+        "wildcard",
+        "credit::generic",
+        "credit::level1::Rating.Region::IG.EU",
+        "credit::level2::Rating.Region.Sector::IG.EU.FIN",
+    ]
+    .map(FactorId::new);
+    assert!(rulebook.build_matcher(&ids[..3]).is_err());
+    let matcher = rulebook.build_matcher(&ids).unwrap();
+    let dep = MarketDependency::CreditCurve {
+        id: CurveId::new("HAZARD"),
+    };
+    let attrs = Attributes::default().with_meta(ISSUER_ID_META_KEY, "A");
+    let matched = matcher.match_factor(&dep, &attrs).unwrap().unwrap();
+    assert_eq!(
+        matched.entries,
+        vec![
+            FactorMatchEntry {
+                factor_id: FactorId::new("credit::generic"),
+                beta: 0.
+            },
+            FactorMatchEntry {
+                factor_id: FactorId::new("credit::level1::Rating.Region::IG.EU"),
+                beta: -0.75
+            },
+        ]
+    );
+    assert_eq!(
+        matched.evidence.selection,
+        MatchSelection::Credit {
+            issuer_id: "A".into(),
+            proxy_source: None,
+            zero_levels: vec![0, 2],
+            folded_levels: vec![],
+        }
+    );
+    assert_eq!(
+        matcher.match_factor(
+            &dep,
+            &Attributes::default().with_meta(ISSUER_ID_META_KEY, "a")
+        ),
+        Err(FactorMatchError::UnmatchedCreditIssuer {
+            issuer_id: Some("a".into())
+        })
+    );
+    assert_eq!(
+        matcher.match_factor(&dep, &Attributes::default()),
+        Err(FactorMatchError::MissingRequiredTag {
+            dimension: ISSUER_ID_META_KEY.into()
+        })
+    );
+
+    let blank = Attributes::default().with_meta(ISSUER_ID_META_KEY, " ");
+    assert_eq!(
+        matcher.match_factor(&dep, &blank),
+        Err(FactorMatchError::InvalidTagValue {
+            dimension: ISSUER_ID_META_KEY.into(),
+            value: " ".into(),
+        })
+    );
+
+    ids[0] = FactorId::new("credit::level1::Region.Rating::IG.EU");
+    assert!(
+        MatchingConfig::CreditHierarchical(config.clone())
+            .build_matcher(&ids)
+            .is_err()
+    );
+    ids[0] = FactorId::new("wildcard");
+    for tag in [" ", "FIN::TECH", "FIN.TECH", ":FIN", "FIN:"] {
+        let mut bad = config.clone();
+        bad.issuer_betas[0]
+            .tags
+            .0
+            .insert("sector".into(), tag.into());
+        assert!(
+            MatchingConfig::CreditHierarchical(bad)
+                .build_matcher(&ids)
+                .is_err()
+        );
+    }
+    let mut bad = config;
+    bad.proxies.get_mut(&IssuerId::new("B")).unwrap().betas.pc = f64::INFINITY;
+    assert!(
+        MatchingConfig::CreditHierarchical(bad)
+            .build_matcher(&ids)
+            .is_err()
     );
 }

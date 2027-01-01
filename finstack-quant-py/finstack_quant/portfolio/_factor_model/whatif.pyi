@@ -143,7 +143,7 @@ class WhatIfResult(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.portfolio import WhatIfResult
-    >>> risk = '{"total_risk":1.0,"measure":"variance","factor_contributions":[],"residual_risk":1.0,"position_factor_contributions":[],"position_residual_contributions":[]}'
+    >>> risk = '{"total_risk":1.0,"measure":"variance","factor_contributions":[],"residual_risk":1.0,"position_factor_contributions":[],"position_residual_contributions":[{"position_id":"P1","residual_variance":1.0,"risk_contribution":1.0,"source":{"kind":"other"}}],"basis":{"reporting_currency":"USD","horizon_years":1.0,"sensitivity_units":[],"covariance_units":[]},"position_ids":["P1"],"systematic_variance":0.0,"residual_variance":1.0,"residual_sources":[{"source":{"kind":"other"},"variance":1.0}]}'
     >>> result = WhatIfResult.from_json('{"before":' + risk + ',"after":' + risk + ',"delta":[]}')
     >>> result.delta
     []
@@ -173,7 +173,7 @@ class WhatIfResult(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.portfolio import WhatIfResult
-        >>> risk = '{"total_risk":1.0,"measure":"variance","factor_contributions":[],"residual_risk":1.0,"position_factor_contributions":[],"position_residual_contributions":[]}'
+        >>> risk = '{"total_risk":1.0,"measure":"variance","factor_contributions":[],"residual_risk":1.0,"position_factor_contributions":[],"position_residual_contributions":[{"position_id":"P1","residual_variance":1.0,"risk_contribution":1.0,"source":{"kind":"other"}}],"basis":{"reporting_currency":"USD","horizon_years":1.0,"sensitivity_units":[],"covariance_units":[]},"position_ids":["P1"],"systematic_variance":0.0,"residual_variance":1.0,"residual_sources":[{"source":{"kind":"other"},"variance":1.0}]}'
         >>> result = WhatIfResult.from_json('{"before":' + risk + ',"after":' + risk + ',"delta":[]}')
         >>> result.before.total_risk
         1.0
@@ -337,7 +337,18 @@ class StressResult(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.portfolio import StressResult
-    >>> risk = '{"total_risk":1.0,"measure":"variance","factor_contributions":[],"residual_risk":1.0,"position_factor_contributions":[],"position_residual_contributions":[]}'
+    >>> from finstack_quant.models.factor import FactorCovarianceMatrix, SensitivityMatrix
+    >>> from finstack_quant.models.factor.risk import decompose_factors
+    >>> matrix = SensitivityMatrix.from_json(
+    ...     '{"base_currency":"USD","position_ids":["P1"],"factor_ids":["Rates"],"data":[[-10.0]]}'
+    ... )
+    >>> basis = {
+    ...     "reporting_currency": "USD",
+    ...     "horizon_years": 1.0,
+    ...     "sensitivity_units": ["rates_bp"],
+    ...     "covariance_units": ["rates_bp"],
+    ... }
+    >>> risk = decompose_factors(matrix, FactorCovarianceMatrix(["Rates"], [[0.01]]), "variance", basis).to_json()
     >>> result = StressResult.from_json(
     ...     '{"total_pnl":-10.0,"position_pnl":[["P1",-10.0]],"stressed_decomposition":' + risk + "}"
     ... )
@@ -369,7 +380,18 @@ class StressResult(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.portfolio import StressResult
-        >>> risk = '{"total_risk":1.0,"measure":"variance","factor_contributions":[],"residual_risk":1.0,"position_factor_contributions":[],"position_residual_contributions":[]}'
+        >>> from finstack_quant.models.factor import FactorCovarianceMatrix, SensitivityMatrix
+        >>> from finstack_quant.models.factor.risk import decompose_factors
+        >>> matrix = SensitivityMatrix.from_json(
+        ...     '{"base_currency":"USD","position_ids":["P1"],"factor_ids":["Rates"],"data":[[-10.0]]}'
+        ... )
+        >>> basis = {
+        ...     "reporting_currency": "USD",
+        ...     "horizon_years": 1.0,
+        ...     "sensitivity_units": ["rates_bp"],
+        ...     "covariance_units": ["rates_bp"],
+        ... }
+        >>> risk = decompose_factors(matrix, FactorCovarianceMatrix(["Rates"], [[0.01]]), "variance", basis).to_json()
         >>> result = StressResult.from_json(
         ...     '{"total_pnl":-10.0,"position_pnl":[["P1",-10.0]],"stressed_decomposition":' + risk + "}"
         ... )
@@ -570,7 +592,7 @@ class StressPnl(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.portfolio import StressPnl
-        >>> StressPnl.from_json('{"total_pnl":5.0,"position_pnl":[]}').total_pnl
+        >>> StressPnl.from_json('{"total_pnl":5.0,"position_pnl":[["P1",5.0]]}').total_pnl
         5.0
         """
         ...

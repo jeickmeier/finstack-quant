@@ -16,6 +16,7 @@ import { schema } from './factor/schema.js';
  *   beta_shrinkage: "none",
  *   use_returns_or_levels: "returns",
  *   panel_frequency: "monthly",
+ *   correlation_repair: { max_iter: 200, tol: 1e-10, max_distance: 0.25 },
  *   bucket_weighting: "equal"
  * });
  * const calibrator = new models.factor.credit.CreditCalibrator(config);
@@ -43,7 +44,7 @@ const credit = {
  * import init, { models } from "finstack-quant-wasm";
  * await init();
  * const report = models.factor.risk.positionRiskReport({
- *   position_ids: ["A", "B"], confidence: 0.95,
+ *   horizon_years: 1, units: 'USD', position_ids: ["A", "B"], confidence: 0.95,
  *   source: { kind: "parametric", weights: [0.6, 0.4], covariance: [[0.04, 0.01], [0.01, 0.09]] },
  * });
  * console.log(report.decomposition.portfolio_var, report.stress); // ..., null
@@ -80,6 +81,7 @@ const risk = {
  *   beta_shrinkage: "none",
  *   use_returns_or_levels: "returns",
  *   panel_frequency: "monthly",
+ *   correlation_repair: { max_iter: 200, tol: 1e-10, max_distance: 0.25 },
  *   bucket_weighting: "equal"
  * });
  * const calibrator = new credit.CreditCalibrator(config);
@@ -89,6 +91,7 @@ const risk = {
 export const factor = {
   factorVariance: wasm.factorVariance,
   factorCovarianceMatrix: wasm.factorCovarianceMatrix,
+  factorDefinition: wasm.factorDefinition,
   factorModelConfig: wasm.factorModelConfig,
   factorCovariance: wasm.factorCovariance,
   factorCorrelation: wasm.factorCorrelation,

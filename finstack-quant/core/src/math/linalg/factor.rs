@@ -2,7 +2,7 @@
 
 use crate::math::interp::exact_f64_eq;
 use crate::math::stats::exact::product_magnitude;
-use crate::math::stats::{MAX_EXACT_COUNT, frexp_exp, ldexp, pow2_normal};
+use crate::math::stats::{MAX_EXACT_COUNT, frexp, frexp_exp, ldexp, pow2_normal};
 use crate::math::summation::neumaier_sum;
 
 use super::cholesky::validate_correlation_matrix;
@@ -169,7 +169,6 @@ pub(super) fn is_exactly_lower_triangular(factor: &[f64], n: usize) -> bool {
 ///
 /// Rejects invalid inputs and nonzero covariance that cannot be represented.
 pub fn covariance_from_correlation(rho: f64, var_i: f64, var_j: f64) -> crate::Result<f64> {
-    use crate::math::scaled::ScaledFloat;
     if !(-1.0..=1.0).contains(&rho)
         || !var_i.is_finite()
         || !var_j.is_finite()
@@ -184,16 +183,24 @@ pub fn covariance_from_correlation(rho: f64, var_i: f64, var_j: f64) -> crate::R
         return Ok(0.0);
     }
     if exact_f64_eq(var_i, var_j) {
-        return ScaledFloat::new(var_i)
-            .mul_scaled(ScaledFloat::new(rho))
-            .checked_value();
+        let cov = var_i * rho;
+        if cov == 0.0 {
+            return Err(crate::Error::Internal(
+                "Nonzero covariance underflowed binary64".into(),
+            ));
+        }
+        return Ok(cov);
     }
-    let scale = ScaledFloat::new(var_i)
-        .mul_scaled(ScaledFloat::new(var_j))
-        .sqrt()?;
-    let mut magnitude = scale
-        .mul_scaled(ScaledFloat::new(rho.abs()))
-        .checked_value()?;
+    let (m, e) = frexp(rho.abs());
+    let (root, root_error, exponent) = covariance_scale(var_i, var_j);
+    let product = m * root;
+    let correction = m.mul_add(root_error, m.mul_add(root, -product));
+    let (mut magnitude, near_midpoint) = round_scaled(product, correction, e + exponent);
+    if near_midpoint || magnitude <= f64::MIN_POSITIVE || !magnitude.is_finite() {
+        use crate::math::stats::exact::{rational, rational_sqrt};
+        let r = rational(rho)?;
+        magnitude = rational_sqrt(&(&r * &r * rational(var_i)? * rational(var_j)?))?;
+    }
     // Only rounding at the unit boundary (product, root, rescaling) or
     // into subnormal units can cross the exact bound.
     if rho.abs() >= 1.0 - 4.0 * f64::EPSILON || magnitude.is_subnormal() {
@@ -203,6 +210,38 @@ pub fn covariance_from_correlation(rho: f64, var_i: f64, var_j: f64) -> crate::R
         }
     }
     Ok(magnitude.copysign(rho))
+}
+
+// Rounding the scale before multiplying or dividing can turn a rank-deficient
+// Gram matrix indefinite. Keep √(vi*vj) as (root + root_error) × 2^exponent.
+// Separating the exponents keeps the product and root on a normal scale.
+fn covariance_scale(var_i: f64, var_j: f64) -> (f64, f64, i32) {
+    let (mut x, i) = frexp(var_i);
+    let (y, j) = frexp(var_j);
+    if (i + j).rem_euclid(2) != 0 {
+        x *= 2.0;
+    }
+    let product = x * y;
+    let root = product.sqrt();
+    // Newton correction (x*y - root²) / (2*root) with the product error.
+    let root_error = ((-root).mul_add(root, product) + x.mul_add(y, -product)) / (2.0 * root);
+    (root, root_error, (i + j).div_euclid(2))
+}
+
+fn round_scaled(q: f64, correction: f64, exponent: i32) -> (f64, bool) {
+    // FastTwoSum recovers the tail of q + correction. The significands
+    // keep |q| between 1/4 and 2. If the tail reaches a rounding midpoint
+    // within second-order error, select exact arithmetic. Use the actual
+    // adjacent spacing since it changes on either side of a power of two.
+    let rounded = q + correction;
+    let tail = (q - rounded) + correction;
+    let spacing = if tail > 0.0 {
+        rounded.next_up() - rounded
+    } else {
+        rounded - rounded.next_down()
+    };
+    let near_midpoint = 0.5 * spacing - tail.abs() <= 32.0 * f64::EPSILON * f64::EPSILON;
+    (ldexp(rounded, exponent), near_midpoint)
 }
 
 /// Convert a single covariance entry `(cov, var_i, var_j)` into its Pearson correlation
@@ -243,19 +282,16 @@ pub fn covariance_pair_correlation(cov: f64, var_i: f64, var_j: f64) -> crate::R
         return Ok(Some(0.0));
     }
     let equal = exact_f64_eq(var_i, var_j);
-    let mut rho = if equal {
-        cov / var_i
+    let (mut rho, near_midpoint) = if equal {
+        (cov / var_i, false)
     } else {
-        let sd_i = var_i.sqrt();
-        let sd_j = var_j.sqrt();
-        let scale = sd_i * sd_j;
-        if scale.is_normal() {
-            cov / scale
-        } else {
-            (cov / sd_i.min(sd_j)) / sd_i.max(sd_j)
-        }
+        let (m, e) = frexp(cov);
+        let (root, root_error, exponent) = covariance_scale(var_i, var_j);
+        let q = m / root;
+        let correction = (-q).mul_add(root_error, (-q).mul_add(root, m)) / root;
+        round_scaled(q, correction, e - exponent)
     };
-    // The rounded root product and division can hide an invalid covariance
+    // The rounded quotient can hide an invalid covariance
     // even when the quotient is exactly ±1 or just inside the unit interval.
     let exceeds_bound = if equal {
         cov.abs() > var_i
@@ -268,7 +304,9 @@ pub fn covariance_pair_correlation(cov: f64, var_i: f64, var_j: f64) -> crate::R
             "Covariance violates Cauchy-Schwarz: {cov} for variances {var_i} and {var_j}"
         )));
     }
-    if !(-1.0..=1.0).contains(&rho) {
+    // Resolve subnormals directly on their final lattice. Double rounding
+    // during rescaling can also raise the last subnormal to MIN_POSITIVE.
+    if near_midpoint || !(-1.0..=1.0).contains(&rho) || (!equal && rho.abs() <= f64::MIN_POSITIVE) {
         use crate::math::stats::exact::{rational, rational_sqrt};
         let covariance = rational(cov)?;
         let squared = &covariance * &covariance;
@@ -545,6 +583,47 @@ fn unit_centered_into(values: &[f64], out: &mut [f64]) -> crate::Result<()> {
 /// - Returns [`crate::Error::Internal`] if normalization or bound checks fail numerically.
 pub fn pearson_correlation_matrix(columns: &[&[f64]]) -> crate::Result<Vec<f64>> {
     let n = columns.len();
+    let mut flat = pearson_correlation_estimate(columns)?;
+    match validate_correlation_matrix(&flat, n, 1e-10) {
+        Ok(()) => return Ok(flat),
+        Err(super::CorrelationError::NotPositiveSemiDefinite { .. }) => {}
+        Err(error) => return Err(error.into()),
+    }
+
+    for i in 0..n {
+        for j in i + 1..n {
+            let coefficient = crate::math::stats::exact::pearson(columns[i], columns[j])?
+                .ok_or_else(|| {
+                    crate::Error::Validation(
+                        "correlation is undefined for a constant common-sample column".into(),
+                    )
+                })?;
+            flat[i * n + j] = coefficient;
+            flat[j * n + i] = coefficient;
+        }
+    }
+    validate_correlation_matrix(&flat, n, 1e-10)?;
+    Ok(flat)
+}
+
+/// Estimate row-major sample Pearson coefficients before matrix PSD admission.
+///
+/// The estimate is symmetric with unit diagonal. Numerical error can make a
+/// singular sample estimate indefinite. Estimators that own a projection policy
+/// must apply their own [`validate_correlation_matrix`] gate before using these
+/// coefficients. Use [`pearson_correlation_matrix`] for an admitted matrix.
+///
+/// # Arguments
+///
+/// * `columns` - One nonconstant variable per column, all on the same ordered
+///   sample of at least two finite observations. Requires at least one variable.
+///
+/// # Errors
+///
+/// Rejects invalid observations or dimensions, undefined Pearson coefficients,
+/// storage failures and numerical failures during centering and normalization.
+pub fn pearson_correlation_estimate(columns: &[&[f64]]) -> crate::Result<Vec<f64>> {
+    let n = columns.len();
     if n == 0 {
         return Err(crate::Error::Validation(
             "correlation requires at least one column".into(),
@@ -664,26 +743,6 @@ pub fn pearson_correlation_matrix(columns: &[&[f64]]) -> crate::Result<Vec<f64>>
         }
     }
 
-    match validate_correlation_matrix(&flat, n, 1e-10) {
-        Ok(()) => return Ok(flat),
-        Err(super::CorrelationError::NotPositiveSemiDefinite { .. }) => {}
-        Err(error) => return Err(error.into()),
-    }
-
-    for i in 0..n {
-        flat[i * n + i] = 1.0;
-        for j in i + 1..n {
-            let coefficient = crate::math::stats::exact::pearson(columns[i], columns[j])?
-                .ok_or_else(|| {
-                    crate::Error::Validation(
-                        "correlation is undefined for a constant common-sample column".into(),
-                    )
-                })?;
-            flat[i * n + j] = coefficient;
-            flat[j * n + i] = coefficient;
-        }
-    }
-    validate_correlation_matrix(&flat, n, 1e-10)?;
     Ok(flat)
 }
 

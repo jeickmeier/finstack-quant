@@ -5,14 +5,16 @@ use finstack_quant_factor::risk::{
     PositionRiskSource,
 };
 
-use super::budget::PyRiskBudgetResult;
+use super::budget::{PyRiskBudgetResult, target_shares};
 use super::contributions::PyPositionRiskDecomposition;
 use super::stress::PyStressAttribution;
-use crate::bindings::dataframe_utils::real;
+use crate::bindings::dataframe_utils::{extract_numeric_rows, real, reals};
 use crate::bindings::json_bridge::extract_typed_or_serde;
 use crate::bindings::macros::{py_getters, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use crate::errors::core_to_py;
+use pyo3::types::PyDict;
+use std::collections::BTreeMap;
 
 #[doc = pydoc!("finstack_quant.models.factor.risk._report", "PositionRiskSource")]
 #[pyclass(
@@ -46,10 +48,11 @@ impl PyPositionRiskSource {
     #[staticmethod]
     #[pyo3(signature = (weights, covariance, *, compute_incremental=false))]
     fn parametric(
-        weights: Vec<f64>,
-        covariance: Vec<Vec<f64>>,
+        #[pyo3(from_py_with = reals)] weights: Vec<f64>,
+        covariance: &Bound<'_, PyAny>,
         compute_incremental: bool,
     ) -> PyResult<Self> {
+        let covariance = extract_numeric_rows(covariance, "covariance")?;
         let inner = PositionRiskSource::parametric(weights, covariance, compute_incremental)
             .map_err(core_to_py)?;
         Ok(Self { inner })
@@ -58,7 +61,8 @@ impl PyPositionRiskSource {
     #[doc = pydoc!("finstack_quant.models.factor.risk._report", "PositionRiskSource.historical")]
     #[staticmethod]
     #[pyo3(signature = (pnls, *, scenario_ids=None), text_signature = "(pnls, *, scenario_ids=None)")]
-    fn historical(pnls: Vec<Vec<f64>>, scenario_ids: Option<Vec<String>>) -> PyResult<Self> {
+    fn historical(pnls: &Bound<'_, PyAny>, scenario_ids: Option<Vec<String>>) -> PyResult<Self> {
+        let pnls = extract_numeric_rows(pnls, "pnls")?;
         let inner = PositionRiskSource::historical(pnls, scenario_ids).map_err(core_to_py)?;
         Ok(Self { inner })
     }
@@ -84,7 +88,7 @@ crate::bindings::macros::wire_methods!(
 );
 
 py_getters!(PyPositionRiskBudget("PositionRiskBudget", module = "finstack_quant.models.factor.risk._report") |s| {
-    targets -> Vec<f64> = s.inner.targets.clone();
+    targets -> BTreeMap<String, f64> = s.inner.targets.clone();
     utilization_threshold -> f64 = s.inner.utilization_threshold;
 });
 
@@ -94,7 +98,7 @@ impl PyPositionRiskBudget {
     #[new]
     #[pyo3(signature = (targets, *, utilization_threshold))]
     fn new(
-        targets: Vec<f64>,
+        #[pyo3(from_py_with = target_shares)] targets: BTreeMap<String, f64>,
         #[pyo3(from_py_with = real)] utilization_threshold: f64,
     ) -> PyResult<Self> {
         let inner = PositionRiskBudget::new(targets, utilization_threshold).map_err(core_to_py)?;
@@ -126,6 +130,8 @@ py_getters!(PyPositionRiskRequest("PositionRiskRequest", module = "finstack_quan
         inner: s.inner.source.clone(),
     };
     confidence -> f64 = s.inner.confidence;
+    horizon_years -> f64 = s.inner.horizon_years;
+    units -> String = s.inner.units.clone();
     budget -> Option<PyPositionRiskBudget> = s
         .inner
         .budget
@@ -137,17 +143,21 @@ py_getters!(PyPositionRiskRequest("PositionRiskRequest", module = "finstack_quan
 impl PyPositionRiskRequest {
     #[doc = pydoc!("finstack_quant.models.factor.risk._report", "PositionRiskRequest.__init__")]
     #[new]
-    #[pyo3(signature = (position_ids, source, *, confidence, budget=None))]
+    #[pyo3(signature = (position_ids, source, *, confidence, horizon_years, units, budget=None))]
     fn new(
         position_ids: Vec<String>,
         source: &PyPositionRiskSource,
-        confidence: f64,
+        #[pyo3(from_py_with = real)] confidence: f64,
+        #[pyo3(from_py_with = real)] horizon_years: f64,
+        units: String,
         budget: Option<&PyPositionRiskBudget>,
     ) -> PyResult<Self> {
         let inner = PositionRiskRequest::new(
             position_ids,
             source.inner.clone(),
             confidence,
+            horizon_years,
+            units,
             budget.map(|budget| budget.inner.clone()),
         )
         .map_err(core_to_py)?;
@@ -177,6 +187,8 @@ wire_methods!(
 py_getters!(PyPositionRiskReport("PositionRiskReport", module = "finstack_quant.models.factor.risk._report") |s| {
     decomposition -> PyPositionRiskDecomposition =
         PyPositionRiskDecomposition::from_inner(s.inner.decomposition.clone());
+    horizon_years -> f64 = s.inner.horizon_years;
+    units -> String = s.inner.units.clone();
     budget -> Option<PyRiskBudgetResult> =
         s.inner.budget.clone().map(PyRiskBudgetResult::from_inner);
     stress -> Option<PyStressAttribution> =
@@ -192,6 +204,21 @@ pub(super) fn position_risk_report(
     py: Python<'_>,
     request: &Bound<'_, PyAny>,
 ) -> PyResult<PyPositionRiskReport> {
+    // Python's JSON encoder stringifies integer dictionary keys. Check IDs
+    // before serialization so that 1 cannot silently allocate to "1".
+    if let Ok(fields) = request.cast::<PyDict>()
+        && let Some(budget) = fields.get_item("budget")?
+        && let Ok(budget) = budget.cast::<PyDict>()
+        && let Some(targets) = budget.get_item("targets")?
+        && let Ok(targets) = targets.cast::<PyDict>()
+        && targets
+            .iter()
+            .any(|(id, _)| !id.is_instance_of::<pyo3::types::PyString>())
+    {
+        return Err(pyo3::exceptions::PyTypeError::new_err(
+            "budget target IDs must be strings",
+        ));
+    }
     let request = extract_typed_or_serde(
         request,
         "PositionRiskRequest",

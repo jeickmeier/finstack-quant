@@ -514,6 +514,27 @@ const asian = {
   observed_fixings: [98],
   projected_fixings: [{ time: 1, forward: 101 }],
 };
+const positionReport = models.factor.risk.positionRiskReport({
+  position_ids: ['A', 'B'],
+  source: {
+    kind: 'parametric',
+    weights: [1, 1],
+    covariance: [
+      [1, 0],
+      [0, 1],
+    ],
+    compute_incremental: false,
+  },
+  confidence: 0.95,
+  units: 'USD',
+  horizon_years: 1,
+  budget: { targets: { A: 0, B: 1 }, utilization_threshold: 1 },
+});
+if (positionReport.budget) {
+  const utilization: number = positionReport.budget.positions[0].utilization;
+  void utilization;
+}
+
 const asianPrice: number = models.asianOptionPrice(asian);
 // @ts-expect-error The actual fixing schedule replaces a positional count.
 models.asianOptionPrice(asian, 12);

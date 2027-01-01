@@ -1,7 +1,117 @@
 // Generated from the finstack-quant crates' shared JSON schemas by scripts/generate-contract-types.mjs. Do not edit.
-import type { AdderVolSource, Adjustment, AdjustmentBasketCap, AmountOrScalar, AttributeFilter, AttributionFactor, AttributionMeta, BetaSource, BreachInclusionReason, CellSource, CellStatus, CovenantOutcome, CovenantValue, CreditCompositionState, Currency, CurveState, CurveType, DateWire, DayCount, DayCountContextState, DependencyType, DownturnMethod, DrcSector, DrcSeniority, EvalWarning, FactorType, ForecastFadeShape, ForecastSpec, ForecastTrendMethod, FxConversionPolicy, HazardCalibrationOrigin, HeadroomOverflow, HierarchyDimension, Id, ImpliedWingPolicy, IndeterminateReason, InstrumentJson, InstrumentSchema, Interpolation, IssuerBetaMode, LoadPhase, LocalVolGridKind, MarketDataTarget, MarketMapping, MarketScalar, MatchingConfig, Money, MoveUnit, NodeType, NodeValueType, NonNegativeF64Wire, ObservationCutoff, PeriodCalendar, PeriodId, PeriodKind, PiecewiseConstantCurve, RateCalibrationCurveRole, RateCalibrationMethod, RateCalibrationOisCompounding, RateCalibrationOrigin, RateCalibrationQuote, ResidualContributionSource, RiskMeasure, RollupMethod, SamplingEndpointFlag, ScalarTimeSeries, SchemaVersion, ScoringModel, ScoringZone, SeasonalMode, SeedWire, Severity, SimmCreditSector, SimmRiskClass, TableColumnData, TableColumnRole, ThresholdSource, UnavailableReason, UnmatchedPolicy, UnmodelledReason, VolConstruction, VolInterpolationMode, VolModel, VolQuoteType, VolSurfaceAxis } from './part-0.js';
-import type { BumpSizeConfig, CalibrationOutcome, CapFloorHullWhiteModel, CapitalStructureCashflows, CapitalStructureSpec, CarryDetail, CheckReport, ClaimLien, ClaimObligor, ClaimRecovery, CollateralPool, CreditCarryDecomposition, CreditFactorAttribution, CreditHierarchySpec, InflationSeries, IssuerTags, SabrParameterData } from './part-1.js';
+import type { AdderVolSource, Adjustment, AdjustmentBasketCap, AmountOrScalar, AttributeFilter, AttributionFactor, AttributionMeta, BetaSource, BreachInclusionReason, BucketWeighting, CellSource, CellStatus, CovenantOutcome, CovenantValue, CreditCompositionState, CreditFactorModelSchema, CreditModelSource, Currency, CurveState, CurveType, DateWire, DayCount, DayCountContextState, DependencyType, DownturnMethod, DrcSector, DrcSeniority, EvalWarning, FactorCoordinate, FactorType, ForecastFadeShape, ForecastSpec, ForecastTrendMethod, FxConversionPolicy, HazardCalibrationOrigin, HeadroomOverflow, HierarchyDimension, Id, ImpliedWingPolicy, IndeterminateReason, InstrumentJson, InstrumentSchema, Interpolation, IssuerBetaMode, IssuerBetaPolicy, LoadPhase, LocalVolGridKind, MarketDataTarget, MarketMapping, MarketScalar, MatchingConfig, Money, MoveUnit, NodeType, NodeValueType, NonNegativeF64Wire, ObservationCutoff, PanelFrequency, PanelSpace, PeriodCalendar, PeriodId, PeriodKind, PiecewiseConstantCurve, RateCalibrationCurveRole, RateCalibrationMethod, RateCalibrationOisCompounding, RateCalibrationOrigin, RateCalibrationQuote, ResidualContributionSource, RiskMeasure, RollupMethod, SamplingEndpointFlag, ScalarTimeSeries, SchemaVersion, ScoringModel, ScoringZone, SeasonalMode, SeedWire, Severity, SimmCreditSector, SimmRiskClass, TableColumnData, TableColumnRole, ThresholdSource, UnavailableReason, UnmatchedPolicy, UnmodelledReason, VarianceAmount, VolConstruction, VolInterpolationMode, VolModel, VolQuoteType, VolSurfaceAxis } from './part-0.js';
+import type { BumpSizeConfig, CalibrationOutcome, CapFloorHullWhiteModel, CapitalStructureCashflows, CapitalStructureSpec, CarryDetail, CheckReport, ClaimLien, ClaimObligor, ClaimRecovery, CollateralPool, CreditCalibrationDiagnostics, CreditCarryDecomposition, CreditFactorAttribution, CreditHierarchySpec, DateRange, FactorCorrelationMatrix, GenericFactorSpec, InflationSeries, IssuerTags, SabrParameterData } from './part-1.js';
 
+/**
+ * Checked credit model with reusable validation and snapshot identity.
+ *
+ * Calibration and deserialization establish validity. Field access borrows
+ * the underlying [`CreditModelData`]. Any mutable borrow, including a nested
+ * field edit, invalidates both results before the caller can make changes.
+ * Construct supplied models with [`CreditFactorModel::try_from`].
+ */
+export interface CreditFactorModel {
+  /**
+   * Factor level values at the calibration anchor date.
+   */
+  anchor_state: LevelsAtAnchor;
+  /**
+   * Calibration anchor date (`as_of`).
+   */
+  as_of: DateWire;
+  /**
+   * Bucket-mean weighting used at calibration and required at decompose.
+   *
+   * [`BucketWeighting::Equal`] artifacts must not be DTS-weighted at
+   * decompose; [`BucketWeighting::Dts`] artifacts rebuild weights from
+   * persisted [`IssuerBetaRow::spread_duration`] × current spread (bp).
+   */
+  bucket_weighting: BucketWeighting;
+  /**
+   * History window consumed by calibration.
+   */
+  calibration_window: DateRange;
+  /**
+   * Existing factor-model config (factors, covariance, matching).
+   */
+  config: FactorModelConfig;
+  /**
+   * Structured calibration diagnostics for programmatic coverage checks.
+   */
+  diagnostics: CreditCalibrationDiagnostics;
+  /**
+   * Embedded factor histories (recommended for self-contained artifacts).
+   *
+   * A calibrated source can replay its panel if this derived copy is omitted.
+   */
+  factor_histories?: FactorHistories | null;
+  /**
+   * Reference to the generic PC factor series.
+   */
+  generic_factor: GenericFactorSpec;
+  /**
+   * Ordered hierarchy specification (broadest → narrowest).
+   */
+  hierarchy: CreditHierarchySpec;
+  /**
+   * Per-issuer beta rows, sorted by `issuer_id` for wire stability.
+   */
+  issuer_betas: IssuerBetaRow[];
+  /**
+   * Regular observation frequency used to annualize variance (`252`/`12`/`4`).
+   */
+  panel_frequency: PanelFrequency;
+  /**
+   * Beta regression policy used during calibration.
+   */
+  policy: IssuerBetaPolicy;
+  /**
+   * Exact namespaced v1 schema marker.
+   */
+  schema: CreditFactorModelSchema;
+  /**
+   * Explicit source and calibration replay evidence.
+   */
+  source: CreditModelSource;
+  /**
+   * Correlation estimate derived from the authoritative covariance matrix.
+   *
+   * Both `static_correlation` and `vol_state.factors` reflect the final
+   * `config.covariance` (including after ridge or Ledoit-Wolf shrinkage).
+   * Zero-variance axes map to `None`. Diagnostic `pre_ridge_correlation`
+   * and `standalone_factor_variances` are preserved separately in
+   * `diagnostics.covariance`.
+   */
+  static_correlation: FactorCorrelationMatrix;
+  /**
+   * Whether calibration peeled a return panel or a raw level panel.
+   */
+  use_returns_or_levels: PanelSpace;
+  /**
+   * Factor variances derived from `config.covariance` and issuer residual
+   * variances at the anchor date.
+   *
+   * `vol_state.factors` mirrors the diagonal of `config.covariance`;
+   * standalone pre-regularization Sample/EWMA factor variances are recorded
+   * in `diagnostics.covariance.standalone_factor_variances`.
+   */
+  vol_state: VolState;
+}
+/**
+ * Snapshot of all factor levels at the calibration anchor date.
+ *
+ * Used as the carry term in attribution: `L(t) = L_anchor + ΔL(t)`.
+ */
+export interface LevelsAtAnchor {
+  /**
+   * Per-level anchor values in hierarchy spec order.
+   */
+  by_level: LevelAnchor[];
+  /**
+   * Value of the generic PC factor at `as_of`.
+   */
+  pc: number;
+}
 /**
  * Factor level values for a single hierarchy level at the calibration anchor date.
  */
@@ -32,9 +142,8 @@ export interface LevelAnchor {
  */
 export interface FactorModelConfig {
   /**
-   * Optional finite-difference bump overrides for sensitivity engines;
-   * `None` uses [`BumpSizeConfig::default`] (1 bp rates/credit, 1 %
-   * equity/commodity/FX, one vol point).
+   * Finite-difference settings. Omit only for workflows without bumping,
+   * such as storing the annual covariance of a calibration.
    */
   bump_config?: BumpSizeConfig | null;
   /**
@@ -46,13 +155,17 @@ export interface FactorModelConfig {
    */
   factors: FactorDefinition[];
   /**
+   * Finite nonnegative year fraction already represented by the covariance.
+   */
+  horizon_years: number;
+  /**
    * Declarative dependency-to-factor matching configuration.
    */
   matching: MatchingConfig;
   /**
    * Risk measure used when aggregating factor sensitivities.
    */
-  risk_measure?: RiskMeasure;
+  risk_measure: RiskMeasure;
   /**
    * Policy used when a dependency does not map to a configured factor.
    * `None` selects `Strict`, which fails the run. Select `Warn` explicitly
@@ -61,7 +174,7 @@ export interface FactorModelConfig {
   unmatched_policy?: UnmatchedPolicy | null;
 }
 /**
- * User-supplied factor covariance matrix with row-major storage.
+ * Factor covariance matrix with row-major storage.
  *
  * The factor ID order is part of the contract: row `i`, column `j`
  * corresponds to `factor_ids[i]` and `factor_ids[j]`.
@@ -80,7 +193,10 @@ export interface FactorModelConfig {
  * Mixing conventions — e.g. a covariance in decimal² (`0.0001²` per bp²)
  * against per-bp sensitivities — mis-scales portfolio variance by `1e8`.
  * The credit calibrator produces matrices in this convention from the spread
- * panel's native units; hand-built matrices must match it.
+ * panel's native units. A calibrated or forecast matrix carries the
+ * originating coordinates and horizon through serialization. For external
+ * matrices built with [`Self::new`], the caller declares the basis in the
+ * enclosing [`crate::FactorModelConfig`] or [`crate::FactorBasis`].
  */
 export interface FactorCovarianceMatrix {
   /**
@@ -90,13 +206,31 @@ export interface FactorCovarianceMatrix {
    */
   data: number[];
   /**
-   * Factor identifiers, in the row and column order of `data`.
+   * Unique, nonblank factor identifiers in the row and column order of `data`.
    */
-  factor_ids: Id[];
+  factor_ids: string[];
   /**
    * Matrix dimension. Equals `factor_ids.len()`.
    */
   n: number;
+  /**
+   * Present for model-produced covariance. External matrices take their
+   * basis from the configuration or risk request.
+   */
+  origin?: FactorCovarianceOrigin | null;
+}
+/**
+ * Financial coordinates attached by the producer of a covariance matrix.
+ */
+export interface FactorCovarianceOrigin {
+  /**
+   * Units of the ordered factor changes whose covariances are stored.
+   */
+  covariance_units: FactorCoordinate[];
+  /**
+   * Year fraction already represented by this matrix.
+   */
+  horizon_years: number;
 }
 /**
  * Complete definition of a risk factor.
@@ -113,7 +247,7 @@ export interface FactorDefinition {
   /**
    * Unique factor identifier.
    */
-  id: Id;
+  id: string;
   /**
    * Mapping from factor move to market-data perturbation.
    */
@@ -134,7 +268,7 @@ export interface MappingRule {
   /**
    * Factor assigned when both filters match.
    */
-  factor_id: Id;
+  factor_id: string;
 }
 /**
  * Filters on an individual market dependency.
@@ -246,12 +380,11 @@ export interface IssuerBetaRow {
    */
   adder_vol_source: AdderVolSource;
   /**
-   * Factor beta loadings (all `1.0` for `BucketOnly` issuers).
-   *
-   * For `IssuerBeta` mode, each level loading is the with-intercept OLS
-   * slope of the issuer residual on the **leave-one-out** bucket mean.
-   * Peel and stored factor histories use the **full-bucket** mean, so
-   * the level identity `S_i = β g + Σ β_k L_k + adder` has no drift term.
+   * Applied loadings after optional shrinkage. Folded levels have zero
+   * loading, and active `BucketOnly` factors have unit loading. Fitted
+   * level slopes use centered OLS against the **leave-one-out** bucket
+   * mean. The peel subtracts the applied loading times the **inclusive**
+   * factor, retaining any intercept in the residual.
    */
   betas: IssuerBetas;
   /**
@@ -284,10 +417,10 @@ export interface IssuerBetaRow {
    * Calibration persists the caller-supplied duration. Decompose rebuilds
    * `DTS = spread_duration × current_spread_bp` when the artifact was
    * calibrated with [`BucketWeighting::Dts`].
-   * Equal-weighted artifacts still store the supplied duration (or `1.0`
-   * when none was given); it is not used at peel time.
+   * DTS requires a positive duration. Equal weights preserve a supplied
+   * duration and report `None` when no duration was observed.
    */
-  spread_duration: number;
+  spread_duration?: number | null;
   /**
    * Taxonomy tags used to assign the issuer to hierarchy buckets.
    */
@@ -323,12 +456,14 @@ export interface FitQuality {
    */
   n_obs: number;
   /**
-   * In-sample coefficient of determination (R²).
+   * Application R², one minus the ratio of residual squared errors to centered
+   * response sum of squares. It can be negative. A constant response reports zero.
    */
   r_squared: number;
   /**
    * Root mean square of the applied through-origin peel residual
-   * `y − β x` in basis points of spread move.
+   * `y − β x` in basis points in the selected peel space. At a bucket,
+   * `x` is its inclusive factor, even though fitting excludes this issuer.
    */
   residual_std: number;
 }
@@ -379,7 +514,7 @@ export interface IssuerProxy {
   tags: IssuerTags;
 }
 /**
- * Embedded time-series of factor **moves in bp**.
+ * Embedded time series of factor levels or moves in bp, in the elected peel space.
  *
  * These are the official series for rebuilding vol/correlation and for
  * historical-simulation factor P&L. Every date is a real observation
@@ -408,13 +543,14 @@ export interface FactorHistories {
 /**
  * Complete vol state for all factors and all issuers at the calibration date.
  *
- * Records unregularized per-factor variance estimates and drives per-issuer
- * idiosyncratic volatility forecasts. Systematic covariance forecasts scale
- * the calibrated covariance, preserving the selected covariance estimator.
+ * Records the annual variance on the final systematic covariance diagonal
+ * and the annual issuer residual variance. Standalone marginal estimates
+ * before regularization belong to [`CovarianceCalibrationDiagnostics`].
  */
 export interface VolState {
   /**
-   * EWMA or sample vol model for each systematic factor.
+   * Final annual variance in bp² for each systematic factor. The tag records
+   * the elected marginal estimator, even when Ridge or Ledoit-Wolf changes the variance.
    *
    * Keys are factor IDs from [`crate::FactorModelConfig`].
    * `BTreeMap` for deterministic serialization order.
@@ -1291,6 +1427,27 @@ export interface IntercompanyRecovery {
   recovered: Money;
 }
 /**
+ * Declared financial basis of two matrices in their common factor-ID order.
+ */
+export interface FactorBasis {
+  /**
+   * Coordinates whose changes produced the covariance.
+   */
+  covariance_units: FactorCoordinate[];
+  /**
+   * Finite nonnegative years already represented by the supplied covariance.
+   */
+  horizon_years: number;
+  /**
+   * Currency of all monetary position sensitivities.
+   */
+  reporting_currency: Currency;
+  /**
+   * Denominators of the monetary sensitivity columns.
+   */
+  sensitivity_units: FactorCoordinate[];
+}
+/**
  * Contribution of a single factor to portfolio risk.
  *
  * See [`RiskDecomposition`] for the sign convention applied to each field.
@@ -1304,7 +1461,7 @@ export interface FactorContribution {
   /**
    * Identifier of the factor being reported.
    */
-  factor_id: Id;
+  factor_id: string;
   /**
    * Marginal sensitivity of portfolio risk to the factor, or `None` for
    * transformed measures (`Volatility`, `VaR`, `ExpectedShortfall`) when total
@@ -1314,10 +1471,18 @@ export interface FactorContribution {
   marginal_risk?: number | null;
   /**
    * Contribution expressed as a share of total portfolio risk, or `None`
-   * when total portfolio risk is verified zero. Dimensionless, non-negative
-   * for standard long-risk portfolios (signs of numerator and denominator cancel).
+   * when total portfolio risk is verified zero. A diversifier has a
+   * negative share, even if all position weights are positive.
    */
   relative_risk?: number | null;
+  /**
+   * Signed variance allocation before applying the requested measure.
+   */
+  variance_contribution: VarianceAmount;
+  /**
+   * Derivative of variance with respect to portfolio exposure, twice the linear product.
+   */
+  variance_derivative: VarianceAmount;
 }
 /**
  * Parameters of [`ForecastSpec::FadeToTarget`].
@@ -2746,7 +2911,7 @@ export interface PositionFactorContribution {
   /**
    * Identifier of the contributing factor.
    */
-  factor_id: Id;
+  factor_id: string;
   /**
    * Portfolio position identifier.
    */
@@ -2755,14 +2920,17 @@ export interface PositionFactorContribution {
    * Risk attributed to this position-factor pair.
    */
   risk_contribution: number;
+  /**
+   * Weighted position sensitivity times the factor linear product.
+   */
+  variance_contribution: VarianceAmount;
 }
 /**
- * Annualized residual variance contributed by a single position.
+ * Signed allocation of a net source's horizon variance to one position.
  *
- * `residual_variance` is reported in variance units (not vol) so that
- * per-position residuals add linearly into a portfolio-level total. Callers
- * that want per-position residual *vol* should take the square root of this
- * field after summing the relevant subset.
+ * A hedge can receive a negative allocation. Only the full net source
+ * variance has a volatility given by its square root. Use
+ * `risk_contribution` for the allocation to the requested measure.
  */
 export interface PositionResidualContribution {
   /**
@@ -2770,11 +2938,15 @@ export interface PositionResidualContribution {
    */
   position_id: string;
   /**
-   * Annualized variance allocated to this position's idiosyncratic risk.
+   * Horizon variance allocated to this position's idiosyncratic risk.
    * A hedge sharing another position's issuer shock may receive a negative
    * allocation; the total residual variance must remain non-negative.
    */
   residual_variance: number;
+  /**
+   * Signed contribution after transforming the combined variance.
+   */
+  risk_contribution: number;
   /**
    * Where the residual variance came from.
    */
@@ -2887,6 +3059,19 @@ export interface RecoveryStructure {
   pools?: CollateralPool[];
 }
 /**
+ * Independent total for one residual shock at the common horizon.
+ */
+export interface ResidualSource {
+  /**
+   * Unique shock identity, shared by all hedging positions.
+   */
+  source: ResidualContributionSource;
+  /**
+   * Nonnegative total in reporting currency squared after netting.
+   */
+  variance: number;
+}
+/**
  * One published cell: a node in a period.
  *
  * A `value` cell carries a finite scalar or an exact [`Money`]; every other
@@ -2918,6 +3103,10 @@ export interface ResultCell {
  */
 export interface RiskDecomposition {
   /**
+   * Common monetary and factor coordinates and covariance horizon.
+   */
+  basis: FactorBasis;
+  /**
    * Aggregate factor-level contributions to portfolio risk.
    */
   factor_contributions: FactorContribution[];
@@ -2929,6 +3118,10 @@ export interface RiskDecomposition {
    * Per-position, per-factor contributions that roll up into the portfolio view.
    */
   position_factor_contributions: PositionFactorContribution[];
+  /**
+   * Exact ordered holding axis, retained even for a factorless portfolio.
+   */
+  position_ids: string[];
   /**
    * Per-position residual (idiosyncratic) variance contributions.
    *
@@ -2942,6 +3135,19 @@ export interface RiskDecomposition {
    * Same sign convention as `total_risk`.
    */
   residual_risk: number;
+  /**
+   * Independent residual sources. Presence records a single, possibly empty,
+   * overlay under zero systematic and inter-source cross-covariance.
+   */
+  residual_sources?: ResidualSource[] | null;
+  /**
+   * Sum of independently supplied source variances at the same horizon.
+   */
+  residual_variance: number;
+  /**
+   * Untransformed systematic variance in reporting currency squared.
+   */
+  systematic_variance: VarianceAmount;
   /**
    * Total portfolio risk under the selected `measure`. Sign follows the
    * measure's convention (see struct-level docs).

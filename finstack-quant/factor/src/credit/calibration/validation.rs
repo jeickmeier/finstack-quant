@@ -9,7 +9,6 @@ use super::config::{
     BetaShrinkage, BucketWeighting, CovarianceStrategy, CreditCalibrationConfig, VolModelChoice,
 };
 use super::inputs::CreditCalibrationInputs;
-use crate::credit::hierarchy::{dimension_key, valid_segment};
 use crate::credit::peel::dts_spread_duration;
 use crate::credit::units::validate_decimal_spread;
 
@@ -54,21 +53,20 @@ pub(super) fn validate_calibration_config(config: &CreditCalibrationConfig) -> R
         "CreditCalibrator: correlation_repair.max_distance",
     )?;
 
-    let mut seen_dimensions = std::collections::BTreeSet::new();
-    for dim in &config.hierarchy.levels {
-        let key = dimension_key(dim);
-        if !valid_segment(key) {
-            return Err(validation_err(format!(
-                "CreditCalibrator: hierarchy dimension key {key:?} is empty or contains a reserved path separator"
-            )));
-        }
-        if !seen_dimensions.insert(key) {
-            return Err(validation_err(format!(
-                "CreditCalibrator: duplicate hierarchy dimension key {key:?}"
-            )));
-        }
+    config.hierarchy.validate_dimensions()?;
+    let thresholds = &config.min_bucket_size_per_level.per_level;
+    if thresholds.len() != config.hierarchy.levels.len() || thresholds.contains(&0) {
+        return Err(validation_err(
+            "CreditCalibrator: min_bucket_size_per_level requires one positive threshold per hierarchy level",
+        ));
     }
-
+    if matches!(config.panel_frequency, super::config::PanelFrequency::Daily)
+        != config.daily_calendar.is_some()
+    {
+        return Err(validation_err(
+            "CreditCalibrator: daily_calendar must be provided exactly for Daily panels",
+        ));
+    }
     Ok(())
 }
 
@@ -119,7 +117,14 @@ pub(super) fn validate_calibration_inputs(
         }
     }
 
-    validate_regular_grid(dates, config.panel_frequency)?;
+    if inputs.history_panel.observation_cut.trim().is_empty()
+        || inputs.history_panel.observation_cut != inputs.generic_factor.observation_cut
+    {
+        return Err(validation_err(
+            "CreditCalibrator: issuer and generic series require the same nonblank observation_cut",
+        ));
+    }
+    validate_regular_grid(dates, config)?;
 
     // The anchor must be the panel end. An earlier as_of would let
     // post-as_of history leak into betas, vols, and correlations
@@ -210,6 +215,28 @@ pub(super) fn validate_calibration_inputs(
             ),
             *spread,
         )?;
+        let last = inputs
+            .history_panel
+            .spreads
+            .get(issuer)
+            .and_then(|series| series.last())
+            .copied()
+            .flatten();
+        if last != Some(*spread) {
+            return Err(validation_err(format!(
+                "CreditCalibrator: as_of_spreads for issuer {issuer} must equal the final panel observation"
+            )));
+        }
+    }
+
+    if let crate::credit::hierarchy::IssuerBetaPolicy::Dynamic { overrides, .. } = &config.policy
+        && let Some(issuer) = overrides
+            .keys()
+            .find(|id| !inputs.history_panel.spreads.contains_key(*id))
+    {
+        return Err(validation_err(format!(
+            "CreditCalibrator: beta override for issuer {issuer} outside the calibrated universe"
+        )));
     }
 
     for (issuer, vol) in &inputs.idiosyncratic_overrides {
@@ -276,41 +303,33 @@ pub(super) fn validate_calibration_inputs(
 
 fn validate_regular_grid(
     dates: &[finstack_quant_core::dates::Date],
-    frequency: super::config::PanelFrequency,
+    config: &CreditCalibrationConfig,
 ) -> Result<()> {
     use finstack_quant_core::dates::DateExt;
 
     if dates.is_empty() {
         return Ok(());
     }
-    // Daily panels are business-day series: exact-grid matching would reject
-    // every real market panel at the first holiday, so the check is weekday
-    // membership plus a bounded gap. The 7-calendar-day bound tolerates
-    // weekends and holiday closures up to a full week while rejecting grids
-    // that are obviously not daily (fortnightly, monthly). Annualization for
-    // Daily is the market-standard 252 (see `PanelFrequency::Daily`).
+    let frequency = config.panel_frequency;
     if frequency == super::config::PanelFrequency::Daily {
-        const MAX_DAILY_GAP_DAYS: i64 = 7;
-        for (idx, date) in dates.iter().copied().enumerate() {
-            if date.is_weekend() {
+        let id = config
+            .daily_calendar
+            .as_deref()
+            .ok_or_else(|| validation_err("CreditCalibrator: missing daily_calendar"))?;
+        let calendar = finstack_quant_core::dates::calendar_by_id_strict(id)?;
+        for (idx, &date) in dates.iter().enumerate() {
+            if !calendar.is_business_day(date)? {
                 return Err(validation_err(format!(
-                    "CreditCalibrator: history_panel.dates is not a business-day \
-                     (Daily) grid; date {date:?} at index {idx} falls on a weekend"
+                    "CreditCalibrator: Daily observation on closed weekend or holiday {date} in {id}"
                 )));
             }
-        }
-        for (idx, pair) in dates.windows(2).enumerate() {
-            let gap = (pair[1] - pair[0]).whole_days();
-            if gap > MAX_DAILY_GAP_DAYS {
-                return Err(validation_err(format!(
-                    "CreditCalibrator: history_panel.dates is not a Daily grid; \
-                     gap of {gap} calendar days between {:?} and {:?} (indices \
-                     {idx} and {}) exceeds the {MAX_DAILY_GAP_DAYS}-day holiday \
-                     tolerance",
-                    pair[0],
-                    pair[1],
-                    idx + 1
-                )));
+            if idx > 0 {
+                let expected = dates[idx - 1].add_business_days(1, calendar)?;
+                if date != expected {
+                    return Err(validation_err(format!(
+                        "CreditCalibrator: Daily grid gap in {id}, expected {expected}, got {date}"
+                    )));
+                }
             }
         }
         return Ok(());

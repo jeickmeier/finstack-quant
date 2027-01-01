@@ -43,12 +43,12 @@ dependency, matching config, and sensitivity types. The public submodules are
 
 | Group | Items |
 |-------|-------|
-| Factor identity | `FactorId`, `FactorType` (`Rates`, `Credit`, `Equity`, `Fx`, `Volatility`, `Commodity`, `Inflation`, `Custom(String)`), `FactorDefinition` |
-| Market mapping | `MarketMapping` (`CurveParallel`, `CurveBucketed`, `EquitySpot`, `FxRate`, `VolShift`), `MarketDependency`, `DependencyType`, `CurveType` |
-| Run configuration | `FactorModelConfig`, `RiskMeasure`, `BumpSizeConfig`, `UnmatchedPolicy` |
-| Covariance | `FactorCovarianceMatrix` |
+| Factor identity | `FactorId`, `FactorType` (`Rates`, `Credit`, `Equity`, `Fx`, `Volatility`, `Commodity`, `Inflation`, `Custom { name, units }`), `FactorDefinition` |
+| Market mapping | `MarketMapping` (`AssignmentCredit`, `CreditSpread`, `CurveParallel`, `CurveBucketed`, `EquitySpot`, `FxRate`, `VolShift`), `MarketDependency`, `DependencyType`, `CurveType` |
+| Run configuration | `FactorModelConfig`, `FactorBasis`, `FactorCoordinate`, `RiskMeasure`, `BumpSizeConfig`, `UnmatchedPolicy` |
+| Covariance | `FactorCovarianceMatrix`, `FactorCovarianceOrigin` |
 | Persistence | `FactorModelConfigEnvelope`, `FactorModelConfigSchema` |
-| Matching | `MatchingConfig`, `MappingRule`, `DependencyFilter`, `AttributeFilter`, `FactorMatcher`, `FactorNode`, `HierarchicalConfig`, `CreditHierarchicalConfig`, `FactorMatchEntry`, `FactorMatchError`, `bucket_factor_id`, `parse_bucket_factor_id`, `CREDIT_GENERIC_FACTOR_ID`, `ISSUER_ID_META_KEY` |
+| Matching | `MatchingConfig`, `MappingRule`, `DependencyFilter`, `AttributeFilter`, `FactorMatcher`, `FactorNode`, `HierarchicalConfig`, `CreditHierarchicalConfig`, `FactorMatch`, `FactorMatchEntry`, `MatchEvidence`, `MatchSelection`, `FactorMatchError`, `bucket_factor_id`, `parse_bucket_factor_id`, `CREDIT_GENERIC_FACTOR_ID`, `ISSUER_ID_META_KEY` |
 | Sensitivity | `SensitivityMatrix`, `SensitivityMatrixJson` |
 | Credit (`credit`) | `credit::hierarchy`, `credit::calibration`, `credit::decomposition` |
 | Risk (`risk`) | `decompose_factors`, `position_risk_report`, `evaluate_risk_budget`, `build_stress_attribution` |
@@ -71,12 +71,67 @@ let def = FactorDefinition {
 assert_eq!(def.factor_type, FactorType::Rates);
 ```
 
+`FactorModelConfig::new` and deserialization check the same contract. Specify
+`risk_measure` and `horizon_years` explicitly. A zero horizon requires zero
+covariance. Every finite-difference run needs a positive finite step for each
+active factor. Asset-class settings apply only when supplied. An override
+names one declared factor and takes precedence. Custom additive curve
+factors require both an explicit unit and an override.
+
+Use `AssignmentCredit` for issuer loadings and `CreditSpread` for explicit
+CDS par-spread quote replay. Both use `credit_bp` coordinates. Direct
+`CurveParallel` and `CurveBucketed` credit factors use `hazard_bp` for
+native annual intensity at fixed recovery. A market mapping needs distinct
+nonblank targets. Bucket tenors increase strictly and the finite signed
+weights include at least one nonzero entry. `VolShift` adds volatility
+points (one adds 0.01 to decimal sigma). Equity and FX move by relative
+percent. `FactorBasis` identifies the reporting currency, covariance horizon
+and both ordered sets of coordinates for risk aggregation. Calibrated and
+forecast covariance matrices retain their original ordered coordinates and
+horizon through serialization. External raw matrices take their declared
+basis from the enclosing configuration or risk request.
+
 ### Errors
 
 The crate defines no root `Error`; fallible entry points return
 `finstack_quant_core::Result`. Two scoped `thiserror` enums exist for domains
-core cannot express: `matching::FactorMatchError` and
+core cannot express: `FactorMatchError` and
 `credit::decomposition::DecompositionError`.
+
+## Dependency assignment
+
+Compile a `MatchingConfig` with `build_matcher(covariance.factor_ids())`.
+Admission checks every declared branch, including shadowed rules and
+authorized proxies. Cascades and trees share a depth limit of 32 and a
+100,000-item budget for nodes, rules, attribute predicates and credit
+loadings. A credit hierarchy counts toward the nesting limit.
+
+`match_factor` returns the ordered exposures and `MatchEvidence` for a hit.
+Cascade and child paths use zero-based indices. Table evidence names the
+first eligible rule and every later overlapping rule for that dependency.
+Credit evidence records the exact issuer ID, any new-issuer proxy source,
+and separate lists for omitted zero and folded loadings. Generic credit
+remains present even at zero. An unknown issuer without authorization
+stops a cascade with `FactorMatchError::UnmatchedCreditIssuer`. A later
+wildcard cannot assign that issuer a loading.
+
+## Factor risk
+
+Pass the weighted sensitivity matrix, covariance, requested measure and
+`FactorBasis` to `decompose_factors`. The basis declares the reporting
+currency, the covariance horizon in years and the ordered coordinates of
+both matrices. Generated matrices also retain their source units. A
+forecast already includes the time scale.
+
+`RiskDecomposition` retains the systematic variance, the derivative of
+variance and the signed variance allocations. A raw amount outside direct
+binary64 representation is stored as `significand × 2^exponent`. Its
+nullable numeric table cell is empty when the amount cannot be represented.
+For one overlay, supply independent net source variances and signed
+position allocations to `apply_residual_contributions`. The currency
+and horizon must match and zero cross-covariance must be explicit.
+Each position can appear once per source. The operation checks the
+combined measure before changing the result, even when every residual is zero.
 
 ## Position risk and historical stress
 
@@ -106,60 +161,64 @@ S_i ≡ β_i^PC · g
       + adder_i
 ```
 
-`g` is a generic (PC) factor common to all issuers, `L_k(·)` are per-bucket
-factors at hierarchy level `k` (e.g. rating → region → sector), and `adder_i`
-is the per-issuer idiosyncratic residual at the calibration anchor. The same
-identity holds for first differences. `decompose_period` is algebraic
-differencing of two snapshots; it does not numerically enforce a tolerance.
-Callers checking the identity typically use absolute tolerance `1e-10`.
-
-Callers pass **decimal** spreads (`0.01` = 100 bp). Calibration and
-`decompose_levels` convert `× 10_000` at entry. Artifact internals, factor
-histories, anchor/decompose outputs, and `Σ` stay in **bp** so they match
-CS01 (P&L per bp). Values that look like bp (e.g. `100.0`) are rejected.
-
-Issuers are classified as either `IssuerBeta` (fits a per-level β) or
-`BucketOnly` (β fixed at `1.0`) according to an `IssuerBetaPolicy` plus
-per-issuer `IssuerBetaOverride` entries. The default policy is
-`GloballyOff`. When `IssuerBeta` is on, OLS uses the **leave-one-out**
-bucket mean so β is not biased toward 1; the stored/peeled factor is the
-**full-bucket** weighted mean so `S_i = β g + Σ β_k L_k + adder` holds.
-
-Bucket means default to **DTS** weights (`SD_years × spread_bp`, Ben Dor /
-Barclays). This is the factor-construction weight for risk forecast and
-contribution. Position exposure remains `β × CS01`; DTS does not replace
-CS01. `BucketWeighting::Equal` is the opt-out for tests and simple books.
+`g` is the supplied generic series. `L_k` is a bucket factor at level
+`k` of the ordered hierarchy, such as rating → region → sector. `adder_i`
+is the final issuer residual. Callers supply decimal spreads in `(-0.5, 2)`,
+where `0.01` means 100 bp. Spreads, changes, factors and adders are measured
+in bp after conversion. Annualized covariance is in bp² per year. Position
+exposure is `β × CS01` in reporting currency per bp.
 
 ### Calibration
 
-`CreditCalibrator::new(config).calibrate(inputs)` runs a deterministic
-sequential peel:
+`CreditCalibrator::new(config).calibrate(inputs)` requires an explicit
+configuration and a complete panel of at least three dates. Supply the same
+nonblank `observation_cut` on `HistoryPanel` and `GenericFactorSeries`. Daily
+observations cover every business day of the registered `daily_calendar`.
+Monthly and quarterly panels omit that calendar, step from the first date
+and preserve month ends. The annualization factors are 252, 12 and 4,
+respectively. The anchor date and issuer spreads must match the last panel
+observation exactly.
 
-1. Classify each issuer (`IssuerBeta` vs `BucketOnly`).
-2. Optionally difference the spread panel into returns (`PanelSpace`).
-3. Inventory hierarchy buckets and fold up under-populated buckets.
-4. **PC peel** — regress each `IssuerBeta` issuer's series on the generic
-   factor; the residual propagates forward.
-5. **Per-level peel** — bucket means become factor returns; `IssuerBeta`
-   issuers fit a per-level β against the bucket factor and the residual
-   propagates.
-6. Adder series → per-issuer idiosyncratic vol through a
-   caller-override → history → bucket-peer-proxy → global-mean → zero cascade.
-7. **Anchor** every factor's level value at `as_of`, applying the same peeling
-   logic to a single observation in level space.
-8. Per-factor variance forecast via the configured `VolModelChoice`:
-   `Sample` (unbiased sample variance) or `Ewma { lambda }` (RiskMetrics
-   exponentially weighted, λ ∈ (0, 1)).
-9. Correlation and covariance per `CovarianceStrategy`:
-   - `Diagonal` — identity ρ, `Σ = diag(σ²)`.
-   - `Ridge { alpha }` — sample ρ (PSD-repaired if needed), `Σ = D·ρ·D + α·I`.
-   - `FullSampleRepaired` (default) — sample ρ repaired via nearest-correlation
-     projection, `Σ = D·ρ_repaired·D`.
-   - `LedoitWolf` — identity-target shrinkage; Σ and ρ both come from the
-     shrunk estimator over complete-case dates.
-10. Assemble `FactorModelConfig` with `MatchingConfig::CreditHierarchical`,
-    build `CreditCalibrationDiagnostics`, and run `CreditFactorModel::validate()`
-    before returning.
+1. Choose levels or consecutive bp changes. Choose equal weights or DTS.
+   Each DTS weight uses a fixed positive supplied spread duration in years
+   times the opening spread for changes or the contemporaneous spread for
+   levels and snapshots. All weights must be finite and positive. With
+   equal weights, missing durations remain absent from the issuer rows.
+2. Supply one positive membership threshold per hierarchy level. Count
+   every issuer in the original bucket, including `BucketOnly` members.
+   Folding a small bucket sets its loading to zero and skips that level.
+   Narrower buckets are assessed independently.
+3. Choose `GloballyOff` to elect unit loadings on the generic and active
+   levels, or `Dynamic` to select issuer fits by history and overrides.
+   Overrides must identify issuers in the observed panel.
+   Fit the generic by centered OLS. Subtract only the applied slope times
+   the factor. In hierarchy order, fit each active slope against the
+   weighted **leave-one-out** mean of pre-step residuals. Apply it to the
+   **inclusive** bucket mean. `TowardOne` shrinks fitted slopes only.
+4. Each fit needs at least three aligned observations. A constant predictor,
+   predictor variance at most `1e-12` times response variance, singleton
+   bucket or unchanged membership from the nearest active ancestor requires
+   explicit `allow_unit_beta_proxy` or calibration fails. The model records
+   loadings, raw fitted slopes and proxy reasons. Fitted diagnostics use
+   the applied residuals, so R² can be negative.
+5. Estimate variance on **changes**, differencing peeled levels once.
+   `Sample` uses demeaned changes and divisor `n−1`. `Ewma` uses a
+   zero-mean second moment with normalized weights proportional to
+   `λ^age`, with `0 < λ < 1`.
+6. An annualized decimal volatility override takes priority, including zero.
+   Otherwise use qualified issuer history, including a measured zero.
+   Singleton self-peeling erases the residual mechanically. For unavailable
+   history, `min_residual_peers` of at least two authorizes the deepest
+   qualifying bucket's arithmetic mean of annualized historical volatilities.
+   Overrides and proxies never enter the pool. A global mean requires
+   `allow_global_residual_proxy` and the same minimum. If no source
+   qualifies, calibration fails.
+7. Choose `Diagonal`, `FullSampleRepaired`, `Ridge` or `LedoitWolf`.
+   The middle two use sample Pearson correlations on positive-variance
+   factors and explicit projection controls. Ridge adds the declared bp²
+   amount to the diagonal. Ledoit–Wolf shrinks toward a scaled identity.
+   The stored covariance determines annual systematic risk, including any
+   regularization. Correlations with a zero-variance factor are undefined.
 
 For a small monthly panel, use one rating bucket and take the last observation
 as the anchor. The two issuers have spread durations of 2.5 and 4 years.
@@ -168,17 +227,19 @@ as the anchor. The two issuers have spread durations of 2.5 and 4 years.
 use std::collections::BTreeMap;
 use finstack_quant_core::types::IssuerId;
 use finstack_quant_factor::credit::calibration::{
-    BucketSizeThresholds, CreditCalibrationConfig, CreditCalibrationInputs, CreditCalibrator,
-    GenericFactorSeries, HistoryPanel, IssuerTagPanel,
+    BetaShrinkage, BucketSizeThresholds, BucketWeighting, CorrelationRepairConfig,
+    CovarianceStrategy, CreditCalibrationConfig, CreditCalibrationInputs, CreditCalibrator,
+    GenericFactorSeries, HistoryPanel, IssuerTagPanel, PanelFrequency, PanelSpace, VolModelChoice,
 };
 use finstack_quant_factor::credit::hierarchy::{
-    CreditHierarchySpec, GenericFactorSpec, HierarchyDimension, IssuerTags,
+    CreditHierarchySpec, GenericFactorSpec, HierarchyDimension, IssuerBetaPolicy, IssuerTags,
 };
 use time::macros::date;
 
 let a = IssuerId::new("A");
 let b = IssuerId::new("B");
 let panel = HistoryPanel {
+    observation_cut: "New York close".into(),
     dates: vec![date!(2024-01-31), date!(2024-02-29), date!(2024-03-31), date!(2024-04-30)],
     spreads: BTreeMap::from([
         (a.clone(), vec![Some(0.0110), Some(0.0115), Some(0.0108), Some(0.0120)]),
@@ -190,6 +251,7 @@ let tags = IssuerTagPanel {
     tags: BTreeMap::from([(a.clone(), ig.clone()), (b.clone(), ig)]),
 };
 let generic = GenericFactorSeries {
+    observation_cut: "New York close".into(),
     spec: GenericFactorSpec { name: "CDX IG 5Y".into(), series_id: "cdx.ig.5y".into() },
     values: vec![0.0090, 0.0095, 0.0092, 0.0100],
 };
@@ -198,7 +260,22 @@ let inputs = CreditCalibrationInputs::from_panel(panel, tags, generic, durations
 let config = CreditCalibrationConfig {
     hierarchy: CreditHierarchySpec { levels: vec![HierarchyDimension::Rating] },
     min_bucket_size_per_level: BucketSizeThresholds { per_level: vec![2] },
-    ..CreditCalibrationConfig::default()
+    policy: IssuerBetaPolicy::GloballyOff,
+    allow_unit_beta_proxy: false,
+    min_residual_peers: None,
+    allow_global_residual_proxy: false,
+    beta_shrinkage: BetaShrinkage::None,
+    use_returns_or_levels: PanelSpace::Returns,
+    panel_frequency: PanelFrequency::Monthly,
+    daily_calendar: None,
+    bucket_weighting: BucketWeighting::Dts,
+    vol_model: VolModelChoice::Sample,
+    covariance_strategy: CovarianceStrategy::FullSampleRepaired,
+    correlation_repair: CorrelationRepairConfig {
+        max_iter: 200,
+        tol: 1e-10,
+        max_distance: 0.25,
+    },
 };
 let model = CreditCalibrator::new(config).calibrate(inputs)?;
 assert_eq!(model.as_of, date!(2024-04-30));
@@ -207,36 +284,22 @@ assert!((model.anchor_state.by_level[0].values["IG"] - 40.0).abs() < 1e-10);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
-`CreditCalibrationConfig::default()` uses `IssuerBetaPolicy::GloballyOff`,
-`VolModelChoice::Sample`, `CovarianceStrategy::FullSampleRepaired`,
-`BetaShrinkage::None`, `PanelSpace::Returns`, `PanelFrequency::Monthly`
-(annualizes with 12), and `BucketWeighting::Dts`. The history panel must be
-a complete regular grid of that frequency with no `None` issuer observations.
-`FullSampleRepaired` rather than `Diagonal` is deliberate: an
-identity-correlation default silently drops cross-factor correlation and
-understates the vol of a correlated long book.
+### Replay and decomposition
 
-Embedded `factor_histories` are dense bp series (no `None → 0.0`) kept as
-calibration provenance. Parametric `sᵀΣs` is the portfolio risk engine.
+Calibrated artifacts preserve the source inputs, settings, method version
+and dense `factor_histories` in the chosen peel space. Restoring an artifact
+checks its current financial state and replays calibrated estimates. An
+externally supplied model has no calibration history to replay.
 
-### Determinism
+`decompose_levels(model, spreads, generic, date, proxies)` applies the frozen
+issuer loadings, tags and folds to the observed population. New issuers
+require a sourced `IssuerProxy` with declared factors and finite loadings.
+DTS snapshots also need a positive duration for each contributor.
 
-Every keyed map is a `BTreeMap`, every iteration order is stable, and
-peer-proxy vol lists are sorted. Two calibrations with byte-identical inputs
-serialize to byte-identical JSON.
-
-### Decomposition
-
-`decompose_levels(model, spreads, generic, date, runtime_tags)` takes a
-calibrated `CreditFactorModel` plus observed issuer spreads at a date and
-returns a `LevelsAtDate` — the generic factor, per-level bucket values, and
-per-issuer adders. Issuers absent from the model can still be decomposed under
-bucket-only semantics by supplying `runtime_tags`.
-
-`decompose_period(levels_t0, levels_t1)` differences two snapshots into a
-`PeriodDecomposition` (`d_generic`, per-level deltas, `d_adder`). The
-linear identity on `ΔS_i` is algebraic when both snapshots share the same
-model vintage and tags; the function does not enforce a numerical tolerance.
+`decompose_period(levels_t0, levels_t1)` requires ordered snapshots on one
+model basis and consistent continuing issuer metadata. It reports bp changes
+for common issuer and bucket keys, entries, exits and membership changes in
+continuing buckets.
 
 The following example loads the crate's calibrated model and reconciles one
 issuer's 12 bp widening over a month, including a 5 bp generic move.
@@ -268,7 +331,7 @@ assert!((period.d_adder[&row.issuer_id]-(0.0)).abs()<1e-10);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
-Failure modes surface through `DecompositionError`: `UnknownIssuer`,
+Failure modes include `DecompositionError` variants `UnknownIssuer`, `InvalidProxy`,
 `MissingTag`, `ModelInconsistent`, `SnapshotShapeMismatch`,
 `DateMismatchInPeriod`, `InvalidDecimalSpread`, and `InvalidDtsWeight`.
 
@@ -292,8 +355,8 @@ in `finstack-quant-portfolio`'s `sensitivity` module
   forecast over a year fraction `t`, `factor_model_at` supplies covariance `t Σ`
   and records `horizon_years = t` on the matching config. Annual issuer
   volatilities stay unchanged. The portfolio engine scales their variances by `t` once.
-- Credit callers pass decimal spreads; internals and `Σ` are bp. DTS weights
-  bucket factors; position exposure is `β × CS01`.
+- Credit spread inputs use decimals. Bucket weights use equal weights or DTS.
+  Position exposure is `β × CS01` and annual covariance is in bp² per year.
 - `decompose_period` is algebraic differencing; it does not enforce `1e-10`.
 - Spec types are `#[serde(deny_unknown_fields)]`; see
   [`docs/SERDE_STABILITY.md`](../../docs/SERDE_STABILITY.md).
@@ -352,6 +415,7 @@ The authoritative contract is
 | Path | Contents |
 |------|----------|
 | [`tests/factor/credit_calibration.rs`](tests/factor/credit_calibration.rs) | Credit calibrator end to end |
+| [`tests/factor/credit_holdout.rs`](tests/factor/credit_holdout.rs) | Frozen loadings, held-out residual moves, singleton peer selection and signed R² |
 | [`tests/factor/credit_decomposition.rs`](tests/factor/credit_decomposition.rs) | Level and period decomposition |
 | [`tests/factor/host_bridges.rs`](tests/factor/host_bridges.rs) | Accessors and labels the Python and WASM bindings call |
 | [`tests/factor/canonical_contract.rs`](tests/factor/canonical_contract.rs) | Serialization matches the checked-in `credit_factor_model.json` and `factor_model_config.json` goldens byte for byte |

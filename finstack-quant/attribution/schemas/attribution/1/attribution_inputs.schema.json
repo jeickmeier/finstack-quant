@@ -296,10 +296,10 @@
       "description": "Per-level minimum-bucket-size thresholds used to gate fold-up of sparse\nhierarchy buckets.",
       "properties": {
         "per_level": {
-          "description": "Threshold per hierarchy level. Levels beyond `per_level.len()` use the\ndefault of 5.",
+          "description": "One strictly positive membership threshold per hierarchy level, in order.",
           "items": {
             "format": "uint",
-            "minimum": 0,
+            "minimum": 1,
             "type": "integer"
           },
           "type": "array"
@@ -327,46 +327,65 @@
     },
     "BumpSizeConfig": {
       "additionalProperties": false,
-      "description": "Per-factor-type bump magnitudes for finite-difference sensitivity engines.\n\nUnknown fields are rejected on deserialization: every field here has a\nserde default, so a typo'd key (e.g. `\"credit_bp\"`) would otherwise be\nsilently dropped and the bump would silently revert to 1.0.",
+      "description": "Explicit finite-difference magnitudes. A supplied ID overrides the asset\nclass. Custom factors always require an ID-specific magnitude.",
       "properties": {
         "credit_bp": {
-          "default": 1.0,
-          "description": "Default credit bump in CDS par-spread basis points: the issuer's stored\npar spreads move by this amount and the hazard curve is re-solved, for\ncurve-mapped and hierarchy credit factors alike (never a\nhazard-intensity bp, which is about `(1 − R)` of a spread bp).",
+          "description": "Basis points of hazard intensity for direct curves or CDS par spread\nfor quote replay and assignment-driven credit. The mapping selects the route.",
+          "exclusiveMinimum": 0.0,
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "equity_pct": {
-          "default": 1.0,
-          "description": "Relative percent bump for equities and commodity price curves (`5.0` moves `80` to `84`).",
+          "description": "Relative percent for equity and commodity prices (5 moves 80 to 84).",
+          "exclusiveMinimum": 0.0,
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "fx_pct": {
-          "default": 1.0,
-          "description": "Relative percent bump for FX spot (`1.0` multiplies spot by `1.01`).",
+          "description": "Relative percent for FX spot (1 multiplies spot by 1.01).",
+          "exclusiveMinimum": 0.0,
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "overrides": {
           "additionalProperties": {
+            "exclusiveMinimum": 0.0,
             "format": "double",
             "type": "number"
           },
           "default": {},
-          "description": "Per-factor overrides that take precedence over factor-type defaults.",
+          "description": "Positive finite magnitudes in the named factors' declared units.",
+          "propertyNames": {
+            "pattern": "\\S"
+          },
           "type": "object"
         },
         "rates_bp": {
-          "default": 1.0,
-          "description": "Default rates bump in basis points.",
+          "description": "Additive basis points for rates and CPI growth.",
+          "exclusiveMinimum": 0.0,
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "vol_points": {
-          "default": 1.0,
-          "description": "Default volatility bump in vol points (`1.0` = one vol point =\n`0.01` absolute vol).",
+          "description": "Additive volatility points (1 adds 0.01 to decimal sigma).",
+          "exclusiveMinimum": 0.0,
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         }
       },
       "type": "object"
@@ -732,29 +751,33 @@
     },
     "CorrelationRepairConfig": {
       "additionalProperties": false,
-      "description": "Controls for nearest-correlation PSD projection under\n[`CovarianceStrategy::FullSampleRepaired`] and [`CovarianceStrategy::Ridge`].",
+      "description": "Controls for nearest-correlation PSD projection under\n[`CovarianceStrategy::FullSampleRepaired`] and [`CovarianceStrategy::Ridge`].\n\nA computed negative pivot or nonzero residual in a discarded block triggers\nprojection. Both input and projected correlations require zero pivot tolerance.\nThe symmetric eigensolver uses binary64 machine epsilon and a 1,000-iteration\nbudget per projection step. Other numerical failures propagate directly.",
       "properties": {
         "max_distance": {
-          "default": 0.25,
           "description": "Maximum allowed Frobenius distance `||rho_repaired - rho_raw||_F`.",
           "format": "double",
           "minimum": 0.0,
           "type": "number"
         },
         "max_iter": {
-          "default": 200,
           "description": "Maximum Higham alternating-projection iterations (must be `>= 1`).",
           "format": "uint",
-          "minimum": 0,
+          "minimum": 1,
           "type": "integer"
         },
         "tol": {
-          "default": 1e-10,
           "description": "Frobenius convergence tolerance in `(0, 1)`.",
+          "exclusiveMaximum": 1.0,
+          "exclusiveMinimum": 0.0,
           "format": "double",
           "type": "number"
         }
       },
+      "required": [
+        "max_iter",
+        "tol",
+        "max_distance"
+      ],
       "type": "object"
     },
     "CovarianceCalibrationDiagnostics": {
@@ -802,6 +825,17 @@
           ],
           "description": "Sample (or repaired) Pearson correlation before diagonal ridge addition."
         },
+        "raw_active_correlation": {
+          "description": "Original Pearson block when projection ran, flattened row-major in covariance\norder restricted to positive standalone variances. This block failed PSD admission.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "repair_applied": {
           "description": "Whether nearest-correlation PSD projection ran on the sample correlation matrix.",
           "type": "boolean"
@@ -811,6 +845,17 @@
           "format": "double",
           "type": [
             "number",
+            "null"
+          ]
+        },
+        "repaired_active_correlation": {
+          "description": "Admitted nearest-correlation iterate, in the same order as `raw_active_correlation`,\nbefore conversion to covariance or any ridge addition.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
             "null"
           ]
         },
@@ -895,7 +940,7 @@
     },
     "CreditCalibrationConfig": {
       "additionalProperties": false,
-      "description": "Configuration for the calibrator.\n\nEvery field has a serde default (see [`Default`]), so a partial JSON\nobject such as `{\"hierarchy\": {...}}` deserializes with the remaining\nfields at their defaults. Unknown fields are still rejected.",
+      "description": "Explicit settings for one complete, aligned calibration panel.\nNo fitting, weighting, variance or covariance method is inferred.",
       "properties": {
         "allow_global_residual_proxy": {
           "default": false,
@@ -909,44 +954,36 @@
         },
         "beta_shrinkage": {
           "$ref": "#/$defs/BetaShrinkage",
-          "default": "none",
           "description": "Optional shrinkage applied to OLS β estimates."
         },
         "bucket_weighting": {
           "$ref": "#/$defs/BucketWeighting",
-          "default": "dts",
-          "description": "Bucket-mean weighting. Default [`BucketWeighting::Dts`].\n\n[`BucketWeighting::Dts`] requires [`super::inputs::CreditCalibrationInputs::spread_durations`]."
+          "description": "Bucket-mean weighting on the declared panel.\n\n[`BucketWeighting::Dts`] requires [`super::inputs::CreditCalibrationInputs::spread_durations`]."
         },
         "correlation_repair": {
           "$ref": "#/$defs/CorrelationRepairConfig",
-          "default": {
-            "max_distance": 0.25,
-            "max_iter": 200,
-            "tol": 1e-10
-          },
           "description": "Nearest-correlation PSD projection limits and maximum distance cap."
         },
         "covariance_strategy": {
           "$ref": "#/$defs/CovarianceStrategy",
-          "default": "full_sample_repaired",
           "description": "Covariance assembly strategy."
+        },
+        "daily_calendar": {
+          "description": "Registry calendar ID for Daily, including holidays and dated exceptions.\nRequired for Daily and absent for Monthly or Quarterly.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "hierarchy": {
           "$ref": "#/$defs/CreditHierarchySpec",
-          "default": {
-            "levels": []
-          },
           "description": "Hierarchy specification (broadest → narrowest)."
         },
         "min_bucket_size_per_level": {
           "$ref": "#/$defs/BucketSizeThresholds",
-          "default": {
-            "per_level": []
-          },
           "description": "Per-level minimum-bucket-size thresholds."
         },
         "min_residual_peers": {
-          "default": null,
           "description": "Minimum qualified own-history peers for residual volatility, at least two.\nOmission disables peer estimates. Bucket search proceeds deepest first.",
           "format": "uint",
           "minimum": 2,
@@ -957,25 +994,33 @@
         },
         "panel_frequency": {
           "$ref": "#/$defs/PanelFrequency",
-          "default": "monthly",
           "description": "Regular observation frequency of the history panel.\n\nDerives the annualization used for variance and Ledoit-Wolf\n(`252` / `12` / `4`). The panel dates must form a complete regular\ngrid of this frequency from `dates[0]`."
         },
         "policy": {
           "$ref": "#/$defs/IssuerBetaPolicy",
-          "default": "globally_off",
           "description": "Issuer-beta classification policy."
         },
         "use_returns_or_levels": {
           "$ref": "#/$defs/PanelSpace",
-          "default": "returns",
           "description": "Whether to differentiate the panel before peeling."
         },
         "vol_model": {
           "$ref": "#/$defs/VolModelChoice",
-          "default": "sample",
           "description": "Vol-model choice for the per-factor variance forecast (sample or EWMA)."
         }
       },
+      "required": [
+        "policy",
+        "hierarchy",
+        "min_bucket_size_per_level",
+        "vol_model",
+        "covariance_strategy",
+        "beta_shrinkage",
+        "use_returns_or_levels",
+        "panel_frequency",
+        "bucket_weighting",
+        "correlation_repair"
+      ],
       "type": "object"
     },
     "CreditCalibrationDiagnostics": {
@@ -1065,7 +1110,7 @@
             "format": "double",
             "type": "number"
           },
-          "description": "Issuer spreads at `as_of` in decimal units (level space).",
+          "description": "Decimal spread levels at `as_of`, exactly equal to each issuer’s final panel observation.",
           "type": "object"
         },
         "generic_factor": {
@@ -1094,7 +1139,7 @@
             "type": "number"
           },
           "default": {},
-          "description": "Option-adjusted spread duration in **years** (`> 0`) per issuer.\n\nRequired when\n[`CreditCalibrationConfig::bucket_weighting`][super::config::CreditCalibrationConfig::bucket_weighting]\nis [`BucketWeighting::Dts`][super::config::BucketWeighting::Dts].\nThe historical peel weights each date by contemporaneous DTS\n(`SD × panel spread_bp` at that date); the anchor uses as-of DTS.\nPersisted on each\n[`IssuerBetaRow`][crate::credit::hierarchy::IssuerBetaRow] so\ndecompose can rebuild DTS from the current spread. The duration is a\nsingle value across the calibration window (no per-date duration\nseries).",
+          "description": "Option-adjusted spread duration in **years** (`> 0`) per issuer.\n\nRequired when\n[`CreditCalibrationConfig::bucket_weighting`][super::config::CreditCalibrationConfig::bucket_weighting]\nis [`BucketWeighting::Dts`][super::config::BucketWeighting::Dts].\nA spread change uses its opening DTS. A level, including the anchor,\nuses DTS on that observation date.\nPersisted on each\n[`IssuerBetaRow`][crate::credit::hierarchy::IssuerBetaRow] so\ndecompose can rebuild DTS from the current spread. The duration is a\nsingle value across the calibration window (no per-date duration\nseries).",
           "type": "object"
         }
       },
@@ -1436,7 +1481,7 @@
               "additionalProperties": false,
               "properties": {
                 "calendar_id": {
-                  "description": "Canonical digest of the actual observed dates and sampling frequency.",
+                  "description": "Canonical digest of the frequency, calendar, observation cut and exact session grid.",
                   "type": "string"
                 },
                 "config": {
@@ -3520,6 +3565,80 @@
         }
       ]
     },
+    "FactorCoordinate": {
+      "description": "Unit of one change on an ordered factor axis.",
+      "oneOf": [
+        {
+          "const": "rates_bp",
+          "description": "One basis point of annual interest rate.",
+          "type": "string"
+        },
+        {
+          "const": "credit_bp",
+          "description": "One basis point of CDS par spread, including issuer assignments.",
+          "type": "string"
+        },
+        {
+          "const": "hazard_bp",
+          "description": "One basis point of native annual hazard intensity at fixed recovery.",
+          "type": "string"
+        },
+        {
+          "const": "inflation_bp",
+          "description": "One basis point of annual CPI growth.",
+          "type": "string"
+        },
+        {
+          "const": "equity_pct",
+          "description": "One percent relative equity spot move.",
+          "type": "string"
+        },
+        {
+          "const": "commodity_pct",
+          "description": "One percent relative commodity price move.",
+          "type": "string"
+        },
+        {
+          "const": "fx_pct",
+          "description": "One percent relative move of the ordered currency pair.",
+          "type": "string"
+        },
+        {
+          "const": "vol_points",
+          "description": "One additive volatility point, equal to 0.01 in decimal sigma.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Named user-defined additive curve coordinate.",
+          "properties": {
+            "custom": {
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "description": "Exact nonblank risk-family name.",
+                  "pattern": "\\S",
+                  "type": "string"
+                },
+                "units": {
+                  "$ref": "#/$defs/BumpUnits",
+                  "description": "Basis points, percentage points, or decimal fraction."
+                }
+              },
+              "required": [
+                "name",
+                "units"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "custom"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "FactorCorrelationMatrix": {
       "additionalProperties": false,
       "description": "Static factor correlation matrix `ρ` derived from the calibrated covariance matrix.\n\n`factor_ids` defines the row/column ordering; `data[i][j]` is\n`Some(ρ_{i, j})` when both axes have strictly positive variance, and `None`\nwhen either axis has zero variance (undefined Pearson correlation).",
@@ -3541,9 +3660,11 @@
         "factor_ids": {
           "description": "Factor IDs in row/column order.",
           "items": {
-            "$ref": "#/$defs/Id"
+            "pattern": "\\S",
+            "type": "string"
           },
-          "type": "array"
+          "type": "array",
+          "uniqueItems": true
         }
       },
       "required": [
@@ -3554,7 +3675,7 @@
     },
     "FactorCovarianceMatrix": {
       "additionalProperties": false,
-      "description": "User-supplied factor covariance matrix with row-major storage.\n\nThe factor ID order is part of the contract: row `i`, column `j`\ncorresponds to `factor_ids[i]` and `factor_ids[j]`.\n\n# Units contract\n\nEntries are **(co)variances of factor moves expressed in each\nfactor's canonical bump unit** — the same unit the sensitivity engines use\nfor deltas (see [`crate::BumpSizeConfig`] / [`crate::FactorType::bump_units`]):\nbasis points for rates/credit/inflation, percent for equity/commodity/FX,\nvol points for volatility. With sensitivities `s` in P&L-per-canonical-unit\nand `Σ` in canonical-unit², `sᵀΣs` gives P&L variance over the matrix horizon.\nCredit calibration produces annual covariance. A forecast matrix already\ncovers the requested year fraction. The credit matching config carries\nthat fraction in `horizon_years` for the residual risk calculation.\nMixing conventions — e.g. a covariance in decimal² (`0.0001²` per bp²)\nagainst per-bp sensitivities — mis-scales portfolio variance by `1e8`.\nThe credit calibrator produces matrices in this convention from the spread\npanel's native units; hand-built matrices must match it.",
+      "description": "Factor covariance matrix with row-major storage.\n\nThe factor ID order is part of the contract: row `i`, column `j`\ncorresponds to `factor_ids[i]` and `factor_ids[j]`.\n\n# Units contract\n\nEntries are **(co)variances of factor moves expressed in each\nfactor's canonical bump unit** — the same unit the sensitivity engines use\nfor deltas (see [`crate::BumpSizeConfig`] / [`crate::FactorType::bump_units`]):\nbasis points for rates/credit/inflation, percent for equity/commodity/FX,\nvol points for volatility. With sensitivities `s` in P&L-per-canonical-unit\nand `Σ` in canonical-unit², `sᵀΣs` gives P&L variance over the matrix horizon.\nCredit calibration produces annual covariance. A forecast matrix already\ncovers the requested year fraction. The credit matching config carries\nthat fraction in `horizon_years` for the residual risk calculation.\nMixing conventions — e.g. a covariance in decimal² (`0.0001²` per bp²)\nagainst per-bp sensitivities — mis-scales portfolio variance by `1e8`.\nThe credit calibrator produces matrices in this convention from the spread\npanel's native units. A calibrated or forecast matrix carries the\noriginating coordinates and horizon through serialization. For external\nmatrices built with [`Self::new`], the caller declares the basis in the\nenclosing [`crate::FactorModelConfig`] or [`crate::FactorBasis`].",
       "properties": {
         "data": {
           "description": "Horizon (co)variances in row-major order, `n * n` entries, each in\nits factors' canonical bump units squared. The matrix is symmetric, so\n`data[i * n + j]` equals `data[j * n + i]`.",
@@ -3565,23 +3686,60 @@
           "type": "array"
         },
         "factor_ids": {
-          "description": "Factor identifiers, in the row and column order of `data`.",
+          "description": "Unique, nonblank factor identifiers in the row and column order of `data`.",
           "items": {
-            "$ref": "#/$defs/Id"
+            "pattern": "\\S",
+            "type": "string"
           },
-          "type": "array"
+          "type": "array",
+          "uniqueItems": true
         },
         "n": {
           "description": "Matrix dimension. Equals `factor_ids.len()`.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
+        },
+        "origin": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FactorCovarianceOrigin"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Present for model-produced covariance. External matrices take their\nbasis from the configuration or risk request."
         }
       },
       "required": [
         "factor_ids",
         "n",
         "data"
+      ],
+      "type": "object"
+    },
+    "FactorCovarianceOrigin": {
+      "additionalProperties": false,
+      "description": "Financial coordinates attached by the producer of a covariance matrix.",
+      "properties": {
+        "covariance_units": {
+          "description": "Units of the ordered factor changes whose covariances are stored.",
+          "items": {
+            "$ref": "#/$defs/FactorCoordinate"
+          },
+          "type": "array"
+        },
+        "horizon_years": {
+          "description": "Year fraction already represented by this matrix.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "horizon_years",
+        "covariance_units"
       ],
       "type": "object"
     },
@@ -3601,8 +3759,9 @@
           "description": "Broad factor classification."
         },
         "id": {
-          "$ref": "#/$defs/Id",
-          "description": "Unique factor identifier."
+          "description": "Unique factor identifier.",
+          "pattern": "\\S",
+          "type": "string"
         },
         "market_mapping": {
           "$ref": "#/$defs/MarketMapping",
@@ -3618,7 +3777,7 @@
     },
     "FactorHistories": {
       "additionalProperties": false,
-      "description": "Embedded time-series of factor **moves in bp**.\n\nThese are the official series for rebuilding vol/correlation and for\nhistorical-simulation factor P&L. Every date is a real observation\n(no `None → 0.0` holes). Under [`PanelSpace::Returns`]\nthe stored values are already period moves; under\n[`PanelSpace::Levels`]\nthey are peeled levels and must be first-differenced before vol or P&L.\n\n`BTreeMap<FactorId, Vec<f64>>` for deterministic serialization. All value\nvectors must have the same length as `dates`.",
+      "description": "Embedded time series of factor levels or moves in bp, in the elected peel space.\n\nThese are the official series for rebuilding vol/correlation and for\nhistorical-simulation factor P&L. Every date is a real observation\n(no `None → 0.0` holes). Under [`PanelSpace::Returns`]\nthe stored values are already period moves; under\n[`PanelSpace::Levels`]\nthey are peeled levels and must be first-differenced before vol or P&L.\n\n`BTreeMap<FactorId, Vec<f64>>` for deterministic serialization. All value\nvectors must have the same length as `dates`.",
       "properties": {
         "dates": {
           "description": "Ordered sequence of observation dates (aligned with value vectors).",
@@ -3658,7 +3817,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional finite-difference bump overrides for sensitivity engines;\n`None` uses [`BumpSizeConfig::default`] (1 bp rates/credit, 1 %\nequity/commodity/FX, one vol point)."
+          "description": "Finite-difference settings. Omit only for workflows without bumping,\nsuch as storing the annual covariance of a calibration."
         },
         "covariance": {
           "$ref": "#/$defs/FactorCovarianceMatrix",
@@ -3671,13 +3830,18 @@
           },
           "type": "array"
         },
+        "horizon_years": {
+          "description": "Finite nonnegative year fraction already represented by the covariance.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
         "matching": {
           "$ref": "#/$defs/MatchingConfig",
           "description": "Declarative dependency-to-factor matching configuration."
         },
         "risk_measure": {
           "$ref": "#/$defs/RiskMeasure",
-          "default": "variance",
           "description": "Risk measure used when aggregating factor sensitivities."
         },
         "unmatched_policy": {
@@ -3695,7 +3859,9 @@
       "required": [
         "factors",
         "covariance",
-        "matching"
+        "matching",
+        "risk_measure",
+        "horizon_years"
       ],
       "type": "object"
     },
@@ -3719,7 +3885,8 @@
               "type": "null"
             }
           ],
-          "description": "Factor assigned at this node when it is a valid classification level."
+          "description": "Factor assigned at this node when it is a valid classification level.",
+          "pattern": "\\S"
         },
         "filter": {
           "$ref": "#/$defs/AttributeFilter",
@@ -3774,7 +3941,23 @@
           "description": "User-defined factor bucket.",
           "properties": {
             "custom": {
-              "type": "string"
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "description": "Nonblank user-defined risk family.",
+                  "pattern": "\\S",
+                  "type": "string"
+                },
+                "units": {
+                  "$ref": "#/$defs/BumpUnits",
+                  "description": "Declared additive curve coordinate, independent of rate-factor settings."
+                }
+              },
+              "required": [
+                "name",
+                "units"
+              ],
+              "type": "object"
             }
           },
           "required": [
@@ -3795,12 +3978,12 @@
           "type": "integer"
         },
         "r_squared": {
-          "description": "In-sample coefficient of determination (R²).",
+          "description": "Application R², one minus the ratio of residual squared errors to centered\nresponse sum of squares. It can be negative. A constant response reports zero.",
           "format": "double",
           "type": "number"
         },
         "residual_std": {
-          "description": "Root mean square of the applied through-origin peel residual\n`y − β x` in basis points of spread move.",
+          "description": "Root mean square of the applied through-origin peel residual\n`y − β x` in basis points in the selected peel space. At a bucket,\n`x` is its inclusive factor, even though fitting excludes this issuer.",
           "format": "double",
           "type": "number"
         }
@@ -3830,6 +4013,12 @@
           "minimum": 0,
           "type": "integer"
         },
+        "member_count": {
+          "description": "Eligible issuer count in this bucket before applying any folds.",
+          "format": "uint",
+          "minimum": 1,
+          "type": "integer"
+        },
         "original_bucket": {
           "description": "Bucket path before the fold-up (e.g. `\"IG.EU.FIN\"`).",
           "type": "string"
@@ -3837,6 +4026,12 @@
         "reason": {
           "description": "Human-readable reason for the fold-up (e.g. `\"fewer than 5 issuers\"`).",
           "type": "string"
+        },
+        "threshold": {
+          "description": "Elected minimum for this level, strictly larger than the observed count.",
+          "format": "uint",
+          "minimum": 2,
+          "type": "integer"
         }
       },
       "required": [
@@ -3844,6 +4039,8 @@
         "level_index",
         "original_bucket",
         "folded_to",
+        "member_count",
+        "threshold",
         "reason"
       ],
       "type": "object"
@@ -4137,6 +4334,11 @@
       "additionalProperties": false,
       "description": "Generic (PC) factor reference and aligned values.",
       "properties": {
+        "observation_cut": {
+          "description": "Nonblank source cut identifier shared by all aligned series (for example, \"16:00 America/New_York\").",
+          "pattern": "\\S",
+          "type": "string"
+        },
         "spec": {
           "$ref": "#/$defs/GenericFactorSpec",
           "description": "Reference (name + series_id) embedded into the artifact."
@@ -4151,6 +4353,7 @@
         }
       },
       "required": [
+        "observation_cut",
         "spec",
         "values"
       ],
@@ -4404,6 +4607,11 @@
           },
           "type": "array"
         },
+        "observation_cut": {
+          "description": "Nonblank source cut identifier shared by all aligned series (for example, \"16:00 America/New_York\").",
+          "pattern": "\\S",
+          "type": "string"
+        },
         "spreads": {
           "additionalProperties": {
             "items": {
@@ -4420,6 +4628,7 @@
         }
       },
       "required": [
+        "observation_cut",
         "dates",
         "spreads"
       ],
@@ -4581,11 +4790,11 @@
       ]
     },
     "IssuerBetaMode": {
-      "description": "Resolved regression mode stored in the calibrated artifact.\n\nA `BucketOnly` issuer's betas are all 1.0 and carry no fit statistics.",
+      "description": "Resolved regression mode stored in the calibrated artifact.\n\nA `BucketOnly` issuer uses unit loadings on active factors and has no fit statistics.",
       "oneOf": [
         {
           "const": "issuer_beta",
-          "description": "Per-issuer OLS beta was estimated.",
+          "description": "Attempt per-issuer OLS. An unavailable fit needs an authorized unit proxy.",
           "type": "string"
         },
         {
@@ -4626,7 +4835,7 @@
               "additionalProperties": false,
               "properties": {
                 "min_history": {
-                  "description": "Minimum number of monthly return observations needed to attempt OLS.\n\nDefault is 24 months.",
+                  "description": "Minimum observations in the elected panel space for automatic issuer fitting.\nCounts levels or consecutive changes at the chosen frequency. Each fitted\ncoefficient also requires at least three identifiable paired observations.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
@@ -4635,7 +4844,7 @@
                   "additionalProperties": {
                     "$ref": "#/$defs/IssuerBetaOverride"
                   },
-                  "description": "Per-issuer overrides that can force or suppress per-issuer regression.\n\nKeys without an entry default to [`IssuerBetaOverride::Auto`].",
+                  "description": "Per-issuer overrides that can force or suppress per-issuer regression.\n\nKeys must identify observed panel issuers. Other observed issuers\nuse [`IssuerBetaOverride::Auto`].",
                   "type": "object"
                 }
               },
@@ -4678,7 +4887,7 @@
         },
         "betas": {
           "$ref": "#/$defs/IssuerBetas",
-          "description": "Factor beta loadings (all `1.0` for `BucketOnly` issuers).\n\nFor `IssuerBeta` mode, each level loading is the with-intercept OLS\nslope of the issuer residual on the **leave-one-out** bucket mean.\nPeel and stored factor histories use the **full-bucket** mean, so\nthe level identity `S_i = β g + Σ β_k L_k + adder` has no drift term."
+          "description": "Applied loadings after optional shrinkage. Folded levels have zero\nloading, and active `BucketOnly` factors have unit loading. Fitted\nlevel slopes use centered OLS against the **leave-one-out** bucket\nmean. The peel subtracts the applied loading times the **inclusive**\nfactor, retaining any intercept in the residual."
         },
         "fit_quality": {
           "anyOf": [
@@ -4721,9 +4930,12 @@
           "description": "Resolved regression mode for this issuer."
         },
         "spread_duration": {
-          "description": "Option-adjusted spread duration in **years** used for DTS weights.\n\nCalibration persists the caller-supplied duration. Decompose rebuilds\n`DTS = spread_duration × current_spread_bp` when the artifact was\ncalibrated with [`BucketWeighting::Dts`].\nEqual-weighted artifacts still store the supplied duration (or `1.0`\nwhen none was given); it is not used at peel time.",
+          "description": "Option-adjusted spread duration in **years** used for DTS weights.\n\nCalibration persists the caller-supplied duration. Decompose rebuilds\n`DTS = spread_duration × current_spread_bp` when the artifact was\ncalibrated with [`BucketWeighting::Dts`].\nDTS requires a positive duration. Equal weights preserve a supplied\nduration and report `None` when no duration was observed.",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "tags": {
           "$ref": "#/$defs/IssuerTags",
@@ -4739,8 +4951,7 @@
         "adder_at_anchor",
         "adder_vol_annualized",
         "adder_vol_source",
-        "level_fit_quality",
-        "spread_duration"
+        "level_fit_quality"
       ],
       "type": "object"
     },
@@ -4932,8 +5143,9 @@
           "description": "Dependency-side filter."
         },
         "factor_id": {
-          "$ref": "#/$defs/Id",
-          "description": "Factor assigned when both filters match."
+          "description": "Factor assigned when both filters match.",
+          "pattern": "\\S",
+          "type": "string"
         }
       },
       "required": [
@@ -5310,8 +5522,42 @@
       "description": "How a factor movement translates to market-data perturbations.",
       "oneOf": [
         {
+          "const": "assignment_credit",
+          "description": "Issuer loadings applied to CDS par-spread exposures, in bp.\nThe matcher supplies each position's issuer curve and loading.",
+          "type": "string"
+        },
+        {
           "additionalProperties": false,
-          "description": "Parallel shift to one or more curves.",
+          "description": "Parallel CDS par-spread quote shift in bp followed by recalibration.",
+          "properties": {
+            "credit_spread": {
+              "additionalProperties": false,
+              "properties": {
+                "curve_ids": {
+                  "description": "Exact hazard-curve IDs with qualified CDS quote replay inputs.",
+                  "items": {
+                    "pattern": "\\S",
+                    "type": "string"
+                  },
+                  "minItems": 1,
+                  "type": "array",
+                  "uniqueItems": true
+                }
+              },
+              "required": [
+                "curve_ids"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "credit_spread"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Parallel shift to one or more curves. For credit factors the shock\nmoves native annual hazard intensity in bp and holds recovery fixed.",
           "properties": {
             "curve_parallel": {
               "additionalProperties": false,
@@ -5319,9 +5565,12 @@
                 "curve_ids": {
                   "description": "Curves bumped by the factor.",
                   "items": {
-                    "$ref": "#/$defs/Id"
+                    "pattern": "\\S",
+                    "type": "string"
                   },
-                  "type": "array"
+                  "minItems": 1,
+                  "type": "array",
+                  "uniqueItems": true
                 },
                 "units": {
                   "$ref": "#/$defs/BumpUnits",
@@ -5342,17 +5591,18 @@
         },
         {
           "additionalProperties": false,
-          "description": "Bucketed curve shift with tenor weights.",
+          "description": "Bucketed curve shift with tenor weights. For credit factors the\ncoordinate is native annual hazard intensity in bp.",
           "properties": {
             "curve_bucketed": {
               "additionalProperties": false,
               "properties": {
                 "curve_id": {
-                  "$ref": "#/$defs/Id",
-                  "description": "Curve receiving the bucketed bump."
+                  "description": "Curve receiving the bucketed bump.",
+                  "pattern": "\\S",
+                  "type": "string"
                 },
                 "tenor_weights": {
-                  "description": "`(tenor_years, weight)` pairs describing the bucketed shift.\n\nWeights are typically chosen to sum to `1.0` across the buckets used\nby the factor so that the factor move preserves the intended overall\nshock size while localizing it along the tenor axis.",
+                  "description": "`(tenor_years, weight)` pairs describing the bucketed shift.\n\nSupply strictly increasing finite source coordinates and finite\nsigned weights, with at least one nonzero weight. The engine\npreserves the supplied weights, including any net slope exposure.",
                   "items": {
                     "maxItems": 2,
                     "minItems": 2,
@@ -5368,6 +5618,7 @@
                     ],
                     "type": "array"
                   },
+                  "minItems": 1,
                   "type": "array"
                 }
               },
@@ -5393,9 +5644,12 @@
                 "tickers": {
                   "description": "Tickers moved by the factor.",
                   "items": {
+                    "pattern": "\\S",
                     "type": "string"
                   },
-                  "type": "array"
+                  "minItems": 1,
+                  "type": "array",
+                  "uniqueItems": true
                 }
               },
               "required": [
@@ -5444,26 +5698,24 @@
         },
         {
           "additionalProperties": false,
-          "description": "Volatility shift.",
+          "description": "Additive annual volatility points (1 adds 0.01 to decimal sigma).",
           "properties": {
             "vol_shift": {
               "additionalProperties": false,
               "properties": {
-                "units": {
-                  "$ref": "#/$defs/BumpUnits",
-                  "description": "Volatility factors use `Percent` as absolute percentage points\n(`1` shifts decimal volatility from `0.20` to `0.21`)."
-                },
                 "vol_surface_ids": {
                   "description": "Volatility surfaces moved by the factor.",
                   "items": {
+                    "pattern": "\\S",
                     "type": "string"
                   },
-                  "type": "array"
+                  "minItems": 1,
+                  "type": "array",
+                  "uniqueItems": true
                 }
               },
               "required": [
-                "vol_surface_ids",
-                "units"
+                "vol_surface_ids"
               ],
               "type": "object"
             }
@@ -5766,7 +6018,7 @@
       "oneOf": [
         {
           "const": "daily",
-          "description": "One observation per business day (Monday–Friday; market holidays may\nbe absent). Annualizes with the market-standard 252.\n\nThe grid check accepts any strictly increasing weekday series whose\nconsecutive gaps are at most 7 calendar days, tolerating weekends and\nholiday closures up to a full week. It does not attempt to distinguish\na weekly weekday series from a daily one — the frequency label is a\ncaller contract, and mislabeling it mis-scales every annualized\nvariance by the ratio of true to declared periods per year.",
+          "description": "One observation per session in the explicit daily calendar.\nAnnualizes with 252. Missing sessions or observations on closed\ndates are invalid, including within short gaps.",
           "type": "string"
         },
         {
@@ -5782,7 +6034,7 @@
       ]
     },
     "PanelSpace": {
-      "description": "Whether the calibrator works in price-difference (return) or raw-level space.\n\n`Returns` (the default) matches the spec's reference math: `r_i(t) =\nS_i(t) - S_i(t-1)` and the generic factor is differenced the same way.",
+      "description": "Whether the calibrator works in price-difference (return) or raw-level space.\n\n`Returns` matches the spec's reference math: `r_i(t) =\nS_i(t) - S_i(t-1)` and the generic factor is differenced the same way.",
       "oneOf": [
         {
           "const": "returns",
@@ -6707,7 +6959,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Aggregate exposures using Value at Risk at a fixed one-sided loss confidence level.\n\nThis assumes the downstream aggregation engine is interpreting the factor\nmodel as a parametric, one-period loss distribution rather than a full\nhistorical or Monte Carlo simulation.\n\n# Sign convention\n\nVaR is reported as a **negative** number on the P&L axis: for a long-risk\nportfolio, `total_risk` at 99% is approximately `-sigma * z_{0.99}`.\nFactor contributions carry the same sign as the total. Downstream\naggregators and visualizations rely on this convention.",
+          "description": "Aggregate exposures using Value at Risk at a fixed one-sided loss confidence level.\n\nThis assumes the downstream aggregation engine is interpreting the factor\nmodel as a parametric, one-period loss distribution rather than a full\nhistorical or Monte Carlo simulation.\n\n# Sign convention\n\nVaR is reported as a **negative** number on the P&L axis: for a long-risk\nportfolio, `total_risk` at 99% is approximately `-sigma * z_{0.99}`.\nContributions retain their signs. A hedge may contribute positive\nP&L against the negative total.",
           "properties": {
             "var": {
               "additionalProperties": false,
@@ -7450,7 +7702,7 @@
       ]
     },
     "VolModel": {
-      "description": "Volatility model for a systematic factor or an issuer's idiosyncratic adder.\n\nThe `Sample` variant stores a single variance estimate; `Ewma` additionally\npersists the smoothing parameter used at calibration time.",
+      "description": "Volatility model for a systematic factor or an issuer's idiosyncratic adder.\n\nBoth variants hold annual variance in bp². The source settings record\nthe smoothing parameter of a calibrated EWMA estimate.",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -7560,13 +7812,13 @@
     },
     "VolState": {
       "additionalProperties": false,
-      "description": "Complete vol state for all factors and all issuers at the calibration date.\n\nRecords unregularized per-factor variance estimates and drives per-issuer\nidiosyncratic volatility forecasts. Systematic covariance forecasts scale\nthe calibrated covariance, preserving the selected covariance estimator.",
+      "description": "Complete vol state for all factors and all issuers at the calibration date.\n\nRecords the annual variance on the final systematic covariance diagonal\nand the annual issuer residual variance. Standalone marginal estimates\nbefore regularization belong to [`CovarianceCalibrationDiagnostics`].",
       "properties": {
         "factors": {
           "additionalProperties": {
             "$ref": "#/$defs/VolModel"
           },
-          "description": "EWMA or sample vol model for each systematic factor.\n\nKeys are factor IDs from [`crate::FactorModelConfig`].\n`BTreeMap` for deterministic serialization order.",
+          "description": "Final annual variance in bp² for each systematic factor. The tag records\nthe elected marginal estimator, even when Ridge or Ledoit-Wolf changes the variance.\n\nKeys are factor IDs from [`crate::FactorModelConfig`].\n`BTreeMap` for deterministic serialization order.",
           "type": "object"
         },
         "idiosyncratic": {

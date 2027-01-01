@@ -740,6 +740,8 @@ def _factor_cases() -> dict[str, Callable[[], Any]]:
     parametric = {"kind": "parametric", "weights": [1.0, 2.0], "covariance": [[0.04, 0.01], [0.01, 0.09]]}
     decomposition = lambda: (  # noqa: E731
         factor_risk.position_risk_report({
+            "horizon_years": 1.0,
+            "units": "USD",
             "position_ids": ["A", "B"],
             "confidence": 0.95,
             "source": parametric,
@@ -1359,17 +1361,25 @@ def test_boolean_control_cannot_set_a_budget_threshold() -> None:
     import numpy as np
 
     decomposition = factor_risk.position_risk_report({
+        "horizon_years": 1.0,
+        "units": "USD",
         "position_ids": ["A"],
         "confidence": 0.95,
         "source": {"kind": "parametric", "weights": [1.0], "covariance": [[0.04]]},
     }).decomposition
     for flag in (True, np.bool_(True)):
         with pytest.raises(TypeError, match="bool"):
-            factor_risk.PositionRiskBudget([1.0], utilization_threshold=flag)
+            factor_risk.PositionRiskBudget({"A": 1.0}, utilization_threshold=flag)
         with pytest.raises(TypeError, match="bool"):
             factor_risk.evaluate_risk_budget(["A"], [1.0], [1.0], 1.0, flag)
         with pytest.raises(TypeError, match="bool"):
-            factor_risk.evaluate_risk_budget_from_decomposition(decomposition, [1.0], flag)
+            factor_risk.evaluate_risk_budget(["A"], [-1.0], [1.0], -1.0, flag)
+        with pytest.raises(TypeError, match="bool"):
+            factor_risk.evaluate_risk_budget_from_decomposition(decomposition, {"A": 1.0}, flag)
+    # A numeric 1.0 threshold accepts exact equality at full consumption.
+    control = factor_risk.evaluate_risk_budget(["A"], [-1.0], [1.0], -1.0, 1.0)
+    assert control.positions[0].utilization == 1.0
+    assert control.has_breach is False
 
 
 def test_direct_svi_requires_a_nonnegative_quote_error_budget() -> None:

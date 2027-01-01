@@ -1,5 +1,6 @@
 /** Goldens for the `models.factor` namespace. */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import init, { models } from '../../finstack-quant-wasm/index.js';
 import { load, wasmModule } from './goldens.mjs';
@@ -9,7 +10,7 @@ await init({ module_or_path: wasmModule() });
 const { credit, risk } = models.factor;
 const reference = load('models/risk_budget.json');
 const levels = load('models/credit_levels.json');
-const TARGETS = [0.5, 0.5];
+const TARGETS = { A: 0.5, B: 0.5 };
 
 const near = (actual, expected, label) =>
   assert.ok(
@@ -35,6 +36,8 @@ test('risk budget of a two-position normal portfolio', () => {
   const { decomposition } = risk.positionRiskReport({
     position_ids: ['A', 'B'],
     confidence: 0.95,
+    horizon_years: 1,
+    units: 'returns',
     source: {
       kind: 'parametric',
       weights: [0.6, 0.4],
@@ -56,9 +59,9 @@ test('risk budget of a two-position normal portfolio', () => {
   for (const threshold of [1.1, 1.2]) {
     assertBudget(risk.evaluateRiskBudgetFromDecomposition(decomposition, TARGETS, threshold));
   }
-  const components = reference.positions.map((row) => row.actual_component_var);
+  const components = ['A', 'B'].map((id) => risk.positionComponentVar(decomposition, id));
   assertBudget(
-    risk.evaluateRiskBudget(['A', 'B'], components, TARGETS, reference.portfolio_var, 1.2)
+    risk.evaluateRiskBudget(['A', 'B'], components, [0.5, 0.5], decomposition.portfolio_var, 1.2)
   );
 });
 
@@ -148,3 +151,48 @@ for (const [expected, strategy] of levels.cases.flatMap((c) => strategies.map((s
     }
   });
 }
+
+test('canonical credit replay matches NumPy', () => {
+  const { replay: expected } = load('models/credit_factor.json');
+  const raw = readFileSync(
+    new URL(
+      '../../finstack-quant/factor/tests/data/canonical/credit_factor_model.json',
+      import.meta.url
+    ),
+    'utf8'
+  );
+  const model = credit.CreditFactorModel.fromJson(raw);
+  const forecast = new credit.FactorCovarianceForecast(model);
+  const compare = (actual, target, bound) => {
+    assert.equal(actual.length, target.length);
+    target.forEach((value, i) =>
+      assert.ok(Math.abs(actual[i] - value) <= bound, `entry ${i}: ${actual[i]} vs ${value}`)
+    );
+  };
+  try {
+    const payload = JSON.parse(model.toJson());
+    assert.ok(payload.source.calibrated_v1);
+    assert.deepEqual(model.issuerIds(), expected.issuer_ids);
+    assert.deepEqual(model.factorIds(), expected.factor_ids);
+    assert.equal(payload.issuer_betas.length, expected.betas.length);
+    payload.issuer_betas.forEach(({ betas }, i) =>
+      compare([betas.pc, ...betas.levels], expected.betas[i], expected.beta_abs)
+    );
+    const { pc, by_level: byLevel } = payload.anchor_state;
+    const anchors = byLevel.flatMap(({ values }) =>
+      Object.keys(values)
+        .sort()
+        .map((key) => values[key])
+    );
+    compare([pc, ...anchors], expected.anchors_bp, expected.anchor_abs_bp);
+    compare(forecast.covarianceAt(0.25).data, expected.quarter_bp2, expected.covariance_abs_bp2);
+    payload.factor_histories.values['credit::generic'][0] = 0.5;
+    assert.throws(
+      () => credit.CreditFactorModel.fromJson(JSON.stringify(payload)),
+      /disagrees with its recorded calibration/
+    );
+  } finally {
+    forecast.free();
+    model.free();
+  }
+});

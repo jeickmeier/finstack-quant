@@ -118,7 +118,6 @@ import type {
   PositionEsContribution,
   PositionFactorContribution,
   PositionRiskDecomposition,
-  PositionRiskReport,
   PositionRiskRequest,
   PositionVarContribution,
   RiskDecomposition,
@@ -759,7 +758,6 @@ export type {
   PositionEsContribution,
   PositionFactorContribution,
   PositionRiskDecomposition,
-  PositionRiskReport,
   PositionRiskRequest,
   PositionVarContribution,
   RiskDecomposition,
@@ -1035,6 +1033,15 @@ export type PositionBudgetEntry = NonFiniteNumbers<generated.factor.PositionBudg
 export type RiskBudgetResult = WithFields<
   generated.factor.RiskBudgetResult,
   { positions: PositionBudgetEntry[] }
+>;
+
+/**
+ * Position risk with numeric budget utilization, including NaN and signed infinity.
+ * The serialized JSON contract retains its string sentinels.
+ */
+export type PositionRiskReport = WithFields<
+  generated.factor.PositionRiskReport,
+  { budget: RiskBudgetResult | null }
 >;
 
 

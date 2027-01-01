@@ -1199,6 +1199,7 @@ dependencies = [
  "finstack-quant-core",
  "finstack-quant-test-utils",
  "jsonschema",
+ "num-rational",
  "proptest",
  "schemars",
  "serde",

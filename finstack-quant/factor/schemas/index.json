@@ -2,7 +2,7 @@
   "artifacts": [
     {
       "$id": "https://finstack_quant.dev/schemas/factor_model/1/credit_calibration_config.schema.json",
-      "bytes": 18536,
+      "bytes": 18758,
       "kind": "component",
       "path": "schemas/factor_model/1/credit_calibration_config.schema.json",
       "summary": "Estimator choice and bounds for credit factor calibration.",
@@ -11,7 +11,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/factor_model/1/credit_calibration_inputs.schema.json",
-      "bytes": 8346,
+      "bytes": 8934,
       "kind": "component",
       "path": "schemas/factor_model/1/credit_calibration_inputs.schema.json",
       "summary": "Observed spread panel feeding credit factor calibration.",
@@ -20,7 +20,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/factor_model/1/credit_factor_model.schema.json",
-      "bytes": 119757,
+      "bytes": 128296,
       "kind": "input",
       "path": "schemas/factor_model/1/credit_factor_model.schema.json",
       "summary": "Calibrated credit factor hierarchy, loadable as pricing input.",
@@ -29,7 +29,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/factor_model/1/factor_model_config.schema.json",
-      "bytes": 65459,
+      "bytes": 71888,
       "kind": "input",
       "path": "schemas/factor_model/1/factor_model_config.schema.json",
       "summary": "Factor definitions, matchers and covariance settings.",
@@ -38,7 +38,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/factor_model/1/levels_at_date.schema.json",
-      "bytes": 7781,
+      "bytes": 7880,
       "kind": "component",
       "path": "schemas/factor_model/1/levels_at_date.schema.json",
       "summary": "Snapshot of all hierarchy-level factor values at a single date, produced from observed issuer spreads.",
@@ -56,7 +56,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/factor_model/1/period_decomposition.schema.json",
-      "bytes": 6804,
+      "bytes": 6863,
       "kind": "output",
       "path": "schemas/factor_model/1/period_decomposition.schema.json",
       "summary": "Difference between two `LevelsAtDate` snapshots.",
@@ -65,7 +65,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/factor_model/1/position_risk_decomposition.schema.json",
-      "bytes": 9222,
+      "bytes": 10052,
       "kind": "output",
       "path": "schemas/factor_model/1/position_risk_decomposition.schema.json",
       "summary": "Complete position-level risk decomposition of a portfolio.",
@@ -74,7 +74,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/factor_model/1/position_risk_report.schema.json",
-      "bytes": 23425,
+      "bytes": 26293,
       "kind": "output",
       "path": "schemas/factor_model/1/position_risk_report.schema.json",
       "summary": "Position VaR/ES decomposition with its optional risk budget and tail stress attribution.",
@@ -83,7 +83,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/factor_model/1/position_risk_request.schema.json",
-      "bytes": 5434,
+      "bytes": 6159,
       "kind": "input",
       "path": "schemas/factor_model/1/position_risk_request.schema.json",
       "summary": "One position risk report request: position ids, confidence, a parametric or historical source and an optional budget.",
@@ -92,7 +92,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/factor_model/1/risk_budget_result.schema.json",
-      "bytes": 5202,
+      "bytes": 5938,
       "kind": "output",
       "path": "schemas/factor_model/1/risk_budget_result.schema.json",
       "summary": "Result of comparing actual risk decomposition against a risk budget.",
@@ -101,7 +101,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/factor_model/1/risk_decomposition.schema.json",
-      "bytes": 15267,
+      "bytes": 43191,
       "kind": "output",
       "path": "schemas/factor_model/1/risk_decomposition.schema.json",
       "summary": "Portfolio-level decomposition of total risk across common factors and residuals.",
@@ -110,7 +110,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/factor_model/1/sensitivity_matrix_json.schema.json",
-      "bytes": 22483,
+      "bytes": 24573,
       "kind": "output",
       "path": "schemas/factor_model/1/sensitivity_matrix_json.schema.json",
       "summary": "Canonical wire form of a factor-sensitivity matrix, shared by both hosts.",
@@ -119,7 +119,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/factor_model/1/stress_attribution.schema.json",
-      "bytes": 6339,
+      "bytes": 7175,
       "kind": "output",
       "path": "schemas/factor_model/1/stress_attribution.schema.json",
       "summary": "Per-position attribution of portfolio losses in tail scenarios.",

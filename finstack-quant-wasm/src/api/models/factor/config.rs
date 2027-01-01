@@ -7,15 +7,15 @@
 use crate::utils::input::{
     from_js_json, js_square_matrix, js_string, js_string_seq, opt_from_js_json,
 };
-use crate::utils::{to_js_err, to_js_value};
+use crate::utils::{keyed_result, to_js_err, to_js_value};
 use finstack_quant_factor::{FactorCovarianceMatrix, FactorId, FactorModelConfig};
 use wasm_bindgen::prelude::*;
 
 /// Build a checked covariance matrix and infer its dimension from the factor IDs.
-/// @param factorIds - Unique factor identifiers in row and column order.
+/// @param factorIds - Unique nonblank factor identifiers in row and column order.
 /// @param data - Covariance over a common horizon in canonical bump units as nested square rows or flat row-major entries in factor order. Credit calibration uses one year and a forecast covers the requested year fraction.
-/// @returns The canonical matrix with factor_ids, inferred dimension n and flat row-major data.
-/// @throws TypeError for malformed arrays and FinstackError for invalid dimensions, duplicate IDs, nonfinite entries, asymmetry or failure of positive semidefiniteness.
+/// @returns The canonical matrix with factor_ids, inferred dimension n and flat row-major data. Supply horizon and units when using this external matrix. Calibrated and forecast matrices carry `origin` with their horizon and ordered covariance units.
+/// @throws TypeError for malformed arrays and FinstackError for invalid dimensions, blank or duplicate IDs, nonfinite entries, asymmetry or failure of the zero-tolerance PSD check in correlation units.
 #[wasm_bindgen(js_name = factorCovarianceMatrix, unchecked_return_type = "FactorCovarianceMatrix")]
 pub fn factor_covariance_matrix(
     #[wasm_bindgen(js_name = "factorIds", unchecked_param_type = "string[]")] factor_ids: JsValue,
@@ -28,12 +28,48 @@ pub fn factor_covariance_matrix(
     to_js_value(&matrix)
 }
 
+/// Bind a nonblank factor ID to a compatible market mapping.
+/// @param id - Unique, exact identifier in covariance order.
+/// @param factorType - Class determining the economic unit of the shock, including explicit units for a custom factor.
+/// @param marketMapping - Market targets in the declared coordinate. Credit curve mappings move native hazard rates. Use `{credit_spread:{curve_ids}}` for CDS quote replay or `"assignment_credit"` for issuer loadings.
+/// @param description - Optional display text. Omission leaves the definition undescribed.
+/// @returns A validated factor definition for a model configuration.
+/// @throws TypeError for malformed arguments and FinstackError for incompatible mappings or invalid targets.
+#[wasm_bindgen(js_name = factorDefinition, unchecked_return_type = "FactorDefinition")]
+pub fn factor_definition(
+    #[wasm_bindgen(unchecked_param_type = "string")] id: JsValue,
+    #[wasm_bindgen(
+        js_name = "factorType",
+        unchecked_param_type = "generated.factor.FactorType"
+    )]
+    factor_type: JsValue,
+    #[wasm_bindgen(
+        js_name = "marketMapping",
+        unchecked_param_type = "generated.factor.MarketMapping"
+    )]
+    market_mapping: JsValue,
+    #[wasm_bindgen(unchecked_optional_param_type = "string")] description: Option<JsValue>,
+) -> Result<JsValue, JsValue> {
+    let definition = finstack_quant_factor::FactorDefinition {
+        id: FactorId::new(js_string(&id, "id")?),
+        factor_type: crate::utils::wire::js_wire(&factor_type, "factorType")?,
+        market_mapping: crate::utils::wire::js_wire(&market_mapping, "marketMapping")?,
+        description: description
+            .as_ref()
+            .map(|d| js_string(d, "description"))
+            .transpose()?,
+    };
+    definition.validate_mapping().map_err(to_js_err)?;
+    to_js_value(&definition)
+}
+
 /// Assemble and validate a factor-model configuration from its parts.
 /// @param factors - `FactorDefinition` objects in covariance order.
 /// @param covariance - `FactorCovarianceMatrix` whose factor ids equal the factors' ids in order.
 /// @param matching - Matcher in its wire form, e.g. `{ mapping_table: [{ factor_id, attribute_filter: {}, dependency_filter: {} }] }`.
-/// @param riskMeasure - Reported risk measure (`"variance"`, `"volatility"`, VaR or ES object); omitted uses variance.
-/// @param bumpConfig - Per-asset-class bump sizes; omitted bumps one unit of each factor.
+/// @param riskMeasure - Reported risk measure (`"variance"`, `"volatility"`, VaR or ES object).
+/// @param horizonYears - Finite nonnegative year fraction covered by the supplied covariance. Zero horizon requires zero covariance.
+/// @param bumpConfig - Explicit positive finite magnitudes by asset class or factor. Required for each active finite difference.
 /// @param unmatchedPolicy - `"strict"` or `"warn"` for a dependency no factor matches; omitted is `"strict"`.
 /// @returns The validated `FactorModelConfig` as a plain object.
 /// @throws FinstackError (kind `validation`) when an input does not decode or the configuration is inconsistent.
@@ -43,7 +79,8 @@ pub fn factor_covariance_matrix(
 /// * `factors` - Factor definitions in covariance order.
 /// * `covariance` - Factor covariance matrix.
 /// * `matching` - Matcher configuration.
-/// * `risk_measure` - Optional risk measure (variance when omitted).
+/// * `risk_measure` - Explicit risk measure.
+/// * `horizon_years` - Year fraction covered by the covariance.
 /// * `bump_config` - Optional bump sizes.
 /// * `unmatched_policy` - Optional unmatched-dependency policy.
 ///
@@ -57,9 +94,11 @@ pub fn factor_model_config(
     #[wasm_bindgen(unchecked_param_type = "generated.factor.MatchingConfig")] matching: JsValue,
     #[wasm_bindgen(
         js_name = "riskMeasure",
-        unchecked_optional_param_type = "generated.factor.RiskMeasure | null"
+        unchecked_param_type = "generated.factor.RiskMeasure"
     )]
-    risk_measure: Option<JsValue>,
+    risk_measure: JsValue,
+    #[wasm_bindgen(js_name = "horizonYears", unchecked_param_type = "number")]
+    horizon_years: JsValue,
     #[wasm_bindgen(
         js_name = "bumpConfig",
         unchecked_optional_param_type = "BumpSizeConfig | null"
@@ -75,12 +114,13 @@ pub fn factor_model_config(
         from_js_json(&factors, "factors")?,
         from_js_json(&covariance, "covariance")?,
         from_js_json(&matching, "matching")?,
-        opt_from_js_json(risk_measure.as_ref(), "riskMeasure")?.unwrap_or_default(),
+        crate::utils::wire::js_wire(&risk_measure, "riskMeasure")?,
         opt_from_js_json(bump_config.as_ref(), "bumpConfig")?,
-        opt_from_js_json(unmatched_policy.as_ref(), "unmatchedPolicy")?,
+        crate::utils::wire::js_opt_wire(unmatched_policy.as_ref(), "unmatchedPolicy")?,
+        crate::utils::input::js_f64(&horizon_years, "horizonYears")?,
     )
     .map_err(to_js_err)?;
-    to_js_value(&config)
+    keyed_result(&config)
 }
 
 /// Variance of one factor in a factor covariance matrix.
@@ -132,7 +172,7 @@ pub fn factor_covariance(
 /// @param matrix - `FactorCovarianceMatrix` object or JSON (`factor_ids`, dimension `n`, row-major `data`).
 /// @param lhs - First factor identifier, exactly as listed in `factor_ids`.
 /// @param rhs - Second factor identifier, exactly as listed in `factor_ids`.
-/// @returns The correlation of the two factors, from -1 through 1; 0 when either has zero variance.
+/// @returns The correlation of the two factors, from -1 through 1, or `undefined` when either has zero variance.
 ///
 /// # Errors
 ///
@@ -143,7 +183,7 @@ pub fn factor_correlation(
     #[wasm_bindgen(unchecked_param_type = "FactorCovarianceMatrix | string")] matrix: JsValue,
     #[wasm_bindgen(unchecked_param_type = "string")] lhs: JsValue,
     #[wasm_bindgen(unchecked_param_type = "string")] rhs: JsValue,
-) -> Result<f64, JsValue> {
+) -> Result<Option<f64>, JsValue> {
     let matrix: FactorCovarianceMatrix = from_js_json(&matrix, "matrix")?;
     matrix
         .correlation(

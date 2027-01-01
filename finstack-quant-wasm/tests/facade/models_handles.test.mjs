@@ -572,6 +572,89 @@ test('correlation handles expose their accessors and reject bad input', () => {
 
 const creditCases = JSON.parse(repoFile('finstack-quant/factor/tests/data/credit_host_cases.json'));
 
+test('credit issuer and bucket labels survive as own dictionary keys', () => {
+  const key = '__proto__';
+  const { inputs, config } = creditCases;
+  const { spreads } = inputs.history_panel;
+  const cal = new factorCredit.CreditCalibrator(config);
+  const model = cal.calibrate({
+    ...inputs,
+    history_panel: {
+      ...inputs.history_panel,
+      spreads: { [key]: spreads['ISSUER-A'], 'ISSUER-B': spreads['ISSUER-B'] },
+    },
+    issuer_tags: { tags: { [key]: { rating: key }, 'ISSUER-B': { rating: key } } },
+    as_of_spreads: { [key]: 0.011, 'ISSUER-B': 0.011 },
+    idiosyncratic_overrides: { [key]: 0.001 },
+  });
+  // At unit loadings and 100 bp generic, the equal-weight rating contribution
+  // starts at 10 bp for two 110 bp issuers. The later 120/140 bp pair gives
+  // 30 bp of rating spread and opposite -10/+10 bp issuer residuals.
+  const first = factorCredit.decomposeLevels(
+    model,
+    { [key]: 0.011, 'ISSUER-B': 0.011 },
+    0.01,
+    '2024-04-01'
+  );
+  const second = factorCredit.decomposeLevels(
+    model,
+    { [key]: 0.012, 'ISSUER-B': 0.014 },
+    0.01,
+    '2024-05-01'
+  );
+  const changes = factorCredit.decomposePeriod(first, second);
+  try {
+    assert.deepEqual(model.diagnostics.bucket_sizes_per_level, [{ [key]: 2 }]);
+    assert.deepEqual(first.levelValues(0), { [key]: 10 });
+    assert.deepEqual(second.levelValues(0), { [key]: 30 });
+    assert.deepEqual(second.adder(), { [key]: -10, 'ISSUER-B': 10 });
+    assert.deepEqual(changes.levelDeltas(0), { [key]: 20 });
+    assert.deepEqual(changes.dAdder(), { [key]: -10, 'ISSUER-B': 10 });
+  } finally {
+    changes.free();
+    second.free();
+    first.free();
+    model.free();
+    cal.free();
+  }
+});
+
+test('credit panel requires an explicit clock, aligned cut and final anchor', () => {
+  const { config, inputs } = creditCases;
+  for (const key of [
+    'policy',
+    'panel_frequency',
+    'bucket_weighting',
+    'vol_model',
+    'covariance_strategy',
+    'correlation_repair',
+  ]) {
+    const incomplete = { ...config };
+    delete incomplete[key];
+    assert.throws(() => new factorCredit.CreditCalibrator(incomplete), new RegExp(key));
+  }
+  const daily = new factorCredit.CreditCalibrator({ ...config, panel_frequency: 'daily' });
+  const cal = new factorCredit.CreditCalibrator(config);
+  try {
+    assert.throws(() => daily.calibrate(inputs), /daily_calendar/);
+    assert.throws(
+      () =>
+        cal.calibrate({
+          ...inputs,
+          generic_factor: { ...inputs.generic_factor, observation_cut: 'open' },
+        }),
+      /observation_cut/
+    );
+    assert.throws(
+      () => cal.calibrate({ ...inputs, as_of_spreads: { 'ISSUER-A': 0.012, 'ISSUER-B': 0.011 } }),
+      /final panel observation/
+    );
+  } finally {
+    daily.free();
+    cal.free();
+  }
+});
+
 test('annual credit variance of 252 bp squared becomes 10 over ten business days', () => {
   const cal = new factorCredit.CreditCalibrator(creditCases.config);
   const model = cal.calibrate({
@@ -772,7 +855,15 @@ test('proxy assignment leaves issuer attribution unavailable without an exact ro
   const market = core.MarketContext.fromJson(fixture.market_t0);
   const cal = new factorCredit.CreditCalibrator(creditCases.config);
   const model = cal.calibrate(creditCases.inputs);
-  const baseline = portfolio.FactorModel.fromConfig(model.config);
+  // Calibration has no pricing step. Give only the pricing engine a 1 bp quote bump.
+  assert.throws(() => portfolio.FactorModel.fromConfig(model.config), /missing explicit bump/);
+  const pricing = { ...model.config, bump_config: { credit_bp: 1 } };
+  assert.equal(pricing.unmatched_policy, 'strict');
+  const strict = portfolio.FactorModel.fromConfig(pricing);
+  assert.throws(() => strict.assignFactors(book, market), /No factor matched dependency/);
+  strict.free();
+  // Warn exposes the unmatched rows for diagnostics on this multi-asset book.
+  const baseline = portfolio.FactorModel.fromConfig({ ...pricing, unmatched_policy: 'warn' });
   const uncovered = baseline.assignFactors(book, market);
   const creditCurve = { credit_curve: { id: 'USD-CREDIT' } };
   assert.deepEqual(uncovered.assignments[0].mappings, []);
@@ -782,7 +873,13 @@ test('proxy assignment leaves issuer attribution unavailable without an exact ro
   const request = JSON.parse(model.toJson());
   request.config.matching.credit_hierarchical.proxies = creditCases.proxies;
   const authorized = factorCredit.CreditFactorModel.fromJson(request);
-  const withProxy = portfolio.FactorModel.fromConfig(authorized.config);
+  assert.throws(() => portfolio.FactorModel.fromConfig(authorized.config), /missing explicit bump/);
+  const pricedProxy = { ...authorized.config, bump_config: { credit_bp: 1 } };
+  assert.equal(pricedProxy.unmatched_policy, 'strict');
+  const strictProxy = portfolio.FactorModel.fromConfig(pricedProxy);
+  assert.throws(() => strictProxy.assignFactors(book, market), /No factor matched dependency/);
+  strictProxy.free();
+  const withProxy = portfolio.FactorModel.fromConfig({ ...pricedProxy, unmatched_policy: 'warn' });
   const covered = withProxy.assignFactors(book, market);
   assert.deepEqual(covered.assignments[0].mappings, [
     [creditCurve, 'credit::generic', 1],
@@ -806,6 +903,33 @@ test('proxy assignment leaves issuer attribution unavailable without an exact ro
   assert.ok(
     result.meta.notes.some((note) => note.includes('ISSUER-C') && note.includes('issuer_betas'))
   );
+  // A rating-only authorization gives this instrument zero generic loading.
+  // Missing authorization must not produce the same zero P&L under Warn.
+  const ratingOnly = {
+    ...authorized.config,
+    bump_config: { credit_bp: 1 },
+    unmatched_policy: 'warn',
+  };
+  ratingOnly.matching.credit_hierarchical.proxies['ISSUER-C'] = {
+    source: 'Desk authorization for rating-only exposure',
+    tags: { rating: 'IG' },
+    betas: { pc: 0, levels: [1] },
+    spread_duration: null,
+  };
+  const zeroBeta = portfolio.FactorModel.fromConfig(ratingOnly);
+  const shock = [['credit::generic', 10]];
+  const unchanged = zeroBeta.factorStressPnl(book, market, fixture.as_of_t0, shock);
+  assert.equal(unchanged.total_pnl, 0);
+  assert.deepEqual(unchanged.position_pnl, [['POS-C', 0]]);
+  zeroBeta.free();
+  assert.throws(
+    () => baseline.factorStressPnl(book, market, fixture.as_of_t0, shock),
+    /No authorized credit loading.*USD-CREDIT/
+  );
+  assert.throws(
+    () => baseline.factorStress(book, market, fixture.as_of_t0, shock),
+    /No authorized credit loading.*USD-CREDIT/
+  );
   snap.free();
   withProxy.free();
   authorized.free();
@@ -818,6 +942,8 @@ test('proxy assignment leaves issuer attribution unavailable without an exact ro
 
 test('parametric risk keeps tiny but representable portfolio volatility', () => {
   const { decomposition } = factorRisk.positionRiskReport({
+    horizon_years: 1,
+    units: 'USD',
     position_ids: ['A'],
     confidence: 0.95,
     source: { kind: 'parametric', weights: [1e-200], covariance: [[1]] },
@@ -854,6 +980,7 @@ test('factor handles and helpers follow the Rust accessors', () => {
     [2, 25, 14.142135623730951],
   ]) {
     const config = forecast.factorModelAt(years, 'variance');
+    assert.equal(config.horizon_years, years);
     assert.equal(config.matching.credit_hierarchical.horizon_years, years);
     assert.ok(Math.abs(config.covariance.data[0] - variance) < 1e-14);
     assert.ok(Math.abs(forecast.covarianceAt(years).data[0] - variance) < 1e-14);
@@ -876,6 +1003,39 @@ test('factor handles and helpers follow the Rust accessors', () => {
     assert.throws(() => forecast.idiosyncraticVol(issuer, invalid), kind('validation'));
     assert.throws(() => forecast.factorModelAt(invalid, 'variance'), kind('validation'));
   }
+  const quarter = forecast.covarianceAt(0.25);
+  const origin = { horizon_years: 0.25, covariance_units: ['credit_bp', 'credit_bp'] };
+  assert.deepEqual(quarter.origin, origin);
+  const restored = JSON.parse(JSON.stringify(quarter));
+  assert.deepEqual(restored.origin, origin);
+  const basis = {
+    ...origin,
+    reporting_currency: 'USD',
+    sensitivity_units: ['credit_bp', 'credit_bp'],
+  };
+  const exposure = {
+    base_currency: 'USD',
+    position_ids: ['P'],
+    factor_ids: ['credit::generic', 'credit::level0::Rating::IG'],
+    data: [[1, 1]],
+  };
+  // Unit loadings sum the hand-derived ridge quarter in credit_host_cases.json.
+  // 3.125 + 6 + 6 + 12.125 = 27.25 USD².
+  const quarterlyRisk = factorRisk.decomposeFactors(exposure, restored, 'variance', basis);
+  assert.ok(Math.abs(quarterlyRisk.total_risk - 27.25) <= 1e-12);
+  for (const invalid of [
+    { ...basis, horizon_years: 1 },
+    {
+      ...basis,
+      sensitivity_units: ['hazard_bp', 'hazard_bp'],
+      covariance_units: ['hazard_bp', 'hazard_bp'],
+    },
+  ]) {
+    assert.throws(
+      () => factorRisk.decomposeFactors(exposure, restored, 'variance', invalid),
+      /covariance origin/
+    );
+  }
   const atVolatility = forecast.factorModelAt(1, 'volatility');
   assert.equal(atVolatility.risk_measure, 'volatility');
   assert.deepEqual(atVolatility, forecast.factorModelAt(1, '"volatility"'));
@@ -887,6 +1047,28 @@ test('factor handles and helpers follow the Rust accessors', () => {
   );
   const mixed = { factor_ids: ['index', 'rate'], n: 2, data: [10000, 0.005, 0.005, 1e-8] };
   assert.equal(models.factor.factorCorrelation(mixed, 'index', 'rate'), 0.5);
+  const cash = { factor_ids: ['rates', 'cash'], n: 2, data: [0.04, 0, 0, 0] };
+  assert.equal(models.factor.factorVariance(cash, 'cash'), 0);
+  assert.equal(models.factor.factorCovariance(cash, 'rates', 'cash'), 0);
+  assert.equal(models.factor.factorCorrelation(cash, 'rates', 'cash'), undefined);
+  assert.equal(models.factor.factorCorrelation(JSON.stringify(cash), 'cash', 'cash'), undefined);
+  const orthogonal = { factor_ids: ['rates', 'equity'], n: 2, data: [0.04, 0, 0, 0.09] };
+  assert.equal(models.factor.factorCorrelation(orthogonal, 'rates', 'equity'), 0);
+  assert.throws(() => models.factor.factorCovarianceMatrix([' '], [[1]]), kind('validation'));
+  // The all-ones eigenvector has eigenvalue 1 + 2r = -2^-52.
+  const r = -0.5000000000000001;
+  assert.throws(
+    () =>
+      models.factor.factorCovarianceMatrix(
+        ['A', 'B', 'C'],
+        [
+          [1, r, r],
+          [r, 1, r],
+          [r, r, 1],
+        ]
+      ),
+    kind('validation')
+  );
   assert.throws(
     () =>
       models.factor.factorCorrelation(
@@ -907,9 +1089,15 @@ test('factor handles and helpers follow the Rust accessors', () => {
   assert.equal(models.factor.factorCovarianceRows(covariance).length, model.nFactors);
   assert.equal(models.factor.validateFactorModelConfig(model.config), undefined);
   assert.throws(() => models.factor.validateFactorModelConfig({}), kind('validation'));
-  assert.equal(typeof new factorCredit.CreditCalibrator().config.policy, 'string');
+  const explicit = new factorCredit.CreditCalibrator(creditCases.config);
+  assert.equal(explicit.config.policy, 'globally_off');
+  explicit.free();
+  assert.throws(() => new factorCredit.CreditCalibrator(), invalidType);
+  assert.throws(() => forecast.factorModelAt(1), invalidType);
 
   const { decomposition } = factorRisk.positionRiskReport({
+    horizon_years: 1,
+    units: 'USD',
     position_ids: ['A', 'B'],
     confidence: 0.95,
     source: {
@@ -2117,6 +2305,33 @@ test('changing-forward local volatility matches the independent fitted grid and 
   });
 });
 
+test('factor overrides and position targets preserve inherited property names', () => {
+  const id = '__proto__';
+  const factor = models.factor.factorDefinition(id, 'rates', {
+    curve_parallel: { curve_ids: ['USD-OIS'], units: 'rate_bp' },
+  });
+  const config = models.factor.factorModelConfig(
+    [factor],
+    models.factor.factorCovarianceMatrix([id], [[1]]),
+    { mapping_table: [] },
+    'variance',
+    1,
+    { overrides: { [id]: 2 } }
+  );
+  assert.deepEqual(config.bump_config.overrides, { [id]: 2 });
+  const budget = factorRisk.positionRiskBudget({ [id]: 1 }, 1.2);
+  assert.deepEqual(budget.targets, { [id]: 1 });
+  const source = factorRisk.positionRiskSourceHistorical([Array(10).fill(-2)]);
+  const request = factorRisk.positionRiskRequest([id], source, 0.8, 1, 'USD', budget);
+  assert.deepEqual(request.budget.targets, { [id]: 1 });
+  // Every scenario loses USD 2 and the sole position has the entire budget.
+  const report = factorRisk.positionRiskReport(request);
+  assert.equal(report.budget.positions[0].position_id, id);
+  assert.equal(report.budget.positions[0].actual_component_var, -2);
+  assert.equal(report.budget.positions[0].target_component_var, 2);
+  assert.equal(report.budget.positions[0].utilization, 1);
+});
+
 test('position risk preserves unique identities, finite authoring and explicit controls', () => {
   const matrix = models.factor.factorCovarianceMatrix(
     ['A', 'B'],
@@ -2149,7 +2364,7 @@ test('position risk preserves unique identities, finite authoring and explicit c
     Array(10).fill(-1),
     Array(10).fill(-2),
   ]);
-  const budget = factorRisk.positionRiskBudget([0.5, 0.5], 1.2);
+  const budget = factorRisk.positionRiskBudget({ A: 0.5, B: 0.5 }, 1.2);
   for (const source of [parametric, historical]) {
     for (const selected of [undefined, budget]) {
       for (const ids of [
@@ -2158,25 +2373,34 @@ test('position risk preserves unique identities, finite authoring and explicit c
         ['A', '  '],
       ]) {
         assert.throws(
-          () => factorRisk.positionRiskRequest(ids, source, 0.8, selected),
+          () => factorRisk.positionRiskRequest(ids, source, 0.8, 1, 'USD', selected),
           /position_id/
         );
-        const request = { position_ids: ids, source, confidence: 0.8, budget: selected };
+        const request = {
+          horizon_years: 1,
+          units: 'USD',
+          position_ids: ids,
+          source,
+          confidence: 0.8,
+          budget: selected,
+        };
         assert.throws(() => factorRisk.positionRiskReport(JSON.stringify(request)), /position_id/);
       }
     }
   }
-  const request = factorRisk.positionRiskRequest(['A', 'B'], parametric, 0.95);
+  const request = factorRisk.positionRiskRequest(['A', 'B'], parametric, 0.95, 1, 'USD');
   const { decomposition } = factorRisk.positionRiskReport(request);
   decomposition.var_contributions[1].position_id = 'A';
   assert.throws(() => factorRisk.positionComponentVar(decomposition, 'A'), /duplicate position_id/);
-  assert.throws(() => factorRisk.positionRiskReport({ ...request, budget: { targets: [1, 0] } }));
+  assert.throws(() =>
+    factorRisk.positionRiskReport({ ...request, budget: { targets: { A: 1, B: 0 } } })
+  );
   assert.throws(() =>
     factorRisk.positionRiskReport({ position_ids: ['A', 'B'], source: parametric })
   );
   for (const invalid of [NaN, Infinity, -Infinity]) {
-    assert.throws(() => factorRisk.positionRiskRequest(['A', 'B'], parametric, invalid));
-    assert.throws(() => factorRisk.positionRiskBudget([1, 0], invalid));
+    assert.throws(() => factorRisk.positionRiskRequest(['A', 'B'], parametric, invalid, 1, 'USD'));
+    assert.throws(() => factorRisk.positionRiskBudget({ A: 1, B: 0 }, invalid));
     assert.throws(() => factorRisk.positionRiskSourceHistorical([[invalid]]));
     assert.throws(() => factorRisk.positionRiskSourceParametric([invalid], [[1]]));
     assert.throws(() => factorRisk.positionRiskReport({ ...request, confidence: invalid }));
@@ -2219,6 +2443,8 @@ test('stress publishes fractional weights for equal boundary losses', () => {
     ],
   ]) {
     const { decomposition, stress } = factorRisk.positionRiskReport({
+      horizon_years: 1,
+      units: 'USD',
       position_ids: ['A', 'B'],
       confidence: 0.99,
       source: { kind: 'historical', pnls },

@@ -1,11 +1,8 @@
-//! Credit spread bumps: the one "credit 1bp" every factor path uses.
+//! Quote-space credit shocks for explicit CDS replay and issuer assignments.
 //!
-//! A credit factor moves an issuer's CDS par spreads, and the hazard curve
-//! is re-solved from the shocked quotes. Hierarchy factors, curve-mapped
-//! credit factors, stresses and P&L profiles all go through
-//! [`shift_credit_curves`], so a credit exposure is always per par-spread
-//! basis point (the unit credit covariances are estimated in), never per
-//! hazard-intensity basis point.
+//! Both routes move stored par spreads in basis points and recalibrate the
+//! affected curves. Direct annual hazard changes use the market context's
+//! intensity bump instead.
 
 use crate::{Error, Result};
 use finstack_quant_calibration::recalibration::CachedRecalibrationProvider;
@@ -38,7 +35,7 @@ pub(crate) fn bump_credit_spreads(
     if hazard.hazard_calibration().is_none() {
         return Err(Error::invalid_input(format!(
             "Credit spread factor requires a lossless calibration recipe for '{curve_id}': \
-             a credit factor moves CDS par spreads, and a curve built from hazard knots \
+             this operation moves CDS par spreads, and a curve built from hazard knots \
              has none to move"
         )));
     }
@@ -58,7 +55,7 @@ pub(crate) fn bump_credit_spreads(
 ///
 /// Under the hierarchy model `Δs_i = β_i · ΔF`, a factor shock of
 /// `delta_bp` moves issuer `i`'s spread by its calibrated loading times the
-/// shock; a curve-mapped credit factor uses `β = 1`.
+/// shock. Explicit `CreditSpread` replay uses `β = 1`.
 ///
 /// # Errors
 ///
@@ -75,6 +72,11 @@ pub(crate) fn shift_credit_curves(
     let mut out = Arc::new(market.clone());
     for (curve_id, beta) in curve_betas {
         let scaled = beta * delta_bp;
+        if !scaled.is_finite() || (scaled == 0.0 && *beta != 0.0) {
+            return Err(Error::invalid_input(format!(
+                "unrepresentable spread move on '{curve_id}'"
+            )));
+        }
         if scaled == 0.0 {
             continue;
         }

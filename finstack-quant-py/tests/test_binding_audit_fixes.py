@@ -155,7 +155,12 @@ def test_per_position_metric_accepts_standard_and_custom_paths() -> None:
 def _variance_decomposition():  # noqa: ANN202
     book = Portfolio.builder("book", "USD", AS_OF).build()
     matrix = compute_factor_sensitivities(book, [], MarketContext(), AS_OF)
-    return decompose_factors(matrix, {"factor_ids": [], "n": 0, "data": []})
+    return decompose_factors(
+        matrix,
+        {"factor_ids": [], "n": 0, "data": []},
+        "variance",
+        {"reporting_currency": "USD", "horizon_years": 1.0, "sensitivity_units": [], "covariance_units": []},
+    )
 
 
 def test_decompose_factors_measure_is_canonical_serde_form() -> None:
@@ -540,16 +545,16 @@ def test_slice18_typed_getters_and_representations() -> None:
     assert RiskMeasure.volatility().confidence is None
 
     source = PositionRiskSource.parametric([100.0], [[0.04]])
-    budget = PositionRiskBudget([1.0], utilization_threshold=1.1)
-    req = PositionRiskRequest(["P1"], source, confidence=0.95, budget=budget)
+    budget = PositionRiskBudget({"P1": 1.0}, utilization_threshold=1.1)
+    req = PositionRiskRequest(["P1"], source, horizon_years=1.0, units="USD", confidence=0.95, budget=budget)
     assert source.kind == "parametric"
-    assert budget.targets == [1.0]
+    assert budget.targets == {"P1": 1.0}
     assert budget.utilization_threshold == pytest.approx(1.1)
     assert req.position_ids == ["P1"]
     assert req.source.kind == "parametric"
     assert req.confidence == pytest.approx(0.95)
     assert req.budget is not None
-    assert req.budget.targets == [1.0]
+    assert req.budget.targets == {"P1": 1.0}
 
     lease = LeaseSpec(
         node_id="lease_a",

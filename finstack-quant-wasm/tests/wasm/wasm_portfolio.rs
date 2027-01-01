@@ -305,7 +305,8 @@ fn mo25_26_decompose_factors_accepts_zero_factors_with_canonical_measure() {
     let output = decompose_factors(
         JsValue::from(&sensitivities),
         JsValue::from(&covariance_json),
-        None,
+        JsValue::from("variance"),
+        JsValue::from(r#"{"reporting_currency": "USD", "horizon_years": 1.0, "sensitivity_units": [], "covariance_units": []}"#),
     )
     .expect("MO-26: zero-factor decomposition should be accepted");
     let value = as_json(&output);

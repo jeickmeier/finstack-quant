@@ -1258,8 +1258,7 @@ class BucketSizeThresholds(TypedDict):
 
     per_level: list[int]
     """
-    Threshold per hierarchy level. Levels beyond `per_level.len()` use the
-    default of 5.
+    One strictly positive membership threshold per hierarchy level, in order.
     """
 
 BucketWeighting: TypeAlias = Literal["equal", "dts"]
@@ -1339,40 +1338,34 @@ class BumpConfig(TypedDict):
 
 class BumpSizeConfig(TypedDict):
     """
-    Per-factor-type bump magnitudes for finite-difference sensitivity engines.
-
-    Unknown fields are rejected on deserialization: every field here has a
-    serde default, so a typo'd key (e.g. `"credit_bp"`) would otherwise be
-    silently dropped and the bump would silently revert to 1.0.
+    Explicit finite-difference magnitudes. A supplied ID overrides the asset
+    class. Custom factors always require an ID-specific magnitude.
     """
 
-    credit_bp: NotRequired[float]
+    credit_bp: NotRequired[float | None]
     """
-    Default credit bump in CDS par-spread basis points: the issuer's stored
-    par spreads move by this amount and the hazard curve is re-solved, for
-    curve-mapped and hierarchy credit factors alike (never a
-    hazard-intensity bp, which is about `(1 − R)` of a spread bp).
+    Basis points of hazard intensity for direct curves or CDS par spread
+    for quote replay and assignment-driven credit. The mapping selects the route.
     """
-    equity_pct: NotRequired[float]
+    equity_pct: NotRequired[float | None]
     """
-    Relative percent bump for equities and commodity price curves (`5.0` moves `80` to `84`).
+    Relative percent for equity and commodity prices (5 moves 80 to 84).
     """
-    fx_pct: NotRequired[float]
+    fx_pct: NotRequired[float | None]
     """
-    Relative percent bump for FX spot (`1.0` multiplies spot by `1.01`).
+    Relative percent for FX spot (1 multiplies spot by 1.01).
     """
     overrides: NotRequired[dict[str, float]]
     """
-    Per-factor overrides that take precedence over factor-type defaults.
+    Positive finite magnitudes in the named factors' declared units.
     """
-    rates_bp: NotRequired[float]
+    rates_bp: NotRequired[float | None]
     """
-    Default rates bump in basis points.
+    Additive basis points for rates and CPI growth.
     """
-    vol_points: NotRequired[float]
+    vol_points: NotRequired[float | None]
     """
-    Default volatility bump in vol points (`1.0` = one vol point =
-    `0.01` absolute vol).
+    Additive volatility points (1 adds 0.01 to decimal sigma).
     """
 
 BumpUnits: TypeAlias = Literal["rate_bp", "percent", "fraction", "factor"]
@@ -2273,17 +2266,22 @@ class CorrelationRepairConfig(TypedDict):
     """
     Controls for nearest-correlation PSD projection under
     [`CovarianceStrategy::FullSampleRepaired`] and [`CovarianceStrategy::Ridge`].
+
+    A computed negative pivot or nonzero residual in a discarded block triggers
+    projection. Both input and projected correlations require zero pivot tolerance.
+    The symmetric eigensolver uses binary64 machine epsilon and a 1,000-iteration
+    budget per projection step. Other numerical failures propagate directly.
     """
 
-    max_distance: NotRequired[float]
+    max_distance: float
     """
     Maximum allowed Frobenius distance `||rho_repaired - rho_raw||_F`.
     """
-    max_iter: NotRequired[int]
+    max_iter: int
     """
     Maximum Higham alternating-projection iterations (must be `>= 1`).
     """
-    tol: NotRequired[float]
+    tol: float
     """
     Frobenius convergence tolerance in `(0, 1)`.
     """
@@ -3942,6 +3940,72 @@ Eligibility is elected, never implied: either every eligible facility of
 the structure (its term loans and revolvers), or the named ones.
 """
 
+class Custom(TypedDict):
+    name: str
+    """
+    Exact nonblank risk-family name.
+    """
+    units: BumpUnits
+    """
+    Basis points, percentage points, or decimal fraction.
+    """
+
+class FactorCoordinateCustom(TypedDict):
+    """
+    Named user-defined additive curve coordinate.
+    """
+
+    custom: Custom
+
+FactorCoordinate: TypeAlias = (
+    Literal["rates_bp"]
+    | Literal["credit_bp"]
+    | Literal["hazard_bp"]
+    | Literal["inflation_bp"]
+    | Literal["equity_pct"]
+    | Literal["commodity_pct"]
+    | Literal["fx_pct"]
+    | Literal["vol_points"]
+    | FactorCoordinateCustom
+)
+"""
+Unit of one change on an ordered factor axis.
+"""
+
+FactorId: TypeAlias = str
+
+class FactorCorrelationMatrix(TypedDict):
+    """
+    Static factor correlation matrix `ρ` derived from the calibrated covariance matrix.
+
+    `factor_ids` defines the row/column ordering; `data[i][j]` is
+    `Some(ρ_{i, j})` when both axes have strictly positive variance, and `None`
+    when either axis has zero variance (undefined Pearson correlation).
+    """
+
+    data: list[list[float | None]]
+    """
+    Row-major correlation entries (`None` when either axis has zero variance).
+    """
+    factor_ids: list[FactorId]
+    """
+    Factor IDs in row/column order.
+    """
+
+class FactorCovarianceOrigin(TypedDict):
+    """
+    Financial coordinates attached by the producer of a covariance matrix.
+    """
+
+    covariance_units: list[FactorCoordinate]
+    """
+    Units of the ordered factor changes whose covariances are stored.
+    """
+    horizon_years: float
+    """
+    Year fraction already represented by this matrix.
+    """
+
 class FactorDescriptor(TypedDict):
     """
     Coordinate in the exact order reported by the process.
@@ -3958,7 +4022,7 @@ class FactorDescriptor(TypedDict):
 
 class FactorHistories(TypedDict):
     """
-    Embedded time-series of factor **moves in bp**.
+    Embedded time series of factor levels or moves in bp, in the elected peel space.
 
     These are the official series for rebuilding vol/correlation and for
     historical-simulation factor P&L. Every date is a real observation
@@ -3982,12 +4046,27 @@ class FactorHistories(TypedDict):
     Each vector must have `dates.len()` entries.
     """
 
+FactorId2: TypeAlias = None
+"""
+Factor assigned at this node when it is a valid classification level.
+"""
+
+class Custom1(TypedDict):
+    name: str
+    """
+    Nonblank user-defined risk family.
+    """
+    units: BumpUnits
+    """
+    Declared additive curve coordinate, independent of rate-factor settings.
+    """
+
 class FactorTypeCustom(TypedDict):
     """
     User-defined factor bucket.
     """
 
-    custom: str
+    custom: Custom1
 
 FactorType: TypeAlias = (
     Literal["rates"]
@@ -4137,12 +4216,14 @@ class FitQuality(TypedDict):
     """
     r_squared: float
     """
-    In-sample coefficient of determination (R²).
+    Application R², one minus the ratio of residual squared errors to centered
+    response sum of squares. It can be negative. A constant response reports zero.
     """
     residual_std: float
     """
     Root mean square of the applied through-origin peel residual
-    `y − β x` in basis points of spread move.
+    `y − β x` in basis points in the selected peel space. At a bucket,
+    `x` is its inclusive factor, even though fitting excludes this issuer.
     """
 
 class CompoundedInArrears(TypedDict):
@@ -4945,6 +5026,10 @@ class HistoryPanel(TypedDict):
     """
     Observation dates (sorted ascending).
     """
+    observation_cut: str
+    """
+    Nonblank source cut identifier shared by all aligned series (for example, "16:00 America/New_York").
+    """
     spreads: dict[str, list[float | None]]
     """
     Per-issuer decimal spread series aligned with [`dates`][Self::dates].
@@ -5356,7 +5441,7 @@ IssuerBetaMode: TypeAlias = Literal["issuer_beta", "bucket_only"]
 """
 Resolved regression mode stored in the calibrated artifact.
 
-A `BucketOnly` issuer's betas are all 1.0 and carry no fit statistics.
+A `BucketOnly` issuer uses unit loadings on active factors and has no fit statistics.
 """
 
 IssuerBetaOverride: TypeAlias = Literal["auto", "force_issuer_beta", "force_bucket_only"]
@@ -5373,15 +5458,16 @@ This is the *input* override; the *resolved* outcome is [`IssuerBetaMode`].
 class Dynamic(TypedDict):
     min_history: int
     """
-    Minimum number of monthly return observations needed to attempt OLS.
-
-    Default is 24 months.
+    Minimum observations in the elected panel space for automatic issuer fitting.
+    Counts levels or consecutive changes at the chosen frequency. Each fitted
+    coefficient also requires at least three identifiable paired observations.
     """
     overrides: dict[str, IssuerBetaOverride]
     """
     Per-issuer overrides that can force or suppress per-issuer regression.
 
-    Keys without an entry default to [`IssuerBetaOverride::Auto`].
+    Keys must identify observed panel issuers. Other observed issuers
+    use [`IssuerBetaOverride::Auto`].
     """
 
 class IssuerBetaPolicyDynamic(TypedDict):
@@ -5964,8 +6050,23 @@ MarketDependency: TypeAlias = (
 A single market dependency extracted from an instrument.
 """
 
+CurveId: TypeAlias = str
+
+class CreditSpread(TypedDict):
+    curve_ids: list[CurveId]
+    """
+    Exact hazard-curve IDs with qualified CDS quote replay inputs.
+    """
+
+class MarketMappingCreditSpread(TypedDict):
+    """
+    Parallel CDS par-spread quote shift in bp followed by recalibration.
+    """
+
+    credit_spread: CreditSpread
+
 class CurveParallel(TypedDict):
-    curve_ids: list[Id]
+    curve_ids: list[CurveId]
     """
     Curves bumped by the factor.
     """
@@ -5977,34 +6078,40 @@ class CurveParallel(TypedDict):
 
 class MarketMappingCurveParallel(TypedDict):
     """
-    Parallel shift to one or more curves.
+    Parallel shift to one or more curves. For credit factors the shock
+    moves native annual hazard intensity in bp and holds recovery fixed.
     """
 
     curve_parallel: CurveParallel
 
+TenorWeight: TypeAlias = tuple[float, float] | list[float]
+
 class CurveBucketed(TypedDict):
-    curve_id: Id
+    curve_id: str
     """
     Curve receiving the bucketed bump.
     """
-    tenor_weights: list[tuple[float, float] | list[float]]
+    tenor_weights: list[TenorWeight]
     """
     `(tenor_years, weight)` pairs describing the bucketed shift.
 
-    Weights are typically chosen to sum to `1.0` across the buckets used
-    by the factor so that the factor move preserves the intended overall
-    shock size while localizing it along the tenor axis.
+    Supply strictly increasing finite source coordinates and finite
+    signed weights, with at least one nonzero weight. The engine
+    preserves the supplied weights, including any net slope exposure.
     """
 
 class MarketMappingCurveBucketed(TypedDict):
     """
-    Bucketed curve shift with tenor weights.
+    Bucketed curve shift with tenor weights. For credit factors the
+    coordinate is native annual hazard intensity in bp.
     """
 
     curve_bucketed: CurveBucketed
 
+Ticker: TypeAlias = str
+
 class EquitySpot(TypedDict):
-    tickers: list[str]
+    tickers: list[Ticker]
     """
     Tickers moved by the factor.
     """
@@ -6029,26 +6136,25 @@ class MarketMappingFxRate(TypedDict):
 
     fx_rate: FxRate
 
+VolSurfaceId: TypeAlias = str
+
 class VolShift(TypedDict):
-    units: BumpUnits
-    """
-    Volatility factors use `Percent` as absolute percentage points
-    (`1` shifts decimal volatility from `0.20` to `0.21`).
-    """
-    vol_surface_ids: list[str]
+    vol_surface_ids: list[VolSurfaceId]
     """
     Volatility surfaces moved by the factor.
     """
 
 class MarketMappingVolShift(TypedDict):
     """
-    Volatility shift.
+    Additive annual volatility points (1 adds 0.01 to decimal sigma).
     """
 
     vol_shift: VolShift
 
 MarketMapping: TypeAlias = (
     _host_MarketMapping
+    | Literal["assignment_credit"]
+    | MarketMappingCreditSpread
     | MarketMappingCurveParallel
     | MarketMappingCurveBucketed
     | MarketMappingEquitySpot
@@ -7006,7 +7112,7 @@ PanelSpace: TypeAlias = Literal["returns", "levels"]
 """
 Whether the calibrator works in price-difference (return) or raw-level space.
 
-`Returns` (the default) matches the spec's reference math: `r_i(t) =
+`Returns` matches the spec's reference math: `r_i(t) =
 S_i(t) - S_i(t-1)` and the generic factor is differenced the same way.
 """
 
@@ -7483,24 +7589,6 @@ Position: TypeAlias = Literal["long", "short"]
 """
 Position direction for futures and forwards.
 """
-
-class PositionFactorContributionDict(TypedDict):
-    """
-    Contribution of a single position to a specific factor bucket.
-    """
-
-    factor_id: Id
-    """
-    Identifier of the contributing factor.
-    """
-    position_id: str
-    """
-    Portfolio position identifier.
-    """
-    risk_contribution: float
-    """
-    Risk attributed to this position-factor pair.
-    """
 
 PositiveF64Wire: TypeAlias = float
 """
@@ -9286,6 +9374,20 @@ idiosyncratic adder is calibrated per issuer) from generic / unattributed
 residual sources used by other decomposers.
 """
 
+class ResidualSource(TypedDict):
+    """
+    Independent total for one residual shock at the common horizon.
+    """
+
+    source: ResidualContributionSource
+    """
+    Unique shock identity, shared by all hedging positions.
+    """
+    variance: float
+    """
+    Nonnegative total in reporting currency squared after netting.
+    """
+
 ResidualUnavailable: TypeAlias = Literal["singleton", "insufficient_history"]
 """
 Reason the issuer cannot supply an independent residual volatility estimate.
@@ -9366,6 +9468,8 @@ class RevolverLiquiditySpec(TypedDict):
     Non-empty, unique list of revolving-credit facility IDs in draw order.
     """
 
+PositionId: TypeAlias = str
+
 class Var(TypedDict):
     confidence: float
     """
@@ -9384,8 +9488,8 @@ class RiskMeasureVar(TypedDict):
 
     VaR is reported as a **negative** number on the P&L axis: for a long-risk
     portfolio, `total_risk` at 99% is approximately `-sigma * z_{0.99}`.
-    Factor contributions carry the same sign as the total. Downstream
-    aggregators and visualizations rely on this convention.
+    Contributions retain their signs. A hedge may contribute positive
+    P&L against the negative total.
     """
 
     var: Var
@@ -12165,6 +12269,26 @@ VarMethod: TypeAlias = Literal["full_revaluation", "taylor_approximation"]
 VaR calculation method.
 """
 
+class VarianceAmount1(TypedDict):
+    """
+    Significand times two raised to the supplied exponent.
+    """
+
+    exponent: int
+    """
+    Base-two exponent for the amount.
+    """
+    significand: float
+    """
+    Signed fraction of absolute magnitude in [0.5, 1).
+    """
+
+VarianceAmount: TypeAlias = float | VarianceAmount1
+"""
+Raw variance, allocation or derivative. Use a binary exponent only when
+storing the amount directly in binary64 would overflow or lose precision.
+"""
+
 class VariancePaymentUnpaid(TypedDict):
     """
     The full contractual cash amount remains payable.
@@ -12338,8 +12462,8 @@ VolModel: TypeAlias = VolModelSample | VolModelEwma
 """
 Volatility model for a systematic factor or an issuer's idiosyncratic adder.
 
-The `Sample` variant stores a single variance estimate; `Ewma` additionally
-persists the smoothing parameter used at calibration time.
+Both variants hold annual variance in bp². The source settings record
+the smoothing parameter of a calibrated EWMA estimate.
 """
 
 Ewma1 = TypedDict(
@@ -12395,14 +12519,15 @@ class VolState(TypedDict):
     """
     Complete vol state for all factors and all issuers at the calibration date.
 
-    Records unregularized per-factor variance estimates and drives per-issuer
-    idiosyncratic volatility forecasts. Systematic covariance forecasts scale
-    the calibrated covariance, preserving the selected covariance estimator.
+    Records the annual variance on the final systematic covariance diagonal
+    and the annual issuer residual variance. Standalone marginal estimates
+    before regularization belong to [`CovarianceCalibrationDiagnostics`].
     """
 
     factors: dict[str, VolModel]
     """
-    EWMA or sample vol model for each systematic factor.
+    Final annual variance in bp² for each systematic factor. The tag records
+    the elected marginal estimator, even when Ridge or Ledoit-Wolf changes the variance.
 
     Keys are factor IDs from [`crate::FactorModelConfig`].
     `BTreeMap` for deterministic serialization order.
@@ -16256,6 +16381,28 @@ class ExprNodeMoneyLiteral(TypedDict):
 
     money_literal: Money
 
+class FactorBasis(TypedDict):
+    """
+    Declared financial basis of two matrices in their common factor-ID order.
+    """
+
+    covariance_units: list[FactorCoordinate]
+    """
+    Coordinates whose changes produced the covariance.
+    """
+    horizon_years: float
+    """
+    Finite nonnegative years already represented by the supplied covariance.
+    """
+    reporting_currency: Currency
+    """
+    Currency of all monetary position sensitivities.
+    """
+    sensitivity_units: list[FactorCoordinate]
+    """
+    Denominators of the monetary sensitivity columns.
+    """
+
 class FactorContributionDict(TypedDict):
     """
     Contribution of a single factor to portfolio risk.
@@ -16268,7 +16415,7 @@ class FactorContributionDict(TypedDict):
     Absolute contribution of the factor to the chosen risk measure.
     Sign follows the measure's convention.
     """
-    factor_id: Id
+    factor_id: str
     """
     Identifier of the factor being reported.
     """
@@ -16282,31 +16429,21 @@ class FactorContributionDict(TypedDict):
     relative_risk: NotRequired[float | None]
     """
     Contribution expressed as a share of total portfolio risk, or `None`
-    when total portfolio risk is verified zero. Dimensionless, non-negative
-    for standard long-risk portfolios (signs of numerator and denominator cancel).
+    when total portfolio risk is verified zero. A diversifier has a
+    negative share, even if all position weights are positive.
     """
-
-class FactorCorrelationMatrix(TypedDict):
+    variance_contribution: VarianceAmount
     """
-    Static factor correlation matrix `ρ` derived from the calibrated covariance matrix.
-
-    `factor_ids` defines the row/column ordering; `data[i][j]` is
-    `Some(ρ_{i, j})` when both axes have strictly positive variance, and `None`
-    when either axis has zero variance (undefined Pearson correlation).
+    Signed variance allocation before applying the requested measure.
     """
-
-    data: list[list[float | None]]
+    variance_derivative: VarianceAmount
     """
-    Row-major correlation entries (`None` when either axis has zero variance).
-    """
-    factor_ids: list[Id]
-    """
-    Factor IDs in row/column order.
+    Derivative of variance with respect to portfolio exposure, twice the linear product.
     """
 
 class FactorCovarianceMatrixDict(TypedDict):
     """
-    User-supplied factor covariance matrix with row-major storage.
+    Factor covariance matrix with row-major storage.
 
     The factor ID order is part of the contract: row `i`, column `j`
     corresponds to `factor_ids[i]` and `factor_ids[j]`.
@@ -16325,7 +16462,10 @@ class FactorCovarianceMatrixDict(TypedDict):
     Mixing conventions — e.g. a covariance in decimal² (`0.0001²` per bp²)
     against per-bp sensitivities — mis-scales portfolio variance by `1e8`.
     The credit calibrator produces matrices in this convention from the spread
-    panel's native units; hand-built matrices must match it.
+    panel's native units. A calibrated or forecast matrix carries the
+    originating coordinates and horizon through serialization. For external
+    matrices built with [`Self::new`], the caller declares the basis in the
+    enclosing [`crate::FactorModelConfig`] or [`crate::FactorBasis`].
     """
 
     data: list[float]
@@ -16334,13 +16474,18 @@ class FactorCovarianceMatrixDict(TypedDict):
     its factors' canonical bump units squared. The matrix is symmetric, so
     `data[i * n + j]` equals `data[j * n + i]`.
     """
-    factor_ids: list[Id]
+    factor_ids: list[FactorId]
     """
-    Factor identifiers, in the row and column order of `data`.
+    Unique, nonblank factor identifiers in the row and column order of `data`.
     """
     n: int
     """
     Matrix dimension. Equals `factor_ids.len()`.
+    """
+    origin: NotRequired[FactorCovarianceOrigin | None]
+    """
+    Present for model-produced covariance. External matrices take their
+    basis from the configuration or risk request.
     """
 
 class FactorDefinitionDict(TypedDict):
@@ -16356,7 +16501,7 @@ class FactorDefinitionDict(TypedDict):
     """
     Broad factor classification.
     """
-    id: Id
+    id: str
     """
     Unique factor identifier.
     """
@@ -16374,7 +16519,7 @@ class FactorNode(TypedDict):
     """
     Child nodes representing more specific classifications.
     """
-    factor_id: NotRequired[Id | None]
+    factor_id: NotRequired[Id | FactorId2]
     """
     Factor assigned at this node when it is a valid classification level.
     """
@@ -16590,6 +16735,10 @@ class FoldUpRecord(TypedDict):
     """
     Hierarchy level at which the fold-up occurred.
     """
+    member_count: int
+    """
+    Eligible issuer count in this bucket before applying any folds.
+    """
     original_bucket: str
     """
     Bucket path before the fold-up (e.g. `"IG.EU.FIN"`).
@@ -16597,6 +16746,10 @@ class FoldUpRecord(TypedDict):
     reason: str
     """
     Human-readable reason for the fold-up (e.g. `"fewer than 5 issuers"`).
+    """
+    threshold: int
+    """
+    Elected minimum for this level, strictly larger than the observed count.
     """
 
 class ForecastModeMonteCarlo(TypedDict):
@@ -17149,6 +17302,10 @@ class GenericFactorSeries(TypedDict):
     Generic (PC) factor reference and aligned values.
     """
 
+    observation_cut: str
+    """
+    Nonblank source cut identifier shared by all aligned series (for example, "16:00 America/New_York").
+    """
     spec: GenericFactorSpec
     """
     Reference (name + series_id) embedded into the artifact.
@@ -17432,12 +17589,11 @@ class IssuerBetaRow(TypedDict):
     """
     betas: IssuerBetas
     """
-    Factor beta loadings (all `1.0` for `BucketOnly` issuers).
-
-    For `IssuerBeta` mode, each level loading is the with-intercept OLS
-    slope of the issuer residual on the **leave-one-out** bucket mean.
-    Peel and stored factor histories use the **full-bucket** mean, so
-    the level identity `S_i = β g + Σ β_k L_k + adder` has no drift term.
+    Applied loadings after optional shrinkage. Folded levels have zero
+    loading, and active `BucketOnly` factors have unit loading. Fitted
+    level slopes use centered OLS against the **leave-one-out** bucket
+    mean. The peel subtracts the applied loading times the **inclusive**
+    factor, retaining any intercept in the residual.
     """
     fit_quality: NotRequired[FitQuality | None]
     """
@@ -17463,15 +17619,15 @@ class IssuerBetaRow(TypedDict):
     """
     Resolved regression mode for this issuer.
     """
-    spread_duration: float
+    spread_duration: NotRequired[float | None]
     """
     Option-adjusted spread duration in **years** used for DTS weights.
 
     Calibration persists the caller-supplied duration. Decompose rebuilds
     `DTS = spread_duration × current_spread_bp` when the artifact was
     calibrated with [`BucketWeighting::Dts`].
-    Equal-weighted artifacts still store the supplied duration (or `1.0`
-    when none was given); it is not used at peel time.
+    DTS requires a positive duration. Equal weights preserve a supplied
+    duration and report `None` when no duration was observed.
     """
     tags: IssuerTags
     """
@@ -17731,7 +17887,7 @@ class MappingRule(TypedDict):
     """
     Dependency-side filter.
     """
-    factor_id: Id
+    factor_id: str
     """
     Factor assigned when both filters match.
     """
@@ -18869,14 +19025,35 @@ class PoolAssetDict(TypedDict):
     all-in coupon because the index component is not a credit spread.
     """
 
+class PositionFactorContributionDict(TypedDict):
+    """
+    Contribution of a single position to a specific factor bucket.
+    """
+
+    factor_id: str
+    """
+    Identifier of the contributing factor.
+    """
+    position_id: str
+    """
+    Portfolio position identifier.
+    """
+    risk_contribution: float
+    """
+    Risk attributed to this position-factor pair.
+    """
+    variance_contribution: VarianceAmount
+    """
+    Weighted position sensitivity times the factor linear product.
+    """
+
 class PositionResidualContributionDict(TypedDict):
     """
-    Annualized residual variance contributed by a single position.
+    Signed allocation of a net source's horizon variance to one position.
 
-    `residual_variance` is reported in variance units (not vol) so that
-    per-position residuals add linearly into a portfolio-level total. Callers
-    that want per-position residual *vol* should take the square root of this
-    field after summing the relevant subset.
+    A hedge can receive a negative allocation. Only the full net source
+    variance has a volatility given by its square root. Use
+    `risk_contribution` for the allocation to the requested measure.
     """
 
     position_id: str
@@ -18885,9 +19062,13 @@ class PositionResidualContributionDict(TypedDict):
     """
     residual_variance: float
     """
-    Annualized variance allocated to this position's idiosyncratic risk.
+    Horizon variance allocated to this position's idiosyncratic risk.
     A hedge sharing another position's issuer shock may receive a negative
     allocation; the total residual variance must remain non-negative.
+    """
+    risk_contribution: float
+    """
+    Signed contribution after transforming the combined variance.
     """
     source: ResidualContributionSource
     """
@@ -19565,6 +19746,10 @@ class RiskDecompositionDict(TypedDict):
     Portfolio-level decomposition of total risk across common factors and residuals.
     """
 
+    basis: FactorBasis
+    """
+    Common monetary and factor coordinates and covariance horizon.
+    """
     factor_contributions: list[FactorContribution]
     """
     Aggregate factor-level contributions to portfolio risk.
@@ -19576,6 +19761,10 @@ class RiskDecompositionDict(TypedDict):
     position_factor_contributions: list[PositionFactorContribution]
     """
     Per-position, per-factor contributions that roll up into the portfolio view.
+    """
+    position_ids: list[PositionId]
+    """
+    Exact ordered holding axis, retained even for a factorless portfolio.
     """
     position_residual_contributions: list[PositionResidualContribution]
     """
@@ -19589,6 +19778,19 @@ class RiskDecompositionDict(TypedDict):
     """
     Unattributed or idiosyncratic risk left after factor aggregation.
     Same sign convention as `total_risk`.
+    """
+    residual_sources: NotRequired[list[ResidualSource] | None]
+    """
+    Independent residual sources. Presence records a single, possibly empty,
+    overlay under zero systematic and inter-source cross-covariance.
+    """
+    residual_variance: float
+    """
+    Sum of independently supplied source variances at the same horizon.
+    """
+    systematic_variance: VarianceAmount
+    """
+    Untransformed systematic variance in reporting currency squared.
     """
     total_risk: float
     """
@@ -21421,6 +21623,11 @@ class CovarianceCalibrationDiagnostics(TypedDict):
     """
     Sample (or repaired) Pearson correlation before diagonal ridge addition.
     """
+    raw_active_correlation: NotRequired[list[float] | None]
+    """
+    Original Pearson block when projection ran, flattened row-major in covariance
+    order restricted to positive standalone variances. This block failed PSD admission.
+    """
     repair_applied: bool
     """
     Whether nearest-correlation PSD projection ran on the sample correlation matrix.
@@ -21428,6 +21635,11 @@ class CovarianceCalibrationDiagnostics(TypedDict):
     repair_distance: NotRequired[float | None]
     """
     Actual Frobenius projection distance `||rho_repaired - rho_raw||_F` when projection ran.
+    """
+    repaired_active_correlation: NotRequired[list[float] | None]
+    """
+    Admitted nearest-correlation iterate, in the same order as `raw_active_correlation`,
+    before conversion to covariance or any ridge addition.
     """
     shrinkage_intensity: NotRequired[float | None]
     """
@@ -21670,11 +21882,8 @@ class CoverageRulesDict(TypedDict):
 
 class CreditCalibrationConfig(TypedDict):
     """
-    Configuration for the calibrator.
-
-    Every field has a serde default (see [`Default`]), so a partial JSON
-    object such as `{"hierarchy": {...}}` deserializes with the remaining
-    fields at their defaults. Unknown fields are still rejected.
+    Explicit settings for one complete, aligned calibration panel.
+    No fitting, weighting, variance or covariance method is inferred.
     """
 
     allow_global_residual_proxy: NotRequired[bool]
@@ -21687,29 +21896,34 @@ class CreditCalibrationConfig(TypedDict):
     Authorize a recorded unit loading only for an unavailable issuer beta fit.
     Defaults to false. An arithmetic failure never permits a proxy.
     """
-    beta_shrinkage: NotRequired[BetaShrinkage]
+    beta_shrinkage: BetaShrinkage
     """
     Optional shrinkage applied to OLS β estimates.
     """
-    bucket_weighting: NotRequired[BucketWeighting]
+    bucket_weighting: BucketWeighting
     """
-    Bucket-mean weighting. Default [`BucketWeighting::Dts`].
+    Bucket-mean weighting on the declared panel.
 
     [`BucketWeighting::Dts`] requires [`super::inputs::CreditCalibrationInputs::spread_durations`].
     """
-    correlation_repair: NotRequired[CorrelationRepairConfig]
+    correlation_repair: CorrelationRepairConfig
     """
     Nearest-correlation PSD projection limits and maximum distance cap.
     """
-    covariance_strategy: NotRequired[CovarianceStrategy]
+    covariance_strategy: CovarianceStrategy
     """
     Covariance assembly strategy.
     """
-    hierarchy: NotRequired[CreditHierarchySpec]
+    daily_calendar: NotRequired[str | None]
+    """
+    Registry calendar ID for Daily, including holidays and dated exceptions.
+    Required for Daily and absent for Monthly or Quarterly.
+    """
+    hierarchy: CreditHierarchySpec
     """
     Hierarchy specification (broadest → narrowest).
     """
-    min_bucket_size_per_level: NotRequired[BucketSizeThresholds]
+    min_bucket_size_per_level: BucketSizeThresholds
     """
     Per-level minimum-bucket-size thresholds.
     """
@@ -21718,7 +21932,7 @@ class CreditCalibrationConfig(TypedDict):
     Minimum qualified own-history peers for residual volatility, at least two.
     Omission disables peer estimates. Bucket search proceeds deepest first.
     """
-    panel_frequency: NotRequired[PanelFrequency]
+    panel_frequency: PanelFrequency
     """
     Regular observation frequency of the history panel.
 
@@ -21726,15 +21940,15 @@ class CreditCalibrationConfig(TypedDict):
     (`252` / `12` / `4`). The panel dates must form a complete regular
     grid of this frequency from `dates[0]`.
     """
-    policy: NotRequired[IssuerBetaPolicy]
+    policy: IssuerBetaPolicy
     """
     Issuer-beta classification policy.
     """
-    use_returns_or_levels: NotRequired[PanelSpace]
+    use_returns_or_levels: PanelSpace
     """
     Whether to differentiate the panel before peeling.
     """
-    vol_model: NotRequired[VolModelChoice]
+    vol_model: VolModelChoice
     """
     Vol-model choice for the per-factor variance forecast (sample or EWMA).
     """
@@ -21799,7 +22013,7 @@ class CreditCalibrationInputs(TypedDict):
     """
     as_of_spreads: dict[str, float]
     """
-    Issuer spreads at `as_of` in decimal units (level space).
+    Decimal spread levels at `as_of`, exactly equal to each issuer’s final panel observation.
     """
     generic_factor: GenericFactorSeries
     """
@@ -21830,8 +22044,8 @@ class CreditCalibrationInputs(TypedDict):
     Required when
     [`CreditCalibrationConfig::bucket_weighting`][super::config::CreditCalibrationConfig::bucket_weighting]
     is [`BucketWeighting::Dts`][super::config::BucketWeighting::Dts].
-    The historical peel weights each date by contemporaneous DTS
-    (`SD × panel spread_bp` at that date); the anchor uses as-of DTS.
+    A spread change uses its opening DTS. A level, including the anchor,
+    uses DTS on that observation date.
     Persisted on each
     [`IssuerBetaRow`][crate::credit::hierarchy::IssuerBetaRow] so
     decompose can rebuild DTS from the current spread. The duration is a
@@ -22032,7 +22246,7 @@ class CreditHierarchicalConfig(TypedDict):
 class CalibratedV1(TypedDict):
     calendar_id: str
     """
-    Canonical digest of the actual observed dates and sampling frequency.
+    Canonical digest of the frequency, calendar, observation cut and exact session grid.
     """
     config: CreditCalibrationConfig
     """
@@ -34430,9 +34644,8 @@ class FactorModelConfigDict(TypedDict):
 
     bump_config: NotRequired[BumpSizeConfig | None]
     """
-    Optional finite-difference bump overrides for sensitivity engines;
-    `None` uses [`BumpSizeConfig::default`] (1 bp rates/credit, 1 %
-    equity/commodity/FX, one vol point).
+    Finite-difference settings. Omit only for workflows without bumping,
+    such as storing the annual covariance of a calibration.
     """
     covariance: FactorCovarianceMatrix
     """
@@ -34442,11 +34655,15 @@ class FactorModelConfigDict(TypedDict):
     """
     Factor definitions spanning the model universe.
     """
+    horizon_years: float
+    """
+    Finite nonnegative year fraction already represented by the covariance.
+    """
     matching: MatchingConfig
     """
     Declarative dependency-to-factor matching configuration.
     """
-    risk_measure: NotRequired[RiskMeasure]
+    risk_measure: RiskMeasure
     """
     Risk measure used when aggregating factor sensitivities.
     """
@@ -36317,9 +36534,12 @@ __all__ = [
     "ExprNode",
     "ExtrapolationPolicy",
     "FacilitySelection",
+    "FactorBasis",
     "FactorContribution",
+    "FactorCoordinate",
     "FactorCorrelationMatrix",
     "FactorCovarianceMatrix",
+    "FactorCovarianceOrigin",
     "FactorDefinition",
     "FactorDescriptor",
     "FactorHistories",
@@ -36681,6 +36901,7 @@ __all__ = [
     "ReserveTargetSpec",
     "ResettingSide",
     "ResidualContributionSource",
+    "ResidualSource",
     "ResidualUnavailable",
     "ResolvedCompositeLeg",
     "ResultCell",
@@ -36849,6 +37070,7 @@ __all__ = [
     "ValuationResult",
     "VarConfig",
     "VarMethod",
+    "VarianceAmount",
     "VariancePayment",
     "VariancePhase",
     "VariancePublication",

@@ -559,6 +559,7 @@ def _portfolio(calls: _Calls) -> None:
     calls(attr.pct_of_total, attr.total_pnl)
     model = p.FactorModel.from_config(load(host.FactorModelConfig, "factor_model_config"))
     calls(model.compute_sensitivities, book, market, date)
+    calls(model.analyze_systematic, book, market, date)
     calls(model.factor_stress, book, market, date, [tuple(x) for x in inputs["stresses"]])
     calls(model.position_what_if, book, market, date, inputs["changes"])
     calls(

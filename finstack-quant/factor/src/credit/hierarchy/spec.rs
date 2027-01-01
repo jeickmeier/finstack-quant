@@ -50,12 +50,12 @@ pub enum IssuerBetaOverride {
 
 /// Resolved regression mode stored in the calibrated artifact.
 ///
-/// A `BucketOnly` issuer's betas are all 1.0 and carry no fit statistics.
+/// A `BucketOnly` issuer uses unit loadings on active factors and has no fit statistics.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum IssuerBetaMode {
-    /// Per-issuer OLS beta was estimated.
+    /// Attempt per-issuer OLS. An unavailable fit needs an authorized unit proxy.
     IssuerBeta,
     /// Issuer uses the bucket-average beta (all β = 1.0).
     BucketOnly,
@@ -72,13 +72,14 @@ pub enum IssuerBetaMode {
 pub enum IssuerBetaPolicy {
     /// Regression is gated on a minimum history threshold with per-issuer overrides.
     Dynamic {
-        /// Minimum number of monthly return observations needed to attempt OLS.
-        ///
-        /// Default is 24 months.
+        /// Minimum observations in the elected panel space for automatic issuer fitting.
+        /// Counts levels or consecutive changes at the chosen frequency. Each fitted
+        /// coefficient also requires at least three identifiable paired observations.
         min_history: usize,
         /// Per-issuer overrides that can force or suppress per-issuer regression.
         ///
-        /// Keys without an entry default to [`IssuerBetaOverride::Auto`].
+        /// Keys must identify observed panel issuers. Other observed issuers
+        /// use [`IssuerBetaOverride::Auto`].
         overrides: BTreeMap<IssuerId, IssuerBetaOverride>,
     },
     /// Every issuer treated as `BucketOnly`; no per-issuer regression is run.
@@ -131,7 +132,13 @@ pub struct CreditHierarchySpec {
     pub levels: Vec<HierarchyDimension>,
 }
 
-pub(crate) fn valid_segment(s: &str) -> bool {
+/// Check whether a single hierarchy key or bucket label is unambiguous.
+///
+/// # Arguments
+///
+/// * `s` - Exact case-sensitive tag key or tag value. It must have a nonblank
+///   character and must not contain reserved path separators or edge colons.
+pub fn valid_segment(s: &str) -> bool {
     !s.trim().is_empty()
         && !s.contains('.')
         && !s.contains("::")
@@ -327,6 +334,12 @@ pub struct IssuerProxy {
 }
 
 impl IssuerProxy {
+    /// A proxy has no fitted zeros. Each zero bucket loading elects a fold
+    /// in both the snapshot peel and assignment evidence.
+    pub(crate) fn folds(&self) -> impl Iterator<Item = bool> + '_ {
+        self.betas.levels.iter().map(|&beta| beta == 0.0)
+    }
+
     pub(crate) fn valid_for(&self, hierarchy: &CreditHierarchySpec) -> bool {
         !self.source.trim().is_empty()
             && self
@@ -385,10 +398,12 @@ pub enum AdderVolSource {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FitQuality {
-    /// In-sample coefficient of determination (R²).
+    /// Application R², one minus the ratio of residual squared errors to centered
+    /// response sum of squares. It can be negative. A constant response reports zero.
     pub r_squared: f64,
     /// Root mean square of the applied through-origin peel residual
-    /// `y − β x` in basis points of spread move.
+    /// `y − β x` in basis points in the selected peel space. At a bucket,
+    /// `x` is its inclusive factor, even though fitting excludes this issuer.
     pub residual_std: f64,
     /// Number of aligned observations used in the regression.
     pub n_obs: usize,
@@ -408,12 +423,11 @@ pub struct IssuerBetaRow {
     pub tags: IssuerTags,
     /// Resolved regression mode for this issuer.
     pub mode: IssuerBetaMode,
-    /// Factor beta loadings (all `1.0` for `BucketOnly` issuers).
-    ///
-    /// For `IssuerBeta` mode, each level loading is the with-intercept OLS
-    /// slope of the issuer residual on the **leave-one-out** bucket mean.
-    /// Peel and stored factor histories use the **full-bucket** mean, so
-    /// the level identity `S_i = β g + Σ β_k L_k + adder` has no drift term.
+    /// Applied loadings after optional shrinkage. Folded levels have zero
+    /// loading, and active `BucketOnly` factors have unit loading. Fitted
+    /// level slopes use centered OLS against the **leave-one-out** bucket
+    /// mean. The peel subtracts the applied loading times the **inclusive**
+    /// factor, retaining any intercept in the residual.
     pub betas: IssuerBetas,
     /// Applied loading decisions, generic first and then one per hierarchy level.
     pub loadings: Vec<LoadingDecision>,
@@ -436,13 +450,19 @@ pub struct IssuerBetaRow {
     /// Calibration persists the caller-supplied duration. Decompose rebuilds
     /// `DTS = spread_duration × current_spread_bp` when the artifact was
     /// calibrated with [`BucketWeighting::Dts`].
-    /// Equal-weighted artifacts still store the supplied duration (or `1.0`
-    /// when none was given); it is not used at peel time.
-    pub spread_duration: f64,
+    /// DTS requires a positive duration. Equal weights preserve a supplied
+    /// duration and report `None` when no duration was observed.
+    pub spread_duration: Option<f64>,
 }
 
 impl IssuerBetaRow {
     /// Return issuer residual spread variance in bp² over the selected horizon.
+    ///
+    /// The annual variance uses the same binary64 precision as the stored
+    /// issuer state, including subnormals. A standalone loading row can
+    /// also represent an annual square outside binary64 when its final
+    /// horizon variance is representable. A credit model always requires
+    /// representable annual state.
     ///
     /// # Arguments
     ///
@@ -459,10 +479,17 @@ impl IssuerBetaRow {
         };
         validate_f64_non_negative(self.adder_vol_annualized, "annual issuer volatility")?;
         validate_f64_non_negative(years, "credit horizon_years")?;
-        let vol = ScaledFloat::new(self.adder_vol_annualized);
-        vol.mul_scaled(vol)
-            .mul_scaled(ScaledFloat::new(years))
-            .checked_value()
+        // Materialize the annual square before scaling. Keeping the extra
+        // significant bits of a subnormal square would create a different
+        // risk basis from the annual state published by the model.
+        let square = self.adder_vol_annualized * self.adder_vol_annualized;
+        let annual = if square.is_finite() && (square != 0.0 || self.adder_vol_annualized == 0.0) {
+            ScaledFloat::new(square)
+        } else {
+            let vol = ScaledFloat::new(self.adder_vol_annualized);
+            vol.mul_scaled(vol)
+        };
+        annual.mul_scaled(ScaledFloat::new(years)).checked_value()
     }
 
     /// Check the information carried by matching rows even when no
@@ -478,6 +505,18 @@ impl IssuerBetaRow {
                 .all(|(i, (&beta, decision))| {
                     if !beta.is_finite() || beta.to_bits() != decision.applied.to_bits() {
                         return false;
+                    }
+                    // A supplied row still has to honor its declared mode.
+                    // Only a recorded fold permits zero in BucketOnly mode.
+                    if self.mode == IssuerBetaMode::BucketOnly {
+                        let expected = if decision.source == BetaSource::Folded {
+                            0.0_f64
+                        } else {
+                            1.0_f64
+                        };
+                        if beta.to_bits() != expected.to_bits() {
+                            return false;
+                        }
                     }
                     let quality = if i == 0 {
                         self.fit_quality.as_ref()
@@ -541,7 +580,12 @@ impl IssuerBetaRow {
         for (i, decision) in self.loadings.iter().enumerate() {
             let skipped = i > 0 && folded[i - 1];
             let Some(config) = settings else {
-                if decision.source != BetaSource::Supplied || (skipped && decision.applied != 0.0) {
+                let expected = if skipped {
+                    BetaSource::Folded
+                } else {
+                    BetaSource::Supplied
+                };
+                if decision.source != expected {
                     return Err(invalid());
                 }
                 continue;

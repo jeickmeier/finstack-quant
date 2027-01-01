@@ -81,6 +81,8 @@ function credit(levels: number[][]) {
   });
   const factors = models.factor.factorCovarianceMatrix(names, long_run_covariance);
   const moveCorrelation = models.factor.factorCorrelation(factors, 'issuer', 'index');
+  if (moveCorrelation === undefined)
+    throw new Error('Training changes must each have positive variance for correlation');
   const study = econ.spreadStudy(levels, {
     names,
     periods: levels.map((_, t) => t),

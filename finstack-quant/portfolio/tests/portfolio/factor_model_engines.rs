@@ -128,7 +128,13 @@ fn delta_based_engine_matches_bond_dv01_metric() -> Result<()> {
 
     let portfolio = single_pos_portfolio(as_of, "bond-pos", Arc::new(bond), 1.0)?;
     let factors = vec![rates_factor()];
-    let matrix = compute_factor_sensitivities(&portfolio, &factors, &market, as_of, None)?;
+    let matrix = compute_factor_sensitivities(
+        &portfolio,
+        &factors,
+        &market,
+        as_of,
+        Some(crate::common::one_unit_bumps()),
+    )?;
 
     let actual_dv01 = matrix.delta(0, 0).expect("in range");
     assert!(
@@ -154,7 +160,14 @@ fn full_repricing_engine_matches_bond_dv01_metric() -> Result<()> {
 
     let portfolio = single_pos_portfolio(as_of, "bond-pos", Arc::new(bond), 1.0)?;
     let factors = vec![rates_factor()];
-    let profiles = compute_pnl_profiles(&portfolio, &factors, &market, as_of, None, Some(5))?;
+    let profiles = compute_pnl_profiles(
+        &portfolio,
+        &factors,
+        &market,
+        as_of,
+        Some(crate::common::one_unit_bumps()),
+        Some(5),
+    )?;
 
     check_grid(
         &profiles[0],
@@ -215,8 +228,20 @@ fn delta_based_engine_eur_in_usd_book_has_nonzero_fx_factor() -> Result<()> {
     let one_lot_book = single_pos_portfolio(as_of, "eur-pos", bond_arc, 1.0)?;
     let factors = vec![fx_factor()];
 
-    let matrix = compute_factor_sensitivities(&two_lot_book, &factors, &market, as_of, None)?;
-    let one_lot = compute_factor_sensitivities(&one_lot_book, &factors, &market, as_of, None)?;
+    let matrix = compute_factor_sensitivities(
+        &two_lot_book,
+        &factors,
+        &market,
+        as_of,
+        Some(crate::common::one_unit_bumps()),
+    )?;
+    let one_lot = compute_factor_sensitivities(
+        &one_lot_book,
+        &factors,
+        &market,
+        as_of,
+        Some(crate::common::one_unit_bumps()),
+    )?;
 
     assert!(
         (matrix.delta(0, 0).unwrap() - 22989.2475067966).abs() < 1e-8,
@@ -234,7 +259,14 @@ fn full_repricing_engine_eur_in_usd_book_has_nonzero_fx_factor() -> Result<()> {
     let portfolio = single_pos_portfolio(as_of, "eur-pos", Arc::new(eur_bond), 1.0)?;
     let factors = vec![fx_factor()];
 
-    let profiles = compute_pnl_profiles(&portfolio, &factors, &market, as_of, None, Some(5))?;
+    let profiles = compute_pnl_profiles(
+        &portfolio,
+        &factors,
+        &market,
+        as_of,
+        Some(crate::common::one_unit_bumps()),
+        Some(5),
+    )?;
 
     check_grid(
         &profiles[0],
@@ -257,8 +289,14 @@ fn delta_based_engine_fails_closed_when_cross_currency_fx_is_missing() -> Result
     let portfolio = single_pos_portfolio(as_of, "eur-pos", Arc::new(eur_bond), 1.0)?;
     let factors = vec![fx_factor()];
 
-    let error = compute_factor_sensitivities(&portfolio, &factors, &market, as_of, None)
-        .expect_err("missing FX must fail closed");
+    let error = compute_factor_sensitivities(
+        &portfolio,
+        &factors,
+        &market,
+        as_of,
+        Some(crate::common::one_unit_bumps()),
+    )
+    .expect_err("missing FX must fail closed");
     let message = error.to_string();
     assert!(
         message.contains("fx_matrix") || message.contains("FX conversion"),
@@ -279,8 +317,9 @@ fn portfolio_wrap_uses_scale_factor_weight_for_eur_fx_factor() -> Result<()> {
         covariance,
         matching: finstack_quant_factor::MatchingConfig::MappingTable(vec![]),
 
+        horizon_years: 1.0,
         risk_measure: RiskMeasure::Variance,
-        bump_config: None,
+        bump_config: Some(crate::common::one_unit_bumps()),
         unmatched_policy: Some(UnmatchedPolicy::Warn),
     })?;
 
@@ -378,21 +417,15 @@ fn equity_vol_factor() -> FactorDefinition {
         factor_type: FactorType::Volatility,
         market_mapping: MarketMapping::VolShift {
             vol_surface_ids: vec!["EQUITY-VOL".to_string()],
-            units: BumpUnits::Percent,
         },
         description: Some("SPX implied vol parallel shift".to_string()),
     }
 }
 
-/// A volatility factor resolves to a one-vol-point bump (`vol_points = 1.0`,
-/// canonical unit `BumpUnits::Percent`, i.e. +0.01 absolute vol), so its
-/// delta is P&L per vol point and must equal the instrument's Vega.
-///
-/// Independent reference: the option's `Vega` metric (per one vol point) and
-/// the Black-Scholes closed form `N·S·e^{-qT}·φ(d1)·√T·0.01`. The engine's
-/// central difference of width one vol point differs from the analytic
-/// derivative by `O(h²)·∂³V/∂σ³/6`, which is below 1e-3 relative for a
-/// 6-month ATM option at σ = 20%, so both comparisons use 1e-3 relative.
+/// Black-Scholes on the 181/365-year expiry, ATM strike and 100 shares.
+/// The Vega metric has an analytic reference. The independent profile
+/// references use prices at 18%, 19%, 20%, 21% and 22% sigma. The one-point
+/// central secant differs slightly from analytic Vega because of curvature.
 #[test]
 fn vol_factor_delta_matches_equity_option_vega() -> Result<()> {
     use finstack_quant_core::dates::DayCount;
@@ -435,10 +468,26 @@ fn vol_factor_delta_matches_equity_option_vega() -> Result<()> {
 
     let portfolio = single_pos_portfolio(as_of, "opt-pos", Arc::new(option), 1.0)?;
     let factors = vec![equity_vol_factor()];
-    let delta_matrix = compute_factor_sensitivities(&portfolio, &factors, &market, as_of, None)?;
-    let repricing_profiles =
-        compute_pnl_profiles(&portfolio, &factors, &market, as_of, None, Some(5))?;
+    let delta_matrix = compute_factor_sensitivities(
+        &portfolio,
+        &factors,
+        &market,
+        as_of,
+        Some(crate::common::one_unit_bumps()),
+    )?;
+    let repricing_profiles = compute_pnl_profiles(
+        &portfolio,
+        &factors,
+        &market,
+        as_of,
+        Some(crate::common::one_unit_bumps()),
+        Some(5),
+    )?;
 
+    assert_eq!(
+        repricing_profiles[0].coordinate,
+        finstack_quant_factor::FactorCoordinate::VolPoints
+    );
     assert!((delta_matrix.delta(0, 0).unwrap() - 27.67823872778).abs() < 1e-8);
     check_grid(
         &repricing_profiles[0],

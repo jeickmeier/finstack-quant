@@ -225,6 +225,8 @@ test('FactorModel handle reuses one model and matches Python', () => {
     const stress = model.factorStress(book, marketT0, asOf, inputs.stresses);
     assertClose(wire(stress), expected.factor_stress);
 
+    const systematic = model.analyzeSystematic(book, marketT0, asOf);
+    assertClose(wire(systematic), expected.position_what_if.before);
     const decomposition = model.analyze(book, marketT0, asOf);
     assertClose(wire(decomposition), expected.position_what_if.before);
 
@@ -240,10 +242,19 @@ test('FactorModel handle reuses one model and matches Python', () => {
       ['POS-0', 'POS-1']
     );
     assert.deepEqual(report.unmatched, []);
+    for (const assignment of report.assignments) {
+      assert.deepEqual(assignment.evidence, [
+        [
+          { curve: { id: 'USD-OIS', curve_type: 'discount' } },
+          { cascade: [], selection: { mapping_table: { rule: 0, overlaps: [] } } },
+        ],
+      ]);
+    }
 
     const matrix = model.computeSensitivities(book, marketT0, asOf);
     assert.equal(matrix.base_currency, 'USD');
     assert.deepEqual(matrix.position_ids, ['POS-0', 'POS-1']);
+    assert.deepEqual(matrix.sensitivity_units, ['rates_bp']);
     assert.equal(matrix.data.length, 2);
 
     assert.throws(
@@ -265,26 +276,93 @@ test('FactorModel handle reuses one model and matches Python', () => {
   );
 });
 
+test('factor models reject missing measure, horizon and finite-difference steps', () => {
+  for (const required of ['risk_measure', 'horizon_years', 'bump_config']) {
+    const config = { ...inputs.factor_model_config };
+    delete config[required];
+    assert.throws(
+      () => portfolio.FactorModel.fromConfig(config),
+      (error) =>
+        error.kind === 'validation' &&
+        error.message.includes(required === 'bump_config' ? 'missing explicit bump' : required)
+    );
+  }
+  assert.throws(
+    () =>
+      portfolio.FactorModel.fromConfig({
+        ...inputs.factor_model_config,
+        bump_config: { rates_bp: 1, overrides: { missing: 1 } },
+      }),
+    /unknown bump factor ID/
+  );
+});
+
+test('buildCreditVolReport and checked restoration preserve every bucket key', () => {
+  const model = models.factor.credit.CreditFactorModel.fromJson(inputs.credit_model);
+  const id = 'credit::level0::Rating::__proto__';
+  // A single unit sensitivity to a 1 bp² variance factor assigns the entire
+  // USD² of variance to its one rating bucket.
+  const decomposition = models.factor.risk.decomposeFactors(
+    { base_currency: 'USD', position_ids: ['P'], factor_ids: [id], data: [[1]] },
+    { factor_ids: [id], n: 1, data: [1] },
+    'variance',
+    {
+      reporting_currency: 'USD',
+      horizon_years: 1,
+      sensitivity_units: ['credit_bp'],
+      covariance_units: ['credit_bp'],
+    }
+  );
+  try {
+    const report = portfolio.buildCreditVolReport(decomposition, model, false);
+    assert.deepEqual(report.by_level[0].by_bucket, { ['__proto__']: 1 });
+    for (const input of [report, JSON.stringify(report)]) {
+      const restored = portfolio.validateCreditVolReport(input);
+      assert.deepEqual(restored.by_level[0].by_bucket, { ['__proto__']: 1 });
+      assert.equal(restored.total, 1);
+    }
+  } finally {
+    model.free();
+  }
+});
+
 test('buildCreditVolReport matches Python', () => {
   const model = models.factor.credit.CreditFactorModel.fromJson(
     JSON.stringify(inputs.credit_model)
   );
   const report = portfolio.buildCreditVolReport(inputs.credit_decomposition, model, true);
   assertClose(wire(report), expected.build_credit_vol_report);
-  assert.equal(
-    portfolio.buildCreditVolReport(inputs.credit_decomposition, model, false).by_position,
-    null
-  );
+  const summary = portfolio.buildCreditVolReport(inputs.credit_decomposition, model, false);
+  assert.equal(summary.by_position, null);
+  assertClose(wire(summary), { ...expected.build_credit_vol_report, by_position: null });
+  const restored = portfolio.validateCreditVolReport(JSON.stringify(summary));
+  assert.equal(restored.by_position, null);
+  assert.equal(restored.total, 1);
+  assert.equal(restored.by_level[1].by_bucket['IG.EU'], 0.3);
+  // Omitting the region leaves only 0.70 USD² of the 1.00 USD² total.
+  const incomplete = wire(summary);
+  incomplete.by_level.pop();
+  for (const input of [incomplete, JSON.stringify(incomplete)]) {
+    assert.throws(
+      () => portfolio.validateCreditVolReport(input),
+      (error) => error.kind === 'validation' && /credit portfolio risk/.test(error.message)
+    );
+  }
   assert.throws(
     () => portfolio.buildCreditVolReport(inputs.credit_decomposition, model, 1),
     TypeError
   );
-  const unattributable = {
-    ...inputs.credit_decomposition,
-    factor_contributions: [
-      { factor_id: 'usd_rates', absolute_risk: 1, relative_risk: 1, marginal_risk: 0 },
-    ],
-  };
+  const unattributable = models.factor.risk.decomposeFactors(
+    { base_currency: 'USD', position_ids: ['POS1'], factor_ids: ['usd_rates'], data: [[1]] },
+    { factor_ids: ['usd_rates'], n: 1, data: [1] },
+    'variance',
+    {
+      reporting_currency: 'USD',
+      horizon_years: 1,
+      sensitivity_units: ['credit_bp'],
+      covariance_units: ['credit_bp'],
+    }
+  );
   assert.throws(
     () => portfolio.buildCreditVolReport(unattributable, model, false),
     (error) => error.kind === 'validation' && /usd_rates/.test(error.message)
@@ -578,4 +656,41 @@ test('twrrLinked matches Python, annualised flag included', () => {
     ),
     expected.twrr_linked
   );
+});
+
+test('native hazard profiles distinguish CDS quote replay', () => {
+  const day = inputs.as_of_t0;
+  const market = core.MarketContext.fromJson(JSON.stringify(inputs.market_t0));
+  const hazard = core.HazardCurve.flat('ACME-CDS', day, 0.02, 0.4, 'act_365f');
+  try {
+    market.insert(hazard);
+    const native = models.factor.factorDefinition('hazard', 'credit', {
+      curve_parallel: { curve_ids: ['ACME-CDS'], units: 'rate_bp' },
+    });
+    const profile = portfolio.computePnlProfiles(
+      book,
+      [native],
+      market,
+      day,
+      { credit_bp: 1 },
+      3
+    )[0];
+    assert.equal(profile.coordinate, 'hazard_bp');
+    // The USD deposits depend only on their discount curve.
+    assert.deepEqual(profile.position_pnls, [
+      [0, 0],
+      [0, 0],
+      [0, 0],
+    ]);
+    const spread = models.factor.factorDefinition('spread', 'credit', {
+      credit_spread: { curve_ids: ['ACME-CDS'] },
+    });
+    assert.throws(
+      () => portfolio.computePnlProfiles(book, [spread], market, day, { credit_bp: 1 }, 3),
+      /calibration recipe/
+    );
+  } finally {
+    hazard.free();
+    market.free();
+  }
 });

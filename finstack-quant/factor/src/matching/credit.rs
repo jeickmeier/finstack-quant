@@ -19,13 +19,15 @@
 //! tags rather than enumerated as nodes in a tree.
 
 use super::filter::DependencyFilter;
-use super::matchers::{FactorMatchEntry, FactorMatchError, FactorMatcher};
+use super::matchers::{
+    FactorMatch, FactorMatchEntry, FactorMatchError, FactorMatcher, MatchSelection,
+};
 use crate::FactorId;
 use crate::credit::factor_id::{
     CREDIT_GENERIC_FACTOR_ID, bucket_factor_id, bucket_factor_id_from_path,
 };
 use crate::credit::hierarchy::{
-    CreditHierarchySpec, IssuerBetaRow, IssuerBetas, IssuerProxy, IssuerTags,
+    BetaSource, CreditHierarchySpec, IssuerBetaRow, IssuerBetas, IssuerProxy, IssuerTags,
 };
 use crate::{DependencyType, MarketDependency};
 use finstack_quant_core::types::{Attributes, IssuerId};
@@ -81,8 +83,51 @@ impl CreditHierarchicalConfig {
     /// The list is the union of `credit::generic` and every
     /// `credit::level{idx}::{dim_path}::{val_path}` that appears for any
     /// known issuer or authorized proxy. Only nonzero level exposures emit IDs.
-    #[must_use]
-    pub fn enumerate_factor_ids(&self) -> Vec<FactorId> {
+    ///
+    /// # Errors
+    ///
+    /// Rejects malformed hierarchy dimensions, tags, proxies, loadings,
+    /// duplicate issuers, invalid forecast horizons and issuer variances.
+    pub fn enumerate_factor_ids(&self) -> finstack_quant_core::Result<Vec<FactorId>> {
+        self.collect_ids(&mut BTreeSet::new())
+    }
+
+    pub(super) fn collect_ids<'a>(
+        &'a self,
+        issuers: &mut BTreeSet<&'a IssuerId>,
+    ) -> finstack_quant_core::Result<Vec<FactorId>> {
+        use finstack_quant_core::{Error, validation::validate_f64_non_negative};
+        validate_f64_non_negative(self.horizon_years, "credit horizon_years")?;
+        self.hierarchy.validate_dimensions()?;
+        for row in &self.issuer_betas {
+            if !issuers.insert(&row.issuer_id) {
+                return Err(Error::Validation(format!(
+                    "FactorModelConfig: duplicate issuer_id {:?} in credit hierarchical matching config",
+                    row.issuer_id
+                )));
+            }
+            if row.issuer_id.as_str().trim().is_empty()
+                || row.betas.levels.len() != self.hierarchy.levels.len()
+                || !row.matching_loadings_valid()
+                || self.hierarchy.bucket_paths(&row.tags).is_err()
+            {
+                return Err(Error::Validation(format!(
+                    "invalid credit tags or loading dimensions for issuer {}",
+                    row.issuer_id
+                )));
+            }
+            row.residual_variance(self.horizon_years)?;
+        }
+        for (id, proxy) in &self.proxies {
+            if id.as_str().trim().is_empty()
+                || !proxy.valid_for(&self.hierarchy)
+                || !issuers.insert(id)
+            {
+                return Err(Error::Validation(format!(
+                    "invalid or duplicate credit proxy {id}"
+                )));
+            }
+        }
         let mut ids = BTreeSet::from([FactorId::new(CREDIT_GENERIC_FACTOR_ID)]);
         for (tags, betas) in self
             .issuer_betas
@@ -91,18 +136,19 @@ impl CreditHierarchicalConfig {
             .chain(self.proxies.values().map(|row| (&row.tags, &row.betas)))
         {
             for (level, &beta) in betas.levels.iter().enumerate() {
-                if beta != 0.0
-                    && let Some(id) = bucket_factor_id(&self.hierarchy, tags, level)
-                {
+                if beta != 0.0 {
+                    let id = bucket_factor_id(&self.hierarchy, tags, level).ok_or_else(|| {
+                        Error::Validation(format!("invalid credit bucket at level {level}"))
+                    })?;
                     ids.insert(id);
                 }
             }
         }
-        ids.into_iter().collect()
+        Ok(ids.into_iter().collect())
     }
 }
 
-type PreparedEntries = Result<Vec<FactorMatchEntry>, FactorMatchError>;
+type PreparedEntries = Result<FactorMatch, FactorMatchError>;
 
 /// Exact issuer lookup with one immutable emission list per issuer.
 #[derive(Debug, Clone)]
@@ -126,7 +172,21 @@ impl CreditHierarchicalMatcher {
                     issuer_id: issuer_id.clone(),
                 })
             } else {
-                prepare_issuer(&config.hierarchy, &row.issuer_id, &row.tags, &row.betas)
+                let folded = row
+                    .loadings
+                    .iter()
+                    .skip(1)
+                    .enumerate()
+                    .filter_map(|(i, d)| (d.source == BetaSource::Folded).then_some(i))
+                    .collect();
+                prepare_issuer(
+                    &config.hierarchy,
+                    &row.issuer_id,
+                    &row.tags,
+                    &row.betas,
+                    folded,
+                    None,
+                )
             };
             issuers.insert(issuer_id, entries);
         }
@@ -140,7 +200,19 @@ impl CreditHierarchicalMatcher {
                     issuer_id: issuer_id.clone(),
                 })
             } else {
-                prepare_issuer(&config.hierarchy, &id, &proxy.tags, &proxy.betas)
+                let folded = proxy
+                    .folds()
+                    .enumerate()
+                    .filter_map(|(i, folded)| folded.then_some(i))
+                    .collect();
+                prepare_issuer(
+                    &config.hierarchy,
+                    &id,
+                    &proxy.tags,
+                    &proxy.betas,
+                    folded,
+                    Some(proxy.source),
+                )
             };
             issuers.insert(issuer_id, entries);
         }
@@ -157,6 +229,8 @@ fn prepare_issuer(
     id: &IssuerId,
     tags: &IssuerTags,
     betas: &IssuerBetas,
+    folded_levels: Vec<usize>,
+    proxy_source: Option<String>,
 ) -> PreparedEntries {
     if betas.levels.len() != spec.levels.len() {
         return Err(FactorMatchError::BetaShapeMismatch {
@@ -185,6 +259,7 @@ fn prepare_issuer(
         factor_id: FactorId::new(CREDIT_GENERIC_FACTOR_ID),
         beta: betas.pc,
     });
+    let mut zero_levels = Vec::new();
     for (i, (path, &beta)) in paths.iter().zip(&betas.levels).enumerate() {
         if beta != 0.0 {
             let factor_id = bucket_factor_id_from_path(spec, i, path).ok_or_else(|| {
@@ -193,9 +268,19 @@ fn prepare_issuer(
                 }
             })?;
             entries.push(FactorMatchEntry { factor_id, beta });
+        } else if !folded_levels.contains(&i) {
+            zero_levels.push(i);
         }
     }
-    Ok(entries)
+    Ok(FactorMatch::new(
+        entries,
+        MatchSelection::Credit {
+            issuer_id: id.to_string(),
+            proxy_source,
+            zero_levels,
+            folded_levels,
+        },
+    ))
 }
 
 impl FactorMatcher for CreditHierarchicalMatcher {
@@ -203,7 +288,7 @@ impl FactorMatcher for CreditHierarchicalMatcher {
         &self,
         dependency: &MarketDependency,
         attributes: &Attributes,
-    ) -> Result<Option<Vec<FactorMatchEntry>>, FactorMatchError> {
+    ) -> Result<Option<FactorMatch>, FactorMatchError> {
         if !self.dependency_filter.matches(dependency) {
             return Ok(None);
         }
@@ -214,6 +299,14 @@ impl FactorMatcher for CreditHierarchicalMatcher {
         }
 
         let issuer_id_str = attributes.get_meta(ISSUER_ID_META_KEY);
+        if let Some(issuer_id) = issuer_id_str
+            && issuer_id.trim().is_empty()
+        {
+            return Err(FactorMatchError::InvalidTagValue {
+                dimension: ISSUER_ID_META_KEY.to_owned(),
+                value: issuer_id.to_owned(),
+            });
+        }
         if self.require_issuer_id && issuer_id_str.is_none() {
             // A credit dependency with no issuer identity is a data-plumbing
             // gap when the config demands one (calibrated artifacts do):

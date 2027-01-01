@@ -4477,6 +4477,7 @@
       "factorCovariance",
       "factorCovarianceMatrix",
       "factorCovarianceRows",
+      "factorDefinition",
       "factorModelConfig",
       "factorVariance",
       "risk",
@@ -4491,6 +4492,9 @@
     "kind": "function"
   },
   "models.factor.factorCovarianceMatrix": {
+    "kind": "function"
+  },
+  "models.factor.factorDefinition": {
     "kind": "function"
   },
   "models.factor.factorModelConfig": {
@@ -5197,6 +5201,7 @@
       "schema",
       "twrrLinked",
       "twrrModifiedDietz",
+      "validateCreditVolReport",
       "validateWeightAllocationResult",
       "valuePortfolio",
       "valuePortfolioWithMetrics"
@@ -5248,6 +5253,7 @@
     "statics": ["fromConfig"],
     "methods": [
       "analyze",
+      "analyzeSystematic",
       "assignFactors",
       "computeSensitivities",
       "factorStress",
@@ -5400,6 +5406,9 @@
     "kind": "function"
   },
   "portfolio.buildCreditVolReport": {
+    "kind": "function"
+  },
+  "portfolio.validateCreditVolReport": {
     "kind": "function"
   },
   "portfolio.primitiveExposures": {

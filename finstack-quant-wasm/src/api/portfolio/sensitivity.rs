@@ -28,12 +28,12 @@ fn parse_bump_config(value: Option<&JsValue>) -> Result<Option<BumpSizeConfig>, 
 /// factor. Rows follow portfolio position order, columns follow the factors,
 /// and every value is in the portfolio's base currency. Returns the
 /// sensitivity-matrix wire object (`base_currency`, `position_ids`,
-/// `factor_ids`, `data` rows).
+/// `factor_ids`, `sensitivity_units`, `data` rows).
 /// @param portfolio - Built portfolio whose positions are the matrix rows; its base currency is the reporting currency.
 /// @param factorsJson - `FactorDefinition` array (object or JSON text); every factor must map to market data, so credit hierarchy factors need `FactorModel.computeSensitivities`.
 /// @param market - `core.MarketContext` handle bumped per factor, including FX for cross-currency positions.
 /// @param asOf - ISO-8601 valuation date for pricing and spot FX.
-/// @param bumpConfigJson - Optional `BumpSizeConfig` (object or JSON text). Defaults to 1 bp for rates and credit, 1% relative for equities, commodities and FX, and one absolute volatility point.
+/// @param bumpConfigJson - Optional `BumpSizeConfig` (object or JSON text). Credit curve shifts move native hazard rates (`hazard_bp`). The `credit_spread` mapping replays CDS quotes (`credit_bp`) and requires a calibration recipe. Supply every active bump in basis points for rates and credit, relative percent for equities, commodities and FX, or additive points for volatility.
 /// @returns The `SensitivityMatrixJson` object.
 ///
 /// # Errors
@@ -70,10 +70,9 @@ pub fn compute_factor_sensitivities(
         bump_config,
     )
     .map_err(to_js_err)?;
-    to_js_value(&finstack_quant_factor::SensitivityMatrixJson::from_matrix(
-        &matrix,
-        portfolio.inner.base_currency,
-    ))
+    to_js_value(
+        &finstack_quant_factor::SensitivityMatrixJson::from_matrix(&matrix).map_err(to_js_err)?,
+    )
 }
 
 /// Compute full-repricing scenario P&L profiles of a portfolio, one per factor.
@@ -84,9 +83,9 @@ pub fn compute_factor_sensitivities(
 /// @param factorsJson - `FactorDefinition` array (object or JSON text) to shock, in returned profile order.
 /// @param market - `core.MarketContext` handle reused by every scenario.
 /// @param asOf - ISO-8601 valuation date for pricing and spot FX.
-/// @param bumpConfigJson - Optional `BumpSizeConfig` (object or JSON text). The default step is 1 in factor units. `equity_pct` also sizes commodity shocks (`5` moves `80` to `84`), while one volatility point adds `0.01` to decimal volatility.
+/// @param bumpConfigJson - Optional `BumpSizeConfig` (object or JSON text). Each active factor requires a positive finite step. `equity_pct` also sizes commodity shocks (`5` moves `80` to `84`), while one volatility point adds `0.01` to decimal volatility.
 /// @param nPoints - Odd number of grid points in `3..=1001`; omit for 5 (shifts `[-2, -1, 0, 1, 2]`).
-/// @returns The `FactorPnlProfile` array, one per factor: `shifts` in bump multiples, `bump_size` and `bump_units` (`rate_bp` for rates and credit, `percent` for equity, commodity and FX spot), so the market move at a grid point is `shift * bump_size` in those units.
+/// @returns The `FactorPnlProfile` array, one per factor: `shifts` in bump multiples, `bump_size` and `coordinate` (including additive `vol_points`, native `hazard_bp` and CDS par-spread `credit_bp`). The `bump_units` scale is `rate_bp` for rates and credit, `percent` for equity, commodity and FX spot, so the market move at a grid point is `shift * bump_size` in those units.
 ///
 /// # Errors
 ///

@@ -1,7 +1,37 @@
 // Generated from the finstack-quant crates' shared JSON schemas by scripts/generate-contract-types.mjs. Do not edit.
-import type { AfcSpec, AgencyProgram, AllocationMode, AmountOrScalar, AssetPool, AtHitPayment, Attributes, AveragingMethod, BarrierDirection, BarrierType, BetaShrinkage, Bond, BorrowingBaseRules, BoundKind, BoundsType, BucketWeighting, BuiltinCheckSpec, BusinessDayConvention, CFKind, CallScope, CapFloorHullWhiteVolatility, CapFloorVolType, CapitalFxPolicy, CardPortfolioSpec, CashFlowSchedule, CashSettlementMethod, CashTrapTrigger, CatchUpMode, CdsConvention, CdsDateRegime, CdsDocClause, CdsOptionOutcome, CdsOptionSpreadModel, CdsOptionStrike, CdsValuationConvention, CheckCategory, CheckOutcome, CheckSeverity, ClearingStatus, CliquetPayoffType, ClosedUnitIntervalF64Wire, CollateralAssetClass, CollateralType, CommodityConvention, CommodityFutureFixing, Compounding, ConsequenceApplicationOutcome, CorrelationStructure, CorrelationWire, CovarianceStrategy, CovenantConsequence, CovenantOutcome, CovenantScope, CovenantStatementUnit, CovenantType, CovenantValue, CoveragePlacement, CoverageTestAction, CoverageTestType, CreditFactorModelSchema, CreditModelSource, CreditRating, CureBasis, CureRule, Currency, DateWire, DayCount, DayCountContextState, DealFees, DealType, DecimalWire, DefaultModelSpec, DefaultedValuation, DeflationProtection, DelinquencyModel, DigitalPayoutType, EcfTerm, ErrorKind, ExerciseStyle, ExprNode, FacilitySelection, FinancialStatementInstrument, FloatLegSpec, FloatingLegCompounding, ForecastBootstrapMode, ForecastMode, ForecastTiming, FormulaCheckMode, FundEventKind, FundingLeg, FundingSource, FutureOptionModel, FutureOptionPremiumStyle, FutureOptionSettlement, FxConversionPolicy, FxOptionDelivery, FxSpotBasis, HeadroomOverflow, HierarchyDimension, Id, ImMethodology, IndeterminatePolicy, IndeterminateReason, IndexEventCash, IndexPricing, IndexationMethod, InflationLag, InflationVolatilityExpiry, InstrumentJson, InstrumentPricingOverrides, IssuerBetaPolicy, ListedFutureSettlement, LoanPricingSource, LookbackType, LossAllocationPolicy, LossRecognition, MarginTenor, MaturityConflictRule, MetricAggregation, MetricDenominator, MetricId, MetricNormalization, MetricPricingOverrides, MetricUnit, MissingMetric, ModelKey, Money, Monitoring, NdfFixingSource, NdfQuoteConvention, NodeSelection, NotionalExchange, OptionType, OvernightSpreadCompounding, PanelFrequency, PanelSpace, PathMode, PayReceive, PaymentCalculation, PaymentDisposition, PaymentPriority, PaymentType, PayoutTiming, PeFundWaterfallTranche, PeriodScope, Position, PositiveF64Wire, PrepaymentModelSpec, PrepaymentPrice, ProceedsSweepRule, ProtectionSettlement, ProtectionStartConvention, RateConflictRule, RateOptionType, RateSpec, RealEstateFinancing, RealEstatePropertyType, RealEstateValuationMethod, RealizedVarMethod, RebalanceRule, RecipientType, RecoveryModelSpec, RecoverySourceKind, RecoverySpec, RefinancingLimit, RefinancingStatus, RepoDayCountWire, ReserveTarget, ReserveTargetSpec, ResultsMeta, RoundingMode, SabrParameters, Sampling, ScenarioPricingOverrides, ScheduleParams, SchemaVersion, SeedWire, SeriesInterpolation, SettlementType, ShiftMode, ShockBasis, SifmaSettlementClass, SignConventionPolicy, SimmCreditClassification, SnowballVariant, SobolConstruction, StepDownTrigger, StochasticDefaultSpec, StochasticPrepaySpec, StructuredCreditPricingMode, StubKind, SwapNotional, SwapPriority, SweepConflictRule, TbaTerm, Tenor, TerminalValueSpec, ThresholdSchedule, ThresholdSource, ThresholdTest, TouchType, TraceEntry, TrancheClaimKind, TrancheClaims, TrancheCopula, TranchePayment, TrancheQuoteBasis, TrancheSchedule, TrancheSeniority, TriggerConsequence, TrsDividendSettlement, ValuationDetails, VariancePayment, VariancePhase, VolModelChoice, VolatilityModel, WaterfallStyle, WeightingMethod } from './part-0.js';
-import type { FactorHistories, FactorModelConfig, IssuerBetaRow, LevelAnchor, VolState } from './part-2.js';
+import type { AfcSpec, AgencyProgram, AllocationMode, AmountOrScalar, AssetPool, AtHitPayment, Attributes, AveragingMethod, BarrierDirection, BarrierType, BetaShrinkage, Bond, BorrowingBaseRules, BoundKind, BoundsType, BucketWeighting, BuiltinCheckSpec, BusinessDayConvention, CFKind, CallScope, CapFloorHullWhiteVolatility, CapFloorVolType, CapitalFxPolicy, CardPortfolioSpec, CashFlowSchedule, CashSettlementMethod, CashTrapTrigger, CatchUpMode, CdsConvention, CdsDateRegime, CdsDocClause, CdsOptionOutcome, CdsOptionSpreadModel, CdsOptionStrike, CdsValuationConvention, CheckCategory, CheckOutcome, CheckSeverity, ClearingStatus, CliquetPayoffType, ClosedUnitIntervalF64Wire, CollateralAssetClass, CollateralType, CommodityConvention, CommodityFutureFixing, Compounding, ConsequenceApplicationOutcome, CorrelationStructure, CorrelationWire, CovarianceStrategy, CovenantConsequence, CovenantOutcome, CovenantScope, CovenantStatementUnit, CovenantType, CovenantValue, CoveragePlacement, CoverageTestAction, CoverageTestType, CreditRating, CureBasis, CureRule, Currency, DateWire, DayCount, DayCountContextState, DealFees, DealType, DecimalWire, DefaultModelSpec, DefaultedValuation, DeflationProtection, DelinquencyModel, DigitalPayoutType, EcfTerm, ErrorKind, ExerciseStyle, ExprNode, FacilitySelection, FinancialStatementInstrument, FloatLegSpec, FloatingLegCompounding, ForecastBootstrapMode, ForecastMode, ForecastTiming, FormulaCheckMode, FundEventKind, FundingLeg, FundingSource, FutureOptionModel, FutureOptionPremiumStyle, FutureOptionSettlement, FxConversionPolicy, FxOptionDelivery, FxSpotBasis, HeadroomOverflow, HierarchyDimension, Id, ImMethodology, IndeterminatePolicy, IndeterminateReason, IndexEventCash, IndexPricing, IndexationMethod, InflationLag, InflationVolatilityExpiry, InstrumentJson, InstrumentPricingOverrides, IssuerBetaPolicy, ListedFutureSettlement, LoanPricingSource, LookbackType, LossAllocationPolicy, LossRecognition, MarginTenor, MaturityConflictRule, MetricAggregation, MetricDenominator, MetricId, MetricNormalization, MetricPricingOverrides, MetricUnit, MissingMetric, ModelKey, Money, Monitoring, NdfFixingSource, NdfQuoteConvention, NodeSelection, NotionalExchange, OptionType, OvernightSpreadCompounding, PanelFrequency, PanelSpace, PathMode, PayReceive, PaymentCalculation, PaymentDisposition, PaymentPriority, PaymentType, PayoutTiming, PeFundWaterfallTranche, PeriodScope, Position, PositiveF64Wire, PrepaymentModelSpec, PrepaymentPrice, ProceedsSweepRule, ProtectionSettlement, ProtectionStartConvention, RateConflictRule, RateOptionType, RateSpec, RealEstateFinancing, RealEstatePropertyType, RealEstateValuationMethod, RealizedVarMethod, RebalanceRule, RecipientType, RecoveryModelSpec, RecoverySourceKind, RecoverySpec, RefinancingLimit, RefinancingStatus, RepoDayCountWire, ReserveTarget, ReserveTargetSpec, ResultsMeta, RoundingMode, SabrParameters, Sampling, ScenarioPricingOverrides, ScheduleParams, SchemaVersion, SeedWire, SeriesInterpolation, SettlementType, ShiftMode, ShockBasis, SifmaSettlementClass, SignConventionPolicy, SimmCreditClassification, SnowballVariant, SobolConstruction, StepDownTrigger, StochasticDefaultSpec, StochasticPrepaySpec, StructuredCreditPricingMode, StubKind, SwapNotional, SwapPriority, SweepConflictRule, TbaTerm, Tenor, TerminalValueSpec, ThresholdSchedule, ThresholdSource, ThresholdTest, TouchType, TraceEntry, TrancheClaimKind, TrancheClaims, TrancheCopula, TranchePayment, TrancheQuoteBasis, TrancheSchedule, TrancheSeniority, TriggerConsequence, TrsDividendSettlement, ValuationDetails, VariancePayment, VariancePhase, VolModelChoice, VolatilityModel, WaterfallStyle, WeightingMethod } from './part-0.js';
 
+/**
+ * Resolved exercise claim after debt has been converted, called, put, or redeemed.
+ *
+ * These contractual amounts replace the debt and its future coupons. Any
+ * earned but unpaid coupon must be included in `cash`. Shares are delivered
+ * ex-dividend on `delivery_date`. Same-day completed exercise needs no record;
+ * use this state to retain a delayed delivery without replaying the option.
+ */
+export interface ConvertibleSettlement {
+  /**
+   * Fixed cash consideration including any retained coupon, in bond currency.
+   */
+  cash: Money;
+  /**
+   * Contractual delivery/payment date; not earlier than exercise.
+   */
+  delivery_date: DateWire;
+  /**
+   * Date the holder's exercise decision extinguished the debt.
+   */
+  exercise_date: DateWire;
+  /**
+   * Part of `cash` eligible for principal recovery on default; excludes
+   * uncapitalized coupon accrual. Must be between zero and `cash`.
+   */
+  recovery_basis: Money;
+  /**
+   * Fixed number of shares to deliver, finite and nonnegative.
+   */
+  shares: number;
+}
 /**
  * Inflation-Linked Bond instrument
  */
@@ -8725,8 +8755,7 @@ export interface BoundsParams {
  */
 export interface BucketSizeThresholds {
   /**
-   * Threshold per hierarchy level. Levels beyond `per_level.len()` use the
-   * default of 5.
+   * One strictly positive membership threshold per hierarchy level, in order.
    */
   per_level: number[];
 }
@@ -8938,43 +8967,37 @@ export interface NonFiniteCheck {
   [k: string]: unknown;
 }
 /**
- * Per-factor-type bump magnitudes for finite-difference sensitivity engines.
- *
- * Unknown fields are rejected on deserialization: every field here has a
- * serde default, so a typo'd key (e.g. `"credit_bp"`) would otherwise be
- * silently dropped and the bump would silently revert to 1.0.
+ * Explicit finite-difference magnitudes. A supplied ID overrides the asset
+ * class. Custom factors always require an ID-specific magnitude.
  */
 export interface BumpSizeConfig {
   /**
-   * Default credit bump in CDS par-spread basis points: the issuer's stored
-   * par spreads move by this amount and the hazard curve is re-solved, for
-   * curve-mapped and hierarchy credit factors alike (never a
-   * hazard-intensity bp, which is about `(1 − R)` of a spread bp).
+   * Basis points of hazard intensity for direct curves or CDS par spread
+   * for quote replay and assignment-driven credit. The mapping selects the route.
    */
-  credit_bp?: number;
+  credit_bp?: number | null;
   /**
-   * Relative percent bump for equities and commodity price curves (`5.0` moves `80` to `84`).
+   * Relative percent for equity and commodity prices (5 moves 80 to 84).
    */
-  equity_pct?: number;
+  equity_pct?: number | null;
   /**
-   * Relative percent bump for FX spot (`1.0` multiplies spot by `1.01`).
+   * Relative percent for FX spot (1 multiplies spot by 1.01).
    */
-  fx_pct?: number;
+  fx_pct?: number | null;
   /**
-   * Per-factor overrides that take precedence over factor-type defaults.
+   * Positive finite magnitudes in the named factors' declared units.
    */
   overrides?: {
     [k: string]: number;
   };
   /**
-   * Default rates bump in basis points.
+   * Additive basis points for rates and CPI growth.
    */
-  rates_bp?: number;
+  rates_bp?: number | null;
   /**
-   * Default volatility bump in vol points (`1.0` = one vol point =
-   * `0.01` absolute vol).
+   * Additive volatility points (1 adds 0.01 to decimal sigma).
    */
-  vol_points?: number;
+  vol_points?: number | null;
 }
 /**
  * The outcome of one calibration, independent of any later transformations.
@@ -12692,20 +12715,25 @@ export interface SensitivityBumps {
 /**
  * Controls for nearest-correlation PSD projection under
  * [`CovarianceStrategy::FullSampleRepaired`] and [`CovarianceStrategy::Ridge`].
+ *
+ * A computed negative pivot or nonzero residual in a discarded block triggers
+ * projection. Both input and projected correlations require zero pivot tolerance.
+ * The symmetric eigensolver uses binary64 machine epsilon and a 1,000-iteration
+ * budget per projection step. Other numerical failures propagate directly.
  */
 export interface CorrelationRepairConfig {
   /**
    * Maximum allowed Frobenius distance `||rho_repaired - rho_raw||_F`.
    */
-  max_distance?: number;
+  max_distance: number;
   /**
    * Maximum Higham alternating-projection iterations (must be `>= 1`).
    */
-  max_iter?: number;
+  max_iter: number;
   /**
    * Frobenius convergence tolerance in `(0, 1)`.
    */
-  tol?: number;
+  tol: number;
 }
 /**
  * Provenance, PSD repair metrics, and pre-regularization diagnostics for covariance estimation.
@@ -12732,6 +12760,11 @@ export interface CovarianceCalibrationDiagnostics {
    */
   pre_ridge_correlation?: FactorCorrelationMatrix | null;
   /**
+   * Original Pearson block when projection ran, flattened row-major in covariance
+   * order restricted to positive standalone variances. This block failed PSD admission.
+   */
+  raw_active_correlation?: number[] | null;
+  /**
    * Whether nearest-correlation PSD projection ran on the sample correlation matrix.
    */
   repair_applied: boolean;
@@ -12739,6 +12772,11 @@ export interface CovarianceCalibrationDiagnostics {
    * Actual Frobenius projection distance `||rho_repaired - rho_raw||_F` when projection ran.
    */
   repair_distance?: number | null;
+  /**
+   * Admitted nearest-correlation iterate, in the same order as `raw_active_correlation`,
+   * before conversion to covariance or any ridge addition.
+   */
+  repaired_active_correlation?: number[] | null;
   /**
    * Estimated Ledoit–Wolf shrinkage intensity `delta*` in `[0, 1]`, when `strategy == "ledoit_wolf"`.
    */
@@ -12788,7 +12826,7 @@ export interface FactorCorrelationMatrix {
   /**
    * Factor IDs in row/column order.
    */
-  factor_ids: Id[];
+  factor_ids: string[];
 }
 /**
  * Explicit forecast configuration with no hidden defaults.
@@ -12914,11 +12952,8 @@ export interface ReportCureStatus {
   in_cure_period: boolean;
 }
 /**
- * Configuration for the calibrator.
- *
- * Every field has a serde default (see [`Default`]), so a partial JSON
- * object such as `{"hierarchy": {...}}` deserializes with the remaining
- * fields at their defaults. Unknown fields are still rejected.
+ * Explicit settings for one complete, aligned calibration panel.
+ * No fitting, weighting, variance or covariance method is inferred.
  */
 export interface CreditCalibrationConfig {
   /**
@@ -12934,29 +12969,34 @@ export interface CreditCalibrationConfig {
   /**
    * Optional shrinkage applied to OLS β estimates.
    */
-  beta_shrinkage?: BetaShrinkage;
+  beta_shrinkage: BetaShrinkage;
   /**
-   * Bucket-mean weighting. Default [`BucketWeighting::Dts`].
+   * Bucket-mean weighting on the declared panel.
    *
    * [`BucketWeighting::Dts`] requires [`super::inputs::CreditCalibrationInputs::spread_durations`].
    */
-  bucket_weighting?: BucketWeighting;
+  bucket_weighting: BucketWeighting;
   /**
    * Nearest-correlation PSD projection limits and maximum distance cap.
    */
-  correlation_repair?: CorrelationRepairConfig;
+  correlation_repair: CorrelationRepairConfig;
   /**
    * Covariance assembly strategy.
    */
-  covariance_strategy?: CovarianceStrategy;
+  covariance_strategy: CovarianceStrategy;
+  /**
+   * Registry calendar ID for Daily, including holidays and dated exceptions.
+   * Required for Daily and absent for Monthly or Quarterly.
+   */
+  daily_calendar?: string | null;
   /**
    * Hierarchy specification (broadest → narrowest).
    */
-  hierarchy?: CreditHierarchySpec;
+  hierarchy: CreditHierarchySpec;
   /**
    * Per-level minimum-bucket-size thresholds.
    */
-  min_bucket_size_per_level?: BucketSizeThresholds;
+  min_bucket_size_per_level: BucketSizeThresholds;
   /**
    * Minimum qualified own-history peers for residual volatility, at least two.
    * Omission disables peer estimates. Bucket search proceeds deepest first.
@@ -12969,19 +13009,19 @@ export interface CreditCalibrationConfig {
    * (`252` / `12` / `4`). The panel dates must form a complete regular
    * grid of this frequency from `dates[0]`.
    */
-  panel_frequency?: PanelFrequency;
+  panel_frequency: PanelFrequency;
   /**
    * Issuer-beta classification policy.
    */
-  policy?: IssuerBetaPolicy;
+  policy: IssuerBetaPolicy;
   /**
    * Whether to differentiate the panel before peeling.
    */
-  use_returns_or_levels?: PanelSpace;
+  use_returns_or_levels: PanelSpace;
   /**
    * Vol-model choice for the per-factor variance forecast (sample or EWMA).
    */
-  vol_model?: VolModelChoice;
+  vol_model: VolModelChoice;
 }
 /**
  * Ordered list of hierarchy dimensions, broadest → narrowest.
@@ -13089,6 +13129,10 @@ export interface FoldUpRecord {
    */
   level_index: number;
   /**
+   * Eligible issuer count in this bucket before applying any folds.
+   */
+  member_count: number;
+  /**
    * Bucket path before the fold-up (e.g. `"IG.EU.FIN"`).
    */
   original_bucket: string;
@@ -13096,6 +13140,10 @@ export interface FoldUpRecord {
    * Human-readable reason for the fold-up (e.g. `"fewer than 5 issuers"`).
    */
   reason: string;
+  /**
+   * Elected minimum for this level, strictly larger than the observed count.
+   */
+  threshold: number;
 }
 /**
  * All inputs the calibrator needs for a single calibration run.
@@ -13106,7 +13154,7 @@ export interface CreditCalibrationInputs {
    */
   as_of: DateWire;
   /**
-   * Issuer spreads at `as_of` in decimal units (level space).
+   * Decimal spread levels at `as_of`, exactly equal to each issuer’s final panel observation.
    */
   as_of_spreads: {
     [k: string]: number;
@@ -13141,8 +13189,8 @@ export interface CreditCalibrationInputs {
    * Required when
    * [`CreditCalibrationConfig::bucket_weighting`][super::config::CreditCalibrationConfig::bucket_weighting]
    * is [`BucketWeighting::Dts`][super::config::BucketWeighting::Dts].
-   * The historical peel weights each date by contemporaneous DTS
-   * (`SD × panel spread_bp` at that date); the anchor uses as-of DTS.
+   * A spread change uses its opening DTS. A level, including the anchor,
+   * uses DTS on that observation date.
    * Persisted on each
    * [`IssuerBetaRow`][crate::credit::hierarchy::IssuerBetaRow] so
    * decompose can rebuild DTS from the current spread. The duration is a
@@ -13157,6 +13205,10 @@ export interface CreditCalibrationInputs {
  * Generic (PC) factor reference and aligned values.
  */
 export interface GenericFactorSeries {
+  /**
+   * Nonblank source cut identifier shared by all aligned series (for example, "16:00 America/New_York").
+   */
+  observation_cut: string;
   /**
    * Reference (name + series_id) embedded into the artifact.
    */
@@ -13202,6 +13254,10 @@ export interface HistoryPanel {
    * Observation dates (sorted ascending).
    */
   dates: DateWire[];
+  /**
+   * Nonblank source cut identifier shared by all aligned series (for example, "16:00 America/New_York").
+   */
+  observation_cut: string;
   /**
    * Per-issuer decimal spread series aligned with [`dates`][Self::dates].
    *
@@ -13452,114 +13508,4 @@ export interface LevelPnl {
    */
   total: Money;
   [k: string]: unknown;
-}
-/**
- * Checked credit model with reusable validation and snapshot identity.
- *
- * Calibration and deserialization establish validity. Field access borrows
- * the underlying [`CreditModelData`]. Any mutable borrow, including a nested
- * field edit, invalidates both results before the caller can make changes.
- * Construct supplied models with [`CreditFactorModel::try_from`].
- */
-export interface CreditFactorModel {
-  /**
-   * Factor level values at the calibration anchor date.
-   */
-  anchor_state: LevelsAtAnchor;
-  /**
-   * Calibration anchor date (`as_of`).
-   */
-  as_of: DateWire;
-  /**
-   * Bucket-mean weighting used at calibration and required at decompose.
-   *
-   * [`BucketWeighting::Equal`] artifacts must not be DTS-weighted at
-   * decompose; [`BucketWeighting::Dts`] artifacts rebuild weights from
-   * persisted [`IssuerBetaRow::spread_duration`] × current spread (bp).
-   */
-  bucket_weighting: BucketWeighting;
-  /**
-   * History window consumed by calibration.
-   */
-  calibration_window: DateRange;
-  /**
-   * Existing factor-model config (factors, covariance, matching).
-   */
-  config: FactorModelConfig;
-  /**
-   * Structured calibration diagnostics for programmatic coverage checks.
-   */
-  diagnostics: CreditCalibrationDiagnostics;
-  /**
-   * Embedded factor histories (recommended for self-contained artifacts).
-   *
-   * A calibrated source can replay its panel if this derived copy is omitted.
-   */
-  factor_histories?: FactorHistories | null;
-  /**
-   * Reference to the generic PC factor series.
-   */
-  generic_factor: GenericFactorSpec;
-  /**
-   * Ordered hierarchy specification (broadest → narrowest).
-   */
-  hierarchy: CreditHierarchySpec;
-  /**
-   * Per-issuer beta rows, sorted by `issuer_id` for wire stability.
-   */
-  issuer_betas: IssuerBetaRow[];
-  /**
-   * Regular observation frequency used to annualize variance (`252`/`12`/`4`).
-   */
-  panel_frequency: PanelFrequency;
-  /**
-   * Beta regression policy used during calibration.
-   */
-  policy: IssuerBetaPolicy;
-  /**
-   * Exact namespaced v1 schema marker.
-   */
-  schema: CreditFactorModelSchema;
-  /**
-   * Explicit source and calibration replay evidence.
-   */
-  source: CreditModelSource;
-  /**
-   * Correlation estimate derived from the authoritative covariance matrix.
-   *
-   * Both `static_correlation` and `vol_state.factors` reflect the final
-   * `config.covariance` (including after ridge or Ledoit-Wolf shrinkage).
-   * Zero-variance axes map to `None`. Diagnostic `pre_ridge_correlation`
-   * and `standalone_factor_variances` are preserved separately in
-   * `diagnostics.covariance`.
-   */
-  static_correlation: FactorCorrelationMatrix;
-  /**
-   * Whether calibration peeled a return panel or a raw level panel.
-   */
-  use_returns_or_levels: PanelSpace;
-  /**
-   * Factor variances derived from `config.covariance` and issuer residual
-   * variances at the anchor date.
-   *
-   * `vol_state.factors` mirrors the diagonal of `config.covariance`;
-   * standalone pre-regularization Sample/EWMA factor variances are recorded
-   * in `diagnostics.covariance.standalone_factor_variances`.
-   */
-  vol_state: VolState;
-}
-/**
- * Snapshot of all factor levels at the calibration anchor date.
- *
- * Used as the carry term in attribution: `L(t) = L_anchor + ΔL(t)`.
- */
-export interface LevelsAtAnchor {
-  /**
-   * Per-level anchor values in hierarchy spec order.
-   */
-  by_level: LevelAnchor[];
-  /**
-   * Value of the generic PC factor at `as_of`.
-   */
-  pc: number;
 }

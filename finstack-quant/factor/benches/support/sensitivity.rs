@@ -9,4 +9,5 @@ pub(crate) fn zero_sensitivity_matrix(n_positions: usize, n_factors: usize) -> S
         (0..n_positions).map(|i| format!("P{i}")).collect(),
         factor_ids(n_factors),
     )
+    .expect("valid sensitivity axes")
 }

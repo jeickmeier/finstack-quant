@@ -401,16 +401,31 @@ fn neumaier_add_error(x: f64) -> crate::Error {
 /// * Returns [`crate::Error::Internal`] if the true sum overflows the finite
 ///   binary64 range.
 pub fn scaled_sum(values: &[f64]) -> crate::Result<f64> {
+    scaled_sum_parts(values)?.checked_value().map_err(|_| {
+        crate::Error::Internal("scaled_sum overflowed finite binary64 range".to_string())
+    })
+}
+
+/// Sum a column using the compensation and exact cancellation checks of
+/// [`scaled_sum`], retaining the exponent for subsequent products.
+///
+/// # Arguments
+///
+/// * `values` - Finite binary64 observations in a single common unit.
+///   Empty columns and exact offsets give zero.
+///
+/// # Errors
+///
+/// Rejects nonfinite terms or an unsupported observation count.
+pub fn scaled_sum_parts(values: &[f64]) -> crate::Result<super::scaled::ScaledFloat> {
     use super::interp::exact_f64_eq;
-    use super::stats::{
-        exact, frexp_exp, ldexp, normalize_zero, pow2_normal, validate_finite_slice,
-    };
-    use num_traits::Zero;
+    use super::scaled::ScaledFloat;
+    use super::stats::{exact, frexp_exp, ldexp, pow2_normal, validate_finite_slice};
 
     validate_finite_slice(values)?;
     let max_abs = values.iter().map(|x| x.abs()).fold(0.0_f64, f64::max);
     if max_abs == 0.0 {
-        return Ok(0.0);
+        return Ok(ScaledFloat::new(0.0));
     }
     let exp = frexp_exp(max_abs);
     let inv_scale = pow2_normal(-exp);
@@ -440,20 +455,10 @@ pub fn scaled_sum(values: &[f64]) -> crate::Result<f64> {
             } else {
                 (c - hi) + sum
             };
-            let total = ldexp(hi + lo, exp);
-            if !total.is_finite() {
-                return Err(crate::Error::Internal(
-                    "scaled_sum overflowed finite binary64 range".to_string(),
-                ));
-            }
-            return Ok(normalize_zero(total));
+            return Ok(ScaledFloat::normalize(hi + lo, exp));
         }
     }
-    let exact_total = exact::dyadic_sum(values);
-    if exact_total.is_zero() {
-        return Ok(0.0);
-    }
-    exact::rational_to_f64(&exact_total).map(normalize_zero)
+    exact::rational_to_scaled_float(&exact::dyadic_sum(values))
 }
 
 /// Exponent-retaining scaled dot product `Σ lhs[i] * rhs[i]` with error-free

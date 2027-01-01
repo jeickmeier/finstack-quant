@@ -2,12 +2,13 @@
 //! dependencies matched no factor.
 //!
 use crate::types::PositionId;
-use finstack_quant_core::types::Attributes;
-use finstack_quant_factor::FactorMatcher;
+use finstack_quant_core::{Error as CoreError, types::Attributes};
 use finstack_quant_factor::{FactorId, MarketDependency};
+use finstack_quant_factor::{FactorMatcher, MatchEvidence};
+use std::collections::HashSet;
 
 /// Assignment results for a portfolio-level factor mapping pass.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FactorAssignmentReport {
     /// Per-position matched dependencies and factor identifiers.
@@ -21,13 +22,15 @@ pub struct FactorAssignmentReport {
 /// Every factor matched for a dependency is recorded — hierarchical matchers
 /// (e.g. the credit matcher) emit one `(dependency, factor_id, beta)` triple
 /// per level, so a single dependency may appear in several mappings.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PositionAssignment {
     /// Portfolio position identifier.
     pub position_id: PositionId,
     /// Matched `(dependency, factor_id, beta)` triples for this position.
     pub mappings: Vec<(MarketDependency, FactorId, f64)>,
+    /// Selected rule, hierarchy path or issuer authorization per matched dependency.
+    pub evidence: Vec<(MarketDependency, MatchEvidence)>,
 }
 
 /// Single unmatched dependency surfaced during assignment.
@@ -38,6 +41,127 @@ pub struct UnmatchedEntry {
     pub position_id: PositionId,
     /// Dependency that could not be matched.
     pub dependency: MarketDependency,
+}
+
+impl FactorAssignmentReport {
+    pub(super) fn checked(
+        assignments: Vec<PositionAssignment>,
+        unmatched: Vec<UnmatchedEntry>,
+    ) -> crate::Result<Self> {
+        let report = Self {
+            assignments,
+            unmatched,
+        };
+        report.validate_links()?;
+        Ok(report)
+    }
+
+    pub(crate) fn validate(&self) -> finstack_quant_core::Result<()> {
+        for row in &self.assignments {
+            row.validate()?;
+        }
+        self.validate_links()
+    }
+
+    fn validate_links(&self) -> finstack_quant_core::Result<()> {
+        let mut positions = HashSet::new();
+        let mut seen = HashSet::new();
+        for row in &self.assignments {
+            if !positions.insert(&row.position_id) {
+                return Err(CoreError::Validation(
+                    "duplicate position in assignment report".into(),
+                ));
+            }
+            for (dep, _) in &row.evidence {
+                seen.insert((&row.position_id, dep));
+            }
+        }
+        for row in &self.unmatched {
+            if !positions.contains(&row.position_id) {
+                return Err(CoreError::Validation(
+                    "unmatched dependency has no assignment row".into(),
+                ));
+            }
+            if !seen.insert((&row.position_id, &row.dependency)) {
+                return Err(CoreError::Validation(
+                    "unmatched dependency already accounted for in assignment report".into(),
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for FactorAssignmentReport {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Wire {
+            assignments: Vec<PositionAssignment>,
+            unmatched: Vec<UnmatchedEntry>,
+        }
+        let wire = Wire::deserialize(deserializer)?;
+        Self::checked(wire.assignments, wire.unmatched).map_err(serde::de::Error::custom)
+    }
+}
+
+impl PositionAssignment {
+    fn checked(
+        position_id: PositionId,
+        mappings: Vec<(MarketDependency, FactorId, f64)>,
+        evidence: Vec<(MarketDependency, MatchEvidence)>,
+    ) -> crate::Result<Self> {
+        let row = Self {
+            position_id,
+            mappings,
+            evidence,
+        };
+        row.validate()?;
+        Ok(row)
+    }
+
+    fn validate(&self) -> finstack_quant_core::Result<()> {
+        if self.position_id.as_str().trim().is_empty() {
+            return Err(CoreError::Validation("blank assignment position ID".into()));
+        }
+        // One winning matcher per dependency can emit several consecutive loadings.
+        let mut dependencies = HashSet::new();
+        let mut groups = self.mappings.chunk_by(|a, b| a.0 == b.0);
+        for (dep, evidence) in &self.evidence {
+            let Some(group) = groups.next().filter(|rows| &rows[0].0 == dep) else {
+                return Err(CoreError::Validation(
+                    "assignment evidence disagrees with mappings".into(),
+                ));
+            };
+            if !dependencies.insert(dep) {
+                return Err(CoreError::Validation(
+                    "duplicate dependency in assignment evidence".into(),
+                ));
+            }
+            evidence.validate_mappings(group)?;
+        }
+        if groups.next().is_some() {
+            return Err(CoreError::Validation(
+                "assignment mappings lack evidence".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for PositionAssignment {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Wire {
+            position_id: PositionId,
+            mappings: Vec<(MarketDependency, FactorId, f64)>,
+            evidence: Vec<(MarketDependency, MatchEvidence)>,
+        }
+        let wire = Wire::deserialize(deserializer)?;
+        Self::checked(wire.position_id, wire.mappings, wire.evidence)
+            .map_err(serde::de::Error::custom)
+    }
 }
 
 /// Assign factor identifiers to a single position's market dependencies.
@@ -61,6 +185,7 @@ pub(crate) fn assign_position_factors(
     matcher: &dyn FactorMatcher,
 ) -> crate::Result<(PositionAssignment, Vec<UnmatchedEntry>)> {
     let mut mappings = Vec::new();
+    let mut evidence = Vec::new();
     let mut unmatched = Vec::new();
 
     for dependency in dependencies {
@@ -74,8 +199,9 @@ pub(crate) fn assign_position_factors(
             }
         };
         match entries {
-            Some(entries) if !entries.is_empty() => {
-                for entry in entries {
+            Some(matched) if !matched.entries.is_empty() => {
+                evidence.push((dependency.clone(), matched.evidence));
+                for entry in matched.entries {
                     mappings.push((dependency.clone(), entry.factor_id, entry.beta));
                 }
             }
@@ -87,10 +213,7 @@ pub(crate) fn assign_position_factors(
     }
 
     Ok((
-        PositionAssignment {
-            position_id: position_id.clone(),
-            mappings,
-        },
+        PositionAssignment::checked(position_id.clone(), mappings, evidence)?,
         unmatched,
     ))
 }
@@ -100,8 +223,7 @@ mod tests {
     use super::*;
     use finstack_quant_core::types::{Attributes, CurveId};
     use finstack_quant_factor::{
-        AttributeFilter, DependencyFilter, FactorMatchEntry, FactorMatchError, MappingRule,
-        MatchingConfig,
+        AttributeFilter, DependencyFilter, MappingRule, MatchSelection, MatchingConfig,
     };
     use finstack_quant_factor::{CurveType, DependencyType, FactorId, MarketDependency};
 
@@ -116,7 +238,8 @@ mod tests {
             attribute_filter: AttributeFilter::default(),
             factor_id: FactorId::new("Rates"),
         }])
-        .build_matcher();
+        .build_matcher(&[FactorId::new("Rates")])
+        .expect("valid rule");
         let dependencies = vec![
             MarketDependency::Curve {
                 id: CurveId::new("USD-OIS"),
@@ -135,6 +258,19 @@ mod tests {
 
         assert_eq!(assignment.position_id, PositionId::new("pos-1"));
         assert_eq!(assignment.mappings.len(), 1);
+        assert_eq!(
+            assignment.evidence,
+            vec![(
+                dependencies[0].clone(),
+                MatchEvidence {
+                    cascade: vec![],
+                    selection: MatchSelection::MappingTable {
+                        rule: 0,
+                        overlaps: vec![]
+                    },
+                }
+            )]
+        );
         assert_eq!(assignment.mappings[0].1, FactorId::new("Rates"));
         assert!((assignment.mappings[0].2 - 1.0).abs() < 1e-12);
         assert_eq!(unmatched.len(), 1);
@@ -145,89 +281,94 @@ mod tests {
         );
     }
 
-    #[derive(Debug)]
-    enum StubBehavior {
-        MultiEntry,
-        Error,
-    }
-
-    #[derive(Debug)]
-    struct StubMatcher {
-        behavior: StubBehavior,
-    }
-
-    impl FactorMatcher for StubMatcher {
-        fn match_factor(
-            &self,
-            _dependency: &MarketDependency,
-            _attributes: &Attributes,
-        ) -> Result<Option<Vec<FactorMatchEntry>>, FactorMatchError> {
-            match self.behavior {
-                StubBehavior::MultiEntry => Ok(Some(vec![
-                    FactorMatchEntry {
-                        factor_id: FactorId::new("Credit-PC"),
-                        beta: 0.8,
+    fn credit_matcher() -> Box<dyn FactorMatcher> {
+        use finstack_quant_factor::credit::hierarchy::{
+            CreditHierarchySpec, HierarchyDimension, IssuerBetas, IssuerProxy, IssuerTags,
+        };
+        let config = finstack_quant_factor::CreditHierarchicalConfig {
+            horizon_years: 1.0,
+            dependency_filter: DependencyFilter::default(),
+            hierarchy: CreditHierarchySpec {
+                levels: vec![HierarchyDimension::Sector],
+            },
+            issuer_betas: vec![],
+            proxies: [(
+                finstack_quant_core::types::IssuerId::new("ISSUER"),
+                IssuerProxy {
+                    tags: IssuerTags([("sector".into(), "Banks".into())].into()),
+                    betas: IssuerBetas {
+                        pc: 0.8,
+                        levels: vec![0.5],
                     },
-                    FactorMatchEntry {
-                        factor_id: FactorId::new("Credit-Sector"),
-                        beta: 0.5,
-                    },
-                ])),
-                StubBehavior::Error => Err(FactorMatchError::MissingRequiredTag {
-                    dimension: "sector".to_string(),
-                }),
-            }
-        }
+                    source: "Credit desk".into(),
+                    spread_duration: None,
+                },
+            )]
+            .into(),
+            require_issuer_id: true,
+        };
+        MatchingConfig::CreditHierarchical(config)
+            .build_matcher(&[
+                FactorId::new("credit::generic"),
+                FactorId::new("credit::level0::Sector::Banks"),
+            ])
+            .expect("authorized issuer proxy")
     }
 
     #[test]
     fn test_assign_position_factors_records_all_matched_factors_with_betas() {
-        let matcher = StubMatcher {
-            behavior: StubBehavior::MultiEntry,
-        };
-        let dependencies = vec![MarketDependency::Spot {
+        let dependencies = vec![MarketDependency::CreditCurve {
             id: "ISSUER".into(),
         }];
-
         let (assignment, unmatched) = assign_position_factors(
             &PositionId::new("pos-1"),
             &dependencies,
-            &Attributes::default(),
-            &matcher,
+            &Attributes::new().with_meta(finstack_quant_factor::ISSUER_ID_META_KEY, "ISSUER"),
+            credit_matcher().as_ref(),
         )
         .expect("assignment should succeed");
 
         assert!(unmatched.is_empty());
         assert_eq!(assignment.mappings.len(), 2);
-        assert_eq!(assignment.mappings[0].1, FactorId::new("Credit-PC"));
+        assert_eq!(assignment.mappings[0].1, FactorId::new("credit::generic"));
         assert!((assignment.mappings[0].2 - 0.8).abs() < 1e-12);
-        assert_eq!(assignment.mappings[1].1, FactorId::new("Credit-Sector"));
+        assert_eq!(
+            assignment.mappings[1].1,
+            FactorId::new("credit::level0::Sector::Banks")
+        );
         assert!((assignment.mappings[1].2 - 0.5).abs() < 1e-12);
+        assert_eq!(
+            assignment.evidence,
+            vec![(
+                dependencies[0].clone(),
+                MatchEvidence {
+                    cascade: vec![],
+                    selection: MatchSelection::Credit {
+                        issuer_id: "ISSUER".into(),
+                        proxy_source: Some("Credit desk".into()),
+                        zero_levels: vec![],
+                        folded_levels: vec![],
+                    },
+                }
+            )]
+        );
     }
 
     #[test]
     fn test_assign_position_factors_propagates_factor_match_error() {
-        let matcher = StubMatcher {
-            behavior: StubBehavior::Error,
-        };
-        let dependencies = vec![MarketDependency::Spot {
-            id: "ISSUER".into(),
-        }];
-
         let result = assign_position_factors(
             &PositionId::new("pos-1"),
-            &dependencies,
+            &[MarketDependency::CreditCurve {
+                id: "ISSUER".into(),
+            }],
             &Attributes::default(),
-            &matcher,
+            credit_matcher().as_ref(),
         );
-
-        let Err(error) = result else {
-            panic!("FactorMatchError must propagate, not be swallowed as unmatched");
-        };
+        let error = result.expect_err("missing required metadata must propagate");
         let message = error.to_string();
         assert!(message.contains("pos-1"), "error names position: {message}");
         assert!(
-            message.contains("sector"),
+            message.contains("credit::issuer_id"),
             "error names dimension: {message}"
         );
     }

@@ -120,6 +120,8 @@ def _factor_model_config_json() -> str:
             ]
         },
         "risk_measure": "variance",
+        "horizon_years": 1.0,
+        "bump_config": {"rates_bp": 1.0},
     })
 
 
@@ -390,9 +392,22 @@ def test_sensitivity_result_conversion_and_decomposition_release_gil() -> None:
             factors,
             market,
             AS_OF.isoformat(),
+            bump_config={"rates_bp": 1.0},
         )
     )
-    decomposition = _assert_releases_gil(lambda: decompose_factors(matrix, covariance))
+    decomposition = _assert_releases_gil(
+        lambda: decompose_factors(
+            matrix,
+            covariance,
+            "variance",
+            {
+                "reporting_currency": "USD",
+                "horizon_years": 1.0,
+                "sensitivity_units": ["rates_bp"],
+                "covariance_units": ["rates_bp"],
+            },
+        )
+    )
 
     assert matrix.n_positions == 2_000
     assert matrix.n_factors == 1

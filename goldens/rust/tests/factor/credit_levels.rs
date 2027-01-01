@@ -241,3 +241,89 @@ fn full_sample_and_ledoit_wolf_covariances_match_numpy() {
         }
     }
 }
+
+/// The same calibrated artifact is loaded by all three hosts. The independent
+/// reference uses only the raw spreads in monthly_credit.json.
+#[test]
+fn canonical_credit_replay_matches_numpy() {
+    use finstack_quant_factor::credit::FactorCovarianceForecast;
+    use finstack_quant_factor::credit::hierarchy::CreditModelSource;
+
+    #[derive(Deserialize)]
+    struct Fixture {
+        replay: Replay,
+    }
+
+    #[derive(Deserialize)]
+    struct Replay {
+        issuer_ids: Vec<String>,
+        factor_ids: Vec<String>,
+        betas: Vec<Vec<f64>>,
+        anchors_bp: Vec<f64>,
+        quarter_bp2: Vec<f64>,
+        beta_abs: f64,
+        anchor_abs_bp: f64,
+        covariance_abs_bp2: f64,
+    }
+
+    fn compare(values: &[f64], reference: &[f64], bound: f64) {
+        assert_eq!(values.len(), reference.len());
+        for (i, (actual, expected)) in values.iter().zip(reference).enumerate() {
+            assert!(
+                (actual - expected).abs() <= bound,
+                "entry {i}: {actual} vs {expected} within {bound}"
+            );
+        }
+    }
+
+    let fixture: Fixture = serde_json::from_slice(
+        &std::fs::read(data_path("models/credit_factor.json")).expect("NumPy credit reference"),
+    )
+    .expect("typed replay reference");
+    let expected = fixture.replay;
+    let raw = include_str!(
+        "../../../../finstack-quant/factor/tests/data/canonical/credit_factor_model.json"
+    );
+    let model = CreditFactorModel::from_json(raw).expect("validate and replay");
+    assert!(matches!(
+        model.source,
+        CreditModelSource::CalibratedV1 { .. }
+    ));
+    assert_eq!(model.issuer_ids(), expected.issuer_ids);
+    assert_eq!(model.factor_ids(), expected.factor_ids);
+    assert_eq!(model.issuer_betas.len(), expected.betas.len());
+    for (row, target) in model.issuer_betas.iter().zip(expected.betas) {
+        let betas: Vec<_> = std::iter::once(row.betas.pc)
+            .chain(row.betas.levels.iter().copied())
+            .collect();
+        compare(&betas, &target, expected.beta_abs);
+    }
+    let anchor = &model.anchor_state;
+    let anchors: Vec<_> = std::iter::once(anchor.pc)
+        .chain(
+            anchor
+                .by_level
+                .iter()
+                .flat_map(|level| level.values.values().copied()),
+        )
+        .collect();
+    compare(&anchors, &expected.anchors_bp, expected.anchor_abs_bp);
+    let quarter = FactorCovarianceForecast::new(&model)
+        .covariance_at(0.25)
+        .expect("quarter");
+    compare(
+        quarter.as_slice(),
+        &expected.quarter_bp2,
+        expected.covariance_abs_bp2,
+    );
+
+    // Still finite, aligned and in range. Only replay catches this edit.
+    let mut edited: serde_json::Value = serde_json::from_str(raw).expect("artifact");
+    edited["factor_histories"]["values"]["credit::generic"][0] = serde_json::json!(0.5);
+    let error = CreditFactorModel::from_json(&edited.to_string()).expect_err("edited history");
+    assert!(
+        error
+            .to_string()
+            .contains("disagrees with its recorded calibration")
+    );
+}

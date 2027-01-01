@@ -11,7 +11,7 @@
 //! 1. Classify each issuer as `IssuerBeta` or `BucketOnly` based on the
 //!    [`IssuerBetaPolicy`][crate::credit::hierarchy::IssuerBetaPolicy] and
 //!    per-issuer [`IssuerBetaOverride`][crate::credit::hierarchy::IssuerBetaOverride].
-//! 2. Optionally convert the spread panel to a return panel (default).
+//! 2. Optionally convert the spread panel to a return panel.
 //! 3. Inventory hierarchy buckets and fold up under-populated buckets.
 //! 4. Apply the generic factor loading. Record the fit, elected unit beta or
 //!    explicitly authorized proxy and the reason for its use.
@@ -22,12 +22,16 @@
 //!    use an authorized bucket or global peer mean with its source and count.
 //! 7. Anchor every factor's level value at `as_of` using the same peeling logic
 //!    on a single observation in level space.
-//! 8. Estimate per-factor variance via the configured vol model (sample or RiskMetrics EWMA).
+//! 8. Estimate annual marginal variances on aligned bp changes with demeaned
+//!    sample variance or normalized finite-window EWMA around zero.
 //! 9. Assemble correlation and covariance per
 //!    [`CovarianceStrategy`]: `Diagonal` → identity ρ, Σ = diag(σ²); `Ridge` → sample ρ (PSD-repaired
 //!    if needed), Σ = D·ρ·D + α·I; `FullSampleRepaired` → sample ρ repaired
 //!    to PSD, Σ = D·ρ_repaired·D; `LedoitWolf` → Σ and ρ from the Ledoit-Wolf
-//!    identity-target shrinkage estimator over complete-case observations.
+//!    identity-target shrinkage estimator on the same complete panel.
+//!    Record both active correlation blocks and their Frobenius distance when
+//!    projection runs. Publish correlations and marginals from final covariance,
+//!    with undefined correlations on zero-variance axes.
 //! 10. Assemble [`crate::FactorModelConfig`] with `MatchingConfig::CreditHierarchical`.
 //! 11. Build [`CreditCalibrationDiagnostics`][crate::credit::hierarchy::CreditCalibrationDiagnostics]
 //!     from the bookkeeping above.
@@ -71,6 +75,9 @@ pub use config::{
     CovarianceStrategy, CreditCalibrationConfig, PanelFrequency, PanelSpace, VolModelChoice,
 };
 pub use inputs::{CreditCalibrationInputs, GenericFactorSeries, HistoryPanel, IssuerTagPanel};
+
+#[cfg(test)]
+pub(crate) use tests::monthly_config;
 
 #[cfg(test)]
 mod tests;

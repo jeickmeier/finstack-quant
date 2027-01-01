@@ -168,6 +168,18 @@ test('sensitivityMatrix accessors read the wire matrix and reject out-of-range i
   assert.equal(models.factor.sensitivityMatrixDelta(JSON.stringify(MATRIX), 0, 1), 2.0);
   assert.deepEqual([...models.factor.sensitivityMatrixPositionDeltas(MATRIX, 1)], [4.0, 5.0, 6.0]);
   assert.deepEqual([...models.factor.sensitivityMatrixFactorDeltas(MATRIX, 1)], [2.0, 5.0]);
+  for (const invalid of [
+    { ...MATRIX, position_ids: ['A', 'A'] },
+    { ...MATRIX, position_ids: ['A', ' '] },
+    { ...MATRIX, factor_ids: ['x', 'y', 'x'] },
+    { ...MATRIX, factor_ids: ['x', 'y', ''] },
+  ]) {
+    throwsKind(
+      () => models.factor.sensitivityMatrixDelta(invalid, 0, 0),
+      'validation',
+      /(?:blank|duplicate) (?:position|factor) id/
+    );
+  }
   // Row-major storage: (0, 3) would read (1, 0) without the Rust bounds check.
   throwsKind(
     () => models.factor.sensitivityMatrixDelta(MATRIX, 0, 3),

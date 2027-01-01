@@ -414,21 +414,21 @@
             "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution.schema.json",
             "type_name": "AttributionEnvelope",
             "kind": "input",
-            "bytes": 1385999
+            "bytes": 1394393
           },
           {
             "path": "schemas/attribution/1/attribution_inputs.schema.json",
             "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution_inputs.schema.json",
             "type_name": "AttributionInputs",
             "kind": "input",
-            "bytes": 290224
+            "bytes": 298618
           },
           {
             "path": "schemas/attribution/1/attribution_options.schema.json",
             "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution_options.schema.json",
             "type_name": "AttributionOptions",
             "kind": "input",
-            "bytes": 144877
+            "bytes": 153271
           },
           {
             "path": "schemas/attribution/1/attribution_result.schema.json",
@@ -711,8 +711,10 @@
           "Expr",
           "ExprNode",
           "ExtrapolationPolicy",
+          "FactorCoordinate",
           "FactorCorrelationMatrix",
           "FactorCovarianceMatrix",
+          "FactorCovarianceOrigin",
           "FactorDefinition",
           "FactorHistories",
           "FactorModelConfig",
@@ -1336,8 +1338,10 @@
           "Expr",
           "ExprNode",
           "ExtrapolationPolicy",
+          "FactorCoordinate",
           "FactorCorrelationMatrix",
           "FactorCovarianceMatrix",
+          "FactorCovarianceOrigin",
           "FactorDefinition",
           "FactorHistories",
           "FactorModelConfig",
@@ -3320,7 +3324,7 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/dcc_fit.schema.json",
             "type_name": "DccFit",
             "kind": "output",
-            "bytes": 28328
+            "bytes": 28329
           },
           {
             "path": "schemas/econ/1/dcc_spec.schema.json",
@@ -3481,7 +3485,7 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/dynamic_factor_fit.schema.json",
             "type_name": "DynamicFactorFit",
             "kind": "output",
-            "bytes": 6930
+            "bytes": 6926
           },
           {
             "path": "schemas/econ/1/dynamic_factor_spec.schema.json",
@@ -3726,7 +3730,7 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/factor_nowcast_fit.schema.json",
             "type_name": "FactorNowcastFit",
             "kind": "output",
-            "bytes": 9250
+            "bytes": 9246
           },
           {
             "path": "schemas/econ/1/factor_nowcast_spec.schema.json",
@@ -3740,7 +3744,7 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/factor_system_fit.schema.json",
             "type_name": "FactorSystemFit",
             "kind": "output",
-            "bytes": 14764
+            "bytes": 14757
           },
           {
             "path": "schemas/econ/1/factor_system_spec.schema.json",
@@ -3999,7 +4003,7 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/grouped_news_fit.schema.json",
             "type_name": "GroupedNewsFit",
             "kind": "output",
-            "bytes": 6202
+            "bytes": 6199
           },
           {
             "path": "schemas/econ/1/grouped_news_spec.schema.json",
@@ -4573,7 +4577,7 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/nardl_fit.schema.json",
             "type_name": "NardlFit",
             "kind": "output",
-            "bytes": 14409
+            "bytes": 14411
           },
           {
             "path": "schemas/econ/1/nardl_spec.schema.json",
@@ -4601,7 +4605,7 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/news_fit.schema.json",
             "type_name": "NewsFit",
             "kind": "output",
-            "bytes": 3518
+            "bytes": 3517
           },
           {
             "path": "schemas/econ/1/news_spec.schema.json",
@@ -6810,35 +6814,35 @@
             "$id": "https://finstack_quant.dev/schemas/factor_model/1/credit_calibration_config.schema.json",
             "type_name": "CreditCalibrationConfig",
             "kind": "component",
-            "bytes": 18536
+            "bytes": 18758
           },
           {
             "path": "schemas/factor_model/1/credit_calibration_inputs.schema.json",
             "$id": "https://finstack_quant.dev/schemas/factor_model/1/credit_calibration_inputs.schema.json",
             "type_name": "CreditCalibrationInputs",
             "kind": "component",
-            "bytes": 8346
+            "bytes": 8934
           },
           {
             "path": "schemas/factor_model/1/credit_factor_model.schema.json",
             "$id": "https://finstack_quant.dev/schemas/factor_model/1/credit_factor_model.schema.json",
             "type_name": "CreditFactorModel",
             "kind": "input",
-            "bytes": 119757
+            "bytes": 128296
           },
           {
             "path": "schemas/factor_model/1/factor_model_config.schema.json",
             "$id": "https://finstack_quant.dev/schemas/factor_model/1/factor_model_config.schema.json",
             "type_name": "FactorModelConfigEnvelope",
             "kind": "input",
-            "bytes": 65459
+            "bytes": 71888
           },
           {
             "path": "schemas/factor_model/1/levels_at_date.schema.json",
             "$id": "https://finstack_quant.dev/schemas/factor_model/1/levels_at_date.schema.json",
             "type_name": "LevelsAtDate",
             "kind": "component",
-            "bytes": 7781
+            "bytes": 7880
           },
           {
             "path": "schemas/factor_model/1/market_dependency.schema.json",
@@ -6852,56 +6856,56 @@
             "$id": "https://finstack_quant.dev/schemas/factor_model/1/period_decomposition.schema.json",
             "type_name": "PeriodDecomposition",
             "kind": "output",
-            "bytes": 6804
+            "bytes": 6863
           },
           {
             "path": "schemas/factor_model/1/position_risk_decomposition.schema.json",
             "$id": "https://finstack_quant.dev/schemas/factor_model/1/position_risk_decomposition.schema.json",
             "type_name": "PositionRiskDecomposition",
             "kind": "output",
-            "bytes": 9222
+            "bytes": 10052
           },
           {
             "path": "schemas/factor_model/1/position_risk_report.schema.json",
             "$id": "https://finstack_quant.dev/schemas/factor_model/1/position_risk_report.schema.json",
             "type_name": "PositionRiskReport",
             "kind": "output",
-            "bytes": 23425
+            "bytes": 26293
           },
           {
             "path": "schemas/factor_model/1/position_risk_request.schema.json",
             "$id": "https://finstack_quant.dev/schemas/factor_model/1/position_risk_request.schema.json",
             "type_name": "PositionRiskRequest",
             "kind": "input",
-            "bytes": 5434
+            "bytes": 6159
           },
           {
             "path": "schemas/factor_model/1/risk_budget_result.schema.json",
             "$id": "https://finstack_quant.dev/schemas/factor_model/1/risk_budget_result.schema.json",
             "type_name": "RiskBudgetResult",
             "kind": "output",
-            "bytes": 5202
+            "bytes": 5938
           },
           {
             "path": "schemas/factor_model/1/risk_decomposition.schema.json",
             "$id": "https://finstack_quant.dev/schemas/factor_model/1/risk_decomposition.schema.json",
             "type_name": "RiskDecomposition",
             "kind": "output",
-            "bytes": 15267
+            "bytes": 43191
           },
           {
             "path": "schemas/factor_model/1/sensitivity_matrix_json.schema.json",
             "$id": "https://finstack_quant.dev/schemas/factor_model/1/sensitivity_matrix_json.schema.json",
             "type_name": "SensitivityMatrixJson",
             "kind": "output",
-            "bytes": 22483
+            "bytes": 24573
           },
           {
             "path": "schemas/factor_model/1/stress_attribution.schema.json",
             "$id": "https://finstack_quant.dev/schemas/factor_model/1/stress_attribution.schema.json",
             "type_name": "StressAttribution",
             "kind": "output",
-            "bytes": 6339
+            "bytes": 7175
           }
         ]
       },
@@ -6932,7 +6936,9 @@
           "CurveType",
           "DependencyFilter",
           "DependencyType",
+          "FactorCoordinate",
           "FactorCovarianceMatrix",
+          "FactorCovarianceOrigin",
           "FactorDefinition",
           "FactorModelConfig",
           "FactorModelConfigSchema",
@@ -6986,7 +6992,9 @@
           "CurveType",
           "DependencyFilter",
           "DependencyType",
+          "FactorCoordinate",
           "FactorCovarianceMatrix",
+          "FactorCovarianceOrigin",
           "FactorDefinition",
           "FactorModelConfig",
           "FactorModelConfigSchema",
@@ -7134,7 +7142,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/credit_vol_report.schema.json",
             "type_name": "CreditVolReport",
             "kind": "output",
-            "bytes": 7881
+            "bytes": 27812
           },
           {
             "path": "schemas/portfolio/1/csr_quote_classification.schema.json",
@@ -7204,7 +7212,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/factor_assignment_report.schema.json",
             "type_name": "FactorAssignmentReport",
             "kind": "output",
-            "bytes": 28974
+            "bytes": 34470
           },
           {
             "path": "schemas/portfolio/1/factor_brinson_input.schema.json",
@@ -7225,7 +7233,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/factor_pnl_profile.schema.json",
             "type_name": "FactorPnlProfile",
             "kind": "output",
-            "bytes": 24106
+            "bytes": 26636
           },
           {
             "path": "schemas/portfolio/1/fi_attribution_config.schema.json",
@@ -7463,7 +7471,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/stress_result.schema.json",
             "type_name": "StressResult",
             "kind": "output",
-            "bytes": 17460
+            "bytes": 46045
           },
           {
             "path": "schemas/portfolio/1/twrr_period.schema.json",
@@ -7491,7 +7499,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/what_if_result.schema.json",
             "type_name": "WhatIfResult",
             "kind": "output",
-            "bytes": 18741
+            "bytes": 48863
           }
         ]
       },
@@ -10074,7 +10082,7 @@
             "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution.schema.json",
             "type_name": "AttributionEnvelope",
             "kind": "input",
-            "bytes": 1385999
+            "bytes": 1394393
           },
           {
             "domain": "attribution",
@@ -10082,7 +10090,7 @@
             "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution_inputs.schema.json",
             "type_name": "AttributionInputs",
             "kind": "input",
-            "bytes": 290224
+            "bytes": 298618
           },
           {
             "domain": "attribution",
@@ -10090,7 +10098,7 @@
             "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution_options.schema.json",
             "type_name": "AttributionOptions",
             "kind": "input",
-            "bytes": 144877
+            "bytes": 153271
           },
           {
             "domain": "attribution",
@@ -11402,7 +11410,7 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/dcc_fit.schema.json",
             "type_name": "DccFit",
             "kind": "output",
-            "bytes": 28328
+            "bytes": 28329
           },
           {
             "domain": "econ",
@@ -11586,7 +11594,7 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/dynamic_factor_fit.schema.json",
             "type_name": "DynamicFactorFit",
             "kind": "output",
-            "bytes": 6930
+            "bytes": 6926
           },
           {
             "domain": "econ",
@@ -11866,7 +11874,7 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/factor_nowcast_fit.schema.json",
             "type_name": "FactorNowcastFit",
             "kind": "output",
-            "bytes": 9250
+            "bytes": 9246
           },
           {
             "domain": "econ",
@@ -11882,7 +11890,7 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/factor_system_fit.schema.json",
             "type_name": "FactorSystemFit",
             "kind": "output",
-            "bytes": 14764
+            "bytes": 14757
           },
           {
             "domain": "econ",
@@ -12178,7 +12186,7 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/grouped_news_fit.schema.json",
             "type_name": "GroupedNewsFit",
             "kind": "output",
-            "bytes": 6202
+            "bytes": 6199
           },
           {
             "domain": "econ",
@@ -12834,7 +12842,7 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/nardl_fit.schema.json",
             "type_name": "NardlFit",
             "kind": "output",
-            "bytes": 14409
+            "bytes": 14411
           },
           {
             "domain": "econ",
@@ -12866,7 +12874,7 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/news_fit.schema.json",
             "type_name": "NewsFit",
             "kind": "output",
-            "bytes": 3518
+            "bytes": 3517
           },
           {
             "domain": "econ",
@@ -14506,7 +14514,7 @@
             "$id": "https://finstack_quant.dev/schemas/factor_model/1/credit_calibration_config.schema.json",
             "type_name": "CreditCalibrationConfig",
             "kind": "component",
-            "bytes": 18536
+            "bytes": 18758
           },
           {
             "domain": "factor_model",
@@ -14514,7 +14522,7 @@
             "$id": "https://finstack_quant.dev/schemas/factor_model/1/credit_calibration_inputs.schema.json",
             "type_name": "CreditCalibrationInputs",
             "kind": "component",
-            "bytes": 8346
+            "bytes": 8934
           },
           {
             "domain": "factor_model",
@@ -14522,7 +14530,7 @@
             "$id": "https://finstack_quant.dev/schemas/factor_model/1/credit_factor_model.schema.json",
             "type_name": "CreditFactorModel",
             "kind": "input",
-            "bytes": 119757
+            "bytes": 128296
           },
           {
             "domain": "factor_model",
@@ -14530,7 +14538,7 @@
             "$id": "https://finstack_quant.dev/schemas/factor_model/1/factor_model_config.schema.json",
             "type_name": "FactorModelConfigEnvelope",
             "kind": "input",
-            "bytes": 65459
+            "bytes": 71888
           },
           {
             "domain": "factor_model",
@@ -14538,7 +14546,7 @@
             "$id": "https://finstack_quant.dev/schemas/factor_model/1/levels_at_date.schema.json",
             "type_name": "LevelsAtDate",
             "kind": "component",
-            "bytes": 7781
+            "bytes": 7880
           },
           {
             "domain": "factor_model",
@@ -14554,7 +14562,7 @@
             "$id": "https://finstack_quant.dev/schemas/factor_model/1/period_decomposition.schema.json",
             "type_name": "PeriodDecomposition",
             "kind": "output",
-            "bytes": 6804
+            "bytes": 6863
           },
           {
             "domain": "factor_model",
@@ -14562,7 +14570,7 @@
             "$id": "https://finstack_quant.dev/schemas/factor_model/1/position_risk_decomposition.schema.json",
             "type_name": "PositionRiskDecomposition",
             "kind": "output",
-            "bytes": 9222
+            "bytes": 10052
           },
           {
             "domain": "factor_model",
@@ -14570,7 +14578,7 @@
             "$id": "https://finstack_quant.dev/schemas/factor_model/1/position_risk_report.schema.json",
             "type_name": "PositionRiskReport",
             "kind": "output",
-            "bytes": 23425
+            "bytes": 26293
           },
           {
             "domain": "factor_model",
@@ -14578,7 +14586,7 @@
             "$id": "https://finstack_quant.dev/schemas/factor_model/1/position_risk_request.schema.json",
             "type_name": "PositionRiskRequest",
             "kind": "input",
-            "bytes": 5434
+            "bytes": 6159
           },
           {
             "domain": "factor_model",
@@ -14586,7 +14594,7 @@
             "$id": "https://finstack_quant.dev/schemas/factor_model/1/risk_budget_result.schema.json",
             "type_name": "RiskBudgetResult",
             "kind": "output",
-            "bytes": 5202
+            "bytes": 5938
           },
           {
             "domain": "factor_model",
@@ -14594,7 +14602,7 @@
             "$id": "https://finstack_quant.dev/schemas/factor_model/1/risk_decomposition.schema.json",
             "type_name": "RiskDecomposition",
             "kind": "output",
-            "bytes": 15267
+            "bytes": 43191
           },
           {
             "domain": "factor_model",
@@ -14602,7 +14610,7 @@
             "$id": "https://finstack_quant.dev/schemas/factor_model/1/sensitivity_matrix_json.schema.json",
             "type_name": "SensitivityMatrixJson",
             "kind": "output",
-            "bytes": 22483
+            "bytes": 24573
           },
           {
             "domain": "factor_model",
@@ -14610,7 +14618,7 @@
             "$id": "https://finstack_quant.dev/schemas/factor_model/1/stress_attribution.schema.json",
             "type_name": "StressAttribution",
             "kind": "output",
-            "bytes": 6339
+            "bytes": 7175
           },
           {
             "domain": "features",
@@ -15978,7 +15986,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/credit_vol_report.schema.json",
             "type_name": "CreditVolReport",
             "kind": "output",
-            "bytes": 7881
+            "bytes": 27812
           },
           {
             "domain": "portfolio",
@@ -16058,7 +16066,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/factor_assignment_report.schema.json",
             "type_name": "FactorAssignmentReport",
             "kind": "output",
-            "bytes": 28974
+            "bytes": 34470
           },
           {
             "domain": "portfolio",
@@ -16082,7 +16090,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/factor_pnl_profile.schema.json",
             "type_name": "FactorPnlProfile",
             "kind": "output",
-            "bytes": 24106
+            "bytes": 26636
           },
           {
             "domain": "portfolio",
@@ -16354,7 +16362,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/stress_result.schema.json",
             "type_name": "StressResult",
             "kind": "output",
-            "bytes": 17460
+            "bytes": 46045
           },
           {
             "domain": "portfolio",
@@ -16386,7 +16394,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/what_if_result.schema.json",
             "type_name": "WhatIfResult",
             "kind": "output",
-            "bytes": 18741
+            "bytes": 48863
           },
           {
             "domain": "scenarios",

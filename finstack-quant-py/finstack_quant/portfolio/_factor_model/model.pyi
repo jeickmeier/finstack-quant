@@ -47,6 +47,8 @@ class FactorModel(_FactoryOnly):
     ...             "mapping_table": [{"dependency_filter": {}, "attribute_filter": {}, "factor_id": "usd_rates"}]
     ...         },
     ...         "risk_measure": "variance",
+    ...         "horizon_years": 1.0,
+    ...         "bump_config": {"rates_bp": 1.0},
     ...     })
     ... )
     >>> deposit = {
@@ -141,6 +143,8 @@ class FactorModel(_FactoryOnly):
         ...         "mapping_table": [{"dependency_filter": {}, "attribute_filter": {}, "factor_id": "missing"}]
         ...     },
         ...     "risk_measure": "variance",
+        ...     "horizon_years": 1.0,
+        ...     "bump_config": {"rates_bp": 1.0},
         ... }
         >>> try:
         ...     FactorModel.from_config(FactorModelConfig.from_json(json.dumps(config)))
@@ -243,11 +247,41 @@ class FactorModel(_FactoryOnly):
         KeyError
             If market data required by a position is missing.
         PortfolioError
-            If assignment, sensitivity or decomposition inputs are invalid, or
-            the ``strict`` unmatched policy meets a dependency no factor
-            matches or, under a credit hierarchy, a credit position whose
-            issuer has no calibrated idiosyncratic vol (``warn`` lists both on
-            ``RiskDecomposition.unmodelled_risk`` instead).
+            If assignment, sensitivity or decomposition inputs are invalid, or required
+            credit coverage lacks a qualified residual. A systematic proxy alone cannot
+            authorize a complete credit risk report.
+        """
+        ...
+
+    def analyze_systematic(
+        self,
+        portfolio: Portfolio,
+        market: MarketContext,
+        as_of: datetime.date | str,
+    ) -> RiskDecomposition:
+        """
+        Report only systematic risk, including any authorized issuer proxies.
+
+        Parameters
+        ----------
+        portfolio : Portfolio
+            Portfolio to analyze.
+        market : MarketContext
+            Market used for sensitivity generation.
+        as_of : datetime.date | str
+            Valuation date of the analysis.
+
+        Returns
+        -------
+        RiskDecomposition
+            Factor allocations at the configured horizon, excluding all residual variance.
+
+        Raises
+        ------
+        KeyError
+            If market data required by a position is missing.
+        PortfolioError
+            If a required factor assignment is missing or the sensitivity or risk inputs are invalid.
         """
         ...
 
@@ -323,7 +357,10 @@ class FactorModel(_FactoryOnly):
         ------
         PortfolioError
             If a stress names an unknown factor, a shift is missing or
-            non-finite, or the bump is invalid.
+            non-finite, or the bump is invalid. Assignment-driven credit
+            shocks require an authorized loading for each affected issuer
+            under both Strict and Warn. A direct native hazard-rate shock
+            uses the targeted curve without issuer matching.
         TypeError
             If a shift is Boolean or nonnumeric.
         KeyError
@@ -365,7 +402,10 @@ class FactorModel(_FactoryOnly):
         ------
         PortfolioError
             If a stress names an unknown factor, a shift is missing or
-            non-finite, or the bump is invalid.
+            non-finite, or the bump is invalid. Assignment-driven credit
+            shocks require an authorized loading for each affected issuer
+            under both Strict and Warn. A direct native hazard-rate shock
+            uses the targeted curve without issuer matching.
         TypeError
             If a shift is Boolean or nonnumeric.
         KeyError

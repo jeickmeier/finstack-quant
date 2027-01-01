@@ -171,6 +171,7 @@ def solve(identity: str, index: np.ndarray, spreads: np.ndarray, fitted: list[bo
             "hierarchy": {"levels": list(DIMENSIONS)},
             "min_bucket_size_per_level": {"per_level": [2, 2, 2]},
             "vol_model": "sample",
+            "correlation_repair": {"max_iter": 200, "tol": 1e-10, "max_distance": 0.25},
             "covariance_strategy": "full_sample_repaired",
             "beta_shrinkage": "none",
             "use_returns_or_levels": "returns",
@@ -179,6 +180,7 @@ def solve(identity: str, index: np.ndarray, spreads: np.ndarray, fitted: list[bo
         },
         "inputs": {
             "history_panel": {
+                "observation_cut": "close",
                 "dates": [month_end(month) for month in range(months)],
                 "spreads": {name: spreads[:, i].tolist() for i, name in enumerate(names)},
             },
@@ -188,7 +190,11 @@ def solve(identity: str, index: np.ndarray, spreads: np.ndarray, fitted: list[bo
                     for i, name in enumerate(names)
                 }
             },
-            "generic_factor": {"spec": {"name": "CDX IG 5Y", "series_id": "cdx.ig.5y"}, "values": index.tolist()},
+            "generic_factor": {
+                "observation_cut": "close",
+                "spec": {"name": "CDX IG 5Y", "series_id": "cdx.ig.5y"},
+                "values": index.tolist(),
+            },
             "as_of": month_end(months - 1),
             "as_of_spreads": {name: float(spreads[-1, i]) for i, name in enumerate(names)},
             "idiosyncratic_overrides": {},

@@ -13,11 +13,41 @@ are in [goldens/rust/tests/models/](../../rust/tests/models/); run them with
 | `production_lr_quantlib.json` | `binomial_tree.rs`, and the WASM valuations goldens | `generators/quantlib/lr_quantlib_reference.py` |
 | `sabr/*.json` | `sabr.rs`, and the Python SABR goldens | `generators/academic/sabr_smile_reference.py` |
 | `models_independent.json`, `models_credit_independent.json` | WASM `models_independent.test.mjs` | `generate_models_independent.py`, `generate_models_credit.py` |
+| `credit_factor.json` | `../factor/credit_levels.rs`, and the Python and WASM factor goldens | `generate_credit_factor.py` |
 | `credit_levels.json` | `../factor/credit_levels.rs`, and the Python and WASM factor goldens | `generate_credit_levels.py` |
 | `model_prices.json` | `model_prices.rs`; the Python and WASM suites read the cap/floor strip and variance-gamma cases | `generate_model_prices.py` |
 | `entity_recovery.json` | `entity_recovery.rs` | `generators/academic/entity_recovery_reference.py` |
 
 ## Suites
+
+### `credit_factor.json` — independent replay of a calibrated credit artifact
+
+The Rust, Python and WASM suites load the same
+[calibrated artifact](../../../finstack-quant/factor/tests/data/canonical/credit_factor_model.json).
+The `replay` reference uses only the
+[raw decimal spreads](../../../finstack-quant/factor/tests/data/monthly_credit.json)
+and the settings below. The older `canonical_quarter` check scales supplied
+variances and covers only the forecast transformation.
+
+Run `uv run --no-sync python goldens/data/models/generate_credit_factor.py`
+with NumPy 2.5.5. For the 23 month-end changes through March 31, 2024,
+the `calibrated_v1` case fits centered generic and leave-one-out rating
+slopes by least squares, applying each slope without an intercept. All
+six names clear the 12-observation history minimum. Thresholds are one,
+shrinkage is off and the six equal five-year durations cancel in DTS
+weighting. Rating means use opening spreads for changes and closing spreads
+for the anchor. Each rating-region bucket has one member with an elected
+unit proxy and a zero residual override. The quarterly covariance is
+diagonal with three times the sample variance of monthly changes in bp².
+
+Absolute tolerances allow for binary64 spread differencing and the effect
+of centered regression on small spread changes. The loading allowance is
+1e-12. Applying these coefficients to levels around 100 bp motivates
+1e-10 bp for anchors. The 1e-12 bp² allowance for the quarterly covariance
+is shared with the existing scaling check. A separate negative case edits
+a single finite, date-aligned history entry to check that the loader
+replays the calibration. These controls exercise the published methodology
+on this panel and make no claim about forecast accuracy.
 
 ### `vol_models_quantlib.json` — 123 cases
 

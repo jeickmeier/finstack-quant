@@ -834,6 +834,7 @@ files = [
     "finstack-quant/econ/tests/data/quarterly_mixed_panel.json",
     "finstack-quant/econ/tests/data/host_rejections.json",
     "finstack-quant/econ/tests/data/investment/investment_methods.json",
+    "finstack-quant/factor/examples/data/sovereign_spreads.json",
     "finstack-quant/factor/tests/data/canonical/credit_factor_model.json",
     "finstack-quant/factor/tests/data/canonical/factor_model_config.json",
     "finstack-quant/factor/tests/data/dominant_credit.json",
