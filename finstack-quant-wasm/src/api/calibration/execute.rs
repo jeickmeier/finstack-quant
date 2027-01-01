@@ -167,9 +167,12 @@ pub fn dry_run(
 
 /// Calibrate the explicit Bermudan LMM loading scale from the market surface.
 ///
-/// Callers must place the returned value in `modelConfig.lmmBaseVol` before
-/// pricing; the Bermudan pricer never reads or fits the surface itself.
-/// @param instrumentJson - Canonical Bermudan swaption instrument envelope, as a plain object or its JSON string.
+/// Requires `instrument_pricing_overrides.model_config.lmm_bermudan` on the
+/// swaption to supply the authored displacement and loading profile explicitly
+/// (or call `calibrateBermudanLmmBaseVolWithConfig` directly). Callers must
+/// place the returned value in `modelConfig.lmmBaseVol` before pricing; the
+/// Bermudan pricer never reads or fits the surface itself.
+/// @param instrumentJson - Canonical Bermudan swaption instrument envelope (with explicit `model_config.lmm_bermudan`), as a plain object or its JSON string.
 /// @param market - Reusable market carrying the discount curve and dated Black swaption surface. Its clock must start on asOf and the target expiry and ATM strike must lie within the observed grid.
 /// @param asOf - ISO-8601 valuation date.
 /// @returns Positive finite LMM base volatility.
@@ -179,8 +182,9 @@ pub fn dry_run(
 /// The JavaScript facade rejects object inputs containing non-finite numbers
 /// with `TypeError` before serialization. Explicit JSON strings are parsed in Rust.
 ///
-/// Throws if the envelope is not a Bermudan swaption, the date or market
-/// inputs are invalid, or the Rebonato calibration cannot be completed.
+/// Throws if `model_config.lmm_bermudan` is omitted, the envelope is not a
+/// Bermudan swaption, the date or market inputs are invalid, or the Rebonato
+/// calibration cannot be completed.
 #[wasm_bindgen(js_name = calibrateBermudanLmmBaseVol)]
 pub fn calibrate_bermudan_lmm_base_vol(
     #[wasm_bindgen(
@@ -201,6 +205,55 @@ pub fn calibrate_bermudan_lmm_base_vol(
         .map_err(crate::utils::to_js_err)?;
     finstack_quant_calibration::calibrate_bermudan_lmm_base_vol(&swaption, market.inner(), as_of)
         .map_err(crate::utils::to_js_err)
+}
+
+/// Calibrate the explicit Bermudan LMM loading scale using an authored displacement and loading profile.
+///
+/// Mirrors Rust `calibrate_bermudan_lmm_base_vol_with_config`: avoids reading
+/// `model_config.lmm_bermudan` from the swaption by accepting `displacement`
+/// and `loadingProfile` explicitly.
+/// @param instrumentJson - Canonical Bermudan swaption instrument envelope, as a plain object or its JSON string.
+/// @param market - Reusable market carrying the discount curve and dated Black swaption surface. Its clock must start on asOf and the target expiry and ATM strike must lie within the observed grid.
+/// @param asOf - ISO-8601 valuation date.
+/// @param displacement - Authored shifted-lognormal displacement `d` (finite decimal rate).
+/// @param loadingProfile - Authored two-factor loading profile wire value (e.g. `"linear_two_factor_v1"`).
+/// @returns Positive finite LMM base volatility.
+/// @throws Error - Throws with kind `validation` if the envelope is not a Bermudan swaption, an input is malformed, or the Rebonato calibration cannot be completed, and kind `invalid_type` for a wrong argument type.
+#[wasm_bindgen(js_name = calibrateBermudanLmmBaseVolWithConfig)]
+pub fn calibrate_bermudan_lmm_base_vol_with_config(
+    #[wasm_bindgen(
+        js_name = "instrumentJson",
+        unchecked_param_type = "Record<string, unknown> | string"
+    )]
+    instrument_json: JsValue,
+    market: &crate::api::core::market_context::JsMarketContext,
+    #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "number")] displacement: JsValue,
+    #[wasm_bindgen(
+        js_name = "loadingProfile",
+        unchecked_param_type = "generated.valuations.LmmLoadingProfile"
+    )]
+    loading_profile: JsValue,
+) -> Result<f64, JsValue> {
+    let instrument_json: &str = &json_text(&instrument_json, "instrumentJson")?;
+    let as_of: &str = &js_string(&as_of, "asOf")?;
+    let as_of = crate::utils::parse_iso_date(as_of)?;
+    let displacement = crate::utils::input::js_f64(&displacement, "displacement")?;
+    let loading_profile: finstack_quant_valuations::instruments::pricing_overrides::LmmLoadingProfile =
+        crate::utils::wire::js_wire(&loading_profile, "loadingProfile")?;
+    let swaption =
+        finstack_quant_valuations::instruments::rates::swaption::BermudanSwaption::from_envelope_json(
+            instrument_json,
+        )
+        .map_err(crate::utils::to_js_err)?;
+    finstack_quant_calibration::calibrate_bermudan_lmm_base_vol_with_config(
+        &swaption,
+        market.inner(),
+        as_of,
+        displacement,
+        loading_profile,
+    )
+    .map_err(crate::utils::to_js_err)
 }
 
 /// Map every execution stage to the same structured JavaScript error contract:

@@ -397,14 +397,15 @@ class MertonMcConfig:
     >>> config = MertonMcConfig(
     ...     MertonModel(100.0, 0.25, 80.0, 0.04, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian()),
     ...     0.40,
-    ... ).steps_per_year(24)
+    ...     24,
+    ... )
     >>> isinstance(config.pik_schedule(PikSchedule.uniform(PikMode.cash())), MertonMcConfig)
     True
     """
 
-    def __init__(self, merton: MertonModel, recovery_rate: float) -> None:
+    def __init__(self, merton: MertonModel, recovery_rate: float, steps_per_year: int) -> None:
         """
-        Create a configuration with the registry-sourced time grid.
+        Create a configuration with explicit structural, recovery, and time-grid controls.
 
         Parameters
         ----------
@@ -412,11 +413,14 @@ class MertonMcConfig:
             Structural credit model driving asset dynamics and default.
         recovery_rate : float
             Required recovery on default as a decimal fraction in ``[0, 1]``.
+        steps_per_year : int
+            Strictly positive simulation grid density (time steps per ACT/365F year).
 
         Raises
         ------
         ValueError
-            If ``recovery_rate`` is non-finite or outside ``[0, 1]``.
+            If ``recovery_rate`` is non-finite or outside ``[0, 1]``, or if
+            ``steps_per_year`` is zero.
         """
         ...
 
@@ -610,6 +614,51 @@ class MertonMcConfig:
         """
         ...
 
+    def calibration_validation_tolerance_pv(self, tolerance_pv: float) -> MertonMcConfig:
+        """
+        Set the explicit absolute PV tolerance for out-of-sample cash validation after calibration.
+
+        Parameters
+        ----------
+        tolerance_pv : float
+            Finite strictly positive absolute PV tolerance in native bond currency.
+
+        Returns
+        -------
+        MertonMcConfig
+            A new configuration; the receiver is unchanged.
+
+        Raises
+        ------
+        ValueError
+            If ``tolerance_pv`` is non-finite or non-positive.
+        """
+        ...
+
+    def effective_spread_bracket(self, lo: float, hi: float) -> MertonMcConfig:
+        """
+        Set the explicit decimal spread bracket ``(lo, hi)`` required to solve ``effective_spread_bp``.
+
+        Parameters
+        ----------
+        lo : float
+            Finite lower decimal spread bound (for example ``-0.10`` for -1000 bp).
+        hi : float
+            Finite upper decimal spread bound strictly greater than ``lo``
+            (for example ``1.00`` for +10000 bp).
+
+        Returns
+        -------
+        MertonMcConfig
+            A new configuration; the receiver is unchanged.
+
+        Raises
+        ------
+        ValueError
+            If either bound is non-finite or ``lo >= hi``.
+        """
+        ...
+
     def cashflow_dfs(self, dfs: list[tuple[float, float]]) -> MertonMcConfig:
         """
         Set term-structure discount factors for cashflow discounting.
@@ -667,7 +716,8 @@ class MertonMcConfig:
         ...         100.0, 0.25, 80.0, 0.04, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian()
         ...     ),
         ...     0.40,
-        ... ).steps_per_year(24)
+        ...     24,
+        ... )
         >>> MertonMcConfig.from_json(config.to_json()).to_json() == config.to_json()
         True
         """
@@ -739,6 +789,7 @@ class MertonMcResult(_FactoryOnly):
     ...             100.0, 0.25, 60.0, 0.04, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian()
     ...         ),
     ...         0.40,
+    ...         12,
     ...     )
     ...     .pik_schedule(PikSchedule.uniform(PikMode.pik()))
     ...     .barrier_crossing(BarrierCrossing.DISCRETE)
@@ -752,9 +803,12 @@ class MertonMcResult(_FactoryOnly):
     ...     .issue_date(datetime.date(2024, 1, 15))
     ...     .maturity(datetime.date(2029, 1, 15))
     ...     .discount_curve_id("USD-OIS")
+    ...     .instrument_pricing_overrides({
+    ...         "model_config": {"mc_paths": 64, "mc_antithetic": True, "mc_seed_scenario": "base"}
+    ...     })
     ...     .build()
     ... )
-    >>> bond.price_merton_mc(config, 0.04, datetime.date(2024, 1, 15)).clean_price_pct > 0.0
+    >>> bond.price_merton_mc(config, 0.04, datetime.date(2024, 1, 15)).dirty_price_pct > 0.0
     True
     """
 
@@ -833,15 +887,16 @@ class MertonMcResult(_FactoryOnly):
         ...
 
     @property
-    def clean_price_pct(self) -> float:
+    def clean_price_pct(self) -> float | None:
         """
-        Clean price as a percentage of par.
+        Clean price as a percentage of par when a qualified same-day settlement quote bridge applies.
 
         Returns
         -------
-        float
-            :attr:`dirty_price_pct` less the accrued interest at the valuation
-            date, as a percentage of par (``98.7`` means 98.7% of par).
+        float | None
+            :attr:`dirty_price_pct` less accrued interest at ``as_of`` when
+            ``settlement_date == as_of``, or ``None`` when valuing a holder
+            claim without a qualified settlement clean/accrued bridge.
 
         Notes
         -----
@@ -1142,6 +1197,7 @@ class PathStatistics(_FactoryOnly):
     ...             100.0, 0.25, 60.0, 0.04, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian()
     ...         ),
     ...         0.40,
+    ...         12,
     ...     )
     ...     .pik_schedule(PikSchedule.uniform(PikMode.pik()))
     ...     .barrier_crossing(BarrierCrossing.DISCRETE)
@@ -1155,6 +1211,9 @@ class PathStatistics(_FactoryOnly):
     ...     .issue_date(datetime.date(2024, 1, 15))
     ...     .maturity(datetime.date(2029, 1, 15))
     ...     .discount_curve_id("USD-OIS")
+    ...     .instrument_pricing_overrides({
+    ...         "model_config": {"mc_paths": 64, "mc_antithetic": True, "mc_seed_scenario": "base"}
+    ...     })
     ...     .build()
     ... )
     >>> 0.0 <= bond.price_merton_mc(config, 0.04, datetime.date(2024, 1, 15)).path_statistics.default_rate <= 1.0
@@ -1184,8 +1243,10 @@ class PathStatistics(_FactoryOnly):
         --------
         >>> from finstack_quant.valuations.instruments import PathStatistics
         >>> PathStatistics.from_json(
-        ...     '{"default_rate":0.01,"avg_default_time":0.5,"avg_terminal_notional":100.0,'
-        ...     '"avg_recovery_rate":0.4,"pik_exercise_rate":0.2}'
+        ...     '{"default_rate":0.01,"defaulted_paths":10,"surviving_paths":990,'
+        ...     '"avg_default_time":0.5,"avg_terminal_notional":100.0,'
+        ...     '"avg_recovery_rate":0.4,"pik_exercise_rate":0.2,'
+        ...     '"pik_event_count":200,"eligible_coupon_event_count":1000}'
         ... ).default_rate
         0.01
         """
@@ -1232,6 +1293,40 @@ class PathStatistics(_FactoryOnly):
             Defaulted paths divided by simulated paths, in ``[0, 1]``. This is
             a cumulative default probability to maturity, not an annualised
             hazard rate.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def defaulted_paths(self) -> int:
+        """
+        Number of physical paths that defaulted.
+
+        Returns
+        -------
+        int
+            Count of defaulted physical trajectories (denominator of
+            :attr:`avg_default_time` and :attr:`avg_recovery_rate`).
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def surviving_paths(self) -> int:
+        """
+        Number of physical paths that survived to maturity.
+
+        Returns
+        -------
+        int
+            Count of surviving physical trajectories (denominator of
+            :attr:`avg_terminal_notional`).
 
         Notes
         -----
@@ -1302,6 +1397,39 @@ class PathStatistics(_FactoryOnly):
             ``[0, 1]``: a uniform cash schedule pins it to ``0.0`` and a
             uniform PIK schedule to ``1.0``, so only toggle and split
             schedules put it in between.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def pik_event_count(self) -> int:
+        """
+        Number of eligible coupon-parent events with positive PIK capitalization.
+
+        Returns
+        -------
+        int
+            Count of coupon events across all physical paths where positive PIK
+            capitalization occurred.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def eligible_coupon_event_count(self) -> int:
+        """
+        Total eligible coupon-parent events reached prior to default across all physical paths.
+
+        Returns
+        -------
+        int
+            Denominator of :attr:`pik_exercise_rate` across all physical trajectories.
 
         Notes
         -----

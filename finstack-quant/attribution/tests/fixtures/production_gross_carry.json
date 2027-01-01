@@ -39,6 +39,7 @@
         "call_put": null,
         "attributes": {},
         "settlement_days": 1,
+        "settlement_calendar_id": "usny",
         "ex_coupon_days": 0,
         "ex_coupon_calendar_id": "usny",
         "repo_curve_id": "USD-REPO",

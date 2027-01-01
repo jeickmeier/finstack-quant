@@ -1209,12 +1209,12 @@
       ],
       "run": {
         "market_content_hash": "sha256:8a50775ceae7e79741a8fbfe6939193101569ef7e110a00ec4fdf439319193a6",
-        "model_content_hash": "sha256:03c9ada973e28f595581ee01e7a6969b828992cef7fcc0ebe5a12315d3e17d25",
+        "model_content_hash": "sha256:117495e8e8a13dca82e6afcd59e7248f0212f126464997b1024d9a4f08874b2c",
         "model_id": "corporate-example",
         "observation_cutoff": {
           "through": "2025-01-01"
         },
-        "run_id": "sha256:b34845c37c80c4cbe2f5e506755758273c21d97557463dc1f7c498d468d7d0f8",
+        "run_id": "sha256:7b76ad3c1dd3e6a88cfb13fb2297c83ad79d95fed988659d94b1954529605bab",
         "source_snapshot": "credit-and-equity-fixture",
         "valuation_date": "2025-01-01"
       }

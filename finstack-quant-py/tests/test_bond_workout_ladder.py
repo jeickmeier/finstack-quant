@@ -7,19 +7,25 @@ import json
 
 import pytest
 
-from finstack_quant.core.market_data import DiscountCurve, MarketContext
+from finstack_quant.core.market_data import DiscountCurve, ForwardCurve, MarketContext
 from finstack_quant.valuations.instruments import Bond, BondWorkoutLadder, bond_workout_ladder, price_instrument
 
 AS_OF = datetime.date(2025, 1, 15)
-MARKET = MarketContext().insert(DiscountCurve.flat("USD-OIS", AS_OF, 0.04, "act_365f"))
+MARKET = (
+    MarketContext()
+    .insert(DiscountCurve.flat("USD-OIS", AS_OF, 0.04, "act_365f"))
+    .insert(ForwardCurve.flat("USD-SOFR-3M", AS_OF, 0.04, "act_365f"))
+)
 
 
 def _callable(clean_price_pct: float | None) -> Bond:
     spec = json.loads(Bond.example_callable().to_json())
+    overrides: dict[str, object] = {
+        "model_config": {"asw_forward_curve_id": "USD-SOFR-3M", "asw_index_id": "USD-SOFR-3M"}
+    }
     if clean_price_pct is not None:
-        spec["instrument"]["spec"]["instrument_pricing_overrides"] = {
-            "market_quotes": {"quoted_clean_price_pct": clean_price_pct}
-        }
+        overrides["market_quotes"] = {"quoted_clean_price_pct": clean_price_pct}
+    spec["instrument"]["spec"]["instrument_pricing_overrides"] = overrides
     return Bond.from_json(json.dumps(spec))
 
 

@@ -17,7 +17,6 @@ use pyo3::types::PyDict;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::core::types::PyAttributes;
 use crate::bindings::date_utils::opt_date_to_py;
-use crate::bindings::extract::extract_rate_decimal;
 use crate::bindings::json_bridge::extract_typed_or_serde;
 use crate::errors::{core_to_py, value_error};
 use finstack_quant_valuations::instruments::Instrument;
@@ -178,16 +177,6 @@ pub(crate) fn serialize_typed_instrument_json(
         &InstrumentEnvelope::new(instrument),
         &format!("failed to serialize {what} instrument envelope"),
     )
-}
-
-/// Coerce `float | int | Rate | Bps` to a core `Rate` (decimal units).
-pub(crate) fn rate_from_py(
-    obj: &Bound<'_, PyAny>,
-    what: &str,
-) -> PyResult<finstack_quant_core::types::Rate> {
-    extract_rate_decimal(obj, what).and_then(|value| {
-        finstack_quant_core::types::Rate::from_decimal(value).map_err(crate::errors::core_to_py)
-    })
 }
 
 /// Extract an authored rate spec, or build a fixed spec from a decimal rate.

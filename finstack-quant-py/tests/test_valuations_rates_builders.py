@@ -403,8 +403,26 @@ def test_bond_constructors_and_examples() -> None:
     assert Bond.example_floating().has_floating_coupons
     assert Bond.example_callable().call_put is not None
     assert "amortizing" in Bond.example_amortizing().cashflow_spec
-    assert Bond.example().min_moic(1.25).return_floor is not None
-    assert Bond.example().min_xirr(0.12).return_floor is not None
+    assert not hasattr(Bond, "min_moic")
+    assert not hasattr(Bond, "min_xirr")
+    assert (
+        Bond
+        .example_callable()
+        .to_builder()
+        .return_floor({"kind": {"moic": 1.25}, "issue_price": "par", "window": "full"})
+        .build()
+        .return_floor
+        is not None
+    )
+    assert (
+        Bond
+        .example_callable()
+        .to_builder()
+        .return_floor({"kind": {"xirr": 0.12}, "issue_price": "par", "window": "full"})
+        .build()
+        .return_floor
+        is not None
+    )
 
 
 def test_bond_builder_credit_models_preserve_explicit_model_contract() -> None:
@@ -422,6 +440,7 @@ def test_bond_builder_credit_models_preserve_explicit_model_contract() -> None:
             .quote_compounding("semi_annual")
             .discount_curve_id("USD-OIS")
             .credit_curve_id("ACME-HZD")
+            .settlement_convention({"settlement_days": 1, "settlement_calendar_id": "usny"})
             .attributes({"meta": {"issuer": "ACME"}})
         )
         if call_put is not None:
@@ -470,23 +489,48 @@ def test_bond_builder_credit_models_preserve_explicit_model_contract() -> None:
         return doc
 
     bullet_rc = with_model_config(
-        bullet, {"hw1f_mean_reversion": 0.03, "hw1f_sigma": 0.01, "hazard_mean_reversion": 0.0, "hazard_sigma": 0.0}
+        bullet,
+        {
+            "hw1f_mean_reversion": 0.03,
+            "hw1f_sigma": 0.01,
+            "hazard_mean_reversion": 0.0,
+            "hazard_sigma": 0.0,
+            "mc_paths": 2_000,
+            "mc_antithetic": True,
+            "mc_seed_scenario": "base",
+        },
     )
     callable_rc = with_model_config(
         callable_bond,
-        {"hw1f_mean_reversion": 0.03, "hw1f_sigma": 0.01, "hazard_mean_reversion": 0.0, "hazard_sigma": 0.0},
+        {
+            "hw1f_mean_reversion": 0.03,
+            "hw1f_sigma": 0.01,
+            "hazard_mean_reversion": 0.0,
+            "hazard_sigma": 0.0,
+            "mc_paths": 2_000,
+            "mc_antithetic": True,
+            "mc_seed_scenario": "base",
+        },
     )
     puttable_rc = with_model_config(
         puttable_bond,
-        {"hw1f_mean_reversion": 0.03, "hw1f_sigma": 0.01, "hazard_mean_reversion": 0.0, "hazard_sigma": 0.0},
+        {
+            "hw1f_mean_reversion": 0.03,
+            "hw1f_sigma": 0.01,
+            "hazard_mean_reversion": 0.0,
+            "hazard_sigma": 0.0,
+            "mc_paths": 2_000,
+            "mc_antithetic": True,
+            "mc_seed_scenario": "base",
+        },
     )
     bullet_result = price_instrument(bullet_rc, market, AS_OF, model="rates_credit")
     callable_result = price_instrument(callable_rc, market, AS_OF, model="rates_credit")
     puttable_result = price_instrument(puttable_rc, market, AS_OF, model="rates_credit")
     hazard_result = price_instrument(bullet, market, AS_OF, model="hazard_rate")
-    # The rates-only tree needs an explicit Hull-White pair and tree model.
+    # The rates-only tree needs an explicit Hull-White pair, tree_steps, and tree model.
     tree_document = with_model_config(
-        callable_bond, {"tree_model": "hull_white", "hw1f_mean_reversion": 0.03, "hw1f_sigma": 0.01}
+        callable_bond, {"tree_model": "hull_white", "hw1f_mean_reversion": 0.03, "hw1f_sigma": 0.01, "tree_steps": 100}
     )
     tree_result = price_instrument(tree_document, market, AS_OF, model="tree")
     assert bullet_result.currency == "USD"
@@ -555,6 +599,9 @@ def test_bond_builder_credit_models_preserve_explicit_model_contract() -> None:
             "hazard_mean_reversion": 0.0,
             "hazard_sigma": 0.01,
             "rate_credit_correlation": 0.0,
+            "mc_paths": 20_000,
+            "mc_antithetic": True,
+            "mc_seed_scenario": "base",
         }
     }
     stochastic_result = price_instrument(stochastic_document, market, AS_OF, model="rates_credit")
@@ -911,6 +958,7 @@ def test_bond_builder_quoted_price_drives_ytm_like_the_wire_field() -> None:
             .cashflow_spec(spec["cashflow_spec"])
             .quote_compounding("semi_annual")
             .discount_curve_id(spec["discount_curve_id"])
+            .settlement_convention({"settlement_days": 0, "settlement_calendar_id": "usny"})
         )
 
     plain = builder().build()

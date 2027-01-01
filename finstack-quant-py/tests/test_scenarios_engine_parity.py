@@ -472,7 +472,8 @@ def test_floating_horizons_preserve_opening_and_crossed_fixings(
                     "maturity": "2026-01-03",
                     "discount_curve_id": "USD-OIS",
                     "quote_compounding": {"periodic": 4},
-                    "settlement_days": 1,
+                    "settlement_days": 2 if issue_date == "2025-01-06" else 1,
+                    "settlement_calendar_id": "usny",
                     "attributes": {},
                     "cashflow_spec": {
                         "floating": {

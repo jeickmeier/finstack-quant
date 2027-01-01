@@ -158,8 +158,23 @@ def test_wave7b_bond_retirements_and_asw_par() -> None:
     assert callable(Bond.floating_with_convention)
     assert callable(Bond.zero_coupon)
 
-    bond = Bond.example()
-    market = MarketContext().insert(DiscountCurve.flat(bond.discount_curve_id, AS_OF, 0.04, "act_365f"))
+    bond = (
+        Bond
+        .example()
+        .to_builder()
+        .instrument_pricing_overrides({
+            "model_config": {
+                "asw_forward_curve_id": "USD-SOFR-3M",
+                "asw_index_id": "USD-SOFR-3M",
+            }
+        })
+        .build()
+    )
+    market = (
+        MarketContext()
+        .insert(DiscountCurve.flat(bond.discount_curve_id, AS_OF, 0.04, "act_365f"))
+        .insert(ForwardCurve.flat("USD-SOFR-3M", AS_OF, 0.04, "act_365f"))
+    )
     dirty = price_from_asw_par(bond, market, AS_OF, 0.01)
     assert dirty > 0.0
 

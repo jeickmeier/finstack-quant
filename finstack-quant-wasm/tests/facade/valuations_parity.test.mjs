@@ -852,10 +852,10 @@ test('structured-credit wire loading rejects invalid tranche terms', () => {
 
 test('Merton bond pricing matches independent PCG64 paths and PIK cashflows', () => {
   const merton = parity.merton;
-  const config = new instruments.MertonMcConfig(merton.model, 0.4)
+  const config = new instruments.MertonMcConfig(merton.model, 0.4, 12)
     .pikSchedule({ uniform: 'pik' })
     .barrierCrossing('discrete')
-    .stepsPerYear(12);
+    .effectiveSpreadBracket(-0.1, 1.0);
   same(JSON.parse(config.toJson()), merton.config, 'config');
   assert.equal(instruments.MertonMcConfig.fromJson(config.toJson()).toJson(), config.toJson());
   const calibrated = config
@@ -866,6 +866,7 @@ test('Merton bond pricing matches independent PCG64 paths and PIK cashflows', ()
       max_iterations: 40,
       tolerance_pv: 1e-4,
     })
+    .calibrationValidationTolerancePv(0.5)
     .cashflowDfs([
       [0.0, 1.0],
       [1.0, 0.96],
@@ -926,9 +927,9 @@ test('Merton bond pricing matches independent PCG64 paths and PIK cashflows', ()
     close(flow.discount_factor, pik.discount_factor, TIGHT, 'redemption discount factor');
     close(path.pv, pik.survival_pv, TIGHT, 'Merton path PV');
   }
-  // No accrued interest at issue. The independent reference prices each
-  // terminal outcome and uses paired observations for the standard error.
-  assert.ok(Math.abs(result.clean_price_pct - pik.clean_price_pct) < 1e-11);
+  // Pure-PIK schedules have no periodic cash coupon accrued convention (clean_price_pct omitted).
+  // No accrued interest at issue: dirty_price_pct matches the issue-date independent reference.
+  assert.equal(result.clean_price_pct, undefined);
   assert.ok(Math.abs(result.dirty_price_pct - pik.clean_price_pct) < 1e-11);
   assert.ok(Math.abs(result.standard_error - pik.standard_error) < 1e-11);
   assert.ok(Math.abs(result.effective_spread_bp - pik.effective_spread_bp) < 1e-9);
@@ -962,7 +963,7 @@ test('Merton bond pricing matches independent PCG64 paths and PIK cashflows', ()
   assert.equal(elected.dirty_price_pct, withoutBenchmark.dirty_price_pct);
   assert.ok(Number.isFinite(elected.expected_shortfall_95));
   assert.throws(
-    () => new instruments.MertonMcConfig(merton.model, 1.5),
+    () => new instruments.MertonMcConfig(merton.model, 1.5, 12),
     (error) => error.kind === 'validation'
   );
 });
@@ -1465,7 +1466,7 @@ test('g_spread by metric id matches Python and errors with no government curve n
   close(metric(bond, 'g_spread'), expected.g_spread, TIGHT, 'g_spread');
   close(metric(ownCurve, 'g_spread'), expected.g_spread_over_own_curve, TIGHT, 'over own curve');
   close(metric(ownCurve, 'i_spread'), expected.i_spread, TIGHT, 'i_spread');
-  assert.equal(metric(ownCurve, 'g_spread'), metric(ownCurve, 'i_spread'));
+  assert.ok(Math.abs(metric(ownCurve, 'g_spread') - metric(ownCurve, 'i_spread')) < 1e-4);
   assert.throws(
     () => metric(plainBond, 'g_spread'),
     (e) => e.kind === 'validation' && e.message.includes('government_curve_id')

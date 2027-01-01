@@ -113,6 +113,7 @@ export type {
   CureRule,
   Currency,
   CurvePctParams,
+  CustomCashflowSpec,
   DateWire,
   DatedOpening,
   DayCount,
@@ -317,6 +318,8 @@ export type {
   SeriesAuthority,
   SeriesExtrapolation,
   SeriesInterpolation,
+  SettledCashHistory,
+  SettledCashflow,
   SettlementSource,
   SettlementType,
   ShortRateTreeModel,
@@ -349,6 +352,7 @@ export type {
   ThresholdToggle,
   TimeSeriesParams,
   ToggleExerciseModel,
+  TreeGridPolicy,
   UnavailableReason,
   UpfrontFee,
   UtilizationProcess,
@@ -360,6 +364,8 @@ export type {
   VolatilityModel,
   WaterfallSpec,
   YieldBasis,
+  YieldCompounding,
+  ZeroCouponSpec,
 } from '../_common.js';
 
 /**

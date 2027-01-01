@@ -13,19 +13,22 @@ import pandas as pd
 from finstack_quant.core.dates import DayCount, StubKind
 from finstack_quant.core.math import Compounding
 from finstack_quant.core.money import Money
-from finstack_quant.core.types import Attributes, Rate
+from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._convertible import CallPutSchedule
 from finstack_quant.valuations.instruments._merton_mc import MertonMcConfig, MertonMcResult
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import (
     BondSettlementConvention,
     CallPutSchedule as CallPutScheduleWire,
-    CashFlowSchedule,
     CashflowSpec,
     FloatingBondParams,
     InstrumentPricingOverrides,
+    IssuePrice,
     ReturnFloorSpec,
     ScenarioPricingOverrides,
+    SettledCashHistory,
+    TreeGridPolicy,
+    YieldCompounding,
 )
 
 class Bond(_FactoryOnly):
@@ -434,47 +437,6 @@ class Bond(_FactoryOnly):
             If the instrument cannot enumerate its dependencies.
         """
         ...
-    def min_moic(self, multiple: float) -> Bond:
-        """
-        Return a copy with a minimum MOIC return floor on early redemption
-        (mirrors Rust ``Bond::min_moic``).
-
-        Parameters
-        ----------
-        multiple : float
-            Minimum multiple of invested capital (e.g. ``1.25``).
-
-        Returns
-        -------
-        Bond
-            A new bond with ``return_floor`` set; ``self`` is unchanged.
-
-        Notes
-        -----
-        This method does not raise; the floor is validated at pricing time.
-        """
-        ...
-    def min_xirr(self, rate: float | Rate) -> Bond:
-        """
-        Return a copy with a minimum XIRR return floor on early redemption
-        (mirrors Rust ``Bond::min_xirr``).
-
-        Parameters
-        ----------
-        rate : float | Rate
-            Target annualized IRR as a decimal (``0.12`` = 12%) or a ``Rate``.
-
-        Returns
-        -------
-        Bond
-            A new bond with ``return_floor`` set; ``self`` is unchanged.
-
-        Raises
-        ------
-        TypeError
-            If ``rate`` is neither a number nor a ``Rate``.
-        """
-        ...
     @property
     def id(self) -> str:
         """
@@ -543,7 +505,9 @@ class Bond(_FactoryOnly):
         Returns
         -------
         dict[str, object]
-            One-key dict: ``{"fixed": {...}}``, ``{"floating": {...}}``, ``{"step_up": {...}}`` or ``{"amortizing": {...}}``.
+            One-key dict: ``{"fixed": {...}}``, ``{"floating": {...}}``,
+            ``{"step_up": {...}}``, ``{"amortizing": {...}}``,
+            ``{"zero_coupon": {...}}``, or ``{"custom": {...}}``.
 
         Notes
         -----
@@ -644,14 +608,59 @@ class Bond(_FactoryOnly):
         """
         ...
     @property
-    def custom_cashflows(self) -> dict[str, object] | None:
+    def issue_price(self) -> IssuePrice | None:
         """
-        Explicit cashflow schedule overriding generated coupons, in serde form.
+        Explicit original issue investment binding for issue-to-exit return metrics.
+
+        Returns
+        -------
+        IssuePrice | None
+            ``"par"``, ``{"pct_of_par": ...}``, ``{"amount": ...}``, or ``None``.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+    @property
+    def settled_history(self) -> dict[str, object] | None:
+        """
+        Authoritative frozen ledger of covered settled cash receipts through ``through_date``.
 
         Returns
         -------
         dict[str, object] | None
-            The schedule dict, or ``None``.
+            The ``SettledCashHistory`` dict, or ``None``.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+    @property
+    def yield_risk_compounding(self) -> YieldCompounding | None:
+        """
+        Explicit quoted-yield compounding basis elected for registered yield-risk metrics and constant-yield carry.
+
+        Returns
+        -------
+        YieldCompounding | None
+            ``"street"``, ``"moosmuller"``, ``{"rate": ...}``, or ``None`` (uses Street basis).
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+    @property
+    def tree_grid_policy(self) -> TreeGridPolicy | None:
+        """
+        Rates-only lattice time-grid admission policy.
+
+        Returns
+        -------
+        TreeGridPolicy | None
+            ``"exact_nodes"``, ``"snapped_steps"``, or ``None`` (defaults to ``"exact_nodes"``).
 
         Notes
         -----
@@ -931,14 +940,21 @@ class Bond(_FactoryOnly):
         ...     .issue_date("2024-01-01")
         ...     .maturity("2029-01-01")
         ...     .discount_curve_id("USD-OIS")
+        ...     .instrument_pricing_overrides({
+        ...         "model_config": {
+        ...             "mc_paths": 1000,
+        ...             "mc_antithetic": True,
+        ...             "mc_seed_scenario": "doctest",
+        ...         }
+        ...     })
         ...     .build()
         ... )
         >>> merton = MertonModel(
         ...     100.0, 0.25, 80.0, 0.04, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian()
         ... )
-        >>> config = MertonMcConfig(merton, 0.40).pik_schedule(PikSchedule.uniform(PikMode.pik()))
+        >>> config = MertonMcConfig(merton, 0.40, 12).pik_schedule(PikSchedule.uniform(PikMode.pik()))
         >>> bond.price_merton_mc(config, 0.04, "2024-01-01").num_paths
-        5000
+        1000
         """
         ...
 
@@ -1205,7 +1221,8 @@ class BondBuilder(_FactoryOnly):
         Parameters
         ----------
         value : ReturnFloorSpec
-            Rust ``ReturnFloorSpec`` in serde form (a ``dict``), e.g. ``Bond.example().min_moic(1.25).return_floor``.
+            Rust ``ReturnFloorSpec`` in serde form (a ``dict``) with explicit
+            ``kind``, ``issue_price``, and ``window``.
 
         Returns
         -------
@@ -1218,15 +1235,15 @@ class BondBuilder(_FactoryOnly):
             If the builder was already consumed by ``build()`` or ``value`` does not deserialize as a ``ReturnFloorSpec``.
         """
         ...
-    def custom_cashflows(self, value: CashFlowSchedule) -> BondBuilder:
+    def issue_price(self, value: IssuePrice | None) -> BondBuilder:
         """
-        Set the explicit cashflow schedule that overrides generated coupons.
+        Set the explicit original issue investment binding for issue-to-exit return metrics.
 
         Parameters
         ----------
-        value : CashFlowSchedule
-            A schedule object or its wire dict. Nested cashflow rows may
-            contain typed accrual metadata.
+        value : IssuePrice | None
+            Rust ``IssuePrice`` in serde form (``"par"``, ``{"pct_of_par": 98.0}``,
+            or ``{"amount": {...}}``), or ``None`` to clear.
 
         Returns
         -------
@@ -1235,10 +1252,71 @@ class BondBuilder(_FactoryOnly):
 
         Raises
         ------
-        TypeError
-            If a schedule field contains a Python object without a JSON representation.
         ValueError
-            If the builder was already consumed by ``build()`` or ``value`` does not deserialize as a ``CashFlowSchedule``.
+            If the builder was already consumed by ``build()`` or ``value`` does not deserialize as an ``IssuePrice``.
+        """
+        ...
+    def settled_history(self, value: SettledCashHistory | None) -> BondBuilder:
+        """
+        Set the authoritative frozen ledger of covered settled cash receipts.
+
+        Parameters
+        ----------
+        value : SettledCashHistory | None
+            Rust ``SettledCashHistory`` dict (``{"through_date": "YYYY-MM-DD", "flows": [...]}``),
+            or ``None`` to clear.
+
+        Returns
+        -------
+        BondBuilder
+            ``self``, for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the builder was already consumed by ``build()`` or ``value`` does not deserialize as a ``SettledCashHistory``.
+        """
+        ...
+    def yield_risk_compounding(self, value: YieldCompounding | None) -> BondBuilder:
+        """
+        Set the explicit quoted-yield compounding basis for registered yield-risk metrics and constant-yield carry.
+
+        Parameters
+        ----------
+        value : YieldCompounding | None
+            Rust ``YieldCompounding`` wire value (``"street"``, ``"moosmuller"``,
+            or ``{"rate": ...}``), or ``None`` to use Street compounding.
+
+        Returns
+        -------
+        BondBuilder
+            ``self``, for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the builder was already consumed by ``build()`` or ``value`` does not deserialize as a ``YieldCompounding``.
+        """
+        ...
+    def tree_grid_policy(self, value: TreeGridPolicy | None) -> BondBuilder:
+        """
+        Set the rates-only lattice time-grid admission policy.
+
+        Parameters
+        ----------
+        value : TreeGridPolicy | None
+            Rust ``TreeGridPolicy`` (``"exact_nodes"`` or ``"snapped_steps"``),
+            or ``None`` to use the default ``"exact_nodes"`` policy.
+
+        Returns
+        -------
+        BondBuilder
+            ``self``, for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the builder was already consumed by ``build()`` or ``value`` does not deserialize as a ``TreeGridPolicy``.
         """
         ...
     def settlement_convention(self, value: BondSettlementConvention) -> BondBuilder:

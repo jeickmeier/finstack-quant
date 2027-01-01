@@ -76,7 +76,8 @@ fn bond_instrument_json() -> String {
         .discount_curve_id("USD-OIS".into())
         .build()
         .expect("bond")
-        .with_stub(StubKind::ShortFront);
+        .with_stub(StubKind::ShortFront)
+        .expect("stub");
     envelope_json(InstrumentJson::Bond(bond))
 }
 

@@ -11,14 +11,14 @@ use pyo3::prelude::*;
 use crate::bindings::core::money::PyMoney;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::json_bridge::{
-    extract_typed_or_serde, opt_serde_to_py, py_to_serde, serde_to_py,
+    extract_typed_or_serde, opt_py_to_serde, opt_serde_to_py, py_to_serde, serde_to_py,
 };
 use crate::bindings::valuations::instruments::convertible::PyCallPutSchedule;
 use crate::bindings::valuations::instruments::merton_mc::{PyMertonMcConfig, PyMertonMcResult};
 use crate::errors::core_to_py;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 
-use super::super::convert::{attributes_from_py, rate_from_py};
+use super::super::convert::attributes_from_py;
 
 use finstack_quant_valuations::instruments::fixed_income::bond::BondBuilder;
 
@@ -38,12 +38,12 @@ impl PyBond {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._bond", "Bond.with_stub")]
     #[pyo3(text_signature = "($self, stub)")]
     fn with_stub(&self, stub: &Bound<'_, PyAny>) -> PyResult<Self> {
-        Ok(Self {
-            inner: self
-                .inner
-                .clone()
-                .with_stub(extract_stub_kind_or(stub, StubKind::ShortFront)?),
-        })
+        let inner = self
+            .inner
+            .clone()
+            .with_stub(extract_stub_kind_or(stub, StubKind::ShortFront)?)
+            .map_err(core_to_py)?;
+        Ok(Self { inner })
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._bond", "Bond.floating_with_convention")]
@@ -112,23 +112,6 @@ impl PyBond {
         finstack_quant_valuations::instruments::fixed_income::bond::Bond::example_amortizing()
             .map(|inner| Self { inner })
             .map_err(core_to_py)
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._bond", "Bond.min_moic")]
-    #[pyo3(text_signature = "($self, multiple)")]
-    fn min_moic(&self, multiple: f64) -> Self {
-        Self {
-            inner: self.inner.clone().min_moic(multiple),
-        }
-    }
-
-    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._bond", "Bond.min_xirr")]
-    #[pyo3(text_signature = "($self, rate)")]
-    fn min_xirr(&self, rate: &Bound<'_, PyAny>) -> PyResult<Self> {
-        let rate = rate_from_py(rate, "rate")?;
-        Ok(Self {
-            inner: self.inner.clone().min_xirr(rate),
-        })
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._bond", "Bond.price_merton_mc")]
@@ -211,10 +194,22 @@ py_builder_setters!(PyBondBuilder("BondBuilder", module = "finstack_quant.valuat
         let spec: finstack_quant_valuations::instruments::fixed_income::bond::ReturnFloorSpec =
             py_to_serde(py, value, "return_floor")?;
     } => |b| b.return_floor(spec);
-    custom_cashflows(py: Python<'py>, value: &Bound<'_, PyAny>) {
-        let schedule: finstack_quant_cashflows::builder::CashFlowSchedule =
-            py_to_serde(py, value, "custom_cashflows")?;
-    } => |b| b.custom_cashflows(schedule);
+    issue_price(py: Python<'py>, value: Option<&Bound<'_, PyAny>>) {
+        let value: Option<finstack_quant_valuations::instruments::fixed_income::bond::IssuePrice> =
+            opt_py_to_serde(py, value, "issue_price")?;
+    } => |b| b.issue_price_opt(value);
+    settled_history(py: Python<'py>, value: Option<&Bound<'_, PyAny>>) {
+        let value: Option<finstack_quant_valuations::instruments::fixed_income::bond::SettledCashHistory> =
+            opt_py_to_serde(py, value, "settled_history")?;
+    } => |b| b.settled_history_opt(value);
+    yield_risk_compounding(py: Python<'py>, value: Option<&Bound<'_, PyAny>>) {
+        let value: Option<finstack_quant_valuations::instruments::fixed_income::bond::YieldCompounding> =
+            opt_py_to_serde(py, value, "yield_risk_compounding")?;
+    } => |b| b.yield_risk_compounding_opt(value);
+    tree_grid_policy(py: Python<'py>, value: Option<&Bound<'_, PyAny>>) {
+        let value: Option<finstack_quant_valuations::instruments::fixed_income::bond::TreeGridPolicy> =
+            opt_py_to_serde(py, value, "tree_grid_policy")?;
+    } => |b| b.tree_grid_policy_opt(value);
     attributes(value: &Bound<'_, PyAny>) {
         let attrs = attributes_from_py(value)?;
     } => |b| b.attributes(attrs);
@@ -229,6 +224,9 @@ py_py_getters!(PyBond("Bond", module = "finstack_quant.valuations.instruments._b
     maturity -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.maturity);
     cashflow_spec -> PyResult<Bound<'py, PyAny>> = serde_to_py(py, &s.inner.cashflow_spec);
     return_floor -> PyResult<Option<Bound<'py, PyAny>>> = opt_serde_to_py(py, s.inner.return_floor.as_ref());
-    custom_cashflows -> PyResult<Option<Bound<'py, PyAny>>> = opt_serde_to_py(py, s.inner.custom_cashflows.as_ref());
+    issue_price -> PyResult<Option<Bound<'py, PyAny>>> = opt_serde_to_py(py, s.inner.issue_price.as_ref());
+    settled_history -> PyResult<Option<Bound<'py, PyAny>>> = opt_serde_to_py(py, s.inner.settled_history.as_ref());
+    yield_risk_compounding -> PyResult<Option<Bound<'py, PyAny>>> = opt_serde_to_py(py, s.inner.yield_risk_compounding.as_ref());
+    tree_grid_policy -> PyResult<Option<Bound<'py, PyAny>>> = opt_serde_to_py(py, s.inner.tree_grid_policy.as_ref());
     settlement_convention -> PyResult<Option<Bound<'py, PyAny>>> = opt_serde_to_py(py, s.inner.settlement_convention.as_ref());
 });

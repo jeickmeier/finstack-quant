@@ -72,7 +72,9 @@ def _retired_senior_clo() -> StructuredCredit:
     spec = envelope["instrument"]["spec"]
     example = spec["tranches"]["tranches"][0]
 
-    def tranche(id_: str, seniority: str, attach: float, detach: float, amount: int, rate: str) -> dict[str, object]:
+    def tranche(
+        id_: str, seniority: str, attach: float, detach: float, amount: int, rate: str, priority: int
+    ) -> dict[str, object]:
         balance = {"amount": str(amount), "currency": "USD"}
         return {
             **example,
@@ -82,6 +84,7 @@ def _retired_senior_clo() -> StructuredCredit:
             "detach_pct": detach,
             "original_balance": balance,
             "current_balance": balance,
+            "payment_priority": priority,
             "coupon": {"fixed": {"rate": rate}},
         }
 
@@ -90,10 +93,10 @@ def _retired_senior_clo() -> StructuredCredit:
     spec["default_spec"] = {"curve": "constant", "cdr": 0.06}
     spec["recovery_spec"] = {"curve": "constant", "rate": 0.5, "lag_months": 0}
     spec["tranches"]["tranches"] = [
-        tranche("SENIOR", "senior", 95, 100, 5_000_000, "0.05"),
-        tranche("MEZZ", "mezzanine", 15, 95, 80_000_000, "0.08"),
+        tranche("SENIOR", "senior", 95, 100, 5_000_000, "0.05", 1),
+        tranche("MEZZ", "mezzanine", 15, 95, 80_000_000, "0.08", 2),
         {
-            **tranche("EQUITY", "equity", 0, 15, 15_000_000, "0"),
+            **tranche("EQUITY", "equity", 0, 15, 15_000_000, "0", 3),
             "oc_trigger": {
                 "trigger_level": 0.95,
                 "cure_level": None,
@@ -898,7 +901,13 @@ def test_typed_only_clo_reproduces_the_regression_pin() -> None:
     assert typed_spec == expected_spec
 
     market = calibrate(pin["market"]["envelope"]).market
-    result = price_instrument(deal, market, pin["metadata"]["valuation_date"], model=pin["model"])
+    result = price_instrument(
+        deal,
+        market,
+        pin["metadata"]["valuation_date"],
+        model=pin["model"],
+        extras={"instrument_pricing_overrides": spec["instrument_pricing_overrides"]},
+    )
     tolerance = pin["tolerances"]["npv"]
     assert float(result.price) == pytest.approx(
         pin["expected"]["npv"], abs=tolerance.get("abs"), rel=tolerance.get("rel")

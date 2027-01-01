@@ -299,7 +299,7 @@ test('CLO collateral, coverage and waterfall', () => {
     nearAll(column('interest'), expected.senior_interest_by_period, 1e-6, 'senior interest');
     nearAll(column('principal'), expected.senior_principal_by_period, 1e-6, 'senior principal');
     near(Number(tranches.A.total_interest.amount), expected.senior_interest, 1e-6, 'interest');
-    const equity = deal.equityMetrics(f.market, f.as_of);
+    const equity = deal.equityMetrics('E', f.market, f.as_of, 100.0);
     near(equity.moic, expected.equity_moic, 1e-14, 'equity MOIC');
     nearAll(
       equity.cash_on_cash.map(([, value]) => value),

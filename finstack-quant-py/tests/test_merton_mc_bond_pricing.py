@@ -40,6 +40,7 @@ def test_pik_inputs_validate_before_pricing_and_restoration() -> None:
         MertonMcConfig(
             MertonModel(100.0, 0.25, 60.0, 0.04, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian()),
             0.4,
+            12,
         ).to_json()
     )
     for invalid_schedule in (
@@ -63,12 +64,12 @@ def test_merton_mc_config_requires_explicit_recovery() -> None:
 @pytest.mark.parametrize("recovery", [0.0, 1.0])
 def test_merton_mc_config_accepts_recovery_boundaries(recovery: float) -> None:
     merton = MertonModel(100.0, 0.25, 60.0, 0.04, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian())
-    MertonMcConfig(merton, recovery)
+    MertonMcConfig(merton, recovery, 12)
 
 
 def test_merton_mc_config_json_validates_recovery() -> None:
     merton = MertonModel(100.0, 0.25, 60.0, 0.04, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian())
-    wire = json.loads(MertonMcConfig(merton, 0.4).to_json())
+    wire = json.loads(MertonMcConfig(merton, 0.4, 12).to_json())
     wire["recovery_rate"] = 1.5
     with pytest.raises(ValueError, match="recovery_rate"):
         MertonMcConfig.from_json(json.dumps(wire))
@@ -77,9 +78,10 @@ def test_merton_mc_config_json_validates_recovery() -> None:
 def test_merton_mc_bond_price_smoke() -> None:
     merton = MertonModel(100.0, 0.25, 60.0, 0.04, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian())
     config = (
-        MertonMcConfig(merton, 0.40)
+        MertonMcConfig(merton, 0.40, 12)
         .pik_schedule(PikSchedule.uniform(PikMode.pik()))
         .barrier_crossing(BarrierCrossing.DISCRETE)
+        .effective_spread_bracket(-0.10, 1.00)
     )
     # The shared input contract declares 64 antithetic groups. Use only the
     # bond input from the parity fixture, and the pinned two-state PVs.
@@ -91,10 +93,14 @@ def test_merton_mc_bond_price_smoke() -> None:
     ]
     result = bond.price_merton_mc(config, 0.04, datetime.date(2024, 1, 15))
     assert result.num_paths == 64
-    assert result.clean_price_pct == pytest.approx(expected["clean_price_pct"], abs=1e-12)
+    assert result.clean_price_pct is None
     assert result.dirty_price_pct == pytest.approx(expected["clean_price_pct"], abs=1e-12)  # Issue date
     assert result.expected_shortfall_95 == pytest.approx(expected["expected_shortfall_95"], abs=1e-14)
     assert result.path_statistics.default_rate == expected["default_rate"]
+    assert result.path_statistics.defaulted_paths == 16
+    assert result.path_statistics.surviving_paths == 112
+    assert result.path_statistics.pik_event_count > 0
+    assert result.path_statistics.eligible_coupon_event_count >= result.path_statistics.pik_event_count
     assert result.standard_error == pytest.approx(expected["standard_error"], abs=1e-11)
     assert result.effective_spread_bp == pytest.approx(expected["effective_spread_bp"], abs=1e-9)
     assert result.expected_loss == pytest.approx(expected["expected_loss"], abs=1e-14)
@@ -131,6 +137,7 @@ def test_merton_mc_toggle_benchmark_diagnostics() -> None:
         MertonMcConfig(
             MertonModel(100.0, 0.25, 60.0, 0.04, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian()),
             0.4,
+            12,
         )
         .pik_schedule(PikSchedule.uniform(PikMode.toggle(0.08, 0.10)))
         .toggle_model(ToggleExerciseModel.threshold("leverage", 0.8, "above"))
@@ -183,6 +190,14 @@ def _merton_bond_with_config(config: MertonMcConfig, as_of: datetime.date) -> Bo
         .maturity(datetime.date(2030, 1, 15))
         .cashflow_spec(spec)
         .quote_compounding("semi_annual")
+        .settlement_convention({"settlement_days": 0, "settlement_calendar_id": "weekends_only"})
+        .instrument_pricing_overrides({
+            "model_config": {
+                "mc_paths": 5000,
+                "mc_antithetic": True,
+                "mc_seed_scenario": "base",
+            }
+        })
         .discount_curve_id("USD-OIS")
         .build()
     )
@@ -229,11 +244,12 @@ def test_merton_mc_config_typed_calibration_drives_registry_pricer() -> None:
     base = MertonMcConfig(
         MertonModel(100.0, 0.25, 60.0, 0.04, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian()),
         0.40,
+        12,
     )
     spec = MertonMcCalibrationSpec(
         {"z_spread": 0.03}, "asset_vol", low_paths=500, max_iterations=40, tolerance_pv=0.05, bracket=(0.05, 1.0)
     )
-    calibrated = base.calibration(spec)
+    calibrated = base.calibration(spec).calibration_validation_tolerance_pv(0.5)
     assert json.loads(calibrated.to_json())["calibration"] == json.loads(spec.to_json())
     assert json.loads(base.to_json())["calibration"] is None
     assert "calibration={<" in repr(calibrated)
@@ -253,6 +269,7 @@ def test_merton_mc_config_typed_cashflow_dfs_moves_price() -> None:
     base = MertonMcConfig(
         MertonModel(100.0, 0.25, 60.0, 0.04, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian()),
         0.40,
+        12,
     )
     steep = base.cashflow_dfs([(0.0, 1.0), (1.0, 0.90), (5.0, 0.60)])
     assert json.loads(steep.to_json())["cashflow_dfs"] == [[0.0, 1.0], [1.0, 0.90], [5.0, 0.60]]

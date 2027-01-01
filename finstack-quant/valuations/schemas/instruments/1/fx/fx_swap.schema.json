@@ -1144,6 +1144,17 @@
           ],
           "description": "Explicit settlement disposition on or after `far_date`."
         },
+        "far_quote_amount": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional explicitly rounded booked quote-currency leg magnitude on the far leg\n(positive, in `quote_currency`).\n\nWhen omitted, the far quote leg magnitude is materialized from `notional * far_rate`."
+        },
         "far_rate": {
           "description": "Booked far leg FX rate (quote per base, strictly positive finite).",
           "format": "double",
@@ -1179,6 +1190,17 @@
             }
           ],
           "description": "Explicit settlement disposition on or after `near_date`."
+        },
+        "near_quote_amount": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional explicitly rounded booked quote-currency leg magnitude on the near leg\n(positive, in `quote_currency`).\n\nWhen omitted, the near quote leg magnitude is materialized from `notional * near_rate`."
         },
         "near_rate": {
           "description": "Booked near leg FX rate (quote per base, strictly positive finite).",

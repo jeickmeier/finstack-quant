@@ -322,6 +322,7 @@ class TestValuationsNamespace:
             "CalibrationResultEnvelope",
             "calibrate",
             "calibrate_bermudan_lmm_base_vol",
+            "calibrate_bermudan_lmm_base_vol_with_config",
             "dry_run",
         ):
             assert name not in valuations.__all__
@@ -359,6 +360,7 @@ class TestCalibrationNamespace:
             "XccyQuote",
             "calibrate",
             "calibrate_bermudan_lmm_base_vol",
+            "calibrate_bermudan_lmm_base_vol_with_config",
             "dry_run",
             "hull_white",
             "quote_coordinates",

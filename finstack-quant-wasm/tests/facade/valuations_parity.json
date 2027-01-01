@@ -8247,7 +8247,7 @@
     "as_of": "2025-01-15",
     "cases": [
       {
-        "bond": "{\"schema\": \"finstack_quant.instrument/1\", \"instrument\": {\"type\": \"bond\", \"spec\": {\"id\": \"CALLABLE-USD-10Y\", \"notional\": {\"amount\": \"1000000\", \"currency\": \"USD\"}, \"issue_date\": \"2024-01-15\", \"maturity\": \"2034-01-15\", \"cashflow_spec\": {\"fixed\": {\"coupon_type\": \"cash\", \"rate\": \"0.05\", \"schedule\": {\"frequency\": {\"count\": 6, \"unit\": \"months\"}, \"day_count\": \"30_360\", \"business_day_convention\": \"following\", \"calendar_id\": \"weekends_only\", \"stub\": \"short_front\", \"grid\": \"natural\", \"payment_lag_days\": 0, \"adjust_accrual_dates\": false}}}, \"quote_compounding\": {\"periodic\": 2}, \"discount_curve_id\": \"USD-OIS\", \"credit_curve_id\": null, \"call_put\": {\"calls\": [{\"start\": \"2027-01-15\", \"end\": \"2027-01-15\", \"price_pct_of_par\": 103.0}, {\"start\": \"2029-01-15\", \"end\": \"2029-01-15\", \"price_pct_of_par\": 101.0}, {\"start\": \"2031-01-15\", \"end\": \"2031-01-15\", \"price_pct_of_par\": 100.0}], \"puts\": []}, \"attributes\": {}, \"settlement_days\": 2, \"ex_coupon_days\": 0, \"instrument_pricing_overrides\": {\"market_quotes\": {\"quoted_clean_price_pct\": 108.0}}}}}",
+        "bond": "{\"schema\": \"finstack_quant.instrument/1\", \"instrument\": {\"type\": \"bond\", \"spec\": {\"id\": \"CALLABLE-USD-10Y\", \"notional\": {\"amount\": \"1000000\", \"currency\": \"USD\"}, \"issue_date\": \"2024-01-15\", \"maturity\": \"2034-01-15\", \"cashflow_spec\": {\"fixed\": {\"coupon_type\": \"cash\", \"rate\": \"0.05\", \"schedule\": {\"frequency\": {\"count\": 6, \"unit\": \"months\"}, \"day_count\": \"30_360\", \"business_day_convention\": \"following\", \"calendar_id\": \"weekends_only\", \"stub\": \"short_front\", \"grid\": \"natural\", \"payment_lag_days\": 0, \"adjust_accrual_dates\": false}}}, \"quote_compounding\": {\"periodic\": 2}, \"discount_curve_id\": \"USD-OIS\", \"credit_curve_id\": null, \"call_put\": {\"calls\": [{\"start\": \"2027-01-15\", \"end\": \"2027-01-15\", \"price_pct_of_par\": 103.0}, {\"start\": \"2029-01-15\", \"end\": \"2029-01-15\", \"price_pct_of_par\": 101.0}, {\"start\": \"2031-01-15\", \"end\": \"2031-01-15\", \"price_pct_of_par\": 100.0}], \"puts\": []}, \"attributes\": {}, \"settlement_days\": 2, \"settlement_calendar_id\": \"weekends_only\", \"ex_coupon_days\": 0, \"instrument_pricing_overrides\": {\"market_quotes\": {\"quoted_clean_price_pct\": 108.0}}}}}",
         "ladder": {
           "instrument_id": "CALLABLE-USD-10Y",
           "as_of": "2025-01-15",
@@ -8267,8 +8267,8 @@
                 "currency": "USD"
               },
               "make_whole": false,
-              "yield_rate": 0.02348631941428084,
-              "i_spread": -0.01691346965088721,
+              "yield_rate": 0.02348631941428078,
+              "i_spread": null,
               "is_worst": true
             },
             {
@@ -8280,8 +8280,8 @@
                 "currency": "USD"
               },
               "make_whole": false,
-              "yield_rate": 0.03092419806477767,
-              "i_spread": -0.009501964695744672,
+              "yield_rate": 0.030924198064778696,
+              "i_spread": null,
               "is_worst": false
             },
             {
@@ -8293,8 +8293,8 @@
                 "currency": "USD"
               },
               "make_whole": false,
-              "yield_rate": 0.03508310879300141,
-              "i_spread": -0.005334805736063569,
+              "yield_rate": 0.03508310879301874,
+              "i_spread": null,
               "is_worst": false
             },
             {
@@ -8306,15 +8306,15 @@
                 "currency": "USD"
               },
               "make_whole": false,
-              "yield_rate": 0.03935219008560645,
-              "i_spread": -0.001071258584640529,
+              "yield_rate": 0.039352190085675004,
+              "i_spread": null,
               "is_worst": false
             }
           ]
         }
       },
       {
-        "bond": "{\"schema\": \"finstack_quant.instrument/1\", \"instrument\": {\"type\": \"bond\", \"spec\": {\"id\": \"CALLABLE-USD-10Y\", \"notional\": {\"amount\": \"1000000\", \"currency\": \"USD\"}, \"issue_date\": \"2024-01-15\", \"maturity\": \"2034-01-15\", \"cashflow_spec\": {\"fixed\": {\"coupon_type\": \"cash\", \"rate\": \"0.05\", \"schedule\": {\"frequency\": {\"count\": 6, \"unit\": \"months\"}, \"day_count\": \"30_360\", \"business_day_convention\": \"following\", \"calendar_id\": \"weekends_only\", \"stub\": \"short_front\", \"grid\": \"natural\", \"payment_lag_days\": 0, \"adjust_accrual_dates\": false}}}, \"quote_compounding\": {\"periodic\": 2}, \"discount_curve_id\": \"USD-OIS\", \"credit_curve_id\": null, \"call_put\": {\"calls\": [{\"start\": \"2025-01-17\", \"end\": \"2025-01-17\", \"price_pct_of_par\": 103.0}, {\"start\": \"2027-01-15\", \"end\": \"2027-01-15\", \"price_pct_of_par\": 103.0}, {\"start\": \"2029-01-15\", \"end\": \"2029-01-15\", \"price_pct_of_par\": 101.0}, {\"start\": \"2031-01-15\", \"end\": \"2031-01-15\", \"price_pct_of_par\": 100.0}], \"puts\": []}, \"attributes\": {}, \"settlement_days\": 2, \"ex_coupon_days\": 0, \"instrument_pricing_overrides\": {\"market_quotes\": {\"quoted_clean_price_pct\": 108.0}}}}}",
+        "bond": "{\"schema\": \"finstack_quant.instrument/1\", \"instrument\": {\"type\": \"bond\", \"spec\": {\"id\": \"CALLABLE-USD-10Y\", \"notional\": {\"amount\": \"1000000\", \"currency\": \"USD\"}, \"issue_date\": \"2024-01-15\", \"maturity\": \"2034-01-15\", \"cashflow_spec\": {\"fixed\": {\"coupon_type\": \"cash\", \"rate\": \"0.05\", \"schedule\": {\"frequency\": {\"count\": 6, \"unit\": \"months\"}, \"day_count\": \"30_360\", \"business_day_convention\": \"following\", \"calendar_id\": \"weekends_only\", \"stub\": \"short_front\", \"grid\": \"natural\", \"payment_lag_days\": 0, \"adjust_accrual_dates\": false}}}, \"quote_compounding\": {\"periodic\": 2}, \"discount_curve_id\": \"USD-OIS\", \"credit_curve_id\": null, \"call_put\": {\"calls\": [{\"start\": \"2025-01-17\", \"end\": \"2025-01-17\", \"price_pct_of_par\": 103.0}, {\"start\": \"2027-01-15\", \"end\": \"2027-01-15\", \"price_pct_of_par\": 103.0}, {\"start\": \"2029-01-15\", \"end\": \"2029-01-15\", \"price_pct_of_par\": 101.0}, {\"start\": \"2031-01-15\", \"end\": \"2031-01-15\", \"price_pct_of_par\": 100.0}], \"puts\": []}, \"attributes\": {}, \"settlement_days\": 2, \"settlement_calendar_id\": \"weekends_only\", \"ex_coupon_days\": 0, \"instrument_pricing_overrides\": {\"market_quotes\": {\"quoted_clean_price_pct\": 108.0}}}}}",
         "ladder": {
           "instrument_id": "CALLABLE-USD-10Y",
           "as_of": "2025-01-15",
@@ -8347,8 +8347,8 @@
                 "currency": "USD"
               },
               "make_whole": false,
-              "yield_rate": 0.02348631941428084,
-              "i_spread": -0.01691346965088721,
+              "yield_rate": 0.02348631941428078,
+              "i_spread": null,
               "is_worst": false
             },
             {
@@ -8360,8 +8360,8 @@
                 "currency": "USD"
               },
               "make_whole": false,
-              "yield_rate": 0.03092419806477767,
-              "i_spread": -0.009501964695744672,
+              "yield_rate": 0.030924198064778696,
+              "i_spread": null,
               "is_worst": false
             },
             {
@@ -8373,8 +8373,8 @@
                 "currency": "USD"
               },
               "make_whole": false,
-              "yield_rate": 0.03508310879300141,
-              "i_spread": -0.005334805736063569,
+              "yield_rate": 0.03508310879301874,
+              "i_spread": null,
               "is_worst": false
             },
             {
@@ -8386,8 +8386,8 @@
                 "currency": "USD"
               },
               "make_whole": false,
-              "yield_rate": 0.03935219008560645,
-              "i_spread": -0.001071258584640529,
+              "yield_rate": 0.039352190085675004,
+              "i_spread": null,
               "is_worst": false
             }
           ]
@@ -8551,7 +8551,7 @@
     "as_of": "2024-01-15",
     "cases": [
       {
-        "bond": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"bond\",\"spec\":{\"id\":\"US912828XG33\",\"notional\":{\"amount\":\"1000000\",\"currency\":\"USD\"},\"issue_date\":\"2024-01-15\",\"maturity\":\"2034-01-15\",\"cashflow_spec\":{\"fixed\":{\"coupon_type\":\"cash\",\"rate\":\"0.0425\",\"schedule\":{\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"act_act_isma\",\"business_day_convention\":\"following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"grid\":\"natural\",\"payment_lag_days\":0,\"adjust_accrual_dates\":false}}},\"quote_compounding\":{\"periodic\":2},\"discount_curve_id\":\"USD-TREASURY\",\"credit_curve_id\":null,\"call_put\":null,\"attributes\":{},\"settlement_days\":1,\"settlement_calendar_id\":\"ficc_gsd\",\"ex_coupon_days\":0,\"ex_coupon_calendar_id\":\"usny\"}}}",
+        "bond": "{\"schema\": \"finstack_quant.instrument/1\", \"instrument\": {\"type\": \"bond\", \"spec\": {\"id\": \"US912828XG33\", \"notional\": {\"amount\": \"1000000\", \"currency\": \"USD\"}, \"issue_date\": \"2024-01-15\", \"maturity\": \"2034-01-15\", \"cashflow_spec\": {\"fixed\": {\"coupon_type\": \"cash\", \"rate\": \"0.0425\", \"schedule\": {\"frequency\": {\"count\": 6, \"unit\": \"months\"}, \"day_count\": \"act_act_isma\", \"business_day_convention\": \"following\", \"calendar_id\": \"usny\", \"stub\": \"short_front\", \"grid\": \"natural\", \"payment_lag_days\": 0, \"adjust_accrual_dates\": false}}}, \"quote_compounding\": {\"periodic\": 2}, \"discount_curve_id\": \"USD-TREASURY\", \"credit_curve_id\": null, \"call_put\": null, \"attributes\": {}, \"settlement_days\": 1, \"settlement_calendar_id\": \"ficc_gsd\", \"ex_coupon_days\": 0, \"ex_coupon_calendar_id\": \"usny\", \"instrument_pricing_overrides\": {\"model_config\": {\"asw_forward_curve_id\": \"USD-SOFR-3M\", \"asw_index_id\": \"USD-SOFR-3M\"}}}}}",
         "quote_input": {
           "clean_price_pct": 98.5
         },
@@ -8559,20 +8559,20 @@
           "clean_price_currency": 985000.0,
           "clean_price_pct": 98.5,
           "dirty_price_currency": 985116.7582417582,
-          "ytm": 0.04437390131637011,
-          "ytw": 0.04437390131637011,
-          "z_spread": 0.00391453564570429,
+          "ytm": 0.04437390131616859,
+          "ytw": 0.04437390131616859,
+          "z_spread": 0.003914535649926857,
           "discount_margin": null,
-          "oas": 0.003914535645704457,
-          "asw_par": 0.0038823498343194514,
-          "asw_market": 0.003941004760947007,
-          "i_spread": 0.0039400348301742855,
+          "oas": 0.003913233466230827,
+          "asw_par": 0.01334281919280133,
+          "asw_market": 0.013400337140286095,
+          "i_spread": 0.013660835621496021,
           "japanese_simple_yield": 0.044669216784072145,
-          "moosmuller_ytm": 0.04437373909838954
+          "moosmuller_ytm": 0.04437373909818818
         }
       },
       {
-        "bond": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"bond\",\"spec\":{\"id\":\"US912828XG33\",\"notional\":{\"amount\":\"1000000\",\"currency\":\"USD\"},\"issue_date\":\"2024-01-15\",\"maturity\":\"2034-01-15\",\"cashflow_spec\":{\"fixed\":{\"coupon_type\":\"cash\",\"rate\":\"0.0425\",\"schedule\":{\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"act_act_isma\",\"business_day_convention\":\"following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"grid\":\"natural\",\"payment_lag_days\":0,\"adjust_accrual_dates\":false}}},\"quote_compounding\":{\"periodic\":2},\"discount_curve_id\":\"USD-TREASURY\",\"credit_curve_id\":null,\"call_put\":null,\"attributes\":{},\"settlement_days\":1,\"settlement_calendar_id\":\"ficc_gsd\",\"ex_coupon_days\":0,\"ex_coupon_calendar_id\":\"usny\"}}}",
+        "bond": "{\"schema\": \"finstack_quant.instrument/1\", \"instrument\": {\"type\": \"bond\", \"spec\": {\"id\": \"US912828XG33\", \"notional\": {\"amount\": \"1000000\", \"currency\": \"USD\"}, \"issue_date\": \"2024-01-15\", \"maturity\": \"2034-01-15\", \"cashflow_spec\": {\"fixed\": {\"coupon_type\": \"cash\", \"rate\": \"0.0425\", \"schedule\": {\"frequency\": {\"count\": 6, \"unit\": \"months\"}, \"day_count\": \"act_act_isma\", \"business_day_convention\": \"following\", \"calendar_id\": \"usny\", \"stub\": \"short_front\", \"grid\": \"natural\", \"payment_lag_days\": 0, \"adjust_accrual_dates\": false}}}, \"quote_compounding\": {\"periodic\": 2}, \"discount_curve_id\": \"USD-TREASURY\", \"credit_curve_id\": null, \"call_put\": null, \"attributes\": {}, \"settlement_days\": 1, \"settlement_calendar_id\": \"ficc_gsd\", \"ex_coupon_days\": 0, \"ex_coupon_calendar_id\": \"usny\", \"instrument_pricing_overrides\": {\"model_config\": {\"asw_forward_curve_id\": \"USD-SOFR-3M\", \"asw_index_id\": \"USD-SOFR-3M\"}}}}}",
         "quote_input": {
           "ytm": 0.05
         },
@@ -8580,20 +8580,20 @@
           "clean_price_currency": 941551.6341514288,
           "clean_price_pct": 94.15516341514288,
           "dirty_price_currency": 941668.392393187,
-          "ytm": 0.04999999999977668,
-          "ytw": 0.04999999999977668,
-          "z_spread": 0.00953345238038918,
+          "ytm": 0.05000000000000125,
+          "ytw": 0.05000000000000125,
+          "z_spread": 0.009533452380390866,
           "discount_margin": null,
-          "oas": 0.00953345238038923,
-          "asw_par": 0.009206383472528602,
-          "asw_market": 0.009776672496282054,
-          "i_spread": 0.009566133513580856,
+          "oas": 0.009530257805144179,
+          "asw_par": 0.018563650669654243,
+          "asw_market": 0.019122885093859957,
+          "i_spread": 0.01928693430532868,
           "japanese_simple_yield": 0.05134252221032698,
-          "moosmuller_ytm": 0.04999979300323584
+          "moosmuller_ytm": 0.049999793003460705
         }
       },
       {
-        "bond": "{\"schema\": \"finstack_quant.instrument/1\", \"instrument\": {\"type\": \"bond\", \"spec\": {\"id\": \"CALLABLE-USD-10Y\", \"notional\": {\"amount\": \"1000000\", \"currency\": \"USD\"}, \"issue_date\": \"2024-01-15\", \"maturity\": \"2034-01-15\", \"cashflow_spec\": {\"fixed\": {\"coupon_type\": \"cash\", \"rate\": \"0.05\", \"schedule\": {\"frequency\": {\"count\": 6, \"unit\": \"months\"}, \"day_count\": \"30_360\", \"business_day_convention\": \"following\", \"calendar_id\": \"weekends_only\", \"stub\": \"short_front\", \"grid\": \"natural\", \"payment_lag_days\": 0, \"adjust_accrual_dates\": false}}}, \"quote_compounding\": {\"periodic\": 2}, \"discount_curve_id\": \"USD-OIS\", \"credit_curve_id\": null, \"call_put\": {\"calls\": [{\"start\": \"2027-01-15\", \"end\": \"2027-01-15\", \"price_pct_of_par\": 103.0}, {\"start\": \"2029-01-15\", \"end\": \"2029-01-15\", \"price_pct_of_par\": 101.0}, {\"start\": \"2031-01-15\", \"end\": \"2031-01-15\", \"price_pct_of_par\": 100.0}], \"puts\": []}, \"attributes\": {}, \"settlement_days\": 2, \"ex_coupon_days\": 0, \"instrument_pricing_overrides\": {\"model_config\": {\"tree_model\": \"hull_white\", \"hw1f_mean_reversion\": 0.03, \"hw1f_sigma\": 0.01}}}}}",
+        "bond": "{\"schema\": \"finstack_quant.instrument/1\", \"instrument\": {\"type\": \"bond\", \"spec\": {\"id\": \"CALLABLE-USD-10Y\", \"notional\": {\"amount\": \"1000000\", \"currency\": \"USD\"}, \"issue_date\": \"2024-01-15\", \"maturity\": \"2034-01-15\", \"cashflow_spec\": {\"fixed\": {\"coupon_type\": \"cash\", \"rate\": \"0.05\", \"schedule\": {\"frequency\": {\"count\": 6, \"unit\": \"months\"}, \"day_count\": \"30_360\", \"business_day_convention\": \"following\", \"calendar_id\": \"weekends_only\", \"stub\": \"short_front\", \"grid\": \"natural\", \"payment_lag_days\": 0, \"adjust_accrual_dates\": false}}}, \"quote_compounding\": {\"periodic\": 2}, \"discount_curve_id\": \"USD-OIS\", \"credit_curve_id\": null, \"call_put\": {\"calls\": [{\"start\": \"2027-01-15\", \"end\": \"2027-01-15\", \"price_pct_of_par\": 103.0}, {\"start\": \"2029-01-15\", \"end\": \"2029-01-15\", \"price_pct_of_par\": 101.0}, {\"start\": \"2031-01-15\", \"end\": \"2031-01-15\", \"price_pct_of_par\": 100.0}], \"puts\": []}, \"attributes\": {}, \"settlement_days\": 2, \"settlement_calendar_id\": \"weekends_only\", \"ex_coupon_days\": 0, \"instrument_pricing_overrides\": {\"model_config\": {\"tree_model\": \"hull_white\", \"hw1f_mean_reversion\": 0.03, \"hw1f_sigma\": 0.01, \"tree_steps\": 100, \"asw_forward_curve_id\": \"USD-SOFR-3M\", \"asw_index_id\": \"USD-SOFR-3M\"}}}}}",
         "quote_input": {
           "clean_price_pct": 108.0
         },
@@ -8601,41 +8601,41 @@
           "clean_price_currency": 1080000.0,
           "clean_price_pct": 108.0,
           "dirty_price_currency": 1080277.7777777778,
-          "ytm": 0.04020068113929329,
-          "ytw": 0.03142992538059161,
-          "z_spread": -0.009001226726254509,
+          "ytm": 0.04020068113955989,
+          "ytw": 0.03142992538059175,
+          "z_spread": -0.009001226725846183,
           "discount_margin": null,
-          "oas": -0.012700779312299107,
-          "asw_par": -0.009550061724792162,
-          "asw_market": -0.008840375985922242,
-          "i_spread": -0.009008937368014502,
+          "oas": -0.012687227175778656,
+          "asw_par": 0.009285311126637897,
+          "asw_market": 0.009303916821981556,
+          "i_spread": 0.0007096470982640227,
           "japanese_simple_yield": null,
-          "moosmuller_ytm": 0.04020040800070489
+          "moosmuller_ytm": 0.040200408000971036
         }
       },
       {
-        "bond": "{\"schema\": \"finstack_quant.instrument/1\", \"instrument\": {\"type\": \"bond\", \"spec\": {\"id\": \"CALLABLE-USD-10Y\", \"notional\": {\"amount\": \"1000000\", \"currency\": \"USD\"}, \"issue_date\": \"2024-01-15\", \"maturity\": \"2034-01-15\", \"cashflow_spec\": {\"fixed\": {\"coupon_type\": \"cash\", \"rate\": \"0.05\", \"schedule\": {\"frequency\": {\"count\": 6, \"unit\": \"months\"}, \"day_count\": \"30_360\", \"business_day_convention\": \"following\", \"calendar_id\": \"weekends_only\", \"stub\": \"short_front\", \"grid\": \"natural\", \"payment_lag_days\": 0, \"adjust_accrual_dates\": false}}}, \"quote_compounding\": {\"periodic\": 2}, \"discount_curve_id\": \"USD-OIS\", \"credit_curve_id\": null, \"call_put\": {\"calls\": [{\"start\": \"2027-01-15\", \"end\": \"2027-01-15\", \"price_pct_of_par\": 103.0}, {\"start\": \"2029-01-15\", \"end\": \"2029-01-15\", \"price_pct_of_par\": 101.0}, {\"start\": \"2031-01-15\", \"end\": \"2031-01-15\", \"price_pct_of_par\": 100.0}], \"puts\": []}, \"attributes\": {}, \"settlement_days\": 2, \"ex_coupon_days\": 0, \"instrument_pricing_overrides\": {\"model_config\": {\"tree_model\": \"hull_white\", \"hw1f_mean_reversion\": 0.03, \"hw1f_sigma\": 0.01}}}}}",
+        "bond": "{\"schema\": \"finstack_quant.instrument/1\", \"instrument\": {\"type\": \"bond\", \"spec\": {\"id\": \"CALLABLE-USD-10Y\", \"notional\": {\"amount\": \"1000000\", \"currency\": \"USD\"}, \"issue_date\": \"2024-01-15\", \"maturity\": \"2034-01-15\", \"cashflow_spec\": {\"fixed\": {\"coupon_type\": \"cash\", \"rate\": \"0.05\", \"schedule\": {\"frequency\": {\"count\": 6, \"unit\": \"months\"}, \"day_count\": \"30_360\", \"business_day_convention\": \"following\", \"calendar_id\": \"weekends_only\", \"stub\": \"short_front\", \"grid\": \"natural\", \"payment_lag_days\": 0, \"adjust_accrual_dates\": false}}}, \"quote_compounding\": {\"periodic\": 2}, \"discount_curve_id\": \"USD-OIS\", \"credit_curve_id\": null, \"call_put\": {\"calls\": [{\"start\": \"2027-01-15\", \"end\": \"2027-01-15\", \"price_pct_of_par\": 103.0}, {\"start\": \"2029-01-15\", \"end\": \"2029-01-15\", \"price_pct_of_par\": 101.0}, {\"start\": \"2031-01-15\", \"end\": \"2031-01-15\", \"price_pct_of_par\": 100.0}], \"puts\": []}, \"attributes\": {}, \"settlement_days\": 2, \"settlement_calendar_id\": \"weekends_only\", \"ex_coupon_days\": 0, \"instrument_pricing_overrides\": {\"model_config\": {\"tree_model\": \"hull_white\", \"hw1f_mean_reversion\": 0.03, \"hw1f_sigma\": 0.01, \"tree_steps\": 100, \"asw_forward_curve_id\": \"USD-SOFR-3M\", \"asw_index_id\": \"USD-SOFR-3M\"}}}}}",
         "quote_input": {
           "oas": 0.01
         },
         "quotes": {
-          "clean_price_currency": 968037.594284467,
-          "clean_price_pct": 96.8037594284467,
-          "dirty_price_currency": 968315.3720622448,
-          "ytm": 0.05418332944221292,
-          "ytw": 0.05418332944221292,
-          "z_spread": 0.013724538173904219,
+          "clean_price_currency": 967967.6186827709,
+          "clean_price_pct": 96.79676186827709,
+          "dirty_price_currency": 968245.3964605486,
+          "ytm": 0.05419267227627806,
+          "ytw": 0.05419267227627806,
+          "z_spread": 0.013733871313644612,
           "discount_margin": null,
-          "oas": 0.009999999999999423,
-          "asw_par": 0.01347032780099273,
-          "asw_market": 0.013911095692206814,
-          "i_spread": 0.013749314619618723,
+          "oas": 0.009999999999999452,
+          "asw_par": 0.022753278180848022,
+          "asw_market": 0.023186762799210007,
+          "i_spread": 0.023476127894906836,
           "japanese_simple_yield": null,
-          "moosmuller_ytm": 0.054182826339267035
+          "moosmuller_ytm": 0.05419216899499555
         }
       },
       {
-        "bond": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"bond\",\"spec\":{\"id\":\"FRN-USD-SOFR-5Y\",\"notional\":{\"amount\":\"1000000\",\"currency\":\"USD\"},\"issue_date\":\"2024-01-15\",\"maturity\":\"2029-01-15\",\"cashflow_spec\":{\"floating\":{\"rate_spec\":{\"index_id\":\"USD-SOFR-3M\",\"forward_curve_id\":\"USD-SOFR-3M\",\"spread_bp\":\"150\",\"gearing\":\"1\",\"gearing_includes_spread\":true,\"index_floor_bp\":\"0\",\"all_in_floor_bp\":null,\"all_in_cap_bp\":null,\"index_cap_bp\":null,\"reset_lag_days\":2,\"fixing_calendar_id\":null,\"compounding\":\"simple\"},\"coupon_type\":\"cash\",\"schedule\":{\"frequency\":{\"count\":3,\"unit\":\"months\"},\"day_count\":\"act_360\",\"business_day_convention\":\"modified_following\",\"calendar_id\":\"weekends_only\",\"stub\":\"short_front\",\"grid\":\"natural\",\"payment_lag_days\":0,\"adjust_accrual_dates\":false}}},\"quote_compounding\":{\"periodic\":4},\"discount_curve_id\":\"USD-OIS\",\"credit_curve_id\":null,\"call_put\":null,\"attributes\":{},\"settlement_days\":2,\"ex_coupon_days\":0}}}",
+        "bond": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"bond\",\"spec\":{\"id\":\"FRN-USD-SOFR-5Y\",\"notional\":{\"amount\":\"1000000\",\"currency\":\"USD\"},\"issue_date\":\"2024-01-15\",\"maturity\":\"2029-01-15\",\"cashflow_spec\":{\"floating\":{\"rate_spec\":{\"index_id\":\"USD-SOFR-3M\",\"forward_curve_id\":\"USD-SOFR-3M\",\"spread_bp\":\"150\",\"gearing\":\"1\",\"gearing_includes_spread\":true,\"index_floor_bp\":\"0\",\"all_in_floor_bp\":null,\"all_in_cap_bp\":null,\"index_cap_bp\":null,\"reset_lag_days\":2,\"fixing_calendar_id\":null,\"compounding\":\"simple\"},\"coupon_type\":\"cash\",\"schedule\":{\"frequency\":{\"count\":3,\"unit\":\"months\"},\"day_count\":\"act_360\",\"business_day_convention\":\"modified_following\",\"calendar_id\":\"weekends_only\",\"stub\":\"short_front\",\"grid\":\"natural\",\"payment_lag_days\":0,\"adjust_accrual_dates\":false}}},\"quote_compounding\":{\"periodic\":4},\"discount_curve_id\":\"USD-OIS\",\"credit_curve_id\":null,\"call_put\":null,\"attributes\":{},\"settlement_days\":2,\"settlement_calendar_id\":\"weekends_only\",\"ex_coupon_days\":0}}}",
         "quote_input": {
           "discount_margin": 0.01
         },
@@ -8643,35 +8643,35 @@
           "clean_price_currency": 980349.5528524116,
           "clean_price_pct": 98.03495528524117,
           "dirty_price_currency": 980599.5528524116,
-          "ytm": 0.04950874974546664,
-          "ytw": 0.04950874974546664,
-          "z_spread": 0.00999999997978664,
-          "discount_margin": 0.009999999999999978,
-          "oas": 0.00999999999907838,
+          "ytm": 0.04950874974546268,
+          "ytw": 0.04950874974546268,
+          "z_spread": 0.010000000002822834,
+          "discount_margin": 0.010000000000233586,
+          "oas": 0.009987798013309322,
           "asw_par": null,
           "asw_market": null,
-          "i_spread": 0.008654225129629566,
+          "i_spread": null,
           "japanese_simple_yield": null,
-          "moosmuller_ytm": 0.050223020919811
+          "moosmuller_ytm": 0.05022302091981046
         }
       }
     ],
     "rejected": {
-      "bond": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"bond\",\"spec\":{\"id\":\"US912828XG33\",\"notional\":{\"amount\":\"1000000\",\"currency\":\"USD\"},\"issue_date\":\"2024-01-15\",\"maturity\":\"2034-01-15\",\"cashflow_spec\":{\"fixed\":{\"coupon_type\":\"cash\",\"rate\":\"0.0425\",\"schedule\":{\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"act_act_isma\",\"business_day_convention\":\"following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"grid\":\"natural\",\"payment_lag_days\":0,\"adjust_accrual_dates\":false}}},\"quote_compounding\":{\"periodic\":2},\"discount_curve_id\":\"USD-TREASURY\",\"credit_curve_id\":null,\"call_put\":null,\"attributes\":{},\"settlement_days\":1,\"settlement_calendar_id\":\"ficc_gsd\",\"ex_coupon_days\":0,\"ex_coupon_calendar_id\":\"usny\"}}}",
+      "bond": "{\"schema\": \"finstack_quant.instrument/1\", \"instrument\": {\"type\": \"bond\", \"spec\": {\"id\": \"US912828XG33\", \"notional\": {\"amount\": \"1000000\", \"currency\": \"USD\"}, \"issue_date\": \"2024-01-15\", \"maturity\": \"2034-01-15\", \"cashflow_spec\": {\"fixed\": {\"coupon_type\": \"cash\", \"rate\": \"0.0425\", \"schedule\": {\"frequency\": {\"count\": 6, \"unit\": \"months\"}, \"day_count\": \"act_act_isma\", \"business_day_convention\": \"following\", \"calendar_id\": \"usny\", \"stub\": \"short_front\", \"grid\": \"natural\", \"payment_lag_days\": 0, \"adjust_accrual_dates\": false}}}, \"quote_compounding\": {\"periodic\": 2}, \"discount_curve_id\": \"USD-TREASURY\", \"credit_curve_id\": null, \"call_put\": null, \"attributes\": {}, \"settlement_days\": 1, \"settlement_calendar_id\": \"ficc_gsd\", \"ex_coupon_days\": 0, \"ex_coupon_calendar_id\": \"usny\", \"instrument_pricing_overrides\": {\"model_config\": {\"asw_forward_curve_id\": \"USD-SOFR-3M\", \"asw_index_id\": \"USD-SOFR-3M\"}}}}}",
       "quote_input": {
         "discount_margin": 0.01
       }
     }
   },
   "g_spread": {
-    "market": "{\"schema_version\":1,\"curves\":[{\"type\":\"discount\",\"id\":\"USD-GOVT\",\"base\":\"2024-01-15\",\"day_count\":\"act_365f\",\"knot_points\":[[0.0,1.0],[1.0,0.9656054162575665]],\"interp_style\":\"log_linear\",\"extrapolation\":\"extend\",\"rate_calibration\":null,\"fx_policy\":null},{\"type\":\"discount\",\"id\":\"USD-TREASURY\",\"base\":\"2024-01-15\",\"day_count\":\"act_365f\",\"knot_points\":[[0.0,1.0],[1.0,0.9607894391523232]],\"interp_style\":\"log_linear\",\"extrapolation\":\"extend\",\"rate_calibration\":null,\"fx_policy\":null}],\"fx\":null,\"surfaces\":[],\"prices\":{},\"series\":[],\"inflation_indices\":[],\"dividends\":[],\"credit_indices\":[],\"fx_delta_vol_surfaces\":[],\"vol_cubes\":[],\"hierarchy\":null}",
+    "market": "{\"schema_version\":1,\"curves\":[{\"type\":\"discount\",\"id\":\"USD-GOVT\",\"base\":\"2024-01-15\",\"day_count\":\"act_365f\",\"knot_points\":[[0.0,1.0],[1.0,0.9656054162575665]],\"interp_style\":\"log_linear\",\"extrapolation\":\"extend\",\"rate_calibration\":null,\"fx_policy\":null},{\"type\":\"forward\",\"id\":\"USD-SOFR-3M\",\"base\":\"2024-01-15\",\"day_count\":\"act_365f\",\"knot_points\":[[0.0,1.0],[1.0,0.9607894391523232]],\"interp_style\":\"log_linear\",\"extrapolation\":\"extend\",\"rate_calibration\":null,\"fx_policy\":null},{\"type\":\"discount\",\"id\":\"USD-TREASURY\",\"base\":\"2024-01-15\",\"day_count\":\"act_365f\",\"knot_points\":[[0.0,1.0],[1.0,0.9607894391523232]],\"interp_style\":\"log_linear\",\"extrapolation\":\"extend\",\"rate_calibration\":null,\"fx_policy\":null}],\"fx\":null,\"surfaces\":[],\"prices\":{},\"series\":[],\"inflation_indices\":[],\"dividends\":[],\"credit_indices\":[],\"fx_delta_vol_surfaces\":[],\"vol_cubes\":[],\"hierarchy\":null}",
     "as_of": "2024-01-15",
-    "bond": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"bond\",\"spec\":{\"id\":\"US912828XG33\",\"notional\":{\"amount\":\"1000000\",\"currency\":\"USD\"},\"issue_date\":\"2024-01-15\",\"maturity\":\"2034-01-15\",\"cashflow_spec\":{\"fixed\":{\"coupon_type\":\"cash\",\"rate\":\"0.0425\",\"schedule\":{\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"act_act_isma\",\"business_day_convention\":\"following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"grid\":\"natural\",\"payment_lag_days\":0,\"adjust_accrual_dates\":false}}},\"quote_compounding\":{\"periodic\":2},\"discount_curve_id\":\"USD-TREASURY\",\"credit_curve_id\":null,\"instrument_pricing_overrides\":{\"model_config\":{\"vol_surface_extrapolation\":\"error\",\"government_curve_id\":\"USD-GOVT\"}},\"call_put\":null,\"attributes\":{},\"settlement_days\":1,\"settlement_calendar_id\":\"ficc_gsd\",\"ex_coupon_days\":0,\"ex_coupon_calendar_id\":\"usny\"}}}",
+    "bond": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"bond\",\"spec\":{\"id\":\"US912828XG33\",\"notional\":{\"amount\":\"1000000\",\"currency\":\"USD\"},\"issue_date\":\"2024-01-15\",\"maturity\":\"2034-01-15\",\"cashflow_spec\":{\"fixed\":{\"coupon_type\":\"cash\",\"rate\":\"0.0425\",\"schedule\":{\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"act_act_isma\",\"business_day_convention\":\"following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"grid\":\"natural\",\"payment_lag_days\":0,\"adjust_accrual_dates\":false}}},\"quote_compounding\":{\"periodic\":2},\"discount_curve_id\":\"USD-TREASURY\",\"credit_curve_id\":null,\"instrument_pricing_overrides\":{\"model_config\":{\"vol_surface_extrapolation\":\"error\",\"asw_forward_curve_id\":\"USD-SOFR-3M\",\"asw_index_id\":\"USD-SOFR-3M\",\"government_curve_id\":\"USD-GOVT\"}},\"call_put\":null,\"attributes\":{},\"settlement_days\":1,\"settlement_calendar_id\":\"ficc_gsd\",\"ex_coupon_days\":0,\"ex_coupon_calendar_id\":\"usny\"}}}",
     "plain_bond": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"bond\",\"spec\":{\"id\":\"US912828XG33\",\"notional\":{\"amount\":\"1000000\",\"currency\":\"USD\"},\"issue_date\":\"2024-01-15\",\"maturity\":\"2034-01-15\",\"cashflow_spec\":{\"fixed\":{\"coupon_type\":\"cash\",\"rate\":\"0.0425\",\"schedule\":{\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"act_act_isma\",\"business_day_convention\":\"following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"grid\":\"natural\",\"payment_lag_days\":0,\"adjust_accrual_dates\":false}}},\"quote_compounding\":{\"periodic\":2},\"discount_curve_id\":\"USD-TREASURY\",\"credit_curve_id\":null,\"call_put\":null,\"attributes\":{},\"settlement_days\":1,\"settlement_calendar_id\":\"ficc_gsd\",\"ex_coupon_days\":0,\"ex_coupon_calendar_id\":\"usny\"}}}",
-    "own_curve_bond": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"bond\",\"spec\":{\"id\":\"US912828XG33\",\"notional\":{\"amount\":\"1000000\",\"currency\":\"USD\"},\"issue_date\":\"2024-01-15\",\"maturity\":\"2034-01-15\",\"cashflow_spec\":{\"fixed\":{\"coupon_type\":\"cash\",\"rate\":\"0.0425\",\"schedule\":{\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"act_act_isma\",\"business_day_convention\":\"following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"grid\":\"natural\",\"payment_lag_days\":0,\"adjust_accrual_dates\":false}}},\"quote_compounding\":{\"periodic\":2},\"discount_curve_id\":\"USD-TREASURY\",\"credit_curve_id\":null,\"instrument_pricing_overrides\":{\"model_config\":{\"vol_surface_extrapolation\":\"error\",\"government_curve_id\":\"USD-TREASURY\"}},\"call_put\":null,\"attributes\":{},\"settlement_days\":1,\"settlement_calendar_id\":\"ficc_gsd\",\"ex_coupon_days\":0,\"ex_coupon_calendar_id\":\"usny\"}}}",
-    "g_spread": 0.005118840581098037,
-    "g_spread_over_own_curve": 2.049392534031469e-5,
-    "i_spread": 2.049392534031469e-5
+    "own_curve_bond": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"bond\",\"spec\":{\"id\":\"US912828XG33\",\"notional\":{\"amount\":\"1000000\",\"currency\":\"USD\"},\"issue_date\":\"2024-01-15\",\"maturity\":\"2034-01-15\",\"cashflow_spec\":{\"fixed\":{\"coupon_type\":\"cash\",\"rate\":\"0.0425\",\"schedule\":{\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"act_act_isma\",\"business_day_convention\":\"following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"grid\":\"natural\",\"payment_lag_days\":0,\"adjust_accrual_dates\":false}}},\"quote_compounding\":{\"periodic\":2},\"discount_curve_id\":\"USD-TREASURY\",\"credit_curve_id\":null,\"instrument_pricing_overrides\":{\"model_config\":{\"vol_surface_extrapolation\":\"error\",\"asw_forward_curve_id\":\"USD-SOFR-3M\",\"asw_index_id\":\"USD-SOFR-3M\",\"government_curve_id\":\"USD-TREASURY\"}},\"call_put\":null,\"attributes\":{},\"settlement_days\":1,\"settlement_calendar_id\":\"ficc_gsd\",\"ex_coupon_days\":0,\"ex_coupon_calendar_id\":\"usny\"}}}",
+    "g_spread": 0.00511884058088026,
+    "g_spread_over_own_curve": 2.0493925122537504e-5,
+    "i_spread": 1.606257365717456e-5
   },
   "default_risk": {
     "market": "{\"schema_version\":1,\"curves\":[{\"type\":\"hazard\",\"id\":\"HY-CREDIT\",\"base\":\"2024-01-15\",\"day_count\":\"act_360\",\"recovery_rate\":0.4,\"knot_points\":[[0.9444444444444444,0.013243372350766938],[2.9722222222222223,0.020775578692098777],[5.002777777777778,0.027272263770799127],[7.030555555555556,0.03184841657331162],[10.075,0.03111989751272429]],\"issuer\":\"Issuer-A\",\"seniority\":\"senior\",\"currency\":\"USD\",\"hazard_calibration\":{\"execution\":{\"fit\":{\"producer\":\"finstack-quant-calibration/0.11.0\",\"output\":{\"base\":\"2024-01-15\",\"currency\":\"USD\",\"day_count\":\"act_360\",\"id\":\"HY-CREDIT\",\"issuer\":\"Issuer-A\",\"knot_points\":[[0.9444444444444444,0.013243372350766938],[2.9722222222222223,0.020775578692098777],[5.002777777777778,0.027272263770799127],[7.030555555555556,0.03184841657331162],[10.075,0.03111989751272429]],\"recovery_rate\":0.4,\"seniority\":\"senior\"},\"dependencies\":{\"USD-OIS\":{\"base\":\"2024-01-15\",\"day_count\":\"act_365f\",\"extrapolation\":\"extend\",\"id\":\"USD-OIS\",\"interp_style\":\"log_linear\",\"knot_points\":[[0.0,1.0],[0.09863013698630137,0.9947766620801065],[0.2547945205479452,0.986738960910069],[1.021917808219178,0.9497816793014181],[2.021917808219178,0.9067031053229487],[5.016438356164383,0.8002486991276946],[10.01917808219178,0.6684082598389168]]}},\"residuals_per_unit\":{\"ISSUER-A-CDS-10Y\":4.163336342344337e-17,\"ISSUER-A-CDS-1Y\":-8.040443311152501e-16,\"ISSUER-A-CDS-3Y\":7.28583859910259e-17,\"ISSUER-A-CDS-5Y\":-5.551115123125783e-17,\"ISSUER-A-CDS-7Y\":-2.1788126858268697e-15},\"accepted\":true}},\"hazard_params\":{\"base_date\":\"2024-01-15\",\"currency\":\"USD\",\"curve_id\":\"HY-CREDIT\",\"discount_curve_id\":\"USD-OIS\",\"entity\":\"Issuer-A\",\"method\":\"bootstrap\",\"notional\":1.0,\"recovery_rate\":0.4,\"seniority\":\"senior\"},\"calibration_inputs\":[{\"quote\":{\"convention\":{\"currency\":\"USD\",\"doc_clause\":\"isda_na\"},\"entity\":\"Issuer-A\",\"id\":\"ISSUER-A-CDS-1Y\",\"pillar\":{\"tenor\":{\"count\":1,\"unit\":\"years\"}},\"recovery_rate\":0.4,\"spread_bp\":80.0,\"type\":\"cds_par_spread\"},\"pillar_date\":\"2024-12-20\",\"pillar_time\":0.9444444444444444},{\"quote\":{\"convention\":{\"currency\":\"USD\",\"doc_clause\":\"isda_na\"},\"entity\":\"Issuer-A\",\"id\":\"ISSUER-A-CDS-3Y\",\"pillar\":{\"tenor\":{\"count\":3,\"unit\":\"years\"}},\"recovery_rate\":0.4,\"spread_bp\":110.0,\"type\":\"cds_par_spread\"},\"pillar_date\":\"2026-12-20\",\"pillar_time\":2.9722222222222223},{\"quote\":{\"convention\":{\"currency\":\"USD\",\"doc_clause\":\"isda_na\"},\"entity\":\"Issuer-A\",\"id\":\"ISSUER-A-CDS-5Y\",\"pillar\":{\"tenor\":{\"count\":5,\"unit\":\"years\"}},\"recovery_rate\":0.4,\"spread_bp\":130.0,\"type\":\"cds_par_spread\"},\"pillar_date\":\"2028-12-20\",\"pillar_time\":5.002777777777778},{\"quote\":{\"convention\":{\"currency\":\"USD\",\"doc_clause\":\"isda_na\"},\"entity\":\"Issuer-A\",\"id\":\"ISSUER-A-CDS-7Y\",\"pillar\":{\"tenor\":{\"count\":7,\"unit\":\"years\"}},\"recovery_rate\":0.4,\"spread_bp\":145.0,\"type\":\"cds_par_spread\"},\"pillar_date\":\"2030-12-20\",\"pillar_time\":7.030555555555556},{\"quote\":{\"convention\":{\"currency\":\"USD\",\"doc_clause\":\"isda_na\"},\"entity\":\"Issuer-A\",\"id\":\"ISSUER-A-CDS-10Y\",\"pillar\":{\"tenor\":{\"count\":10,\"unit\":\"years\"}},\"recovery_rate\":0.4,\"spread_bp\":155.0,\"type\":\"cds_par_spread\"},\"pillar_date\":\"2033-12-20\",\"pillar_time\":10.075}],\"spread_risk_inputs\":[{\"quote\":{\"convention\":{\"currency\":\"USD\",\"doc_clause\":\"isda_na\"},\"entity\":\"Issuer-A\",\"id\":\"ISSUER-A-CDS-1Y\",\"pillar\":{\"tenor\":{\"count\":1,\"unit\":\"years\"}},\"recovery_rate\":0.4,\"spread_bp\":80.0,\"type\":\"cds_par_spread\"},\"pillar_date\":\"2024-12-20\",\"pillar_time\":0.9444444444444444},{\"quote\":{\"convention\":{\"currency\":\"USD\",\"doc_clause\":\"isda_na\"},\"entity\":\"Issuer-A\",\"id\":\"ISSUER-A-CDS-3Y\",\"pillar\":{\"tenor\":{\"count\":3,\"unit\":\"years\"}},\"recovery_rate\":0.4,\"spread_bp\":110.0,\"type\":\"cds_par_spread\"},\"pillar_date\":\"2026-12-20\",\"pillar_time\":2.9722222222222223},{\"quote\":{\"convention\":{\"currency\":\"USD\",\"doc_clause\":\"isda_na\"},\"entity\":\"Issuer-A\",\"id\":\"ISSUER-A-CDS-5Y\",\"pillar\":{\"tenor\":{\"count\":5,\"unit\":\"years\"}},\"recovery_rate\":0.4,\"spread_bp\":130.0,\"type\":\"cds_par_spread\"},\"pillar_date\":\"2028-12-20\",\"pillar_time\":5.002777777777778},{\"quote\":{\"convention\":{\"currency\":\"USD\",\"doc_clause\":\"isda_na\"},\"entity\":\"Issuer-A\",\"id\":\"ISSUER-A-CDS-7Y\",\"pillar\":{\"tenor\":{\"count\":7,\"unit\":\"years\"}},\"recovery_rate\":0.4,\"spread_bp\":145.0,\"type\":\"cds_par_spread\"},\"pillar_date\":\"2030-12-20\",\"pillar_time\":7.030555555555556},{\"quote\":{\"convention\":{\"currency\":\"USD\",\"doc_clause\":\"isda_na\"},\"entity\":\"Issuer-A\",\"id\":\"ISSUER-A-CDS-10Y\",\"pillar\":{\"tenor\":{\"count\":10,\"unit\":\"years\"}},\"recovery_rate\":0.4,\"spread_bp\":155.0,\"type\":\"cds_par_spread\"},\"pillar_date\":\"2033-12-20\",\"pillar_time\":10.075}],\"calibration_config\":{\"compute_diagnostics\":false,\"discount_curve\":{\"bootstrap_seed_global_solve\":true,\"df_hard_max\":1000000.0,\"df_hard_min\":1e-12,\"jacobian_step_size\":1e-6,\"min_scan_grid_points\":20,\"scan_grid_points\":48,\"scan_grid_step\":0.0001,\"validation_tolerance\":1e-8,\"weighting_scheme\":\"sqrt_time\"},\"fail_on_bad_fit\":true,\"forward_curve\":{\"validation_tolerance\":1e-8,\"weighting_scheme\":\"sqrt_time\"},\"hazard_curve\":{\"hazard_hard_max\":10.0,\"hazard_hard_min\":0.0,\"validation_tolerance\":1e-8,\"weighting_scheme\":\"sqrt_time\"},\"inflation_curve\":{\"cpi_hard_max\":10000.0,\"cpi_hard_min\":1.0,\"validation_tolerance\":1e-8,\"weighting_scheme\":\"sqrt_time\"},\"rate_bounds\":{\"max_rate\":0.5,\"min_rate\":-0.02},\"rate_bounds_policy\":\"auto_currency\",\"solver\":{\"max_iterations\":100,\"tolerance\":1e-12},\"use_parallel\":false,\"validation\":{\"allow_negative_rates\":false,\"check_arbitrage\":true,\"check_forward_positivity\":true,\"check_monotonicity\":true,\"max_cpi_growth\":0.5,\"max_forward_rate\":0.5,\"max_fwd_inflation\":0.5,\"max_hazard_rate\":null,\"max_volatility\":5.0,\"min_cpi_growth\":-0.1,\"min_forward_rate\":-0.01,\"min_fwd_inflation\":-0.2,\"minimum_lgd_for_hazard_guess\":1e-6,\"recovery_rate_abs_tolerance\":1e-12,\"tolerance\":1e-10},\"validation_mode\":\"error\",\"vol_surface\":{\"validation_tolerance\":0.001}}},\"fx_policy\":null},{\"type\":\"discount\",\"id\":\"USD-OIS\",\"base\":\"2024-01-15\",\"day_count\":\"act_365f\",\"knot_points\":[[0.0,1.0],[0.09863013698630137,0.9947766620801065],[0.2547945205479452,0.986738960910069],[1.021917808219178,0.9497816793014181],[2.021917808219178,0.9067031053229487],[5.016438356164383,0.8002486991276946],[10.01917808219178,0.6684082598389168]],\"interp_style\":\"log_linear\",\"extrapolation\":\"extend\",\"rate_calibration\":{\"execution\":{\"fit\":{\"bindings\":[{\"quote_id\":\"USD-SOFR-DEP-1M\",\"pillar_date\":\"2024-02-20\",\"pillar_time\":0.09863013698630137},{\"quote_id\":\"USD-SOFR-DEP-3M\",\"pillar_date\":\"2024-04-17\",\"pillar_time\":0.2547945205479452},{\"quote_id\":\"USD-OIS-SWAP-1Y\",\"pillar_date\":\"2025-01-22\",\"pillar_time\":1.021917808219178},{\"quote_id\":\"USD-OIS-SWAP-2Y\",\"pillar_date\":\"2026-01-22\",\"pillar_time\":2.021917808219178},{\"quote_id\":\"USD-OIS-SWAP-5Y\",\"pillar_date\":\"2029-01-19\",\"pillar_time\":5.016438356164383},{\"quote_id\":\"USD-OIS-SWAP-10Y\",\"pillar_date\":\"2034-01-19\",\"pillar_time\":10.01917808219178}],\"step_params\":{\"base_date\":\"2024-01-15\",\"conventions\":{\"curve_day_count\":null,\"ois_compounding\":null},\"currency\":\"USD\",\"curve_id\":\"USD-OIS\",\"extrapolation\":\"extend\",\"interpolation\":\"log_linear\",\"kind\":\"discount\",\"method\":\"bootstrap\",\"overnight_projection\":{\"index_id\":\"USD-SOFR-OIS\",\"projection_curve_id\":\"USD-OIS\"},\"pricing_forward_id\":null},\"calibration_config\":{\"compute_diagnostics\":false,\"discount_curve\":{\"bootstrap_seed_global_solve\":true,\"df_hard_max\":1000000.0,\"df_hard_min\":1e-12,\"jacobian_step_size\":1e-6,\"min_scan_grid_points\":20,\"scan_grid_points\":48,\"scan_grid_step\":0.0001,\"validation_tolerance\":1e-8,\"weighting_scheme\":\"sqrt_time\"},\"fail_on_bad_fit\":true,\"forward_curve\":{\"validation_tolerance\":1e-8,\"weighting_scheme\":\"sqrt_time\"},\"hazard_curve\":{\"hazard_hard_max\":10.0,\"hazard_hard_min\":0.0,\"validation_tolerance\":1e-8,\"weighting_scheme\":\"sqrt_time\"},\"inflation_curve\":{\"cpi_hard_max\":10000.0,\"cpi_hard_min\":1.0,\"validation_tolerance\":1e-8,\"weighting_scheme\":\"sqrt_time\"},\"rate_bounds\":{\"max_rate\":0.5,\"min_rate\":-0.02},\"rate_bounds_policy\":\"auto_currency\",\"solver\":{\"max_iterations\":100,\"tolerance\":1e-12},\"use_parallel\":false,\"validation\":{\"allow_negative_rates\":false,\"check_arbitrage\":true,\"check_forward_positivity\":true,\"check_monotonicity\":true,\"max_cpi_growth\":0.5,\"max_forward_rate\":0.5,\"max_fwd_inflation\":0.5,\"max_hazard_rate\":null,\"max_volatility\":5.0,\"min_cpi_growth\":-0.1,\"min_forward_rate\":-0.01,\"min_fwd_inflation\":-0.2,\"minimum_lgd_for_hazard_guess\":1e-6,\"recovery_rate_abs_tolerance\":1e-12,\"tolerance\":1e-10},\"validation_mode\":\"error\",\"vol_surface\":{\"validation_tolerance\":0.001}},\"outcome\":{\"producer\":\"finstack-quant-calibration/0.11.0\",\"output\":{\"base\":\"2024-01-15\",\"day_count\":\"act_365f\",\"extrapolation\":\"extend\",\"id\":\"USD-OIS\",\"interp_style\":\"log_linear\",\"knot_points\":[[0.0,1.0],[0.09863013698630137,0.9947766620801065],[0.2547945205479452,0.986738960910069],[1.021917808219178,0.9497816793014181],[2.021917808219178,0.9067031053229487],[5.016438356164383,0.8002486991276946],[10.01917808219178,0.6684082598389168]]},\"dependencies\":{},\"residuals_per_unit\":{\"USD-OIS-SWAP-10Y\":-4.0745362639427184e-16,\"USD-OIS-SWAP-1Y\":1.215084921568632e-15,\"USD-OIS-SWAP-2Y\":2.338492777198553e-14,\"USD-OIS-SWAP-5Y\":2.1944288164377212e-13,\"USD-SOFR-DEP-1M\":1.7462298274040223e-16,\"USD-SOFR-DEP-3M\":-6.548361852765083e-17},\"accepted\":true}}},\"currency\":\"USD\",\"method\":\"bootstrap\",\"curve_day_count\":\"act_365f\",\"ois_compounding\":null,\"role\":{\"linked_overnight\":{\"discount_curve_id\":\"USD-OIS\",\"projection_curve_id\":\"USD-OIS\",\"index_id\":\"USD-SOFR-OIS\"}},\"quotes\":[{\"deposit\":{\"index_id\":\"USD-SOFR-OIS\",\"pillar\":{\"tenor\":{\"count\":1,\"unit\":\"months\"}},\"rate\":0.0525}},{\"deposit\":{\"index_id\":\"USD-SOFR-OIS\",\"pillar\":{\"tenor\":{\"count\":3,\"unit\":\"months\"}},\"rate\":0.052}},{\"swap\":{\"index_id\":\"USD-SOFR-OIS\",\"pillar\":{\"tenor\":{\"count\":1,\"unit\":\"years\"}},\"rate\":0.051,\"spread_decimal\":null}},{\"swap\":{\"index_id\":\"USD-SOFR-OIS\",\"pillar\":{\"tenor\":{\"count\":2,\"unit\":\"years\"}},\"rate\":0.049,\"spread_decimal\":null}},{\"swap\":{\"index_id\":\"USD-SOFR-OIS\",\"pillar\":{\"tenor\":{\"count\":5,\"unit\":\"years\"}},\"rate\":0.045,\"spread_decimal\":null}},{\"swap\":{\"index_id\":\"USD-SOFR-OIS\",\"pillar\":{\"tenor\":{\"count\":10,\"unit\":\"years\"}},\"rate\":0.041,\"spread_decimal\":null}}]},\"fx_policy\":null},{\"type\":\"discount\",\"id\":\"USD-TREASURY\",\"base\":\"2024-01-15\",\"day_count\":\"act_365f\",\"knot_points\":[[0.0,1.0],[1.0,0.9607894391523232]],\"interp_style\":\"log_linear\",\"extrapolation\":\"extend\",\"rate_calibration\":null,\"fx_policy\":null}],\"overnight_projections\":{\"USD-OIS\":{\"index_id\":\"USD-SOFR-OIS\",\"projection_curve_id\":\"USD-OIS\"}},\"fx\":null,\"surfaces\":[{\"id\":\"CDSOPT-VOL\",\"expiries\":[1.0],\"secondary_values\":[1.0],\"secondary_axis\":\"strike\",\"quote_type\":\"black_lognormal\",\"interpolation_mode\":\"vol\",\"flat\":true,\"vols_row_major\":[0.3]}],\"prices\":{},\"series\":[],\"inflation_indices\":[],\"dividends\":[],\"credit_indices\":[],\"fx_delta_vol_surfaces\":[],\"vol_cubes\":[],\"hierarchy\":null}",
@@ -8679,7 +8679,7 @@
     "cases": {
       "Bond": {
         "json": "{\"schema\": \"finstack_quant.instrument/1\", \"instrument\": {\"type\": \"bond\", \"spec\": {\"id\": \"US912828XG33\", \"notional\": {\"amount\": \"1000000\", \"currency\": \"USD\"}, \"issue_date\": \"2024-01-15\", \"maturity\": \"2034-01-15\", \"cashflow_spec\": {\"fixed\": {\"coupon_type\": \"cash\", \"rate\": \"0.0425\", \"schedule\": {\"frequency\": {\"count\": 6, \"unit\": \"months\"}, \"day_count\": \"act_act_isma\", \"business_day_convention\": \"following\", \"calendar_id\": \"usny\", \"stub\": \"short_front\", \"grid\": \"natural\", \"payment_lag_days\": 0, \"adjust_accrual_dates\": false}}}, \"quote_compounding\": {\"periodic\": 2}, \"discount_curve_id\": \"USD-OIS\", \"credit_curve_id\": \"HY-CREDIT\", \"call_put\": null, \"attributes\": {}, \"settlement_days\": 1, \"settlement_calendar_id\": \"ficc_gsd\", \"ex_coupon_days\": 0, \"ex_coupon_calendar_id\": \"usny\"}}}",
-        "recovery01": 115.97769760119263,
+        "recovery01": 115.97769760113442,
         "jump_to_default": -490390.5145620111
       },
       "TermLoan": {
@@ -8710,7 +8710,7 @@
       "barrier_type": "terminal",
       "dynamics": "geometric_brownian"
     },
-    "bond": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"bond\",\"spec\":{\"id\":\"PIK-1\",\"notional\":{\"amount\":\"100\",\"currency\":\"USD\"},\"issue_date\":\"2024-01-15\",\"maturity\":\"2029-01-15\",\"cashflow_spec\":{\"fixed\":{\"coupon_type\":\"cash\",\"rate\":\"0.08\",\"schedule\":{\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"30_360\",\"business_day_convention\":\"modified_following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"grid\":\"natural\",\"payment_lag_days\":0,\"adjust_accrual_dates\":false}}},\"quote_compounding\":{\"periodic\":2},\"discount_curve_id\":\"USD-OIS\",\"credit_curve_id\":null,\"instrument_pricing_overrides\":{\"model_config\":{\"vol_surface_extrapolation\":\"error\",\"mc_paths\":64}},\"call_put\":null,\"attributes\":{},\"settlement_days\":1,\"ex_coupon_days\":0,\"ex_coupon_calendar_id\":\"usny\"}}}",
+    "bond": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"bond\",\"spec\":{\"id\":\"PIK-1\",\"notional\":{\"amount\":\"100\",\"currency\":\"USD\"},\"issue_date\":\"2024-01-15\",\"maturity\":\"2029-01-15\",\"cashflow_spec\":{\"fixed\":{\"coupon_type\":\"cash\",\"rate\":\"0.08\",\"schedule\":{\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"30_360\",\"business_day_convention\":\"modified_following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"grid\":\"natural\",\"payment_lag_days\":0,\"adjust_accrual_dates\":false}}},\"quote_compounding\":{\"periodic\":2},\"discount_curve_id\":\"USD-OIS\",\"credit_curve_id\":null,\"instrument_pricing_overrides\":{\"model_config\":{\"vol_surface_extrapolation\":\"error\",\"mc_paths\":64,\"mc_antithetic\":true,\"mc_seed_scenario\":\"base\"}},\"call_put\":null,\"attributes\":{},\"settlement_days\":1,\"settlement_calendar_id\":\"usny\",\"ex_coupon_days\":0,\"ex_coupon_calendar_id\":\"usny\"}}}",
     "config": {
       "merton": {
         "asset_value": 100.0,
@@ -8732,9 +8732,11 @@
       "barrier_crossing": "discrete",
       "recovery_rate": 0.4,
       "calibration": null,
+      "effective_spread_bracket": [-0.1, 1.0],
       "cashflow_dfs": null
     },
-    "clean_price_pct": 111.83290556946545,
+    "clean_price_pct": null,
+    "dirty_price_pct": 111.83290556946545,
     "expected_loss": 0.0769230769230769,
     "expected_shortfall_95": 0.7455527037964363,
     "path_pv_dispersion_fraction": 0.24753721867510212,
@@ -8772,6 +8774,8 @@
         "bracket": null,
         "seed": null
       },
+      "calibration_validation_tolerance_pv": 0.5,
+      "effective_spread_bracket": [-0.1, 1.0],
       "cashflow_dfs": [
         [0.0, 1.0],
         [1.0, 0.96],
@@ -10052,6 +10056,7 @@
         "CreditStateVariable",
         "CsaSpec",
         "Currency",
+        "CustomCashflowSpec",
         "DateWire",
         "DayCount",
         "DayCountContextState",
@@ -10328,6 +10333,8 @@
         "SeriesAuthority",
         "SeriesExtrapolation",
         "SeriesInterpolation",
+        "SettledCashHistory",
+        "SettledCashflow",
         "SettlementSource",
         "SettlementType",
         "ShiftMode",
@@ -10392,6 +10399,7 @@
         "TrancheSettlement",
         "TrancheSlice",
         "TrancheStructure",
+        "TreeGridPolicy",
         "TriggerConsequence",
         "TrsDividendSettlement",
         "TrsScheduleSpec",
@@ -10419,7 +10427,9 @@
         "XccySwap",
         "XccySwapLeg",
         "YieldBasis",
-        "YoYInflationSwap"
+        "YieldCompounding",
+        "YoYInflationSwap",
+        "ZeroCouponSpec"
       ]
     },
     "bond": {
@@ -10467,6 +10477,7 @@
         "CouponType",
         "CreditStateVariable",
         "Currency",
+        "CustomCashflowSpec",
         "DateWire",
         "DayCount",
         "DayCountContextState",
@@ -10519,6 +10530,8 @@
         "SeriesAuthority",
         "SeriesExtrapolation",
         "SeriesInterpolation",
+        "SettledCashHistory",
+        "SettledCashflow",
         "SettlementSource",
         "ShortRateTreeModel",
         "StepUpCouponSpec",
@@ -10532,9 +10545,12 @@
         "ThresholdDirection",
         "ThresholdToggle",
         "ToggleExerciseModel",
+        "TreeGridPolicy",
         "VarConfig",
         "VarMethod",
         "VolSurfaceExtrapolation",
+        "YieldCompounding",
+        "ZeroCouponSpec",
         "bond"
       ]
     },

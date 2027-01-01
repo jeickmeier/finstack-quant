@@ -251,30 +251,37 @@ def clo() -> dict[str, Any]:
     calendar = ql.UnitedStates(ql.UnitedStates.NYSE)
     dates = [dt.date(2024 + i // 4, 1 + 3 * (i % 4), 1) for i in range(17)]
 
-    def years(day: dt.date) -> Decimal:
+    def adjust_date(day: dt.date) -> dt.date:
         paid = calendar.adjust(ql.Date(day.day, day.month, day.year), ql.Following)
-        return D(paid - ql.Date(1, 1, 2024)) / YEAR
+        return dt.date(paid.year(), paid.month(), paid.dayOfMonth())
+
+    def years(day: dt.date) -> Decimal:
+        return D((day - dt.date(2024, 1, 1)).days) / YEAR
 
     opening, equity = D(10) ** 8, D(10) ** 7
     survive, stay = D("0.98") ** D("0.25"), D("0.9") ** D("0.25")
     pool, senior, junior = opening, D(60_000_000), D(30_000_000)
-    claims: dict[int, Decimal] = {}
+    claims: dict[int, tuple[dt.date, Decimal]] = {}
     factors, interest, principal, cushions, distributions, cash_flows = [], [], [], [], [], []
     for quarter in range(1, 17):
         accrual = D((dates[quarter] - dates[quarter - 1]).days) / 360
+        pay = adjust_date(dates[quarter])
         defaulted = pool * (1 - survive)
         prepaid = pool * survive * (1 - stay)
         collected = D("0.08") * accrual * (pool - defaulted / 2)
         pool *= survive * stay
-        claims[quarter + 4] = D("0.4") * defaulted
-        available = prepaid + claims.pop(quarter, D(0))
-        pending = sum(claims.values())
+        due = dt.date(pay.year + 1, pay.month, pay.day)
+        claims[quarter + 4] = (due, D("0.4") * defaulted)
+        available = prepaid
+        if quarter in claims and claims[quarter][0] <= pay:
+            available += claims.pop(quarter)[1]
+        pending = sum(amount for _, amount in claims.values())
         factors.append(pool / opening)
         cushions.append((pool + pending + available) / senior - D("1.2"))
         senior_interest = senior * D("0.05") * accrual
         excess = collected - senior_interest - junior * D("0.07") * accrual
         if quarter == 16:
-            available += D("0.99") * pool + pending
+            available += D("0.99") * pool
             redeemed, repaid = senior, available + excess
             distributions.append((repaid - senior - junior) / equity)
         else:
@@ -283,9 +290,14 @@ def clo() -> dict[str, Any]:
         senior -= redeemed
         interest.append(senior_interest)
         principal.append(redeemed)
-        cash_flows.append((years(dates[quarter]), collected + available, repaid))
+        cash_flows.append((years(pay), collected + available, repaid))
+    for quarter in sorted(claims):
+        due_date, amount = claims[quarter]
+        release = adjust_date(due_date)
+        cash_flows.append((years(release), amount, amount))
+        distributions.append(amount / equity)
     return {
-        "source": "50-digit Decimal projection of CLO-TYPED. Quarterly 2% annual CDR then 10% annual CPR. OC includes 40% pending recovery claims, uses opening A debt and has a 1.2 trigger. Recoveries with a four-quarter lag and prepayments retire A at par. Interest uses ACT/360, mid-period defaults on 8% collateral, and 5% and 7% senior coupons. At the 2028 call, realize 99% of remaining par plus pending claims and cash, repay notes at par and distribute excess to USD 10m equity. Cash yields and coverage cushions are decimal fractions. Use QuantLib NYSE Following dates and 4% continuous ACT/365F for PV. WAL in ACT/365F years includes final excess interest distributed as equity redemption.",
+        "source": "50-digit Decimal projection of CLO-TYPED. Quarterly 2% annual CDR then 10% annual CPR. OC includes 40% pending recovery claims, uses opening A debt and has a 1.2 trigger. Recoveries with a 12-month lag from each adjusted payment date and prepayments retire A at par. Interest uses ACT/360, mid-period defaults on 8% collateral, and 5% and 7% senior coupons. At the 2028 call, realize 99% of remaining par and cash, repay notes at par and distribute excess to USD 10m equity; pending recovery claims settle on their contractual lagged dates (adjusted NYSE Following) rather than accelerating at call. Cash yields and coverage cushions are decimal fractions. Use QuantLib NYSE Following dates and 4% continuous ACT/365F for PV. WAL in ACT/365F years includes final excess interest and lagged recovery releases distributed to equity.",
         "npv": float(sum(cash * (-D("0.04") * time).exp() for time, cash, _ in cash_flows)),
         "wal": float(sum(time * paid for time, _, paid in cash_flows) / sum(paid for *_, paid in cash_flows)),
         "pool_factor": [float(value) for value in factors],
@@ -299,19 +311,20 @@ def clo() -> dict[str, Any]:
 
 
 def term_loan_outcomes() -> dict[str, Any]:
-    """Follow the loan by day from settlement. A call is decided each morning, before that day's default.
+    """Follow the loan by day from trade date for holder outcomes, and solve origin-anchored buyer OAS.
 
-    A default pays nothing and is spread evenly over its day at the hazard rate, so
-    the day adds ``(1 - q) / h`` to the expected life. The par call of a loan that
+    A call is decided each morning, before that day's default. A default pays
+    nothing and is spread evenly over its day at the hazard rate, so the day
+    adds ``(1 - q) / h`` to the expected life. The par call of a loan that
     matures within 730 days combines both yearly chances: ``0.78 * 0.10`` stays.
     """
-    days, lag = 356, 9
+    holder_days, buyer_days, lag = 365, 356, 9
     hazard = D("0.02")
     survive = (-hazard / YEAR).exp()
     call = 1 - (D("0.78") * D("0.10")) ** (1 / YEAR)
-    alive, called, defaulted, call_time, life = D(1), D(0), D(0), D(0), D(lag) / YEAR
-    for day in range(days):
-        time = D(day + lag) / YEAR
+    alive, called, defaulted, call_time, life = D(1), D(0), D(0), D(0), D(0)
+    for day in range(holder_days):
+        time = D(day) / YEAR
         called += alive * call
         call_time += alive * call * time
         alive *= 1 - call
@@ -322,17 +335,18 @@ def term_loan_outcomes() -> dict[str, Any]:
     trade, settle = dt.date(2025, 1, 1), dt.date(2025, 1, 10)
     dates = [trade, dt.date(2025, 4, 1), dt.date(2025, 7, 1), dt.date(2025, 10, 1), dt.date(2026, 1, 1)]
     coupons = {(b - settle).days: D(9) * (b - a).days / 360 for a, b in pairwise(dates)}
+    origin_dirty_target = (-D("0.05") * lag / YEAR).exp() * (99 + D(9) * lag / 360)
 
     def excess(spread: Decimal) -> Decimal:
-        """Default-free value of the promised cash and the calls, less the dirty quote."""
-        value, open_loans, accrued_from = -(99 + D(9) * lag / 360), D(1), trade
-        for day in range(days + 1):
+        """Default-free origin PV of the promised cash and the calls, less discounted dirty quote."""
+        value, open_loans, accrued_from = -origin_dirty_target, D(1), trade
+        for day in range(buyer_days + 1):
             today = settle + dt.timedelta(day)
-            factor = (-(D("0.05") + spread) * day / YEAR).exp()
+            factor = (-(D("0.05") + spread) * (day + lag) / YEAR).exp()
             if day in coupons:
                 value += open_loans * coupons[day] * factor
                 accrued_from = today
-            if day == days:
+            if day == buyer_days:
                 return value + open_loans * 100 * factor
             value += open_loans * call * (100 + D(9) * (today - accrued_from).days / 360) * factor
             open_loans *= 1 - call
@@ -347,7 +361,7 @@ def term_loan_outcomes() -> dict[str, Any]:
         "expected_life": life,
     }
     return {
-        "source": "Decimal program that follows the loan day by day over 356 days from settlement: a 0.02 hazard rate, a 0.22 yearly chance of a par call and, in the last 730 days, a further 0.9 yearly chance. Chances and the spread are decimals. Times are years of 365 days from trade, 9 days before settlement. The option-adjusted spread is continuously compounded over a flat 5% and reproduces the quote from the promised cash and the calls, with no default. Figures are rounded to 1e-12.",
+        "source": "Decimal program that follows the holder loan day by day over 365 days from trade date: a 0.02 hazard rate, a 0.22 yearly chance of a par call and, in the last 730 days, a further 0.9 yearly chance. Chances and the spread are decimals. Times are years of 365 days from trade, 9 days before settlement. The option-adjusted spread is continuously compounded from trade origin over a flat 5% and reproduces the settlement-financed dirty quote from the buyer claim's promised cash and calls, with no default. Figures are rounded to 1e-12.",
         "measures": {name: float(round(value, 12)) for name, value in measures.items()},
     }
 

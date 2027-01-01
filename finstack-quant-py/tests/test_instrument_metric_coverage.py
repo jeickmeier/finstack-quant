@@ -158,15 +158,16 @@ def _breakeven(args: tuple[dict, MarketContext, str, str], target: str) -> Valua
             345.07576528955974,
             0.5087130738434,
         ),
-        # Two USD 4m distributions on the 1Y 0.97 / 40Y 0.30 log-linear curve.
+        # NAV-mark mode (Decision #22): explicit USD 10m unrealized_nav with the two
+        # future contributions on the 1Y 0.97 log-linear curve (1% NAV01 = USD 100,000).
         (
             "private_markets_fund",
             "nav",
             "nav01",
             "percent",
-            73970.59874306996,
-            36.11339063184598,
-            -0.0004882127662273291,
+            100_000.0,
+            -581.1961511140689,
+            0.005811961511140689,
         ),
         ("basket", "basket_mark", "basket_mark_shock", "percent", 1472000, 0, 0),
     ],
@@ -175,6 +176,14 @@ def test_linear_breakeven_offsets_carry_in_target_units(
     kind: str, target: str, sensitivity: str, unit: str, risk: float, carry: float, breakeven: float
 ) -> None:
     args = pricing_inputs(kind)
+    if kind == "private_markets_fund":
+        inst, mkt, day, model = args
+        with pytest.raises(ValueError, match="unrealized_nav"):
+            price_instrument(inst, mkt, day, model, ["nav01"])
+        spec = inst["instrument"]["spec"]
+        spec["events"] = [e for e in spec["events"] if e["kind"] == "contribution"]
+        spec["unrealized_nav"] = {"amount": "10000000", "currency": "USD"}
+        args = (inst, mkt, day, model)
     direct = _breakeven(args, target)
     components = price_instrument(*args, ["carry_total", sensitivity])
     assert components[sensitivity] == pytest.approx(risk, abs=2e-8)

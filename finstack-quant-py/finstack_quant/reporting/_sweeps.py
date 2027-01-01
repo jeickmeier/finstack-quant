@@ -502,6 +502,9 @@ class PikToggle(_Sweep[float, "MertonMcResult"]):
     ...     .issue_date("2025-01-15")
     ...     .maturity("2027-01-15")
     ...     .discount_curve_id("USD-OIS")
+    ...     .instrument_pricing_overrides({
+    ...         "model_config": {"mc_paths": 64, "mc_antithetic": True, "mc_seed_scenario": "base"}
+    ...     })
     ...     .build()
     ... )
     >>> runs = {
@@ -511,8 +514,8 @@ class PikToggle(_Sweep[float, "MertonMcResult"]):
     ...                 assets, 0.25, 80.0, 0.04, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian()
     ...             ),
     ...             0.4,
+    ...             4,
     ...         )
-    ...         .steps_per_year(4)
     ...         .pik_schedule(PikSchedule.uniform(PikMode.toggle(0.08, 0.10)))
     ...         .toggle_model(ToggleExerciseModel.threshold("leverage", 0.8, "above")),
     ...         0.04,

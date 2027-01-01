@@ -345,10 +345,9 @@ test('cashflows end-to-end build/validate/flows/accrual from JSON spec', () => {
     .issueDate('2024-08-31')
     .maturity('2025-08-31')
     .cashflowSpec({
-      fixed: {
-        coupon_type: 'cash',
-        rate: '0',
-        schedule: {
+      custom: {
+        schedule: JSON.parse(typedSchedule.toJson()),
+        conventions: {
           frequency: { count: 6, unit: 'months' },
           day_count: 'act_365f',
           business_day_convention: 'following',
@@ -360,17 +359,20 @@ test('cashflows end-to-end build/validate/flows/accrual from JSON spec', () => {
         },
       },
     })
-    .customCashflows(JSON.parse(typedSchedule.toJson()))
     .quoteCompounding({ periodic: 2 })
     .discountCurveId('USD-OIS')
-    .settlementConvention({ settlement_days: 0, ex_coupon_days: 0 })
+    .settlementConvention({
+      settlement_days: 0,
+      settlement_calendar_id: 'weekends_only',
+      ex_coupon_days: 0,
+    })
     .instrumentPricingOverrides({ market_quotes: { quoted_clean_price_pct: 99.0 } })
     .build();
   const instrument = JSON.parse(bond.toJson());
   assert.equal(instrument.schema, 'finstack_quant.instrument/1');
   assert.equal(instrument.instrument.type, 'bond');
-  assert.equal(instrument.instrument.spec.cashflow_spec.fixed.schedule.day_count, 'act_365f');
-  assert.deepEqual(instrument.instrument.spec.custom_cashflows, schedule);
+  assert.equal(instrument.instrument.spec.cashflow_spec.custom.conventions.day_count, 'act_365f');
+  assert.deepEqual(instrument.instrument.spec.cashflow_spec.custom.schedule, schedule);
   assert.throws(
     () =>
       valuations.instruments.Bond.builder()

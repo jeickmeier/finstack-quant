@@ -215,6 +215,7 @@
       "bootstrapHullWhiteSigmaScheduleToCapFloors",
       "calibrate",
       "calibrateBermudanLmmBaseVol",
+      "calibrateBermudanLmmBaseVolWithConfig",
       "calibrateHullWhiteToCapFloors",
       "calibrateHullWhiteToSwaptions",
       "calibrationEnvelopeBumpQuotesBp",
@@ -261,6 +262,9 @@
     "kind": "function"
   },
   "calibration.calibrateBermudanLmmBaseVol": {
+    "kind": "function"
+  },
+  "calibration.calibrateBermudanLmmBaseVolWithConfig": {
     "kind": "function"
   },
   "calibration.quoteCoordinates": {
@@ -6795,6 +6799,10 @@
       "assetPoolWithAccounts",
       "assetPoolWithInstruments",
       "assetPoolWithReserve",
+      "aswMarketWithSpec",
+      "aswParAtPriceWithForward",
+      "aswParWithForward",
+      "aswParWithSpec",
       "bondBreakevenLadder",
       "bondBreakevenLadderTable",
       "bondFutureBasis",
@@ -6803,6 +6811,7 @@
       "bondQuoteSetTable",
       "bondWorkoutLadder",
       "bondWorkoutLadderTable",
+      "bondYieldRisk",
       "calculatePoolStats",
       "calculateYieldRisk",
       "calendarYearLadderByCurrency",
@@ -6826,6 +6835,7 @@
       "facilityProjectionTotals",
       "futureOptionTerms",
       "futureOptionTermsExample",
+      "horizonConstantYieldValue",
       "instrumentCashflows",
       "instrumentEnvelopeFromSpec",
       "liquidationSpecNetProceedsFraction",
@@ -6839,6 +6849,8 @@
       "listedFutureTermsWithSettlement",
       "metricMetadata",
       "metricsForInstrument",
+      "moicToWorstWithIssueBasis",
+      "moicWithIssueBasis",
       "nativePvByPeriod",
       "pikModeSplit",
       "pikModeToggle",
@@ -6856,7 +6868,10 @@
       "prepaymentPenaltyYieldMaintenance",
       "priceDriverFields",
       "priceFromAswPar",
+      "priceFromISpreadOnPath",
+      "priceFromMoosmullerYtm",
       "priceInstrument",
+      "resolveSettlementDateStrict",
       "riskLadder",
       "riskLadderTable",
       "roundCashPer100ForIssue",
@@ -6901,8 +6916,6 @@
     "methods": [
       "free",
       "marketDependencies",
-      "minMoic",
-      "minXirr",
       "price",
       "priceMertonMc",
       "toBuilder",
@@ -6915,7 +6928,6 @@
       "callPut",
       "cashflowSpec",
       "creditCurveId",
-      "customCashflows",
       "defaultModel",
       "discountCurveId",
       "exCouponDays",
@@ -6926,6 +6938,7 @@
       "id",
       "instrumentPricingOverrides",
       "issueDate",
+      "issuePrice",
       "maturity",
       "metricPricingOverrides",
       "notional",
@@ -6933,8 +6946,11 @@
       "repoCurveId",
       "returnFloor",
       "scenarioPricingOverrides",
+      "settledHistory",
       "settlementConvention",
-      "settlementDays"
+      "settlementDays",
+      "treeGridPolicy",
+      "yieldRiskCompounding"
     ]
   },
   "valuations.instruments.TermLoan": {
@@ -10543,6 +10559,7 @@
       "domesticDiscountCurveId",
       "farDate",
       "farPaymentStatus",
+      "farQuoteAmount",
       "farRate",
       "foreignDiscountCurveId",
       "free",
@@ -10551,6 +10568,7 @@
       "metricPricingOverrides",
       "nearDate",
       "nearPaymentStatus",
+      "nearQuoteAmount",
       "nearRate",
       "notional",
       "position",
@@ -10883,6 +10901,7 @@
       "notional",
       "paymentStatus",
       "position",
+      "quoteAmount",
       "quoteCalendarId",
       "quoteCurrency",
       "quotedSpot",
@@ -10904,6 +10923,7 @@
       "expiry",
       "farDate",
       "farPaymentStatus",
+      "farQuoteAmount",
       "farRate",
       "foreignDiscountCurveId",
       "id",
@@ -10911,6 +10931,7 @@
       "metricPricingOverrides",
       "nearDate",
       "nearPaymentStatus",
+      "nearQuoteAmount",
       "nearRate",
       "notional",
       "position",
@@ -11185,12 +11206,12 @@
       "callPut",
       "cashflowSpec",
       "creditCurveId",
-      "customCashflows",
       "discountCurveId",
       "free",
       "id",
       "instrumentPricingOverrides",
       "issueDate",
+      "issuePrice",
       "maturity",
       "metricPricingOverrides",
       "notional",
@@ -11198,7 +11219,10 @@
       "repoCurveId",
       "returnFloor",
       "scenarioPricingOverrides",
-      "settlementConvention"
+      "settledHistory",
+      "settlementConvention",
+      "treeGridPolicy",
+      "yieldRiskCompounding"
     ],
     "getters": []
   },
@@ -11675,6 +11699,7 @@
       "notional",
       "paymentStatus",
       "position",
+      "quoteAmount",
       "quoteCalendarId",
       "quoteCurrency",
       "quotedSpot",
@@ -11748,8 +11773,10 @@
       "barrierCrossing",
       "benchmarkPikSchedule",
       "calibration",
+      "calibrationValidationTolerancePv",
       "cashflowDfs",
       "dynamicRecovery",
+      "effectiveSpreadBracket",
       "endogenousHazard",
       "free",
       "pikSchedule",
@@ -11875,6 +11902,39 @@
     "kind": "function"
   },
   "valuations.instruments.priceFromAswPar": {
+    "kind": "function"
+  },
+  "valuations.instruments.aswParWithSpec": {
+    "kind": "function"
+  },
+  "valuations.instruments.aswMarketWithSpec": {
+    "kind": "function"
+  },
+  "valuations.instruments.aswParAtPriceWithForward": {
+    "kind": "function"
+  },
+  "valuations.instruments.aswParWithForward": {
+    "kind": "function"
+  },
+  "valuations.instruments.bondYieldRisk": {
+    "kind": "function"
+  },
+  "valuations.instruments.horizonConstantYieldValue": {
+    "kind": "function"
+  },
+  "valuations.instruments.moicWithIssueBasis": {
+    "kind": "function"
+  },
+  "valuations.instruments.moicToWorstWithIssueBasis": {
+    "kind": "function"
+  },
+  "valuations.instruments.priceFromMoosmullerYtm": {
+    "kind": "function"
+  },
+  "valuations.instruments.priceFromISpreadOnPath": {
+    "kind": "function"
+  },
+  "valuations.instruments.resolveSettlementDateStrict": {
     "kind": "function"
   },
   "valuations.instruments.bondQuoteSetTable": {

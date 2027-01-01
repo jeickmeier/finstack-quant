@@ -99,11 +99,18 @@ function bondInstrumentJson(returnFloor = null) {
     },
     quote_compounding: { periodic: 1 },
     discount_curve_id: 'USD-OIS',
+    issue_price: returnFloor !== null ? returnFloor.issue_price : 'par',
     settlement_days: 0,
+    settlement_calendar_id: 'weekends_only',
     ex_coupon_days: 0,
-    // The tree model prices on an explicit Hull-White short rate.
+    // The tree model prices on an explicit Hull-White short rate and tree grid.
     instrument_pricing_overrides: {
-      model_config: { tree_model: 'hull_white', hw1f_mean_reversion: 0.03, hw1f_sigma: 0.01 },
+      model_config: {
+        tree_model: 'hull_white',
+        hw1f_mean_reversion: 0.03,
+        hw1f_sigma: 0.01,
+        tree_steps: 100,
+      },
     },
     attributes: {},
   };

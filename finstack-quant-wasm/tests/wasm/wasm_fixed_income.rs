@@ -340,7 +340,7 @@ fn rates_credit_values_bond_call_and_put_rights() {
     let mut tree_document: serde_json::Value =
         serde_json::from_str(&callable_json).expect("callable bond JSON");
     tree_document["instrument"]["spec"]["instrument_pricing_overrides"] = serde_json::json!({
-        "model_config": {"tree_model": "hull_white", "hw1f_mean_reversion": 0.03, "hw1f_sigma": 0.01}
+        "model_config": {"tree_model": "hull_white", "hw1f_mean_reversion": 0.03, "hw1f_sigma": 0.01, "tree_steps": 100}
     });
     let tree = price(&tree_document.to_string(), &market, "tree");
 
@@ -385,6 +385,8 @@ fn stochastic_rates_credit_result_exports_full_width_seed_as_decimal_string() {
             "hazard_mean_reversion": 0.0,
             "hazard_sigma": 0.01,
             "mc_paths": 2,
+            "mc_antithetic": true,
+            "mc_seed_scenario": "bond_hazard_lsmc",
             "tree_steps": 4
         }
     });

@@ -37,11 +37,17 @@ MARKET = (
     MarketContext()
     .insert(DiscountCurve.flat("USD-OIS", DAY, 0.04, "act_365f"))
     .insert(DiscountCurve.flat("USD-TREASURY", DAY, 0.04, "act_365f"))
+    .insert(ForwardCurve.flat("USD-SOFR-3M", DAY, 0.04, "act_365f"))
 )
 
 
 def _quote(price: float) -> PriceExtras:
-    return PriceExtras(instrument_pricing_overrides={"market_quotes": {"quoted_clean_price_pct": price}})
+    return PriceExtras(
+        instrument_pricing_overrides={
+            "market_quotes": {"quoted_clean_price_pct": price},
+            "model_config": {"asw_forward_curve_id": "USD-SOFR-3M", "asw_index_id": "USD-SOFR-3M"},
+        }
+    )
 
 
 def test_sorted_quotes_retain_signed_basis_points_and_decimal_yields() -> None:
@@ -140,8 +146,8 @@ def test_relative_value_preserves_each_security_and_both_metric_choices() -> Non
     assert not second.texts
     np.testing.assert_allclose(
         np.asarray(second.collections[0].get_offsets()),
-        # Modified duration and street yield less the par annuity rate (ICMA stub on the Treasury).
-        [[7.299035084501764, -32.86960888886643], [2.269911727019531, 123.7744202281823]],
+        # Modified duration and street yield less the multi-curve USD-SOFR-3M par swap rate.
+        [[7.299035084501764, -32.91391329166317], [2.269911727019531, 127.01644810046805]],
         rtol=0,
         atol=1e-6,
     )
@@ -157,7 +163,10 @@ def test_workout_ladder_marks_native_worst_and_preserves_exit_dates(clean: float
         Bond
         .example_callable()
         .to_builder()
-        .instrument_pricing_overrides({"market_quotes": {"quoted_clean_price_pct": clean}})
+        .instrument_pricing_overrides({
+            "market_quotes": {"quoted_clean_price_pct": clean},
+            "model_config": {"asw_forward_curve_id": "USD-SOFR-3M", "asw_index_id": "USD-SOFR-3M"},
+        })
         .build()
     )
     ladder = bond_workout_ladder(bond, MARKET, DAY)
@@ -166,16 +175,17 @@ def test_workout_ladder_marks_native_worst_and_preserves_exit_dates(clean: float
     assert ladder.plot(measure="i_spread", ax=right) is right
     assert isinstance(left.xaxis.get_major_formatter(), PercentFormatter)
     # 5% coupons to 103/101/100 calls and par maturity. Independently bisected
-    # 30/360 yields on dated call payments and contractual maturity slots against the quote plus 64 days accrued, then compared with
-    # the semiannual par rates to each exit on the flat 4% curve.
+    # 30/360 yields on dated call payments and contractual maturity slots against
+    # the quote plus 64 days accrued, then compared with the multi-curve
+    # USD-SOFR-3M par swap rates to each exit on the flat 4% curves.
     yields, spreads = {
         92.0: (
             [0.11507855971359837, 0.07681182727681901, 0.06678637191593739, 0.06189109175131979],
-            [745.8627144381986, 363.38507232359103, 263.36545713404007, 214.4532404069905],
+            [745.7739544905731, 363.2963539555595, 263.27679026455183, 214.364582433774],
         ),
         108.0: (
             [0.021227691457270437, 0.030157063048968036, 0.034695157496756, 0.039179536338252996],
-            [-192.64596812508069, -103.16256995491872, -57.54668705777385, -12.662313723677473],
+            [-192.73472807270954, -103.25128832379217, -57.63535392759332, -12.750971697199285],
         ),
     }[clean]
     assert [item.get_offsets()[0, 0] for item in left.collections] == pytest.approx(yields, abs=1e-10)
@@ -245,7 +255,14 @@ def test_convertible_ladder_keeps_position_values_separate_from_ratios() -> None
 
 
 def test_pik_toggle_plots_engine_shares_in_ascending_sweep_order() -> None:
-    bond = make_fixed_bond("T", Money(100, "USD"), 0.08, "2025-01-15", "2027-01-15", "none", "USD-OIS")
+    bond = (
+        make_fixed_bond("T", Money(100, "USD"), 0.08, "2025-01-15", "2027-01-15", "none", "USD-OIS")
+        .to_builder()
+        .instrument_pricing_overrides({
+            "model_config": {"mc_paths": 64, "mc_antithetic": True, "mc_seed_scenario": "base"}
+        })
+        .build()
+    )
     runs = {
         assets: bond.price_merton_mc(
             MertonMcConfig(
@@ -253,8 +270,8 @@ def test_pik_toggle_plots_engine_shares_in_ascending_sweep_order() -> None:
                     assets, 0.25, 80.0, 0.04, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian()
                 ),
                 0.4,
+                4,
             )
-            .steps_per_year(4)
             .pik_schedule(PikSchedule.uniform(PikMode.toggle(0.08, 0.10)))
             .toggle_model(ToggleExerciseModel.threshold("leverage", 0.8, "above")),
             0.04,

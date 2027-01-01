@@ -284,27 +284,16 @@ fn cashflows_json_bridge_builds_accrues_and_prices_custom_bond() {
     assert!(accrued_interest(&schedule_json, "2025-02-28", "[]").unwrap() > 0.0);
 
     let schedule_val: serde_json::Value = serde_json::from_str(&schedule_json).unwrap();
-    let custom_spec = serde_json::json!({
-        "fixed": {
-            "coupon_type": "cash",
-            "rate": "0.0",
-            "schedule": {
-                "frequency": {"count": 6, "unit": "months"},
-                "day_count": "30_360",
-                "business_day_convention": "following",
-                "stub": "short_front",
-                "grid": "natural",
-                "payment_lag_days": 0,
-                "adjust_accrual_dates": false,
-                "calendar_id": "usny"
-            }
-        }
-    });
     let usd = finstack_quant_wasm::api::core::currency::JsCurrency::new(JsValue::from("USD"))
         .expect("USD");
     let notional =
         finstack_quant_wasm::api::core::money::JsMoney::new(JsValue::from(1_000_000.0), &usd, None)
             .expect("notional");
+    let custom_cashflow_spec = serde_json::json!({
+        "custom": {
+            "schedule": schedule_val,
+        }
+    });
     let instrument_json = JsBond::builder()
         .id(JsValue::from("CUSTOM-CF"))
         .expect("id")
@@ -314,12 +303,14 @@ fn cashflows_json_bridge_builds_accrues_and_prices_custom_bond() {
         .expect("issue")
         .maturity(JsValue::from("2026-09-03"))
         .expect("maturity")
-        .cashflow_spec(JsValue::from(custom_spec.to_string()))
+        .cashflow_spec(JsValue::from(custom_cashflow_spec.to_string()))
         .expect("spec")
-        .custom_cashflows(JsValue::from(schedule_val.to_string()))
-        .expect("custom cashflows")
         .quote_compounding(JsValue::from("{\"periodic\":4}"))
         .expect("compounding")
+        .settlement_convention(JsValue::from(
+            r#"{"settlement_days":1,"settlement_calendar_id":"usny"}"#,
+        ))
+        .expect("settlement_convention")
         .discount_curve_id(JsValue::from("USD-OIS"))
         .expect("curve")
         .instrument_pricing_overrides(JsValue::from(
@@ -518,27 +509,18 @@ fn cashflows_json_bridge_accepts_ex_dates_and_missing_quoted_clean_price_pct() {
     assert!(accrued_interest(&schedule_json, "2025-08-29", first_ex_dates).unwrap() < 0.0);
     assert!(accrued_interest(&schedule_json, "2025-08-29", "[]").unwrap() > 0.0);
 
-    let custom_spec = serde_json::json!({
-        "fixed": {
-            "coupon_type": "cash",
-            "rate": "0.0",
-            "schedule": {
-                "frequency": {"count": 6, "unit": "months"},
-                "day_count": "30_360",
-                "business_day_convention": "following",
-                "stub": "short_front",
-                "grid": "natural",
-                "payment_lag_days": 0,
-                "adjust_accrual_dates": false,
-                "calendar_id": "usny"
-            }
-        }
-    });
     let usd = finstack_quant_wasm::api::core::currency::JsCurrency::new(JsValue::from("USD"))
         .expect("USD");
     let notional =
         finstack_quant_wasm::api::core::money::JsMoney::new(JsValue::from(1_000_000.0), &usd, None)
             .expect("notional");
+    let schedule_val: serde_json::Value =
+        serde_json::from_str(&schedule_json).expect("valid schedule JSON");
+    let custom_cashflow_spec = serde_json::json!({
+        "custom": {
+            "schedule": schedule_val,
+        }
+    });
     let instrument_json = JsBond::builder()
         .id(JsValue::from("CUSTOM-CF-NO-QUOTE"))
         .expect("id")
@@ -548,10 +530,8 @@ fn cashflows_json_bridge_accepts_ex_dates_and_missing_quoted_clean_price_pct() {
         .expect("issue")
         .maturity(JsValue::from("2026-09-03"))
         .expect("maturity")
-        .cashflow_spec(JsValue::from(custom_spec.to_string()))
+        .cashflow_spec(JsValue::from(custom_cashflow_spec.to_string()))
         .expect("spec")
-        .custom_cashflows(JsValue::from(&schedule_json))
-        .expect("custom cashflows")
         .quote_compounding(JsValue::from("{\"periodic\":1}"))
         .expect("compounding")
         .discount_curve_id(JsValue::from("USD-OIS"))

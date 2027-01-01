@@ -298,6 +298,6 @@ def test_clo_collateral_coverage_and_waterfall() -> None:
     assert frame["interest"].tolist() == pytest.approx(expected["senior_interest_by_period"], rel=0, abs=1e-6)
     assert frame["principal"].tolist() == pytest.approx(expected["senior_principal_by_period"], rel=0, abs=1e-6)
     assert senior.total_interest.amount == pytest.approx(expected["senior_interest"], rel=0, abs=1e-6)
-    equity = deal.equity_metrics(market, case["as_of"])
+    equity = deal.equity_metrics("E", market, case["as_of"], 100.0)
     assert equity.moic == pytest.approx(expected["equity_moic"], abs=1e-14)
     assert [value for _, value in equity.cash_on_cash] == pytest.approx(expected["equity_cash_on_cash"], abs=1e-14)

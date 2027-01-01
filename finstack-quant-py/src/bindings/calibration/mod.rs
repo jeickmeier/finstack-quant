@@ -29,7 +29,8 @@ use result::PyCalibrationResult;
 mod execute;
 
 use execute::{
-    calibrate, calibrate_bermudan_lmm_base_vol, dry_run, quote_coordinates, validate_calibration,
+    calibrate, calibrate_bermudan_lmm_base_vol, calibrate_bermudan_lmm_base_vol_with_config,
+    dry_run, quote_coordinates, validate_calibration,
 };
 use pyo3::prelude::*;
 use pyo3::types::PyList;
@@ -68,6 +69,10 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     )?;
     m.add_function(pyo3::wrap_pyfunction!(calibrate, &m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(calibrate_bermudan_lmm_base_vol, &m)?)?;
+    m.add_function(pyo3::wrap_pyfunction!(
+        calibrate_bermudan_lmm_base_vol_with_config,
+        &m
+    )?)?;
     m.add_function(pyo3::wrap_pyfunction!(dry_run, &m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(quote_coordinates, &m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(validate_calibration, &m)?)?;
@@ -114,6 +119,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
                 "XccyQuote",
                 "calibrate",
                 "calibrate_bermudan_lmm_base_vol",
+                "calibrate_bermudan_lmm_base_vol_with_config",
                 "dry_run",
                 "hull_white",
                 "quote_coordinates",

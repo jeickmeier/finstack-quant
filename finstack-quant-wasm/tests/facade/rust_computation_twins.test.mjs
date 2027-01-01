@@ -210,10 +210,33 @@ test('Bond presets, zeroCoupon and return floors construct validated bonds', () 
     { periodic: 1 },
     'USD-OIS'
   );
-  assert.equal(JSON.parse(zc.toJson()).instrument.spec.cashflow_spec.fixed.rate, '0');
-  const floored = zc.minMoic(1.3);
-  assert.notEqual(floored.toJson(), zc.toJson());
-  assert.notEqual(zc.minXirr(new core.Rate(0.12)).toJson(), zc.toJson());
+  assert.equal(
+    JSON.parse(zc.toJson()).instrument.spec.cashflow_spec.zero_coupon.day_count,
+    'act_365f'
+  );
+  const callableZc = zc
+    .toBuilder()
+    .callPut({
+      calls: [
+        { start: '2026-01-15', end: '2026-01-15', price_pct_of_par: 100.0, make_whole: null },
+      ],
+      puts: [],
+    })
+    .build();
+  const floored = callableZc
+    .toBuilder()
+    .returnFloor({ kind: { moic: 1.3 }, issue_price: 'par', window: 'full' })
+    .build();
+  assert.notEqual(floored.toJson(), callableZc.toJson());
+  assert.notEqual(
+    callableZc
+      .toBuilder()
+      .returnFloor({ kind: { xirr: 0.12 }, issue_price: 'par', window: 'full' })
+      .build()
+      .toJson(),
+    callableZc.toJson()
+  );
+  callableZc.free();
   const frnParams = {
     id: 'FRN',
     notional: { amount: '1000000', currency: 'USD' },
@@ -645,10 +668,7 @@ test('portfolio cashflow readers net and collapse the Rust ladder', () => {
   );
   assert.deepEqual(portfolio.netInCurrencyByDate(ladder, 'USD'), [
     ['2024-01-15', -1500000],
-    ['2025-01-15', 0],
-    ['2026-01-15', 0],
     ['2027-01-15', 500000],
-    ['2028-01-17', 0],
     ['2029-01-15', 1000000],
   ]);
   const remaining = portfolio.aggregateFullCashflows(
@@ -1162,10 +1182,9 @@ test('hazard bond cashflows pay recovery only after funding', () => {
         'recovery'
       );
     }
-    assert.equal(payments.length, 3);
+    assert.equal(payments.length, 2);
     close(payments[0].pv_amount, 0, 1e-8, 'funding');
-    close(payments[1].pv_amount, 0, 1e-8, 'coupon');
-    close(payments[2].pv_amount, redemption, 1e-8, 'redemption');
+    close(payments[1].pv_amount, redemption, 1e-8, 'redemption');
     close(Number(result.value.amount), price, 1e-8, 'model');
   }
   const encoded = JSON.stringify(instrument);

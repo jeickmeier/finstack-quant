@@ -1886,7 +1886,13 @@ def _composite_history() -> Any:
         RebalanceRule.manual(),
     )
     state = json.loads(MarketContext().to_json())
-    return history_from_spec(spec, [{"date": "2025-01-01", "state": state}, {"date": "2025-01-02", "state": state}])
+    return history_from_spec(
+        spec,
+        [
+            {"date": "2025-01-01", "state": state},
+            {"date": "2025-01-02", "state": state, "settled_cashflows": {"A": [], "B": []}},
+        ],
+    )
 
 
 REPLACEMENTS = [

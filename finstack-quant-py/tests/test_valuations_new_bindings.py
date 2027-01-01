@@ -344,7 +344,7 @@ def test_credit_envelope_excludes_prefunding_recovery() -> None:
         assert len(defaults) == len(envelope.recovery)
         assert all(str(item["interval_end"]) > issue.isoformat() for item in defaults)
         assert [item["pv_amount"] for item in defaults] == pytest.approx(recovery)
-        assert [entry["pv_amount"] for entry in payments] == pytest.approx([0, 0, redemption])
+        assert [entry["pv_amount"] for entry in payments] == pytest.approx([0, redemption])
         funding = next(entry for entry in payments if entry["date"] == issue.isoformat())
         assert funding["pv_amount"] == 0
         assert funding.get("survival_probability") is None

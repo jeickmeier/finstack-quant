@@ -102,7 +102,11 @@ def _instruments(calls: _Calls) -> None:
     usd = Money(100.0, "USD")
     trigger = {"trigger_level": 1.10, "consequence": "divert_cash_flow"}
     terms = {
-        "return_floor": ins.Bond.example().min_moic(1.25).return_floor,
+        "return_floor": {
+            "kind": {"moic": 1.25},
+            "issue_price": "par",
+            "window": "full",
+        },
         "soft_call_trigger": {"observation_days": 30, "required_days_above": 20, "threshold_pct": 130.0},
         "resolved_settlement": {
             "cash": usd,
@@ -141,7 +145,6 @@ def _instruments(calls: _Calls) -> None:
         "covenants": {"cash_sweeps": [], "draw_stop_dates": [], "margin_steps": [], "pik_toggles": []},
         "oid_eir": {"integral_fees": []},
         "call_schedule": {"calls": []},
-        "custom_cashflows": cf.bond(),
         "sabr_params": SabrParameters(0.2, 1.0, 0.3, -0.2),
         "margin_spec": OtcMarginSpec.bilateral_simm(CsaSpec.usd_regulatory("USD-OIS")),
         "doc_clause": "cr14",
@@ -159,6 +162,7 @@ def _instruments(calls: _Calls) -> None:
         "upfront": ("2025-01-16", usd),
         "exercise_dates": ["2026-01-15"],
         "liquidation_price_pct": 95.0,
+        "payment_priority": 1,
         "strike_index_factor": 1.0,
         "num_constituents": 125,
         "settlement_days": 2,
@@ -207,8 +211,6 @@ def _instruments(calls: _Calls) -> None:
         calls(getattr(cls.builder(), setter), value)
     calls(ins.CapFloor.builder().premium, "2025-01-16", usd)
     calls(ins.EquityOption.builder().exercise, "2025-01-16", 100.0, "2025-01-18", True)
-    calls(ins.Bond.example().min_moic, 1.1)
-    calls(ins.Bond.example().min_xirr, 0.05)
     deal = _clo()
     calls(deal.pool.with_rating_factor_table, RatingFactorTable.from_json(FACTOR_TABLE))
     run = deal.run_simulation(_market(), CLOSE)
@@ -302,10 +304,12 @@ def _instruments(calls: _Calls) -> None:
                 credit.AssetDynamics.geometric_brownian(),
             ),
             0.4,
+            12,
         )
 
     calls(config().benchmark_pik_schedule, ins.PikSchedule.uniform(ins.PikMode.cash()))
     calls(config().recovery_rate, 0.35)
+    calls(config().steps_per_year, 12)
     calls(config().endogenous_hazard, credit.EndogenousHazardSpec.tabular([2.0], [0.01]))
     calls(config().dynamic_recovery, credit.DynamicRecoverySpec.constant(0.4))
     calls(config().toggle_model, credit.ToggleExerciseModel.threshold("leverage", 0.8, "above"))
@@ -315,7 +319,54 @@ def _instruments(calls: _Calls) -> None:
             {"z_spread": 0.03}, "asset_vol", low_paths=500, max_iterations=40, tolerance_pv=0.05
         ),
     )
+    calls(config().calibration_validation_tolerance_pv, 0.1)
+    calls(config().effective_spread_bracket, -0.1, 1.0)
     calls(config().cashflow_dfs, [(0.0, 1.0), (1.0, 0.96), (5.0, 0.8)])
+    from finstack_quant.core.market_data import ForwardCurve
+
+    bond_as_of = "2024-06-30"
+    bond_ex = (
+        ins.Bond
+        .example()
+        .to_builder()
+        .instrument_pricing_overrides({
+            "model_config": {"asw_forward_curve_id": "USD-SOFR-3M", "asw_index_id": "USD-SOFR-3M"}
+        })
+        .build()
+    )
+    bond_mkt = (
+        MarketContext()
+        .insert(DiscountCurve.flat("USD-TREASURY", bond_as_of, 0.04, "act_365f"))
+        .insert(DiscountCurve.flat("USD-OIS", bond_as_of, 0.04, "act_365f"))
+        .insert(ForwardCurve.flat("USD-SOFR-3M", bond_as_of, 0.041, "act_365f"))
+    )
+    asw_spec = calls(
+        ins.AswSwapLegSpec,
+        swap_discount_curve_id="USD-OIS",
+        float_forward_curve_id="USD-SOFR-3M",
+        float_index_id="USD-SOFR-3M",
+        float_spread_bp=0.0,
+    )
+    calls.restore(asw_spec)
+    calls(ins.asw_par_with_spec, bond_ex, bond_mkt, bond_as_of, 1_000_000.0, asw_spec)
+    calls(ins.asw_market_with_spec, bond_ex, bond_mkt, bond_as_of, 980_000.0, asw_spec)
+    calls(ins.asw_par_at_price_with_forward, bond_ex, bond_mkt, bond_as_of, "USD-SOFR-3M", 0.0, 990_000.0)
+    calls(ins.asw_par_with_forward, bond_ex, bond_mkt, bond_as_of, "USD-SOFR-3M", 0.0, 1_000_000.0, None)
+    yrisk = calls(ins.bond_yield_risk, bond_ex, bond_mkt, bond_as_of, "street")
+    calls.restore(yrisk)
+    calls(ins.horizon_constant_yield_value, bond_ex, bond_mkt, "2025-06-30", yrisk.yield_rate, "street")
+    calls(ins.moic_with_issue_basis, bond_ex, bond_mkt, "2024-01-15", "par", None)
+    calls(ins.moic_to_worst_with_issue_basis, bond_ex, bond_mkt, "2024-01-15", "par", None)
+    sample_flows = [("2024-07-15", Money(21250.0, "USD")), ("2025-01-15", Money(1_021_250.0, "USD"))]
+    calls(ins.price_from_moosmuller_ytm, bond_ex, sample_flows, "2024-01-15", 0.0425)
+    bond_issue_mkt = (
+        MarketContext()
+        .insert(DiscountCurve.flat("USD-TREASURY", "2024-01-15", 0.04, "act_365f"))
+        .insert(DiscountCurve.flat("USD-OIS", "2024-01-15", 0.04, "act_365f"))
+        .insert(ForwardCurve.flat("USD-SOFR-3M", "2024-01-15", 0.04, "act_365f"))
+    )
+    calls(ins.price_from_i_spread_on_path, bond_ex, bond_issue_mkt, "2024-01-15", sample_flows, "2025-01-15", 0.01)
+    calls(ins.resolve_settlement_date_strict, 1, "usny", "following", "2024-01-15", "2024-06-28")
     calls(calls.samples["InstrumentCashflowEnvelope"].native_pv_by_period, build_periods("2025Q1..Q2"))
     calls.restore(calls.samples["BondBreakevenLadder"].rows[0])
     floating = sc._valid_deal_json()
@@ -1040,6 +1091,7 @@ def _calibration(calls: _Calls) -> None:
     )
     market = MarketContext().insert(DiscountCurve.flat("D", day, 0.03, "act_365f")).insert(surface)
     calls(c.calibrate_bermudan_lmm_base_vol, trade, market, day)
+    calls(c.calibrate_bermudan_lmm_base_vol_with_config, trade, market, day, 0.0, "linear_two_factor_v1")
 
 
 def _covenants(calls: _Calls) -> None:

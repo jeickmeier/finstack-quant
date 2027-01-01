@@ -1,7 +1,104 @@
 // Generated from the finstack-quant crates' shared JSON schemas by scripts/generate-contract-types.mjs. Do not edit.
 import type { ActiveMarketBinding, AdderVolSource, Adjustment, AdjustmentBasketCap, AmountOrScalar, AttributionFactor, BetaShrinkage, BetaSource, BreachInclusionReason, BucketWeighting, CellSource, CellStatus, CovarianceStrategy, CovenantOutcome, CovenantScope, CovenantValue, CreditCompositionState, CreditFactorModelSchema, CreditModelSource, Currency, CurveState, CurveType, DateWire, DayCount, DayCountContextState, DependencyType, DownturnMethod, DrcSector, DrcSeniority, ErrorKind, EvalWarning, FactorType, ForecastFadeShape, ForecastMode, ForecastSpec, ForecastTrendMethod, FxConversionPolicy, HazardCalibrationOrigin, HeadroomOverflow, HierarchyDimension, Id, ImpliedWingPolicy, IndeterminateReason, InstrumentJson, InstrumentSchema, Interpolation, IssuerBetaMode, IssuerBetaPolicy, LoadPhase, LocalVolGridKind, MarketDataTarget, MarketMapping, MarketScalar, MatchingConfig, MetricAggregation, MetricDenominator, MetricId, MetricNormalization, MetricUnit, ModelKey, Money, MoveUnit, NodeType, NodeValueType, NonNegativeF64Wire, ObservationCutoff, PanelFrequency, PanelSpace, PeriodCalendar, PeriodId, PeriodKind, PiecewiseConstantCurve, RateCalibrationCurveRole, RateCalibrationMethod, RateCalibrationOisCompounding, RateCalibrationOrigin, RateCalibrationQuote, ResidualContributionSource, ResultsMeta, RiskMeasure, RollupMethod, Sampling, SamplingEndpointFlag, ScalarTimeSeries, SchemaVersion, ScoringModel, ScoringZone, SeasonalMode, SeedWire, Severity, ShockBasis, SimmCreditSector, SimmRiskClass, SobolConstruction, StochasticDiscountingBasis, StochasticProjectionMeasure, StochasticVolParameters, StructuredCreditPricingMode, TableColumnData, TableColumnRole, ThresholdSource, TraceEntry, TrancheSeniority, UnavailableReason, UnmatchedPolicy, UnmodelledReason, ValuationDetails, VolConstruction, VolInterpolationMode, VolModel, VolModelChoice, VolQuoteType, VolSurfaceAxis } from './part-0.js';
-import type { AttributeFilter, AttributionMeta, BucketSizeThresholds, BumpSizeConfig, CalibrationOutcome, CapFloorHullWhiteModel, CapitalStructureCashflows, CapitalStructureSpec, CapturedPath, CarryDetail, CheckReport, ClaimLien, ClaimObligor, ClaimRecovery, CollateralPool, ComparisonRounding, CompositeExposureReport, CompositeLegValuation, DividendEvent, FxPair, InflationSeries, PathRequest, PricingEvent, ResolvedCompositeLeg, SabrParameterData } from './part-1.js';
+import type { AttributeFilter, AttributionMeta, BucketSizeThresholds, BumpSizeConfig, CalibrationOutcome, CapFloorHullWhiteModel, CapitalStructureCashflows, CapitalStructureSpec, CapturedPath, CarryDetail, CheckReport, ClaimLien, ClaimObligor, ClaimRecovery, CollateralPool, ComparisonRounding, CompositeExposureReport, DividendEvent, FxPair, InflationSeries, PathRequest, PricingEvent, ResolvedCompositeLeg, SabrParameterData } from './part-1.js';
 
+/**
+ * Net and gross exposure aggregated by primitive instrument identifier.
+ */
+export interface PrimitiveAggregate {
+  /**
+   * Sum of absolute path risk by metric.
+   */
+  gross_measures: {
+    [k: string]: number;
+  };
+  /**
+   * Sum of absolute path quantities.
+   */
+  gross_quantity: number;
+  /**
+   * Sum of absolute reporting-currency path values.
+   */
+  gross_value: Money;
+  /**
+   * Primitive instrument identifier.
+   */
+  instrument_id: Id;
+  /**
+   * Canonical primitive instrument type discriminator.
+   */
+  instrument_type: string;
+  /**
+   * Algebraic additive risk by metric.
+   */
+  net_measures: {
+    [k: string]: number;
+  };
+  /**
+   * Algebraic sum of path quantities.
+   */
+  net_quantity: number;
+  /**
+   * Algebraic reporting-currency value.
+   */
+  net_value: Money;
+}
+/**
+ * Path-level primitive exposure in a resolved composite tree.
+ */
+export interface PrimitiveExposure {
+  /**
+   * Primitive instrument identifier.
+   */
+  instrument_id: Id;
+  /**
+   * Canonical primitive instrument type discriminator.
+   */
+  instrument_type: string;
+  /**
+   * Reporting-currency additive risk measures for this path.
+   */
+  measures: {
+    [k: string]: number;
+  };
+  /**
+   * Composite and leg identifiers from the root to the primitive.
+   */
+  path: string[];
+  /**
+   * Signed primitive quantity after multiplying every nested state quantity.
+   */
+  quantity: number;
+  /**
+   * Reporting-currency signed value for this path.
+   */
+  value: Money;
+}
+/**
+ * One top-level leg result retained in composite valuation details.
+ */
+export interface CompositeLegValuation {
+  /**
+   * Identifier of the top-level leg specification.
+   */
+  instrument_id: Id;
+  /**
+   * Quantity-scaled value in the underlying instrument's native currency.
+   */
+  native_value: Money;
+  /**
+   * Signed frozen leg quantity applied to the unit valuation.
+   */
+  quantity: number;
+  /**
+   * Quantity-scaled value converted to the composite reporting currency.
+   */
+  reporting_value: Money;
+  /**
+   * Complete unit-instrument valuation, including nested details where applicable.
+   */
+  valuation: ValuationResult;
+}
 /**
  * Complete valuation result envelope with NPV, risk metrics, and metadata.
  *

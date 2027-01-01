@@ -17,7 +17,9 @@ fn bond_instrument_json() -> String {
     use finstack_quant_core::dates::{DayCount, StubKind, Tenor};
     use finstack_quant_core::math::Compounding;
     use finstack_quant_core::money::Money;
-    use finstack_quant_valuations::instruments::fixed_income::bond::{Bond, CashflowSpec};
+    use finstack_quant_valuations::instruments::fixed_income::bond::{
+        Bond, BondSettlementConvention, CashflowSpec,
+    };
     use finstack_quant_valuations::instruments::json_loader::{InstrumentEnvelope, InstrumentJson};
 
     let bond = Bond::builder()
@@ -35,10 +37,16 @@ fn bond_instrument_json() -> String {
             CashflowSpec::fixed(0.05, Tenor::semi_annual(), DayCount::Thirty360).unwrap(),
         )
         .quote_compounding(Compounding::SEMI_ANNUAL)
+        .settlement_convention_opt(Some(BondSettlementConvention {
+            settlement_days: 1,
+            settlement_calendar_id: Some("usny".into()),
+            ..Default::default()
+        }))
         .discount_curve_id("USD-OIS".into())
         .build()
         .unwrap()
-        .with_stub(StubKind::ShortFront);
+        .with_stub(StubKind::ShortFront)
+        .unwrap();
     serde_json::to_string(&InstrumentEnvelope::new(InstrumentJson::Bond(bond))).unwrap()
 }
 

@@ -212,7 +212,11 @@ for (const [name, method] of horizonMethods()) {
       })
       .quoteCompounding({ periodic: 2 })
       .discountCurveId('USD-OIS')
-      .settlementConvention({ settlement_days: 1, ex_coupon_days: 0 })
+      .settlementConvention({
+        settlement_days: 1,
+        settlement_calendar_id: 'usny',
+        ex_coupon_days: 0,
+      })
       .build();
     const spec = JSON.stringify(
       scenarios.parseScenarioSpec({
@@ -385,6 +389,9 @@ test('floating horizons preserve opening-day and crossed fixings for every metho
     const original = bond.toJson();
     const envelope = JSON.parse(original);
     envelope.instrument.spec.cashflow_spec.floating.rate_spec.reset_lag_days = 0;
+    if (issueDate === '2025-01-06') {
+      envelope.instrument.spec.settlement_days = 2;
+    }
     const instrument = JSON.stringify(envelope);
     const opening = valuations.instruments.priceInstrument(instrument, market, origin).value;
     const rolled = scenarios.applyScenario(

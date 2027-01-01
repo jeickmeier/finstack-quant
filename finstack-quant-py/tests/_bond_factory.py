@@ -53,7 +53,7 @@ _CONVENTIONS: dict[str, dict[str, Any]] = {
         "quote_compounding": "semi_annual",
         "settlement_convention": {
             "settlement_days": 1,
-            "settlement_calendar_id": None,
+            "settlement_calendar_id": "usny",
             "ex_coupon_days": 0,
             "ex_coupon_after_record": False,
             "ex_coupon_calendar_id": "usny",
@@ -67,7 +67,7 @@ _CONVENTIONS: dict[str, dict[str, Any]] = {
         "quote_compounding": "periodic(1)",
         "settlement_convention": {
             "settlement_days": 2,
-            "settlement_calendar_id": None,
+            "settlement_calendar_id": "target2",
             "ex_coupon_days": 0,
             "ex_coupon_after_record": False,
             "ex_coupon_calendar_id": "target2",
@@ -81,7 +81,7 @@ _CONVENTIONS: dict[str, dict[str, Any]] = {
         "quote_compounding": "semi_annual",
         "settlement_convention": {
             "settlement_days": 1,
-            "settlement_calendar_id": None,
+            "settlement_calendar_id": "gblo",
             "ex_coupon_days": 7,
             "ex_coupon_after_record": True,
             "ex_coupon_calendar_id": "gblo",
@@ -95,7 +95,7 @@ _CONVENTIONS: dict[str, dict[str, Any]] = {
         "quote_compounding": "periodic(1)",
         "settlement_convention": {
             "settlement_days": 2,
-            "settlement_calendar_id": None,
+            "settlement_calendar_id": "target2",
             "ex_coupon_days": 0,
             "ex_coupon_after_record": False,
             "ex_coupon_calendar_id": "target2",
@@ -109,7 +109,7 @@ _CONVENTIONS: dict[str, dict[str, Any]] = {
         "quote_compounding": "periodic(1)",
         "settlement_convention": {
             "settlement_days": 2,
-            "settlement_calendar_id": None,
+            "settlement_calendar_id": "target2",
             "ex_coupon_days": 0,
             "ex_coupon_after_record": False,
             "ex_coupon_calendar_id": "target2",
@@ -123,7 +123,7 @@ _CONVENTIONS: dict[str, dict[str, Any]] = {
         "quote_compounding": "semi_annual",
         "settlement_convention": {
             "settlement_days": 2,
-            "settlement_calendar_id": None,
+            "settlement_calendar_id": "jpto",
             "ex_coupon_days": 0,
             "ex_coupon_after_record": False,
             "ex_coupon_calendar_id": "jpto",

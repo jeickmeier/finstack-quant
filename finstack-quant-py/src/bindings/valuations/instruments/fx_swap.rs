@@ -56,6 +56,10 @@ py_getters!(PyFxSwap("FxSwap", module = "finstack_quant.valuations.instruments._
 
     far_rate -> f64 = s.inner.far_rate;
 
+    near_quote_amount -> Option<PyMoney> = s.inner.near_quote_amount.map(PyMoney::from_inner);
+
+    far_quote_amount -> Option<PyMoney> = s.inner.far_quote_amount.map(PyMoney::from_inner);
+
     base_calendar_id -> Option<String> = s
         .inner
         .base_calendar_id
@@ -100,6 +104,12 @@ py_builder_setters!(PyFxSwapBuilder("FxSwapBuilder", module = "finstack_quant.va
     } => |b| b.foreign_discount_curve_id(value);
     near_rate(value: f64) => |b| b.near_rate(value);
     far_rate(value: f64) => |b| b.far_rate(value);
+    near_quote_amount(value: Option<&PyMoney>) {
+        let value = value.map(|m| m.inner);
+    } => |b| b.near_quote_amount_opt(value);
+    far_quote_amount(value: Option<&PyMoney>) {
+        let value = value.map(|m| m.inner);
+    } => |b| b.far_quote_amount_opt(value);
     position(value: &str) {
         let value = crate::bindings::extract::parse_label(value, "position")?;
     } => |b| b.position(value);

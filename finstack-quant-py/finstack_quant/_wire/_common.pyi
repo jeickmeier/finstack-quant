@@ -10600,6 +10600,20 @@ SeriesInterpolation: TypeAlias = Literal["step", "linear"]
 Interpolation strategy for [`ScalarTimeSeries`].
 """
 
+class SettledCashflow(TypedDict):
+    """
+    One dated settled cash receipt in a [`SettledCashHistory`] ledger.
+    """
+
+    amount: Money
+    """
+    Signed settled cash amount in the bond's native currency.
+    """
+    date: DateWire
+    """
+    Actual cash settlement date of the receipt.
+    """
+
 class SettlementSource(TypedDict):
     """
     Official observations supporting a fixed derivative settlement.
@@ -12658,6 +12672,20 @@ class TreeEdge(TypedDict):
     Actual model step of the departing node.
     """
 
+TreeGridPolicy: TypeAlias = Literal["exact_nodes", "snapped_steps"]
+"""
+Lattice time-grid admission policy for rates-only bond trees
+(VALUATIONS-BONDS-04 §4 & Owner Decision #29).
+
+- [`Self::ExactNodes`] (default): enforces exact integer uniform-grid
+  event placement `N * d = j * D` on BDT/BK lattices and rejects off-grid
+  cashflow or exercise nodes with no snapping, splitting, or compensating
+  discount adjustments.
+- [`Self::SnappedSteps`]: explicit opt-in exclusively for legacy fixed-step
+  vendor screens (such as 200-step Bloomberg BDT OAS displays) whose
+  contractual dates do not divide the uniform horizon evenly.
+"""
+
 class TreeNode(TypedDict):
     """
     One state in a pricing lattice. Missing quantities were not computed or
@@ -13685,6 +13713,32 @@ A rate `q` on a basis with `B` days per year grows one unit to
 `(1 + q)^(days / B)` over `days` calendar days. ACT/365F and ACT/360 are
 the supported bases because each is exactly days over a constant, which
 makes the conversion from the canonical ACT/365F rate exact.
+"""
+
+class YieldCompoundingRate(TypedDict):
+    """
+    A plain rate basis from the canonical core [`Compounding`].
+    """
+
+    rate: Compounding
+
+YieldCompounding: TypeAlias = YieldCompoundingRate | Literal["street"] | Literal["moosmuller"]
+"""
+Yield Compounding enumeration.
+
+Defines how yield-to-maturity is compounded when calculating present values.
+Plain rate bases reuse the canonical core [`Compounding`]; the remaining
+variants are schedule-aware bond conventions core cannot express.
+
+# Market Standard Conventions
+
+| Convention | Use Case | Formula |
+|------------|----------|---------|
+| `Street` | Most secondary market trading | `(1 + y/f)^(-f*t)` |
+| `Rate(Simple)` | Money market instruments | `1/(1 + y*t)` |
+| `Rate(Annual)` | Annual bond yields | `(1 + y)^(-t)` |
+| `Rate(Periodic(m))` | Explicit periods per year | `(1 + y/m)^(-m*t)` |
+| `Rate(Continuous)` | Theoretical/academic | `exp(-y*t)` |
 """
 
 class AblCollateralCategory(TypedDict):
@@ -20807,16 +20861,15 @@ class ReturnFloorSpec(TypedDict):
       including term-reset and overnight floating coupons.
     - Contractual make-whole calls compose with the floor: every issuer exercise
       amount is the greater of the return floor and that call's effective amount.
-    - **`min_moic` / `min_xirr` shortcuts** set
-      [`ProtectionWindow::Full`] (prepayable across the bond's entire life).
-      Narrow the window via [`ReturnFloorSpec::window`] if a no-call period
-      applies.
+    - Call-protection window and issue price must be supplied explicitly on
+      every [`ReturnFloorSpec`] (no implicit par or full-window defaults per
+      VALUATIONS-BONDS-05 §1–§2).
 
     # Invariants
 
     - MOIC multiple must be positive (`> 0`).
     - XIRR rate must be finite and greater than `-1` (i.e., `-100%`).
-    - A [`ProtectionWindow::Between`] window must have `start < end`.
+    - A [`ProtectionWindow::Between`] window must have `start <= end`.
 
     # References
 
@@ -20836,7 +20889,7 @@ class ReturnFloorSpec(TypedDict):
 
     issue_price: IssuePrice
     """
-    Issue price = invested capital `V0` (amount funded at issue; required on wire per VALUATIONS-BONDS-05 §2).
+    Issue price = invested capital `V0` (amount funded at issue; required per VALUATIONS-BONDS-05 §2).
     """
     kind: ReturnFloorKind
     """
@@ -20844,7 +20897,7 @@ class ReturnFloorSpec(TypedDict):
     """
     window: ProtectionWindow
     """
-    Protection window (required on wire per VALUATIONS-BONDS-05 §1).
+    Protection window (required per VALUATIONS-BONDS-05 §1).
     """
 
 class RevolverTermOutSpec(TypedDict):
@@ -21206,6 +21259,24 @@ class ScoringResultDict(TypedDict):
     model_probability: NotRequired[float | None]
     score: float
     zone: NotRequired[ScoringZone | None]
+
+class SettledCashHistory(TypedDict):
+    """
+    Authoritative frozen ledger of settled cash receipts through `through_date`
+    (VALUATIONS-BONDS-05 §4 & VALUATIONS-BONDS-20 §2).
+
+    Empty `flows` with a valid `through_date >= as_of` explicitly documents
+    zero settled receipts through the valuation cut.
+    """
+
+    flows: NotRequired[list[SettledCashflow]]
+    """
+    Authoritative dated settled cash receipts on or before `through_date`.
+    """
+    through_date: DateWire
+    """
+    Inclusive date through which settled cash receipts are covered.
+    """
 
 class ShiftingInterestSpec(TypedDict):
     """
@@ -22383,6 +22454,32 @@ class WaterfallTier(TypedDict):
     one tier shares the same [`CoverageTestAction`].
     """
 
+class ZeroCouponSpec(TypedDict):
+    """
+    Couponless (zero-coupon) principal-only bond specification
+    (VALUATIONS-BONDS-01 §1–§2).
+
+    Compiles only the contractual principal exchange (initial draw and literal
+    maturity redemption) without synthesizing a `0.0` fixed coupon schedule.
+    """
+
+    business_day_convention: BusinessDayConvention
+    """
+    Business-day convention for settlement / exercise date adjustments.
+    """
+    calendar_id: NotRequired[Id | None]
+    """
+    Optional holiday calendar identifier for business-day adjustments.
+    """
+    day_count: DayCount
+    """
+    Day count convention used for yield and quote-time measurement.
+    """
+    frequency: Tenor
+    """
+    Nominal yield compounding reference frequency (e.g., `Tenor::annual()`).
+    """
+
 class AblBalanceUpdate(TypedDict):
     """
     Dated borrowing-base certificate update revising collateral balances and/or
@@ -22738,6 +22835,13 @@ class CashReconciliation(TypedDict):
     """
     Node for total classified cash flow of each period, inflows positive.
     """
+
+class CashflowSpecZeroCoupon(TypedDict):
+    """
+    Couponless (zero-coupon) principal-only bond (no synthetic zero coupon).
+    """
+
+    zero_coupon: ZeroCouponSpec
 
 class CdsIndexConstituentDict(TypedDict):
     """
@@ -24138,6 +24242,16 @@ class MertonMcConfigDict(TypedDict):
     (barrier or asset vol) to match a market quote using low-path MC
     with common random numbers, then re-prices with full paths.
     """
+    calibration_validation_tolerance_pv: NotRequired[float | None]
+    """
+    Optional explicit absolute PV tolerance (in native currency at `as_of`)
+    for the independent out-of-sample cash-validation stage after
+    calibration (VALUATIONS-BONDS-09 §7).
+
+    Required whenever [`Self::calibration`] is `Some`: `|J_val(θ) − F·Q| <=
+    calibration_validation_tolerance_pv` is enforced directly. Must be
+    finite and strictly positive when supplied.
+    """
     cashflow_dfs: NotRequired[list[tuple[float, float] | list[float]] | None]
     """
     Pre-computed discount factors for term-structure cashflow discounting.
@@ -24154,6 +24268,15 @@ class MertonMcConfigDict(TypedDict):
     Recovery on default is evaluated pathwise as
     `DynamicRecoverySpec::recovery_at_notional(N(τ))` with the selected
     base plateau and contractual floor. A failed evaluation rejects pricing.
+    """
+    effective_spread_bracket: NotRequired[tuple[float, float] | list[float] | None]
+    """
+    Optional explicit decimal spread bracket `(lo, hi)` with `lo < hi`
+    required to solve `MertonMcResult::effective_spread_bp`
+    (VALUATIONS-BONDS-08 §10).
+
+    When `None`, `effective_spread_bp` is reported as `None` without
+    auto-expanding a synthetic bracket.
     """
     endogenous_hazard: NotRequired[EndogenousHazardSpec | None]
     """
@@ -30618,9 +30741,10 @@ class EquityDict(TypedDict):
     """
     Metric-time pricing configuration.
     """
-    quantity: NotRequired[float | None]
+    quantity: float
     """
-    Optional number of shares held (defaults to 1 if not specified).
+    Signed number of shares held (finite; fractional shares and `0.0` are
+    permitted, negative for a short position).
     """
     quoted_spot: NotRequired[float | None]
     """
@@ -31739,6 +31863,12 @@ class FxForwardDict(TypedDict):
     """
     Holder position direction (`long` receives base / pays quote; `short` pays base / receives quote).
     """
+    quote_amount: NotRequired[Money | None]
+    """
+    Optional explicitly rounded booked quote-currency leg magnitude (positive, in `quote_currency`).
+
+    When omitted, the quote leg magnitude is materialized from `notional * contract_rate`.
+    """
     quote_calendar_id: NotRequired[Id | None]
     """
     Optional quote currency calendar for business day adjustment.
@@ -32076,6 +32206,13 @@ class FxSwapDict(TypedDict):
     """
     Explicit settlement disposition on or after `far_date`.
     """
+    far_quote_amount: NotRequired[Money | None]
+    """
+    Optional explicitly rounded booked quote-currency leg magnitude on the far leg
+    (positive, in `quote_currency`).
+
+    When omitted, the far quote leg magnitude is materialized from `notional * far_rate`.
+    """
     far_rate: float
     """
     Booked far leg FX rate (quote per base, strictly positive finite).
@@ -32103,6 +32240,13 @@ class FxSwapDict(TypedDict):
     near_payment_status: NotRequired[PaymentDisposition | None]
     """
     Explicit settlement disposition on or after `near_date`.
+    """
+    near_quote_amount: NotRequired[Money | None]
+    """
+    Optional explicitly rounded booked quote-currency leg magnitude on the near leg
+    (positive, in `quote_currency`).
+
+    When omitted, the near quote leg magnitude is materialized from `notional * near_rate`.
     """
     near_rate: float
     """
@@ -34383,6 +34527,23 @@ class CdsTrancheDict(TypedDict):
     Optional upfront payment (date, amount). Positive means paid by protection buyer.
     """
 
+class CustomCashflowSpec(TypedDict):
+    """
+    Supplied validated cashflow schedule (single tagged election replacing the
+    competing `Bond::custom_cashflows` override per VALUATIONS-BONDS-01 §1, §3).
+    """
+
+    conventions: NotRequired[ScheduleParams | None]
+    """
+    Optional explicit schedule conventions (day count, nominal frequency,
+    BDC, calendar) for downstream quote/yield/settlement consumers. Never
+    inferred from modal payment gaps.
+    """
+    schedule: CashFlowSchedule
+    """
+    Pre-built validated contractual cashflow schedule.
+    """
+
 class FinancialStatementInstrumentInterestRateSwap(TypedDict):
     """
     Plain-vanilla interest-rate swap used to hedge financing exposure.
@@ -34648,6 +34809,14 @@ class CapturedPath(TypedDict):
     """
     Exact observed knots in model years, ending at termination.
     """
+
+class CashflowSpecCustom(TypedDict):
+    """
+    Pre-built validated cashflow schedule (single tagged election replacing
+    the retired `Bond::custom_cashflows` field).
+    """
+
+    custom: CustomCashflowSpec
 
 class CdsOptionDict(TypedDict):
     """
@@ -35567,14 +35736,18 @@ class BondDict(TypedDict):
     Optional credit curve identifier (default intensity). When present,
     credit-rate pricing is enabled.
     """
-    custom_cashflows: NotRequired[CashFlowSchedule | None]
-    """
-    Optional pre-built cashflow schedule. If provided, this will be used instead of
-    generating cashflows from the cashflow_spec.
-    """
     discount_curve_id: Id
     """
     Discount curve identifier for pricing.
+    """
+    effective_shocks_bp: NotRequired[tuple[float, float] | list[float] | None]
+    """
+    Optional explicit `(down_shock_bp, up_shock_bp)` asymmetric rate-bump
+    widths in basis points for `EffectiveDuration` and `EffectiveConvexity`
+    three-node unequal-grid stencils (VALUATIONS-BONDS-15 §6).
+
+    Both widths must be finite and strictly positive. When `None`, symmetric
+    bumps from `BumpConfig.rate_bump_bp` are used.
     """
     ex_coupon_after_record: NotRequired[bool]
     """
@@ -35600,6 +35773,11 @@ class BondDict(TypedDict):
     issue_date: DateWire
     """
     Issue date of the bond.
+    """
+    issue_price: NotRequired[IssuePrice | None]
+    """
+    Explicit original issue investment binding for issue-to-exit return
+    metrics (`MetricId::Moic`, `MetricId::MoicToWorst`; VALUATIONS-BONDS-20 §1).
     """
     maturity: DateWire
     """
@@ -35643,6 +35821,12 @@ class BondDict(TypedDict):
     """
     Scenario-only pricing adjustments.
     """
+    settled_history: NotRequired[SettledCashHistory | None]
+    """
+    Authoritative frozen ledger of covered settled cash receipts through
+    `through_date` for seasoned return-floor lowering and lifetime MOIC
+    metrics (VALUATIONS-BONDS-05 §4 & VALUATIONS-BONDS-20 §2).
+    """
     settlement_calendar_id: NotRequired[Id | None]
     """
     Calendar for counting the regular-way secondary-market settlement lag.
@@ -35651,6 +35835,25 @@ class BondDict(TypedDict):
     settlement_days: NotRequired[int]
     """
     Number of settlement days after trade date (e.g., 2 for T+2).
+    """
+    tree_grid_policy: NotRequired[TreeGridPolicy | None]
+    """
+    Optional rates-only lattice grid admission policy (VALUATIONS-BONDS-04 §4
+    & Owner Decision #29).
+
+    Defaults to [`TreeGridPolicy::ExactNodes`] (strict `N * d = j * D` on
+    uniform BDT/BK grids, no snapping or cash splitting). Set
+    [`TreeGridPolicy::SnappedSteps`] explicitly only for legacy fixed-step
+    vendor screens.
+    """
+    yield_risk_compounding: NotRequired[YieldCompounding | None]
+    """
+    Optional explicit quoted-yield compounding basis elected for registered
+    yield-risk metrics (`DurationMac`, `DurationMod`, `Convexity`, `YieldDv01`)
+    and constant-yield carry repricing (VALUATIONS-BONDS-14 & -19).
+
+    When `None`, registered yield-risk metrics use the bond's canonical
+    Street basis (`YieldCompounding::Street`).
     """
 
 class BondFutureDict(TypedDict):
@@ -35787,14 +35990,20 @@ class CashflowSpecAmortizing(TypedDict):
 
     amortizing: Amortizing
 
-CashflowSpec: TypeAlias = CashflowSpecFixed | CashflowSpecFloating | CashflowSpecStepUp | CashflowSpecAmortizing
+CashflowSpec: TypeAlias = (
+    CashflowSpecFixed
+    | CashflowSpecFloating
+    | CashflowSpecStepUp
+    | CashflowSpecAmortizing
+    | CashflowSpecZeroCoupon
+    | CashflowSpecCustom
+)
 """
 Thin facade over canonical builder coupon specs for bond cashflows.
 
-Wraps `FixedCouponSpec` and `FloatingCouponSpec` from the cashflow builder,
-providing convenience constructors with sensible defaults for common bond use cases.
-This ensures parity with all builder features (floors/caps, BDC, calendars, PIK, etc.)
-while keeping the bond API simple.
+Wraps `FixedCouponSpec`, `FloatingCouponSpec`, `StepUpCouponSpec`,
+amortizing structures, genuine couponless (`ZeroCoupon`), and supplied
+schedules (`Custom`) as one single tagged election on [`crate::bond::Bond`].
 """
 
 class CompositeInstrumentDict(TypedDict):
@@ -38339,6 +38548,7 @@ __all__ = [
     "CurvePctParams",
     "CurveState",
     "CurveType",
+    "CustomCashflowSpec",
     "DateRange",
     "DateWire",
     "DatedOpening",
@@ -38861,6 +39071,8 @@ __all__ = [
     "SeriesAuthority",
     "SeriesExtrapolation",
     "SeriesInterpolation",
+    "SettledCashHistory",
+    "SettledCashflow",
     "SettlementSource",
     "SettlementType",
     "Severity",
@@ -38970,6 +39182,7 @@ __all__ = [
     "TrancheStructure",
     "TreeDataset",
     "TreeEdge",
+    "TreeGridPolicy",
     "TreeNode",
     "TreeWindow",
     "TriggerConsequence",
@@ -39023,5 +39236,7 @@ __all__ = [
     "XccySwap",
     "XccySwapLeg",
     "YieldBasis",
+    "YieldCompounding",
     "YoYInflationSwap",
+    "ZeroCouponSpec",
 ]

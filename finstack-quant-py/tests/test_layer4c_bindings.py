@@ -99,16 +99,17 @@ def test_quoted_bond_breakeven_holds_its_implied_spread() -> None:
         .instrument_pricing_overrides({"market_quotes": {"quoted_clean_price_pct": 98.1}})
         .build()
     )
-    # VALUATIONS-BONDS-19: plain-rate Z-spread bumps in bond.quote_compounding
-    # (Periodic(2)), carried back from settlement to rolled_date to match carry_total.
+    # VALUATIONS-BONDS-15 §2 & -19: quoted-bond carry holds valuation-origin
+    # Periodic(2) OAS (120.199813 bp) on the rolled curve, while ZSpread shock
+    # slope bumps in bond.quote_compounding (Periodic(2)) from base Z-spread.
     # Offline 60-digit Python Decimal references (breakeven_ladder.rs).
     for mode, expected in (
-        ("linear", [5.795709398800, 73.186508825545]),
-        ("iterative", [5.811479968410, 75.589296761586]),
+        ("linear", [5.711397562243, 73.182967850397]),
+        ("iterative", [5.726711872564, 75.585518386661]),
     ):
         ladder = bond_breakeven_ladder(bond, market, as_of, ["1M", "12M"], {"target": "z_spread", "mode": mode})
         assert [row.breakeven_bp for row in ladder.rows] == pytest.approx(expected, abs=1e-5)
-        assert [row.carry for row in ladder.rows] == pytest.approx([4384.894934968031, 51444.02650026208], abs=1e-3)
+        assert [row.carry for row in ladder.rows] == pytest.approx([4321.106618535628, 51441.53748934493], abs=1e-3)
 
 
 def test_h29_term_loan_builder_currency_accepts_currency_and_str() -> None:

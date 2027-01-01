@@ -32,10 +32,9 @@ def _custom_cashflow_bond(
         .issue_date("2024-08-31")
         .maturity("2025-08-31")
         .cashflow_spec({
-            "fixed": {
-                "coupon_type": "cash",
-                "rate": "0",
-                "schedule": {
+            "custom": {
+                "schedule": schedule,
+                "conventions": {
                     "frequency": {"count": 12, "unit": "months"},
                     "day_count": day_count,
                     "business_day_convention": "following",
@@ -47,9 +46,9 @@ def _custom_cashflow_bond(
                 },
             }
         })
-        .custom_cashflows(schedule)
         .quote_compounding(quote_compounding)
         .discount_curve_id(discount_curve_id)
+        .settlement_convention({"settlement_days": 0, "settlement_calendar_id": "weekends_only"})
     )
     if quoted_clean_price_pct is not None:
         builder = builder.instrument_pricing_overrides({
@@ -375,8 +374,8 @@ def test_cashflows_bond_from_cashflows_allows_missing_quoted_clean_price_pct() -
     assert instrument["instrument"]["type"] == "bond"
     spec = instrument["instrument"]["spec"]
     assert spec["id"] == "CUSTOM-CF-NO-QUOTE"
-    assert spec["cashflow_spec"]["fixed"]["schedule"]["day_count"] == "act_365f"
-    assert spec["custom_cashflows"] == json.loads(schedule_json)
+    assert spec["cashflow_spec"]["custom"]["conventions"]["day_count"] == "act_365f"
+    assert spec["cashflow_spec"]["custom"]["schedule"] == json.loads(schedule_json)
     with pytest.raises(ValueError, match="unknown_day_count"):
         _custom_cashflow_bond("BAD-QUOTE", schedule, "unknown_day_count", "periodic(1)", "USD-OIS")
 

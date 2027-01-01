@@ -3849,20 +3849,28 @@
           ],
           "description": "Optional credit curve identifier (default intensity). When present,\ncredit-rate pricing is enabled."
         },
-        "custom_cashflows": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/CashFlowSchedule"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Optional pre-built cashflow schedule. If provided, this will be used instead of\ngenerating cashflows from the cashflow_spec."
-        },
         "discount_curve_id": {
           "$ref": "#/$defs/Id",
           "description": "Discount curve identifier for pricing."
+        },
+        "effective_shocks_bp": {
+          "description": "Optional explicit `(down_shock_bp, up_shock_bp)` asymmetric rate-bump\nwidths in basis points for `EffectiveDuration` and `EffectiveConvexity`\nthree-node unequal-grid stencils (VALUATIONS-BONDS-15 §6).\n\nBoth widths must be finite and strictly positive. When `None`, symmetric\nbumps from `BumpConfig.rate_bump_bp` are used.",
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "format": "double",
+              "type": "number"
+            },
+            {
+              "format": "double",
+              "type": "number"
+            }
+          ],
+          "type": [
+            "array",
+            "null"
+          ]
         },
         "ex_coupon_after_record": {
           "description": "Whether the offset denotes the last settlement carrying the coupon. For gilts,\nsettlement goes ex on the next eligible business day after this record date.",
@@ -3897,6 +3905,17 @@
         "issue_date": {
           "$ref": "#/$defs/DateWire",
           "description": "Issue date of the bond."
+        },
+        "issue_price": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IssuePrice"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Explicit original issue investment binding for issue-to-exit return\nmetrics (`MetricId::Moic`, `MetricId::MoicToWorst`; VALUATIONS-BONDS-20 §1)."
         },
         "maturity": {
           "$ref": "#/$defs/DateWire",
@@ -3951,6 +3970,17 @@
           "$ref": "#/$defs/ScenarioPricingOverrides",
           "description": "Scenario-only pricing adjustments."
         },
+        "settled_history": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SettledCashHistory"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Authoritative frozen ledger of covered settled cash receipts through\n`through_date` for seasoned return-floor lowering and lifetime MOIC\nmetrics (VALUATIONS-BONDS-05 §4 & VALUATIONS-BONDS-20 §2)."
+        },
         "settlement_calendar_id": {
           "anyOf": [
             {
@@ -3968,6 +3998,28 @@
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
+        },
+        "tree_grid_policy": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TreeGridPolicy"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional rates-only lattice grid admission policy (VALUATIONS-BONDS-04 §4\n& Owner Decision #29).\n\nDefaults to [`TreeGridPolicy::ExactNodes`] (strict `N * d = j * D` on\nuniform BDT/BK grids, no snapping or cash splitting). Set\n[`TreeGridPolicy::SnappedSteps`] explicitly only for legacy fixed-step\nvendor screens."
+        },
+        "yield_risk_compounding": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/YieldCompounding"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional explicit quoted-yield compounding basis elected for registered\nyield-risk metrics (`DurationMac`, `DurationMod`, `Convexity`, `YieldDv01`)\nand constant-yield carry repricing (VALUATIONS-BONDS-14 & -19).\n\nWhen `None`, registered yield-risk metrics use the bond's canonical\nStreet basis (`YieldCompounding::Street`)."
         }
       },
       "required": [
@@ -5743,7 +5795,7 @@
       ]
     },
     "CashflowSpec": {
-      "description": "Thin facade over canonical builder coupon specs for bond cashflows.\n\nWraps `FixedCouponSpec` and `FloatingCouponSpec` from the cashflow builder,\nproviding convenience constructors with sensible defaults for common bond use cases.\nThis ensures parity with all builder features (floors/caps, BDC, calendars, PIK, etc.)\nwhile keeping the bond API simple.",
+      "description": "Thin facade over canonical builder coupon specs for bond cashflows.\n\nWraps `FixedCouponSpec`, `FloatingCouponSpec`, `StepUpCouponSpec`,\namortizing structures, genuine couponless (`ZeroCoupon`), and supplied\nschedules (`Custom`) as one single tagged election on [`crate::bond::Bond`].",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -5808,6 +5860,32 @@
           },
           "required": [
             "amortizing"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Couponless (zero-coupon) principal-only bond (no synthetic zero coupon).",
+          "properties": {
+            "zero_coupon": {
+              "$ref": "#/$defs/ZeroCouponSpec"
+            }
+          },
+          "required": [
+            "zero_coupon"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Pre-built validated cashflow schedule (single tagged election replacing\nthe retired `Bond::custom_cashflows` field).",
+          "properties": {
+            "custom": {
+              "$ref": "#/$defs/CustomCashflowSpec"
+            }
+          },
+          "required": [
+            "custom"
           ],
           "type": "object"
         }
@@ -13380,6 +13458,31 @@
         }
       ]
     },
+    "CustomCashflowSpec": {
+      "additionalProperties": false,
+      "description": "Supplied validated cashflow schedule (single tagged election replacing the\ncompeting `Bond::custom_cashflows` override per VALUATIONS-BONDS-01 §1, §3).",
+      "properties": {
+        "conventions": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScheduleParams"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional explicit schedule conventions (day count, nominal frequency,\nBDC, calendar) for downstream quote/yield/settlement consumers. Never\ninferred from modal payment gaps."
+        },
+        "schedule": {
+          "$ref": "#/$defs/CashFlowSchedule",
+          "description": "Pre-built validated contractual cashflow schedule."
+        }
+      },
+      "required": [
+        "schedule"
+      ],
+      "type": "object"
+    },
     "DateRange": {
       "additionalProperties": false,
       "description": "A closed calendar-date interval `[start, end]`.\n\nUsed to record the history window consumed by calibration.",
@@ -15092,12 +15195,9 @@
           "description": "Metric-time pricing configuration."
         },
         "quantity": {
-          "description": "Optional number of shares held (defaults to 1 if not specified).",
+          "description": "Signed number of shares held (finite; fractional shares and `0.0` are\npermitted, negative for a short position).",
           "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
+          "type": "number"
         },
         "quoted_spot": {
           "description": "Optional quoted spot price per share in `currency`. When set it wins\nover the `spot_id` market lookup.",
@@ -15131,6 +15231,7 @@
         "id",
         "ticker",
         "currency",
+        "quantity",
         "discount_curve_id"
       ],
       "type": "object"
@@ -18793,6 +18894,17 @@
           "default": "long",
           "description": "Holder position direction (`long` receives base / pays quote; `short` pays base / receives quote)."
         },
+        "quote_amount": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional explicitly rounded booked quote-currency leg magnitude (positive, in `quote_currency`).\n\nWhen omitted, the quote leg magnitude is materialized from `notional * contract_rate`."
+        },
         "quote_calendar_id": {
           "anyOf": [
             {
@@ -19612,6 +19724,17 @@
           ],
           "description": "Explicit settlement disposition on or after `far_date`."
         },
+        "far_quote_amount": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional explicitly rounded booked quote-currency leg magnitude on the far leg\n(positive, in `quote_currency`).\n\nWhen omitted, the far quote leg magnitude is materialized from `notional * far_rate`."
+        },
         "far_rate": {
           "description": "Booked far leg FX rate (quote per base, strictly positive finite).",
           "format": "double",
@@ -19647,6 +19770,17 @@
             }
           ],
           "description": "Explicit settlement disposition on or after `near_date`."
+        },
+        "near_quote_amount": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional explicitly rounded booked quote-currency leg magnitude on the near leg\n(positive, in `quote_currency`).\n\nWhen omitted, the near quote leg magnitude is materialized from `notional * near_rate`."
         },
         "near_rate": {
           "description": "Booked near leg FX rate (quote per base, strictly positive finite).",
@@ -25620,6 +25754,14 @@
           ],
           "description": "Optional market-calibration specification.\n\nWhen set, the pricer first calibrates a structural parameter\n(barrier or asset vol) to match a market quote using low-path MC\nwith common random numbers, then re-prices with full paths."
         },
+        "calibration_validation_tolerance_pv": {
+          "description": "Optional explicit absolute PV tolerance (in native currency at `as_of`)\nfor the independent out-of-sample cash-validation stage after\ncalibration (VALUATIONS-BONDS-09 §7).\n\nRequired whenever [`Self::calibration`] is `Some`: `|J_val(θ) − F·Q| <=\ncalibration_validation_tolerance_pv` is enforced directly. Must be\nfinite and strictly positive when supplied.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "cashflow_dfs": {
           "description": "Pre-computed discount factors for term-structure cashflow discounting.\n\nEach entry is `(year_fraction, discount_factor)`, sorted by time.\nWhen set, cashflows are discounted using log-linear interpolation of\nthese factors instead of the flat `discount_rate`. The model's own\nrisk-free rate drives asset drift on either discount basis.",
           "items": {
@@ -25652,6 +25794,25 @@
             }
           ],
           "description": "Optional dynamic (notional-dependent) recovery rate model.\n\nRecovery on default is evaluated pathwise as\n`DynamicRecoverySpec::recovery_at_notional(N(τ))` with the selected\nbase plateau and contractual floor. A failed evaluation rejects pricing."
+        },
+        "effective_spread_bracket": {
+          "description": "Optional explicit decimal spread bracket `(lo, hi)` with `lo < hi`\nrequired to solve `MertonMcResult::effective_spread_bp`\n(VALUATIONS-BONDS-08 §10).\n\nWhen `None`, `effective_spread_bp` is reported as `None` without\nauto-expanding a synthetic bracket.",
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "format": "double",
+              "type": "number"
+            },
+            {
+              "format": "double",
+              "type": "number"
+            }
+          ],
+          "type": [
+            "array",
+            "null"
+          ]
         },
         "endogenous_hazard": {
           "anyOf": [
@@ -32230,11 +32391,11 @@
     },
     "ReturnFloorSpec": {
       "additionalProperties": false,
-      "description": "Guaranteed minimum-return call protection on a bond or loan.\n\nAttaching this spec declares that on any early issuer-called or prepaid\nredemption within the protection window, the redemption price will be\nfloored so the investor's realized return meets the target. This is the\nstandard private-credit loan model (often called a \"prepayment premium\" or\n\"call protection\" in credit agreements). The floor is anchored at the issue\ndate and issue price `V0`. The spec is lowered into a concrete call schedule\ndeterministically or evaluated path by path by the rates-credit LSMC engine.\n\n**Call-protection only**: the floor applies to EARLY issuer redemptions\nwithin the [`ProtectionWindow`] and never at maturity. The held-to-maturity\npath is unfloored. [`finstack_quant_valuations_core::metrics::MetricId::MoicToWorst`] is the\nworst multiple of the issue price across all paths, the unfloored maturity path included.\nThe `xirr` metrics start from today's price, not from the issue price, so they do not\nmeasure this floor.\n\n# Mathematical Foundation\n\nLet:\n- `V0` = invested capital (issue price).\n- `t` = early-redemption date.\n- `cash_through(t)` = sum of positive cashflows received by the holder in\n  the half-open interval `(issue, t]` (coupons and amortization; excludes\n  the redemption itself).\n- `yf(a, b)` = year fraction from date `a` to date `b` under `Act/365F`.\n\n**MOIC floor** — minimum money-on-invested-capital multiple `m`:\n\n```text\ndirty_required(t) = m · V0 − cash_through(t)\n```\n\nThe clean redemption amount is `dirty_required(t) − accrued(t)`, floored by\nthe contractual clean call amount and par. The exercise engine adds\n`accrued(t)` exactly once, so the holder's total cash meets the target when\nthe return floor binds.\n\n**XIRR floor** — minimum annualized IRR `r`:\n\n```text\ndirty_required(t) = (1 + r)^yf(issue, t)\n                    · (V0 − Σ_{q ≤ t} coupon_q / (1 + r)^yf(issue, q))\n```\n\nThe day-count convention for `yf` defaults to `Act/365F`, matching\n[`finstack_quant_core::cashflow::xirr`] so the verification metrics\nreproduce the floor target exactly.\n\nFor both floors, accrued interest is subtracted before the clean redemption\nis clamped at par and divided by outstanding notional. Accrued is added once\nto the exercise proceeds by the pricing kernel.\n\n# Pricing behavior\n\n- Deterministic pricing produces a daily concrete call schedule.\n- Stochastic factors use pathwise cash and PIK state in the bond LSMC engine,\n  including term-reset and overnight floating coupons.\n- Contractual make-whole calls compose with the floor: every issuer exercise\n  amount is the greater of the return floor and that call's effective amount.\n- **`min_moic` / `min_xirr` shortcuts** set\n  [`ProtectionWindow::Full`] (prepayable across the bond's entire life).\n  Narrow the window via [`ReturnFloorSpec::window`] if a no-call period\n  applies.\n\n# Invariants\n\n- MOIC multiple must be positive (`> 0`).\n- XIRR rate must be finite and greater than `-1` (i.e., `-100%`).\n- A [`ProtectionWindow::Between`] window must have `start < end`.\n\n# References\n\n- **MOIC**: Standard private-equity and private-credit return metric.\n  MOIC = total distributions / invested capital. See e.g. Rosenbaum, J. &\n  Pearl, J. (2013). *Investment Banking: Valuation, Leveraged Buyouts, and\n  Mergers & Acquisitions* (2nd ed.). Wiley Finance. `docs/REFERENCES.md#rosenbaum-pearl-2020`\n- **XIRR / IRR**: Internal rate of return. See Brealey, R. A., Myers, S.\n  C. & Allen, F. (2023). *Principles of Corporate Finance* (14th ed.).\n  McGraw-Hill. Chapter 5 (\"Net Present Value and Other Investment Criteria\").\n- **Call-protection / prepayment premiums**: Standard private-credit\n  agreement term. LSTA (Loan Syndications and Trading Association).\n  *The Handbook of Loan Syndications and Trading* (2nd ed.). Chapter on\n  loan documentation and call protection.\n- **Act/365F day count**: ISDA 2006 Definitions, Section 4.16(f). `docs/REFERENCES.md#isda-2006-definitions`\n\n# Examples\n\n```rust\nuse finstack_quant_valuations_fixed_income::bond::{\n    ReturnFloorSpec, IssuePrice,\n};\nuse finstack_quant_core::types::Rate;\n\n// 1.20× MOIC floor at par, full protection window\nlet spec = ReturnFloorSpec::moic(1.20);\nassert!(spec.validate().is_ok());\n\n// 10% XIRR floor with 98 OID, validated\nlet spec = ReturnFloorSpec::xirr(Rate::from_percent(10.0).expect(\"valid rate fixture\"))\n    .issue_price(IssuePrice::PctOfPar(98.0));\nassert!(spec.validate().is_ok());\n```\n\nAttach to a bond using the fluent builder:\n\n```rust\nuse finstack_quant_valuations_fixed_income::bond::{\n    Bond, CashflowSpec, ProtectionWindow, ReturnFloorSpec,\n};\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::dates::{DayCount, Tenor};\nuse finstack_quant_core::math::Compounding;\nuse finstack_quant_core::money::Money;\nuse time::macros::date;\n\n// 5-year loan with 1.25× MOIC floor active after a 2-year no-call period.\nlet loan = Bond::builder()\n    .id(\"LOAN-001\".into())\n    .notional(Money::from((1_000_000_i64, Currency::USD)))\n    .issue_date(date!(2025 - 01 - 01))\n    .maturity(date!(2030 - 01 - 01))\n    .cashflow_spec(CashflowSpec::fixed(0.10, Tenor::semi_annual(), DayCount::Thirty360)?)\n    .quote_compounding(Compounding::SEMI_ANNUAL)\n    .discount_curve_id(\"USD-OIS\".into())\n    .build()?\n    .with_return_floor(\n        ReturnFloorSpec::moic(1.25)\n            .window(ProtectionWindow::From(date!(2027 - 01 - 01))),\n    );\n# Ok::<(), Box<dyn std::error::Error>>(())\n```",
+      "description": "Guaranteed minimum-return call protection on a bond or loan.\n\nAttaching this spec declares that on any early issuer-called or prepaid\nredemption within the protection window, the redemption price will be\nfloored so the investor's realized return meets the target. This is the\nstandard private-credit loan model (often called a \"prepayment premium\" or\n\"call protection\" in credit agreements). The floor is anchored at the issue\ndate and issue price `V0`. The spec is lowered into a concrete call schedule\ndeterministically or evaluated path by path by the rates-credit LSMC engine.\n\n**Call-protection only**: the floor applies to EARLY issuer redemptions\nwithin the [`ProtectionWindow`] and never at maturity. The held-to-maturity\npath is unfloored. [`finstack_quant_valuations_core::metrics::MetricId::MoicToWorst`] is the\nworst multiple of the issue price across all paths, the unfloored maturity path included.\nThe `xirr` metrics start from today's price, not from the issue price, so they do not\nmeasure this floor.\n\n# Mathematical Foundation\n\nLet:\n- `V0` = invested capital (issue price).\n- `t` = early-redemption date.\n- `cash_through(t)` = sum of positive cashflows received by the holder in\n  the half-open interval `(issue, t]` (coupons and amortization; excludes\n  the redemption itself).\n- `yf(a, b)` = year fraction from date `a` to date `b` under `Act/365F`.\n\n**MOIC floor** — minimum money-on-invested-capital multiple `m`:\n\n```text\ndirty_required(t) = m · V0 − cash_through(t)\n```\n\nThe clean redemption amount is `dirty_required(t) − accrued(t)`, floored by\nthe contractual clean call amount and par. The exercise engine adds\n`accrued(t)` exactly once, so the holder's total cash meets the target when\nthe return floor binds.\n\n**XIRR floor** — minimum annualized IRR `r`:\n\n```text\ndirty_required(t) = (1 + r)^yf(issue, t)\n                    · (V0 − Σ_{q ≤ t} coupon_q / (1 + r)^yf(issue, q))\n```\n\nThe day-count convention for `yf` defaults to `Act/365F`, matching\n[`finstack_quant_core::cashflow::xirr`] so the verification metrics\nreproduce the floor target exactly.\n\nFor both floors, accrued interest is subtracted before the clean redemption\nis clamped at par and divided by outstanding notional. Accrued is added once\nto the exercise proceeds by the pricing kernel.\n\n# Pricing behavior\n\n- Deterministic pricing produces a daily concrete call schedule.\n- Stochastic factors use pathwise cash and PIK state in the bond LSMC engine,\n  including term-reset and overnight floating coupons.\n- Contractual make-whole calls compose with the floor: every issuer exercise\n  amount is the greater of the return floor and that call's effective amount.\n- Call-protection window and issue price must be supplied explicitly on\n  every [`ReturnFloorSpec`] (no implicit par or full-window defaults per\n  VALUATIONS-BONDS-05 §1–§2).\n\n# Invariants\n\n- MOIC multiple must be positive (`> 0`).\n- XIRR rate must be finite and greater than `-1` (i.e., `-100%`).\n- A [`ProtectionWindow::Between`] window must have `start <= end`.\n\n# References\n\n- **MOIC**: Standard private-equity and private-credit return metric.\n  MOIC = total distributions / invested capital. See e.g. Rosenbaum, J. &\n  Pearl, J. (2013). *Investment Banking: Valuation, Leveraged Buyouts, and\n  Mergers & Acquisitions* (2nd ed.). Wiley Finance. `docs/REFERENCES.md#rosenbaum-pearl-2020`\n- **XIRR / IRR**: Internal rate of return. See Brealey, R. A., Myers, S.\n  C. & Allen, F. (2023). *Principles of Corporate Finance* (14th ed.).\n  McGraw-Hill. Chapter 5 (\"Net Present Value and Other Investment Criteria\").\n- **Call-protection / prepayment premiums**: Standard private-credit\n  agreement term. LSTA (Loan Syndications and Trading Association).\n  *The Handbook of Loan Syndications and Trading* (2nd ed.). Chapter on\n  loan documentation and call protection.\n- **Act/365F day count**: ISDA 2006 Definitions, Section 4.16(f). `docs/REFERENCES.md#isda-2006-definitions`\n\n# Examples\n\n```rust\nuse finstack_quant_valuations_fixed_income::bond::{\n    ReturnFloorSpec, IssuePrice, ProtectionWindow,\n};\nuse finstack_quant_core::types::Rate;\n\n// 1.20× MOIC floor at par, full protection window\nlet spec = ReturnFloorSpec::moic(1.20, IssuePrice::Par, ProtectionWindow::Full);\nassert!(spec.validate().is_ok());\n\n// 10% XIRR floor with 98 OID, validated\nlet spec = ReturnFloorSpec::xirr(\n    Rate::from_percent(10.0).expect(\"valid rate fixture\"),\n    IssuePrice::PctOfPar(98.0),\n    ProtectionWindow::Full,\n);\nassert!(spec.validate().is_ok());\n```\n\nAttach to a bond using the fluent builder:\n\n```rust\nuse finstack_quant_valuations_fixed_income::bond::{\n    Bond, CashflowSpec, IssuePrice, ProtectionWindow, ReturnFloorSpec,\n};\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::dates::{DayCount, Tenor};\nuse finstack_quant_core::math::Compounding;\nuse finstack_quant_core::money::Money;\nuse time::macros::date;\n\n// 5-year loan with 1.25× MOIC floor active after a 2-year no-call period.\nlet loan = Bond::builder()\n    .id(\"LOAN-001\".into())\n    .notional(Money::from((1_000_000_i64, Currency::USD)))\n    .issue_date(date!(2025 - 01 - 01))\n    .maturity(date!(2030 - 01 - 01))\n    .cashflow_spec(CashflowSpec::fixed(0.10, Tenor::semi_annual(), DayCount::Thirty360)?)\n    .quote_compounding(Compounding::SEMI_ANNUAL)\n    .discount_curve_id(\"USD-OIS\".into())\n    .build()?\n    .with_return_floor(ReturnFloorSpec::moic(\n        1.25,\n        IssuePrice::Par,\n        ProtectionWindow::From(date!(2027 - 01 - 01)),\n    ));\n# Ok::<(), Box<dyn std::error::Error>>(())\n```",
       "properties": {
         "issue_price": {
           "$ref": "#/$defs/IssuePrice",
-          "description": "Issue price = invested capital `V0` (amount funded at issue; required on wire per VALUATIONS-BONDS-05 §2)."
+          "description": "Issue price = invested capital `V0` (amount funded at issue; required per VALUATIONS-BONDS-05 §2)."
         },
         "kind": {
           "$ref": "#/$defs/ReturnFloorKind",
@@ -32242,7 +32403,7 @@
         },
         "window": {
           "$ref": "#/$defs/ProtectionWindow",
-          "description": "Protection window (required on wire per VALUATIONS-BONDS-05 §1)."
+          "description": "Protection window (required per VALUATIONS-BONDS-05 §1)."
         }
       },
       "required": [
@@ -33040,6 +33201,47 @@
           "type": "string"
         }
       ]
+    },
+    "SettledCashHistory": {
+      "additionalProperties": false,
+      "description": "Authoritative frozen ledger of settled cash receipts through `through_date`\n(VALUATIONS-BONDS-05 §4 & VALUATIONS-BONDS-20 §2).\n\nEmpty `flows` with a valid `through_date >= as_of` explicitly documents\nzero settled receipts through the valuation cut.",
+      "properties": {
+        "flows": {
+          "default": [],
+          "description": "Authoritative dated settled cash receipts on or before `through_date`.",
+          "items": {
+            "$ref": "#/$defs/SettledCashflow"
+          },
+          "type": "array"
+        },
+        "through_date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Inclusive date through which settled cash receipts are covered."
+        }
+      },
+      "required": [
+        "through_date"
+      ],
+      "type": "object"
+    },
+    "SettledCashflow": {
+      "additionalProperties": false,
+      "description": "One dated settled cash receipt in a [`SettledCashHistory`] ledger.",
+      "properties": {
+        "amount": {
+          "$ref": "#/$defs/Money",
+          "description": "Signed settled cash amount in the bond's native currency."
+        },
+        "date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Actual cash settlement date of the receipt."
+        }
+      },
+      "required": [
+        "date",
+        "amount"
+      ],
+      "type": "object"
     },
     "SettlementSource": {
       "additionalProperties": false,
@@ -36899,6 +37101,21 @@
       ],
       "type": "object"
     },
+    "TreeGridPolicy": {
+      "description": "Lattice time-grid admission policy for rates-only bond trees\n(VALUATIONS-BONDS-04 §4 & Owner Decision #29).\n\n- [`Self::ExactNodes`] (default): enforces exact integer uniform-grid\n  event placement `N * d = j * D` on BDT/BK lattices and rejects off-grid\n  cashflow or exercise nodes with no snapping, splitting, or compensating\n  discount adjustments.\n- [`Self::SnappedSteps`]: explicit opt-in exclusively for legacy fixed-step\n  vendor screens (such as 200-step Bloomberg BDT OAS displays) whose\n  contractual dates do not divide the uniform horizon evenly.",
+      "oneOf": [
+        {
+          "const": "exact_nodes",
+          "description": "Default: exact lattice nodes only (`N * d = j * D` on uniform grids).",
+          "type": "string"
+        },
+        {
+          "const": "snapped_steps",
+          "description": "Explicit opt-in for legacy fixed-step vendor screens permitting snapped\nexercise nodes and split off-grid cashflows with `event_df / step_df`.",
+          "type": "string"
+        }
+      ]
+    },
     "TriggerConsequence": {
       "description": "Consequences when triggers are breached",
       "oneOf": [
@@ -38518,6 +38735,34 @@
         }
       ]
     },
+    "YieldCompounding": {
+      "description": "Yield Compounding enumeration.\n\nDefines how yield-to-maturity is compounded when calculating present values.\nPlain rate bases reuse the canonical core [`Compounding`]; the remaining\nvariants are schedule-aware bond conventions core cannot express.\n\n# Market Standard Conventions\n\n| Convention | Use Case | Formula |\n|------------|----------|---------|\n| `Street` | Most secondary market trading | `(1 + y/f)^(-f*t)` |\n| `Rate(Simple)` | Money market instruments | `1/(1 + y*t)` |\n| `Rate(Annual)` | Annual bond yields | `(1 + y)^(-t)` |\n| `Rate(Periodic(m))` | Explicit periods per year | `(1 + y/m)^(-m*t)` |\n| `Rate(Continuous)` | Theoretical/academic | `exp(-y*t)` |",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "A plain rate basis from the canonical core [`Compounding`].",
+          "properties": {
+            "rate": {
+              "$ref": "#/$defs/Compounding"
+            }
+          },
+          "required": [
+            "rate"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "street",
+          "description": "Street convention: periodic compounding aligned with bond's coupon frequency.\n\nThis is the standard convention for secondary market bond trading.\nFormula: `DF = (1 + y/f)^(-f*t)` where `f` is coupon frequency.",
+          "type": "string"
+        },
+        {
+          "const": "moosmuller",
+          "description": "Moosmüller: simple interest to the next coupon, then periodic compounding.\n\n```text\nPV = 1/(1 + y*w) * [CF_1 + Σ_{k≥2} CF_k / (1 + y/f)^{k-1}]\n```\n\n`w` is the year fraction from settlement to the next coupon (bond day\ncount) and `f` is coupon frequency. Used by the `moosmuller_ytm` metric.\nStreet `ytm` is unchanged.\n\nOn a coupon date `w = 1/f`, so the simple factor is absorbed into\nperiodic compounding and the discount factors match [`Self::Street`].",
+          "type": "string"
+        }
+      ]
+    },
     "YoYInflationSwap": {
       "additionalProperties": false,
       "description": "Year-on-year (YoY) Inflation Swap instrument.\n\nPays periodic inflation rates (CPI ratios over each period) versus a fixed rate.",
@@ -38641,6 +38886,41 @@
         "discount_curve_id",
         "day_count",
         "side",
+        "business_day_convention"
+      ],
+      "type": "object"
+    },
+    "ZeroCouponSpec": {
+      "additionalProperties": false,
+      "description": "Couponless (zero-coupon) principal-only bond specification\n(VALUATIONS-BONDS-01 §1–§2).\n\nCompiles only the contractual principal exchange (initial draw and literal\nmaturity redemption) without synthesizing a `0.0` fixed coupon schedule.",
+      "properties": {
+        "business_day_convention": {
+          "$ref": "#/$defs/BusinessDayConvention",
+          "description": "Business-day convention for settlement / exercise date adjustments."
+        },
+        "calendar_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional holiday calendar identifier for business-day adjustments."
+        },
+        "day_count": {
+          "$ref": "#/$defs/DayCount",
+          "description": "Day count convention used for yield and quote-time measurement."
+        },
+        "frequency": {
+          "$ref": "#/$defs/Tenor",
+          "description": "Nominal yield compounding reference frequency (e.g., `Tenor::annual()`)."
+        }
+      },
+      "required": [
+        "day_count",
+        "frequency",
         "business_day_convention"
       ],
       "type": "object"

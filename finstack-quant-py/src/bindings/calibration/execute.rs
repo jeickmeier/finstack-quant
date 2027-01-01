@@ -98,6 +98,35 @@ pub(super) fn calibrate_bermudan_lmm_base_vol(
     .map_err(crate::errors::core_to_py)
 }
 
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._execute", "calibrate_bermudan_lmm_base_vol_with_config")]
+#[pyfunction]
+#[pyo3(text_signature = "(instrument, market, as_of, displacement, loading_profile)")]
+pub(super) fn calibrate_bermudan_lmm_base_vol_with_config(
+    py: Python<'_>,
+    instrument: &Bound<'_, PyAny>,
+    market: PyRef<'_, PyMarketContext>,
+    as_of: &Bound<'_, PyAny>,
+    displacement: f64,
+    loading_profile: &Bound<'_, PyAny>,
+) -> PyResult<f64> {
+    let instrument = extract_instrument(instrument)?;
+    let market = market.inner.clone();
+    let as_of = crate::bindings::date_utils::py_to_date(as_of)?;
+    let loading_profile: finstack_quant_valuations::instruments::pricing_overrides::LmmLoadingProfile =
+        crate::bindings::json_bridge::py_to_serde(py, loading_profile, "loading_profile")?;
+    py.detach(move || {
+        let swaption = BermudanSwaption::try_from(instrument.into_instrument_json()?)?;
+        finstack_quant_calibration::calibrate_bermudan_lmm_base_vol_with_config(
+            &swaption,
+            &market,
+            as_of,
+            displacement,
+            loading_profile,
+        )
+    })
+    .map_err(crate::errors::core_to_py)
+}
+
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._execute", "quote_coordinates")]
 #[pyfunction]
 #[pyo3(text_signature = "(market, curve_id)")]
