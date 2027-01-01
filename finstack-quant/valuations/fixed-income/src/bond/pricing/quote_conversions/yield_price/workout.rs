@@ -593,6 +593,11 @@ pub fn price_from_ytw(
 
     let mut best_price: Option<f64> = None;
     for path in paths {
+        // Match `solve_workout_exits`: voluntary holder puts are excluded from
+        // issuer yield-to-worst (VALUATIONS-BONDS-11).
+        if path.exit.kind == WorkoutExitKind::Put {
+            continue;
+        }
         let price =
             price_workout_path_from_yield(&effective_bond, &path.flows, quote_ctx.quote_date, ytw)?;
         best_price = Some(best_price.map_or(price, |current| current.min(price)));

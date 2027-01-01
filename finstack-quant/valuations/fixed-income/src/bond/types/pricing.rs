@@ -522,6 +522,16 @@ impl Bond {
         if let Some(ref return_floor) = self.return_floor {
             return_floor.validate()?;
             return_floor.issue_price.resolve(self.notional)?;
+            let has_calls = self
+                .call_put
+                .as_ref()
+                .is_some_and(|cp| !cp.calls.is_empty());
+            if !has_calls {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "Bond '{}' return_floor requires separately authorized contractual issuer calls (VALUATIONS-BONDS-05)",
+                    self.id.as_str()
+                )));
+            }
         }
 
         Ok(())

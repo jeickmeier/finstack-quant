@@ -240,19 +240,17 @@ pub(crate) fn quoted_workout_path(
         return Ok(None);
     }
 
-    let Some(clean_px) = bond
-        .instrument_pricing_overrides
-        .market_quotes
-        .quoted_clean_price_pct
-    else {
+    let quote_ctx = QuoteDateContext::new(bond, curves, as_of)?;
+    let quotes = &bond.instrument_pricing_overrides.market_quotes;
+    let dirty_amount = if let Some(clean_px) = quotes.quoted_clean_price_pct {
+        quote_ctx.dirty_from_clean_pct(clean_px)?
+    } else if let Some(dirty_px) = quotes.quoted_dirty_price_currency {
+        dirty_px
+    } else {
         return Ok(None);
     };
 
-    let quote_ctx = QuoteDateContext::new(bond, curves, as_of)?;
-    let dirty_now = Money::from_model_value(
-        quote_ctx.dirty_from_clean_pct(clean_px)?,
-        bond.notional.currency(),
-    )?;
+    let dirty_now = Money::from_model_value(dirty_amount, bond.notional.currency())?;
     let schedule = effective_bond.full_cashflow_schedule(curves, as_of)?;
     let (yield_rate, flows) = super::solve_ytw_from_flows(
         &effective_bond,
@@ -385,12 +383,26 @@ pub(crate) fn solve_kernel_spread(
     tolerance: f64,
 ) -> finstack_quant_core::Result<f64> {
     let bracket = maturity_scaled_bracket(bond, bracket_from, base_bracket_bp, max_bracket_bp)?;
-    BrentSolver::new(tolerance, 100)?.solve(
+    let solved = BrentSolver::new(tolerance, 100)?.solve(
         |z| Ok(kernel.price(z)? - target),
         0.0,
         -10.0,
         100.0,
         bracket,
         25,
-    )
+    )?;
+    // Post-solve dirty price residual gate (VALUATIONS-BONDS-12 §4).
+    let repriced = kernel.price(solved)?;
+    let residual = (repriced - target).abs();
+    let tol = 1e-7
+        * target
+            .abs()
+            .max(bond.notional.amount().abs() * 1e-12)
+            .max(1.0);
+    if !solved.is_finite() || !repriced.is_finite() || residual > tol {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "spread solver failed dirty-price residual gate: repriced={repriced}, target={target}, residual={residual} > tol={tol}"
+        )));
+    }
+    Ok(solved)
 }

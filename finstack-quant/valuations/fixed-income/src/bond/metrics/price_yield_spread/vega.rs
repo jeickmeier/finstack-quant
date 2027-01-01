@@ -115,7 +115,7 @@ impl MetricCalculator for EmbeddedOptionVegaCalculator {
         let (channel, base_vol) = short_rate_sigma(bond, context, model)?;
         let (down_vol, up_vol) = sigma_endpoints(base_vol, bump)?;
         if matches!(channel, ShortRateSigma::RatesCredit)
-            && down_vol == 0.0
+            && (base_vol == 0.0 || down_vol == 0.0)
             && bond
                 .instrument_pricing_overrides
                 .model_config

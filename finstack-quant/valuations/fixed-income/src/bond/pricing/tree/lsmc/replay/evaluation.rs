@@ -438,6 +438,13 @@ impl ReplayTemplate {
                                 ])?
                             }
                         };
+                        if let Some(MakeWholeExercise::Conditional(_)) = &option.make_whole
+                            && (!make_whole_dirty.is_finite() || make_whole_dirty < 0.0)
+                        {
+                            return Err(Error::Validation(format!(
+                                "make-whole benchmark prediction must be finite and non-negative, got {make_whole_dirty} (VALUATIONS-BONDS-07 §3)"
+                            )));
+                        }
                         Ok(contractual
                             .max((make_whole_dirty - accrued).max(0.0))
                             .max(return_floor.unwrap_or(0.0))

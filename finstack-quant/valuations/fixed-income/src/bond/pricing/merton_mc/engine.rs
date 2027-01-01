@@ -767,13 +767,15 @@ impl MertonMcEngine {
             for n in normals.iter_mut() {
                 *n = rng.normal(0.0, 1.0)?;
             }
+            // Top-52-bit reflected midpoint grid so every bridge uniform and
+            // its mirror are strictly inside (0, 1) (VALUATIONS-BONDS-08 §7).
+            const BINS: f64 = (1_u64 << 52) as f64;
             for u in uniforms.iter_mut() {
-                *u = rng.uniform();
+                *u = ((rng.uniform() * BINS).floor() + 0.5) / BINS;
             }
             // The midpoint of each 52-bit bin and its reflection are
             // both exactly representable and strictly inside (0, 1).
             for &coupon in env.logistic_coupons {
-                const BINS: f64 = (1_u64 << 52) as f64;
                 toggle_uniforms[coupon] = ((rng.uniform() * BINS).floor() + 0.5) / BINS;
             }
 
@@ -1428,7 +1430,10 @@ impl MertonMcEngine {
             ));
         }
         if target_pv <= 0.0 || maturity_years <= 0.0 {
-            return Ok(0.0);
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Merton effective spread requires positive target_pv and maturity_years \
+                 (got target_pv={target_pv}, maturity_years={maturity_years})"
+            )));
         }
         let pv_at = |s: f64| -> Result<f64> {
             let mut pv = finstack_quant_core::math::summation::NeumaierAccumulator::default();

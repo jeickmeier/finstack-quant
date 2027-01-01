@@ -28,7 +28,9 @@ use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::PricingOptions;
 use finstack_quant_valuations_core::metrics::MetricId;
-use finstack_quant_valuations_fixed_income::bond::{Bond, ProtectionWindow, ReturnFloorSpec};
+use finstack_quant_valuations_fixed_income::bond::{
+    Bond, CallPut, CallPutSchedule, ProtectionWindow, ReturnFloorSpec,
+};
 use time::macros::date;
 
 /// Build a flat continuously-compounded discount curve (Act/365F knots).
@@ -98,19 +100,28 @@ fn build_floored_loan() -> Bond {
     let maturity = date!(2030 - 01 - 01);
     let nc2_end = date!(2027 - 01 - 01);
 
-    with_short_rate_model(
-        Bond::fixed(
-            "LOAN-FLOOR-001",
-            Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
-            finstack_quant_core::types::Rate::from_decimal(0.10).expect("valid rate fixture"), // 10% coupon
-            issue,
-            maturity,
-            finstack_quant_core::dates::StubKind::ShortFront,
-            "USD-OIS",
-        )
-        .expect("loan construction should succeed")
-        .with_return_floor(ReturnFloorSpec::moic(1.25).window(ProtectionWindow::From(nc2_end))),
+    let mut loan = Bond::fixed(
+        "LOAN-FLOOR-001",
+        Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
+        finstack_quant_core::types::Rate::from_decimal(0.10).expect("valid rate fixture"), // 10% coupon
+        issue,
+        maturity,
+        finstack_quant_core::dates::StubKind::ShortFront,
+        "USD-OIS",
     )
+    .expect("loan construction should succeed")
+    .with_return_floor(ReturnFloorSpec::moic(1.25).window(ProtectionWindow::From(nc2_end)));
+    // Separately authorized contractual issuer call (VALUATIONS-BONDS-05 §1).
+    loan.call_put = Some(CallPutSchedule {
+        calls: vec![CallPut {
+            start: nc2_end,
+            end: maturity,
+            price_pct_of_par: 100.0,
+            make_whole: None,
+        }],
+        puts: Vec::new(),
+    });
+    with_short_rate_model(loan)
 }
 
 // Test: construction is valid and produces a positive PV
@@ -251,7 +262,7 @@ fn min_moic_shortcut_equivalent_to_explicit_full_window_spec() {
         .expect("insert market curve");
 
     // Shortcut: .min_moic(1.25) → ProtectionWindow::Full
-    let loan_shortcut = Bond::fixed(
+    let mut loan_shortcut = Bond::fixed(
         "LOAN-SHORTCUT",
         Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         finstack_quant_core::types::Rate::from_decimal(0.10).expect("valid rate fixture"),
@@ -262,9 +273,19 @@ fn min_moic_shortcut_equivalent_to_explicit_full_window_spec() {
     )
     .unwrap()
     .min_moic(1.25);
+    let auth_call = CallPutSchedule {
+        calls: vec![CallPut {
+            start: date!(2027 - 01 - 01),
+            end: maturity,
+            price_pct_of_par: 100.0,
+            make_whole: None,
+        }],
+        puts: Vec::new(),
+    };
+    loan_shortcut.call_put = Some(auth_call.clone());
 
     // Explicit: ReturnFloorSpec::moic(1.25) with Full window
-    let loan_explicit = Bond::fixed(
+    let mut loan_explicit = Bond::fixed(
         "LOAN-EXPLICIT",
         Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         finstack_quant_core::types::Rate::from_decimal(0.10).expect("valid rate fixture"),
@@ -275,6 +296,7 @@ fn min_moic_shortcut_equivalent_to_explicit_full_window_spec() {
     )
     .unwrap()
     .with_return_floor(ReturnFloorSpec::moic(1.25));
+    loan_explicit.call_put = Some(auth_call);
 
     let pv_shortcut = with_short_rate_model(loan_shortcut)
         .value(&market, as_of)

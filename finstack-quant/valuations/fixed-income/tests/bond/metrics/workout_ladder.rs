@@ -200,7 +200,7 @@ fn a_rolled_bullet_row_holds_the_metrics_yield_and_spread() {
     let at_price = quoted(plain.clone(), 97.5);
     // A floor whose window has passed lowers to no exit, so the metric has no
     // workout path even though the bond carries a right.
-    let expired_floor = at_price
+    let mut expired_floor = at_price
         .clone()
         .with_return_floor(
             ReturnFloorSpec::moic(1.20).window(ProtectionWindow::Between {
@@ -208,6 +208,13 @@ fn a_rolled_bullet_row_holds_the_metrics_yield_and_spread() {
                 end: date!(2024 - 01 - 16),
             }),
         );
+    // Attach an authorized historical issuer call on `issue_date` (which is
+    // strictly before `AS_OF`, so it satisfies VALUATIONS-BONDS-05 §1 while
+    // leaving no live future workout path).
+    expired_floor.call_put = Some(CallPutSchedule {
+        calls: vec![call(expired_floor.issue_date, 100.0)],
+        puts: vec![],
+    });
     for bond in [plain, at_price, expired_floor] {
         let ladder = bond_workout_ladder(&bond, &market(), AS_OF).expect("ladder");
         let row = worst(&ladder);

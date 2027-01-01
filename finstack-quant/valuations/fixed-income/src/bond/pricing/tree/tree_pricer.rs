@@ -158,26 +158,15 @@ impl TreePricer {
     }
 
     fn has_exercise_on(bond: &Bond, date: Date) -> bool {
-        let contractual = bond.call_put.as_ref().is_some_and(|schedule| {
+        // Return floors only lift separately authorized issuer calls and are
+        // never standalone exercise rights (VALUATIONS-BONDS-05).
+        bond.call_put.as_ref().is_some_and(|schedule| {
             schedule
                 .calls
                 .iter()
                 .chain(&schedule.puts)
                 .any(|option| option.start <= date && date <= option.end)
-        });
-        let floored = bond.return_floor.as_ref().is_some_and(|floor| {
-            if date >= bond.maturity {
-                return false;
-            }
-            match floor.window {
-                crate::bond::ProtectionWindow::Full => date > bond.issue_date,
-                crate::bond::ProtectionWindow::From(start) => date >= start,
-                crate::bond::ProtectionWindow::Between { start, end } => {
-                    start <= date && date <= end
-                }
-            }
-        });
-        contractual || floored
+        })
     }
 
     fn uses_path_dependent_lsmc(tree: &RatesCreditTree, bond: &Bond) -> bool {

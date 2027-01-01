@@ -19,9 +19,8 @@ use crate::bond::Bond;
 use finstack_quant_core::Result;
 use finstack_quant_core::market_data::bumps::BumpSpec;
 use finstack_quant_core::types::CurveId;
-use finstack_quant_valuations_core::metrics::MetricContext;
-
-const DEFAULT_SHOCK_BPS: f64 = 25.0;
+use finstack_quant_valuations_core::metrics::sensitivities::bump_config;
+use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 
 /// Internal effective duration and convexity result.
 #[derive(Debug, Clone, Copy)]
@@ -37,9 +36,8 @@ struct CachedEffectiveDuration {
 }
 
 /// Cached variant of [`effective_duration_convexity`] storing the result in
-/// `context.ext` so sibling `DurationMod` and `Convexity` calculators under
-/// `BondRiskBasis::CallableOas` share one set of three tree pricings instead
-/// of repeating them (6 -> 3).
+/// `context.ext` so sibling `EffectiveDuration` and `EffectiveConvexity`
+/// calculators share one set of three repricings instead of repeating them.
 pub(crate) fn effective_duration_convexity_cached(
     context: &mut MetricContext,
     shock_bp: Option<f64>,
@@ -56,17 +54,51 @@ pub(crate) fn effective_duration_convexity_cached(
     Ok(result)
 }
 
+/// Active rate curves bumped together in effective duration/convexity,
+/// resolving linked overnight projections to their source curve without duplicates.
+fn active_rate_curve_ids(
+    bond: &Bond,
+    market: &finstack_quant_core::market_data::context::MarketContext,
+) -> Result<Vec<CurveId>> {
+    use finstack_quant_valuations_core::instruments::Instrument;
+
+    let deps = bond.market_dependencies()?.curves;
+    let mut ids = Vec::new();
+    for disc in &deps.discount_curves {
+        if !ids.contains(disc) {
+            ids.push(disc.clone());
+        }
+    }
+    let tree_disc = option_risk_curve_id(bond);
+    if !ids.contains(&tree_disc) {
+        ids.push(tree_disc);
+    }
+    for fwd in &deps.forward_curves {
+        let resolved = market.get_overnight_projection_source(fwd).unwrap_or(fwd);
+        if !ids.contains(resolved) {
+            ids.push(resolved.clone());
+        }
+    }
+    Ok(ids)
+}
+
 /// Calculate both effective duration and convexity in one pass (three
-/// pricings) using parallel curve bumps.
+/// pricings) using parallel curve bumps across all active rate sources.
 ///
-/// For bonds without embedded options, the duration is very close to
-/// modified duration. For bonds with call, put, or return-floor rights, the
-/// option model captures the change in exercise behavior as rates shift.
+/// Honors `BumpConfig.rate_bump_bp` when `shock_bp` is `None`.
 fn effective_duration_convexity(
     context: &MetricContext,
     shock_bp: Option<f64>,
 ) -> Result<EffectiveDurationResult> {
-    let shock_bp = shock_bp.unwrap_or(DEFAULT_SHOCK_BPS);
+    let shock_bp = match shock_bp {
+        Some(bp) => bp,
+        None => bump_config::resolve(context)?.rate_bump_bp,
+    };
+    if !shock_bp.is_finite() || shock_bp <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "effective duration/convexity requires finite positive rate bump in bp, got {shock_bp}"
+        )));
+    }
     let shock = shock_bp / 10_000.0;
 
     let risk_bond: &Bond = context.instrument_as()?;
@@ -78,14 +110,27 @@ fn effective_duration_convexity(
         )));
     }
 
-    let curve_id = option_risk_curve_id(risk_bond);
-    let target = context.curves.curve_target(&curve_id)?;
-    let market_up = context
-        .curves
-        .bump([target.clone().into_bump(BumpSpec::parallel_bp(shock_bp))])?;
-    let market_down = context
-        .curves
-        .bump([target.into_bump(BumpSpec::parallel_bp(-shock_bp))])?;
+    let curve_ids = active_rate_curve_ids(risk_bond, &context.curves)?;
+    let up_bumps = curve_ids
+        .iter()
+        .map(|id| {
+            context
+                .curves
+                .curve_target(id)
+                .map(|target| target.into_bump(BumpSpec::parallel_bp(shock_bp)))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let down_bumps = curve_ids
+        .iter()
+        .map(|id| {
+            context
+                .curves
+                .curve_target(id)
+                .map(|target| target.into_bump(BumpSpec::parallel_bp(-shock_bp)))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let market_up = context.curves.bump(up_bumps)?;
+    let market_down = context.curves.bump(down_bumps)?;
 
     let price_up = context.reprice_instrument_raw(risk_bond, &market_up, context.as_of)?;
     let price_down = context.reprice_instrument_raw(risk_bond, &market_down, context.as_of)?;
@@ -97,6 +142,24 @@ fn effective_duration_convexity(
         duration,
         convexity,
     })
+}
+
+/// Effective duration calculator for bonds (registered under `effective_duration`).
+pub(crate) struct EffectiveDurationCalculator;
+
+impl MetricCalculator for EffectiveDurationCalculator {
+    fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
+        Ok(effective_duration_convexity_cached(context, None)?.duration)
+    }
+}
+
+/// Effective convexity calculator for bonds (registered under `effective_convexity`).
+pub(crate) struct EffectiveConvexityCalculator;
+
+impl MetricCalculator for EffectiveConvexityCalculator {
+    fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
+        Ok(effective_duration_convexity_cached(context, None)?.convexity)
+    }
 }
 
 pub(crate) fn option_risk_curve_id(bond: &Bond) -> CurveId {

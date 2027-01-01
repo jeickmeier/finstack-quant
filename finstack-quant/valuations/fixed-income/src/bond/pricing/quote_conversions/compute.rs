@@ -67,9 +67,8 @@ pub(crate) fn clear_price_driving_overrides(bond: &mut Bond) {
 /// set: a bond with a call or put on the quote date below the price fails its
 /// `z_spread`, and a bond with exercise rights and no HW1F parameters fails its
 /// `oas`. Discount margin is omitted for non-floating bonds. Asset-swap quotes
-/// require a fixed coupon or a custom cashflow schedule with an explicit floating
-/// specification, and principal repaid at face on one date; otherwise, as on an
-/// amortizing or PIK bond, they are left unset.
+/// support fixed-coupon bullet and amortizing bonds under Decision #2 (A1/B1),
+/// and reject PIK bonds (C1).
 ///
 /// A quote kind that does not apply to the bond is an error rather than an empty
 /// set:
@@ -77,7 +76,7 @@ pub(crate) fn clear_price_driving_overrides(bond: &mut Bond) {
 /// | `quote_input` | Fails on |
 /// | --- | --- |
 /// | `DiscountMargin` | a bond with no floating coupons |
-/// | `AswMarket`, `JapaneseSimpleYield` | a bond with a floating coupon; `AswMarket` also on custom cashflows and on an amortizing or PIK bond |
+/// | `AswMarket`, `JapaneseSimpleYield` | a bond with a floating coupon; `AswMarket` also on PIK bonds |
 /// | `ZSpread`, `AswMarket` | a bond with exercise rights, whose workout path depends on the price |
 /// | any | a non-finite value, or a non-positive `DirtyPriceCurrency` |
 ///

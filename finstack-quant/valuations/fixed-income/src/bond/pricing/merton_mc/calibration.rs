@@ -41,7 +41,11 @@ pub struct MertonMcCalibrationOutput {
 ///   bond is never mutated and floating coupon specifications are rejected.
 /// * `market` - Market context used to inspect historical coupon flows.
 /// * `as_of` - Valuation date separating historical from future coupons.
-fn cash_equivalent_bond(bond: &Bond, market: &MarketContext, as_of: Date) -> Result<Bond> {
+pub(super) fn cash_equivalent_bond(
+    bond: &Bond,
+    market: &MarketContext,
+    as_of: Date,
+) -> Result<Bond> {
     if bond.cashflow_spec.floating_rate_spec().is_some() {
         return Err(finstack_quant_core::Error::Validation(
             "Merton MC calibration supports fixed and step-up coupons only".to_string(),
@@ -138,7 +142,7 @@ fn target_pv_from_quote(
     )
 }
 
-fn mc_cash_pv(
+pub(super) fn mc_cash_pv(
     bond_cash: &Bond,
     as_of: Date,
     discount_rate: f64,
@@ -263,20 +267,56 @@ pub fn calibrate_parameter_to_market(
 
     let mut f_lo = eval(lo)?;
     let f_hi = eval(hi)?;
+    if f_lo == 0.0 && f_hi == 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Merton MC calibration bracket endpoints both hit zero (lo={lo}, hi={hi}); \
+             root is ambiguous"
+        )));
+    }
     if f_lo == 0.0 {
+        let calibrated_merton = with_parameter(base_merton, spec.parameter, lo)?;
+        let residual_pv = mc_cash_pv(
+            &bond_cash,
+            as_of,
+            discount_rate,
+            base_config,
+            &low_run,
+            calibrated_merton.clone(),
+        )? - target_pv;
+        if residual_pv.abs() > spec.tolerance_pv {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Merton MC calibration endpoint re-evaluation exceeded tolerance_pv ({}): residual_pv={residual_pv:.6e}",
+                spec.tolerance_pv
+            )));
+        }
         return Ok(MertonMcCalibrationOutput {
-            calibrated_merton: with_parameter(base_merton, spec.parameter, lo)?,
+            calibrated_merton,
             target_pv,
-            residual_pv: 0.0,
+            residual_pv,
             iterations: 0,
             solved_parameter: lo,
         });
     }
     if f_hi == 0.0 {
+        let calibrated_merton = with_parameter(base_merton, spec.parameter, hi)?;
+        let residual_pv = mc_cash_pv(
+            &bond_cash,
+            as_of,
+            discount_rate,
+            base_config,
+            &low_run,
+            calibrated_merton.clone(),
+        )? - target_pv;
+        if residual_pv.abs() > spec.tolerance_pv {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Merton MC calibration endpoint re-evaluation exceeded tolerance_pv ({}): residual_pv={residual_pv:.6e}",
+                spec.tolerance_pv
+            )));
+        }
         return Ok(MertonMcCalibrationOutput {
-            calibrated_merton: with_parameter(base_merton, spec.parameter, hi)?,
+            calibrated_merton,
             target_pv,
-            residual_pv: 0.0,
+            residual_pv,
             iterations: 0,
             solved_parameter: hi,
         });
@@ -296,12 +336,25 @@ pub fn calibrate_parameter_to_market(
 
     let mut iterations = 0usize;
     let mut mid = 0.5 * (lo + hi);
-    let mut f_mid = 0.0;
+    let mut f_mid: f64 = 0.0;
     let mut converged = false;
 
     for i in 0..spec.max_iterations {
         iterations = i + 1;
         mid = 0.5 * (lo + hi);
+        if mid.to_bits() == lo.to_bits() || mid.to_bits() == hi.to_bits() {
+            return Err(InputError::SolverConvergenceFailed {
+                iterations,
+                residual: f_mid.abs(),
+                last_x: mid,
+                reason: format!(
+                    "Merton MC calibration bracket collapsed without meeting tolerance_pv = {} \
+                     (lo={lo}, hi={hi})",
+                    spec.tolerance_pv
+                ),
+            }
+            .into());
+        }
         f_mid = eval(mid)?;
 
         if f_mid.abs() <= spec.tolerance_pv {

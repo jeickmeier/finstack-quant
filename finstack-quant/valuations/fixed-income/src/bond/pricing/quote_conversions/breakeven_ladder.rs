@@ -222,10 +222,7 @@ pub fn bond_breakeven_ladder(
                 let _ = metric_registry.compute(&[MetricId::ZSpread], &mut mctx)?;
             }
             match crate::bond::metrics::risk_view::with_bond_risk_view(&mut mctx, |ctx| {
-                finstack_quant_valuations_core::metrics::sensitivities::breakeven::try_horizon_slope(
-                    ctx,
-                    config.target,
-                )
+                crate::bond::metrics::breakeven::try_horizon_slope(ctx, config.target)
             })? {
                 Some(slope) => slope,
                 None => read(&sensitivity)?,
