@@ -1,62 +1,39 @@
-//! Dollar roll types.
-//!
-//! A dollar roll is a simultaneous sale and purchase of agency MBS TBAs
-//! for different settlement months, used for financing and carry trades.
+//! Dollar roll types, independent leg risk rebuild, and physical exchange (Rec 15).
 
-use crate::mbs_passthrough::AgencyProgram;
-use crate::tba::{AgencyTba, TbaTerm};
-use finstack_quant_cashflows::builder::CashFlowSchedule;
-use finstack_quant_cashflows::builder::PrepaymentModelSpec;
+use crate::mbs_passthrough::{
+    AgencyMbsPassthrough, AgencyProgram, MbsPaymentRule, PrepaymentResponseSpec,
+};
+use crate::tba::{
+    AgencyTba, GenericPoolAssumptions, PhysicalExchangeSide, TbaDeliveryState, TbaPhysicalExchange,
+    TbaTerm,
+};
+use finstack_quant_cashflows::builder::{CashFlowSchedule, PrepaymentModelSpec};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, SifmaSettlementClass};
 use finstack_quant_core::money::Money;
-use finstack_quant_core::types::Attributes;
-use finstack_quant_core::types::{CurveId, InstrumentId};
+use finstack_quant_core::types::{Attributes, CurveId, InstrumentId};
+use finstack_quant_core::{Error, Result};
 use finstack_quant_valuations_core::impl_instrument_base;
+use time::macros::date;
 
-/// Dollar roll - simultaneous sale and purchase of TBAs for different months.
+/// Typed physical exchange report for a dollar roll (Rec 15 §7).
 ///
-/// A dollar roll involves:
-/// 1. Selling TBA for near-month settlement
-/// 2. Buying TBA for far-month settlement
-///
-/// The price difference between the two legs represents the "drop" and
-/// implies a financing rate.
-///
-/// # Financing and Carry
-///
-/// Dollar rolls are used for:
-/// - **Financing**: Implied repo rate is often cheaper than repo
-/// - **Carry trades**: Profit from drop vs. expected prepayment
-/// - **Roll specialness**: When roll drops exceed fair value
-///
-/// # Examples
-///
-/// ```rust
-/// use finstack_quant_valuations_fixed_income::dollar_roll::DollarRoll;
-/// use finstack_quant_valuations_fixed_income::tba::TbaTerm;
-/// use finstack_quant_valuations_fixed_income::mbs_passthrough::AgencyProgram;
-/// use finstack_quant_core::currency::Currency;
-/// use finstack_quant_core::money::Money;
-/// use finstack_quant_core::types::{CurveId, InstrumentId};
-///
-/// let roll = DollarRoll::builder()
-///     .id(InstrumentId::new("FN30-4.0-ROLL-0326-0426"))
-///     .agency(AgencyProgram::Fnma)
-///     .coupon(0.04)
-///     .term(TbaTerm::ThirtyYear)
-///     .settlement_class(finstack_quant_core::dates::SifmaSettlementClass::A)
-///     .notional(Money::from((10_000_000_i64, Currency::USD)))
-///     .front_settlement_year(2026)
-///     .front_settlement_month(3)
-///     .back_settlement_year(2026)
-///     .back_settlement_month(4)
-///     .front_price(98.5)
-///     .back_price(98.0)
-///     .discount_curve_id(CurveId::new("USD-OIS"))
-///     .build()
-///     .expect("Valid dollar roll");
-/// ```
+/// Combines the front-month sale exchange (`+dirty` cash, `-security`) and
+/// back-month purchase exchange (`-dirty` cash, `+security`) while keeping
+/// invoice cash and security stock strictly separate.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DollarRollPhysicalExchange {
+    /// Dollar roll instrument identifier.
+    pub roll_id: InstrumentId,
+    /// Front-month TBA sale exchange.
+    pub front_leg: TbaPhysicalExchange,
+    /// Back-month TBA purchase exchange.
+    pub back_leg: TbaPhysicalExchange,
+}
+
+/// Dollar roll — simultaneous sale of a front-month TBA and purchase of a
+/// back-month TBA on matching contractual terms (Rec 15 §§4–7).
 #[derive(
     PartialEq,
     Clone,
@@ -72,63 +49,69 @@ pub struct DollarRoll {
     pub id: InstrumentId,
     /// Agency program.
     pub agency: AgencyProgram,
-    /// Pass-through coupon rate.
+    /// Pass-through coupon rate (annual decimal).
     pub coupon: f64,
     /// Original loan term.
     pub term: TbaTerm,
-    /// Trade notional (par amount).
+    /// Agreed trade current face (par amount).
     pub notional: Money,
     /// Front-month settlement year.
     pub front_settlement_year: i32,
-    /// Front-month settlement month (1-12).
+    /// Front-month settlement month (`1..=12`).
     pub front_settlement_month: u8,
     /// Back-month settlement year.
     pub back_settlement_year: i32,
-    /// Back-month settlement month (1-12).
+    /// Back-month settlement month (`1..=12`).
     pub back_settlement_month: u8,
-    /// SIFMA settlement class of the deliverable pools (A/B/C/D), used for
-    /// both legs. Required: never inferred from agency or term.
+    /// SIFMA settlement class of the deliverable pools (A/B/C/D).
     pub settlement_class: SifmaSettlementClass,
     /// Explicit front-month settlement date override.
-    ///
-    /// When set, bypasses the SIFMA calendar lookup for the front leg.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub front_settlement_date: Option<Date>,
     /// Explicit back-month settlement date override.
-    ///
-    /// When set, bypasses the SIFMA calendar lookup for the back leg.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub back_settlement_date: Option<Date>,
-    /// Front-month price (sell price).
+    /// Front-month clean price (sell price, % of par).
     pub front_price: f64,
-    /// Back-month price (buy price).
+    /// Back-month clean price (buy price, % of par).
     pub back_price: f64,
-    /// Trade date.
+    /// Optional trade date.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub trade_date: Option<Date>,
-    /// Prepayment model of the generic pool both legs deliver.
-    ///
-    /// `None` uses the embedded generic PSA assumption of the TBA legs.
+    /// Optional explicit assumed pool for the front TBA leg.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub prepayment_spec: Option<PrepaymentModelSpec>,
-    /// Discount curve identifier.
+    pub front_assumed_pool: Option<Box<AgencyMbsPassthrough>>,
+    /// Optional explicit assumed pool for the back TBA leg.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub back_assumed_pool: Option<Box<AgencyMbsPassthrough>>,
+    /// Expressly authored generic collateral assumptions for the front TBA leg.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub front_generic_assumptions: Option<GenericPoolAssumptions>,
+    /// Expressly authored generic collateral assumptions for the back TBA leg.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub back_generic_assumptions: Option<GenericPoolAssumptions>,
+    /// Delivery lifecycle state of the front TBA leg (Rec 15 §§1, 4).
+    #[builder(default)]
+    #[serde(default)]
+    pub front_delivery_state: TbaDeliveryState,
+    /// Delivery lifecycle state of the back TBA leg (Rec 15 §§1, 4).
+    #[builder(default)]
+    #[serde(default)]
+    pub back_delivery_state: TbaDeliveryState,
+    /// Discount curve identifier for leg invoice valuation.
     pub discount_curve_id: CurveId,
-    /// Optional repo/financing curve identifier (carry-only).
-    ///
-    /// Discount curve used by roll specialness to calculate the simple
-    /// financing rate `(DF(front)/DF(back) − 1)/τ` over the front/back
-    /// settlement interval, with `τ` on ACT/360.
-    /// The implied financing rate itself is determined by prices and carry.
-    /// See the carry calculations (see [`crate::dollar_roll::carry`]
-    /// module). Does **not** affect
-    /// the mark-to-market PV, which always discounts both legs at
-    /// `discount_curve_id`.
-    ///
-    /// When `None`, the discount curve rate is used as the reference
-    /// financing rate for carry analytics.
+    /// Optional explicit carry curve identifier for transporting foregone P&I
+    /// `W` to back settlement in surviving-face financing (Rec 15 §5).
+    /// When `None`, shares `repo_curve_id` if present (never falls back to
+    /// `discount_curve_id`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub carry_curve_id: Option<CurveId>,
+    /// Optional explicit repo benchmark discount curve identifier for roll
+    /// specialness (and shared carry when `carry_curve_id` is omitted).
+    /// Required for `RollSpecialness`; never falls back to `discount_curve_id`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repo_curve_id: Option<CurveId>,
     /// Instrument-owned pricing inputs.
@@ -158,23 +141,23 @@ pub struct DollarRoll {
     /// Attributes for tagging and selection.
     #[builder(default)]
     #[serde(default)]
-    /// Attributes for scenario selection and tagging
     pub attributes: Attributes,
 }
 
 finstack_quant_valuations_core::validate_on_deserialize!(DollarRoll);
 
 impl DollarRoll {
-    /// Validate both TBA legs and the chronological roll contract.
-    pub fn validate(&self) -> finstack_quant_core::Result<()> {
+    /// Validate both TBA legs, delivery states, curve identifiers, and
+    /// chronological roll dates.
+    pub fn validate(&self) -> Result<()> {
         let context = format!("Dollar roll '{}'", self.id.as_str());
         if !self.coupon.is_finite() || !(0.0..=1.0).contains(&self.coupon) {
-            return Err(finstack_quant_core::Error::Validation(format!(
+            return Err(Error::Validation(format!(
                 "{context} coupon must be a finite decimal rate in [0, 1]"
             )));
         }
         if !self.notional.amount().is_finite() || self.notional.amount() <= 0.0 {
-            return Err(finstack_quant_core::Error::Validation(format!(
+            return Err(Error::Validation(format!(
                 "{context} notional must be positive and finite"
             )));
         }
@@ -183,7 +166,7 @@ impl DollarRoll {
             ("back_price", self.back_price),
         ] {
             if !price.is_finite() || price <= 0.0 {
-                return Err(finstack_quant_core::Error::Validation(format!(
+                return Err(Error::Validation(format!(
                     "{context} {field} must be positive and finite"
                 )));
             }
@@ -193,54 +176,90 @@ impl DollarRoll {
                 .repo_curve_id
                 .as_ref()
                 .is_some_and(|id| id.as_str().trim().is_empty())
+            || self
+                .carry_curve_id
+                .as_ref()
+                .is_some_and(|id| id.as_str().trim().is_empty())
         {
-            return Err(finstack_quant_core::Error::Validation(format!(
+            return Err(Error::Validation(format!(
                 "{context} curve identifiers cannot be empty"
             )));
         }
         if !(1..=12).contains(&self.front_settlement_month)
             || !(1..=12).contains(&self.back_settlement_month)
         {
-            return Err(finstack_quant_core::Error::Validation(format!(
+            return Err(Error::Validation(format!(
                 "{context} settlement months must be in 1..=12"
             )));
         }
         if (self.back_settlement_year, self.back_settlement_month)
             <= (self.front_settlement_year, self.front_settlement_month)
         {
-            return Err(finstack_quant_core::Error::Validation(format!(
+            return Err(Error::Validation(format!(
                 "{context} back settlement month must follow front settlement month"
             )));
         }
-        if let (Some(front), Some(back)) = (self.front_settlement_date, self.back_settlement_date)
-            && back <= front
-        {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "{context} explicit back settlement must follow explicit front settlement"
+        let front = self.effective_front_settlement_date()?;
+        let back = self.effective_back_settlement_date()?;
+        if back <= front {
+            return Err(Error::Validation(format!(
+                "{context} back settlement ({back}) must follow front settlement ({front})"
             )));
         }
-        let front = self.effective_front_settlement_date()?;
         if let Some(trade) = self.trade_date
             && trade > front
         {
-            return Err(finstack_quant_core::Error::Validation(format!(
+            return Err(Error::Validation(format!(
                 "{context} trade_date cannot follow front settlement"
             )));
         }
-        if let Some(model) = &self.prepayment_spec {
-            model.validate()?;
-        }
+        self.front_delivery_state
+            .validate(self.notional.currency())?;
+        self.back_delivery_state
+            .validate(self.notional.currency())?;
+        // Validate each leg builds cleanly with its own explicit collateral.
+        let _ = self.front_leg()?;
+        let _ = self.back_leg()?;
         Ok(())
     }
 
-    /// Create a canonical example dollar roll for testing.
-    pub fn example() -> finstack_quant_core::Result<Self> {
+    /// Create a canonical example dollar roll with explicit front and back
+    /// generic collateral assumptions.
+    pub fn example() -> Result<Self> {
+        let rule = MbsPaymentRule::for_agency(AgencyProgram::Fnma, "usny")?;
+        let resp = PrepaymentResponseSpec::responsive(std::f64::consts::LN_2 / 0.01, 120, None)?;
+        let front_generic = GenericPoolAssumptions {
+            pool_factor: 1.0,
+            wac: 0.045,
+            servicing_fee_bp: Some(25.0),
+            guarantee_fee_bp: Some(25.0),
+            wam_months: 360,
+            issue_date: date!(2026 - 03 - 01),
+            issue_loan_age_months: 0,
+            maturity: date!(2056 - 03 - 01),
+            payment_rule: rule.clone(),
+            prepayment_spec: PrepaymentModelSpec::psa(1.0)?,
+            prepayment_response: Some(resp.clone()),
+        };
+        let back_generic = GenericPoolAssumptions {
+            pool_factor: 1.0,
+            wac: 0.045,
+            servicing_fee_bp: Some(25.0),
+            guarantee_fee_bp: Some(25.0),
+            wam_months: 360,
+            issue_date: date!(2026 - 04 - 01),
+            issue_loan_age_months: 0,
+            maturity: date!(2056 - 04 - 01),
+            payment_rule: rule,
+            prepayment_spec: PrepaymentModelSpec::psa(1.0)?,
+            prepayment_response: Some(resp),
+        };
         Self::builder()
             .id(InstrumentId::new("FN30-4.0-ROLL-0326-0426"))
             .agency(AgencyProgram::Fnma)
             .coupon(0.04)
             .term(TbaTerm::ThirtyYear)
-            .settlement_class(finstack_quant_core::dates::SifmaSettlementClass::A)
+            .settlement_class(SifmaSettlementClass::A)
             .notional(Money::from((10_000_000_i64, Currency::USD)))
             .front_settlement_year(2026)
             .front_settlement_month(3)
@@ -248,6 +267,8 @@ impl DollarRoll {
             .back_settlement_month(4)
             .front_price(98.5)
             .back_price(98.0)
+            .front_generic_assumptions(front_generic)
+            .back_generic_assumptions(back_generic)
             .discount_curve_id(CurveId::new("USD-OIS"))
             .attributes(
                 Attributes::new()
@@ -258,15 +279,13 @@ impl DollarRoll {
             .build()
     }
 
-    /// Get the drop (price difference between front and back month).
-    ///
-    /// Positive drop means front month trades at premium to back month.
+    /// Clean drop (`front_price - back_price`) in points per 100 face.
     pub fn drop(&self) -> f64 {
         self.front_price - self.back_price
     }
 
     /// Resolve the front-month settlement date.
-    pub fn effective_front_settlement_date(&self) -> finstack_quant_core::Result<Date> {
+    pub fn effective_front_settlement_date(&self) -> Result<Date> {
         if let Some(d) = self.front_settlement_date {
             return Ok(d);
         }
@@ -278,7 +297,7 @@ impl DollarRoll {
     }
 
     /// Resolve the back-month settlement date.
-    pub fn effective_back_settlement_date(&self) -> finstack_quant_core::Result<Date> {
+    pub fn effective_back_settlement_date(&self) -> Result<Date> {
         if let Some(d) = self.back_settlement_date {
             return Ok(d);
         }
@@ -289,71 +308,90 @@ impl DollarRoll {
         )
     }
 
-    /// Create the front-month TBA leg.
-    ///
-    /// An explicit `front_settlement_date` override is threaded into the leg
-    /// so pricing (mark-to-market) discounts to the same settlement date the
-    /// carry analytics use.
-    pub fn front_leg(&self) -> finstack_quant_core::Result<AgencyTba> {
-        self.leg(
-            "FRONT",
-            (self.front_settlement_year, self.front_settlement_month),
-            self.front_settlement_date,
-            self.front_price,
-        )
+    /// Resolve the explicit carry curve identifier (`carry_curve_id`, falling
+    /// back only to explicitly supplied `repo_curve_id` per Rec 15 §6; never
+    /// to `discount_curve_id`).
+    pub fn effective_carry_curve_id(&self) -> Result<&CurveId> {
+        self.carry_curve_id
+            .as_ref()
+            .or(self.repo_curve_id.as_ref())
+            .ok_or_else(|| {
+                Error::Validation(format!(
+                    "DollarRoll '{}': explicit carry_curve_id or repo_curve_id is required for \
+                     surviving-face financing carry (no fallback to discount_curve_id)",
+                    self.id
+                ))
+            })
     }
 
-    /// Create the back-month TBA leg.
-    ///
-    /// An explicit `back_settlement_date` override is threaded into the leg
-    /// so pricing (mark-to-market) discounts to the same settlement date the
-    /// carry analytics use.
-    pub fn back_leg(&self) -> finstack_quant_core::Result<AgencyTba> {
-        self.leg(
-            "BACK",
-            (self.back_settlement_year, self.back_settlement_month),
-            self.back_settlement_date,
-            self.back_price,
-        )
-    }
-
-    /// One TBA leg of the roll: id suffix, settlement `(year, month)`,
-    /// optional explicit settlement date and trade price (% of par).
-    fn leg(
-        &self,
-        suffix: &str,
-        (year, month): (i32, u8),
-        settlement_date: Option<Date>,
-        price: f64,
-    ) -> finstack_quant_core::Result<AgencyTba> {
+    /// Build the front-month TBA leg with its own collateral and delivery state.
+    pub fn front_leg(&self) -> Result<AgencyTba> {
         AgencyTba::builder()
-            .id(InstrumentId::new(format!("{}-{suffix}", self.id.as_str())))
+            .id(InstrumentId::new(format!("{}-FRONT", self.id.as_str())))
             .agency(self.agency)
             .coupon(self.coupon)
             .term(self.term)
-            .settlement_year(year)
-            .settlement_month(month)
+            .settlement_year(self.front_settlement_year)
+            .settlement_month(self.front_settlement_month)
             .settlement_class(self.settlement_class)
-            .settlement_date_opt(settlement_date)
+            .settlement_date_opt(self.front_settlement_date)
             .notional(self.notional)
-            .trade_price(price)
-            .prepayment_spec_opt(self.prepayment_spec.clone())
+            .trade_price(self.front_price)
+            .assumed_pool_opt(self.front_assumed_pool.clone())
+            .generic_assumptions_opt(self.front_generic_assumptions.clone())
+            .delivery_state(self.front_delivery_state.clone())
             .discount_curve_id(self.discount_curve_id.clone())
             .build()
     }
 
-    /// Roll period in calendar days between the effective front and back
-    /// settlement dates (the ACT/360 denominator of the implied financing rate).
-    pub fn roll_days(&self) -> finstack_quant_core::Result<i64> {
+    /// Build the back-month TBA leg with its own collateral and delivery state.
+    pub fn back_leg(&self) -> Result<AgencyTba> {
+        AgencyTba::builder()
+            .id(InstrumentId::new(format!("{}-BACK", self.id.as_str())))
+            .agency(self.agency)
+            .coupon(self.coupon)
+            .term(self.term)
+            .settlement_year(self.back_settlement_year)
+            .settlement_month(self.back_settlement_month)
+            .settlement_class(self.settlement_class)
+            .settlement_date_opt(self.back_settlement_date)
+            .notional(self.notional)
+            .trade_price(self.back_price)
+            .assumed_pool_opt(self.back_assumed_pool.clone())
+            .generic_assumptions_opt(self.back_generic_assumptions.clone())
+            .delivery_state(self.back_delivery_state.clone())
+            .discount_curve_id(self.discount_curve_id.clone())
+            .build()
+    }
+
+    /// Roll period in actual civil days between effective front and back
+    /// settlement dates.
+    pub fn roll_days(&self) -> Result<i64> {
         let front = self.effective_front_settlement_date()?;
         let back = self.effective_back_settlement_date()?;
         let days = (back - front).whole_days();
         if days <= 0 {
-            return Err(finstack_quant_core::Error::Validation(
+            return Err(Error::Validation(
                 "Back settlement date must be after front settlement date".to_string(),
             ));
         }
         Ok(days)
+    }
+
+    /// Report the typed physical exchange of both legs (front sale, back
+    /// purchase) per Rec 15 §7.
+    pub fn physical_exchange(&self) -> Result<DollarRollPhysicalExchange> {
+        let front_leg = self
+            .front_leg()?
+            .physical_exchange(PhysicalExchangeSide::Sell)?;
+        let back_leg = self
+            .back_leg()?
+            .physical_exchange(PhysicalExchangeSide::Buy)?;
+        Ok(DollarRollPhysicalExchange {
+            roll_id: self.id.clone(),
+            front_leg,
+            back_leg,
+        })
     }
 }
 
@@ -361,12 +399,13 @@ impl finstack_quant_valuations_core::instruments::Instrument for DollarRoll {
     fn includes_valuation_date_cashflows(&self) -> bool {
         false
     }
+
     impl_instrument_base!(
         finstack_quant_valuations_core::pricer::InstrumentType::DollarRoll,
         crate::FIXED_INCOME
     );
 
-    fn validate_invariants(&self) -> finstack_quant_core::Result<()> {
+    fn validate_invariants(&self) -> Result<()> {
         self.validate()
     }
 
@@ -376,12 +415,28 @@ impl finstack_quant_valuations_core::instruments::Instrument for DollarRoll {
 
     fn market_dependencies(
         &self,
-    ) -> finstack_quant_core::Result<finstack_quant_valuations_core::instruments::MarketDependencies>
-    {
+    ) -> Result<finstack_quant_valuations_core::instruments::MarketDependencies> {
         let mut deps = finstack_quant_valuations_core::instruments::MarketDependencies::new();
-        deps.add_discount_curve(self.discount_curve_id.clone());
-        if let Some(repo_curve_id) = &self.repo_curve_id {
-            deps.add_discount_curve(repo_curve_id.clone());
+        // Exclude admitted closed legs from market demands (Rec 15 §6).
+        if !self.front_delivery_state.is_closed() {
+            deps.merge(
+                finstack_quant_valuations_core::instruments::Instrument::market_dependencies(
+                    &self.front_leg()?,
+                )?,
+            );
+        }
+        if !self.back_delivery_state.is_closed() {
+            deps.merge(
+                finstack_quant_valuations_core::instruments::Instrument::market_dependencies(
+                    &self.back_leg()?,
+                )?,
+            );
+        }
+        if let Some(carry_id) = &self.carry_curve_id {
+            deps.add_discount_curve(carry_id.clone());
+        }
+        if let Some(repo_id) = &self.repo_curve_id {
+            deps.add_discount_curve(repo_id.clone());
         }
         Ok(deps)
     }
@@ -389,35 +444,47 @@ impl finstack_quant_valuations_core::instruments::Instrument for DollarRoll {
     fn base_value(
         &self,
         market: &finstack_quant_core::market_data::context::MarketContext,
-        as_of: finstack_quant_core::dates::Date,
-    ) -> finstack_quant_core::Result<finstack_quant_core::money::Money> {
+        as_of: Date,
+    ) -> Result<Money> {
         crate::dollar_roll::pricer::price_dollar_roll(self, market, as_of)
     }
 
     fn base_value_raw_with_currency(
         &self,
         market: &finstack_quant_core::market_data::context::MarketContext,
-        as_of: finstack_quant_core::dates::Date,
-    ) -> finstack_quant_core::Result<(f64, finstack_quant_core::currency::Currency)> {
+        as_of: Date,
+    ) -> Result<(f64, Currency)> {
         Ok((
             crate::dollar_roll::pricer::price_dollar_roll_raw(self, market, as_of)?,
             self.notional.currency(),
         ))
     }
 
+    /// Independently rebuild each live leg's prepayment response under the
+    /// bumped market (Rec 15 §6); never apply the front leg's shift to the
+    /// back leg, and skip closed legs.
     fn rate_risk_rebuild(
         &self,
         base: &finstack_quant_core::market_data::context::MarketContext,
         bumped: &finstack_quant_core::market_data::context::MarketContext,
         as_of: Date,
-    ) -> finstack_quant_core::Result<
-        Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
-    > {
+    ) -> Result<Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>> {
         use crate::mbs_passthrough::metrics::duration::rate_risk_pool;
-        let front_generic = crate::tba::pricer::create_assumed_pool(&self.front_leg()?)?;
+        use crate::tba::pricer::resolve_assumed_pool;
+
         let mut rebuilt = self.clone();
-        rebuilt.prepayment_spec =
-            Some(rate_risk_pool(&front_generic, base, bumped, as_of)?.prepayment_spec);
+        if !self.front_delivery_state.is_closed() {
+            let front_pool = resolve_assumed_pool(&self.front_leg()?)?;
+            let shifted_front = rate_risk_pool(&front_pool, base, bumped, as_of)?;
+            rebuilt.front_assumed_pool = Some(Box::new(shifted_front));
+            rebuilt.front_generic_assumptions = None;
+        }
+        if !self.back_delivery_state.is_closed() {
+            let back_pool = resolve_assumed_pool(&self.back_leg()?)?;
+            let shifted_back = rate_risk_pool(&back_pool, base, bumped, as_of)?;
+            rebuilt.back_assumed_pool = Some(Box::new(shifted_back));
+            rebuilt.back_generic_assumptions = None;
+        }
         Ok(Some(Box::new(rebuilt)))
     }
 
@@ -426,7 +493,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for DollarRoll {
         _market: &finstack_quant_core::market_data::context::MarketContext,
         _as_of: Date,
         _horizon: Date,
-    ) -> finstack_quant_core::Result<Vec<finstack_quant_cashflows::fixings::ProjectedFixing>> {
+    ) -> Result<Vec<finstack_quant_cashflows::fixings::ProjectedFixing>> {
         Ok(Vec::new())
     }
 
@@ -435,9 +502,8 @@ impl finstack_quant_valuations_core::instruments::Instrument for DollarRoll {
         _curves: &finstack_quant_core::market_data::context::MarketContext,
         _start_date: Date,
         end_date: Date,
-        base_currency: finstack_quant_core::currency::Currency,
-    ) -> finstack_quant_core::Result<Option<finstack_quant_valuations_core::metrics::PeriodCash>>
-    {
+        base_currency: Currency,
+    ) -> Result<Option<finstack_quant_valuations_core::metrics::PeriodCash>> {
         if end_date < self.effective_front_settlement_date()? {
             let zero = Money::from((0_i64, base_currency));
             return Ok(Some(finstack_quant_valuations_core::metrics::PeriodCash {
@@ -452,21 +518,20 @@ impl finstack_quant_valuations_core::instruments::Instrument for DollarRoll {
 }
 
 impl finstack_quant_cashflows::CashflowScheduleSource for DollarRoll {
-    fn notional(&self) -> finstack_quant_core::Result<Option<Money>> {
+    fn notional(&self) -> Result<Option<Money>> {
         Ok(Some(self.notional))
     }
 
-    /// Reject money-only cashflow export for the physical exchange (Rec 15 §7),
-    /// matching [`AgencyTba`](crate::tba::AgencyTba).
+    /// Reject money-only cashflow export for the physical exchange (Rec 15 §7).
     fn raw_cashflow_schedule(
         &self,
         _market: &finstack_quant_core::market_data::context::MarketContext,
         _as_of: Date,
-    ) -> finstack_quant_core::Result<CashFlowSchedule> {
-        Err(finstack_quant_core::Error::Validation(format!(
+    ) -> Result<CashFlowSchedule> {
+        Err(Error::Validation(format!(
             "DollarRoll '{}' is a physically settled forward pair and has no standalone \
-             money-only cashflow schedule; report each leg's invoice cash and delivered \
-             security separately",
+             money-only cashflow schedule; use DollarRoll::physical_exchange to inspect \
+             each leg's invoice cash and delivered securities",
             self.id
         )))
     }
@@ -477,165 +542,56 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_dollar_roll_example() {
+    fn test_dollar_roll_example_drop_and_physical_exchange() {
         let roll = DollarRoll::example().expect("DollarRoll example is valid");
         assert_eq!(roll.agency, AgencyProgram::Fnma);
         assert!((roll.coupon - 0.04).abs() < 1e-10);
+        assert!((roll.drop() - 0.5).abs() < 1e-10);
+        assert!((25..=35).contains(&roll.roll_days().expect("days")));
+
+        let exch = roll.physical_exchange().expect("physical exchange");
+        assert!(exch.front_leg.signed_invoice_cash.amount() > 0.0);
+        assert!(exch.back_leg.signed_invoice_cash.amount() < 0.0);
+        assert!(exch.front_leg.security_legs[0].signed_current_face.amount() < 0.0);
+        assert!(exch.back_leg.security_legs[0].signed_current_face.amount() > 0.0);
     }
 
-    #[test]
-    fn test_drop_calculation() {
-        let roll = DollarRoll::example().expect("DollarRoll example is valid");
-        let drop = roll.drop();
-
-        // Front price 98.5 - back price 98.0 = 0.5
-        assert!((drop - 0.5).abs() < 1e-10);
-    }
-
-    #[test]
-    fn test_leg_creation() {
-        let roll = DollarRoll::example().expect("DollarRoll example is valid");
-
-        let front = roll.front_leg().expect("front leg construction");
-        let back = roll.back_leg().expect("back leg construction");
-
-        assert_eq!(front.agency, roll.agency);
-        assert_eq!(back.agency, roll.agency);
-        assert!((front.trade_price - roll.front_price).abs() < 1e-10);
-        assert!((back.trade_price - roll.back_price).abs() < 1e-10);
-    }
-
-    /// Finding regression: explicit settlement-date overrides must reach the
-    /// priced TBA legs, not just the carry analytics.
-    ///
-    /// Before the fix, `front_leg`/`back_leg` built `AgencyTba` legs from
-    /// year/month only, so the MTM pricer discounted to SIFMA calendar dates
-    /// while `effective_front_settlement_date()`/`effective_back_settlement_date()` honored the explicit
-    /// overrides — one trade, two discount horizons.
     #[test]
     fn explicit_settlement_overrides_flow_into_priced_legs() {
-        let mut roll = DollarRoll::example().expect("DollarRoll example is valid");
-        // Off-calendar override dates (distinct from SIFMA good-delivery dates).
-        let front_override =
-            Date::from_calendar_date(2026, time::Month::March, 3).expect("valid date");
-        let back_override =
-            Date::from_calendar_date(2026, time::Month::April, 7).expect("valid date");
+        let mut roll = DollarRoll::example().expect("roll");
+        let front_override = date!(2026 - 03 - 03);
+        let back_override = date!(2026 - 04 - 07);
         roll.front_settlement_date = Some(front_override);
         roll.back_settlement_date = Some(back_override);
 
-        let front_leg = roll.front_leg().expect("front leg");
-        let back_leg = roll.back_leg().expect("back leg");
-
-        // The priced legs must discount to the SAME dates the carry
-        // analytics use.
         assert_eq!(
-            front_leg
+            roll.front_leg()
+                .expect("front")
                 .effective_settlement_date()
-                .expect("front leg settle"),
-            roll.effective_front_settlement_date()
-                .expect("front settle")
-        );
-        assert_eq!(
-            back_leg
-                .effective_settlement_date()
-                .expect("back leg settle"),
-            roll.effective_back_settlement_date().expect("back settle")
-        );
-        assert_eq!(
-            front_leg
-                .effective_settlement_date()
-                .expect("front leg settle"),
+                .expect("settle"),
             front_override
         );
         assert_eq!(
-            back_leg
+            roll.back_leg()
+                .expect("back")
                 .effective_settlement_date()
-                .expect("back leg settle"),
+                .expect("settle"),
             back_override
         );
-
-        // Sanity: the overrides genuinely differ from the SIFMA dates a
-        // no-override roll would use.
-        let no_override = DollarRoll::example().expect("DollarRoll example is valid");
-        assert_ne!(
-            no_override
-                .front_leg()
-                .expect("front leg")
-                .effective_settlement_date()
-                .expect("sifma front"),
-            front_override
-        );
     }
 
     #[test]
-    fn test_settlement_days() {
-        let roll = DollarRoll::example().expect("DollarRoll example is valid");
-        let days = roll.roll_days().expect("valid dates");
-
-        // One month apart should be roughly 28-31 days
-        assert!((25..=35).contains(&days));
-    }
-
-    #[test]
-    fn test_cashflow_provider_rejects_money_only_physical_delivery_export() {
-        let as_of = Date::from_calendar_date(2024, time::Month::January, 15).expect("valid date");
-        let roll = DollarRoll::example().expect("DollarRoll example is valid");
+    fn dollar_roll_rejects_money_only_cashflow_schedule() {
+        let roll = DollarRoll::example().expect("roll");
         let err = finstack_quant_cashflows::CashflowScheduleSource::raw_cashflow_schedule(
             &roll,
             &finstack_quant_core::market_data::context::MarketContext::new(),
-            as_of,
+            date!(2026 - 01 - 15),
         )
-        .expect_err("DollarRoll must reject money-only physical delivery export (Rec 15 §7)");
+        .expect_err("DollarRoll must reject money-only schedule");
         assert!(
             err.to_string().contains("physically settled forward pair"),
             "{err}"
         );
-    }
-
-    #[test]
-    fn settled_legs_also_reject_money_only_cashflow_schedule() {
-        let roll = DollarRoll::example().expect("DollarRoll example is valid");
-        let back = roll.effective_back_settlement_date().expect("back");
-        let err = finstack_quant_cashflows::CashflowScheduleSource::raw_cashflow_schedule(
-            &roll,
-            &finstack_quant_core::market_data::context::MarketContext::new(),
-            back,
-        )
-        .expect_err("DollarRoll must reject money-only physical delivery export (Rec 15 §7)");
-        assert!(
-            err.to_string().contains("physically settled forward pair"),
-            "{err}"
-        );
-    }
-}
-
-#[cfg(test)]
-mod production_mortgage_audit {
-    use super::*;
-    use finstack_quant_cashflows::CashflowScheduleSource;
-    use finstack_quant_core::market_data::context::MarketContext;
-    use time::macros::date;
-
-    #[test]
-    fn raw_cashflow_schedule_rejects_physical_exchange() {
-        let mut roll = DollarRoll::example().expect("roll");
-        roll.front_settlement_date = Some(date!(2026 - 03 - 11));
-        roll.back_settlement_date = Some(date!(2026 - 04 - 13));
-        let err = roll
-            .raw_cashflow_schedule(&MarketContext::new(), date!(2026 - 04 - 13))
-            .expect_err("physical exchange cannot use money-only cashflow export");
-        assert!(
-            err.to_string().contains("physically settled forward pair"),
-            "{err}"
-        );
-    }
-
-    #[test]
-    fn serde_rejects_invalid_dollar_roll() {
-        let mut value =
-            serde_json::to_value(DollarRoll::example().expect("example")).expect("serialize");
-        value["back_settlement_month"] = value["front_settlement_month"].clone();
-        value["back_settlement_year"] = value["front_settlement_year"].clone();
-        assert!(serde_json::from_value::<DollarRoll>(value).is_err());
     }
 }

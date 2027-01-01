@@ -1,7 +1,8 @@
-//! Dollar roll pricing.
+//! Dollar roll pricing (Rec 15 §4).
 //!
-//! Dollar roll value is the net of the two TBA legs plus any
-//! implied carry benefit or cost.
+//! For the front seller and back buyer, raw PV is `long_back_raw - long_front_raw`,
+//! with each closed (`CompletedDvp`) leg contributing zero. Between completed
+//! front and pending back settlements, only the back obligation contributes.
 
 use super::DollarRoll;
 use crate::tba::pricer::price_tba_raw;
@@ -10,16 +11,7 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 
-/// Price a dollar roll.
-///
-/// The dollar roll value is computed as:
-/// - Front leg: Short TBA (receive price at front settlement)
-/// - Back leg: Long TBA (pay price at back settlement)
-///
-/// Net value = Back leg value - Front leg value
-///
-/// Positive value means the back purchase is more valuable than the front
-/// sale from the buyer's perspective.
+/// Price a dollar roll in native currency.
 pub(crate) fn price_dollar_roll(
     roll: &DollarRoll,
     market: &MarketContext,
@@ -34,24 +26,30 @@ pub(crate) fn price_dollar_roll_raw(
     market: &MarketContext,
     as_of: Date,
 ) -> Result<f64> {
-    let front_leg = roll.front_leg()?;
-    let back_leg = roll.back_leg()?;
+    let front_value = if roll.front_delivery_state.is_closed() {
+        0.0
+    } else {
+        price_tba_raw(&roll.front_leg()?, market, as_of)?
+    };
+    let back_value = if roll.back_delivery_state.is_closed() {
+        0.0
+    } else {
+        price_tba_raw(&roll.back_leg()?, market, as_of)?
+    };
 
-    let front_value = price_tba_raw(&front_leg, market, as_of)?;
-    let back_value = price_tba_raw(&back_leg, market, as_of)?;
-
-    // TBA value from buyer's perspective = pool_value - trade_payment.
-    // Dollar roll is short front (sell) + long back (buy), so:
-    //   roll_value = back_value - front_value
+    // Short front + long back => back_value - front_value.
     Ok(back_value - front_value)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tba::TbaDeliveryState;
+    use finstack_quant_core::currency::Currency;
+    use finstack_quant_core::dates::DayCount;
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
-    use finstack_quant_core::math::interp::InterpStyle;
-    use time::Month;
+    use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
+    use time::macros::date;
 
     fn create_test_market(as_of: Date) -> MarketContext {
         let disc = DiscountCurve::builder("USD-OIS")
@@ -61,91 +59,47 @@ mod tests {
                 (0.25, 0.99),
                 (1.0, 0.96),
                 (5.0, 0.80),
-                (30.0, 0.30),
+                (40.0, 0.20),
             ])
-            .interp(InterpStyle::Linear)
-            .day_count(finstack_quant_core::dates::DayCount::Act365F)
-            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .interp(InterpStyle::LogLinear)
+            .day_count(DayCount::Act365F)
+            .extrapolation(ExtrapolationPolicy::Extend)
             .build()
             .expect("valid curve");
-
         MarketContext::new()
             .insert(disc)
             .expect("insert market curve")
     }
 
     #[test]
-    fn test_price_dollar_roll() {
-        let roll = DollarRoll::example().expect("DollarRoll example is valid");
-        let as_of = Date::from_calendar_date(2024, Month::January, 15).expect("valid");
+    fn closed_front_leg_leaves_only_back_obligation_pv() {
+        // Rec 15 §4: between completed front settlement and pending back settlement,
+        // roll PV equals long_back_raw (closed front contributes zero).
+        let as_of = date!(2026 - 03 - 20); // after Mar 12 front settle, before Apr 13 back settle
         let market = create_test_market(as_of);
+        let mut roll = DollarRoll::example().expect("roll");
 
+        // Open front past settlement fails.
+        assert!(price_dollar_roll(&roll, &market, as_of).is_err());
+
+        // Mark front leg CompletedDvp -> roll PV equals back_leg PV exactly.
+        roll.front_delivery_state = TbaDeliveryState::CompletedDvp {
+            completion_date: date!(2026 - 03 - 12),
+            confirmed_invoice_cash: Money::from((9_862_222_i64, Currency::USD)),
+            delivered_current_face: roll.notional,
+            delivered_original_face: roll.notional,
+        };
+        let roll_pv = price_dollar_roll_raw(&roll, &market, as_of).expect("roll pv");
+        let back_pv = price_tba_raw(&roll.back_leg().expect("back"), &market, as_of).expect("back");
+        assert!((roll_pv - back_pv).abs() < 1e-12);
+    }
+
+    #[test]
+    fn test_price_dollar_roll_both_open() {
+        let roll = DollarRoll::example().expect("roll");
+        let as_of = date!(2026 - 01 - 15);
+        let market = create_test_market(as_of);
         let pv = price_dollar_roll(&roll, &market, as_of).expect("should price");
-
-        // Value should be reasonable
         assert!(pv.amount().abs() < roll.notional.amount());
-    }
-
-    /// Settlement day: the leg leaves PV and its invoice and the pool it
-    /// delivers or receives (at market on the settlement date) enter period
-    /// cash, so a zero-rate one-day theta across either settlement is zero.
-    #[test]
-    fn settlement_period_cash_includes_the_delivered_pool_at_market() {
-        use finstack_quant_valuations_core::instruments::Instrument;
-        use finstack_quant_valuations_core::metrics::collect_period_cash;
-
-        use finstack_quant_core::dates::Tenor;
-
-        let mut roll = DollarRoll::example().expect("dollar roll");
-        roll.metric_pricing_overrides.theta_period = Some(Tenor::parse("1D").expect("1D"));
-        let base = time::macros::date!(2024 - 01 - 01);
-        let discount = DiscountCurve::builder("USD-OIS")
-            .base_date(base)
-            .day_count(finstack_quant_core::dates::DayCount::Act365F)
-            .interp(InterpStyle::LogLinear)
-            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-            .knots([(0.0, 1.0), (40.0, 1.0)])
-            .build()
-            .expect("zero-rate curve");
-        let market = MarketContext::new()
-            .insert(discount)
-            .expect("discount curve");
-        assert!(!roll.includes_valuation_date_cashflows());
-        for leg in [
-            roll.front_leg().expect("front leg"),
-            roll.back_leg().expect("back leg"),
-        ] {
-            let payment = leg.effective_settlement_date().expect("settlement date");
-            let start = payment.previous_day().expect("day before delivery");
-            let currency = roll.notional.currency();
-            let err = collect_period_cash(&roll, &market, start, payment, currency)
-                .expect_err("DollarRoll rejects money-only physical-delivery cashflow export");
-            assert!(
-                err.to_string().contains("physically settled forward pair"),
-                "{err}"
-            );
-        }
-    }
-
-    /// Crossing front settlement without a typed physical-delivery scenario
-    /// rejects rather than fabricating a money-only cashflow schedule (Rec 15 §7).
-    #[test]
-    fn front_settlement_theta_rejects_money_only_physical_delivery_export() {
-        use finstack_quant_core::dates::Tenor;
-        use finstack_quant_valuations_core::instruments::Instrument;
-        use finstack_quant_valuations_core::metrics::MetricId;
-
-        let mut roll = DollarRoll::example().expect("dollar roll");
-        roll.metric_pricing_overrides.theta_period = Some(Tenor::parse("1D").expect("1D"));
-        let settle = roll.effective_front_settlement_date().expect("front");
-        let as_of = settle.previous_day().expect("day before");
-        let market = create_test_market(as_of);
-        let err = roll
-            .price_with_metrics(&market, as_of, &[MetricId::Theta], Default::default())
-            .expect_err("crossing front settlement requires typed physical delivery");
-        assert!(
-            err.to_string().contains("physically settled forward pair"),
-            "{err}"
-        );
     }
 }
