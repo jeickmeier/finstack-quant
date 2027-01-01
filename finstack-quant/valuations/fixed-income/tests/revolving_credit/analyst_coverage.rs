@@ -46,8 +46,16 @@ fn market() -> MarketContext {
         .expect("insert market curve")
 }
 
+fn mc_overrides()
+-> finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides {
+    finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
+        .with_mc_paths(16)
+        .with_mc_antithetic(false)
+        .with_mc_seed_scenario("base")
+}
+
 fn seasoned(draw_repay_spec: DrawRepaySpec) -> RevolvingCredit {
-    RevolvingCredit::builder()
+    let mut builder = RevolvingCredit::builder()
         .id("RC-ANCHOR".into())
         .commitment(usd(10_000_000.0))
         .drawn(usd(4_000_000.0))
@@ -61,12 +69,16 @@ fn seasoned(draw_repay_spec: DrawRepaySpec) -> RevolvingCredit {
         .frequency(Tenor::quarterly())
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .fees(RevolvingCreditFees::flat(50.0, 0.0, 0.0).expect("fees"))
-        .draw_repay_spec(draw_repay_spec)
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.4)
         .business_day_convention(
             finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        );
+    if matches!(draw_repay_spec, DrawRepaySpec::Stochastic(_)) {
+        builder = builder.instrument_pricing_overrides(mc_overrides());
+    }
+    builder
+        .draw_repay_spec(draw_repay_spec)
         .build()
         .expect("facility")
 }
@@ -142,27 +154,62 @@ fn drawn_amount_is_the_anchor_balance_in_both_modes() {
     );
 }
 
-/// A deterministic event dated on or before the valuation date would be
-/// replayed on top of a balance that already includes it, so the engine
-/// rejects it and names the date.
+/// Record 10 §1: deterministic events on or before `issue_date` are rejected,
+/// while historical events in `(issue_date, as_of]` replay from `issue_date`
+/// into the live opening balance at `as_of` (and future events after `as_of`
+/// move the balance forward on their dates).
 #[test]
 fn deterministic_event_on_or_before_the_valuation_date_is_rejected() {
-    let facility = seasoned(DrawRepaySpec::Deterministic(vec![DrawRepayEvent {
+    // Event on or before issue_date is rejected at construction.
+    let on_issue = RevolvingCredit::builder()
+        .id("RC-ON-ISSUE".into())
+        .commitment(usd(10_000_000.0))
+        .drawn(usd(4_000_000.0))
+        .issue_date(COMMITMENT)
+        .maturity(MATURITY)
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(7, 2),
+        })
+        .day_count(DayCount::Act360)
+        .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
+        .frequency(Tenor::quarterly())
+        .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
+        .fees(RevolvingCreditFees::flat(50.0, 0.0, 0.0).expect("fees"))
+        .draw_repay_spec(DrawRepaySpec::Deterministic(vec![DrawRepayEvent {
+            date: COMMITMENT,
+            amount: usd(2_000_000.0),
+            is_draw: true,
+        }]))
+        .discount_curve_id("USD-OIS".into())
+        .recovery_rate(0.4)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
+        .build();
+    assert!(
+        on_issue.is_err(),
+        "event on or before issue_date must be rejected"
+    );
+
+    // Historical event in `(issue_date, as_of]` replays from `issue_date`:
+    // 4M opening + 2M historical draw on 2024-06-15 => 6M live balance at AS_OF.
+    let historical = seasoned(DrawRepaySpec::Deterministic(vec![DrawRepayEvent {
         date: date!(2024 - 06 - 15),
         amount: usd(2_000_000.0),
         is_draw: true,
     }]));
-    let err = facility
-        .value(&market(), AS_OF)
-        .expect_err("pre-valuation event must be rejected")
-        .to_string();
+    let (_, util_hist, avail_hist) = metrics(&historical, ModelKey::Discounting);
     assert!(
-        err.contains("2024-06-15") && err.contains("anchor"),
-        "error should name the event date and the anchor: {err}"
+        (util_hist - 0.6).abs() < 1e-12,
+        "historical draw must replay into live utilization 0.6, got {util_hist}"
+    );
+    assert!(
+        (avail_hist - 4_000_000.0).abs() < 1e-6,
+        "historical draw must reduce available capacity to 4M, got {avail_hist}"
     );
 
-    // The same event dated after the valuation date is accepted and moves the
-    // balance forward.
+    // The same event dated after the valuation date leaves utilization at 0.4
+    // on AS_OF and moves the balance forward on 2025-06-15.
     let future = seasoned(DrawRepaySpec::Deterministic(vec![DrawRepayEvent {
         date: date!(2025 - 06 - 15),
         amount: usd(2_000_000.0),
@@ -356,7 +403,7 @@ fn stepped(
     draw_repay_spec: DrawRepaySpec,
     steps: Vec<CommitmentStep>,
 ) -> finstack_quant_core::Result<RevolvingCredit> {
-    RevolvingCredit::builder()
+    let mut builder = RevolvingCredit::builder()
         .id("RC-STEP".into())
         .commitment(usd(10_000_000.0))
         .drawn(usd(drawn))
@@ -370,14 +417,16 @@ fn stepped(
         .frequency(Tenor::quarterly())
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .fees(RevolvingCreditFees::flat(50.0, 0.0, 0.0).expect("fees"))
-        .draw_repay_spec(draw_repay_spec)
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.4)
         .commitment_steps(steps)
         .business_day_convention(
             finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
-        .build()
+        );
+    if matches!(draw_repay_spec, DrawRepaySpec::Stochastic(_)) {
+        builder = builder.instrument_pricing_overrides(mc_overrides());
+    }
+    builder.draw_repay_spec(draw_repay_spec).build()
 }
 
 const STEP_DATE: finstack_quant_core::dates::Date = date!(2026 - 01 - 15);
@@ -452,36 +501,73 @@ fn commitment_step_below_the_drawn_balance_is_rejected() {
     .expect("repayment on the step date makes the schedule feasible");
 }
 
-/// Utilization is drawn over the commitment in force: a zero-volatility
-/// stochastic facility at 50% utilization repays 2M when the commitment
-/// steps from 10M to 6M and repays the remaining 3M at maturity.
+/// Record 11 §2 phased funding on a commitment step:
+/// - Stepping commitment 10M -> 6M while 5M is drawn leaves held `drawn = 5M`
+///   unchanged on `STEP_DATE` (no artificial immediate prepayment) and resets
+///   latent utilization to `5/6`, which then mean-reverts smoothly toward `theta = 0.5`.
+/// - Stepping commitment 10M -> 4M (below held 5M) under `MandatoryPrepayment`
+///   books the mandatory 1M prepayment directly on `STEP_DATE`.
 #[test]
 fn stochastic_utilization_books_the_principal_implied_by_a_commitment_step() {
+    use finstack_quant_valuations_fixed_income::revolving_credit::OveradvancePolicy;
+
     let mut facility =
         stepped(5_000_000.0, zero_vol_stochastic_at(0.5), step_to_6m()).expect("facility");
     facility.instrument_pricing_overrides.model_config.mc_paths = Some(2);
     let (_, result) = super::captured(&facility, &market(), AS_OF);
-    let flows = result.paths[0]
+    let schedule = result.paths[0].schedule.as_ref().expect("schedule");
+    let balances = schedule.outstanding_by_date().expect("balances");
+    let step_bal = balances
+        .iter()
+        .rev()
+        .find(|(d, _)| *d <= STEP_DATE)
+        .expect("balance at step")
+        .1
+        .amount();
+    assert!(
+        (step_bal - 5_000_000.0).abs() < 1e-6,
+        "non-breaching step 10M->6M must leave held drawn 5M unchanged on STEP_DATE, got {step_bal}"
+    );
+    // Subsequent weekly OU drift pulls utilization from 5/6 back toward 0.5,
+    // so terminal repayment is strictly below 5M and above 3M.
+    let terminal = schedule
+        .get_flows()
+        .iter()
+        .find(|cf| cf.get_kind() == CFKind::Notional && cf.get_date() == date!(2027 - 01 - 15))
+        .expect("terminal repayment")
+        .get_amount()
+        .amount();
+    assert!(
+        terminal < 5_000_000.0 && terminal > 3_000_000.0,
+        "expected smooth OU reversion after reset to 5/6, terminal={terminal}"
+    );
+
+    // Breaching step 10M -> 4M with AutoPaydown books a 1M repayment on STEP_DATE.
+    let step_to_4m = vec![CommitmentStep {
+        date: STEP_DATE,
+        amount: usd(4_000_000.0),
+        reduction_fee_bp: rust_decimal_macros::dec!(25),
+    }];
+    let mut breaching =
+        stepped(5_000_000.0, zero_vol_stochastic_at(0.5), step_to_4m).expect("breaching");
+    breaching.overadvance_policy = OveradvancePolicy::AutoPaydown;
+    breaching.instrument_pricing_overrides.model_config.mc_paths = Some(2);
+    let (_, b_res) = super::captured(&breaching, &market(), AS_OF);
+    let b_flows = b_res.paths[0]
         .schedule
         .as_ref()
         .expect("schedule")
-        .get_flows()
-        .to_vec();
-    let notional: Vec<_> = flows
+        .get_flows();
+    let step_prepay = b_flows
         .iter()
-        .filter(|cf| cf.get_kind() == CFKind::Notional)
-        .map(|cf| (cf.get_date(), cf.get_amount().amount()))
-        .collect();
-    assert_eq!(notional.len(), 2, "{notional:?}");
-    let terminal = notional.last().expect("terminal repayment");
-    assert!((terminal.1 - 3_000_000.0).abs() < 1e-6, "{notional:?}");
-    // The commitment-driven change is booked on the step date itself, not
-    // at the period midpoint.
-    let step_leg = notional
-        .iter()
-        .find(|(d, _)| *d == STEP_DATE)
-        .expect("principal leg on the step date");
-    assert!((step_leg.1 - 2_000_000.0).abs() < 1e-6, "{notional:?}");
+        .find(|cf| cf.get_kind() == CFKind::PrePayment && cf.get_date() == STEP_DATE)
+        .expect("mandatory prepayment on STEP_DATE")
+        .get_amount()
+        .amount();
+    assert!(
+        (step_prepay - 1_000_000.0).abs() < 1e-6,
+        "mandatory prepayment must equal 1M, got {step_prepay}"
+    );
 }
 
 fn zero_vol_stochastic_at(target: f64) -> DrawRepaySpec {
@@ -543,7 +629,7 @@ fn with_steps(
 ) -> RevolvingCredit {
     let mut fees = RevolvingCreditFees::flat(50.0, 0.0, 0.0).expect("fees");
     fees.steps = fee_steps;
-    RevolvingCredit::builder()
+    let mut builder = RevolvingCredit::builder()
         .id("RC-MARGIN".into())
         .commitment(usd(10_000_000.0))
         .drawn(usd(5_000_000.0))
@@ -557,13 +643,17 @@ fn with_steps(
         .frequency(Tenor::quarterly())
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .fees(fees)
-        .draw_repay_spec(draw_repay_spec)
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.4)
         .margin_steps(margin_steps)
         .business_day_convention(
             finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        );
+    if matches!(draw_repay_spec, DrawRepaySpec::Stochastic(_)) {
+        builder = builder.instrument_pricing_overrides(mc_overrides());
+    }
+    builder
+        .draw_repay_spec(draw_repay_spec)
         .build()
         .expect("facility")
 }
@@ -734,7 +824,7 @@ fn with_lc(
             bp: rust_decimal::Decimal::from(25),
         },
     ];
-    RevolvingCredit::builder()
+    let mut builder = RevolvingCredit::builder()
         .id("RC-LC".into())
         .commitment(usd(10_000_000.0))
         .drawn(usd(3_000_000.0))
@@ -746,15 +836,17 @@ fn with_lc(
         .frequency(Tenor::quarterly())
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .fees(fees)
-        .draw_repay_spec(draw_repay_spec)
         .discount_curve_id("USD-OIS".into())
         .credit_curve_id_opt(credit.map(Into::into))
         .recovery_rate(0.4)
         .lc_opt(Some(lc))
         .business_day_convention(
             finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
-        .build()
+        );
+    if matches!(draw_repay_spec, DrawRepaySpec::Stochastic(_)) {
+        builder = builder.instrument_pricing_overrides(mc_overrides());
+    }
+    builder.draw_repay_spec(draw_repay_spec).build()
 }
 
 fn flow_amount(
@@ -863,12 +955,12 @@ fn lc_draw_at_default_enters_the_default_leg() {
         facility.value(&m, AS_OF).expect("pv").amount()
     };
     let (no_draw, half) = (value(0.0), value(0.5));
-    // Offline USD PV of quarterly SOFR + 325 bp, fee tiers and
-    // monthly recovery at 5% hazard, 40% recovery and 4% discount.
-    // The half-draw case funds a further $1m on default.
+    // Offline 50-digit Decimal USD PV of quarterly SOFR + 325 bp, fee tiers and
+    // exact continuous open-window recovery (Record 11 §8) at 5% hazard, 40%
+    // recovery and 4% discount. The half-draw case funds a further $1m on default.
     assert!(half < no_draw);
-    assert!((no_draw - 3_196_309.460_316_677).abs() < 1e-6, "{no_draw}");
-    assert!((half - 3_141_399.543_523_512).abs() < 1e-6, "{half}");
+    assert!((no_draw - 3_196_309.485_789_498).abs() < 1e-6, "{no_draw}");
+    assert!((half - 3_141_399.556_259_923).abs() < 1e-6, "{half}");
 }
 
 /// A stochastic utilization path never exceeds `1 − LC / C`.
@@ -1165,8 +1257,12 @@ fn all_in_rate_is_cash_cost_over_time_weighted_drawn_balance() {
         None,
     );
     let rate = quote_metric(&facility, &flat_consistent_market(), MetricId::AllInRate);
-    // (5M × 7% + 5M × 0.5%) / 5M = 7.5%, both legs on ACT/360.
-    assert!((rate - 0.075).abs() < 1e-6, "all-in {rate}");
+    // Record 12 §4: (5M × 7% + 5M × 0.5%) accrued on ACT/360 divided by
+    // 5M funded balance-time on ACT/365F => 0.075 × 365 / 360 = 0.07604166666666667.
+    assert!(
+        (rate - 0.076_041_666_666_666_67).abs() < 1e-12,
+        "all-in {rate}"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -1253,11 +1349,30 @@ fn undrawn_exposure_shows_in_hazard_cs01_but_not_in_the_z_spread_fallback() {
     let market = market_with_forward()
         .insert(knot_hazard())
         .expect("insert market curve");
-    let z_spread = measure(
-        &exposure_facility(1_000_000.0, 0.0, false),
-        &market,
-        MetricId::Cs01,
+    // Record 12 §§7-8: CS01 without a credit curve fails closed unless the
+    // caller explicitly elects `attributes.meta["cs01_experiment"] = "z_spread"`.
+    let implicit_err = finstack_quant_valuations_fixed_income::FIXED_INCOME
+        .pricers()
+        .price_with_metrics(
+            &exposure_facility(1_000_000.0, 0.0, false),
+            ModelKey::Discounting,
+            &market,
+            AS_OF,
+            &[MetricId::Cs01],
+            Default::default(),
+        )
+        .expect_err("implicit z-spread CS01 fallback must be rejected")
+        .to_string();
+    assert!(
+        implicit_err.contains("cs01_experiment"),
+        "expected cs01_experiment error, got {implicit_err}"
     );
+
+    let mut z_facility = exposure_facility(1_000_000.0, 0.0, false);
+    z_facility.attributes = z_facility
+        .attributes
+        .with_meta("cs01_experiment", "z_spread");
+    let z_spread = measure(&z_facility, &market, MetricId::Cs01);
     let hazard_no_leq = measure(
         &exposure_facility(1_000_000.0, 0.0, true),
         &market,
@@ -1274,15 +1389,14 @@ fn undrawn_exposure_shows_in_hazard_cs01_but_not_in_the_z_spread_fallback() {
         (z_spread - (-316.631_330_621_195_96)).abs() < 1e-8,
         "{z_spread}"
     );
-    // Same DCF with a monthly default grid, hazards of 3%, 4%
-    // and 5% to years 1, 3 and 5. Central ±1 bp in USD per bp. The
-    // contingent draw more than doubles the loss sensitivity.
+    // Offline 50-digit Decimal exact continuous open-window default integration
+    // (Record 11 §8) including 2-day post-maturity pending recovery on 2028-01-15..17.
     assert!(
-        (hazard_no_leq - (-186.712_966_460_828_85)).abs() < 1e-8,
+        (hazard_no_leq - (-186.564_922_082_331_5)).abs() < 1e-8,
         "{hazard_no_leq}"
     );
     assert!(
-        (hazard_leq - (-872.165_307_699_855_1)).abs() < 1e-8,
+        (hazard_leq - (-872.017_816_907_693)).abs() < 1e-8,
         "{hazard_leq}"
     );
     // Bucketed direct-intensity series reconciles to the parallel figure.
@@ -1328,9 +1442,9 @@ fn parallel_hazard01_uses_central_difference_when_only_an_expired_parameter_is_z
     let facility = exposure_facility(1_000_000.0, 0.5, true);
     let market = market_with_forward();
     let base = market.insert(hazard)?;
-    // Offline quarterly DCF and monthly default integration on $1m
-    // drawn, $4.5m contingent. Central ±1 bp at 3%, USD per bp.
-    let expected = -888.987_385_500_881_7;
+    // Offline 50-digit Decimal exact continuous open-window default integration
+    // (Record 11 §8) including 2-day post-maturity pending recovery, central ±1 bp at 3%.
+    let expected = -888.826_053_424_719;
     let actual = measure(&facility, &base, MetricId::Hazard01);
     assert!(
         (actual - expected).abs() < 1e-8,
@@ -1355,9 +1469,9 @@ fn parallel_hazard01_uses_forward_difference_when_a_live_parameter_is_zero()
     let facility = exposure_facility(1_000_000.0, 0.5, true);
     let market = market_with_forward();
     let base = market.insert(hazard)?;
-    // Same offline DCF with the first 364 days at zero hazard,
-    // then 3%. One-sided +1 bp, USD per bp.
-    let expected = -915.753_516_373_293_9;
+    // Offline 50-digit Decimal exact continuous open-window default integration
+    // (Record 11 §8), first 364 days at zero hazard then 3%, one-sided +1 bp.
+    let expected = -915.587_023_289_752;
     let actual = measure(&facility, &base, MetricId::Hazard01);
     assert!(
         (actual - expected).abs() < 1e-8,

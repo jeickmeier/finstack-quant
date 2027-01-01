@@ -56,28 +56,30 @@ impl FeeAccrual {
     pub(super) fn accrue(
         &mut self,
         facility: &RevolvingCredit,
-        utilization: f64,
+        utilization: Option<f64>,
         sub_start: Date,
         balances: &FeeBalances,
         dt: f64,
     ) -> Result<()> {
-        let commitment_bp = facility.fees.commitment_fee_bp_at(utilization, sub_start)?;
-        if commitment_bp > 0.0 {
-            self.commitment = self.commitment.checked_add(
-                balances
-                    .undrawn
-                    .checked_mul_f64(commitment_bp * 1e-4 * dt)?,
-            )?;
-            self.weighted_commitment += commitment_bp * 1e-4 * dt;
+        if let Some(utilization) = utilization {
+            let commitment_bp = facility.fees.commitment_fee_bp_at(utilization, sub_start)?;
+            if commitment_bp > 0.0 {
+                self.commitment = self.commitment.checked_add(
+                    balances
+                        .undrawn
+                        .checked_mul_f64(commitment_bp * 1e-4 * dt)?,
+                )?;
+                self.weighted_commitment += commitment_bp * 1e-4 * dt;
+            }
+            let usage_bp = facility.fees.usage_fee_bp_at(utilization, sub_start)?;
+            if usage_bp > 0.0 {
+                self.usage = self
+                    .usage
+                    .checked_add(balances.drawn.checked_mul_f64(usage_bp * 1e-4 * dt)?)?;
+                self.weighted_usage += usage_bp * 1e-4 * dt;
+            }
         }
-        let usage_bp = facility.fees.usage_fee_bp_at(utilization, sub_start)?;
-        if usage_bp > 0.0 {
-            self.usage = self
-                .usage
-                .checked_add(balances.drawn.checked_mul_f64(usage_bp * 1e-4 * dt)?)?;
-            self.weighted_usage += usage_bp * 1e-4 * dt;
-        }
-        let facility_bp = facility.fees.facility_fee_bp_at(sub_start);
+        let facility_bp = facility.fees.facility_fee_bp_at(sub_start)?;
         if facility_bp > 0.0 {
             self.facility = self.facility.checked_add(
                 balances
@@ -87,7 +89,7 @@ impl FeeAccrual {
             self.weighted_facility += facility_bp * 1e-4 * dt;
         }
         if balances.lc_outstanding.amount() > 0.0 {
-            let lc_bp = facility.lc_fee_bp_at(sub_start);
+            let lc_bp = facility.lc_fee_bp_at(sub_start)?;
             if lc_bp > 0.0 {
                 self.lc = self
                     .lc

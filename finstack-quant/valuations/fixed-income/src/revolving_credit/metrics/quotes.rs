@@ -19,7 +19,7 @@ use std::sync::Arc;
 
 use finstack_quant_core::Result;
 use finstack_quant_core::cashflow::CFKind;
-use finstack_quant_core::dates::{Date, DayCountContext};
+use finstack_quant_core::dates::{Date, DayCount};
 
 use crate::loan_quotes::{
     DEFAULT_DM_PRICE_TOLERANCE, DiscountMarginSolveControls, all_in_rate_from_schedule,
@@ -38,52 +38,16 @@ fn cached_schedule(context: &mut MetricContext) -> Result<Arc<CashFlowSchedule>>
     })
 }
 
-/// Cash interest accrued from the start of the accrual period containing
-/// `settlement` up to `settlement`, pro rata on the facility day count from
-/// that period's scheduled interest flow. Zero when no interest flow exists
-/// for the period (nothing drawn) or settlement lies past the last period.
+/// Cash interest accrued to `settlement` using the canonical earned-interest
+/// replay (`earned::cash`, Record 12 §2): respects elapsed intra-period balance
+/// changes, margin steps, and original overnight/term observations instead of
+/// prorating full-period scheduled interest.
 pub(crate) fn accrued_interest(
     facility: &RevolvingCredit,
     schedule: &CashFlowSchedule,
     settlement: Date,
 ) -> Result<f64> {
-    let periods = crate::revolving_credit::schedule_projection::build_payment_periods(facility)?;
-    let Some(period) = periods
-        .iter()
-        .find(|p| p.get_accrual_start() <= settlement && settlement < p.get_accrual_end())
-    else {
-        return Ok(0.0);
-    };
-    let interest: f64 = schedule
-        .get_flows()
-        .iter()
-        .filter(|cf| cf.get_date() == period.get_payment_date() && cf.get_kind().is_coupon())
-        .map(|cf| cf.get_amount().amount())
-        .sum();
-    if interest == 0.0 {
-        return Ok(0.0);
-    }
-    let ctx = match facility.day_count {
-        finstack_quant_core::dates::DayCount::Act365L
-        | finstack_quant_core::dates::DayCount::ActActIsma => DayCountContext {
-            frequency: Some(facility.frequency),
-            coupon_period: Some((period.get_accrual_start(), period.get_accrual_end())),
-            ..Default::default()
-        },
-        _ => DayCountContext::default(),
-    };
-    let elapsed = facility
-        .day_count
-        .year_fraction(period.get_accrual_start(), settlement, ctx)?;
-    let full = facility.day_count.year_fraction(
-        period.get_accrual_start(),
-        period.get_accrual_end(),
-        ctx,
-    )?;
-    if full <= 0.0 {
-        return Ok(0.0);
-    }
-    Ok(interest * elapsed / full)
+    Ok(crate::revolving_credit::earned::cash(facility, schedule, settlement)?.amount())
 }
 
 /// Holder-view cash flows strictly after `settlement`: coupons, fees,
@@ -277,51 +241,51 @@ impl MetricCalculator for YtmCalculator {
     }
 }
 
-/// Running cash all-in rate: cash interest and every fee after the
-/// valuation date over the time-weighted drawn balance to maturity.
+/// Running cash all-in rate: eligible running coupon and fee cash after the
+/// valuation date over the ACT/365F time-weighted funded balance to maturity
+/// (Record 12 §4).
+///
+/// Uses the canonical schedule's tracked `Opening` balance directly without
+/// synthesizing an `(issue_date, -drawn)` opening leg, excludes nonrecurring
+/// `CFKind::Fee` rows (upfront, amendment, reduction fees), and requires a
+/// deterministic schedule.
 #[derive(Debug, Default, Clone, Copy)]
 pub(crate) struct AllInRateCalculator;
 
 impl MetricCalculator for AllInRateCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
+        let maturity = {
+            let facility: &RevolvingCredit = context.instrument_as()?;
+            if !facility.is_deterministic() {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "RevolvingCredit '{}': all_in_rate requires a deterministic schedule \
+                     (cannot reconstruct running all-in rate from averaged stochastic rows)",
+                    facility.id
+                )));
+            }
+            facility.maturity
+        };
         let schedule = cached_schedule(context)?;
-        let facility: &RevolvingCredit = context.instrument_as()?;
-        let mut with_opening = (*schedule).clone();
-        // The outstanding path needs the opening funding leg; a seasoned
-        // facility's schedule starts at the anchor balance without one.
-        if facility.issue_date <= context.as_of && facility.drawn.amount() > 0.0 {
-            let mut flows = with_opening.get_flows().to_vec();
-            flows.push({
-                // The par change equals the cash (record CORE-CONVENTIONS-015 #4).
-                let cash = facility.drawn.checked_neg();
-                finstack_quant_core::cashflow::CashFlowParams::new(
-                    facility.issue_date,
-                    None,
-                    cash,
-                    CFKind::Notional,
-                    0.0,
-                    None,
-                )
-                .with_principal(cash.checked_neg(), facility.issue_date)
-                .build()?
-            });
-            with_opening = finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
-                flows,
-                Some(finstack_quant_cashflows::builder::Opening {
-                    opening_date: facility.issue_date,
-                    balance: finstack_quant_core::money::Money::zero(
-                        facility.commitment.currency(),
-                    ),
-                    through_date: facility.maturity,
-                }),
-                with_opening.get_meta().clone(),
-            )?;
-        }
+        // Exclude nonrecurring generic `CFKind::Fee` rows (upfront, scheduled,
+        // commitment-reduction fees) per Record 12 §4 while keeping running
+        // coupons, running facility/commitment/usage/LC/fronting fees, and
+        // principal rows intact for exact funded balance-time integration.
+        let running_flows: Vec<_> = schedule
+            .get_flows()
+            .iter()
+            .filter(|cf| cf.get_kind() != CFKind::Fee)
+            .cloned()
+            .collect();
+        let running_schedule = finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
+            running_flows,
+            schedule.get_opening().cloned(),
+            schedule.get_meta().clone(),
+        )?;
         all_in_rate_from_schedule(
-            &with_opening,
+            &running_schedule,
             context.as_of,
-            facility.day_count,
-            facility.maturity,
+            DayCount::Act365F,
+            maturity,
         )
     }
 }

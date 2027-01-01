@@ -111,6 +111,7 @@ impl RevolvingCredit {
         use super::MAX_RECOVERY_RATE;
 
         self.pricing_model_override()?;
+        self.cs01_experiment()?;
 
         // Commitment amount must be positive
         validation::validate_money_gt(self.commitment, 0.into(), "RevolvingCredit commitment")?;
@@ -232,7 +233,7 @@ impl RevolvingCredit {
 
         // Opening drawn + LC must fit inside the effective limit in force at origination.
         let opening_limit = self.effective_limit_at(self.issue_date);
-        let opening_lc = self.lc_outstanding_at(self.issue_date);
+        let opening_lc = self.lc_outstanding_at(self.issue_date)?;
         validation::validate_money_currency(
             opening_limit,
             self.commitment.currency(),
@@ -262,6 +263,12 @@ impl RevolvingCredit {
             self.maturity,
             false,
         )?;
+        if self.lc.is_some() {
+            self.lc_fee_bp_at(self.issue_date)?;
+            for step in &self.margin_steps {
+                self.lc_fee_bp_at(step.date)?;
+            }
+        }
         self.validate_fees()?;
         self.validate_rate()?;
         self.validate_draw_repay()?;
@@ -456,11 +463,52 @@ impl RevolvingCredit {
             })?;
         }
 
-        // Validate facility fee is non-negative
+        // Validate facility fee is non-negative and dated fee steps never drive
+        // any effective running fee below zero (Record 10 §6).
         validation::validate_f64_non_negative(
             self.fees.facility_fee_bp,
             "RevolvingCredit facility_fee_bp",
         )?;
+        for date in
+            std::iter::once(self.issue_date).chain(self.fees.steps.iter().map(|step| step.date))
+        {
+            self.fees.facility_fee_bp_at(date)?;
+            let deltas = self.fees.deltas_at(date);
+            if self.fees.commitment_fee_tiers.is_empty() && deltas.commitment_bp < 0.0 {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "RevolvingCredit '{}': commitment fee step delta on {date} produces a \
+                     negative effective fee ({} bp)",
+                    self.id, deltas.commitment_bp
+                )));
+            }
+            for tier in &self.fees.commitment_fee_tiers {
+                let u = rust_decimal::prelude::ToPrimitive::to_f64(&tier.threshold).ok_or_else(
+                    || {
+                        finstack_quant_core::Error::Validation(
+                            "commitment fee tier threshold is not representable as f64".into(),
+                        )
+                    },
+                )?;
+                self.fees.commitment_fee_bp_at(u, date)?;
+            }
+            if self.fees.usage_fee_tiers.is_empty() && deltas.usage_bp < 0.0 {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "RevolvingCredit '{}': usage fee step delta on {date} produces a negative \
+                     effective fee ({} bp)",
+                    self.id, deltas.usage_bp
+                )));
+            }
+            for tier in &self.fees.usage_fee_tiers {
+                let u = rust_decimal::prelude::ToPrimitive::to_f64(&tier.threshold).ok_or_else(
+                    || {
+                        finstack_quant_core::Error::Validation(
+                            "usage fee tier threshold is not representable as f64".into(),
+                        )
+                    },
+                )?;
+                self.fees.usage_fee_bp_at(u, date)?;
+            }
+        }
         Ok(())
     }
 
@@ -574,6 +622,14 @@ impl RevolvingCredit {
                                  got {spread_sensitivity}"
                             )
                         })?;
+                        if spec.mc_config.is_none() && *spread_sensitivity != 0.0 {
+                            return Err(finstack_quant_core::Error::Validation(format!(
+                                "RevolvingCredit '{}': nonzero spread_sensitivity ({spread_sensitivity}) \
+                                 requires an explicit McConfig credit_spread_process (No Default and \
+                                 Frozen Hazard have no spread-to-utilization link)",
+                                self.id
+                            )));
+                        }
                     }
                 }
                 if let Some(mc_config) = &spec.mc_config {

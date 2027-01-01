@@ -82,6 +82,15 @@ fn no_credit_config() -> McConfig {
     }
 }
 
+fn mc_overrides(
+    paths: usize,
+) -> finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides {
+    finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
+        .with_mc_paths(paths)
+        .with_mc_antithetic(false)
+        .with_mc_seed_scenario("base")
+}
+
 fn facility(
     id: &str,
     drawn: f64,
@@ -89,7 +98,7 @@ fn facility(
     draw_repay: DrawRepaySpec,
     recovery_rate: f64,
 ) -> RevolvingCredit {
-    RevolvingCredit::builder()
+    let mut b = RevolvingCredit::builder()
         .id(id.into())
         .commitment(usd(10_000_000.0))
         .drawn(usd(drawn))
@@ -101,12 +110,15 @@ fn facility(
         .frequency(Tenor::quarterly())
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .fees(RevolvingCreditFees::default())
-        .draw_repay_spec(draw_repay)
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(recovery_rate)
         .business_day_convention(
             finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        );
+    if matches!(draw_repay, DrawRepaySpec::Stochastic(_)) {
+        b = b.instrument_pricing_overrides(mc_overrides(8));
+    }
+    b.draw_repay_spec(draw_repay)
         .build()
         .expect("facility fixture")
 }
@@ -239,6 +251,7 @@ fn stochastic_facility_with_credit_curve_requires_market_anchored_process() {
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .fees(RevolvingCreditFees::default())
         .draw_repay_spec(drifting_stochastic(0.6, Some(explicit_cir)))
+        .instrument_pricing_overrides(mc_overrides(8))
         .discount_curve_id("USD-OIS".into())
         .credit_curve_id("BORROWER-HZ".into())
         .recovery_rate(0.4)
@@ -278,6 +291,7 @@ fn stochastic_facility_with_credit_curve_requires_market_anchored_process() {
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .fees(RevolvingCreditFees::default())
         .draw_repay_spec(drifting_stochastic(0.6, Some(other_curve)))
+        .instrument_pricing_overrides(mc_overrides(8))
         .discount_curve_id("USD-OIS".into())
         .credit_curve_id("BORROWER-HZ".into())
         .recovery_rate(0.4)
@@ -388,6 +402,7 @@ fn intra_period_resets_refix_the_coupon_in_both_engines() {
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .fees(RevolvingCreditFees::default())
         .draw_repay_spec(drifting_stochastic(1.0, Some(no_credit_config())))
+        .instrument_pricing_overrides(mc_overrides(2))
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.0)
         .business_day_convention(
@@ -575,8 +590,10 @@ fn fitted_rates_report_the_as_of_grid_and_contractual_resets_separately() {
         assert!((path.simulation_states[1] - 0.03).abs() < 5e-4);
         assert_ne!(path.simulation_states[1], path.simulation_states[4]);
         assert_eq!(path.dates[0], Some(COMMITMENT));
-        assert!(!path.dates.contains(&Some(as_of)));
-        assert!(path.times.len() < n);
+        // Record 11 §3: weekly-refined observations from `as_of` are retained
+        // on the observation grid alongside contractual dates.
+        assert!(path.dates.contains(&Some(as_of)));
+        assert!(path.times.len() <= n + 1);
         for (index, date) in path.dates.iter().enumerate() {
             let date = date.expect("contractual observation date");
             assert_eq!(path.times[index], model_time(COMMITMENT, date));
@@ -754,11 +771,11 @@ fn recovery_exposure_changes_after_each_deterministic_event() {
                 .expect("hazard"),
         )
         .expect("insert market curve");
-    // Offline USD DCF under 12% hazard, 40% recovery and unit discounts.
-    // Exposure changes Feb 1. The Mar 1 final payment rolls to Mar 3.
-    // Each valuation uses half the original microdollar difference bound.
+    // Offline 50-digit Decimal USD DCF under 12% hazard, 40% recovery and unit
+    // discounts (Record 11 §8): exposure changes Feb 1, Mar 1 maturity settles
+    // Mar 3 with pending principal recovery on [Mar 1, Mar 3).
     for (is_draw, expected, expected_zero) in [
-        (true, -608_688.479_781_189_8, -971_501.412_223_063_6),
+        (true, -582_900.847_333_835_4, -971_501.412_223_059),
         (false, 99_391_598.763_046_43, 98_985_997.938_410_71),
     ] {
         let mut facility = RevolvingCredit::builder()

@@ -6,32 +6,165 @@ use crate::revolving_credit::cashflow_engine::{
 };
 use crate::revolving_credit::types::{DrawRepaySpec, RevolvingCredit};
 use finstack_quant_core::Result;
-use finstack_quant_core::dates::{Date, DateExt, DayCount, DayCountContext};
+use finstack_quant_core::cashflow::CFKind;
+#[cfg(test)]
+use finstack_quant_core::dates::DayCount;
+use finstack_quant_core::dates::{Date, DateExt, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 
-/// A literal constant spread has no draw option cost under the configured
-/// constant-spread counterfactual.
-fn has_constant_spread(facility: &RevolvingCredit) -> bool {
-    use crate::revolving_credit::types::CreditSpreadProcessSpec;
-    let DrawRepaySpec::Stochastic(spec) = &facility.draw_repay_spec else {
-        return true;
-    };
-    match spec.mc_config.as_ref() {
-        Some(config) => matches!(
-            config.credit_spread_process,
-            CreditSpreadProcessSpec::Constant(_)
-        ),
-        None => facility.credit_curve_id.is_none(),
+/// Evaluate `φ(z) = -expm1(-z) / z` with `φ(0) = 1` for `z >= 0` (Record 11 §8).
+#[inline]
+fn phi_expm1(z: f64) -> f64 {
+    if z == 0.0 { 1.0 } else { -(-z).exp_m1() / z }
+}
+
+/// Evaluate piecewise-linear spread intensity `λ(t) = s(t) / (1 - R)` at `t`.
+fn linear_spread_at(spreads: &[f64], times: &[f64], t: f64) -> Result<f64> {
+    if times.len() < 2 || spreads.len() != times.len() {
+        return Err(finstack_quant_core::Error::Validation(
+            "revolving-credit spread path requires at least 2 aligned points".into(),
+        ));
     }
+    if t <= times[0] {
+        return Ok(spreads[0]);
+    }
+    let last = times.len() - 1;
+    if t > times[last] + crate::revolving_credit::INTERPOLATION_TOLERANCE {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "revolving-credit spread path does not cover time {t}"
+        )));
+    }
+    if t >= times[last] {
+        return Ok(spreads[last]);
+    }
+    let idx = times.partition_point(|&tp| tp <= t);
+    let i = idx.saturating_sub(1);
+    let t0 = times[i];
+    let t1 = times[i + 1];
+    let w = (t - t0) / (t1 - t0);
+    Ok(spreads[i] + w * (spreads[i + 1] - spreads[i]))
+}
+
+/// Exact integral of the piecewise-linear hazard intensity `λ(u) = s(u) / (1 - R)`
+/// over `[t_a, t_b]` (Record 11 §7). Never linearly interpolates cumulative hazard.
+pub(crate) fn integrated_spread_hazard_between(
+    credit_spreads: &[f64],
+    time_points: &[f64],
+    recovery_rate: f64,
+    t_a: f64,
+    t_b: f64,
+) -> Result<f64> {
+    if !(0.0..1.0).contains(&recovery_rate) {
+        return Err(finstack_quant_core::Error::Validation(
+            "revolving-credit spread conversion requires recovery_rate in [0, 1)".into(),
+        ));
+    }
+    if time_points.len() < 2 || credit_spreads.len() != time_points.len() {
+        return Err(finstack_quant_core::Error::Validation(
+            "revolving-credit spread path requires at least 2 aligned points".into(),
+        ));
+    }
+    if t_b <= t_a {
+        return Ok(0.0);
+    }
+    let t_max = *time_points
+        .last()
+        .ok_or(finstack_quant_core::InputError::TooFewPoints)?;
+    if t_b > t_max + crate::revolving_credit::INTERPOLATION_TOLERANCE {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "revolving-credit spread path does not cover time {t_b}"
+        )));
+    }
+    let lgd = 1.0 - recovery_rate;
+    let a = t_a.max(time_points[0]);
+    let b = t_b.min(t_max);
+    if b <= a {
+        return Ok(0.0);
+    }
+    let mut integral = 0.0;
+    for i in 0..(time_points.len() - 1) {
+        let seg_start = time_points[i].max(a);
+        let seg_end = time_points[i + 1].min(b);
+        if seg_end <= seg_start {
+            continue;
+        }
+        let s_start = linear_spread_at(credit_spreads, time_points, seg_start)?;
+        let s_end = linear_spread_at(credit_spreads, time_points, seg_end)?;
+        integral += 0.5 * (s_start + s_end) / lgd * (seg_end - seg_start);
+    }
+    Ok(integral)
+}
+
+/// Rec 12 §10 tagged-exposure pool `B` accumulator for draw spread attribution.
+///
+/// Tracks funded balance `D` and tagged spread-dollar pool `B` across right-endpoint
+/// funding phases: each discretionary draw `d` at widening `Δs = s_draw - s_anchor`
+/// adds `d * Δs` to `B`, and each repayment `r` scales `B *= (D - r) / D`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct TaggedExposurePool {
+    drawn: f64,
+    tagged_b: f64,
+}
+
+impl TaggedExposurePool {
+    pub(crate) fn new(initial_drawn: f64) -> Self {
+        Self {
+            drawn: initial_drawn,
+            tagged_b: 0.0,
+        }
+    }
+
+    pub(crate) fn tagged_exposure(&self) -> f64 {
+        self.tagged_b
+    }
+
+    pub(crate) fn apply_draw(&mut self, draw_amt: f64, widening: f64) {
+        if draw_amt > 0.0 {
+            self.tagged_b += draw_amt * widening;
+            self.drawn += draw_amt;
+        }
+    }
+
+    pub(crate) fn apply_repay(&mut self, repay_amt: f64) {
+        if repay_amt > 0.0 {
+            if self.drawn <= 0.0 || repay_amt >= self.drawn {
+                self.tagged_b = 0.0;
+                self.drawn = 0.0;
+            } else {
+                self.tagged_b *= (self.drawn - repay_amt) / self.drawn;
+                self.drawn -= repay_amt;
+            }
+        }
+    }
+}
+
+/// Core Rec 12 §10 tagged-exposure pool `B` evaluator for draw spread attribution tests.
+#[cfg(test)]
+pub(crate) fn compute_tagged_draw_spread_attribution(
+    initial_drawn: f64,
+    slices: &[(f64, f64, f64, f64, f64)],
+) -> f64 {
+    // Each slice tuple is `(dt, weight, draw_amount, widening, repayment_amount)`
+    // where `draw_amount` / `repayment_amount` apply at the START of the slice
+    // (before accruing `B * dt` over the slice) and `weight = DF(pay) * SP(pay)`.
+    let mut pool = TaggedExposurePool::new(initial_drawn);
+    let mut incremental_pv = 0.0;
+    for &(dt, weight, draw_amt, widening, repay_amt) in slices {
+        pool.apply_draw(draw_amt, widening);
+        pool.apply_repay(repay_amt);
+        incremental_pv += pool.tagged_exposure() * dt * weight;
+    }
+    -incremental_pv
 }
 
 impl RevolvingCreditPricer {
     /// Price one deterministic or MC path.
     ///
     /// Discounts scheduled cashflows with survival weights (static hazard or
-    /// pathwise credit) and adds the upfront-fee PV.
+    /// pathwise credit) using direct local integrated hazard (Record 11 §7)
+    /// and exact open-window default integration (Record 11 §8).
     ///
     /// # Arguments
     ///
@@ -43,7 +176,7 @@ impl RevolvingCreditPricer {
     ///
     /// # Returns
     ///
-    /// Present value and draw-option cost, respectively, in commitment currency.
+    /// Present value and draw spread attribution, respectively, in commitment currency.
     pub fn price_single_path(
         facility: &RevolvingCredit,
         market: &MarketContext,
@@ -65,87 +198,87 @@ impl RevolvingCreditPricer {
     ) -> Result<(Money, Money)> {
         let disc_curve = market.get_discount(&facility.discount_curve_id)?;
 
-        // Without a credit election the simulated zero spread is a placeholder.
-        // No-default paths have unit survival even at full recovery.
-        let no_default = !include_credit
-            || (facility.credit_curve_id.is_none()
-                && matches!(&facility.draw_repay_spec, DrawRepaySpec::Stochastic(spec) if spec.mc_config.is_none()));
-        let spread_path = if include_credit {
-            path_schedule.path_data.as_ref().filter(|path| {
-                !no_default || path.credit_spread_path.iter().any(|&spread| spread != 0.0)
-            })
+        // Credit authority resolution (Record 11 §5):
+        // - Spread Driven: stochastic facility with explicit `mc_config`
+        //   (uses pathwise credit_spread_path).
+        // - Frozen Hazard: deterministic facility with `credit_curve_id`, OR
+        //   stochastic facility with `mc_config: None` and `credit_curve_id: Some`.
+        // - No Default: `!include_credit`, OR no `credit_curve_id` and no `mc_config`.
+        let uses_spread_driven = include_credit
+            && path_schedule.path_data.is_some()
+            && match &facility.draw_repay_spec {
+                DrawRepaySpec::Stochastic(spec) => spec.mc_config.is_some(),
+                DrawRepaySpec::Deterministic(_) => true,
+            };
+        let spread_path = uses_spread_driven
+            .then_some(path_schedule.path_data.as_ref())
+            .flatten();
+        let active_hazard = if include_credit && spread_path.is_none() {
+            facility
+                .credit_curve_id
+                .as_ref()
+                .map(|id| market.get_hazard(id.as_str()))
+                .transpose()?
         } else {
             None
         };
-        let active_credit_curve = include_credit
-            .then_some(facility.credit_curve_id.as_ref())
-            .flatten();
-        let survival_probs = if let Some(path_data) = spread_path {
-            // Dynamic survival from credit spread path
-            // Need to compute survival at each cashflow date, not just time points
-            let cashflow_dates: Vec<Date> = path_schedule
-                .schedule
-                .get_flows()
-                .iter()
-                .map(|cf| cf.get_date())
-                .collect();
-            Self::compute_dynamic_survival_at_dates(
-                &path_data.credit_spread_path,
-                &path_data.time_points,
-                &cashflow_dates,
-                facility.recovery_rate,
-                facility.issue_date,
-                crate::revolving_credit::MC_CLOCK_DAY_COUNT,
-            )?
-        } else if let Some(hazard_id) = active_credit_curve {
-            // Static survival from hazard curve
-            let hazard = market.get_hazard(hazard_id.as_str())?;
-            hazard.survival_at_dates(
-                &path_schedule
-                    .schedule
-                    .get_flows()
-                    .iter()
-                    .map(|cf| cf.get_date())
-                    .collect::<Vec<_>>(),
-            )?
-        } else {
-            // No credit risk
-            vec![1.0; path_schedule.schedule.get_flows().len()]
-        };
 
-        // Survival to the valuation date, from the same source as the
-        // cashflow-date survivals. All survival weights are conditioned on
-        // survival to `as_of` (divide by S(as_of)): a facility being priced
-        // has, by definition, not defaulted yet. Using unconditional
-        // survival from commitment/curve-base (the previous behavior)
-        // understates PV for seasoned facilities by the factor S(→as_of) —
-        // the bond hazard engine establishes the same convention.
-        let sp_as_of = if let Some(path_data) = spread_path {
-            Self::compute_dynamic_survival_at_dates(
-                &path_data.credit_spread_path,
-                &path_data.time_points,
-                &[as_of],
-                facility.recovery_rate,
-                facility.issue_date,
-                crate::revolving_credit::MC_CLOCK_DAY_COUNT,
-            )?[0]
-        } else if let Some(hazard_id) = active_credit_curve {
-            let hazard = market.get_hazard(hazard_id.as_str())?;
-            let t = hazard.day_count().year_fraction(
-                hazard.base_date(),
-                as_of,
-                hazard.day_count_context(),
-            )?;
-            hazard.sp(t)?
-        } else {
-            1.0
+        let simulation_anchor = as_of.max(facility.issue_date);
+        let spread_anchor_time = crate::revolving_credit::MC_CLOCK_DAY_COUNT.year_fraction(
+            facility.issue_date,
+            simulation_anchor,
+            DayCountContext::default(),
+        )?;
+
+        // Direct local integrated hazard J(d_a, d_b) with zero division by S(as_of) (Record 11 §7).
+        let local_hazard = |d_a: Date, d_b: Date| -> Result<f64> {
+            if d_b <= d_a {
+                return Ok(0.0);
+            }
+            if let Some(path_data) = spread_path {
+                let t_a = if d_a <= simulation_anchor {
+                    spread_anchor_time
+                } else {
+                    crate::revolving_credit::MC_CLOCK_DAY_COUNT.year_fraction(
+                        facility.issue_date,
+                        d_a,
+                        DayCountContext::default(),
+                    )?
+                };
+                let t_b = if d_b <= simulation_anchor {
+                    spread_anchor_time
+                } else {
+                    crate::revolving_credit::MC_CLOCK_DAY_COUNT.year_fraction(
+                        facility.issue_date,
+                        d_b,
+                        DayCountContext::default(),
+                    )?
+                };
+                if t_b <= t_a {
+                    return Ok(0.0);
+                }
+                let t_max = *path_data
+                    .time_points
+                    .last()
+                    .ok_or(finstack_quant_core::InputError::TooFewPoints)?;
+                if t_b > t_max + crate::revolving_credit::INTERPOLATION_TOLERANCE {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "revolving-credit spread path does not cover cashflow date {d_b}"
+                    )));
+                }
+                integrated_spread_hazard_between(
+                    &path_data.credit_spread_path,
+                    &path_data.time_points,
+                    facility.recovery_rate,
+                    t_a,
+                    t_b,
+                )
+            } else if let Some(hazard) = active_hazard.as_ref() {
+                hazard.integrated_hazard_between_dates(d_a, d_b)
+            } else {
+                Ok(0.0)
+            }
         };
-        if !sp_as_of.is_finite() || sp_as_of <= 0.0 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "survival probability to valuation date must be positive and finite, \
-                 got {sp_as_of}"
-            )));
-        }
 
         let path_discounts = path_schedule
             .path_data
@@ -166,45 +299,32 @@ impl RevolvingCreditPricer {
             }
         };
 
-        // Discount cashflows with survival weighting.
-        // Anchor PV at `as_of` (not the curve base date) so that rolling the
-        // valuation date forward shortens the discount path and produces
-        // non-zero theta from the time-value of accruing fees/interest.
-        if survival_probs.len() != path_schedule.schedule.get_flows().len() {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "survival probability count {} does not match cashflow count {}",
-                survival_probs.len(),
-                path_schedule.schedule.get_flows().len()
-            )));
-        }
-
+        // Discount every scheduled cashflow (including single-source-of-truth upfront fee
+        // emitted by CashflowEngine; Record 10 §7) using `DF(as_of, t) * exp(-J(as_of, t))`.
         let mut total_pv = finstack_quant_core::math::summation::NeumaierAccumulator::default();
-        for (cf, survival_uncond) in path_schedule
-            .schedule
-            .get_flows()
-            .iter()
-            .zip(&survival_probs)
-        {
-            if cf.get_date() < as_of {
+        for cf in path_schedule.schedule.get_flows() {
+            let cf_date = cf.get_date();
+            if cf_date < as_of {
                 continue;
             }
-            let df = df_asof_to(cf.get_date())?;
-            let survival = *survival_uncond / sp_as_of;
+            let df = df_asof_to(cf_date)?;
+            let j_t = local_hazard(as_of, cf_date)?;
+            let survival = (-j_t).exp();
             total_pv.add(cf.get_amount().amount() * df * survival)?;
         }
 
-        // Default leg PV — trapezoidal integration on a monthly-or-finer grid.
+        // Default leg PV — exact analytic constant-equivalent hazard and log-linear
+        // discount bridge on exposure-constant open windows (Record 11 §8):
         //
-        //   PV_def = Σ PD(t-1, t) · DF(t) · [ R · E_drawn(t) + LEQ · U(t) · (R − 1) ]
+        //   PV_def(a, b) = K * H * exp(max(G_a, G_b)) * φ(|Δlog D - H|)
         //
-        // `E_drawn` is the drawn balance and `U` the undrawn commitment at the
-        // grid date. The borrower is assumed to draw `leq` of the undrawn
-        // commitment at default (loan-equivalent exposure, Basel CCF); the
-        // lender funds that draw at par and recovers it at `R`, a net (R − 1)
-        // per unit. With `leq = 0` this is the plain recovery leg.
+        // where `K = R * N + (R - 1) * (q_U * U + q_L * L)`, `H = J(a, b)`,
+        // `G_i = log D(V, i) - J(V, i)`, and `φ(z) = -expm1(-z) / z` (`φ(0) = 1`).
+        // Extends past legal maturity through any pending principal payment date
+        // with `N = N_pending`, `U = 0`, `L = 0`.
         let lc_leq = facility.lc.as_ref().map_or(0.0, |lc| lc.leq);
         let integration_start = as_of.max(facility.issue_date);
-        if (spread_path.is_some() || active_credit_curve.is_some())
+        if (spread_path.is_some() || active_hazard.is_some())
             && (facility.recovery_rate > 0.0 || facility.leq > 0.0 || lc_leq > 0.0)
         {
             let future_grid = Self::build_recovery_grid(
@@ -217,122 +337,95 @@ impl RevolvingCreditPricer {
             )?;
 
             if !future_grid.is_empty() {
-                let (prev_sp, survival_at_grid) = if let Some(path_data) = spread_path {
-                    let mut dates = Vec::with_capacity(future_grid.len() + 1);
-                    dates.push(integration_start);
-                    dates.extend_from_slice(&future_grid);
-                    let mut sp = Self::compute_dynamic_survival_at_dates(
-                        &path_data.credit_spread_path,
-                        &path_data.time_points,
-                        &dates,
-                        facility.recovery_rate,
-                        facility.issue_date,
-                        crate::revolving_credit::MC_CLOCK_DAY_COUNT,
-                    )?;
-                    let start_sp = sp.remove(0);
-                    (start_sp, sp)
-                } else if let Some(ref hazard_id) = facility.credit_curve_id {
-                    let hazard = market.get_hazard(hazard_id.as_str())?;
-                    let start_sp = if integration_start == as_of {
-                        sp_as_of
-                    } else {
-                        let t = hazard.day_count().year_fraction(
-                            hazard.base_date(),
-                            integration_start,
-                            hazard.day_count_context(),
-                        )?;
-                        hazard.sp(t)?
-                    };
-                    (start_sp, hazard.survival_at_dates(&future_grid)?)
-                } else {
-                    (sp_as_of, vec![1.0; future_grid.len()])
+                let balances = path_schedule.schedule.outstanding_by_date()?;
+                let opening_balance = path_schedule
+                    .schedule
+                    .get_opening()
+                    .map_or(facility.drawn, |o| o.balance);
+                let pending_principal_at = |date: Date| -> f64 {
+                    path_schedule
+                        .schedule
+                        .get_flows()
+                        .iter()
+                        .filter(|cf| {
+                            cf.get_kind() == CFKind::Notional
+                                && cf.get_amount().amount() > 0.0
+                                && cf.get_date() > date
+                                && cf.get_balance_date().is_some_and(|bd| bd <= date)
+                        })
+                        .map(|cf| cf.get_amount().amount())
+                        .sum()
                 };
 
-                let exposure_at_grid =
-                    Self::exposure_at_grid(facility, as_of, &future_grid, path_schedule)?;
-
-                // Conditioned survival starting at the active commitment date (so forward-start
-                // facilities integrate no phantom default exposure prior to issue_date).
-                let mut prev_sp = prev_sp;
-
-                // `drawn` is the balance at the simulation anchor (`issue_date.max(as_of)`) in
-                // both modes, and deterministic events are future-only.
-                let mut prev_exposure = facility.drawn.amount();
-
                 let mut prev_date = integration_start;
-                for i in 0..future_grid.len() {
-                    let curr_date = future_grid[i];
-                    let curr_sp = survival_at_grid[i];
-                    let (before_event_exposure, curr_exposure) = exposure_at_grid[i];
-                    let before_event_date = curr_date.previous_day().ok_or_else(|| {
-                        finstack_quant_core::Error::Validation("Recovery date underflow".into())
-                    })?;
+                let mut j_prev = local_hazard(as_of, prev_date)?;
+                let mut log_df_prev = df_asof_to(prev_date)?.ln();
 
-                    // Default probability conditional on survival to as_of.
-                    let prob_default = ((prev_sp - curr_sp) / sp_as_of).max(0.0);
+                for &curr_date in &future_grid {
+                    let h = local_hazard(prev_date, curr_date)?;
+                    let j_curr = j_prev + h;
+                    let log_df_curr = df_asof_to(curr_date)?.ln();
 
-                    let df_prev = df_asof_to(prev_date)?;
-                    let df_curr = df_asof_to(curr_date)?;
-                    let df_avg = (df_prev + df_curr) / 2.0;
-                    let exposure_avg = (prev_exposure + before_event_exposure) / 2.0;
-                    let undrawn_avg = (facility.commitment_at(before_event_date).amount()
-                        - facility.lc_outstanding_at(before_event_date).amount()
-                        - exposure_avg)
-                        .max(0.0);
+                    if h > 0.0 {
+                        // Open-window stock is after the left phase `prev_date`
+                        // and before the right event `curr_date`.
+                        let k_default = if prev_date < facility.maturity {
+                            let drawn = if prev_date == facility.issue_date
+                                && facility.issue_date > as_of
+                            {
+                                facility.drawn.amount()
+                            } else {
+                                crate::balance_path::balance_on(
+                                    &balances,
+                                    prev_date,
+                                    opening_balance,
+                                )
+                                .amount()
+                            };
+                            let pending = pending_principal_at(prev_date);
+                            let n_exposed = drawn + pending;
+                            let lc_amt = facility.lc_outstanding_at(prev_date)?.amount();
+                            let undrawn =
+                                (facility.effective_limit_at(prev_date).amount() - drawn - lc_amt)
+                                    .max(0.0);
+                            let lc_draw = lc_leq * lc_amt;
+                            facility.recovery_rate * n_exposed
+                                + (facility.recovery_rate - 1.0)
+                                    * (facility.leq * undrawn + lc_draw)
+                        } else {
+                            // Post-maturity pending clean principal awaiting settlement.
+                            let n_pending = pending_principal_at(prev_date);
+                            facility.recovery_rate * n_pending
+                        };
 
-                    // Letters of credit drawn at default: funded at par,
-                    // recovered at R, like the loan-equivalent draw.
-                    let lc_draw = facility.lc_exposure_at_default(before_event_date);
-                    total_pv.add(
-                        df_avg
-                            * prob_default
-                            * (exposure_avg * facility.recovery_rate
-                                + (facility.leq * undrawn_avg + lc_draw)
-                                    * (facility.recovery_rate - 1.0)),
-                    )?;
+                        if k_default != 0.0 {
+                            let g_a = log_df_prev - j_prev;
+                            let g_b = log_df_curr - j_curr;
+                            let d_log_d = log_df_curr - log_df_prev;
+                            let z = (d_log_d - h).abs();
+                            let contribution = k_default * h * g_a.max(g_b).exp() * phi_expm1(z);
+                            total_pv.add(contribution)?;
+                        }
+                    }
 
-                    prev_sp = curr_sp;
-                    prev_exposure = curr_exposure;
                     prev_date = curr_date;
+                    j_prev = j_curr;
+                    log_df_prev = log_df_curr;
                 }
             }
         }
 
-        // Add upfront fee if applicable.
-        //
-        // Pathwise stochastic runs simulate from `simulation_anchor = as_of.max(issue_date)`
-        // and anchor `compute_dynamic_survival_at_dates` at `issue_date` (`sp_as_of == 1.0`),
-        // so all legs (cashflows, default/recovery, draw option cost, and upfront fee) are
-        // conditioned on survival to `issue_date` with pre-issue survival `1.0`.
-        // Deterministic runs discount from `as_of` using the static hazard curve across all legs.
-        let upfront_fee = facility.upfront_fee_amount()?;
-        if upfront_fee.amount() != 0.0 && facility.issue_date > as_of {
-            let pre_issue_survival = if !include_credit || path_schedule.path_data.is_some() {
-                1.0
-            } else if let Some(hazard_id) = active_credit_curve {
-                let hazard = market.get_hazard(hazard_id.as_str())?;
-                let t_issue = hazard.day_count().year_fraction(
-                    hazard.base_date(),
-                    facility.issue_date,
-                    hazard.day_count_context(),
-                )?;
-                hazard.sp(t_issue)? / sp_as_of
-            } else {
-                1.0
-            };
-            total_pv.add(
-                upfront_fee.amount() * df_asof_to(facility.issue_date)? * pre_issue_survival,
-            )?;
-        }
-
         let draw_spread_attribution = match path_schedule.path_data.as_ref() {
-            Some(path_data) if facility.is_stochastic() => Self::path_draw_spread_attribution(
-                facility,
-                as_of,
-                path_data,
-                &df_asof_to,
-                sp_as_of,
-            )?,
+            Some(path_data) if facility.is_stochastic() && include_credit => {
+                Self::path_draw_spread_attribution(
+                    facility,
+                    as_of,
+                    path_schedule,
+                    path_data,
+                    &df_asof_to,
+                    &local_hazard,
+                )?
+            }
             _ => 0.0,
         };
 
@@ -343,88 +436,133 @@ impl RevolvingCreditPricer {
         ))
     }
 
-    /// Option cost of the path's draws.
+    /// Tagged-exposure draw spread attribution on one simulated path (Record 12 §10).
     ///
-    /// Each draw `ΔD_j = (C · u)_j − (C · u)_{j−1}` (positive part) at
-    /// observation `j` is a forward loan to maturity at the contractual
-    /// margin against the path's fair spread. The fair spread is anchored to
-    /// the margin at the simulation anchor, `fair_j = margin + (s_j − s_0)`,
-    /// so only spread changes since the anchor count and the margin cancels:
-    /// the draw is worth `−ΔD_j · (s_j − s_0) · A_j` to the lender, where
-    /// `A_j = Σ_{m > j} DF(t_m) · SP(t_m) / SP(as_of) · dt_m` is the risky
-    /// annuity of the remaining accrual periods on the path (facility day
-    /// count, pathwise or curve discounting, pathwise survival). Negative
-    /// when the path's spread has widened; a constant spread process gives
-    /// exactly zero for any margin.
-    ///
-    /// # Arguments
-    ///
-    /// * `facility` - Facility supplying commitment, day count and maturity.
-    /// * `as_of` - Valuation date; only draws after it count, and the spread
-    ///   is anchored at the last observation on or before it.
-    /// * `path_data` - Simulated utilization and spread on the observation grid.
-    /// * `df_asof_to` - Discount factor from `as_of` used for the path's cashflows.
-    /// * `sp_as_of` - Survival to `as_of` the path survivals are conditioned on.
+    /// Maintains a tagged spread exposure pool `B` starting at zero:
+    /// - Each qualifying discretionary modeled draw `d` adds `d * (s_draw - s_anchor)` to `B`.
+    /// - Each repayment `r` from pre-phase funded stock `D > 0` scales `B *= (D - r) / D`
+    ///   (clearing `B` exactly upon full retirement).
+    /// - Each original coupon slice accrues `B * dt`, discounted and survival-weighted
+    ///   once at the period's actual payable date.
+    /// - Returns the negative of the incremental PV (negative when spreads widen).
     fn path_draw_spread_attribution(
         facility: &RevolvingCredit,
         as_of: Date,
+        path_schedule: &PathAwareCashflowSchedule,
         path_data: &ThreeFactorPathData,
         df_asof_to: &dyn Fn(Date) -> Result<f64>,
-        sp_as_of: f64,
+        local_hazard: &dyn Fn(Date, Date) -> Result<f64>,
     ) -> Result<f64> {
         let dates = &path_data.payment_dates;
         let n = dates.len();
-        if n < 2
-            || path_data.utilization_path.len() != n
-            || path_data.credit_spread_path.len() != n
-            || has_constant_spread(facility)
+        if n < 2 || path_data.utilization_path.len() != n || path_data.credit_spread_path.len() != n
         {
             return Ok(0.0);
         }
-        let survival = Self::compute_dynamic_survival_at_dates(
-            &path_data.credit_spread_path,
-            &path_data.time_points,
-            dates,
-            facility.recovery_rate,
-            facility.issue_date,
-            crate::revolving_credit::MC_CLOCK_DAY_COUNT,
-        )?;
+        let simulation_anchor = as_of.max(facility.issue_date);
+        let anchor_index = dates
+            .iter()
+            .rposition(|&d| d <= simulation_anchor)
+            .unwrap_or(0);
+        let spread_0 = path_data.credit_spread_path[anchor_index];
 
-        // Risky annuity of the accrual periods after each observation.
-        let mut annuity_after = vec![0.0_f64; n];
-        let mut running = 0.0;
-        for m in (1..n).rev() {
-            let (start, end) = (dates[m - 1], dates[m]);
-            if start >= as_of && end <= facility.maturity && end > start {
-                let dt =
-                    facility
-                        .day_count
-                        .year_fraction(start, end, DayCountContext::default())?;
-                running += df_asof_to(end)? * (survival[m] / sp_as_of) * dt;
-            }
-            annuity_after[m - 1] = running;
+        // If every spread observation equals the anchor spread, no spread
+        // widening or narrowing occurred along this path.
+        if path_data
+            .credit_spread_path
+            .iter()
+            .all(|&s| (s - spread_0).abs() == 0.0)
+        {
+            return Ok(0.0);
         }
 
-        // Spread at the simulation anchor: the last observation on or before
-        // the valuation date (the t₀ state), else the first.
-        let anchor_index = dates.iter().rposition(|&d| d <= as_of).unwrap_or(0);
-        let spread_0 = path_data.credit_spread_path[anchor_index].max(0.0);
-        let mut cost = 0.0;
-        for j in 1..n {
-            if dates[j] <= as_of {
+        // Index dated principal movements strictly after `simulation_anchor` and
+        // strictly before `facility.maturity` from the canonical path schedule.
+        // Discretionary draws are `CFKind::Notional` with positive principal delta;
+        // repayments are `CFKind::Notional` or `CFKind::PrePayment` with negative delta.
+        let mut draws_by_date: std::collections::BTreeMap<Date, f64> =
+            std::collections::BTreeMap::new();
+        let mut repays_by_date: std::collections::BTreeMap<Date, f64> =
+            std::collections::BTreeMap::new();
+        for cf in path_schedule.schedule.get_flows() {
+            let Some(bdate) = cf.get_balance_date() else {
+                continue;
+            };
+            if bdate <= simulation_anchor || bdate >= facility.maturity {
                 continue;
             }
-            let draw = (facility.commitment_at(dates[j]).amount() * path_data.utilization_path[j]
-                - facility.commitment_at(dates[j - 1]).amount()
-                    * path_data.utilization_path[j - 1])
-                .max(0.0);
-            if draw <= 0.0 {
+            let Some(delta) = cf.get_principal_delta() else {
                 continue;
+            };
+            let amt = delta.amount();
+            if amt > 0.0 && cf.get_kind() == CFKind::Notional {
+                *draws_by_date.entry(bdate).or_default() += amt;
+            } else if amt < 0.0 && matches!(cf.get_kind(), CFKind::Notional | CFKind::PrePayment) {
+                *repays_by_date.entry(bdate).or_default() += -amt;
             }
-            let widening = path_data.credit_spread_path[j].max(0.0) - spread_0;
-            cost -= draw * widening * annuity_after[j];
         }
-        Ok(cost)
+        if draws_by_date.is_empty() {
+            return Ok(0.0);
+        }
+
+        let periods =
+            crate::revolving_credit::schedule_projection::build_payment_periods(facility)?;
+        let spread_at = |date: Date| -> f64 {
+            match dates.binary_search(&date) {
+                Ok(idx) => path_data.credit_spread_path[idx],
+                Err(idx) => path_data.credit_spread_path[idx.saturating_sub(1)],
+            }
+        };
+
+        let initial_drawn = path_schedule
+            .schedule
+            .get_opening()
+            .map_or(facility.drawn.amount(), |o| o.balance.amount());
+        let mut pool = TaggedExposurePool::new(initial_drawn);
+        let mut incremental_pv = 0.0;
+
+        for period in &periods {
+            let period_start = period.get_accrual_start();
+            let period_end = period.get_accrual_end();
+            let payment_date = period.get_payment_date();
+            let ctx = crate::revolving_credit::schedule_projection::accrual_context(
+                facility.day_count,
+                facility.frequency,
+                (period_start, period_end),
+            );
+            let Ok(idx_start) = dates.binary_search(&period_start) else {
+                continue;
+            };
+            let Ok(idx_end) = dates.binary_search(&period_end) else {
+                continue;
+            };
+
+            let mut period_cash = 0.0;
+            for k in idx_start..idx_end {
+                let sub_start = dates[k];
+                let sub_end = dates[k + 1];
+                let sub_dt = facility.day_count.year_fraction(sub_start, sub_end, ctx)?;
+                // Held tagged exposure `B` accrues over `[sub_start, sub_end)`.
+                period_cash += pool.tagged_exposure() * sub_dt;
+
+                // Apply any right-endpoint draw then repayment on `sub_end`.
+                if let Some(&d_amt) = draws_by_date.get(&sub_end) {
+                    let widening = spread_at(sub_end) - spread_0;
+                    pool.apply_draw(d_amt, widening);
+                }
+                if let Some(&r_amt) = repays_by_date.get(&sub_end) {
+                    pool.apply_repay(r_amt);
+                }
+            }
+
+            if payment_date > as_of && period_cash != 0.0 {
+                let df = df_asof_to(payment_date)?;
+                let sp = (-local_hazard(as_of, payment_date)?).exp();
+                incremental_pv += period_cash * df * sp;
+            }
+        }
+
+        Ok(-incremental_pv)
     }
 
     /// Price a deterministic facility by generating its contractual schedule.
@@ -443,6 +581,10 @@ impl RevolvingCreditPricer {
         Ok(pv)
     }
 
+    /// Exact dynamic survival probabilities from `issue_date` to `cashflow_dates`
+    /// by integrating the piecewise-linear spread intensity `s(t) / (1 - R)`
+    /// (Record 11 §7). Never linearly interpolates cumulative hazard.
+    #[cfg(test)]
     pub(crate) fn compute_dynamic_survival_at_dates(
         credit_spreads: &[f64],
         time_points: &[f64],
@@ -451,33 +593,14 @@ impl RevolvingCreditPricer {
         issue_date: Date,
         day_count: DayCount,
     ) -> Result<Vec<f64>> {
-        use finstack_quant_core::dates::DayCountContext;
-
-        // First, compute cumulative hazard at each payment date.
-        //
-        // Trapezoidal integration of the hazard path: the left-Riemann sum
-        // used previously carried an O(dt) bias systematically correlated
-        // with the direction of spread moves along the path (survival
-        // overstated when spreads rise). Trapezoidal matches the
-        // second-order accuracy of the recovery-leg integration.
-        let mut cumulative_hazards = Vec::with_capacity(time_points.len());
-        let mut cumulative_hazard = 0.0;
-        cumulative_hazards.push(0.0); // At commitment date
-
         if !(0.0..1.0).contains(&recovery_rate) {
             return Err(finstack_quant_core::Error::Validation(
                 "revolving-credit spread conversion requires recovery_rate in [0, 1)".into(),
             ));
         }
-        let loss_given_default = 1.0 - recovery_rate;
-        for i in 0..(credit_spreads.len() - 1) {
-            let dt = time_points[i + 1] - time_points[i];
-            let hazard_avg = 0.5 * (credit_spreads[i] + credit_spreads[i + 1]) / loss_given_default;
-            cumulative_hazard += hazard_avg * dt;
-            cumulative_hazards.push(cumulative_hazard);
-        }
-
-        // Now interpolate survival for each cashflow date
+        let t_max = *time_points
+            .last()
+            .ok_or(finstack_quant_core::InputError::TooFewPoints)?;
         let mut survival_probs = Vec::with_capacity(cashflow_dates.len());
         for &cf_date in cashflow_dates {
             if cf_date <= issue_date {
@@ -485,46 +608,33 @@ impl RevolvingCreditPricer {
                 continue;
             }
             let t_cf = day_count.year_fraction(issue_date, cf_date, DayCountContext::default())?;
-
-            let hazard_at_cf = if let Some(idx) = time_points.iter().position(|&t| t >= t_cf) {
-                if idx == 0
-                    || (time_points[idx] - t_cf).abs()
-                        < crate::revolving_credit::INTERPOLATION_TOLERANCE
-                {
-                    // At or before first point
-                    cumulative_hazards[idx.min(cumulative_hazards.len() - 1)]
-                } else {
-                    // Interpolate between idx-1 and idx
-                    let t0 = time_points[idx - 1];
-                    let t1 = time_points[idx];
-                    let h0 = cumulative_hazards[idx - 1];
-                    let h1 = cumulative_hazards[idx];
-
-                    let alpha = (t_cf - t0)
-                        / (t1 - t0).max(crate::revolving_credit::INTERPOLATION_TOLERANCE);
-                    h0 + alpha * (h1 - h0)
-                }
-            } else {
+            if t_cf > t_max + crate::revolving_credit::INTERPOLATION_TOLERANCE {
                 return Err(finstack_quant_core::Error::Validation(format!(
                     "revolving-credit spread path does not cover cashflow date {cf_date}"
                 )));
-            };
-
+            }
+            let hazard_at_cf = integrated_spread_hazard_between(
+                credit_spreads,
+                time_points,
+                recovery_rate,
+                time_points[0],
+                t_cf,
+            )?;
             survival_probs.push((-hazard_at_cf).exp());
         }
-
         Ok(survival_probs)
     }
 
     /// Build a monthly-or-finer grid for recovery leg integration.
     ///
-    /// Merges monthly dates with payment dates and deterministic draw/repay event
-    /// dates, then filters to `(as_of, maturity]`. This gives much better accuracy
-    /// than relying solely on the (potentially quarterly/annual) payment schedule.
+    /// Merges monthly dates with payment dates, observation dates, and
+    /// deterministic draw/repay/step event dates, extending past legal maturity
+    /// through the final adjusted payment date for pending post-maturity cash
+    /// recovery (Record 11 §8).
     ///
     /// # Arguments
     ///
-    /// * `facility` - Facility whose maturity and draw events bound the recovery integration.
+    /// * `facility` - Facility whose maturity, payments, and events bound recovery integration.
     /// * `as_of` - Starting date of the live recovery integration interval.
     /// * `observation_dates` - Optional path observation dates to include in the recovery grid.
     pub(super) fn build_recovery_grid(
@@ -535,13 +645,19 @@ impl RevolvingCreditPricer {
         use std::collections::BTreeSet;
         let mut dates = BTreeSet::new();
 
-        // Seed with payment dates
+        let periods =
+            crate::revolving_credit::schedule_projection::build_payment_periods(facility)?;
+        let terminal_payment = periods
+            .last()
+            .map_or(facility.maturity, |p| p.get_payment_date());
+        let end_date = facility.maturity.max(terminal_payment);
+
+        // Seed with observation / payment dates
         if let Some(observations) = observation_dates {
             dates.extend(observations.iter().copied());
         } else {
-            dates.extend(
-                crate::revolving_credit::schedule_projection::build_payment_dates(facility)?,
-            );
+            dates.extend(periods.iter().map(|p| p.get_accrual_end()));
+            dates.extend(periods.iter().map(|p| p.get_payment_date()));
         }
 
         // Seed with deterministic draw/repay event dates (exposure jumps)
@@ -550,104 +666,64 @@ impl RevolvingCreditPricer {
         }
 
         dates.extend(facility.commitment_steps.iter().map(|event| event.date));
+        if let Some(bb) = &facility.borrowing_base {
+            dates.extend(bb.step_dates(facility.issue_date));
+        }
         if let Some(lc) = &facility.lc {
             dates.extend(lc.events.iter().map(|event| event.date));
         }
         let mut d = as_of.add_months(1)?;
-        while d < facility.maturity {
+        while d < end_date {
             dates.insert(d);
             d = d.add_months(1)?;
         }
         dates.insert(facility.maturity);
+        dates.insert(end_date);
 
         Ok(dates
             .into_iter()
-            .filter(|&d| d > as_of && d <= facility.maturity)
+            .filter(|&d| d > as_of && d <= end_date)
             .collect())
     }
+}
 
-    /// Compute exposure (drawn balance) at each grid date.
-    ///
-    /// For stochastic paths, linearly interpolates utilization between the path's
-    /// payment-date observations. For deterministic, uses balance evolution.
-    fn exposure_at_grid(
-        facility: &RevolvingCredit,
-        as_of: Date,
-        grid: &[Date],
-        path_schedule: &PathAwareCashflowSchedule,
-    ) -> Result<Vec<(f64, f64)>> {
-        if let Some(ref path_data) = path_schedule.path_data {
-            grid.iter()
-                .map(|&date| {
-                    let util = Self::interpolate_utilization_at_date(
-                        date,
-                        facility.issue_date,
-                        crate::revolving_credit::MC_CLOCK_DAY_COUNT,
-                        &path_data.time_points,
-                        &path_data.utilization_path,
-                    )?;
-                    let before = date.previous_day().ok_or_else(|| {
-                        finstack_quant_core::Error::Validation("Recovery date underflow".into())
-                    })?;
-                    Ok((
-                        util * facility.commitment_at(before).amount(),
-                        util * facility.commitment_at(date).amount(),
-                    ))
-                })
-                .collect()
-        } else {
-            grid.iter()
-                .map(|&date| {
-                    let before = date.previous_day().ok_or_else(|| {
-                        finstack_quant_core::Error::Validation("Recovery date underflow".into())
-                    })?;
-                    let balance = |date| {
-                        crate::revolving_credit::cashflow_engine::calculate_drawn_balance_at_date(
-                            facility, as_of, date,
-                        )
-                        .map(|amount| amount.amount())
-                    };
-                    Ok((balance(before)?, balance(date)?))
-                })
-                .collect()
-        }
+#[cfg(test)]
+mod tests {
+    use super::{compute_tagged_draw_spread_attribution, integrated_spread_hazard_between};
+
+    /// Record 12 §10: opening 60, draw 40 at +200bp, Q1 dt=0.25 w=0.96, repay 30,
+    /// Q2 dt=0.25 w=0.90 => tagged-pool attribution is `-0.318` (not `-0.372`).
+    #[test]
+    fn tagged_exposure_pool_scales_proportionally_on_repayment() {
+        let attribution = compute_tagged_draw_spread_attribution(
+            60.0,
+            &[(0.25, 0.96, 40.0, 0.02, 0.0), (0.25, 0.90, 0.0, 0.0, 30.0)],
+        );
+        let expected = -318.0 / 1_000.0;
+        assert!(
+            (attribution - expected).abs() < 1e-12,
+            "expected {expected}, got {attribution}"
+        );
     }
 
-    /// Linearly interpolate utilization from the MC path at a given calendar date.
-    fn interpolate_utilization_at_date(
-        date: Date,
-        issue_date: Date,
-        day_count: DayCount,
-        time_points: &[f64],
-        utilization_path: &[f64],
-    ) -> Result<f64> {
-        if time_points.len() != utilization_path.len() {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "utilization path length {} does not match time-grid length {}",
-                utilization_path.len(),
-                time_points.len()
-            )));
-        }
-
-        if time_points.is_empty() || utilization_path.is_empty() {
-            return Ok(0.0);
-        }
-        let t = day_count.year_fraction(
-            issue_date,
-            date,
-            finstack_quant_core::dates::DayCountContext::default(),
-        )?;
-        if t <= time_points[0] {
-            return Ok(utilization_path[0].clamp(0.0, 1.0));
-        }
-        let n = time_points.len();
-        if t >= time_points[n - 1] {
-            return Ok(utilization_path[n - 1].clamp(0.0, 1.0));
-        }
-        let idx = time_points.partition_point(|&tp| tp <= t);
-        let i = idx.saturating_sub(1);
-        let alpha = (t - time_points[i]) / (time_points[i + 1] - time_points[i]).max(1e-12);
-        let util = utilization_path[i] + alpha * (utilization_path[i + 1] - utilization_path[i]);
-        Ok(util.clamp(0.0, 1.0))
+    /// Record 11 §7: piecewise-linear intensity `0 -> 0.08` over `[0, 1]` integrates
+    /// to `0.01` on `[0, 0.5]`, `0.03` on `[0.5, 1]`, and `0.04` on `[0, 1]`.
+    #[test]
+    fn integrated_spread_hazard_uses_exact_trapezoid_not_cumulative_lerp() {
+        // recovery = 0.4 => 1 - R = 0.6 => s(t) = 0.6 * lambda(t)
+        let spreads = [0.0, 0.048];
+        let times = [0.0, 1.0];
+        let h_half =
+            integrated_spread_hazard_between(&spreads, &times, 0.4, 0.0, 0.5).expect("half");
+        let h_full =
+            integrated_spread_hazard_between(&spreads, &times, 0.4, 0.0, 1.0).expect("full");
+        let h_second =
+            integrated_spread_hazard_between(&spreads, &times, 0.4, 0.5, 1.0).expect("second");
+        assert!((h_half - 0.01).abs() < 1e-12, "expected 0.01, got {h_half}");
+        assert!((h_full - 0.04).abs() < 1e-12, "expected 0.04, got {h_full}");
+        assert!(
+            (h_second - 0.03).abs() < 1e-12,
+            "expected 0.03, got {h_second}"
+        );
     }
 }

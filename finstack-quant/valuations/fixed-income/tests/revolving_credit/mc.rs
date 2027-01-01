@@ -15,6 +15,15 @@ use time::macros::date;
 
 use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount;
 
+fn mc_overrides(
+    paths: usize,
+) -> finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides {
+    finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
+        .with_mc_paths(paths)
+        .with_mc_antithetic(false)
+        .with_mc_seed_scenario("base")
+}
+
 #[test]
 fn test_mc_pricer_stochastic_utilization() {
     // Setup dates
@@ -48,6 +57,7 @@ fn test_mc_pricer_stochastic_utilization() {
                 mc_config: None,
             },
         )))
+        .instrument_pricing_overrides(mc_overrides(1_000))
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.4)
         .business_day_convention(
@@ -149,6 +159,7 @@ fn test_mc_pricer_market_anchored_zero_utilization_vol_and_vol_sensitivity() {
                     }),
                 },
             )))
+            .instrument_pricing_overrides(mc_overrides(10_000))
             .discount_curve_id("USD-OIS".into())
             .recovery_rate(0.4)
             .business_day_convention(
@@ -158,37 +169,31 @@ fn test_mc_pricer_market_anchored_zero_utilization_vol_and_vol_sensitivity() {
             .unwrap()
     };
 
-    // Offline Decimal quarterly DCF at 3% ACT/360 discount and 2% ACT/365F
-    // intensity. The Jan 1 Saturday redemption pays Jan 3. Coupons and fees
-    // contribute 357,637.49503 and principal 1,718,790.63589. Continuous
-    // principal recovery ends on Jan 1 and contributes 44,546.29651.
-    // Over intervals of 1–31 days the endpoint-averaged discount times
-    // default mass differs from the analytic integral by under 2e-7
-    // relative (< $0.009 total). Allow another $0.005 for the cent pin.
+    // Offline 50-digit Decimal quarterly DCF at 3% ACT/360 discount and 2% ACT/365F
+    // intensity with exact Rec 11 §8 open-window recovery including post-maturity
+    // pending principal recovery on [Jan 1, Jan 3) and [Jan 1, Jan 10).
     let integration_tolerance = 0.014;
     let deterministic = facility(0.0).value(&market, val_date).unwrap();
     assert!(
-        (deterministic.amount() - 2_120_974.43).abs() < integration_tolerance,
+        (deterministic.amount() - 2_121_049.782_082_46).abs() < integration_tolerance,
         "{deterministic:?}"
     );
 
-    // Five business days after each weekends-only roll moves the final
-    // cash to Jan 10. The same independent DCF gives 357,291.86425 in
-    // coupons and fees, 1,717,129.54903 in principal and unchanged recovery.
+    // Five business days after each weekends-only roll moves the final cash to Jan 10.
     let mut delayed = facility(0.0);
     delayed.payment_lag_days = 5;
     let delayed_pv = delayed.value(&market, val_date).unwrap();
     assert!(
-        (delayed_pv.amount() - 2_118_967.71).abs() < integration_tolerance,
+        (delayed_pv.amount() - 2_119_306.641_869_47).abs() < integration_tolerance,
         "{delayed_pv:?}"
     );
 
     // Independent deterministic credit DCF with 2% hazard and 40% recovery,
-    // including quarterly fees and accrued principal recovery. The narrow
+    // including quarterly fees and exact principal recovery. The narrow
     // allowance includes spread convexity and Monte Carlo sampling error.
     let pv_frozen = facility(0.20).value(&market, val_date).unwrap();
     assert!(
-        (pv_frozen.amount() - 2_120_974.43).abs() < 2_000.0,
+        (pv_frozen.amount() - 2_121_049.78).abs() < 2_000.0,
         "{pv_frozen:?}"
     );
 
@@ -228,6 +233,7 @@ fn test_mc_pricer_market_anchored_zero_utilization_vol_and_vol_sensitivity() {
                 }),
             },
         )))
+        .instrument_pricing_overrides(mc_overrides(10_000))
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.4)
         .business_day_convention(
@@ -283,6 +289,7 @@ fn test_mc_pricer_deterministic_reproducibility() {
                 mc_config: None,
             },
         )))
+        .instrument_pricing_overrides(mc_overrides(500))
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.0)
         .business_day_convention(
@@ -349,7 +356,9 @@ fn test_mc_pricer_convergence() {
             )))
             .instrument_pricing_overrides(
                 finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
-                    .with_mc_paths(num_paths),
+                    .with_mc_paths(num_paths)
+                    .with_mc_antithetic(false)
+                    .with_mc_seed_scenario("base"),
             )
             .discount_curve_id("USD-OIS".into())
             .recovery_rate(0.0)
@@ -398,6 +407,7 @@ fn test_mc_utilization_mean_reversion() {
                 mc_config: None,
             },
         )))
+        .instrument_pricing_overrides(mc_overrides(500))
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.0)
         .business_day_convention(
@@ -443,6 +453,7 @@ fn test_mc_utilization_mean_reversion() {
                 mc_config: None,
             },
         )))
+        .instrument_pricing_overrides(mc_overrides(500))
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.0)
         .business_day_convention(
@@ -548,6 +559,7 @@ fn test_mc_stochastic_floating_rate_index_cap() {
                     mc_config: None,
                 },
             )))
+            .instrument_pricing_overrides(mc_overrides(16))
             .discount_curve_id("USD-OIS".into())
             .recovery_rate(0.0)
             .business_day_convention(
@@ -651,6 +663,7 @@ fn overnight_rfr_rejects_stochastic_hull_white_and_prices_when_sigma_is_zero() {
                     }),
                 },
             )))
+            .instrument_pricing_overrides(mc_overrides(16))
             .discount_curve_id("USD-OIS".into())
             .recovery_rate(0.4)
             .business_day_convention(
@@ -693,7 +706,7 @@ fn stochastic_utilization_coupon_integral_converges_to_independent_ou_mean() {
     let mut values = Vec::new();
     for frequency in [Tenor::semi_annual(), Tenor::quarterly(), Tenor::monthly()] {
         for seed in ["ou-grid-a", "ou-grid-b"] {
-            let mut facility = RevolvingCredit::builder()
+            let facility = RevolvingCredit::builder()
                 .id("OU-INDEPENDENT-REFERENCE".into())
                 .commitment(Money::new(commitment, Currency::USD).unwrap())
                 .drawn(Money::new(500_000.0, Currency::USD).unwrap())
@@ -718,6 +731,12 @@ fn stochastic_utilization_coupon_integral_converges_to_independent_ou_mean() {
                         mc_config: None,
                     },
                 )))
+                .instrument_pricing_overrides(
+                    finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
+                        .with_mc_paths(20_000)
+                        .with_mc_antithetic(false)
+                        .with_mc_seed_scenario(seed),
+                )
                 .discount_curve_id("USD-OIS".into())
                 .recovery_rate(0.0)
                 .leq(0.0)
@@ -726,10 +745,6 @@ fn stochastic_utilization_coupon_integral_converges_to_independent_ou_mean() {
                 )
                 .build()
                 .unwrap();
-            let config = &mut facility.instrument_pricing_overrides.model_config;
-            config.mc_paths = Some(20_000);
-            config.mc_antithetic = Some(false);
-            config.mc_seed_scenario = Some(seed.into());
             let result = facility
                 .price_with_metrics(&market, start, &[], Default::default())
                 .unwrap();

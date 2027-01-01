@@ -118,7 +118,10 @@ impl<'a> CashflowEngine<'a> {
                         .facility
                         .effective_limit_at(event.date)
                         .amount_decimal();
-                    let lc = self.facility.lc_outstanding_at(event.date).amount_decimal();
+                    let lc = self
+                        .facility
+                        .lc_outstanding_at(event.date)?
+                        .amount_decimal();
                     let headroom = (limit - lc - balance).max(Decimal::ZERO);
                     let capped = event.amount.amount_decimal().min(headroom);
                     if capped < event.amount.amount_decimal() {
@@ -150,34 +153,53 @@ impl<'a> CashflowEngine<'a> {
         draw_repay_events.extend(phase1_contract_events.iter().cloned());
         draw_repay_events.sort_by_key(|event| event.date);
 
-        // `drawn` is the balance at the simulation anchor (the later of
-        // the commitment and valuation dates) in both engines, so events are
-        // future-only. An event dated on or before the anchor would be
-        // replayed on top of a balance that already includes it: interest
-        // accrued on 2X and 2X repaid at maturity.
         let anchor = self.facility.issue_date.max(self.as_of);
-        if let Some(event) = draw_repay_events
+        // Dynamic valuation-time principal postings must occur strictly after
+        // the valuation anchor.
+        if let Some(posting) = all_postings.iter().find(|p| p.effective_date <= anchor) {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "RevolvingCredit principal posting dated {} is on or before the simulation anchor \
+                 {} (the later of the commitment date {} and the valuation date {})",
+                posting.effective_date, anchor, self.facility.issue_date, self.as_of
+            )));
+        }
+        // Contractual draw/repay events must occur strictly after issue_date;
+        // historical movements in (issue_date, as_of] are replayed to establish
+        // the elapsed balance path in open periods and the opening balance at
+        // as_of (Record 10 §1).
+        if let Some(event) = phase1_contract_events
             .iter()
             .chain(phase2_contract_events.iter())
-            .find(|e| e.date <= anchor)
+            .find(|e| e.date <= self.facility.issue_date)
         {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "RevolvingCredit draw/repay event dated {} is on or before the simulation anchor \
-                 {} (the later of the commitment date {} and the valuation date {}); the drawn \
-                 balance at the anchor is defined by drawn, so date events strictly after it",
-                event.date, anchor, self.facility.issue_date, self.as_of
+                "RevolvingCredit draw/repay event dated {} is on or before the commitment date \
+                 {}; date events strictly after issue_date",
+                event.date, self.facility.issue_date
             )));
         }
 
-        self.check_anchor_capacity(anchor)?;
+        self.check_anchor_capacity(self.facility.issue_date, self.facility.drawn)?;
 
-        // Replay the revolving phase trajectory once to validate limits and
-        // determine any mandatory overadvance paydowns under AutoPaydown.
+        // Replay the revolving phase trajectory from issue_date so elapsed
+        // historical utilization in (issue_date, as_of] is faithfully tracked.
         let (revolving_end_balance, auto_cures) = self.facility.replay_deterministic_trajectory(
             &draw_repay_events,
-            anchor,
+            self.facility.issue_date,
             revolving_end,
         )?;
+        let (balance_at_as_of, _) = if self.as_of > self.facility.issue_date {
+            self.facility.replay_deterministic_trajectory(
+                &draw_repay_events,
+                self.facility.issue_date,
+                self.as_of.min(revolving_end),
+            )?
+        } else {
+            (self.facility.drawn, Vec::new())
+        };
+        if self.as_of > self.facility.issue_date && self.as_of <= revolving_end {
+            self.check_anchor_capacity(self.as_of, balance_at_as_of)?;
+        }
         let phase1_periods = if term_out.is_some() {
             super::super::schedule_projection::build_payment_periods_to(
                 self.facility,
@@ -195,7 +217,8 @@ impl<'a> CashflowEngine<'a> {
         let mut flows = Vec::new();
 
         // Add initial draw at issue_date (from lender perspective: negative cashflow)
-        if self.facility.issue_date > self.as_of && !self.facility.drawn.amount_decimal().is_zero()
+        if (self.facility.issue_date > self.as_of || self.include_origination_flows)
+            && !self.facility.drawn.amount_decimal().is_zero()
         {
             flows.push(Self::notional_flow(
                 self.facility.issue_date,
@@ -262,7 +285,7 @@ impl<'a> CashflowEngine<'a> {
                         (None, None) => break,
                     };
                     let limit = self.facility.effective_limit_at(date);
-                    let lc = self.facility.lc_outstanding_at(date);
+                    let lc = self.facility.lc_outstanding_at(date)?;
                     while event_cursor < draw_repay_events.len()
                         && draw_repay_events[event_cursor].date == date
                     {
@@ -335,6 +358,38 @@ impl<'a> CashflowEngine<'a> {
                 RateSpec::Fixed { .. } => CFKind::Fixed,
                 RateSpec::Floating(_) => CFKind::Floating,
             };
+            let full_period_dt = finstack_quant_cashflows::builder::period_accrual(
+                period,
+                period_start,
+                period_end,
+            )?;
+            let mut overnight_parent = match (&self.facility.rate, &floating_setup) {
+                (RateSpec::Floating(spec), Some((_, Some(compounding)))) => {
+                    let fwd = forward(spec)?;
+                    Some(
+                        super::super::schedule_projection::OvernightParentAccrual::prepare(
+                            super::super::schedule_projection::RevolverOvernightProjection {
+                                compounding: *compounding,
+                                published_today: self.market.is_some_and(|market| {
+                                    market.get_fixing_published(spec.index_id.as_str(), self.as_of)
+                                }),
+                                accrual_start: period_start,
+                                accrual_end: period_end,
+                                as_of: self.as_of,
+                                spec,
+                                fwd: fwd.as_ref(),
+                                margin_delta_bp: 0.0,
+                                fixings: self.fixing_series,
+                            },
+                            full_period_dt,
+                            Some((&mut metadata.projected_fixings, &mut retained)),
+                        )?,
+                    )
+                }
+                _ => None,
+            };
+            let mut uniform_overnight_state: Option<(Money, f64)> = None;
+            let mut overnight_state_varied = false;
 
             for window in timeline.windows(2) {
                 let sub_start = window[0];
@@ -346,7 +401,7 @@ impl<'a> CashflowEngine<'a> {
 
                 let commitment = self.facility.commitment_at(sub_start);
                 let effective_limit = self.facility.effective_limit_at(sub_start);
-                let lc_outstanding = self.facility.lc_outstanding_at(sub_start);
+                let lc_outstanding = self.facility.lc_outstanding_at(sub_start)?;
                 let usage = current_balance.checked_sum_exact([lc_outstanding])?;
                 if usage.amount_decimal() > effective_limit.amount_decimal() {
                     return Err(finstack_quant_core::Error::Validation(format!(
@@ -360,10 +415,10 @@ impl<'a> CashflowEngine<'a> {
                 // contractual commitment, while borrowing availability uses
                 // `effective_limit`.
                 let current_undrawn = commitment.checked_sum_exact([usage.checked_neg()])?;
-                let utilization = if commitment.amount() > 0.0 {
-                    usage.amount() / commitment.amount()
+                let utilization = if commitment.amount_decimal() > Decimal::ZERO {
+                    Some(usage.amount() / commitment.amount())
                 } else {
-                    0.0
+                    None
                 };
 
                 // Determine reset date for floating rates
@@ -405,53 +460,64 @@ impl<'a> CashflowEngine<'a> {
                         rate
                     }
                     RateSpec::Floating(spec) => {
-                        let (base_params, overnight) =
-                            floating_setup.as_ref().ok_or_else(|| {
-                                finstack_quant_core::Error::Internal(
-                                    "floating rate setup missing".into(),
-                                )
-                            })?;
-                        let mut params = *base_params;
+                        let (base_params, _) = floating_setup.as_ref().ok_or_else(|| {
+                            finstack_quant_core::Error::Internal(
+                                "floating rate setup missing".into(),
+                            )
+                        })?;
                         let margin_delta_bp = self.effective_margin_delta_bp_at(sub_start);
-                        params.spread_bp = params
-                            .spread_bp
-                            .checked_add(finstack_quant_core::decimal::f64_to_decimal(
-                                margin_delta_bp,
-                            )?)
-                            .ok_or_else(|| {
-                                finstack_quant_core::Error::Validation(
-                                    "margin step overflows Decimal".into(),
-                                )
-                            })?;
-                        let reset_effective = sub_reset_effective_date.unwrap_or(period_start);
-                        let fixing_date = super::super::schedule_projection::floating_fixing_date(
-                            spec,
-                            reset_effective,
-                            self.facility,
-                        )?;
 
-                        let coupon_rate = if let Some(compounding) = *overnight {
-                            let fwd = forward(spec)?;
-                            super::super::schedule_projection::project_revolver_overnight_rate(
-                                super::super::schedule_projection::RevolverOvernightProjection {
-                                    compounding,
-                                    published_today: self.market.is_some_and(|market| {
-                                        market.get_fixing_published(
-                                            spec.index_id.as_str(),
-                                            self.as_of,
-                                        )
-                                    }),
-                                    accrual_start: sub_start,
-                                    accrual_end: sub_end,
-                                    as_of: self.as_of,
-                                    spec,
-                                    fwd: fwd.as_ref(),
-                                    margin_delta_bp,
-                                    fixings: self.fixing_series,
-                                },
-                                Some((&mut metadata.projected_fixings, &mut retained)),
-                            )?
+                        if let Some(parent) = overnight_parent.as_mut() {
+                            match uniform_overnight_state {
+                                None => {
+                                    uniform_overnight_state =
+                                        Some((current_balance, margin_delta_bp));
+                                }
+                                Some((bal, marg))
+                                    if bal != current_balance
+                                        || marg.to_bits() != margin_delta_bp.to_bits() =>
+                                {
+                                    overnight_state_varied = true;
+                                }
+                                _ => {}
+                            }
+                            if parent.has_period_nonlinear_bounds() {
+                                if overnight_state_varied {
+                                    return Err(finstack_quant_core::Error::Validation(
+                                        "overnight revolver with intra-period balance or margin \
+                                         changes cannot apply whole-period nonlinear rate bounds"
+                                            .into(),
+                                    ));
+                                }
+                                // Full-period interest is applied once after the loop when
+                                // balance and margin stay uniform across all slices.
+                                parent.full_period_all_in_rate(margin_delta_bp)?
+                            } else {
+                                let (per_unit, annualized) =
+                                    parent.advance_slice(sub_end, dt, margin_delta_bp)?;
+                                let interest = current_balance.checked_mul_f64(per_unit)?;
+                                total_interest = total_interest.checked_add(interest)?;
+                                annualized
+                            }
                         } else {
+                            let mut params = *base_params;
+                            params.spread_bp = params
+                                .spread_bp
+                                .checked_add(finstack_quant_core::decimal::f64_to_decimal(
+                                    margin_delta_bp,
+                                )?)
+                                .ok_or_else(|| {
+                                    finstack_quant_core::Error::Validation(
+                                        "margin step overflows Decimal".into(),
+                                    )
+                                })?;
+                            let reset_effective = sub_reset_effective_date.unwrap_or(period_start);
+                            let fixing_date =
+                                super::super::schedule_projection::floating_fixing_date(
+                                    spec,
+                                    reset_effective,
+                                    self.facility,
+                                )?;
                             let index_rate = match self.observed_fixing(spec, fixing_date)? {
                                 Some(fixing_rate) => {
                                     retained.insert(fixing_date);
@@ -473,15 +539,15 @@ impl<'a> CashflowEngine<'a> {
                                     raw
                                 }
                             };
-                            finstack_quant_cashflows::builder::calculate_floating_rate(
-                                index_rate, &params,
-                            )?
-                            .as_f64()
-                        };
-
-                        let interest = current_balance.checked_mul_f64(coupon_rate * dt)?;
-                        total_interest = total_interest.checked_add(interest)?;
-                        coupon_rate
+                            let coupon_rate =
+                                finstack_quant_cashflows::builder::calculate_floating_rate(
+                                    index_rate, &params,
+                                )?
+                                .as_f64();
+                            let interest = current_balance.checked_mul_f64(coupon_rate * dt)?;
+                            total_interest = total_interest.checked_add(interest)?;
+                            coupon_rate
+                        }
                     }
                 };
                 // A drawn segment can earn interest before later observations or
@@ -509,7 +575,7 @@ impl<'a> CashflowEngine<'a> {
                 // (but not at period_end - those happen after interest).
                 if sub_end != period_end {
                     let sub_end_limit = self.facility.effective_limit_at(sub_end);
-                    let sub_end_lc = self.facility.lc_outstanding_at(sub_end);
+                    let sub_end_lc = self.facility.lc_outstanding_at(sub_end)?;
                     for event in draw_repay_events.iter() {
                         if event.date == sub_end {
                             current_balance =
@@ -527,6 +593,13 @@ impl<'a> CashflowEngine<'a> {
                         }
                     }
                 }
+            }
+            if let (Some(parent), Some((bal, marg))) =
+                (overnight_parent.as_ref(), uniform_overnight_state)
+                && parent.has_period_nonlinear_bounds()
+            {
+                let rate = parent.full_period_all_in_rate(marg)?;
+                total_interest = bal.checked_mul_f64(rate * full_period_dt)?;
             }
 
             // Post aggregated cashflows at period_end
@@ -617,8 +690,10 @@ impl<'a> CashflowEngine<'a> {
             flows,
             Some(finstack_quant_cashflows::builder::Opening {
                 opening_date: self.as_of,
-                balance: if self.facility.issue_date <= self.as_of {
-                    self.facility.drawn
+                balance: if self.facility.issue_date <= self.as_of
+                    && !self.include_origination_flows
+                {
+                    balance_at_as_of
                 } else {
                     Money::from((0_i64, self.facility.commitment.currency()))
                 },

@@ -95,21 +95,20 @@ pub struct RevolvingCredit {
     pub scheduled_fees: Vec<ScheduledFee>,
 
     /// Effective-interest-rate reporting switch for the `oid_eir_rate` and
-    /// `effective_interest_adjustment` metrics. `None` (the default) reports with fees
-    /// included, the same as `Some(OidEirSpec::default())`.
+    /// `effective_interest_adjustment` metrics. `None` (the default) excludes fees,
+    /// matching `Some(OidEirSpec::default())` where `include_fees` is `false`.
     #[serde(default)]
     pub oid_eir: Option<OidEirSpec>,
 
-    /// Drawn balance at the simulation anchor, the later of `issue_date`
-    /// and the valuation date, in both deterministic and stochastic mode.
+    /// Opening funded drawn balance.
     ///
-    /// For a new facility this is the balance funded at commitment; for a
-    /// seasoned facility it is the balance observed on the valuation date.
-    /// Deterministic draw/repay events describe the future only: an event
-    /// dated on or before the valuation date is rejected by the cashflow
-    /// engine, because the position at the anchor is defined by this field
-    /// alone. The accrual period containing the valuation date accrues on
-    /// this balance from its accrual start.
+    /// In deterministic mode, `drawn` is the opening balance at `issue_date`
+    /// (or the seasoned snapshot at `as_of` when no historical events in
+    /// `(issue_date, as_of]` are present); historical events dated in
+    /// `(issue_date, as_of]` are replayed from `issue_date` to establish the
+    /// elapsed balance path in open coupon periods and the opening balance at
+    /// `as_of`. In stochastic mode, `drawn` is the funded balance at the
+    /// simulation anchor `max(issue_date, as_of)`.
     pub drawn: Money,
 
     /// Date when the facility becomes available.

@@ -70,13 +70,12 @@ fn test_pricing_recovery_consistency() {
     market = market.insert(discount_curve).expect("insert market curve");
     market = market.insert(hazard_curve).expect("insert market curve");
 
-    // Offline 48-digit Decimal valuation of the 7% bullet. The USD reference
-    // includes the surviving principal and coupon plus 40% recovery on each
-    // monthly default increment at its average endpoint discount factor.
-    // A microdollar allows for floating-point discounting and accumulation.
+    // Offline 50-digit Decimal exact continuous valuation of the 7% bullet
+    // (Record 11 §8): surviving principal and coupon plus exact continuous
+    // 40% recovery integral `10M * 0.4 * (λ/(r+λ)) * (1 - exp(-(r+λ)))`.
     let pv = facility.value(&market, as_of).unwrap();
     assert_eq!(pv.currency(), Currency::USD);
-    assert!((pv.amount() - 9_972_404.234_947_67).abs() < 1e-6, "{pv:?}");
+    assert!((pv.amount() - 9_972_404.173_126_842).abs() < 1e-6, "{pv:?}");
 }
 
 #[test]

@@ -432,7 +432,30 @@ fn stochastic_cashflow_engine_uses_current_period_contractual_fixing() {
     let issue_date = date!(2025 - 01 - 01);
     let maturity_date = date!(2025 - 07 - 01);
     let as_of = date!(2025 - 01 - 15);
-    let facility = build_seasoned_floating_facility(issue_date, maturity_date);
+    let mut facility = build_seasoned_floating_facility(issue_date, maturity_date);
+    facility.draw_repay_spec = DrawRepaySpec::Stochastic(Box::new(
+        finstack_quant_valuations_fixed_income::revolving_credit::StochasticUtilizationSpec {
+            utilization_process:
+                finstack_quant_valuations_fixed_income::revolving_credit::UtilizationProcess::MeanReverting {
+                    theta: 0.5,
+                    kappa: 1.0,
+                    sigma: 0.0,
+                    spread_sensitivity: 0.0,
+                },
+            mc_config: Some(finstack_quant_valuations_fixed_income::revolving_credit::McConfig {
+                credit_spread_process:
+                    finstack_quant_valuations_fixed_income::revolving_credit::CreditSpreadProcessSpec::Constant(0.0),
+                interest_rate_process: Some(
+                    finstack_quant_valuations_fixed_income::revolving_credit::InterestRateProcessSpec::HullWhite1F {
+                        hw1f_mean_reversion: 0.1,
+                        hw1f_sigma: 0.01,
+                    },
+                ),
+                correlation_matrix: None,
+                util_credit_corr: None,
+            }),
+        },
+    ));
 
     let coupon_rate = |fixing: f64| {
         let payment_dates = vec![issue_date, date!(2025 - 04 - 01), maturity_date];

@@ -97,16 +97,16 @@ fn b3_forward_start_recovery_and_upfront_fee_condition_on_issue_date() {
         .value(&market, as_of)
         .expect("pv with fee");
 
-    // Offline monthly recovery grid and eight quarterly Act/360 coupons
-    // on $5m. The initial $5m draw and any $100k fee settle one year
-    // forward at 3% discount and 5% hazard. Split the original microdollar
-    // tolerance between the two PVs.
+    // Offline 50-digit Decimal exact continuous recovery (Record 11 §8) and
+    // eight quarterly Act/360 coupons on $5m. The initial $5m draw and $100k
+    // upfront fee settle one year forward; 2028-01-01 (Sat) rolls to 2028-01-03
+    // with 2 days of post-maturity pending principal recovery.
     assert!(
-        (pv_no_fee.amount() - (-85_436.767_515_653_79)).abs() < 5e-7,
+        (pv_no_fee.amount() - (-85_005.773_646_772_1)).abs() < 5e-7,
         "{pv_no_fee}"
     );
     assert!(
-        (pv_with_fee.amount() - 6_874.867_123_009_782_5).abs() < 5e-7,
+        (pv_with_fee.amount() - 7_305.860_991_891_481).abs() < 5e-7,
         "{pv_with_fee}"
     );
 
@@ -141,6 +141,12 @@ fn b3_forward_start_recovery_and_upfront_fee_condition_on_issue_date() {
                 }),
             },
         )))
+        .instrument_pricing_overrides(
+            finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
+                .with_mc_paths(32)
+                .with_mc_antithetic(false)
+                .with_mc_seed_scenario("base"),
+        )
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.4)
         .business_day_convention(
@@ -205,7 +211,9 @@ fn h24_constant_spread_has_zero_diffusion_and_expected_loss_handles_mc_credit() 
         )))
         .instrument_pricing_overrides(
             finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
-                .with_mc_paths(64),
+                .with_mc_paths(64)
+                .with_mc_antithetic(false)
+                .with_mc_seed_scenario("base"),
         )
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.4)
@@ -346,7 +354,9 @@ fn single_path_mc_is_rejected() {
         )))
         .instrument_pricing_overrides(
             finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
-                .with_mc_paths(1),
+                .with_mc_paths(1)
+                .with_mc_antithetic(false)
+                .with_mc_seed_scenario("base"),
         )
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.4)
@@ -355,8 +365,84 @@ fn single_path_mc_is_rejected() {
 
     let err = result.expect_err("mc_paths = 1 must be rejected at construction");
     assert!(
-        err.to_string().contains("2..=10000000"),
-        "error should state the 2..=10000000 domain, got: {err}"
+        err.to_string().contains("2..=5000000"),
+        "error should state the 2..=5000000 domain, got: {err}"
+    );
+
+    // Record 11 §9: > 5_000_000 and omitted mc_paths / mc_antithetic / mc_seed_scenario
+    // are also rejected.
+    let make_with_overrides = |ov| {
+        RevolvingCredit::builder()
+            .id("RC-MC-BOUNDS".into())
+            .commitment(Money::from((1_000_000_i64, Currency::USD)))
+            .drawn(Money::from((400_000_i64, Currency::USD)))
+            .issue_date(start)
+            .maturity(end)
+            .rate(RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(5, 2),
+            })
+            .day_count(DayCount::Act360)
+            .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
+            .frequency(Tenor::quarterly())
+            .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
+            .fees(RevolvingCreditFees::default())
+            .draw_repay_spec(DrawRepaySpec::Stochastic(Box::new(
+                StochasticUtilizationSpec {
+                    utilization_process: UtilizationProcess::MeanReverting {
+                        theta: 0.5,
+                        kappa: 0.75,
+                        sigma: 0.05,
+                        spread_sensitivity: 0.0,
+                    },
+                    mc_config: None,
+                },
+            )))
+            .instrument_pricing_overrides(ov)
+            .discount_curve_id("USD-OIS".into())
+            .recovery_rate(0.4)
+            .business_day_convention(
+                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+            )
+            .build()
+    };
+    type Overrides =
+        finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
+    assert!(
+        make_with_overrides(
+            Overrides::default()
+                .with_mc_paths(5_000_001)
+                .with_mc_antithetic(false)
+                .with_mc_seed_scenario("base"),
+        )
+        .is_err(),
+        "mc_paths > 5_000_000 must fail"
+    );
+    assert!(
+        make_with_overrides(
+            Overrides::default()
+                .with_mc_antithetic(false)
+                .with_mc_seed_scenario("base"),
+        )
+        .is_err(),
+        "omitted mc_paths must fail"
+    );
+    assert!(
+        make_with_overrides(
+            Overrides::default()
+                .with_mc_paths(16)
+                .with_mc_seed_scenario("base"),
+        )
+        .is_err(),
+        "omitted mc_antithetic must fail"
+    );
+    assert!(
+        make_with_overrides(
+            Overrides::default()
+                .with_mc_paths(16)
+                .with_mc_antithetic(false)
+        )
+        .is_err(),
+        "omitted mc_seed_scenario must fail"
     );
 }
 
@@ -403,7 +489,9 @@ fn zero_util_vol_preserves_deterministic_reversion_and_spread_diffusion() {
         )))
         .instrument_pricing_overrides(
             finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
-                .with_mc_paths(4),
+                .with_mc_paths(4)
+                .with_mc_antithetic(false)
+                .with_mc_seed_scenario("base"),
         )
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.4)
@@ -440,20 +528,49 @@ fn zero_util_vol_preserves_deterministic_reversion_and_spread_diffusion() {
         .map(|s| s[2])
         .collect();
 
-    // Python Decimal at 60 digits, .5 - .1 exp(-.75 t) at ACT/365F days
-    // 0, 90, 181, 273 and 365 from 2025-01-01. No spread link.
-    let reference = [
-        0.4,
-        0.416_883_878_924_739_66,
-        0.431_058_909_589_444_1,
-        0.442_933_840_834_132_8,
-        0.452_763_344_725_898_5,
+    // Record 11 §3 retains weekly refined observations alongside contractual
+    // quarter-ends. At the 4 open-window quarterly dates (days 0, 90, 181, 273),
+    // utilization matches 60-digit Python Decimal `.5 - .1 exp(-.75 t)`. On
+    // maturity 2026-01-01 (Record 11 §2 closing phase), discretionary updates
+    // are suppressed so utilization holds the last pre-maturity weekly step
+    // 2025-12-25 (day 358 => 0.4520790035495587).
+    assert!(
+        utilization.len() > 5,
+        "weekly refined observations must be retained, got {}",
+        utilization.len()
+    );
+    let quarterly_reference = [
+        (
+            Date::from_calendar_date(2025, Month::January, 1).expect("date"),
+            0.4,
+        ),
+        (
+            Date::from_calendar_date(2025, Month::April, 1).expect("date"),
+            0.416_883_878_924_739_66,
+        ),
+        (
+            Date::from_calendar_date(2025, Month::July, 1).expect("date"),
+            0.431_058_909_589_444_1,
+        ),
+        (
+            Date::from_calendar_date(2025, Month::October, 1).expect("date"),
+            0.442_933_840_834_132_8,
+        ),
+        (
+            Date::from_calendar_date(2026, Month::January, 1).expect("date"),
+            0.452_079_003_549_558_7,
+        ),
     ];
-    assert_eq!(utilization.len(), reference.len());
-    for (level, expected) in utilization.iter().zip(reference) {
+    for (qdate, expected) in quarterly_reference {
+        let idx = path
+            .dates
+            .iter()
+            .position(|&d| d == Some(qdate))
+            .unwrap_or_else(|| panic!("quarterly date {qdate} missing from path.dates"));
+        let level = utilization[idx];
         assert!(
             (level - expected).abs() < 1e-12,
-            "utilization {level}, expected {expected}"
+            "{qdate}: utilization {level}, expected {expected}"
         );
     }
     // The credit spread still diffuses.
@@ -543,7 +660,8 @@ fn parallel_mc_is_deterministic_across_runs() {
             .instrument_pricing_overrides(
                 finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
                     .with_mc_paths(32)
-                    .with_mc_antithetic(true),
+                    .with_mc_antithetic(true)
+                    .with_mc_seed_scenario("base"),
             )
             .discount_curve_id("USD-OIS".into())
             .recovery_rate(0.4)

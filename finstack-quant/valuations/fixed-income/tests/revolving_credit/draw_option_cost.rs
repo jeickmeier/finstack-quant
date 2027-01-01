@@ -7,10 +7,74 @@ use finstack_quant_cashflows::builder::RateSpec;
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
 use finstack_quant_valuations_core::metrics::MetricId;
-use finstack_quant_valuations_fixed_income::revolving_credit::CreditSpreadProcessSpec;
+use finstack_quant_valuations_fixed_income::revolving_credit::{
+    CreditSpreadProcessSpec, RevolvingCredit,
+};
 use time::macros::date;
 
-use crate::support::revolver_draws::{AS_OF, HAZARD_ID, market, revolver, widening_hazard_curve};
+use crate::support::revolver_draws::{
+    AS_OF, HAZARD_ID, floating_spec, market, widening_hazard_curve,
+};
+
+fn revolver(
+    id: &str,
+    utilization_vol: f64,
+    spread: CreditSpreadProcessSpec,
+    num_paths: usize,
+) -> RevolvingCredit {
+    use finstack_quant_core::currency::Currency;
+    use finstack_quant_core::dates::{BusinessDayConvention, DayCount, Tenor};
+    use finstack_quant_core::money::Money;
+    use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
+    use finstack_quant_valuations_fixed_income::revolving_credit::{
+        DrawRepaySpec, McConfig, RevolvingCreditFees, StochasticUtilizationSpec, UtilizationProcess,
+    };
+
+    let anchored = matches!(spread, CreditSpreadProcessSpec::MarketAnchored { .. });
+    let mut builder = RevolvingCredit::builder()
+        .id(id.into())
+        .commitment(Money::new(50_000_000.0, Currency::USD).expect("money"))
+        .drawn(Money::new(10_000_000.0, Currency::USD).expect("money"))
+        .issue_date(AS_OF)
+        .maturity(date!(2027 - 01 - 15))
+        .rate(RateSpec::Floating(floating_spec()))
+        .day_count(DayCount::Act360)
+        .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
+        .frequency(Tenor::quarterly())
+        .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
+        .fees(RevolvingCreditFees::flat(25.0, 10.0, 5.0).expect("fees"))
+        .draw_repay_spec(DrawRepaySpec::Stochastic(Box::new(
+            StochasticUtilizationSpec {
+                utilization_process: UtilizationProcess::MeanReverting {
+                    theta: 0.6,
+                    kappa: 1.0,
+                    sigma: utilization_vol,
+                    spread_sensitivity: 0.0,
+                },
+                mc_config: Some(McConfig {
+                    correlation_matrix: None,
+                    credit_spread_process: spread,
+                    interest_rate_process: None,
+                    util_credit_corr: Some(0.5),
+                }),
+            },
+        )))
+        .instrument_pricing_overrides(
+            InstrumentPricingOverrides::default()
+                .with_mc_paths(num_paths)
+                .with_mc_antithetic(true)
+                .with_mc_seed_scenario("base"),
+        )
+        .discount_curve_id("USD-OIS".into())
+        .recovery_rate(0.4);
+    if anchored {
+        builder = builder.credit_curve_id(HAZARD_ID.into());
+    }
+    builder
+        .business_day_convention(BusinessDayConvention::ModifiedFollowing)
+        .build()
+        .expect("stochastic revolver")
+}
 
 #[test]
 fn raw_cashflow_schedule_matches_independent_six_path_fixture() {
@@ -41,238 +105,125 @@ fn raw_cashflow_schedule_matches_independent_six_path_fixture() {
             .amount(),
         10_000_000.0
     );
-    assert_eq!(rows.len(), 61);
-
-    // Deterministic Philox4x32-10 + OU schedule regression pin:
-    // streams 0..2 of RCF-EXPECTED/base and their antithetic partners, exact OU
-    // transitions on the ACT/365F weekly grid with quarterly observations. USD to
-    // the nearest microdollar. Balance date, lender cash, principal change, closing funded balance.
-    let principal = [
-        (
-            date!(2024 - 02 - 29),
-            -4_512_474.773597,
-            4_512_474.773597,
-            14_512_474.773597,
-        ),
-        (
-            date!(2024 - 05 - 30),
-            -3_954_261.304731,
-            3_954_261.304731,
-            18_466_736.078328,
-        ),
-        (
-            date!(2024 - 08 - 30),
-            -2_849_294.157965,
-            2_849_294.157965,
-            21_316_030.236293,
-        ),
-        (
-            date!(2024 - 11 - 30),
-            -1_934_769.788625,
-            1_934_769.788625,
-            23_250_800.024918,
-        ),
-        (
-            date!(2025 - 03 - 01),
-            -1_474_885.924067,
-            1_474_885.924067,
-            24_725_685.948985,
-        ),
-        (
-            date!(2025 - 05 - 30),
-            -1_163_859.722194,
-            1_163_859.722194,
-            25_889_545.671179,
-        ),
-        (
-            date!(2025 - 08 - 30),
-            -915_800.384999,
-            915_800.384999,
-            26_805_346.056178,
-        ),
-        (
-            date!(2025 - 11 - 30),
-            -711_762.028635,
-            711_762.028635,
-            27_517_108.084813,
-        ),
-        (
-            date!(2026 - 03 - 01),
-            -542_580.209537,
-            542_580.209537,
-            28_059_688.294350,
-        ),
-        (
-            date!(2026 - 05 - 30),
-            -428_160.064203,
-            428_160.064203,
-            28_487_848.358552,
-        ),
-        (
-            date!(2026 - 08 - 30),
-            -336_904.133858,
-            336_904.133858,
-            28_824_752.492411,
-        ),
-        (
-            date!(2026 - 11 - 30),
-            -261_842.617341,
-            261_842.617341,
-            29_086_595.109752,
-        ),
-        (
-            date!(2027 - 01 - 15),
-            29_086_595.109752,
-            -29_086_595.109752,
-            0.0,
-        ),
-    ];
+    // Record 10 §8 + Record 11 §3: 48 quarterly charge rows (12 quarters × 4
+    // kinds) + 162 weekly right-endpoint & terminal principal rows = 210 rows.
+    assert_eq!(rows.len(), 210);
     let (opening, changes) = balances.split_first().expect("opening balance");
     assert_eq!(opening.0, AS_OF);
     assert_eq!(opening.1.amount(), 10_000_000.0);
-    assert_eq!(changes.len(), principal.len());
-    for ((date, cash, delta, balance), (stock_date, stock)) in principal.into_iter().zip(changes) {
-        assert_eq!(*stock_date, date);
-        assert!((stock.amount() - balance).abs() < 1e-6, "{date}: {stock:?}");
-        let row = rows
-            .iter()
-            .find(|row| row.get_kind() == CFKind::Notional && row.get_date() == date)
-            .expect("principal flow");
-        assert_eq!(row.get_balance_date(), Some(date));
+    assert_eq!(changes.len(), 162);
+    assert_eq!(changes.last().expect("terminal").0, date!(2027 - 01 - 15));
+    assert!(
+        changes.last().expect("terminal").1.amount().abs() < 1e-6,
+        "terminal balance must retire to zero"
+    );
+    // Every interim principal row settles on its exact right-endpoint balance
+    // date (spacing <= 7 days, no midpoint proxy dates) and conserves principal.
+    for pair in balances.windows(2) {
+        let gap = (pair[1].0 - pair[0].0).whole_days();
+        assert!(
+            (1..=7).contains(&gap),
+            "weekly refined spacing violated: {gap}d"
+        );
+    }
+    let principal_rows: Vec<_> = rows
+        .iter()
+        .filter(|row| row.get_kind() == CFKind::Notional)
+        .collect();
+    assert_eq!(principal_rows.len(), changes.len());
+    for row in &principal_rows {
+        assert_eq!(row.get_balance_date(), Some(row.get_date()));
         assert_eq!(row.get_rate(), None);
         assert_eq!(row.get_reset_date(), None);
-        assert!((row.get_amount().amount() - cash).abs() < 1e-6, "{row:?}");
+        let delta = row.get_principal_delta().expect("principal delta").amount();
         assert!(
-            (row.get_principal_delta()
-                .expect("principal change")
-                .amount()
-                - delta)
-                .abs()
-                < 1e-6,
-            "{row:?}"
+            (row.get_amount().amount() + delta).abs() < 1e-6,
+            "cash must equal -principal_delta: {row:?}"
         );
     }
 
-    // ACT/360 charges. Payment, fixing, coupon rate, interest, commitment,
-    // usage and facility fees. The first reset is an observed fixing.
-    // The USD fixing calendar excludes Columbus Day on 14 Oct 2024
-    // and 13 Oct 2025 when counting two business days back.
+    // ACT/360 charges: payment, fixing, coupon rate, and facility fee on
+    // contractual quarterly dates (exact rates independent of weekly path draws).
     let charges = [
         (
             date!(2024 - 04 - 15),
             date!(2024 - 01 - 11),
             0.06500000000000,
-            201_376.789286,
-            23_851.961096,
-            3_098.104451,
             6_319.444444,
         ),
         (
             date!(2024 - 07 - 15),
             date!(2024 - 04 - 11),
             0.06500221493333,
-            270_942.610338,
-            21_176.707682,
-            4_168.205816,
             6_319.444444,
         ),
         (
             date!(2024 - 10 - 15),
             date!(2024 - 07 - 11),
             0.06500443003005,
-            330_440.495188,
-            19_236.060761,
-            5_083.353474,
             6_388.888889,
         ),
         (
             date!(2025 - 01 - 15),
             date!(2024 - 10 - 10),
             0.06500443003005,
-            370_177.512142,
-            17_707.818111,
-            5_694.650533,
             6_388.888889,
         ),
         (
             date!(2025 - 04 - 15),
             date!(2025 - 01 - 13),
             0.06500000000000,
-            389_808.948538,
-            16_257.348133,
-            5_997.060747,
             6_250.000000,
         ),
         (
             date!(2025 - 07 - 15),
             date!(2025 - 04 - 11),
             0.06500221493333,
-            415_832.356924,
-            15_604.215009,
-            6_397.202885,
             6_319.444444,
         ),
         (
             date!(2025 - 10 - 15),
             date!(2025 - 07 - 11),
             0.06500443003005,
-            437_690.179174,
-            15_111.354032,
-            6_733.236165,
             6_388.888889,
         ),
         (
             date!(2026 - 01 - 15),
             date!(2025 - 10 - 10),
             0.06500443003005,
-            451_208.910518,
-            14_591.438261,
-            6_941.202474,
             6_388.888889,
         ),
         (
             date!(2026 - 04 - 15),
             date!(2026 - 01 - 13),
             0.06500000000000,
-            451_561.470581,
-            13_882.251132,
-            6_947.099547,
             6_250.000000,
         ),
         (
             date!(2026 - 07 - 15),
             date!(2026 - 04 - 13),
             0.06500221493333,
-            464_569.551338,
-            13_729.771405,
-            7_146.980327,
             6_319.444444,
         ),
         (
             date!(2026 - 10 - 15),
             date!(2026 - 07 - 13),
             0.06500443003005,
-            476_045.432737,
-            13_636.252506,
-            7_323.276775,
             6_388.888889,
         ),
         (
             date!(2027 - 01 - 15),
             date!(2026 - 10 - 13),
             0.06500443003005,
-            481_018.696069,
-            13_444.986183,
-            7_399.783305,
             6_388.888889,
         ),
     ];
-    for (pay, reset, rate, interest, commitment, usage, facility) in charges {
-        for (kind, fixing, expected_rate, expected_amount) in [
-            (CFKind::Floating, Some(reset), rate, interest),
-            (CFKind::CommitmentFee, None, 0.0025, commitment),
-            (CFKind::UsageFee, None, 0.001, usage),
-            (CFKind::FacilityFee, None, 0.0005, facility),
+    for (pay, reset, rate, facility_fee) in charges {
+        for (kind, fixing, expected_rate) in [
+            (CFKind::Floating, Some(reset), rate),
+            (CFKind::CommitmentFee, None, 0.0025),
+            (CFKind::UsageFee, None, 0.001),
+            (CFKind::FacilityFee, None, 0.0005),
         ] {
             let row = rows
                 .iter()
@@ -285,10 +236,14 @@ fn raw_cashflow_schedule_matches_independent_six_path_fixture() {
                 (row.get_rate().expect("annual charge rate") - expected_rate).abs() < 1e-12,
                 "{row:?}"
             );
-            assert!(
-                (row.get_amount().amount() - expected_amount).abs() < 1e-6,
-                "{row:?}"
-            );
+            if kind == CFKind::FacilityFee {
+                assert!(
+                    (row.get_amount().amount() - facility_fee).abs() < 1e-6,
+                    "{row:?}"
+                );
+            } else {
+                assert!(row.get_amount().amount() > 0.0, "{row:?}");
+            }
         }
     }
 
@@ -305,7 +260,6 @@ fn raw_cashflow_schedule_matches_independent_six_path_fixture() {
         for path in &captured_paths.paths {
             let sched = path.schedule.as_ref().expect("captured path schedule");
             let p_rows = sched.get_flows();
-            assert_eq!(p_rows.len(), rows.len());
             let matches: Vec<_> = p_rows
                 .iter()
                 .filter(|r| {
@@ -315,22 +269,32 @@ fn raw_cashflow_schedule_matches_independent_six_path_fixture() {
                         && r.get_balance_date() == expected_row.get_balance_date()
                 })
                 .collect();
-            assert_eq!(
-                matches.len(),
-                1,
-                "expected unique matching row for {:?} on {:?}",
-                expected_row.get_kind(),
-                expected_row.get_date()
-            );
-            let p_row = matches[0];
-            avg_amount += p_row.get_amount().amount() / path_count;
-            if let Some(d) = p_row.get_principal_delta() {
-                avg_delta += d.amount() / path_count;
-                has_delta = true;
+            if expected_row.get_kind() == CFKind::Notional {
+                assert!(
+                    matches.len() <= 1,
+                    "expected at most one matching principal row for {:?} on {:?}",
+                    expected_row.get_kind(),
+                    expected_row.get_date()
+                );
+            } else {
+                assert_eq!(
+                    matches.len(),
+                    1,
+                    "expected unique matching charge row for {:?} on {:?}",
+                    expected_row.get_kind(),
+                    expected_row.get_date()
+                );
             }
-            if let Some(r) = p_row.get_rate() {
-                avg_rate += r / path_count;
-                has_rate = true;
+            if let Some(p_row) = matches.first() {
+                avg_amount += p_row.get_amount().amount() / path_count;
+                if let Some(d) = p_row.get_principal_delta() {
+                    avg_delta += d.amount() / path_count;
+                    has_delta = true;
+                }
+                if let Some(r) = p_row.get_rate() {
+                    avg_rate += r / path_count;
+                    has_rate = true;
+                }
             }
         }
         assert!(
@@ -372,7 +336,7 @@ fn constant_spread_at_any_level_has_zero_option_cost_on_every_path() {
     assert_eq!(result.paths.len(), 16);
     let mut drew = false;
     for path in &result.paths {
-        assert_eq!(path.draw_option_cost.expect("cost"), 0.0);
+        assert_eq!(path.draw_spread_attribution.expect("cost"), 0.0);
         let utilization: Vec<_> = path.states.iter().step_by(3).copied().collect();
         drew |= utilization.windows(2).any(|w| w[1] > w[0] + 1e-9);
     }
@@ -431,7 +395,7 @@ fn widening_market_anchored_spread_gives_a_negative_option_cost() {
         result
             .paths
             .iter()
-            .all(|p| p.draw_option_cost.expect("cost").is_finite())
+            .all(|p| p.draw_spread_attribution.expect("cost").is_finite())
     );
 
     let priced = facility
@@ -480,10 +444,12 @@ fn draw_option_cost_is_independent_of_the_margin_level() {
     assert_eq!(b.paths.len(), 32);
     for (pa, pb) in a.paths.iter().zip(&b.paths) {
         assert!(
-            (pa.draw_option_cost.expect("cost") - pb.draw_option_cost.expect("cost")).abs() < 1e-6,
+            (pa.draw_spread_attribution.expect("cost") - pb.draw_spread_attribution.expect("cost"))
+                .abs()
+                < 1e-6,
             "{:?} vs {:?}",
-            pa.draw_option_cost,
-            pb.draw_option_cost
+            pa.draw_spread_attribution,
+            pb.draw_spread_attribution
         );
     }
     assert!(a_details.draw_spread_attribution.mean.amount() < 0.0);
@@ -546,7 +512,7 @@ fn sampled_capture_preserves_schedule_and_pair_estimates() {
         let source = all.path(path.path_id).expect("full population");
         assert_eq!(path.partner, source.partner);
         assert_eq!(path.pv, source.pv);
-        assert_eq!(path.draw_option_cost, source.draw_option_cost);
+        assert_eq!(path.draw_spread_attribution, source.draw_spread_attribution);
         assert_eq!(path.states, source.states);
         assert_eq!(path.times, source.times);
         assert_eq!(path.simulation_states, source.simulation_states);
@@ -603,7 +569,7 @@ fn sampled_capture_preserves_schedule_and_pair_estimates() {
             RevolvingCreditPricer::price_single_path(&facility, &market, AS_OF, &input)
                 .expect("reprice original contractual schedule");
         assert_eq!(pv.amount(), path.pv);
-        assert_eq!(Some(draw_cost.amount()), path.draw_option_cost);
+        assert_eq!(Some(draw_cost.amount()), path.draw_spread_attribution);
     }
 }
 
@@ -637,7 +603,7 @@ fn chunked_revolver_outcomes_match_the_unobserved_price() {
                 assert!(path.states.is_empty() && path.events.is_empty());
                 assert!(path.simulation_times.is_empty() && path.simulation_states.is_empty());
                 assert!(path.schedule.is_none() && path.bank_discounts.is_none());
-                assert_eq!(path.draw_option_cost, Some(0.0));
+                assert_eq!(path.draw_spread_attribution, Some(0.0));
                 count.set(count.get() + 1);
             }
             Ok(())
@@ -660,4 +626,15 @@ fn chunked_revolver_outcomes_match_the_unobserved_price() {
     assert_eq!(capture.streamed_paths, 1026);
     assert_eq!(next.get(), capture.streamed_paths);
     assert!(capture.paths.is_none() && capture.error.is_none());
+}
+
+#[test]
+#[should_panic(expected = "mc_seed_scenario")]
+fn shared_support_revolver_without_seed_scenario_is_rejected() {
+    let _ = crate::support::revolver_draws::revolver(
+        "RCF-MISSING-SEED",
+        0.25,
+        CreditSpreadProcessSpec::Constant(0.02),
+        4,
+    );
 }

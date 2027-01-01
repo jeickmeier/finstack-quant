@@ -35,10 +35,12 @@ use finstack_quant_models::rates::hw1f::FittedHullWhite;
 
 use crate::revolving_credit::cashflow_engine::ThreeFactorPathData;
 use crate::revolving_credit::types::{
-    CreditSpreadProcessSpec, InterestRateProcessSpec, McConfig, RevolvingCredit,
+    CreditSpreadProcessSpec, InterestRateProcessSpec, McConfig, OveradvancePolicy, RevolvingCredit,
     RevolvingCreditMcRun, StochasticUtilizationSpec, UtilizationProcess,
 };
 use finstack_quant_cashflows::builder::RateSpec;
+use finstack_quant_core::money::Money;
+use rust_decimal::Decimal;
 
 /// Effective model, market and dates for a single simulation.
 pub(super) struct ThreeFactorRun<'a> {
@@ -206,7 +208,7 @@ pub(super) fn visit_three_factor_paths(
     times.extend(obs_times.iter().copied().filter(|&t| t > 0.0));
     let mut discount_dates = vec![];
     if fitted_model.is_some() {
-        use crate::revolving_credit::schedule_projection::{build_payment_periods, principal_date};
+        use crate::revolving_credit::schedule_projection::build_payment_periods;
         discount_dates.push(as_of);
         discount_dates.extend(payment_dates.iter().copied());
         discount_dates.extend(super::unified::RevolvingCreditPricer::build_recovery_grid(
@@ -220,23 +222,11 @@ pub(super) fn visit_three_factor_paths(
                 .into_iter()
                 .map(|(d, _)| d),
         );
+        if facility.issue_date > as_of {
+            discount_dates.push(facility.issue_date);
+        }
         for period in build_payment_periods(facility)? {
             discount_dates.push(period.get_payment_date());
-            let mut start = period.get_accrual_start().max(as_of);
-            if period.get_accrual_end() > start {
-                let mut commitment = facility.commitment_at(start);
-                for step in &facility.commitment_steps {
-                    if step.date > start
-                        && step.date < period.get_accrual_end()
-                        && step.amount != commitment
-                    {
-                        discount_dates.push(principal_date(start, step.date));
-                        start = step.date;
-                        commitment = step.amount;
-                    }
-                }
-                discount_dates.push(principal_date(start, period.get_accrual_end()));
-            }
         }
         discount_dates.retain(|d| *d >= as_of);
         discount_dates.sort_unstable();
@@ -245,7 +235,10 @@ pub(super) fn visit_three_factor_paths(
     }
     times.sort_unstable_by(f64::total_cmp);
     times.dedup();
-    let time_grid = TimeGrid::from_times(refine_time_grid(&times))?;
+    // `payment_dates` is already weekly-refined onto exact civil dates by
+    // `build_refined_observation_dates` (Record 11 §3), so every simulation
+    // step is retained without discarding intermediate states.
+    let time_grid = TimeGrid::from_times(times)?;
     let intervals = fitted_model
         .as_ref()
         .map(|m| m.prepare_grid(&time_grid))
@@ -275,24 +268,22 @@ pub(super) fn visit_three_factor_paths(
     process.validate_initial_state(&initial_state)?;
     disc.bind_grid(&process, &time_grid)?;
     let num_payment_dates = payment_dates.len();
-    // Letters of credit and borrowing-base caps constrain drawable availability:
-    // utilization on each observation date is capped at
-    // `(effective_limit(t) - LC(t)) / C(t)` (1 without LC or borrowing base),
-    // while commitment/facility fees still accrue on contractual commitment.
-    let utilization_caps: Vec<f64> = payment_dates
+    let ccy = facility.commitment.currency();
+    // Precompute incoming/post-phase contractual limits and LC balances at each
+    // observation node so phased funding updates follow Record 11 §2 exactly:
+    // map receiving candidate to incoming terms, cap by incoming available
+    // capacity, then apply any coincident limit/LC step and reset latent
+    // utilization to `D / C_new` for the next interval.
+    let node_terms: Vec<(Money, Money, Money)> = payment_dates
         .iter()
         .map(|&date| {
-            let commitment = facility.commitment_at(date).amount();
-            if commitment > 0.0 {
-                let effective = facility.effective_limit_at(date).amount();
-                ((effective - facility.lc_outstanding_at(date).amount()) / commitment)
-                    .clamp(0.0, 1.0)
-            } else {
-                0.0
-            }
+            Ok((
+                facility.commitment_at(date),
+                facility.effective_limit_at(date),
+                facility.lc_outstanding_at(date)?,
+            ))
         })
-        .collect();
-    let caps: &[f64] = &utilization_caps;
+        .collect::<Result<Vec<_>>>()?;
 
     let seed = run.seed;
     let use_antithetic = run.antithetic;
@@ -390,10 +381,22 @@ pub(super) fn visit_three_factor_paths(
         let mut credit_spread_path = Vec::with_capacity(num_payment_dates);
 
         // Record the t₀ state for every payment date at/before as_of (at
-        // least the first). Pre-anchor observations record the t₀ state,
-        // capped at the anchor's availability, not a commitment-date-era one.
+        // least the first). Pre-anchor observations record the t₀ state.
+        let mut held_drawn = facility.drawn;
         for _ in 0..num_initial {
-            state[0] = state[0].min(caps[num_initial - 1]);
+            let (commit, limit, lc) = node_terms[num_initial.saturating_sub(1)];
+            let avail = limit.checked_sum_exact([lc.checked_neg()])?;
+            if held_drawn.amount_decimal() > avail.amount_decimal() {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "RevolvingCredit anchor balance {} plus LC {} exceeds effective limit {}",
+                    held_drawn, lc, limit
+                )));
+            }
+            state[0] = if commit.amount_decimal() > Decimal::ZERO {
+                held_drawn.amount() / commit.amount()
+            } else {
+                0.0
+            };
             utilization_path.push(state[0]);
             short_rate_path.push(state[1]);
             credit_spread_path.push(state[2]);
@@ -463,7 +466,59 @@ pub(super) fn visit_three_factor_paths(
             }
             if obs_indices.get(utilization_path.len()) == Some(&(i + 1)) {
                 let idx = utilization_path.len();
-                state[0] = state[0].min(caps[idx]);
+                let obs_date = payment_dates[idx];
+                if obs_date > simulation_anchor && obs_date < facility.maturity {
+                    let prev_idx = idx.saturating_sub(1);
+                    let (in_commit, in_limit, in_lc) = node_terms[prev_idx];
+                    let in_avail = in_limit.checked_sum_exact([in_lc.checked_neg()])?;
+                    let cand_drawn = if in_commit.amount_decimal() > Decimal::ZERO {
+                        let raw = in_commit.checked_mul_f64(state[0])?;
+                        if raw.amount_decimal() > in_avail.amount_decimal() {
+                            in_avail
+                        } else {
+                            raw
+                        }
+                    } else {
+                        Money::zero(ccy)
+                    };
+                    let (new_commit, new_limit, new_lc) = node_terms[idx];
+                    if new_lc.amount_decimal() > new_limit.amount_decimal() {
+                        return Err(finstack_quant_core::Error::Validation(format!(
+                            "RevolvingCredit '{}': LC outstanding {} exceeds effective limit {} \
+                             on {obs_date}",
+                            facility.id, new_lc, new_limit
+                        )));
+                    }
+                    let new_avail = new_limit.checked_sum_exact([new_lc.checked_neg()])?;
+                    held_drawn = if cand_drawn.amount_decimal() > new_avail.amount_decimal() {
+                        match facility.overadvance_policy {
+                            OveradvancePolicy::Error => {
+                                return Err(finstack_quant_core::Error::Validation(format!(
+                                    "RevolvingCredit '{}': balance {} plus LC {} exceeds \
+                                     effective limit {} on {obs_date}",
+                                    facility.id, cand_drawn, new_lc, new_limit
+                                )));
+                            }
+                            OveradvancePolicy::AutoPaydown => new_avail,
+                        }
+                    } else {
+                        cand_drawn
+                    };
+                    state[0] = if new_commit.amount_decimal() > Decimal::ZERO {
+                        held_drawn.amount() / new_commit.amount()
+                    } else {
+                        0.0
+                    };
+                } else {
+                    // On anchor or on/after maturity, hold dollars fixed (closing
+                    // phase suppresses discretionary modeled updates; Record 11 §2).
+                    let (commit, _, _) = node_terms[idx];
+                    state[0] = if commit.amount_decimal() > Decimal::ZERO {
+                        (held_drawn.amount() / commit.amount()).clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    };
+                }
                 utilization_path.push(state[0]);
                 short_rate_path.push(state[1]);
                 credit_spread_path.push(state[2]);
@@ -620,14 +675,22 @@ pub fn build_credit_spread_params(
             let lambda0 = hazard.condition(simulation_anchor)?.hazard_rate(0.0)?;
             let start = source_time(simulation_anchor)?;
             let remaining = source_time(facility.maturity)? - start;
-            let (integral, t) = if let Some(tenor) = *tenor_years
-                && tenor < remaining
-            {
-                // A shorter requested tenor is a width on the source clock.
-                // The numerical integral uses the conditioned curve's origin.
+            let (integral, t) = if let Some(tenor) = *tenor_years {
+                if !tenor.is_finite() || tenor <= 0.0 {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "market-anchored tenor_years must be finite and positive, got {tenor}"
+                    )));
+                }
+                // Record 11 §6: do not silently cap tenor_years at remaining maturity.
+                if tenor > remaining + 1e-12 {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "market-anchored tenor_years ({tenor}) exceeds remaining time to legal \
+                         maturity ({remaining})"
+                    )));
+                }
                 let a = start - source_time(hazard.base_date())?;
                 let b = a + tenor;
-                (hazard.integrated_hazard(a, b)?, b - a)
+                (hazard.integrated_hazard(a, b)?, tenor)
             } else {
                 (
                     hazard.integrated_hazard_between_dates(simulation_anchor, facility.maturity)?,
@@ -644,6 +707,11 @@ pub fn build_credit_spread_params(
 
             // Fit the integrated mean without subtracting nearly equal
             // unit weights. A negative implied target is an invalid fit.
+            if !(0.0..1.0).contains(&facility.recovery_rate) {
+                return Err(finstack_quant_core::Error::Validation(
+                    "market-anchored credit spread requires recovery_rate in [0, 1)".into(),
+                ));
+            }
             let lgd = 1. - facility.recovery_rate;
             let s0 = lgd * lambda0;
             let s_bar = lgd * avg_lambda;
@@ -658,6 +726,24 @@ pub fn build_credit_spread_params(
             } else {
                 s0 + (s_bar - s0) / weight
             };
+            if !theta.is_finite() || theta < 0.0 {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "market-anchored CIR mean level theta ({theta}) is unattainable for \
+                     s0={s0}, target mean={s_bar}, kappa={kappa}, horizon={t}"
+                )));
+            }
+            // Mean-spread residual gate (Record 11 §6): verify the returned CIR
+            // mean reproduces the target continuous average spread `s_bar`.
+            const MEAN_SPREAD_RESIDUAL_TOL: f64 = 1e-12;
+            let a = 1.0 - weight;
+            let represented_mean = a * s0 + weight * theta;
+            let residual = (represented_mean - s_bar).abs();
+            if !residual.is_finite() || residual > MEAN_SPREAD_RESIDUAL_TOL {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "market-anchored CIR fit failed mean-spread residual gate: \
+                     |{represented_mean} - {s_bar}| = {residual} > {MEAN_SPREAD_RESIDUAL_TOL}"
+                )));
+            }
             let sigma = finstack_quant_models::credit::market_anchored::cir_diffusion_coefficient(
                 *implied_vol,
                 s_bar,
@@ -666,13 +752,6 @@ pub fn build_credit_spread_params(
         }
     }
 }
-
-/// Maximum time step for Monte Carlo simulation (in years).
-///
-/// Stochastic processes like CIR (credit spread) and Hull-White (rates) require
-/// sufficiently fine time steps for numerical convergence and boundary stability.
-/// A step of ~1 week (1/52 year) provides better accuracy for volatile processes.
-const MAX_MC_TIME_STEP: f64 = 1.0 / 52.0; // ~1 week
 
 /// Convert payment dates to time points (years from commitment date).
 ///
@@ -687,48 +766,6 @@ fn dates_to_times(
         .iter()
         .map(|&date| day_count.year_fraction(issue_date, date, DayCountContext::default()))
         .collect()
-}
-
-/// Refine a time grid to ensure no step exceeds MAX_MC_TIME_STEP.
-///
-/// Inserts intermediate points between existing grid points where the step size
-/// exceeds the maximum. This ensures stochastic process convergence without
-/// modifying the original payment date alignment.
-///
-/// # Arguments
-///
-/// * `times` - Original time points (years from commitment date)
-///
-/// # Returns
-///
-/// A `RefinedGrid` containing the refined times and indices mapping back to
-/// original payment dates.
-fn refine_time_grid(times: &[f64]) -> Vec<f64> {
-    if times.len() < 2 {
-        return times.to_vec();
-    }
-    let mut refined = Vec::with_capacity(times.len() * 4); // Pre-allocate with margin
-
-    refined.push(times[0]);
-
-    for i in 0..(times.len() - 1) {
-        let t0 = times[i];
-        let t1 = times[i + 1];
-        let dt = t1 - t0;
-
-        if dt > MAX_MC_TIME_STEP {
-            let num_steps = (dt / MAX_MC_TIME_STEP).ceil() as usize;
-            let step_size = dt / num_steps as f64;
-
-            for j in 1..num_steps {
-                refined.push(t0 + j as f64 * step_size);
-            }
-        }
-
-        refined.push(t1);
-    }
-
-    refined
 }
 
 #[cfg(test)]

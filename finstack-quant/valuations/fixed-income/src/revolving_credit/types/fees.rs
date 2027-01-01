@@ -79,17 +79,19 @@ impl RevolvingCreditFees {
     /// # Arguments
     ///
     /// * `commitment_fee_bp` - Annual commitment fee on the undrawn amount, in
-    ///   basis points (e.g. `25.0` for 25bp). Must be finite; values `<= 0`
-    ///   produce no commitment fee tier.
+    ///   basis points (e.g. `25.0` for 25bp). Must be finite and non-negative;
+    ///   `0.0` disables the commitment fee tier.
     /// * `usage_fee_bp` - Annual usage fee on the drawn amount, in basis
-    ///   points. Must be finite; values `<= 0` produce no usage fee tier.
+    ///   points. Must be finite and non-negative; `0.0` disables the usage fee
+    ///   tier.
     /// * `facility_fee_bp` - Annual facility fee on the total commitment, in
-    ///   basis points. Must be finite.
+    ///   basis points. Must be finite and non-negative.
     ///
     /// # Errors
     ///
     /// Returns [`finstack_quant_core::Error::Validation`] when any fee input
-    /// is not finite or a positive tier quote cannot be represented in Decimal.
+    /// is non-finite, negative, or a positive tier quote cannot be represented
+    /// in Decimal.
     pub fn flat(
         commitment_fee_bp: f64,
         usage_fee_bp: f64,
@@ -100,9 +102,9 @@ impl RevolvingCreditFees {
             ("usage_fee_bp", usage_fee_bp),
             ("facility_fee_bp", facility_fee_bp),
         ] {
-            if !bp.is_finite() {
+            if !bp.is_finite() || bp < 0.0 {
                 return Err(finstack_quant_core::Error::Validation(format!(
-                    "RevolvingCreditFees::flat: {name} must be finite, got {bp}"
+                    "RevolvingCreditFees::flat: {name} must be finite and non-negative, got {bp}"
                 )));
             }
         }
@@ -144,7 +146,7 @@ impl RevolvingCreditFees {
     }
 
     /// Commitment fee in force on `date` for the given utilization: the tier
-    /// rate plus the cumulative step delta, floored at zero.
+    /// rate plus the cumulative step delta.
     ///
     /// # Arguments
     ///
@@ -154,17 +156,26 @@ impl RevolvingCreditFees {
     ///
     /// # Errors
     ///
-    /// Same as [`Self::commitment_fee_bp`].
+    /// Returns [`finstack_quant_core::Error::Validation`] when `utilization` is
+    /// invalid, tiers are unordered, or the effective fee rate is non-finite or
+    /// negative.
     pub fn commitment_fee_bp_at(
         &self,
         utilization: f64,
         date: Date,
     ) -> finstack_quant_core::Result<f64> {
-        Ok((self.commitment_fee_bp(utilization)? + self.deltas_at(date).commitment_bp).max(0.0))
+        let rate = self.commitment_fee_bp(utilization)? + self.deltas_at(date).commitment_bp;
+        if !rate.is_finite() || rate < 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "RevolvingCredit effective commitment fee on {date} must be finite and \
+                 non-negative, got {rate} bp"
+            )));
+        }
+        Ok(rate)
     }
 
     /// Usage fee in force on `date` for the given utilization (tier rate plus
-    /// cumulative step delta, floored at zero).
+    /// cumulative step delta).
     ///
     /// # Arguments
     ///
@@ -174,23 +185,43 @@ impl RevolvingCreditFees {
     ///
     /// # Errors
     ///
-    /// Same as [`Self::usage_fee_bp`].
+    /// Returns [`finstack_quant_core::Error::Validation`] when `utilization` is
+    /// invalid, tiers are unordered, or the effective fee rate is non-finite or
+    /// negative.
     pub fn usage_fee_bp_at(
         &self,
         utilization: f64,
         date: Date,
     ) -> finstack_quant_core::Result<f64> {
-        Ok((self.usage_fee_bp(utilization)? + self.deltas_at(date).usage_bp).max(0.0))
+        let rate = self.usage_fee_bp(utilization)? + self.deltas_at(date).usage_bp;
+        if !rate.is_finite() || rate < 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "RevolvingCredit effective usage fee on {date} must be finite and \
+                 non-negative, got {rate} bp"
+            )));
+        }
+        Ok(rate)
     }
 
-    /// Facility fee in force on `date` (flat rate plus cumulative step delta,
-    /// floored at zero).
+    /// Facility fee in force on `date` (flat rate plus cumulative step delta).
     ///
     /// # Arguments
     ///
     /// * `date` - Accrual date the steps are evaluated on.
-    pub fn facility_fee_bp_at(&self, date: Date) -> f64 {
-        (self.facility_fee_bp + self.deltas_at(date).facility_bp).max(0.0)
+    ///
+    /// # Errors
+    ///
+    /// Returns [`finstack_quant_core::Error::Validation`] when the effective
+    /// facility fee rate is non-finite or negative.
+    pub fn facility_fee_bp_at(&self, date: Date) -> finstack_quant_core::Result<f64> {
+        let rate = self.facility_fee_bp + self.deltas_at(date).facility_bp;
+        if !rate.is_finite() || rate < 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "RevolvingCredit effective facility fee on {date} must be finite and \
+                 non-negative, got {rate} bp"
+            )));
+        }
+        Ok(rate)
     }
 
     /// Commitment fee in basis points for a utilization: the rate of the
