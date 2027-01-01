@@ -279,8 +279,12 @@ mod production_mortgage_audit {
         let mut cmo = AgencyCmo::example().expect("cmo");
         cmo.issue_date = date!(2023 - 01 - 01);
         cmo.collateral.issue_date = date!(2023 - 01 - 01);
+        cmo.collateral.maturity = date!(2054 - 01 - 31);
         let quote = 99.6;
-        let spread_at = |as_of: Date| {
+        let spread_at = |as_of: Date, last_paid: Date, wam_months: u32| {
+            let mut snapshot = cmo.clone();
+            snapshot.collateral.last_paid_accrual_end = Some(last_paid);
+            snapshot.collateral.wam_months = wam_months;
             let market = MarketContext::new()
                 .insert(
                     DiscountCurve::builder("USD-OIS")
@@ -296,10 +300,10 @@ mod production_mortgage_audit {
                         .expect("curve"),
                 )
                 .expect("insert market curve");
-            calculate_tranche_zspread(&cmo, quote, &market, as_of).expect("spread")
+            calculate_tranche_zspread(&snapshot, quote, &market, as_of).expect("spread")
         };
-        let before = spread_at(date!(2024 - 02 - 10));
-        let after = spread_at(date!(2024 - 02 - 27));
+        let before = spread_at(date!(2024 - 02 - 10), date!(2023 - 12 - 31), 360);
+        let after = spread_at(date!(2024 - 02 - 27), date!(2024 - 01 - 31), 360);
         assert!(
             (before - after).abs() < 1e-5,
             "Z-spread must not jump across the payment date: before={before} after={after}"

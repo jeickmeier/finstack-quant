@@ -327,12 +327,14 @@ fn mixed_io_references_match_waterfall_and_conserve_collateral_cash() {
         pool.original_face = face(100_000_000.0);
         pool.current_face = pool.original_face;
         pool.issue_date = cmo.issue_date;
+        pool.last_paid_accrual_end = None;
+        pool.factor_vintage = None;
         pool.maturity = date!(2025 - 01 - 01);
         pool.wam_months = 12;
         pool.wac = 0.04;
         pool.coupon = 0.035;
-        pool.servicing_fee_bp = 25.0;
-        pool.guarantee_fee_bp = 25.0;
+        pool.servicing_fee_bp = Some(25.0);
+        pool.guarantee_fee_bp = Some(25.0);
         pool.prepayment_spec =
             finstack_quant_cashflows::builder::PrepaymentModelSpec::constant_cpr(0.0)
                 .expect("valid model");
@@ -659,6 +661,8 @@ fn io_on_seasoned_collateral_accrues_on_its_current_notional() {
     pool.original_face = Money::new(100_000_000.0, Currency::USD).expect("money");
     pool.current_face = Money::new(70_000_000.0, Currency::USD).expect("money");
     pool.issue_date = date!(2024 - 01 - 01);
+    pool.last_paid_accrual_end = None;
+    pool.factor_vintage = None;
     pool.maturity = date!(2054 - 01 - 01);
     pool.wam_months = 360;
     let notional = Money::new(70_000_000.0, Currency::USD).expect("money");
@@ -680,25 +684,28 @@ fn io_on_seasoned_collateral_accrues_on_its_current_notional() {
     assert!((flows[0].interest - 142_916.666_666_67).abs() > 1.0);
 }
 
-/// Tranche coupons accrue on the collateral's day count. An Act/360 pool
-/// valued 15 Jan 2024 (issued 1 Jan) accrues January over 31 days, so
-/// class A (40mm, 3.5%) receives `40mm × 3.5% × 31/360 = 120_555.56`
-/// rather than the flat `40mm × 3.5% / 12 = 116_666.67`.
+/// Named agency MBS collateral enforces `DayCount::Thirty360` (Rec 13), so
+/// `Fnma` with `DayCount::Act360` is rejected while `Thirty360` produces the
+/// full-month 1/12 coupon (`40mm × 3.5% / 12 = 116_666.67`).
 #[test]
 fn tranche_interest_uses_collateral_day_count() {
     let as_of = date!(2024 - 01 - 15);
-    let mut cmo = AgencyCmo::example().expect("cmo");
-    let mut pool = resolve_collateral(&cmo, as_of).expect("collateral");
-    pool.day_count = finstack_quant_core::dates::DayCount::Act360;
-    *cmo.collateral = pool;
+    let cmo = AgencyCmo::example().expect("cmo");
     let flows = generate_tranche_cashflows(&cmo, as_of, Some(1)).expect("flows");
-    let expected = 120_555.555_555_555_56;
+    let expected = 116_666.666_666_666_67;
     assert!(
         (flows[0].interest - expected).abs() < 1e-6,
         "{} versus {expected}",
         flows[0].interest
     );
-    assert!((flows[0].interest - 116_666.666_666_67).abs() > 1.0);
+
+    let mut invalid = cmo;
+    let mut pool = resolve_collateral(&invalid, as_of).expect("collateral");
+    pool.day_count = finstack_quant_core::dates::DayCount::Act360;
+    *invalid.collateral = pool;
+    let err = generate_tranche_cashflows(&invalid, as_of, Some(1))
+        .expect_err("agency MBS requires Thirty360");
+    assert!(err.to_string().contains("DayCount::Thirty360"), "{err}");
 }
 
 /// The collateral backs exactly the principal tranches: a pool whose
@@ -708,6 +715,7 @@ fn tranche_interest_uses_collateral_day_count() {
 fn collateral_face_must_match_principal_tranches() {
     let mut pool = AgencyMbsPassthrough::example().expect("pool");
     pool.original_face = Money::new(100_000_000.0, Currency::USD).expect("money");
+    pool.factor_vintage = None;
     let mut cmo = AgencyCmo::example_io_po().expect("cmo");
     for face in ["90000000", "99999999.999999999"] {
         pool.current_face = Money::from_decimal_str(face, Currency::USD).unwrap();
@@ -728,6 +736,7 @@ fn seasoned_pac_keeps_original_dated_targets_after_serialization() {
     cmo.waterfall.tranches[1].current_face = Money::from((30_000_000_i64, Currency::USD));
     cmo.collateral.current_face = Money::from((80_000_000_i64, Currency::USD));
     cmo.collateral.wam_months = 358;
+    cmo.collateral.last_paid_accrual_end = Some(date!(2024 - 01 - 31));
     cmo.collateral.issue_loan_age_months = 0;
     let roundtrip: AgencyCmo =
         serde_json::from_str(&serde_json::to_string(&cmo).expect("serialize"))
@@ -804,15 +813,27 @@ mod rate_risk_rebuild_tests {
 
     #[test]
     fn cmo_dv01_shifts_the_collateral_speed() {
-        let cmo = AgencyCmo::example().expect("cmo");
-        // Offline sequential Class A ledger including December's in-flight
-        // payment, January 2024 being PSA month 1. At 4% ±1 bp the monthly SMM
-        // derived from 100 PSA halves per +100 bp (matching
-        // `mc_oas::rate_adjusted_smm`). Independently verified with QuantLib
-        // USNY calendar against static PSA (−10,838.25) and old PSA-space
-        // scaling (−13,549.291349466890).
+        let mut cmo = AgencyCmo::example().expect("cmo");
+        // Seasoned at 2026-01-15 with December 2025's accrual in flight
+        // (last paid 2025-11-30, 360 remaining months aligned to maturity).
+        cmo.collateral.last_paid_accrual_end = Some(date!(2025 - 11 - 30));
+        cmo.collateral.maturity = date!(2055 - 11 - 30);
+        cmo.collateral.prepayment_response = Some(
+            finstack_quant_valuations_fixed_income::mbs_passthrough::PrepaymentResponseSpec::responsive(
+                std::f64::consts::LN_2 / 0.01,
+                120,
+                None,
+            )
+            .expect("responsive"),
+        );
+        // Offline 60-digit Python Decimal sequential Class A ledger including
+        // December 2025's in-flight payment (January 2024 is PSA month 1),
+        // 360 remaining months aligned to maturity 2055-11-30. Under Rec 14 §2
+        // `PrepaymentResponseSpec::responsive(ln(2)/0.01, 120, None)`, each
+        // monthly SMM transforms by survival exponent `1 - (1-smm)^exp(-k*dq)`
+        // at ±1 bp parallel zero shock (USNY following dates).
         let actual = dv01(&cmo);
-        let expected = -13_474.414_264_794_439_f64;
+        let expected = -13_467.744_670_750_282_f64;
         assert!(
             (actual - expected).abs() < 1e-6 * expected.abs(),
             "DV01 {actual} vs {expected}"

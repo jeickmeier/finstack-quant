@@ -13,7 +13,7 @@ use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CurveId, DealId, InstrumentId};
 use finstack_quant_valuations_core::impl_instrument_base;
 use finstack_quant_valuations_fixed_income::mbs_passthrough::{
-    AgencyMbsPassthrough, AgencyProgram, PoolType,
+    AgencyMbsPassthrough, AgencyProgram, MbsPaymentRule, PoolType,
 };
 
 /// CMO tranche type enumeration.
@@ -524,6 +524,7 @@ impl AgencyCmo {
                 .issue_loan_age_months(0)
                 .maturity(maturity)
                 .prepayment_spec(PrepaymentModelSpec::psa(1.0)?)
+                .payment_rule(MbsPaymentRule::for_agency(AgencyProgram::Fnma, "usny")?)
                 .discount_curve_id(CurveId::new("USD-OIS"))
                 .day_count(DayCount::Thirty360)
                 .build()?,

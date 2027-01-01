@@ -33,7 +33,13 @@ fn pool_of(
     let mut deal = deal_with(DealSpec {
         collateral: InstrumentCollateral {
             bonds,
-            revolvers: vec![revolver("RCF-POOL", utilization_vol, spread, 2)],
+            revolvers: vec![revolver(
+                "RCF-POOL",
+                utilization_vol,
+                spread,
+                2,
+                Some("base"),
+            )],
             ..Default::default()
         },
         reserve: 45_000_000.0,
@@ -84,7 +90,7 @@ fn draw_costs(result: &StochasticPricingResult) -> Vec<f64> {
             assert_eq!(path.path_id, id);
             assert_eq!(path.group, id / 2);
             assert_eq!(path.partner, Some(id ^ 1));
-            path.draw_option_cost.expect("stochastic revolver")
+            path.draw_spread_attribution.expect("stochastic revolver")
         })
         .collect()
 }
@@ -215,7 +221,7 @@ fn constant_spread_at_the_margin_has_zero_deal_option_cost() {
 #[test]
 fn single_revolver_pool_matches_the_standalone_option_cost() {
     let spread = CreditSpreadProcessSpec::Constant(0.0);
-    let facility = revolver("RCF-POOL", 1e-6, spread.clone(), 2);
+    let facility = revolver("RCF-POOL", 1e-6, spread.clone(), 2, Some("base"));
     let market = market();
     let Some(ValuationDetails::RevolvingCredit(details)) = facility
         .price_with_metrics(&market, CLOSING, &[], Default::default())
@@ -346,7 +352,7 @@ fn credit_risky_single_revolver_pool_matches_the_standalone_option_cost_in_expec
         implied_vol: 0.4,
         tenor_years: None,
     };
-    let facility = revolver("RCF-POOL", 0.25, spread.clone(), ESTIMATORS);
+    let facility = revolver("RCF-POOL", 0.25, spread.clone(), ESTIMATORS, Some("base"));
     let market = market()
         .insert(widening_hazard_curve())
         .expect("insert market curve");
@@ -453,81 +459,83 @@ fn senior_coverage_position_diverts_to_the_senior_note_only() {
         .expect("simulation")
         .tranches;
     assert!(run["A"].deferred_flows.is_empty());
-    // Offline CPython projection of every pre-maturity quarter. The two
-    // antithetic pairs stay inside the bounds, so their mean utilization
-    // follows the exact OU mean from 20% toward 60% at unit speed (ACT/365F).
-    // Charge 250 bp above the 4% simple SOFR curve plus facility fees on
-    // average balances. Apply the half-period default haircut, 40% immediate
-    // recoveries and 4% then 10% hazards. Include semiannual Treasury coupons.
-    // Deduct 1% ACT/360 on each opening A balance. The control releases the
-    // residual to EQ and the breached deal retires principal. Values in USD
-    // rounded to six places, allowing one unit in the last place.
+    // Offline CPython 60-digit Decimal projection of every pre-maturity quarter
+    // under Rec 10 §8 left-endpoint held-balance accrual. The two antithetic
+    // pairs stay inside the bounds, so their mean utilization follows the exact
+    // OU mean from 20% toward 60% at unit speed (ACT/365F). Charge 250 bp above
+    // the simple SOFR forward curve (fixing 4% in Q1) plus facility fees on
+    // evenly refined weekly left-endpoint held balances (`ceil(days/7)` steps).
+    // Apply the half-period linear default haircut, 40% immediate recoveries on
+    // opening drawn balances, and 4% then 10% hazards. Include semiannual
+    // Treasury coupons. Deduct 1% ACT/360 on each opening A balance (reduced by
+    // scheduled recoveries on the control deal and by total cure principal on
+    // the breached deal). Values in USD rounded to six places, allowing 1e-6.
     let expected = [
         (
             date!(2024 - 04 - 15),
-            107_565.196_771,
+            106_308.410_511,
             39_692.164_905,
-            147_257.361_676,
+            146_000.575_416,
         ),
         (
             date!(2024 - 07 - 15),
-            188_704.292_038,
+            187_734.520_648,
             56_641.863_602,
-            245_618.056_554,
+            244_645.108_288,
         ),
         (
             date!(2024 - 10 - 15),
-            215_137.984_966,
+            214_495.302_917,
             70_221.595_627,
-            286_117.408_589,
+            285_469.028_329,
         ),
         (
             date!(2025 - 01 - 15),
-            270_796.327_132,
+            270_301.884_387,
             81_354.161_205,
-            353_460.050_077,
+            352_958.252_149,
         ),
         (
             date!(2025 - 04 - 15),
-            265_885.014_651,
+            265_448.609_736,
             212_072.408_413,
-            479_918.780_793,
+            479_473.926_096,
         ),
         (
             date!(2025 - 07 - 15),
-            302_316.734_544,
+            301_981.547_985,
             223_977.484_823,
-            528_954.426_068,
+            528_609.571_346,
         ),
         (
             date!(2025 - 10 - 15),
-            291_164.450_088,
+            290_945.632_735,
             232_347.882_292,
-            526_981.157_637,
+            526_751.684_584,
         ),
         (
             date!(2026 - 01 - 15),
-            315_293.856_421,
+            315_128.024_110,
             235_399.779_467,
-            554_915.412_849,
+            554_738.338_406,
         ),
         (
             date!(2026 - 04 - 15),
-            287_432.400_671,
+            287_287.134_094,
             231_163.834_714,
-            523_525.023_670,
+            523_368.316_669,
         ),
         (
             date!(2026 - 07 - 15),
-            309_457.644_483,
+            309_346.070_570,
             232_934.879_484,
-            548_115.100_683,
+            547_991.563_109,
         ),
         (
             date!(2026 - 10 - 15),
-            287_238.534_227,
+            287_165.696_257,
             233_497.598_459,
-            527_327.055_425,
+            527_241.806_619,
         ),
     ];
     for (i, (date, equity, scheduled, cured)) in expected.into_iter().enumerate() {
@@ -623,7 +631,7 @@ fn selected_waterfalls_match_complete_physical_paths_and_registry_results() {
         // revolver has no other issuer's principal available for draws.
         assert_eq!(path.outcomes["draw_spread_attribution::A"], 0.0);
         assert_eq!(path.outcomes["draw_spread_attribution::EQ"], 0.0);
-        assert_eq!(path.draw_option_cost, Some(0.0));
+        assert_eq!(path.draw_spread_attribution, Some(0.0));
         assert_eq!(path.outcomes["draws_from_principal"], 0.0);
         assert_eq!(
             path.outcomes["draws_from_reserve"],

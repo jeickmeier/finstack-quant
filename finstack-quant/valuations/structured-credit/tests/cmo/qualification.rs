@@ -24,7 +24,7 @@ use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
 use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_fixed_income::mbs_passthrough::{
-    AgencyMbsPassthrough, AgencyProgram, PoolType,
+    AgencyMbsPassthrough, AgencyProgram, MbsPaymentRule, PoolType,
 };
 use finstack_quant_valuations_structured_credit::cmo::waterfall::execute_waterfall_with_principal_breakdown;
 use finstack_quant_valuations_structured_credit::cmo::{
@@ -236,6 +236,7 @@ fn build_fnma_remic(
         .maturity(maturity)
         .day_count(DayCount::Thirty360)
         .discount_curve_id(CurveId::new("USD-OIS"))
+        .payment_rule(MbsPaymentRule::for_agency(AgencyProgram::Fnma, "usny").expect("FNMA rule"))
         .prepayment_spec(prepayment_spec)
         .build()
         .expect("seasoned FNMA collateral");

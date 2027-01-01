@@ -636,5 +636,6 @@ fn shared_support_revolver_without_seed_scenario_is_rejected() {
         0.25,
         CreditSpreadProcessSpec::Constant(0.02),
         4,
+        None,
     );
 }

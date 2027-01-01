@@ -279,7 +279,8 @@ impl StochasticPricer {
         let captured = selected.map(|scenario| {
             let mut path = scenario.path;
             path.pv = deal_pv;
-            path.draw_option_cost = counterfactual.is_some().then_some(draw_spread_attribution);
+            path.draw_spread_attribution =
+                counterfactual.is_some().then_some(draw_spread_attribution);
             path.outcomes.insert("loss".into(), deal_loss);
             path.outcomes
                 .insert("collateral_draws".into(), collateral_draws);

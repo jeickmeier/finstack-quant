@@ -460,13 +460,13 @@ fn build_schedule(
                     let start = if k == 0 { as_of } else { period_dates[k - 1] };
                     facility.lc_exposure_at_default(start)
                 })
-                .collect(),
+                .collect::<Result<Vec<_>>>()?,
             lc_outstanding: (0..period_dates.len())
                 .map(|k| {
                     let start = if k == 0 { as_of } else { period_dates[k - 1] };
-                    facility.lc_outstanding_at(start).amount()
+                    Ok(facility.lc_outstanding_at(start)?.amount())
                 })
-                .collect(),
+                .collect::<Result<Vec<_>>>()?,
             day_count: facility.day_count,
             margins: (0..period_dates.len())
                 .map(|k| {

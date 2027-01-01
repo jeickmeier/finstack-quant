@@ -94,8 +94,15 @@ pub(crate) fn revolver(
     utilization_vol: f64,
     spread: CreditSpreadProcessSpec,
     num_paths: usize,
+    seed_scenario: Option<&str>,
 ) -> RevolvingCredit {
     let anchored = matches!(spread, CreditSpreadProcessSpec::MarketAnchored { .. });
+    let mut overrides = InstrumentPricingOverrides::default()
+        .with_mc_paths(num_paths)
+        .with_mc_antithetic(true);
+    if let Some(scenario) = seed_scenario {
+        overrides = overrides.with_mc_seed_scenario(scenario);
+    }
     let mut builder = RevolvingCredit::builder()
         .id(id.into())
         .commitment(usd(50_000_000.0))
@@ -124,11 +131,7 @@ pub(crate) fn revolver(
                 }),
             },
         )))
-        .instrument_pricing_overrides(
-            InstrumentPricingOverrides::default()
-                .with_mc_paths(num_paths)
-                .with_mc_antithetic(true),
-        )
+        .instrument_pricing_overrides(overrides)
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.4);
     if anchored {

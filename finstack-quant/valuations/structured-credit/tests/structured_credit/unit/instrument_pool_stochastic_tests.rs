@@ -8,6 +8,7 @@ use finstack_quant_core::dates::{Date, DayCount, Tenor};
 use finstack_quant_core::market_data::term_structures::HazardCurve;
 use finstack_quant_models::credit::pool::{CorrelationStructure, StochasticDefaultSpec};
 use finstack_quant_valuations_core::instruments::Instrument;
+use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
 use finstack_quant_valuations_core::results::structured_credit::{
     StochasticPricingResult, StructuredCreditPricingMode,
 };
@@ -82,6 +83,12 @@ fn stochastic_revolver(
             },
         )))
         .discount_curve_id("USD-OIS".into())
+        .instrument_pricing_overrides(
+            InstrumentPricingOverrides::default()
+                .with_mc_paths(2)
+                .with_mc_antithetic(false)
+                .with_mc_seed_scenario("base"),
+        )
         .recovery_rate(0.4)
         .leq(0.5);
     if credit {
