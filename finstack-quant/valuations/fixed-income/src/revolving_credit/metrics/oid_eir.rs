@@ -1,35 +1,39 @@
 //! Effective-interest-rate (EIR) amortization reporting for revolving credit
-//! facilities: the origination effective rate including the upfront fee and,
-//! by default, every running fee.
+//! facilities (Record 10 §7, Record 12 §4).
 
 use crate::loan_quotes::{OidEirSchedule, oid_eir_schedule_from_flows};
 use crate::revolving_credit::RevolvingCredit;
-use finstack_quant_cashflows::CashflowScheduleSource;
+use crate::revolving_credit::cashflow_engine::CashflowEngine;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 
 /// Solve the origination EIR schedule of the facility in `context`.
 ///
-/// The schedule is built as of the commitment date (the origination view an
-/// effective rate belongs to; a floating facility therefore needs the same
-/// contractual fixing pricing on that date needs), with the anchor drawn
-/// balance as the opening funding leg and the upfront fee as a receipt on
-/// the commitment date.
+/// Requires an origination valuation cut (`as_of <= issue_date`) and a
+/// deterministic schedule so current `drawn` on a seasoned facility is never
+/// treated as historical issue funding (Record 12 §4). The canonical
+/// origination schedule emits the opening draw and upfront fee once (Record 10 §7).
 fn origination_schedule(context: &MetricContext) -> finstack_quant_core::Result<OidEirSchedule> {
     let facility: &RevolvingCredit = context.instrument_as()?;
-    let origination = facility.issue_date;
-    let schedule = facility.raw_cashflow_schedule(&context.curves, origination)?;
-    let spec = facility.oid_eir.clone().unwrap_or_default();
-    let mut extra = Vec::new();
-    let upfront = facility.upfront_fee_amount()?;
-    if upfront.amount() > 0.0 {
-        extra.push((origination, upfront.amount()));
+    if !facility.is_deterministic() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "RevolvingCredit '{}': origination OID/EIR requires a deterministic schedule",
+            facility.id
+        )));
     }
-    let opening_funding =
-        (facility.drawn.amount() > 0.0).then(|| (origination, -facility.drawn.amount()));
+    if context.as_of > facility.issue_date {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "RevolvingCredit '{}': origination OID/EIR is unavailable on seasoned valuation \
+             date {} after issue_date {} (a seasoned drawn balance does not establish original \
+             issue funding)",
+            facility.id, context.as_of, facility.issue_date
+        )));
+    }
+    let schedule = CashflowEngine::origination_deterministic(facility, &context.curves)?;
+    let spec = facility.oid_eir.clone().unwrap_or_default();
     oid_eir_schedule_from_flows(
         &schedule,
-        &extra,
-        opening_funding,
+        &[],
+        None,
         facility.yield_basis,
         facility.commitment.currency(),
         spec.include_fees,

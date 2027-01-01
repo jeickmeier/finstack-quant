@@ -32,50 +32,6 @@ impl MetricSeed for DrawCost {
     }
 }
 
-/// Default utilization–credit correlation for the auto-synthesized `McConfig`.
-///
-/// When a stochastic facility carries a hazard curve but no explicit
-/// `mc_config`, the pricer synthesizes one with this moderate positive
-/// correlation between the utilization and credit-spread factors. This is the
-/// default adverse-selection ("run on the bank") assumption: as a borrower's
-/// credit deteriorates, drawn exposure rises, so exposure-at-default exceeds
-/// the unconditional expected drawn balance. Simulating utilization
-/// independently of the credit state (the previous default) understates EAD
-/// and overstates lender PV for risky borrowers.
-///
-/// The empirical EAD/LEQ literature consistently finds materially higher
-/// drawdown as borrowers approach default:
-///
-/// - Asarnow, E., & Marker, J. (1995). "Historical Performance of the U.S.
-///   Corporate Loan Market: 1988–1993." *Journal of Commercial Lending*,
-///   77(7), 13–32 — loan-equivalent usage of revolving commitments rises
-///   sharply with deteriorating ratings.
-/// - Jiménez, G., Lopez, J. A., & Saurina, J. (2009). "Empirical Analysis of
-///   Corporate Credit Lines." *Review of Financial Studies*, 22(12),
-///   5069–5098 — defaulting firms draw down their credit lines materially
-///   more than non-defaulting firms in the years leading up to default.
-///
-/// Override by supplying an explicit `McConfig` (any `util_credit_corr` or a
-/// full `correlation_matrix`); pass `util_credit_corr: Some(0.0)` to disable
-/// adverse selection entirely.
-pub const DEFAULT_UTIL_CREDIT_CORR: f64 = 0.3;
-
-/// Default fractional implied volatility for the auto-synthesized
-/// market-anchored credit-spread process.
-///
-/// Utilization–credit dependence enters the model **only** through the factor
-/// correlation of the Brownian shocks (see `finstack_quant_models::monte_carlo::process::credit_line`), so
-/// [`DEFAULT_UTIL_CREDIT_CORR`] has a pricing effect only when the credit
-/// factor genuinely diffuses. The previously synthesized `implied_vol = 1e-10`
-/// froze the credit factor, which would leave a default correlation silently
-/// inert. 30% is at the low end of typical single-name credit-spread implied
-/// volatilities and keeps the mean-anchored CIR comfortably inside the Feller
-/// region (2κθ > σ²) for the synthesized `kappa = 0.1`.
-///
-/// Override by supplying an explicit `McConfig` with a custom
-/// `credit_spread_process` (e.g. `implied_vol` near zero for deterministic
-/// credit).
-pub const DEFAULT_CREDIT_SPREAD_IMPLIED_VOL: f64 = 0.3;
 /// Unified pricer for revolving credit facilities.
 ///
 /// Handles both deterministic and stochastic pricing using a single implementation.

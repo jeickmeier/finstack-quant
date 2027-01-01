@@ -123,8 +123,8 @@ pub struct CapturedPath {
     pub payoffs: Vec<Option<f64>>,
     /// Discounted value used in pricing, in dataset currency.
     pub pv: f64,
-    /// Signed lender draw-option cost, when applicable.
-    pub draw_option_cost: Option<f64>,
+    /// Signed lender draw spread attribution, when applicable.
+    pub draw_spread_attribution: Option<f64>,
     /// Discounted control value on the same innovations as the target payoff.
     pub control: Option<f64>,
     /// Exact pre-discount settlement in dataset currency, when applicable.
@@ -628,7 +628,7 @@ impl PathDataset {
                                 | "point_index"
                                 | "termination_step"
                                 | "pv"
-                                | "draw_option_cost"
+                                | "draw_spread_attribution"
                                 | "control"
                                 | "settlement"
                         )
@@ -656,7 +656,7 @@ impl PathDataset {
                     .chain(&path.simulation_states)
                     .chain(path.payoffs.iter().flatten())
                     .chain(path.outcomes.values())
-                    .chain(&path.draw_option_cost)
+                    .chain(&path.draw_spread_attribution)
                     .chain(&path.control)
                     .chain(std::iter::once(&path.pv))
                     .any(|v| !v.is_finite())

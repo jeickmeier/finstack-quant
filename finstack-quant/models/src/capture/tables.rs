@@ -126,7 +126,7 @@ impl PathDataset {
     /// Summarize each per-path outcome over the retained paths.
     ///
     /// One row per outcome in the order of [`Self::outcomes_table`]: `pv`,
-    /// `settlement`, `draw_option_cost`, `control`, `termination_step`, then
+    /// `settlement`, `draw_spread_attribution`, `control`, `termination_step`, then
     /// the named product outcomes. A path counts for an outcome when it
     /// records one, so the `termination_step` count is the number of paths
     /// that stopped before the horizon (such as early exercise) and
@@ -154,8 +154,10 @@ impl PathDataset {
                     .collect(),
             ),
             (
-                "draw_option_cost".into(),
-                rows.iter().filter_map(|p| p.draw_option_cost).collect(),
+                "draw_spread_attribution".into(),
+                rows.iter()
+                    .filter_map(|p| p.draw_spread_attribution)
+                    .collect(),
             ),
             (
                 "control".into(),
@@ -380,7 +382,10 @@ impl PathDataset {
             optional_indices("point_index", rows.iter().map(|p| p.point_index))?,
             optional_indices("termination_step", rows.iter().map(|p| p.termination_step))?,
             floats("pv", rows.iter().map(|p| p.pv)),
-            optional("draw_option_cost", rows.iter().map(|p| p.draw_option_cost)),
+            optional(
+                "draw_spread_attribution",
+                rows.iter().map(|p| p.draw_spread_attribution),
+            ),
             optional("control", rows.iter().map(|p| p.control)),
             optional(
                 "settlement",
@@ -748,7 +753,7 @@ mod tests {
                 [
                     "pv",
                     "settlement",
-                    "draw_option_cost",
+                    "draw_spread_attribution",
                     "control",
                     "termination_step",
                     "rebate"

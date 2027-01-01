@@ -2,17 +2,21 @@
 
 use super::super::types::RevolvingCredit;
 use finstack_quant_cashflows::builder::{
-    FloatingLegCompounding, FloatingRateSpec, RateSpec, SchedulePeriod,
+    FloatingLegCompounding, FloatingRateSpec, OvernightIndexConstraintApplication,
+    OvernightObservationSchedule, OvernightRateAccumulator, OvernightRateConstraints, RateControls,
+    RateSpec, SchedulePeriod, calculate_floating_rate, overnight_day_count_basis,
+    overnight_index_day_count,
 };
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::{Date, DateExt, DayCount, DayCountContext, Tenor};
+use finstack_quant_core::decimal::decimal_to_f64_nearest;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
 use finstack_quant_core::market_data::term_structures::ForwardCurve;
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_valuations_core::instruments::pricing::overnight::{
     OvernightCouponProjectionInput, OvernightProjectionCurve, project_overnight_coupon,
 };
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Historical fixing series of a floating-rate facility's index, when the
 /// market carries one; `Ok(None)` for fixed-rate facilities or a missing series.
@@ -104,6 +108,7 @@ pub(crate) fn build_payment_periods_to(
 /// # Errors
 ///
 /// Returns an error if the schedule builder fails or produces fewer than 2 dates.
+#[cfg(test)]
 pub(crate) fn build_payment_dates(facility: &RevolvingCredit) -> Result<Vec<Date>> {
     let periods = build_payment_periods(facility)?;
     let payment_dates: Vec<Date> = std::iter::once(facility.issue_date)
@@ -148,14 +153,68 @@ pub(crate) fn build_observation_dates(facility: &RevolvingCredit) -> Result<Vec<
     Ok(dates)
 }
 
-/// Settlement midpoint for utilization changes over a live constant-commitment interval.
+/// Maximum calendar spacing in days between retained weekly Monte Carlo
+/// observation nodes after the simulation anchor (Record 10 §8, Record 11 §3).
+pub(crate) const MAX_REFINED_STEP_DAYS: i64 = 7;
+
+/// Refine the contractual observation dates onto exact civil dates spaced at
+/// most [`MAX_REFINED_STEP_DAYS`] calendar days apart after `simulation_anchor`.
 ///
-/// # Arguments
-///
-/// * `start` - Later of valuation and the start of the constant-commitment interval.
-/// * `end` - Next commitment change or accrual end, strictly after `start`.
-pub(crate) fn principal_date(start: Date, end: Date) -> Date {
-    start + time::Duration::days(((end - start).whole_days() / 2).max(1))
+/// Preserves every accrual boundary, reset date, contractual step, delayed
+/// payment date, and (when `include_term_fixings` is true) every live term
+/// fixing observation date so no intermediate simulation step is discarded
+/// (Record 11 §3).
+pub(crate) fn build_refined_observation_dates(
+    facility: &RevolvingCredit,
+    as_of: Date,
+    include_term_fixings: bool,
+) -> Result<Vec<Date>> {
+    let anchor = as_of.max(facility.issue_date);
+    let mut base = build_observation_dates(facility)?;
+    if as_of > facility.issue_date {
+        base.push(as_of);
+    }
+    if include_term_fixings
+        && let RateSpec::Floating(spec) = &facility.rate
+        && resolved_overnight_compounding(spec)?.is_none()
+        && let Some(resets) = build_reset_dates(facility)?
+    {
+        for reset in resets {
+            let fixing = floating_fixing_date(spec, reset, facility)?;
+            if fixing >= as_of && fixing > facility.issue_date {
+                base.push(fixing);
+            }
+        }
+    }
+    base.sort_unstable();
+    base.dedup();
+
+    let mut refined = Vec::with_capacity(base.len() * 4);
+    if let Some(&first) = base.first() {
+        refined.push(first);
+    }
+    for window in base.windows(2) {
+        let d0 = window[0];
+        let d1 = window[1];
+        if d1 > anchor {
+            let start = d0.max(anchor);
+            let span = (d1 - start).whole_days();
+            if span > MAX_REFINED_STEP_DAYS {
+                let steps = (span + MAX_REFINED_STEP_DAYS - 1) / MAX_REFINED_STEP_DAYS;
+                for j in 1..steps {
+                    let offset = (j * span) / steps;
+                    let mid = start + time::Duration::days(offset);
+                    if mid > d0 && mid < d1 && refined.last().copied() != Some(mid) {
+                        refined.push(mid);
+                    }
+                }
+            }
+        }
+        if refined.last().copied() != Some(d1) {
+            refined.push(d1);
+        }
+    }
+    Ok(refined)
 }
 
 /// Floating-rate parameters in force on `date`: the facility spec with the
@@ -218,30 +277,16 @@ pub(crate) fn accrual_context(
     }
 }
 
-/// Project the term fixing that takes effect on `reset_effective`.
-///
-/// The fixing is a deposit rate over the index's own tenor, so its interval comes
-/// from the shared benchmark conventions and depends on the reset alone. Every
-/// coupon that reads the fixing gets the same rate, and so does any other
-/// instrument on the index. A custom index with no tenor is a deposit over the
-/// time its fixing is in force: to the next reset or the end of `periods`.
-///
-/// # Arguments
-///
-/// * `facility` - Facility supplying the day count and business-day rules.
-/// * `spec` - Floating terms: index, tenor, reset lag and fixing calendar.
-/// * `fwd` - Projection curve of the index.
-/// * `periods` - Contractual coupons from commitment to the end of the floating leg.
-/// * `reset_dates` - Reset-effective dates, ascending.
-/// * `reset_effective` - Reset-effective date of the fixing to project.
-pub(crate) fn project_term_index(
+/// Resolve the contractual index value interval `(start, end, accrual)` and
+/// deterministic projected term index rate for `reset_effective`.
+pub(crate) fn project_term_index_interval(
     facility: &RevolvingCredit,
     spec: &FloatingRateSpec,
     fwd: &ForwardCurve,
     periods: &[SchedulePeriod],
     reset_dates: &[Date],
     reset_effective: Date,
-) -> Result<f64> {
+) -> Result<(Date, Date, f64, f64)> {
     let (Some(coupon), Some(last)) = (
         periods.iter().find(|period| {
             period.get_accrual_start() <= reset_effective
@@ -295,37 +340,37 @@ pub(crate) fn project_term_index(
         (reset_effective, reset_end, reset_accrual),
         calendar,
     )?;
-    finstack_quant_cashflows::builder::project_index_rate(fwd, start, end, accrual)
+    let rate = finstack_quant_cashflows::builder::project_index_rate(fwd, start, end, accrual)?;
+    Ok((start, end, accrual, rate))
 }
 
-/// Deterministic index-over-OIS basis at `date`: the term index forward minus
-/// the discount curve's instantaneous forward on the ACT/365F model clock.
+/// Project the term fixing that takes effect on `reset_effective`.
 ///
-/// The stochastic-rates path simulates the OIS numeraire short rate on the
-/// valuation-date model clock, so a term-index fixing is rebuilt as
-/// `F_index(t) + (r_t − f_OIS(t))`. Adding the basis keeps the σ → 0 limit
-/// equal to the deterministic index forward and preserves the OIS/index basis
-/// in expectation; using the bare short rate silently priced every index
-/// coupon off the discount curve.
+/// The fixing is a deposit rate over the index's own tenor, so its interval comes
+/// from the shared benchmark conventions and depends on the reset alone. Every
+/// coupon that reads the fixing gets the same rate, and so does any other
+/// instrument on the index. A custom index with no tenor is a deposit over the
+/// time its fixing is in force: to the next reset or the end of `periods`.
 ///
 /// # Arguments
 ///
-/// * `date` - Reset-effective date of the fixing being projected.
-/// * `anchor` - Valuation date anchoring the curve-fitted short-rate model.
-/// * `index_forward` - Projected term index for that fixing, annual decimal,
-///   from [`project_term_index`].
-/// * `disc` - Facility discount curve the Hull-White process was fitted to.
-pub(crate) fn index_basis_at(
-    date: Date,
-    anchor: Date,
-    index_forward: f64,
-    disc: &dyn Discounting,
+/// * `facility` - Facility supplying the day count and business-day rules.
+/// * `spec` - Floating terms: index, tenor, reset lag and fixing calendar.
+/// * `fwd` - Projection curve of the index.
+/// * `periods` - Contractual coupons from commitment to the end of the floating leg.
+/// * `reset_dates` - Reset-effective dates, ascending.
+/// * `reset_effective` - Reset-effective date of the fixing to project.
+pub(crate) fn project_term_index(
+    facility: &RevolvingCredit,
+    spec: &FloatingRateSpec,
+    fwd: &ForwardCurve,
+    periods: &[SchedulePeriod],
+    reset_dates: &[Date],
+    reset_effective: Date,
 ) -> Result<f64> {
-    use finstack_quant_models::rates::clock::{ModelDiscountCurve, model_time};
-
-    let model_curve = ModelDiscountCurve::new(disc, anchor)?;
-    let ois_forward = model_curve.instantaneous_forward(model_time(anchor, date).max(0.0))?;
-    Ok(index_forward - ois_forward)
+    let (_, _, _, rate) =
+        project_term_index_interval(facility, spec, fwd, periods, reset_dates, reset_effective)?;
+    Ok(rate)
 }
 
 /// Build reset schedule dates for floating rate facilities.
@@ -452,6 +497,201 @@ pub(crate) fn resolved_overnight_compounding(
         )),
         FloatingLegCompounding::Simple => Ok(None),
         overnight => Ok(Some(overnight)),
+    }
+}
+
+/// Shared full-parent overnight growth accumulator used by both the
+/// deterministic and stochastic cashflow engines (Record 10 §5).
+///
+/// Compiles and observes the full original coupon period once, then allocates
+/// differences of the original parent's cumulative growth measure across
+/// intra-period balance or margin slices without restarting compounding or
+/// smearing a single annualized rate across varying balances.
+pub(crate) struct OvernightParentAccrual {
+    observations: OvernightObservationSchedule,
+    accumulator: OvernightRateAccumulator,
+    rates: BTreeMap<Date, f64>,
+    application: OvernightIndexConstraintApplication,
+    period_dt: f64,
+    index_years: f64,
+    prev_growth: f64,
+    full_base_rate: f64,
+    base_params: RateControls,
+}
+
+impl OvernightParentAccrual {
+    /// Prepare one original coupon parent `[period_start, period_end)`.
+    pub(crate) fn prepare(
+        input: RevolverOvernightProjection<'_>,
+        period_dt: f64,
+        observations_sink: Option<(
+            &mut Vec<finstack_quant_cashflows::fixings::ProjectedFixing>,
+            &mut BTreeSet<Date>,
+        )>,
+    ) -> Result<Self> {
+        let base_params = RateControls::try_from(input.spec)?;
+        let calendar = finstack_quant_core::dates::calendar_by_id_strict(
+            input.spec.get_fixing_calendar_id()?,
+        )?;
+        let basis =
+            overnight_index_day_count(input.spec.index_id.as_str(), input.spec.overnight_basis)?;
+        let basis_days = overnight_day_count_basis(basis)?;
+        let application = input.spec.overnight_index_constraints.ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "overnight revolver requires index constraint placement".into(),
+            )
+        })?;
+        let projection = project_overnight_coupon(OvernightCouponProjectionInput {
+            published_today: input.published_today,
+            curve: OvernightProjectionCurve::Forward(input.fwd),
+            fixings: input.fixings,
+            fixing_id: input.spec.index_id.as_str(),
+            as_of: input.as_of,
+            accrual_start: input.accrual_start,
+            accrual_end: input.accrual_end,
+            end_is_termination_date: None,
+            day_count: basis,
+            coupon_frequency: None,
+            coupon_period: (input.accrual_start, input.accrual_end),
+            compounding: &input.compounding,
+            fixing_calendar: calendar,
+            compounded_spread: 0.0,
+            need_observation_exposures: true,
+        })?;
+        if let Some((out, retained)) = observations_sink {
+            retained.extend(
+                projection
+                    .observation_exposures
+                    .iter()
+                    .filter(|row| !row.projected)
+                    .map(|row| row.observation_start),
+            );
+            out.extend(projection.projected_fixings(
+                input.spec.index_id.as_str(),
+                input.as_of,
+                input.spec.get_forward_curve_id()?.as_str(),
+            )?);
+        }
+        let mut rates = BTreeMap::new();
+        for row in &projection.observation_exposures {
+            rates.insert(row.observation_start, row.projected_rate);
+        }
+        let observations = OvernightObservationSchedule::compile(
+            input.accrual_start,
+            input.accrual_end,
+            input.compounding,
+            calendar,
+        )?;
+        let window_days: u32 = observations
+            .get_observations()
+            .iter()
+            .map(|slice| slice.weight_days)
+            .sum();
+        let index_years = f64::from(window_days) / basis_days;
+        let constraints = OvernightRateConstraints {
+            application,
+            index_floor_bp: base_params.index_floor_bp,
+            index_cap_bp: base_params.index_cap_bp,
+        };
+        let accumulator = observations.accumulator(basis_days, constraints)?;
+        // Evaluate full-period base rate (with daily constraints applied if Daily).
+        let mut full_acc = accumulator.clone();
+        let full_replay = observations.advance(&mut full_acc, input.accrual_end, |slice| {
+            rates.get(&slice.observation_date).copied().ok_or_else(|| {
+                finstack_quant_core::Error::Validation(format!(
+                    "missing overnight observation rate for {} on {}",
+                    input.spec.index_id, slice.observation_date
+                ))
+            })
+        })?;
+        let full_base_rate = full_replay.get_base_rate().ok_or_else(|| {
+            finstack_quant_core::Error::Validation("missing full-period overnight base rate".into())
+        })?;
+        Ok(Self {
+            observations,
+            accumulator,
+            rates,
+            application,
+            period_dt,
+            index_years,
+            prev_growth: 0.0,
+            full_base_rate,
+            base_params,
+        })
+    }
+
+    /// Whether whole-period nonlinear controls (all-in bounds or period-level
+    /// index bounds) are active on this parent.
+    pub(crate) fn has_period_nonlinear_bounds(&self) -> bool {
+        self.base_params.all_in_floor_bp.is_some()
+            || self.base_params.all_in_cap_bp.is_some()
+            || (self.application == OvernightIndexConstraintApplication::Period
+                && (self.base_params.index_floor_bp.is_some()
+                    || self.base_params.index_cap_bp.is_some()))
+    }
+
+    /// Full-period all-in annual rate when balance and margin are uniform across
+    /// the entire original parent.
+    pub(crate) fn full_period_all_in_rate(&self, margin_delta_bp: f64) -> Result<f64> {
+        let mut params = self.base_params;
+        params.spread_bp = params
+            .spread_bp
+            .checked_add(finstack_quant_core::decimal::f64_to_decimal(
+                margin_delta_bp,
+            )?)
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation("margin step overflows Decimal".into())
+            })?;
+        if self.application == OvernightIndexConstraintApplication::Daily {
+            params.index_floor_bp = None;
+            params.index_cap_bp = None;
+        }
+        Ok(calculate_floating_rate(self.full_base_rate, &params)?.as_f64())
+    }
+
+    /// Advance the parent cumulative growth to `sub_end` and return
+    /// `(per_unit_interest, annualized_rate)` for the slice `[sub_start, sub_end)`.
+    pub(crate) fn advance_slice(
+        &mut self,
+        sub_end: Date,
+        sub_dt: f64,
+        margin_delta_bp: f64,
+    ) -> Result<(f64, f64)> {
+        let rates = &self.rates;
+        let prefix = self
+            .observations
+            .advance(&mut self.accumulator, sub_end, |slice| {
+                rates.get(&slice.observation_date).copied().ok_or_else(|| {
+                    finstack_quant_core::Error::Validation(format!(
+                        "missing overnight observation rate on {}",
+                        slice.observation_date
+                    ))
+                })
+            })?;
+        let growth = decimal_to_f64_nearest(prefix.get_monetary_growth()?);
+        let delta_g = growth - self.prev_growth;
+        self.prev_growth = growth;
+
+        let mut params = self.base_params;
+        params.spread_bp = params
+            .spread_bp
+            .checked_add(finstack_quant_core::decimal::f64_to_decimal(
+                margin_delta_bp,
+            )?)
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation("margin step overflows Decimal".into())
+            })?;
+        let gearing = decimal_to_f64_nearest(params.gearing);
+        let spread = decimal_to_f64_nearest(params.spread_bp) * 1e-4;
+        let effective_spread = if params.gearing_includes_spread {
+            gearing * spread
+        } else {
+            spread
+        };
+        let per_unit =
+            gearing * delta_g * (self.period_dt / self.index_years) + effective_spread * sub_dt;
+        let annualized = if sub_dt > 0.0 { per_unit / sub_dt } else { 0.0 };
+        Ok((per_unit, annualized))
     }
 }
 

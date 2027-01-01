@@ -154,7 +154,7 @@ fn facility(
     day_count: DayCount,
     draws: DrawRepaySpec,
 ) -> RevolvingCredit {
-    RevolvingCredit::builder()
+    let mut builder = RevolvingCredit::builder()
         .id("RC-TERM-INDEX".into())
         .commitment(usd(30_000_000.0))
         .drawn(usd(15_000_000.0))
@@ -168,12 +168,21 @@ fn facility(
         .quote_compounding(finstack_quant_core::math::Compounding::MONTHLY)
         .calendar_id("usny".into())
         .fees(RevolvingCreditFees::default())
-        .draw_repay_spec(draws)
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.4)
         .business_day_convention(
             finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        );
+    if matches!(draws, DrawRepaySpec::Stochastic(_)) {
+        builder = builder.instrument_pricing_overrides(
+            finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
+                .with_mc_paths(2)
+                .with_mc_antithetic(false)
+                .with_mc_seed_scenario("base"),
+        );
+    }
+    builder
+        .draw_repay_spec(draws)
         .build()
         .expect("facility fixture")
 }

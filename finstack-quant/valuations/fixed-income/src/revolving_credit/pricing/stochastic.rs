@@ -1,9 +1,7 @@
 //! Stochastic Monte Carlo revolving-credit pricing.
 
 use super::path_generator::{ThreeFactorRun, visit_three_factor_paths};
-use super::unified::{
-    DEFAULT_CREDIT_SPREAD_IMPLIED_VOL, DEFAULT_UTIL_CREDIT_CORR, RevolvingCreditPricer,
-};
+use super::unified::RevolvingCreditPricer;
 use crate::revolving_credit::cashflow_engine::{CashflowEngine, PathAwareCashflowSchedule};
 use crate::revolving_credit::schedule_projection::resolve_fixings;
 use crate::revolving_credit::types::{DrawRepaySpec, RevolvingCredit, RevolvingCreditMcRun};
@@ -111,7 +109,7 @@ impl PathEstimates {
         };
         Ok((
             finish(self.pv, "PV")?,
-            finish(self.cost, "draw option cost")?,
+            finish(self.cost, "draw spread attribution")?,
         ))
     }
 }
@@ -169,7 +167,7 @@ fn record_path(
         captured.pair(captured.path_id / 2, captured.path_id % 2 == 1);
     }
     captured.pv = pv.amount();
-    captured.draw_option_cost = Some(cost.amount());
+    captured.draw_spread_attribution = Some(cost.amount());
     let request = recorder.request();
     if let Some(data) = path.path_data {
         if request.states {
@@ -457,51 +455,19 @@ impl RevolvingCreditPricer {
             mc_config.validate()?;
             mc_config
         } else {
-            // Synthesize minimal McConfig
-            // If facility has hazard curve, use market-anchored process; otherwise constant zero
-            //
-            // NOTE: when the facility carries a hazard curve, the synthesized
-            // config defaults to a moderate positive utilization–credit
-            // correlation (`DEFAULT_UTIL_CREDIT_CORR`) and a genuinely
-            // stochastic credit spread (`DEFAULT_CREDIT_SPREAD_IMPLIED_VOL`),
-            // so the default stochastic valuation embeds adverse selection:
-            // spread up ⇒ utilization up ⇒ higher exposure-at-default. Without
-            // a hazard curve there is no credit factor, so no correlation is
-            // applied. Supply an explicit `McConfig` to override either
-            // default (e.g. `util_credit_corr: Some(0.0)` to disable adverse
-            // selection).
-            let (credit_process, util_credit_corr) =
-                if let Some(ref hazard_id) = facility.credit_curve_id {
-                    (
-                        CreditSpreadProcessSpec::MarketAnchored {
-                            credit_curve_id: hazard_id.clone(),
-                            kappa: 0.1,
-                            implied_vol: DEFAULT_CREDIT_SPREAD_IMPLIED_VOL,
-                            tenor_years: None,
-                        },
-                        Some(DEFAULT_UTIL_CREDIT_CORR),
-                    )
-                } else {
-                    // No credit factor → a utilization–credit correlation
-                    // would be inert; leave it unset.
-                    (CreditSpreadProcessSpec::Constant(0.0), None)
-                };
-
+            // Without explicit `McConfig`, do not synthesize default CIR
+            // mean reversion, implied volatility, or utilization-credit
+            // correlation (Record 11 §5). Credit spread factor stays inactive
+            // at zero; if `facility.credit_curve_id` is present, single-path
+            // pricing applies exact Frozen Hazard survival and default
+            // integration from that named curve.
             mc_config_to_use = McConfig {
                 correlation_matrix: None,
-                credit_spread_process: credit_process,
+                credit_spread_process: CreditSpreadProcessSpec::Constant(0.0),
                 interest_rate_process: None,
-                util_credit_corr,
+                util_credit_corr: None,
             };
             mc_config_to_use.validate()?;
-            tracing::debug!(
-                facility_id = facility.id.as_str(),
-                util_credit_corr = ?mc_config_to_use.util_credit_corr,
-                "auto-synthesized revolver McConfig: default utilization/credit \
-                 correlation embeds adverse selection when a hazard curve is \
-                 present; supply an explicit McConfig (e.g. util_credit_corr: \
-                 Some(0.0)) to override"
-            );
             &mc_config_to_use
         };
 
@@ -509,10 +475,15 @@ impl RevolvingCreditPricer {
         // short-rate process drives only reset dates that have not fixed yet.
         let fixings = resolve_fixings(facility, market)?;
         let engine = CashflowEngine::new(facility, Some(market), as_of, fixings)?;
-        // The grid includes delayed settlement for survival, while the
-        // accrual engine consumes only the dates within each period.
+        // Weekly-refined dated observation grid retaining all intermediate
+        // simulation steps plus delayed settlement dates and live HW fixings
+        // (Record 11 §3, §4).
         let observation_dates =
-            crate::revolving_credit::schedule_projection::build_observation_dates(facility)?;
+            crate::revolving_credit::schedule_projection::build_refined_observation_dates(
+                facility,
+                as_of,
+                mc_config.interest_rate_process.is_some(),
+            )?;
 
         visit_three_factor_paths(
             ThreeFactorRun {

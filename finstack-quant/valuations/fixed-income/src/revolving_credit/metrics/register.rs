@@ -25,10 +25,14 @@ pub(super) fn drawn_at(
 }
 
 /// Undrawn availability on `as_of` given the `drawn` balance: the commitment
-/// in force less drawn and letters of credit outstanding, floored at zero.
-pub(super) fn undrawn_at(facility: &RevolvingCredit, as_of: Date, drawn: f64) -> f64 {
-    (facility.commitment_at(as_of).amount() - drawn - facility.lc_outstanding_at(as_of).amount())
-        .max(0.0)
+/// in force less drawn and letters of credit outstanding.
+pub(super) fn undrawn_at(
+    facility: &RevolvingCredit,
+    as_of: Date,
+    drawn: f64,
+) -> finstack_quant_core::Result<f64> {
+    let lc = facility.lc_outstanding_at(as_of)?.amount();
+    Ok((facility.commitment_at(as_of).amount() - drawn - lc).max(0.0))
 }
 
 /// Register all revolving credit metrics with the registry.
@@ -44,15 +48,9 @@ pub(crate) fn register_revolving_credit_metrics(
         instrument: InstrumentType::RevolvingCredit,
         metrics: [
             (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined())),
-            // CS01: with a credit curve, requires quote-space replay via its
-            // calibration recipe; without one, falls back to z-spread CS01.
-            // Hazard01 is a direct intensity bump, a diagnostic for testing.
-            (Cs01, crate::cs01_z_spread::ZSpreadParallelCs01::<
-                crate::revolving_credit::RevolvingCredit,
-            >::hazard_when_credit_curve()),
-            (BucketedCs01, crate::cs01_z_spread::ZSpreadBucketedCs01::<
-                crate::revolving_credit::RevolvingCredit,
-            >::hazard_when_credit_curve()),
+            // CS01: explicit credit-spread experiment dispatch (Record 12 §§7–8).
+            (Cs01, super::cs01::RevolvingCreditCs01Calculator),
+            (BucketedCs01, super::cs01::RevolvingCreditBucketedCs01Calculator),
             (Hazard01, crate::hazard01::DirectHazardParallelHazard01),
             (BucketedHazard01, crate::hazard01::DirectHazardBucketedHazard01),
             (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate())),
@@ -97,7 +95,7 @@ impl MetricCalculator for AvailableCapacityCalculator {
         let available = facility
             .effective_limit_at(context.as_of)
             .checked_sub(drawn)?
-            .checked_sub(facility.lc_outstanding_at(context.as_of))?;
+            .checked_sub(facility.lc_outstanding_at(context.as_of)?)?;
         Ok(available.amount())
     }
 }

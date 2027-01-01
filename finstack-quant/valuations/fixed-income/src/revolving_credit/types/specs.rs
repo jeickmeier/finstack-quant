@@ -73,14 +73,17 @@ pub struct RevolvingCreditMcRun {
 }
 
 impl RevolvingCreditMcRun {
-    const DEFAULT_NUM_PATHS: usize = 10_000;
-    const DEFAULT_ANTITHETIC: bool = false;
+    /// Minimum number of independent Monte Carlo estimators.
+    pub const MIN_ESTIMATORS: usize = 2;
+    /// Maximum number of independent Monte Carlo estimators (Record 11 §9).
+    pub const MAX_ESTIMATORS: usize = 5_000_000;
 
-    /// Resolve sampling settings from a facility's model configuration.
+    /// Resolve explicit sampling settings from a facility's model configuration.
     ///
-    /// `mc_paths` defaults to 10,000 and `mc_antithetic` defaults to `false`.
-    /// The seed is `derive_seed(facility_id, mc_seed_scenario)`, with `"base"`
-    /// when no label is set.
+    /// All three controls are required with no implicit defaults (Record 11 §9):
+    /// `mc_paths` in `2..=5_000_000`, explicit `mc_antithetic`, and an explicit
+    /// non-empty `mc_seed_scenario` (derived via FNV-1a from `facility_id` and
+    /// the scenario label).
     ///
     /// # Arguments
     ///
@@ -91,22 +94,49 @@ impl RevolvingCreditMcRun {
     ///
     /// # Errors
     ///
-    /// Returns a validation error when `mc_paths` is zero or exceeds the
-    /// workspace path cap.
+    /// Returns a validation error when `mc_paths`, `mc_antithetic`, or
+    /// `mc_seed_scenario` is absent, blank, or outside `2..=5_000_000`.
     pub fn resolve(
         facility_id: &finstack_quant_core::types::InstrumentId,
         model_config: &finstack_quant_valuations_core::instruments::pricing_overrides::ModelConfig,
     ) -> finstack_quant_core::Result<Self> {
+        let num_paths = model_config.mc_paths.ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "stochastic revolving credit requires explicit \
+                 instrument_pricing_overrides.model_config.mc_paths in 2..=5_000_000"
+                    .to_string(),
+            )
+        })?;
+        if !(Self::MIN_ESTIMATORS..=Self::MAX_ESTIMATORS).contains(&num_paths) {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "stochastic revolving credit mc_paths must be in {}..={}, got {num_paths}",
+                Self::MIN_ESTIMATORS,
+                Self::MAX_ESTIMATORS
+            )));
+        }
+        let antithetic = model_config.mc_antithetic.ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "stochastic revolving credit requires explicit \
+                 instrument_pricing_overrides.model_config.mc_antithetic"
+                    .to_string(),
+            )
+        })?;
+        let scenario = model_config
+            .mc_seed_scenario
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(
+                    "stochastic revolving credit requires explicit non-empty \
+                     instrument_pricing_overrides.model_config.mc_seed_scenario"
+                        .to_string(),
+                )
+            })?;
         Ok(Self {
-            num_paths:
-                finstack_quant_valuations_core::instruments::pricing::monte_carlo::resolve_mc_paths(
-                    model_config.mc_paths,
-                    Self::DEFAULT_NUM_PATHS,
-                )?,
-            seed: model_config.mc_seed(facility_id, "base"),
-            antithetic: model_config
-                .mc_antithetic
-                .unwrap_or(Self::DEFAULT_ANTITHETIC),
+            num_paths,
+            seed: finstack_quant_models::monte_carlo::seed::derive_seed(facility_id, scenario),
+            antithetic,
         })
     }
 }

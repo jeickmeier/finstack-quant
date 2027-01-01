@@ -91,7 +91,5 @@ pub use types::specs::{
     StochasticUtilizationSpec,
 };
 
-pub use pricing::{
-    path_generator::build_credit_spread_params,
-    unified::{DEFAULT_CREDIT_SPREAD_IMPLIED_VOL, DEFAULT_UTIL_CREDIT_CORR, RevolvingCreditPricer},
-};
+pub use metrics::weighted_average_cost::weighted_average_cost_over_horizon;
+pub use pricing::{path_generator::build_credit_spread_params, unified::RevolvingCreditPricer};

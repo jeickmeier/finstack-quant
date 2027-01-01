@@ -76,19 +76,23 @@ fn term_projection_converts_curve_basis_and_preserves_fixings_and_path_shocks() 
     .expect("observed index");
     // 90 Act/360 days on $1m including a 100 bp step for the final
     // 47 days. The projected index comes from the 4% Act/365F curve.
-    // Only the unfixed coupon responds to a 70 bp path shock.
-    for (as_of, fixing_series, contractual_index, expected, shocked) in [
+    // Only the unfixed coupon responds to a 70 bp path shock; under
+    // Hull-White 1F (kappa=0.1, sigma=0.01) the shocked conditional
+    // discount-bond ratio produces 12,940.657998601664 USD.
+    for (as_of, fixing_series, contractual_index, expected, det_shocked, hw_shocked) in [
         (
             start,
             None,
             0.039_647_254_096_275_11,
             11_217.369_079_624_334,
             12_967.369_079_624_334,
+            12_940.657_998_601_664,
         ),
         (
             date!(2025 - 01 - 03),
             Some(&fixings),
             0.07,
+            18_805.555_555_555_56,
             18_805.555_555_555_56,
             18_805.555_555_555_56,
         ),
@@ -122,11 +126,27 @@ fn term_projection_converts_curve_basis_and_preserves_fixings_and_path_shocks() 
                         sigma: 0.0,
                         spread_sensitivity: 0.0,
                     },
-                    mc_config: None,
+                    mc_config: stochastic_rates.then_some(crate::revolving_credit::McConfig {
+                        credit_spread_process:
+                            crate::revolving_credit::CreditSpreadProcessSpec::Constant(0.0),
+                        interest_rate_process: Some(
+                            crate::revolving_credit::InterestRateProcessSpec::HullWhite1F {
+                                hw1f_mean_reversion: 0.1,
+                                hw1f_sigma: 0.01,
+                            },
+                        ),
+                        correlation_matrix: None,
+                        util_credit_corr: None,
+                    }),
                 }));
             let engine = CashflowEngine::new(&path_facility, Some(&market), as_of, fixing_series)
                 .expect("path engine");
             let dates = vec![start, step, end];
+            let shocked = if stochastic_rates {
+                hw_shocked
+            } else {
+                det_shocked
+            };
             for (short_rate, path_coupon) in [(0.04, expected), (0.047, shocked)] {
                 let path = ThreeFactorPathData {
                     utilization_path: vec![1.0; dates.len()],

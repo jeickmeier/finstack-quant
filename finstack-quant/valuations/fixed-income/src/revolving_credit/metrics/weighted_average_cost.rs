@@ -1,103 +1,243 @@
-//! Weighted average cost metric for revolving credit facilities.
+//! Weighted average cost metric for revolving credit facilities (Record 12 §4).
 
 use crate::revolving_credit::{RevolvingCredit, schedule_projection};
+#[cfg(test)]
 use finstack_quant_cashflows::builder::FloatingRateSpec;
+use finstack_quant_cashflows::builder::RateSpec;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
+use finstack_quant_core::market_data::context::MarketContext;
+#[cfg(test)]
 use finstack_quant_core::market_data::term_structures::ForwardCurve;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 
 use super::{drawn_at, undrawn_at};
 
-/// Calculator for approximate weighted average cost across all fees and interest.
+/// Resolve an explicit positive reporting horizon from `facility.attributes.meta`:
+/// `"reporting_horizon_date"` (ISO `YYYY-MM-DD`) or `"reporting_horizon_days"`
+/// (positive integer calendar days from `as_of`).
+fn resolve_reporting_horizon(
+    facility: &RevolvingCredit,
+    as_of: Date,
+) -> finstack_quant_core::Result<Date> {
+    if let Some(raw_date) = facility.attributes.get_meta("reporting_horizon_date") {
+        let format = time::format_description::well_known::Iso8601::DEFAULT;
+        let date = Date::parse(raw_date.trim(), &format).map_err(|err| {
+            finstack_quant_core::Error::Validation(format!(
+                "RevolvingCredit '{}': invalid reporting_horizon_date '{raw_date}': {err}",
+                facility.id
+            ))
+        })?;
+        return Ok(date);
+    }
+    if let Some(raw_days) = facility.attributes.get_meta("reporting_horizon_days") {
+        let days: i64 = raw_days.trim().parse().map_err(|err| {
+            finstack_quant_core::Error::Validation(format!(
+                "RevolvingCredit '{}': invalid reporting_horizon_days '{raw_days}': {err}",
+                facility.id
+            ))
+        })?;
+        if days <= 0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "RevolvingCredit '{}': reporting_horizon_days must be positive, got {days}",
+                facility.id
+            )));
+        }
+        return Ok(as_of + time::Duration::days(days));
+    }
+    Err(finstack_quant_core::Error::Validation(format!(
+        "RevolvingCredit '{}': weighted_average_cost requires an explicit reporting horizon \
+         (set attributes.meta[\"reporting_horizon_date\"] or \
+         attributes.meta[\"reporting_horizon_days\"])",
+        facility.id
+    )))
+}
+
+/// Frozen-state weighted average cost per unit of commitment over an explicit
+/// positive reporting horizon `(as_of, horizon_end]` (Record 12 §4).
 ///
-/// Computes a quick proxy for the effective annualized cost combining:
-/// - Base interest rate on drawn amounts
-/// - Commitment fee on undrawn
-/// - Usage fee on drawn
-/// - Facility fee on total commitment
+/// Holds commitment, funded balance, eligible LC stock, margin, and running fee
+/// rates/tiers frozen at `as_of`. Synthetic interest and running fees accrue on
+/// each contractual period overlapping `(as_of, horizon_end]` using the facility's
+/// contractual `day_count`, and the complete synthetic accrued amount is divided
+/// by `commitment * ACT/365F(as_of, horizon_end)`.
 ///
-/// **Note**: This is an approximation that assumes constant balances and flat fees.
-/// Floating facilities are projected at the time-weighted average of the index
-/// forward over the remaining resets (one point per fixing), so the
-/// curve's term structure enters only through that average. It ignores:
-/// - Intra-period event effects
-/// - Fee tiering (uses current utilization only)
+/// # Arguments
 ///
-/// Returns the weighted average as a rate (decimal).
+/// * `facility` - Revolving credit facility whose frozen state at `as_of` is evaluated.
+/// * `market` - Market context supplying forward curves and historical fixings for floating rates.
+/// * `as_of` - State cut date; must lie strictly before `horizon_end` and `facility.maturity`.
+/// * `horizon_end` - Explicit reporting horizon end date; must satisfy `as_of < horizon_end <= facility.maturity`.
+///
+/// # Errors
+///
+/// Returns [`finstack_quant_core::Error::Validation`] when `commitment <= 0.0`,
+/// `horizon_end <= as_of`, `horizon_end > facility.maturity`, or any underlying
+/// fee/rate evaluation fails.
+pub fn weighted_average_cost_over_horizon(
+    facility: &RevolvingCredit,
+    market: &MarketContext,
+    as_of: Date,
+    horizon_end: Date,
+) -> finstack_quant_core::Result<f64> {
+    let commitment = facility.commitment_at(as_of).amount();
+    if commitment <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "RevolvingCredit '{}': weighted_average_cost requires a positive commitment at \
+             {as_of}, got {commitment}",
+            facility.id
+        )));
+    }
+    if horizon_end <= as_of {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "RevolvingCredit '{}': weighted_average_cost reporting horizon {horizon_end} must \
+             be strictly after {as_of}",
+            facility.id
+        )));
+    }
+    if horizon_end > facility.maturity {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "RevolvingCredit '{}': weighted_average_cost reporting horizon {horizon_end} exceeds \
+             facility maturity {}",
+            facility.id, facility.maturity
+        )));
+    }
+
+    let drawn_amt = drawn_at(facility, as_of, as_of)?.amount();
+    let lc_amt = facility.lc_outstanding_at(as_of)?.amount();
+    let undrawn_amt = undrawn_at(facility, as_of, drawn_amt)?;
+    let utilization = (drawn_amt + lc_amt) / commitment;
+
+    let commitment_rate = facility.fees.commitment_fee_bp_at(utilization, as_of)? * 1e-4;
+    let usage_rate = facility.fees.usage_fee_bp_at(utilization, as_of)? * 1e-4;
+    let facility_rate = facility.fees.facility_fee_bp_at(as_of)? * 1e-4;
+    let lc_rate = (facility.lc_fee_bp_at(as_of)? + facility.fronting_fee_bp()) * 1e-4;
+
+    let periods = schedule_projection::build_payment_periods(facility)?;
+    let resets = schedule_projection::build_reset_dates(facility)?.unwrap_or_default();
+    let fixings = schedule_projection::resolve_fixings(facility, market)?;
+
+    let mut total_accrued = 0.0;
+    for period in &periods {
+        let p_start = period.get_accrual_start();
+        let p_end = period.get_accrual_end();
+        let seg_start = p_start.max(as_of);
+        let seg_end = p_end.min(horizon_end);
+        if seg_end <= seg_start {
+            continue;
+        }
+        let ctx = schedule_projection::accrual_context(
+            facility.day_count,
+            facility.frequency,
+            (p_start, p_end),
+        );
+        let dt = facility.day_count.year_fraction(seg_start, seg_end, ctx)?;
+
+        // Frozen running fee accrual on contractual day count.
+        let fee_accrued = (undrawn_amt * commitment_rate
+            + drawn_amt * usage_rate
+            + commitment * facility_rate
+            + lc_amt * lc_rate)
+            * dt;
+
+        // Frozen interest accrual using contractual context & observations/projections.
+        let interest_rate = match &facility.rate {
+            RateSpec::Fixed { rate } => {
+                schedule_projection::fixed_rate_at(facility, rate.as_f64(), as_of)
+            }
+            RateSpec::Floating(spec) => {
+                let fwd = market.get_forward(spec.get_forward_curve_id()?.as_str())?;
+                if let Some(compounding) =
+                    schedule_projection::resolved_overnight_compounding(spec)?
+                {
+                    let margin_delta_bp = facility.margin_delta_bp_at(as_of);
+                    schedule_projection::project_revolver_overnight_rate(
+                        schedule_projection::RevolverOvernightProjection {
+                            compounding,
+                            published_today: market
+                                .get_fixing_published(spec.index_id.as_str(), as_of),
+                            accrual_start: p_start,
+                            accrual_end: p_end,
+                            as_of,
+                            spec,
+                            fwd: fwd.as_ref(),
+                            margin_delta_bp,
+                            fixings,
+                        },
+                        None,
+                    )?
+                } else {
+                    let params = schedule_projection::floating_params_at(facility, spec, as_of)?;
+                    let reset = resets
+                        .iter()
+                        .rev()
+                        .find(|&&d| d <= seg_start)
+                        .copied()
+                        .unwrap_or(p_start);
+                    let fixing_date =
+                        schedule_projection::floating_fixing_date(spec, reset, facility)?;
+                    let cutoff = market.get_information_date(as_of);
+                    let published_today =
+                        market.get_fixing_published(spec.index_id.as_str(), cutoff);
+                    let index_rate = match finstack_quant_cashflows::builder::observed_index_fixing(
+                        fixing_date,
+                        fixings,
+                        spec.index_id.as_str(),
+                        cutoff,
+                        published_today,
+                    )? {
+                        Some(obs) => obs,
+                        None => schedule_projection::project_term_index(
+                            facility,
+                            spec,
+                            fwd.as_ref(),
+                            &periods,
+                            &resets,
+                            reset,
+                        )?,
+                    };
+                    finstack_quant_cashflows::builder::calculate_floating_rate(index_rate, &params)?
+                        .as_f64()
+                }
+            }
+        };
+
+        total_accrued += drawn_amt * interest_rate * dt + fee_accrued;
+    }
+
+    let report_length =
+        DayCount::Act365F.year_fraction(as_of, horizon_end, DayCountContext::default())?;
+    Ok(total_accrued / (commitment * report_length))
+}
+
+/// Calculator for frozen-state weighted average cost across all running fees
+/// and interest over an explicit positive reporting horizon (Record 12 §4).
+///
+/// Requires `attributes.meta["reporting_horizon_date"]` (ISO `YYYY-MM-DD`) or
+/// `attributes.meta["reporting_horizon_days"]` (positive integer days).
 #[derive(Debug, Default, Clone, Copy)]
 pub(crate) struct ApproxWeightedAverageCostCalculator;
 
 impl MetricCalculator for ApproxWeightedAverageCostCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let facility: &RevolvingCredit = context.instrument_as()?;
-
-        let base_rate = match &facility.rate {
-            finstack_quant_cashflows::builder::RateSpec::Fixed { rate } => {
-                schedule_projection::fixed_rate_at(facility, rate.as_f64(), context.as_of)
-            }
-            finstack_quant_cashflows::builder::RateSpec::Floating(spec) => {
-                let fwd = context
-                    .curves
-                    .get_forward(spec.get_forward_curve_id()?.as_str())?;
-                let index_rate = average_forward_rate(&fwd, facility, spec, context.as_of)?;
-                let params =
-                    schedule_projection::floating_params_at(facility, spec, context.as_of)?;
-                finstack_quant_cashflows::builder::calculate_floating_rate(index_rate, &params)?
-                    .as_f64()
-            }
-        };
-
         let as_of = context.as_of;
         let commitment = facility.commitment_at(as_of).amount();
-
         if commitment <= 0.0 {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "RevolvingCredit '{}': weighted_average_cost requires a positive commitment at {as_of}, got {commitment}",
+                "RevolvingCredit '{}': weighted_average_cost requires a positive commitment at \
+                 {as_of}, got {commitment}",
                 facility.id
             )));
         }
-
-        let drawn_amt = drawn_at(facility, context.as_of, context.as_of)?.amount();
-        let lc_amt = facility.lc_outstanding_at(as_of).amount();
-        let undrawn_amt = undrawn_at(facility, as_of, drawn_amt);
-
-        // Interest on drawn
-        let interest_cost = drawn_amt * base_rate;
-
-        // Commitment fee on undrawn (evaluating tiers at current utilization)
-        let utilization = if commitment > 0.0 {
-            (drawn_amt + lc_amt) / commitment
-        } else {
-            0.0
-        };
-        let commitment_cost =
-            undrawn_amt * (facility.fees.commitment_fee_bp_at(utilization, as_of)? * 1e-4);
-
-        // Usage fee on drawn (evaluating tiers at current utilization)
-        let usage_cost = drawn_amt * (facility.fees.usage_fee_bp_at(utilization, as_of)? * 1e-4);
-
-        // Facility fee on total commitment
-        let facility_cost = commitment * (facility.fees.facility_fee_bp_at(as_of) * 1e-4);
-
-        // Letter-of-credit and fronting fees on the LC face
-        let lc_cost = lc_amt * ((facility.lc_fee_bp_at(as_of) + facility.fronting_fee_bp()) * 1e-4);
-
-        // Total annual cost
-        let total_cost = interest_cost + commitment_cost + usage_cost + facility_cost + lc_cost;
-
-        // Weighted average as a percentage of commitment
-        let weighted_avg_cost = total_cost / commitment;
-
-        Ok(weighted_avg_cost)
+        let horizon_end = resolve_reporting_horizon(facility, as_of)?;
+        weighted_average_cost_over_horizon(facility, &context.curves, as_of, horizon_end)
     }
 }
 
 /// Time-weighted average of the contractual index rate over the remaining life.
 ///
-/// A term index is sampled once per reset, for the time that fixing is in force.
-/// An overnight index is annualized on each full contractual coupon. Remaining
-/// calendar time supplies the weights. Matured facilities have no remaining
-/// interest cost.
+/// Retained as a unit-tested forward-clock helper.
+#[cfg(test)]
 fn average_forward_rate(
     forward: &ForwardCurve,
     facility: &RevolvingCredit,
