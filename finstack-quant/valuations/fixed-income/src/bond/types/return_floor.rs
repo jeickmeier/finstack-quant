@@ -262,27 +262,28 @@ pub enum ProtectionWindow {
 ///
 /// ```rust
 /// use finstack_quant_valuations_fixed_income::bond::{
-///     Bond, ReturnFloorSpec, ProtectionWindow,
+///     Bond, CashflowSpec, ProtectionWindow, ReturnFloorSpec,
 /// };
 /// use finstack_quant_core::currency::Currency;
+/// use finstack_quant_core::dates::{DayCount, Tenor};
+/// use finstack_quant_core::math::Compounding;
 /// use finstack_quant_core::money::Money;
-/// use finstack_quant_core::types::Rate;
 /// use time::macros::date;
 ///
 /// // 5-year loan with 1.25× MOIC floor active after a 2-year no-call period.
-/// let loan = Bond::fixed(
-///     "LOAN-001",
-///     Money::from((1_000_000_i64, Currency::USD)),
-///     Rate::from_percent(10.0).expect("valid rate fixture"),
-///     date!(2025 - 01 - 01),
-///     date!(2030 - 01 - 01),
-///     finstack_quant_core::dates::StubKind::None,
-///     "USD-OIS",
-/// )?
-/// .with_return_floor(
-///     ReturnFloorSpec::moic(1.25)
-///         .window(ProtectionWindow::From(date!(2027 - 01 - 01))),
-/// );
+/// let loan = Bond::builder()
+///     .id("LOAN-001".into())
+///     .notional(Money::from((1_000_000_i64, Currency::USD)))
+///     .issue_date(date!(2025 - 01 - 01))
+///     .maturity(date!(2030 - 01 - 01))
+///     .cashflow_spec(CashflowSpec::fixed(0.10, Tenor::semi_annual(), DayCount::Thirty360)?)
+///     .quote_compounding(Compounding::SEMI_ANNUAL)
+///     .discount_curve_id("USD-OIS".into())
+///     .build()?
+///     .with_return_floor(
+///         ReturnFloorSpec::moic(1.25)
+///             .window(ProtectionWindow::From(date!(2027 - 01 - 01))),
+///     );
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
@@ -396,7 +397,7 @@ impl ReturnFloorSpec {
     /// - The XIRR rate is not finite or is `<= -1` (i.e., `-100%` or worse).
     /// - An explicit issue-price amount or percent of par is not finite and
     ///   strictly positive.
-    /// - A [`ProtectionWindow::Between`] window has `start >= end`.
+    /// - A [`ProtectionWindow::Between`] window has `start > end`.
     ///
     /// # Examples
     ///

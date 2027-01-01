@@ -83,25 +83,23 @@ pub fn df_from_yield(
     })
 }
 
-/// Resolve the contractual Moosmüller first-period length `w` and whole-period
+/// Resolve the Moosmüller first-period length `w` in `(0, 1/m]` and whole-period
 /// count `k = round((t - w) * m)` from the earliest strictly future cashflow
 /// time `t_first` on a regular nominal grid of frequency `m`.
 ///
-/// When a first coupon is zero or detached, `t_first` exceeds `1/m` by a full
-/// skipped period; reducing modulo `1/m` recovers the next contractual coupon
-/// slot rather than re-anchoring to the first remaining cashflow row
-/// (VALUATIONS-BONDS-10 §5). Regular ACT/365F, ACT/360, and leap-year periods
-/// slightly above `1/m` (within 4% of one nominal period) are kept intact with
-/// `k = 0` so no artificial wrap discontinuity occurs at `1/m`.
+/// When a first coupon is zero or detached (including inside a short ex-coupon
+/// window such as UK gilt 7 business days), `t_first` exceeds `1/m` by a full
+/// skipped period; reducing strictly modulo `1/m` recovers the next contractual
+/// coupon slot rather than folding it back to `k = 0` (VALUATIONS-BONDS-10 §5).
+/// Callers with a [`Bond`] schedule should anchor `w` directly via
+/// [`super::conventions::moosmuller_flow_times`].
 #[inline]
 pub(crate) fn moosmuller_anchor_and_k(t: f64, t_first: f64, m: f64) -> (f64, f64) {
-    let mut n_full = (t_first * m).floor();
+    let n_full = (t_first * m).floor();
     let mut w = (t_first * m - n_full) / m;
-    if w <= 1e-12 || (n_full >= 1.0 && w * m <= 0.04) {
-        n_full = (n_full - 1.0).max(0.0);
-        w += 1.0 / m;
+    if w <= 1e-12 {
+        w = 1.0 / m;
     }
-    let _ = n_full;
     let k_minus_1 = if t <= w + 1e-12 {
         0.0
     } else {
@@ -124,16 +122,31 @@ pub(crate) fn price_from_ytm_timed(
     ytm: f64,
     comp: YieldCompounding,
 ) -> finstack_quant_core::Result<f64> {
+    price_from_ytm_timed_with_anchor(flows, frequency, ytm, comp, None)
+}
+
+/// Discount already measured bond cashflows under the selected yield convention,
+/// honoring an explicit contractual Moosmüller first-period anchor `w` when
+/// supplied by [`super::conventions::moosmuller_flow_times`].
+pub(crate) fn price_from_ytm_timed_with_anchor(
+    flows: &[(Date, f64, Money)],
+    frequency: finstack_quant_core::dates::Tenor,
+    ytm: f64,
+    comp: YieldCompounding,
+    moosmuller_w_override: Option<f64>,
+) -> finstack_quant_core::Result<f64> {
     let m = frequency.payments_per_year()?.max(1.0);
-    // Anchor Moosmüller `w` to the next contractual coupon slot in `(0, 1/m]`
-    // even when the earliest coupon is absent or detached (VALUATIONS-BONDS-10 §5).
+    // Anchor Moosmüller `w` to the bond's contractual next-coupon slot when
+    // supplied, otherwise reduce strictly modulo `1/m` (VALUATIONS-BONDS-10 §5).
     let moosmuller_w = if matches!(comp, YieldCompounding::Moosmuller) {
-        flows
-            .iter()
-            .map(|&(_, yf, _)| yf)
-            .filter(|&yf| yf > 0.0)
-            .reduce(f64::min)
-            .map(|t_min| moosmuller_anchor_and_k(t_min, t_min, m).0)
+        moosmuller_w_override.or_else(|| {
+            flows
+                .iter()
+                .map(|&(_, yf, _)| yf)
+                .filter(|&yf| yf > 0.0)
+                .reduce(f64::min)
+                .map(|t_min| moosmuller_anchor_and_k(t_min, t_min, m).0)
+        })
     } else {
         None
     };
@@ -190,6 +203,32 @@ pub(crate) fn moosmuller_df(
         )));
     }
     Ok(df_simple * periodic_base.powf(-k_minus_1))
+}
+
+/// Price from Moosmüller yield anchored to the bond's contractual next-coupon
+/// slot (VALUATIONS-BONDS-10 §5).
+///
+/// # Arguments
+///
+/// * `bond` - Bond supplying the regular contractual coupon grid and day count.
+/// * `flows` - Dated signed bond cashflows to discount; flows on or before
+///   `as_of` are excluded.
+/// * `as_of` - Yield settlement date from which cashflows discount.
+/// * `ytm` - Annual Moosmüller yield as a decimal.
+pub fn price_from_moosmuller_ytm(
+    bond: &Bond,
+    flows: &[(Date, Money)],
+    as_of: Date,
+    ytm: f64,
+) -> finstack_quant_core::Result<f64> {
+    let (timed, w) = super::conventions::moosmuller_flow_times(bond, flows, as_of)?;
+    price_from_ytm_timed_with_anchor(
+        &timed,
+        bond.cashflow_spec.frequency(),
+        ytm,
+        YieldCompounding::Moosmuller,
+        Some(w),
+    )
 }
 
 /// Price from ytm (using Street convention).

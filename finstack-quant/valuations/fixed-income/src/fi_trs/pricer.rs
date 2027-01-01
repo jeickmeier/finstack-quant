@@ -274,6 +274,21 @@ pub(crate) fn pv_total_return_leg(
     context: &MarketContext,
     as_of: Date,
 ) -> Result<Money> {
+    let raw = pv_total_return_leg_raw(trs, context, as_of)?;
+    Money::new(raw, trs.notional.currency())
+}
+
+/// Calculates the unrounded `f64` present value of the total return leg for a
+/// fixed income index TRS without intermediate `Money` rounding.
+pub(crate) fn pv_total_return_leg_raw(
+    trs: &FiIndexTotalReturnSwap,
+    context: &MarketContext,
+    as_of: Date,
+) -> Result<f64> {
+    use finstack_quant_core::dates::DayCountContext;
+    use finstack_quant_core::market_data::traits::Discounting;
+    use finstack_quant_core::math::summation::NeumaierAccumulator;
+
     // Warn once per process, not on every valuation call (batch pricing and
     // FD sensitivities call this hundreds of times).
     static CARRY_MODEL_WARNING: std::sync::Once = std::sync::Once::new();
@@ -283,14 +298,98 @@ pub(crate) fn pv_total_return_leg(
              it is not a full mark-to-market index return model"
         );
     });
-    let params = TotalReturnLegParams {
-        schedule: &trs.schedule,
-        notional: trs.notional,
-        discount_curve_id: trs.financing_leg.discount_curve_id.as_str(),
-        include_today: finstack_quant_valuations_core::instruments::Instrument::includes_valuation_date_cashflows(trs),
-    };
+    let disc = context.get_discount(trs.financing_leg.discount_curve_id.as_str())?;
+    let include_today =
+        finstack_quant_valuations_core::instruments::Instrument::includes_valuation_date_cashflows(
+            trs,
+        );
     let model = FiIndexReturnModel { trs };
-    TrsEngine::pv_total_return_leg_with_model(params, context, as_of, &model)
+    let resets = trs.schedule.reset_dates()?;
+    let day_count = trs.schedule.params.get_day_count();
+    let notional = trs.notional.amount();
+    let mut pv = NeumaierAccumulator::new();
+    for window in resets.windows(2) {
+        let (period_start, period_end) = (window[0], window[1]);
+        let payment_date = trs.schedule.payment_date_for(period_end)?;
+        let eligible = if include_today {
+            payment_date >= as_of
+        } else {
+            payment_date > as_of
+        };
+        if !eligible || period_start == period_end {
+            continue;
+        }
+        let t_start =
+            day_count.signed_year_fraction(as_of, period_start, DayCountContext::default())?;
+        let t_end =
+            day_count.signed_year_fraction(as_of, period_end, DayCountContext::default())?;
+        let total_return = model.period_return(
+            &PeriodReturnInputs {
+                as_of,
+                period_start,
+                period_end,
+                t_start,
+                t_end,
+            },
+            context,
+        )?;
+        if !total_return.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "TRS return model produced non-finite return ({total_return}) for period {period_start} to {period_end}"
+            )));
+        }
+        let df = if payment_date == as_of {
+            1.0
+        } else {
+            disc.df_between_dates(as_of, payment_date)?
+        };
+        pv.add(notional * total_return * df)?;
+    }
+    pv.get_total()
+}
+
+/// Calculates the unrounded `f64` net present value of a fixed income index TRS.
+pub(crate) fn base_value_raw(
+    trs: &FiIndexTotalReturnSwap,
+    context: &MarketContext,
+    as_of: Date,
+) -> Result<f64> {
+    use finstack_quant_core::market_data::traits::Discounting;
+    use finstack_quant_core::math::summation::NeumaierAccumulator;
+
+    trs.validate()?;
+    let total_return_pv = pv_total_return_leg_raw(trs, context, as_of)?;
+    let include_today =
+        finstack_quant_valuations_core::instruments::Instrument::includes_valuation_date_cashflows(
+            trs,
+        );
+    let (fin_flows, _) = TrsEngine::cashflows_financing_leg_with_fixings(
+        &trs.financing_leg,
+        &trs.schedule,
+        trs.notional,
+        context,
+        as_of,
+        include_today,
+    )?;
+    let disc = context.get_discount(trs.financing_leg.discount_curve_id.as_str())?;
+    let mut financing_pv = NeumaierAccumulator::new();
+    for (payment_date, amount) in fin_flows {
+        let df = if payment_date == as_of {
+            1.0
+        } else {
+            disc.df_between_dates(as_of, payment_date)?
+        };
+        financing_pv.add(amount.amount() * df)?;
+    }
+    let financing_pv = financing_pv.get_total()?;
+    Ok(match trs.side {
+        finstack_quant_valuations_core::instruments::PayReceive::Receive => {
+            total_return_pv - financing_pv
+        }
+        finstack_quant_valuations_core::instruments::PayReceive::Pay => {
+            financing_pv - total_return_pv
+        }
+    })
 }
 
 /// Per-leg projected cashflows and financing fixings for a fixed-income index TRS.

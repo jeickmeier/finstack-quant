@@ -196,6 +196,28 @@ impl RevolvingCreditPricer {
         path_schedule: &PathAwareCashflowSchedule,
         include_credit: bool,
     ) -> Result<(Money, Money)> {
+        let (pv, draw_spread_attribution) = Self::price_single_path_mode_raw(
+            facility,
+            market,
+            as_of,
+            path_schedule,
+            include_credit,
+        )?;
+        let currency = facility.commitment.currency();
+        Ok((
+            Money::from_model_value(pv, currency)?,
+            Money::from_model_value(draw_spread_attribution, currency)?,
+        ))
+    }
+
+    /// Unrounded `f64` single-path valuation and draw spread attribution.
+    pub(super) fn price_single_path_mode_raw(
+        facility: &RevolvingCredit,
+        market: &MarketContext,
+        as_of: Date,
+        path_schedule: &PathAwareCashflowSchedule,
+        include_credit: bool,
+    ) -> Result<(f64, f64)> {
         let disc_curve = market.get_discount(&facility.discount_curve_id)?;
 
         // Credit authority resolution (Record 11 §5):
@@ -429,11 +451,7 @@ impl RevolvingCreditPricer {
             _ => 0.0,
         };
 
-        let currency = facility.commitment.currency();
-        Ok((
-            Money::from_model_value(total_pv.get_total()?, currency)?,
-            Money::from_model_value(draw_spread_attribution, currency)?,
-        ))
+        Ok((total_pv.get_total()?, draw_spread_attribution))
     }
 
     /// Tagged-exposure draw spread attribution on one simulated path (Record 12 §10).
@@ -571,13 +589,23 @@ impl RevolvingCreditPricer {
         market: &MarketContext,
         as_of: Date,
     ) -> Result<Money> {
+        let pv = Self::price_deterministic_raw(facility, market, as_of)?;
+        Money::from_model_value(pv, facility.commitment.currency())
+    }
+
+    /// Unrounded `f64` deterministic facility PV without intermediate `Money` rounding.
+    pub(crate) fn price_deterministic_raw(
+        facility: &RevolvingCredit,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> Result<f64> {
         let schedule = CashflowEngine::deterministic(
             facility,
             market,
             as_of,
             &crate::loan_terms::LoanScheduleAdjustments::default(),
         )?;
-        let (pv, _) = Self::price_single_path(facility, market, as_of, &schedule)?;
+        let (pv, _) = Self::price_single_path_mode_raw(facility, market, as_of, &schedule, true)?;
         Ok(pv)
     }
 

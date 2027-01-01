@@ -510,6 +510,37 @@ impl RevolvingCreditPricer {
         Ok(engine)
     }
 
+    /// Unrounded `f64` Monte Carlo mean PV without `MoneyEstimate` or `Money` rounding.
+    pub(crate) fn price_monte_carlo_raw(
+        facility: &RevolvingCredit,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> Result<f64> {
+        let run = RevolvingCreditMcRun::resolve(
+            &facility.id,
+            &facility.instrument_pricing_overrides.model_config,
+        )?;
+        let mut stats = PathEstimates::new(run.antithetic);
+        Self::visit_monte_carlo_paths(
+            facility,
+            market,
+            as_of,
+            &run,
+            None,
+            |schedule| {
+                let (pv, _) =
+                    Self::price_single_path_mode_raw(facility, market, as_of, &schedule, true)?;
+                Ok(pv)
+            },
+            |pv, _, _| {
+                stats.update(pv, 0.0)?;
+                Ok(())
+            },
+        )?;
+        let (pv, _) = stats.finish()?;
+        Ok(pv.mean)
+    }
+
     /// Monte Carlo counterfactual PV with default/survival stripped on the
     /// exact same utilization, rate, and bank-discount paths as
     /// [`Self::price_monte_carlo`].

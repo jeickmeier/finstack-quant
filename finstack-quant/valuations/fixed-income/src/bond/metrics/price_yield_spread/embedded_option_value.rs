@@ -85,11 +85,11 @@ pub(super) fn straight_bond(mut bond: Bond) -> Bond {
 /// For `ModelKey::RatesCredit`, forms exact per-estimator matched logical-draw
 /// differences and validates the Student-t 95% confidence-interval half-width
 /// when `mc_target_ci_half_width` is configured (VALUATIONS-BONDS-18 §6).
-pub(super) fn holder_option_value(
+pub(super) fn holder_option_value_with_ci(
     context: &MetricContext,
     bond: Bond,
     model: ModelKey,
-) -> finstack_quant_core::Result<f64> {
+) -> finstack_quant_core::Result<(f64, Option<f64>)> {
     if model == ModelKey::RatesCredit {
         let target_ci = bond
             .instrument_pricing_overrides
@@ -117,9 +117,9 @@ pub(super) fn holder_option_value(
                 target_ci,
                 "embedded_option_value",
             )?;
-            return Ok(diff.mean);
+            return Ok((diff.mean, Some(diff.ci_half_width)));
         }
-        return Ok(price_with_options - price_straight);
+        return Ok((price_with_options - price_straight, None));
     }
     let price_with_options =
         reprice_selected(context, &bond, model, &context.curves, context.as_of)?;
@@ -130,7 +130,15 @@ pub(super) fn holder_option_value(
         &context.curves,
         context.as_of,
     )?;
-    Ok(price_with_options - price_straight)
+    Ok((price_with_options - price_straight, None))
+}
+
+pub(super) fn holder_option_value(
+    context: &MetricContext,
+    bond: Bond,
+    model: ModelKey,
+) -> finstack_quant_core::Result<f64> {
+    Ok(holder_option_value_with_ci(context, bond, model)?.0)
 }
 
 /// Paired per-estimator option-value vector `(with_i - straight_i)` for
@@ -209,7 +217,12 @@ impl MetricCalculator for EmbeddedOptionValueCalculator {
         }
 
         let model = crate::bond::metrics::active_model(context, &bond);
-        holder_option_value(context, held_at_oas(bond, context)?, model)
+        let (eov, ci_half_width) =
+            holder_option_value_with_ci(context, held_at_oas(bond, context)?, model)?;
+        if let Some(ci) = ci_half_width {
+            context.insert_computed(MetricId::custom("embedded_option_value_ci_half_width"), ci)?;
+        }
+        Ok(eov)
     }
 }
 

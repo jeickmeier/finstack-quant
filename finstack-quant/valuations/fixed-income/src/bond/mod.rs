@@ -90,7 +90,8 @@
 //! - **Eurozone**: 30E/360 or ACT/ACT, Annual, T+2 settlement
 //! - **Japan**: ACT/365F, Semi-annual, T+2 settlement (cross-border)
 //!
-//! Use `Bond::with_convention()` for standard regional conventions.
+//! Use [`Bond::builder()`] with explicit schedule and [`BondSettlementConvention`]
+//! fields (or [`BondConvention`] helpers) for standard regional conventions.
 //!
 //! # Key Metrics
 //!

@@ -12,10 +12,11 @@
 //! # Floor scope (important)
 //!
 //! The return floor is **call-protection only**: it bounds the realized return
-//! on EARLY (issuer-called/put) redemptions, NOT the held-to-maturity path (see
+//! on EARLY (issuer-called) redemptions, NOT the held-to-maturity path (see
 //! `lower_return_floor` in `bond/pricing/return_floor.rs`). The to-worst metric
-//! takes the minimum over **all** exits — every early-call/put path AND the
-//! unfloored held-to-maturity path — so it is **not** bounded below by the floor
+//! takes the minimum over **issuer-admissible** exits — every early-call path
+//! AND the unfloored held-to-maturity path (excluding voluntary holder puts per
+//! VALUATIONS-BONDS-20 §5) — so it is **not** bounded below by the floor
 //! target. When the bond's natural maturity return is below the target, the
 //! maturity path is the worst case and the metric reflects that. The floor's
 //! guarantee (every early-call path meets the target) is verified separately by
@@ -203,12 +204,13 @@ impl MetricCalculator for MoicCalculator {
     }
 }
 
-/// Worst (minimum) realized money multiple across **all** exits: every
-/// early-call/put path AND the held-to-maturity path.
+/// Worst (minimum) realized money multiple across **issuer-admissible** exits:
+/// every early-call path AND the held-to-maturity path (excluding voluntary
+/// holder puts per VALUATIONS-BONDS-20 §5).
 ///
 /// Considers:
 /// 1. The held-to-maturity path (all positive flows after issue).
-/// 2. Every call/put candidate produced by `enumerate_exit_paths`: coupons
+/// 2. Every issuer call candidate produced by `enumerate_exit_paths`: coupons
 ///    received in `(issue, exit]` plus the stated redemption price (% of notional).
 ///
 /// Returns the **minimum** MOIC across these paths.

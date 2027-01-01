@@ -398,44 +398,6 @@ impl finstack_quant_valuations_core::instruments::Instrument for Bond {
     fn repo_curve_id(&self) -> Option<CurveId> {
         self.repo_curve_id.clone()
     }
-
-    fn metrics_equivalent(
-        &self,
-        model: finstack_quant_valuations_core::pricer::ModelKey,
-        metrics: &[finstack_quant_valuations_core::metrics::MetricId],
-    ) -> Option<finstack_quant_valuations_core::instruments::MetricsEquivalent> {
-        use finstack_quant_valuations_core::metrics::MetricId;
-        use finstack_quant_valuations_core::pricer::ModelKey;
-
-        if model == ModelKey::Discounting {
-            return None;
-        }
-        // An unchanged equivalent would split spread and risk metrics into two
-        // contexts, losing the OAS pin and settlement cashflows they share.
-        if self.merton_mc_config.is_none()
-            && self.cashflow_spec.coupon_type()
-                == finstack_quant_cashflows::builder::CouponType::Cash
-        {
-            return None;
-        }
-        let authorized: Vec<MetricId> = metrics
-            .iter()
-            .filter(|metric| MetricId::SPREAD_EQUIVALENT_METRICS.contains(metric))
-            .cloned()
-            .collect();
-        if authorized.is_empty() {
-            return None;
-        }
-        let mut clone = self.clone();
-        clone.cashflow_spec.make_cash_pay();
-        clone.merton_mc_config = None;
-        Some(
-            finstack_quant_valuations_core::instruments::MetricsEquivalent {
-                instrument: Box::new(clone),
-                metrics: authorized,
-            },
-        )
-    }
 }
 
 impl Bond {
@@ -710,52 +672,29 @@ mod metrics_equivalent_tests {
         spec
     }
 
+    /// VALUATIONS-BONDS-01 §7: `Bond` retires its custom `metrics_equivalent`
+    /// override and never silently converts PIK coupons to cash or strips
+    /// `merton_mc_config` when computing spread/yield metrics.
     #[test]
-    fn cash_pay_bond_keeps_the_native_metric_context() {
-        use finstack_quant_valuations_core::metrics::MetricId;
-        use finstack_quant_valuations_core::pricer::ModelKey;
-
-        let bond = Bond::example().unwrap();
-        assert_eq!(bond.cashflow_spec.coupon_type(), CouponType::Cash);
-        assert!(
-            bond.metrics_equivalent(ModelKey::HazardRate, &[MetricId::ZSpread])
-                .is_none()
-        );
-        assert!(
-            Bond::example_floating()
-                .unwrap()
-                .metrics_equivalent(ModelKey::HazardRate, &[MetricId::ZSpread])
-                .is_none()
-        );
-    }
-
-    fn metrics_equivalent_coupon_type(spec: CashflowSpec) -> CouponType {
-        use finstack_quant_valuations_core::metrics::MetricId;
-        use finstack_quant_valuations_core::pricer::ModelKey;
-
-        let mut bond = Bond::example().expect("bond example");
-        bond.cashflow_spec = spec;
-        assert_eq!(bond.cashflow_spec.coupon_type(), CouponType::Pik);
-        let equivalent = bond
-            .metrics_equivalent(ModelKey::HazardRate, &[MetricId::ZSpread])
-            .expect("bond equivalent");
-        let equivalent = equivalent
-            .instrument
-            .as_any()
-            .downcast_ref::<Bond>()
-            .expect("metrics equivalent of a bond is a bond");
-        equivalent.cashflow_spec.coupon_type()
-    }
-
-    #[test]
-    fn metrics_equivalent_preserves_all_other_bond_state() {
+    fn bond_metrics_equivalent_is_retired_for_cash_pik_and_merton() {
         use crate::MertonMcConfig;
         use finstack_quant_models::credit::{AssetDynamics, MertonBarrierType, MertonModel};
         use finstack_quant_valuations_core::metrics::MetricId;
         use finstack_quant_valuations_core::pricer::ModelKey;
 
-        let mut bond = Bond::example().expect("bond example");
-        bond.cashflow_spec = pik_step_up_spec();
+        let cash_bond = Bond::example().expect("bond example");
+        assert!(
+            cash_bond
+                .metrics_equivalent(ModelKey::HazardRate, &[MetricId::ZSpread])
+                .is_none()
+        );
+        assert!(
+            Bond::example_floating()
+                .expect("floating")
+                .metrics_equivalent(ModelKey::HazardRate, &[MetricId::ZSpread])
+                .is_none()
+        );
+
         let merton = MertonModel::new(
             200.0,
             0.25,
@@ -766,66 +705,24 @@ mod metrics_equivalent_tests {
             AssetDynamics::GeometricBrownian,
         )
         .expect("Merton model");
-        bond = bond.with_merton_mc_config(MertonMcConfig::new(merton, 0.4).expect("Merton config"));
-        bond.instrument_pricing_overrides = bond
-            .instrument_pricing_overrides
-            .with_implied_volatility(0.3);
-        bond.instrument_pricing_overrides.model_config.tree_steps = Some(71);
-        bond.metric_pricing_overrides.theta_period = Some(Tenor::semi_annual());
-        bond.scenario_pricing_overrides.scenario_price_shock_decimal = Some(0.1);
-        let mut cash_with_merton = bond.clone();
-        cash_with_merton.cashflow_spec.make_cash_pay();
-        assert!(
-            cash_with_merton
-                .metrics_equivalent(ModelKey::MertonMc, &[MetricId::ZSpread])
-                .is_some()
-        );
-        let original = serde_json::to_value(&bond).expect("original bond");
-        let equivalent = bond
-            .metrics_equivalent(ModelKey::MertonMc, &[MetricId::ZSpread])
-            .expect("bond equivalent");
-        let equivalent = equivalent
-            .instrument
-            .as_any()
-            .downcast_ref::<Bond>()
-            .expect("bond");
-        assert_eq!(equivalent.cashflow_spec.coupon_type(), CouponType::Cash);
-        assert!(equivalent.merton_mc_config.is_none());
-        assert_eq!(
-            serde_json::to_value(&bond).expect("original unchanged"),
-            original
-        );
-        let mut expected = original;
-        let actual = serde_json::to_value(equivalent).expect("equivalent bond");
-        expected["cashflow_spec"] = actual["cashflow_spec"].clone();
-        expected
-            .as_object_mut()
-            .expect("bond object")
-            .remove("merton_mc_config");
-        assert_eq!(actual, expected);
-    }
-
-    #[test]
-    fn metrics_equivalent_cashifies_pik_step_up() {
-        assert_eq!(
-            metrics_equivalent_coupon_type(pik_step_up_spec()),
-            CouponType::Cash
-        );
-    }
-
-    #[test]
-    fn metrics_equivalent_cashifies_pik_floating() {
-        assert_eq!(
-            metrics_equivalent_coupon_type(pik_floating_spec()),
-            CouponType::Cash
-        );
-    }
-
-    #[test]
-    fn metrics_equivalent_cashifies_amortizing_pik_step_up_and_floating() {
-        for base in [pik_step_up_spec(), pik_floating_spec()] {
-            let spec = CashflowSpec::amortizing(base, AmortizationSpec::None);
-            assert_eq!(metrics_equivalent_coupon_type(spec), CouponType::Cash);
+        for spec in [
+            pik_step_up_spec(),
+            pik_floating_spec(),
+            CashflowSpec::amortizing(pik_step_up_spec(), AmortizationSpec::None),
+            CashflowSpec::amortizing(pik_floating_spec(), AmortizationSpec::None),
+        ] {
+            let mut bond = Bond::example().expect("bond example");
+            bond.cashflow_spec = spec;
+            bond =
+                bond.with_merton_mc_config(MertonMcConfig::new(merton.clone(), 0.4).expect("cfg"));
+            assert!(
+                bond.metrics_equivalent(ModelKey::HazardRate, &[MetricId::ZSpread])
+                    .is_none()
+            );
+            assert!(
+                bond.metrics_equivalent(ModelKey::MertonMc, &[MetricId::ZSpread])
+                    .is_none()
+            );
         }
     }
 }

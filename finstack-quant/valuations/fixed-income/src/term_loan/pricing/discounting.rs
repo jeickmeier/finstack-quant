@@ -30,7 +30,9 @@
 
 #[cfg(test)]
 use finstack_quant_cashflows::builder::RateSpec;
+#[cfg(test)]
 use finstack_quant_core::cashflow::npv;
+use finstack_quant_core::cashflow::npv_amounts;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
@@ -70,13 +72,12 @@ pub struct TermLoanDiscountingPricer;
 pub(super) struct SettlementCarry {
     pub(super) discount_factor: f64,
     pub(super) pre_settlement_pv: Money,
+    pub(super) pre_settlement_pv_raw: f64,
 }
 
 impl SettlementCarry {
-    pub(super) fn apply(&self, settlement_value: Money) -> finstack_quant_core::Result<Money> {
-        settlement_value
-            .checked_mul_f64(self.discount_factor)?
-            .checked_add(self.pre_settlement_pv)
+    pub(super) fn apply_raw(&self, settlement_value: f64) -> f64 {
+        settlement_value * self.discount_factor + self.pre_settlement_pv_raw
     }
 }
 
@@ -121,9 +122,21 @@ impl TermLoanDiscountingPricer {
         market: &MarketContext,
         as_of: finstack_quant_core::dates::Date,
     ) -> finstack_quant_core::Result<Money> {
+        let (raw, currency) = Self::price_raw(loan, market, as_of)?;
+        Money::from_model_value(raw, currency)
+    }
+
+    /// Unrounded `f64` discounting PV on `as_of` without intermediate `Money`
+    /// conversion at the model output boundary.
+    pub(crate) fn price_raw(
+        loan: &TermLoan,
+        market: &MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> finstack_quant_core::Result<(f64, finstack_quant_core::currency::Currency)> {
         let schedule = Self::pricing_schedule(loan, market, as_of)?;
-        let settlement_value = Self::settlement_value(loan, market, as_of, &schedule)?;
-        Self::value_at_as_of(loan, market, as_of, &schedule, settlement_value)
+        let settlement_value = Self::settlement_value_raw(loan, market, as_of, &schedule)?;
+        let pv = Self::value_at_as_of_raw(loan, market, as_of, &schedule, settlement_value)?;
+        Ok((pv, loan.currency))
     }
 
     /// Final cash settlement date on `schedule`, floored at `loan.maturity`.
@@ -140,29 +153,15 @@ impl TermLoanDiscountingPricer {
             .map_or(loan.maturity, |last| last.max(loan.maturity))
     }
 
-    /// Model value on the settlement date of the flows a buyer settling
-    /// today receives: [`Self::pricing_flows`] discounted to settlement (at
-    /// the `quoted_z_spread` when set). This is the price quote-space
-    /// measures compare with a settlement-date dirty quote.
-    ///
-    /// # Arguments
-    ///
-    /// * `loan` - Term loan to value.
-    /// * `market` - Market holding the loan's discount curve.
-    /// * `as_of` - Trade date; settlement is `loan.settlement_date(as_of)`.
-    /// * `schedule` - The loan's [`Self::pricing_schedule`] on `as_of`.
-    ///
-    /// # Errors
-    ///
-    /// Returns curve-lookup or discounting errors.
-    pub(crate) fn settlement_value(
+    /// Unrounded `f64` settlement-date model value without `Money` rounding.
+    pub(crate) fn settlement_value_raw(
         loan: &TermLoan,
         market: &MarketContext,
         as_of: finstack_quant_core::dates::Date,
         schedule: &finstack_quant_cashflows::builder::CashFlowSchedule,
-    ) -> finstack_quant_core::Result<Money> {
+    ) -> finstack_quant_core::Result<f64> {
         if loan.settlement_date(as_of)? >= Self::final_payment_date(loan, schedule) {
-            return Ok(Money::from((0_i64, loan.currency)));
+            return Ok(0.0);
         }
         let (settlement_date, flows) = Self::pricing_flows(loan, schedule, as_of)?;
         let disc = market.get_discount(loan.discount_curve_id.as_str())?;
@@ -172,29 +171,31 @@ impl TermLoanDiscountingPricer {
             .market_quotes
             .quoted_clean_price_pct
         {
-            return crate::term_loan::metrics::irr_helpers::quoted_dirty_from_clean_px(
-                loan, schedule, as_of, px,
+            return Ok(
+                crate::term_loan::metrics::irr_helpers::quoted_dirty_from_clean_px(
+                    loan, schedule, as_of, px,
+                )?
+                .amount(),
             );
         }
+        let flow_amounts: Vec<(finstack_quant_core::dates::Date, f64)> = flows
+            .iter()
+            .map(|(date, amount)| (*date, amount.amount()))
+            .collect();
         if let Some(spread) = loan
             .instrument_pricing_overrides
             .market_quotes
             .quoted_z_spread
         {
-            let flows: Vec<(finstack_quant_core::dates::Date, f64)> = flows
-                .iter()
-                .map(|(date, amount)| (*date, amount.amount()))
-                .collect();
-            let pv = crate::loan_quotes::pv_with_discount_margin(
-                &flows,
+            crate::loan_quotes::pv_with_discount_margin(
+                &flow_amounts,
                 settlement_date,
                 disc.as_ref(),
                 loan.quote_compounding,
                 spread,
-            )?;
-            Money::from_model_value(pv, loan.currency)
+            )
         } else {
-            npv(disc.as_ref(), settlement_date, &flows, false)
+            npv_amounts(disc.as_ref(), settlement_date, &flow_amounts, false)
         }
     }
 
@@ -210,53 +211,38 @@ impl TermLoanDiscountingPricer {
         let settlement = loan.settlement_date(as_of)?;
         let disc = market.get_discount(loan.discount_curve_id.as_str())?;
         let df_settlement = disc.df_between_dates(as_of, settlement)?;
-        let mut pre_settlement = Money::from((0_i64, loan.currency));
+        let mut pre_settlement_raw =
+            finstack_quant_core::math::summation::NeumaierAccumulator::new();
         for cf in schedule.get_flows() {
             if cf.get_kind().is_cash_settlement()
                 && cf.get_date() > as_of
                 && cf.get_date() <= settlement
             {
-                pre_settlement = pre_settlement.checked_add(
-                    cf.get_amount()
-                        .checked_mul_f64(disc.df_between_dates(as_of, cf.get_date())?)?,
-                )?;
+                let df = disc.df_between_dates(as_of, cf.get_date())?;
+                pre_settlement_raw.add(cf.get_amount().amount() * df)?;
             }
         }
+        let pre_settlement_pv_raw = pre_settlement_raw.get_total()?;
+        let pre_settlement_pv = Money::from_model_value(pre_settlement_pv_raw, loan.currency)?;
         Ok(SettlementCarry {
             discount_factor: df_settlement,
-            pre_settlement_pv: pre_settlement,
+            pre_settlement_pv,
+            pre_settlement_pv_raw,
         })
     }
 
-    /// Instrument PV on `as_of` from a settlement-date model value.
-    ///
-    /// The PV is the holder's value on `as_of`, as for the bond and the
-    /// revolver: `DF(as_of, settlement) × settlement_value` plus the flows
-    /// paid between `as_of` and settlement, discounted to `as_of`.
-    ///
-    /// # Arguments
-    ///
-    /// * `loan` - Term loan whose settlement lag applies.
-    /// * `market` - Market holding the loan's discount curve.
-    /// * `as_of` - Valuation date the PV is anchored at.
-    /// * `schedule` - The loan's [`Self::pricing_schedule`] on `as_of`.
-    /// * `settlement_value` - Model value on the settlement date, in the loan
-    ///   currency (from the discounting or tree engine).
-    ///
-    /// # Errors
-    ///
-    /// Returns curve-lookup or currency errors.
-    pub(crate) fn value_at_as_of(
+    /// Unrounded `f64` instrument PV on `as_of` from a settlement-date model value.
+    pub(crate) fn value_at_as_of_raw(
         loan: &TermLoan,
         market: &MarketContext,
         as_of: finstack_quant_core::dates::Date,
         schedule: &finstack_quant_cashflows::builder::CashFlowSchedule,
-        settlement_value: Money,
-    ) -> finstack_quant_core::Result<Money> {
+        settlement_value: f64,
+    ) -> finstack_quant_core::Result<f64> {
         if as_of >= Self::final_payment_date(loan, schedule) {
-            return Ok(Money::from((0_i64, loan.currency)));
+            return Ok(0.0);
         }
-        Self::settlement_carry(loan, market, as_of, schedule)?.apply(settlement_value)
+        Ok(Self::settlement_carry(loan, market, as_of, schedule)?.apply_raw(settlement_value))
     }
 
     /// Settlement-date value from an instrument PV on `as_of`: the inverse of
@@ -367,8 +353,7 @@ impl Pricer for TermLoanDiscountingPricer {
         as_of: finstack_quant_core::dates::Date,
     ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
         let loan = expect_inst::<TermLoan>(instrument, InstrumentType::TermLoan)?;
-        let pv = Self::price(loan, market, as_of)?;
-        Ok((pv.amount(), pv.currency()))
+        Ok(Self::price_raw(loan, market, as_of)?)
     }
 }
 

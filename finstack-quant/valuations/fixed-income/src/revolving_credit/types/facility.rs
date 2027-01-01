@@ -96,7 +96,7 @@ pub struct RevolvingCredit {
 
     /// Effective-interest-rate reporting switch for the `oid_eir_rate` and
     /// `effective_interest_adjustment` metrics. `None` (the default) excludes fees,
-    /// matching `Some(OidEirSpec::default())` where `include_fees` is `false`.
+    /// matching `Some(OidEirSpec::default())` where `integral_fees` is empty.
     #[serde(default)]
     pub oid_eir: Option<OidEirSpec>,
 

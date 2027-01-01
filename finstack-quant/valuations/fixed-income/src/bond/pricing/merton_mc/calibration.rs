@@ -143,6 +143,25 @@ fn target_pv_from_quote(
     )
 }
 
+pub(super) fn mc_cash_result(
+    bond_cash: &Bond,
+    as_of: Date,
+    discount_rate: f64,
+    base_config: &MertonMcConfig,
+    run: &MertonMcRun,
+    merton: MertonModel,
+) -> Result<super::MertonMcResult> {
+    let cash_schedule = PikSchedule::Stepped(vec![(0.0, PikMode::Cash)]);
+
+    let mut cfg = base_config.clone();
+    cfg.merton = merton;
+    cfg.pik_schedule = cash_schedule;
+    cfg.benchmark_pik_schedule = None;
+    cfg.calibration = None;
+
+    bond_cash.price_merton_mc_with_run(&cfg, run, discount_rate, as_of)
+}
+
 pub(super) fn mc_cash_pv(
     bond_cash: &Bond,
     as_of: Date,
@@ -151,14 +170,7 @@ pub(super) fn mc_cash_pv(
     run: &MertonMcRun,
     merton: MertonModel,
 ) -> Result<f64> {
-    let cash_schedule = PikSchedule::Stepped(vec![(0.0, PikMode::Cash)]);
-
-    let mut cfg = base_config.clone();
-    cfg.merton = merton;
-    cfg.pik_schedule = cash_schedule;
-    cfg.calibration = None;
-
-    let result = bond_cash.price_merton_mc_with_run(&cfg, run, discount_rate, as_of)?;
+    let result = mc_cash_result(bond_cash, as_of, discount_rate, base_config, run, merton)?;
     Ok(result.dirty_price_pct / 100.0 * bond_cash.notional.amount())
 }
 

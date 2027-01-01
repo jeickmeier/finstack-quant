@@ -533,20 +533,26 @@ pub(crate) fn solve_ytw_from_flows(
 ) -> finstack_quant_core::Result<(f64, Vec<(Date, Money)>)> {
     let (mut exits, worst) =
         solve_workout_exits(bond, curves, flows, as_of, dirty_price_target, schedule)?;
-    Ok(worst.map_or((f64::INFINITY, Vec::new()), |index| {
-        let exit = exits.swap_remove(index);
-        (exit.yield_rate, exit.path.flows)
-    }))
+    let Some(index) = worst else {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "yield-to-worst for bond '{}' has no admissible workout exit",
+            bond.id.as_str()
+        )));
+    };
+    let exit = exits.swap_remove(index);
+    Ok((exit.yield_rate, exit.path.flows))
 }
 
 /// Convert a Street yield-to-worst quote into settlement dirty price.
 ///
-/// Every admissible call, put, and rolled-maturity path is priced at `ytw`.
-/// Because each path yield decreases monotonically as dirty price increases,
-/// the inverse of `YTW(P) = min_i yield_i(P)` is the minimum path price at the
-/// target yield. Return-floor protection is first lowered into its effective
-/// call schedule, and make-whole calls use their deterministic reference-curve
-/// redemption.
+/// Every admissible issuer call and rolled-maturity path (excluding voluntary
+/// holder puts per VALUATIONS-BONDS-11) is priced at `ytw`. Because each path
+/// yield decreases monotonically as dirty price increases, the inverse of
+/// `YTW(P) = min_i yield_i(P)` is the minimum path price at the target yield.
+/// Return-floor protection is first lowered into its effective call schedule,
+/// and make-whole calls use their deterministic reference-curve redemption.
+/// The solved dirty price is verified by forward workout-ladder reproduction
+/// (`|YTW(P) - ytw| <= tol`).
 ///
 /// # Arguments
 ///
@@ -602,11 +608,35 @@ pub fn price_from_ytw(
             price_workout_path_from_yield(&effective_bond, &path.flows, quote_ctx.quote_date, ytw)?;
         best_price = Some(best_price.map_or(price, |current| current.min(price)));
     }
-    best_price.ok_or_else(|| {
+    let price = best_price.ok_or_else(|| {
         finstack_quant_core::Error::Validation(
             "yield-to-worst inversion produced no workout paths".to_string(),
         )
-    })
+    })?;
+    if !price.is_finite() || price <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "yield-to-worst inversion produced non-positive dirty price {price}"
+        )));
+    }
+    // Forward-ladder reproduction gate (VALUATIONS-BONDS-11 §5): verify that
+    // the returned dirty price reproduces `ytw` on the forward YTW ladder.
+    let dirty_money = Money::from_model_value(price, effective_bond.notional.currency())?;
+    let (reproduced_ytw, _) = solve_ytw_from_flows(
+        &effective_bond,
+        market,
+        &flows,
+        quote_ctx.quote_date,
+        dirty_money,
+        &schedule,
+    )?;
+    let ytw_tol = 1e-8 * ytw.abs().max(1.0);
+    if !reproduced_ytw.is_finite() || (reproduced_ytw - ytw).abs() > ytw_tol {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "price_from_ytw failed forward workout reproduction: target={ytw}, \
+             reproduced={reproduced_ytw}, dirty_price={price}"
+        )));
+    }
+    Ok(price)
 }
 
 /// Convert an I-spread quote into settlement dirty price.
@@ -654,6 +684,9 @@ pub(crate) fn price_from_i_spread(
     let paths = workout_cashflow_paths(&effective_bond, curves, &flows, quote_date, &schedule)?;
     let mut candidates = Vec::with_capacity(paths.len());
     for path in paths {
+        if path.exit.kind == WorkoutExitKind::Put {
+            continue;
+        }
         let horizon = path.flows.last().map_or(bond.maturity, |(date, _)| *date);
         let par = curve_par_rate(bond, disc.as_ref(), quote_date, horizon)?;
         let price = price_workout_path_from_yield(

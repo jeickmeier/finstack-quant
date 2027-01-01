@@ -30,23 +30,26 @@ impl MetricCalculator for ConvexityCalculator {
             timed,
             compounding,
             price,
+            moosmuller_w: basis_w,
         } = super::yield_risk_basis(context)?;
         let bond: &Bond = context.instrument_as()?;
         let frequency = bond.cashflow_spec.frequency();
         let m = frequency.payments_per_year()?.max(1.0);
 
         let moosmuller_first_w = if matches!(compounding, YieldCompounding::Moosmuller) {
-            timed
-                .iter()
-                .map(|&(_, yf, _)| yf)
-                .filter(|&yf| yf > 0.0)
-                .reduce(f64::min)
-                .map(|t_min| {
-                    crate::bond::pricing::quote_conversions::moosmuller_anchor_and_k(
-                        t_min, t_min, m,
-                    )
-                    .0
-                })
+            basis_w.or_else(|| {
+                timed
+                    .iter()
+                    .map(|&(_, yf, _)| yf)
+                    .filter(|&yf| yf > 0.0)
+                    .reduce(f64::min)
+                    .map(|t_min| {
+                        crate::bond::pricing::quote_conversions::moosmuller_anchor_and_k(
+                            t_min, t_min, m,
+                        )
+                        .0
+                    })
+            })
         } else {
             None
         };
@@ -301,6 +304,7 @@ mod tests {
             yield_rate: 0.06,
             compounding: YieldCompounding::Moosmuller,
             timed: Arc::new(vec![(d1, 0.25, Money::from((102_i64, Currency::USD)))]),
+            moosmuller_w: None,
         });
         let dmod1 = super::super::duration_modified::ModifiedDurationCalculator
             .calculate(&mut ctx1)
@@ -337,6 +341,7 @@ mod tests {
                 (d1, 0.25, Money::from((3_i64, Currency::USD))),
                 (d2, 0.75, Money::from((103_i64, Currency::USD))),
             ]),
+            moosmuller_w: None,
         });
         let dmod2 = super::super::duration_modified::ModifiedDurationCalculator
             .calculate(&mut ctx2)
@@ -459,6 +464,7 @@ mod tests {
                 yield_rate: 0.06,
                 compounding: comp,
                 timed: Arc::clone(&flows),
+                moosmuller_w: None,
             });
             let dmac = super::super::duration_macaulay::MacaulayDurationCalculator
                 .calculate(&mut ctx)
@@ -502,6 +508,7 @@ mod tests {
                 0.75,
                 Money::from((105_i64, Currency::USD)),
             )]),
+            moosmuller_w: None,
         });
         let p_check = crate::bond::pricing::quote_conversions::price_from_ytm_timed(
             &[(

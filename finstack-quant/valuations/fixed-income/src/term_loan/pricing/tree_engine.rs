@@ -1052,6 +1052,17 @@ impl TermLoanTreePricer {
         market: &MarketContext,
         as_of: Date,
     ) -> Result<Money> {
+        let (raw, currency) = self.price_callable_raw(loan, market, as_of)?;
+        Money::from_model_value(raw, currency)
+    }
+
+    /// Unrounded `f64` tree PV on `as_of` without intermediate `Money` rounding.
+    pub(crate) fn price_callable_raw(
+        &self,
+        loan: &TermLoan,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> Result<(f64, finstack_quant_core::currency::Currency)> {
         if let Some(px) = loan
             .instrument_pricing_overrides
             .market_quotes
@@ -1063,14 +1074,16 @@ impl TermLoanTreePricer {
             let settlement_value =
                 crate::term_loan::metrics::irr_helpers::quoted_dirty_from_clean_px(
                     loan, &schedule, as_of, px,
-                )?;
-            return super::discounting::TermLoanDiscountingPricer::value_at_as_of(
+                )?
+                .amount();
+            let raw = super::discounting::TermLoanDiscountingPricer::value_at_as_of_raw(
                 loan,
                 market,
                 as_of,
                 &schedule,
                 settlement_value,
-            );
+            )?;
+            return Ok((raw, loan.currency));
         }
         let quoted_oas = loan.instrument_pricing_overrides.market_quotes.quoted_oas;
         let (credit_factor, spread) = match quoted_oas {
@@ -1087,9 +1100,9 @@ impl TermLoanTreePricer {
         let Some(prepared) =
             self.prepare(loan, market, as_of, credit_factor, ClaimScope::Holder)?
         else {
-            return Ok(Money::from((0_i64, loan.currency)));
+            return Ok((0.0, loan.currency));
         };
-        let pv = Money::new(Self::price_on_tree(&prepared, oas_bp)?, loan.currency)?;
+        let pv_raw = Self::price_on_tree(&prepared, oas_bp)?;
         finstack_quant_models::capture::update_tree(|tree| {
             tree.currency = Some(loan.currency.to_string());
             tree.quantity = Some(1.0);
@@ -1100,7 +1113,7 @@ impl TermLoanTreePricer {
                 report_spread_factor(tree, |_| Some(1.0));
             }
         });
-        Ok(pv)
+        Ok((pv_raw, loan.currency))
     }
 
     /// Calculate OAS (in bp) for a callable term loan given a market clean price (% of par).
@@ -1324,8 +1337,7 @@ impl Pricer for TermLoanTreePricer {
             .ok_or_else(|| {
                 PricingError::type_mismatch(InstrumentType::TermLoan, instrument.key())
             })?;
-        let pv = self.price_callable(loan, market, as_of)?;
-        Ok((pv.amount(), pv.currency()))
+        Ok(self.price_callable_raw(loan, market, as_of)?)
     }
 }
 

@@ -15,14 +15,13 @@ Import path: `finstack_quant_valuations::instruments::fixed_income::bond`
 
 | Item | Purpose |
 |------|---------|
-| `Bond` | The instrument. `Bond::builder()` plus factories `fixed`, `floating`, `zero_coupon`, `with_convention`, `example`. |
+| `Bond` | The instrument. `Bond::builder()` plus factories `floating_with_convention`, `zero_coupon`, `example`. |
 | `CashflowSpec` | `Fixed` / `Floating` / `StepUp` / `Amortizing { base, schedule }`. |
 | `AmortizationSpec` | Amortization schedule for `CashflowSpec::Amortizing`. |
 | `CallPut`, `CallPutSchedule` | Embedded call/put windows and redemption prices. |
 | `MakeWholeSpec` | Make-whole call: `max(price_pct_of_par, PV @ reference curve + spread)`. |
 | `ReturnFloorSpec`, `ReturnFloorKind`, `IssuePrice`, `ProtectionWindow` | Guaranteed minimum MOIC/XIRR call protection. |
 | `BondSettlementConvention` | Settlement days and ex-coupon days. |
-| `Bond::from_cashflows` | Build a `Bond` from an explicit cashflow list. |
 | `pricing::{discount, hazard, tree, merton_mc}` | Pricing engines and their registry adapters. |
 | `pricing::quote_conversions`, `pricing::ytm_solver` | Price ↔ yield ↔ spread conversions and the YTM root finder. |
 
@@ -36,7 +35,7 @@ bond/
 ├── mod.rs                   # re-exports; module-level pricing conventions
 ├── types/                   # Bond struct and construction
 │   ├── definitions.rs       # Bond, CallPut, CallPutSchedule, MakeWholeSpec, BondSettlementConvention
-│   ├── construction.rs      # builder + factories (fixed/floating/zero_coupon/with_convention/example)
+│   ├── construction.rs      # builder + factories (floating_with_convention/zero_coupon/example)
 │   ├── return_floor.rs      # ReturnFloorSpec, ReturnFloorKind, IssuePrice, ProtectionWindow
 │   ├── pricing.rs           # Instrument::base_value and quote-override precedence
 │   └── traits.rs            # Instrument / CashflowProvider / CashflowScheduleSource impls
@@ -93,19 +92,7 @@ use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Rate;
 use time::macros::date;
 
-// Factory: US corporate, semi-annual, 30/360, T+1 settlement.
-// StubKind is explicit: use None for a regular schedule.
-let corp = Bond::fixed(
-    "CORP-001",
-    Money::new(1_000_000.0, Currency::USD)?,
-    Rate::from_percent(5.0)?,
-    date!(2025 - 01 - 01),
-    date!(2030 - 01 - 01),
-    StubKind::None,
-    "USD-OIS",
-)?;
-
-// Builder: full control over the coupon spec.
+// Builder: full control over the coupon spec and settlement conventions.
 let bond = Bond::builder()
     .id("BOND-001".into())
     .notional(Money::new(1_000_000.0, Currency::USD)?)
@@ -127,8 +114,9 @@ Notes that bite:
 - `CashflowSpec::fixed` and `CashflowSpec::floating` return `Result` (the
   coupon or margin must be a finite `Decimal`); `floating`'s `reset_lag_days`
   is `None` for the rate-index registry default.
-- `Bond::fixed` / `with_convention` / `zero_coupon` / `floating` all return
-  `Result<Bond>` and run `validate()` before returning.
+- `Bond::builder().build()`, `Bond::floating_with_convention`, and
+  `Bond::zero_coupon` all return `Result<Bond>` and run `validate()` before
+  returning.
 
 ### Corporate pricing basis
 
@@ -177,17 +165,20 @@ use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use time::macros::date;
 
-let frn = Bond::floating(FloatingBondParams {
-    id: InstrumentId::new("FRN-001"),
-    notional: Money::new(1_000_000.0, Currency::USD)?,
-    forward_curve_id: CurveId::new("USD-SOFR-3M"),
-    spread_bp: 200.into(),
-    issue_date: date!(2025 - 01 - 01),
-    maturity: date!(2030 - 01 - 01),
-    frequency: Tenor::quarterly(),
-    day_count: DayCount::Act360,
-    discount_curve_id: CurveId::new("USD-OIS"),
-})?;
+let frn = Bond::floating_with_convention(
+    FloatingBondParams {
+        id: InstrumentId::new("FRN-001"),
+        notional: Money::new(1_000_000.0, Currency::USD)?,
+        forward_curve_id: CurveId::new("USD-SOFR-3M"),
+        spread_bp: 200.into(),
+        issue_date: date!(2025 - 01 - 01),
+        maturity: date!(2030 - 01 - 01),
+        frequency: Tenor::quarterly(),
+        day_count: DayCount::Act360,
+        discount_curve_id: CurveId::new("USD-OIS"),
+    },
+    BondConvention::Corporate,
+)?;
 ```
 
 Reset lag and fixing calendar default from the index id when it is a known
@@ -311,9 +302,9 @@ Public types: `MertonMcConfig`, `MertonMcResult`, `MertonMcCalibrationSpec`,
 
 ### Regional conventions
 
-`Bond::with_convention(id, notional, coupon, issue, maturity, convention, curve_id)`
-applies `BondConvention` and defaults to a backward-generated short-front
-stub. Override irregular terms explicitly with `.with_stub(StubKind::...)`:
+`BondConvention` supplies standard regional day-count, frequency, settlement,
+and ex-coupon metadata for constructing `ScheduleParams` and
+`BondSettlementConvention` on `Bond::builder()`:
 
 | Convention | Day count | Frequency | Settlement | Ex-coupon |
 |------------|-----------|-----------|------------|-----------|

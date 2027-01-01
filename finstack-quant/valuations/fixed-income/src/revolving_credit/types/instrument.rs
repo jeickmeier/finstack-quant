@@ -403,7 +403,8 @@ impl RevolvingCredit {
     /// `issue_date` to `maturity`, whatever is drawn.
     ///
     /// The fee buys the commitment, so repaying a drawing does not retire it.
-    /// `oid_eir.include_fees = false` leaves it out and nothing amortizes.
+    /// Leaving `oid_eir` unset (or with an empty `integral_fees` set) excludes
+    /// it so nothing amortizes.
     ///
     /// # Errors
     ///
@@ -601,8 +602,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for RevolvingCredit
                 .price_raw_with_currency(self, model, curves, as_of)
                 .map_err(|e| finstack_quant_core::Error::Validation(e.to_string()));
         }
-        let pv = crate::revolving_credit::RevolvingCreditPricer::price(self, curves, as_of)?;
-        Ok((pv.amount(), pv.currency()))
+        crate::revolving_credit::RevolvingCreditPricer::price_raw(self, curves, as_of)
     }
 
     fn theta_observed_state(

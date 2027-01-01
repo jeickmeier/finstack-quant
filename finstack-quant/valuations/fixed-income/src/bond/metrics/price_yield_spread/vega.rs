@@ -131,28 +131,66 @@ impl MetricCalculator for EmbeddedOptionVegaCalculator {
         let (down, down_est) =
             holder_option_value_at_vol(&held, context, model, channel, down_vol)?;
         // E is the matched holder difference in whole native currency on each
-        // side. For RatesCredit LSMC, pair per-estimator logical draws and
-        // enforce Student-t 95% CI half-width if requested (VALUATIONS-BONDS-18 §6).
+        // side. For RatesCredit LSMC, pair per-estimator logical draws (including
+        // against a deterministic boundary leg when `base_vol == 0.0 && hazard_sigma == 0.0`)
+        // and enforce Student-t 95% CI half-width if requested (VALUATIONS-BONDS-18 §6).
         let scale = 0.01 / (up_vol - down_vol);
-        let cash_vega = if let (Some(u), Some(d)) = (up_est, down_est) {
-            let diff = crate::bond::pricing::tree::lsmc::paired_difference(
-                &u,
-                &d,
-                scale,
-                held.instrument_pricing_overrides
-                    .model_config
-                    .mc_target_ci_half_width,
-                "embedded_option_vega",
-            )?;
-            context.insert_computed(
-                finstack_quant_valuations_core::metrics::MetricId::custom(
-                    "embedded_option_vega_ci_half_width",
-                ),
-                diff.ci_half_width,
-            )?;
-            diff.mean
-        } else {
-            (up - down) * scale
+        let target_ci = held
+            .instrument_pricing_overrides
+            .model_config
+            .mc_target_ci_half_width;
+        let cash_vega = match (up_est, down_est) {
+            (Some(u), Some(d)) => {
+                let diff = crate::bond::pricing::tree::lsmc::paired_difference(
+                    &u,
+                    &d,
+                    scale,
+                    target_ci,
+                    "embedded_option_vega",
+                )?;
+                context.insert_computed(
+                    finstack_quant_valuations_core::metrics::MetricId::custom(
+                        "embedded_option_vega_ci_half_width",
+                    ),
+                    diff.ci_half_width,
+                )?;
+                diff.mean
+            }
+            (Some(u), None) => {
+                let d = vec![down; u.len()];
+                let diff = crate::bond::pricing::tree::lsmc::paired_difference(
+                    &u,
+                    &d,
+                    scale,
+                    target_ci,
+                    "embedded_option_vega",
+                )?;
+                context.insert_computed(
+                    finstack_quant_valuations_core::metrics::MetricId::custom(
+                        "embedded_option_vega_ci_half_width",
+                    ),
+                    diff.ci_half_width,
+                )?;
+                diff.mean
+            }
+            (None, Some(d)) => {
+                let u = vec![up; d.len()];
+                let diff = crate::bond::pricing::tree::lsmc::paired_difference(
+                    &u,
+                    &d,
+                    scale,
+                    target_ci,
+                    "embedded_option_vega",
+                )?;
+                context.insert_computed(
+                    finstack_quant_valuations_core::metrics::MetricId::custom(
+                        "embedded_option_vega_ci_half_width",
+                    ),
+                    diff.ci_half_width,
+                )?;
+                diff.mean
+            }
+            (None, None) => (up - down) * scale,
         };
         if !cash_vega.is_finite() {
             return Err(Error::Validation(

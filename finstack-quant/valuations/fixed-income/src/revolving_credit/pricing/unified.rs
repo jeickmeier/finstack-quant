@@ -112,6 +112,22 @@ impl RevolvingCreditPricer {
             }
         }
     }
+
+    /// Unrounded `f64` pricing entry point for sensitivities and raw valuation kernels.
+    pub(crate) fn price_raw(
+        facility: &RevolvingCredit,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> Result<(f64, finstack_quant_core::currency::Currency)> {
+        Self::require_default_model_for_contingent_exposure(facility)?;
+        let pv = match &facility.draw_repay_spec {
+            DrawRepaySpec::Deterministic(_) => {
+                Self::price_deterministic_raw(facility, market, as_of)?
+            }
+            DrawRepaySpec::Stochastic(_) => Self::price_monte_carlo_raw(facility, market, as_of)?,
+        };
+        Ok((pv, facility.commitment.currency()))
+    }
 }
 
 impl Pricer for RevolvingCreditPricer {
@@ -178,8 +194,39 @@ impl Pricer for RevolvingCreditPricer {
         market: &MarketContext,
         as_of: Date,
     ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
-        let result = self.price_dyn(instrument, market, as_of)?;
-        Ok((result.value.amount(), result.value.currency()))
+        use finstack_quant_valuations_core::pricer::expect_inst;
+
+        let facility: &RevolvingCredit = expect_inst(instrument, InstrumentType::RevolvingCredit)?;
+        let ctx = PricingErrorContext::new()
+            .instrument_id(facility.id.as_str())
+            .instrument_type(InstrumentType::RevolvingCredit)
+            .model(self.model);
+
+        match self.model {
+            ModelKey::Discounting if facility.is_deterministic() => {
+                Self::price_raw(facility, market, as_of)
+                    .map_err(|e| PricingError::from_core(e, ctx))
+            }
+            ModelKey::Discounting => Err(PricingError::model_failure_with_context(
+                format!(
+                    "RevolvingCredit '{}' has stochastic draws and requires ModelKey::MonteCarloThreeFactor (cannot auto-run MC under ModelKey::Discounting)",
+                    facility.id
+                ),
+                ctx,
+            )),
+            ModelKey::MonteCarloThreeFactor => {
+                let pv = facility
+                    .validate()
+                    .and_then(|()| Self::require_default_model_for_contingent_exposure(facility))
+                    .and_then(|()| Self::price_monte_carlo_raw(facility, market, as_of))
+                    .map_err(|e| PricingError::from_core(e, ctx))?;
+                Ok((pv, facility.commitment.currency()))
+            }
+            _ => Err(PricingError::model_failure_with_context(
+                format!("Unsupported model for RevolvingCredit: {}", self.model),
+                ctx,
+            )),
+        }
     }
 }
 

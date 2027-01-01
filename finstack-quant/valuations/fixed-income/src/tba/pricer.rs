@@ -850,6 +850,86 @@ mod tests {
     }
 
     #[test]
+    fn pre_delivery_tba_respects_explicit_settlement_and_extinguishment() {
+        use crate::tba::GenericPoolAssumptions;
+        use finstack_quant_valuations_core::instruments::PricingOptions;
+        use finstack_quant_valuations_core::metrics::MetricId;
+
+        let as_of = date!(2027 - 01 - 14);
+        let settlement = date!(2027 - 01 - 15);
+        let generic = GenericPoolAssumptions {
+            pool_factor: 1.0,
+            wac: 0.045,
+            servicing_fee_bp: Some(25.0),
+            guarantee_fee_bp: Some(25.0),
+            wam_months: 360,
+            issue_date: date!(2027 - 01 - 01),
+            issue_loan_age_months: 0,
+            maturity: date!(2057 - 01 - 01),
+            payment_rule: MbsPaymentRule::for_agency(AgencyProgram::Fnma, "usny").expect("rule"),
+            prepayment_spec: PrepaymentModelSpec::psa(1.0).expect("100 psa"),
+            prepayment_response: None,
+        };
+        let tba = AgencyTba::builder()
+            .id(InstrumentId::new("FN30-4.0-202701"))
+            .agency(AgencyProgram::Fnma)
+            .coupon(0.04)
+            .term(TbaTerm::ThirtyYear)
+            .settlement_class(SifmaSettlementClass::A)
+            .settlement_year(2027)
+            .settlement_month(1)
+            .settlement_date(settlement)
+            .notional(Money::from((10_000_000_i64, Currency::USD)))
+            .trade_price(98.5)
+            .generic_assumptions(generic)
+            .discount_curve_id(CurveId::new("USD-OIS"))
+            .build()
+            .expect("TBA");
+        let disc = DiscountCurve::builder("USD-OIS")
+            .base_date(as_of)
+            .knots([
+                (0.0, 1.0),
+                (0.25, 0.99),
+                (1.0, 0.96),
+                (5.0, 0.80),
+                (30.0, 0.30),
+            ])
+            .interp(InterpStyle::Linear)
+            .day_count(DayCount::Act365F)
+            .extrapolation(ExtrapolationPolicy::Extend)
+            .build()
+            .expect("valid curve");
+        let market = MarketContext::new().insert(disc).expect("insert curve");
+
+        for metric in [MetricId::Theta, MetricId::CarryTotal] {
+            let error = tba
+                .price_with_metrics(&market, as_of, &[metric], PricingOptions::default())
+                .expect_err("physical settlement requires delivery state");
+            assert!(
+                error
+                    .to_string()
+                    .contains("physical settlement on 2027-01-15"),
+                "{error}"
+            );
+        }
+        // On settlement day itself, the forward still prices J(V) - K_S (no date-only zero).
+        // Independent 60-digit Python Decimal reference for FNMA 30Y 4% 100 PSA
+        // (issue 2027-01-01, USNY Following 25th payment date, linear DF curve based at
+        // 2027-01-14, trade price 98.5, 14/360 accrued = 15,555.555556):
+        // J(S) - K_S = 370,165.18540563434.
+        let on_settle = price_tba(&tba, &market, settlement).expect("same-day pre-DVP prices");
+        assert!(
+            (on_settle.amount() - 370_165.185_405_634_34).abs() < 1e-6,
+            "expected same-day TBA PV 370165.18540563434, got {}",
+            on_settle.amount()
+        );
+        // After settlement day without a post-DVP state, pricing rejects (Rec 15 §4).
+        let err = price_tba(&tba, &market, date!(2027 - 01 - 16))
+            .expect_err("post-settlement TBA requires explicit post-DVP state");
+        assert!(err.to_string().contains("after settlement date"), "{err}");
+    }
+
+    #[test]
     fn dvp_fail_and_partial_delivery_states_behave_per_rec15() {
         let as_of = date!(2027 - 03 - 15); // after March 11 settlement
         let market = create_test_market(as_of);
@@ -879,7 +959,10 @@ mod tests {
         };
         assert!(price_tba(&tba, &market, as_of).is_err());
 
-        // Failed with authorized rescheduled date -> values open face cleanly.
+        // Failed with authorized rescheduled date -> values open face + discounted compensation.
+        // Independent 60-digit Python Decimal reference (issue 2027-03-01, LogLinear USD-OIS
+        // anchored 2027-03-15, rescheduled settle 2027-03-18 with 17/360 accrued and $1,000
+        // compensation): J(V) - (K_S - 1000) * DF(V, S) = -45,650.50385822592.
         tba.delivery_state = TbaDeliveryState::Failed {
             original_settlement_date: date!(2027 - 03 - 11),
             open_current_face: tba.notional,
@@ -889,9 +972,14 @@ mod tests {
         let fail_pv = price_tba(&tba, &market, as_of)
             .expect("rescheduled fail")
             .amount();
-        assert!(fail_pv.is_finite());
+        assert!(
+            (fail_pv - (-45_650.503_858_225_92)).abs() < 1e-6,
+            "expected rescheduled fail PV -45650.50385822592, got {fail_pv}"
+        );
 
-        // PartialDelivery with remaining_settlement_date -> values remaining half.
+        // PartialDelivery with remaining_settlement_date -> values remaining 50% open face.
+        // Independent 60-digit Python Decimal reference (5M open face, no compensation):
+        // J_5M(V) - K_5M * DF(V, S) = -23,325.08674540430.
         tba.delivery_state = TbaDeliveryState::PartialDelivery {
             partial_settlement_date: date!(2027 - 03 - 11),
             settled_current_face: Money::from((5_000_000_i64, Currency::USD)),
@@ -901,7 +989,10 @@ mod tests {
             compensation: None,
         };
         let partial_pv = price_tba(&tba, &market, as_of).expect("partial").amount();
-        assert!(partial_pv.is_finite());
+        assert!(
+            (partial_pv - (-23_325.086_745_404_3)).abs() < 1e-6,
+            "expected partial delivery PV -23325.08674540430, got {partial_pv}"
+        );
         let exch = tba
             .physical_exchange(PhysicalExchangeSide::Buy)
             .expect("partial exch");

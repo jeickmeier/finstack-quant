@@ -1158,8 +1158,19 @@ impl finstack_quant_valuations_core::instruments::Instrument for TermLoan {
         curves: &finstack_quant_core::market_data::context::MarketContext,
         as_of: finstack_quant_core::dates::Date,
     ) -> finstack_quant_core::Result<(f64, Currency)> {
-        let pv = self.base_value(curves, as_of)?;
-        Ok((pv.amount(), pv.currency()))
+        match self.default_model() {
+            finstack_quant_valuations_core::pricer::ModelKey::Tree => {
+                crate::term_loan::pricing::TermLoanTreePricer
+                    .price_callable_raw(self, curves, as_of)
+            }
+            finstack_quant_valuations_core::pricer::ModelKey::Discounting => {
+                crate::term_loan::pricing::TermLoanDiscountingPricer::price_raw(self, curves, as_of)
+            }
+            model => Err(finstack_quant_core::Error::Validation(format!(
+                "TermLoan '{}' has no pricer for model {model:?}",
+                self.id
+            ))),
+        }
     }
 
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
