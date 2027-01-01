@@ -18,3 +18,4 @@ mod market_benchmarks;
 mod metric_relationships;
 mod settlement_conventions;
 mod tree_calibration;
+mod wave7_closures;

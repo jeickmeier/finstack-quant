@@ -130,12 +130,12 @@ impl<'de> serde::Deserialize<'de> for MertonMcResult {
 pub struct PathStatistics {
     /// Fraction of paths that defaulted.
     pub default_rate: f64,
-    /// Average default time (in years) among defaulted paths.
-    pub avg_default_time: f64,
-    /// Average terminal notional (reflects PIK accrual).
-    pub avg_terminal_notional: f64,
-    /// Average recovery rate (decimal fraction) among defaulted paths.
-    pub avg_recovery_rate: f64,
+    /// Average default time (in years) among defaulted paths, or `None` when no path defaulted.
+    pub avg_default_time: Option<f64>,
+    /// Average terminal notional (reflects PIK accrual) among surviving paths, or `None` when none survived.
+    pub avg_terminal_notional: Option<f64>,
+    /// Average recovery rate (decimal fraction) among defaulted paths, or `None` when no path defaulted.
+    pub avg_recovery_rate: Option<f64>,
     /// Fraction of coupon dates where PIK was elected.
     pub pik_exercise_rate: f64,
 }
@@ -225,15 +225,15 @@ impl MertonMcResult {
         ));
         columns.push(TableColumn::new(
             "avg_default_time",
-            TableColumnData::Float64(vec![self.path_statistics.avg_default_time]),
+            TableColumnData::NullableFloat64(vec![self.path_statistics.avg_default_time]),
         ));
         columns.push(TableColumn::new(
             "avg_terminal_notional",
-            TableColumnData::Float64(vec![self.path_statistics.avg_terminal_notional]),
+            TableColumnData::NullableFloat64(vec![self.path_statistics.avg_terminal_notional]),
         ));
         columns.push(TableColumn::new(
             "avg_recovery_rate",
-            TableColumnData::Float64(vec![self.path_statistics.avg_recovery_rate]),
+            TableColumnData::NullableFloat64(vec![self.path_statistics.avg_recovery_rate]),
         ));
         columns.push(TableColumn::new(
             "pik_exercise_rate",

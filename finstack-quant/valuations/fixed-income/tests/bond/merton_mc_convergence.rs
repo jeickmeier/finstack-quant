@@ -399,27 +399,31 @@ fn pik_accrual_increases_terminal_notional() {
     let pik = MertonMcEngine::price(100.0, 0.08, 5.0, 2, &config_pik, &config_run, 0.04)
         .expect("PIK price");
 
+    let pik_term = pik
+        .path_statistics
+        .avg_terminal_notional
+        .expect("surviving PIK paths");
+    let cash_term = cash
+        .path_statistics
+        .avg_terminal_notional
+        .expect("surviving cash paths");
     assert!(
-        pik.path_statistics.avg_terminal_notional > cash.path_statistics.avg_terminal_notional,
-        "PIK terminal notional ({}) should exceed cash ({})",
-        pik.path_statistics.avg_terminal_notional,
-        cash.path_statistics.avg_terminal_notional,
+        pik_term > cash_term,
+        "PIK terminal notional ({pik_term}) should exceed cash ({cash_term})",
     );
 
     // Cash bond terminal notional should be approximately par (100)
     // (no accrual, so surviving paths all have notional = 100)
     assert!(
-        (cash.path_statistics.avg_terminal_notional - 100.0).abs() < 1.0,
-        "Cash terminal notional should be ~100, got {}",
-        cash.path_statistics.avg_terminal_notional,
+        (cash_term - 100.0).abs() < 1.0,
+        "Cash terminal notional should be ~100, got {cash_term}",
     );
 
     // PIK bond with 8% coupon over 5 years semi-annual should have
     // terminal notional > 100 due to accrual
     assert!(
-        pik.path_statistics.avg_terminal_notional > 100.0,
-        "PIK terminal notional should exceed par, got {}",
-        pik.path_statistics.avg_terminal_notional,
+        pik_term > 100.0,
+        "PIK terminal notional should exceed par, got {pik_term}",
     );
 
     // PIK fraction for the full PIK bond should be 1.0

@@ -162,6 +162,50 @@ pub fn price_from_dm(
     price_from_z_spread(&b, market, as_of, dm)
 }
 
+/// Price from par asset swap spread (decimal) for bullet or amortizing
+/// fixed-rate bonds without custom cashflows (Decision #2 A1, Rec 13 §6):
+///
+/// ```text
+/// P = N_0 + C_pv − F_amort − s · Ann_amort
+/// ```
+///
+/// # Arguments
+///
+/// * `bond` - Fixed-coupon bullet or amortizing bond without custom cashflows.
+/// * `curves` - Market context supplying discount and forward curves.
+/// * `as_of` - Valuation date used to derive settlement and entitled flows.
+/// * `asw_par` - Par asset swap spread as a decimal (e.g. `0.01` for 100 bp).
+pub fn price_from_asw_par(
+    bond: &Bond,
+    curves: &MarketContext,
+    as_of: Date,
+    asw_par: f64,
+) -> Result<f64> {
+    if bond.custom_cashflows.is_some() || !super::annuity::is_asw_fixed_spec(&bond.cashflow_spec) {
+        return Err(finstack_quant_core::Error::Validation(
+            "ASW par quotes require a deterministic fixed-coupon bond (bullet or amortizing) without custom cashflows"
+                .to_string(),
+        ));
+    }
+    if bond.has_exercise_rights() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "ASW par pricing for option-bearing bond '{}' requires an explicit quoted clean price to select a workout path; use OAS for model-based optional pricing",
+            bond.id.as_str()
+        )));
+    }
+    let quote_ctx = QuoteDateContext::new(bond, curves, as_of)?;
+    let terms = super::annuity::build_asset_swap_terms(
+        bond,
+        curves,
+        quote_ctx.quote_date,
+        as_of,
+        None,
+        None,
+        None,
+    )?;
+    terms.dirty_from_par_spread(asw_par)
+}
+
 /// Price from market (proceeds) asset swap spread (decimal) for bullet or
 /// amortizing fixed-rate bonds without custom cashflows (Decision #2 B1):
 ///
@@ -240,19 +284,17 @@ pub(crate) fn quoted_workout_path(
         return Ok(None);
     }
 
-    let Some(clean_px) = bond
-        .instrument_pricing_overrides
-        .market_quotes
-        .quoted_clean_price_pct
-    else {
+    let quote_ctx = QuoteDateContext::new(bond, curves, as_of)?;
+    let quotes = &bond.instrument_pricing_overrides.market_quotes;
+    let dirty_amount = if let Some(clean_px) = quotes.quoted_clean_price_pct {
+        quote_ctx.dirty_from_clean_pct(clean_px)?
+    } else if let Some(dirty_px) = quotes.quoted_dirty_price_currency {
+        dirty_px
+    } else {
         return Ok(None);
     };
 
-    let quote_ctx = QuoteDateContext::new(bond, curves, as_of)?;
-    let dirty_now = Money::from_model_value(
-        quote_ctx.dirty_from_clean_pct(clean_px)?,
-        bond.notional.currency(),
-    )?;
+    let dirty_now = Money::from_model_value(dirty_amount, bond.notional.currency())?;
     let schedule = effective_bond.full_cashflow_schedule(curves, as_of)?;
     let (yield_rate, flows) = super::solve_ytw_from_flows(
         &effective_bond,
@@ -385,12 +427,26 @@ pub(crate) fn solve_kernel_spread(
     tolerance: f64,
 ) -> finstack_quant_core::Result<f64> {
     let bracket = maturity_scaled_bracket(bond, bracket_from, base_bracket_bp, max_bracket_bp)?;
-    BrentSolver::new(tolerance, 100)?.solve(
+    let solved = BrentSolver::new(tolerance, 100)?.solve(
         |z| Ok(kernel.price(z)? - target),
         0.0,
         -10.0,
         100.0,
         bracket,
         25,
-    )
+    )?;
+    // Post-solve dirty price residual gate (VALUATIONS-BONDS-12 §4).
+    let repriced = kernel.price(solved)?;
+    let residual = (repriced - target).abs();
+    let tol = 1e-7
+        * target
+            .abs()
+            .max(bond.notional.amount().abs() * 1e-12)
+            .max(1.0);
+    if !solved.is_finite() || !repriced.is_finite() || residual > tol {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "spread solver failed dirty-price residual gate: repriced={repriced}, target={target}, residual={residual} > tol={tol}"
+        )));
+    }
+    Ok(solved)
 }

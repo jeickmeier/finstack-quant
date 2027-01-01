@@ -36,6 +36,26 @@ impl MetricCalculator for MacaulayDurationCalculator {
             price,
         } = super::yield_risk_basis(context)?;
         let bond: &Bond = context.instrument_as()?;
+        let frequency = bond.cashflow_spec.frequency();
+        let m = frequency.payments_per_year()?.max(1.0);
+        let moosmuller_w = if matches!(
+            compounding,
+            crate::bond::pricing::quote_conversions::YieldCompounding::Moosmuller
+        ) {
+            timed
+                .iter()
+                .map(|&(_, yf, _)| yf)
+                .filter(|&yf| yf > 0.0)
+                .reduce(f64::min)
+                .map(|t_min| {
+                    crate::bond::pricing::quote_conversions::moosmuller_anchor_and_k(
+                        t_min, t_min, m,
+                    )
+                    .0
+                })
+        } else {
+            None
+        };
 
         // Calculate Macaulay duration using quote_date as time origin
         let mut weighted_time = finstack_quant_core::math::summation::NeumaierAccumulator::new();
@@ -44,12 +64,27 @@ impl MetricCalculator for MacaulayDurationCalculator {
             if t <= 0.0 {
                 continue;
             }
-            let df = crate::bond::pricing::quote_conversions::df_from_yield(
-                yield_rate,
-                t,
-                compounding,
-                bond.cashflow_spec.frequency(),
-            )?;
+            let df = match (compounding, moosmuller_w) {
+                (
+                    crate::bond::pricing::quote_conversions::YieldCompounding::Moosmuller,
+                    Some(w),
+                ) => {
+                    let k_minus_1 = if t <= w + 1e-12 {
+                        0.0
+                    } else {
+                        ((t - w) * m).round().max(0.0)
+                    };
+                    crate::bond::pricing::quote_conversions::moosmuller_df(
+                        yield_rate, m, w, k_minus_1,
+                    )?
+                }
+                _ => crate::bond::pricing::quote_conversions::df_from_yield(
+                    yield_rate,
+                    t,
+                    compounding,
+                    frequency,
+                )?,
+            };
             weighted_time.add(t * amount.amount() * df)?;
         }
 

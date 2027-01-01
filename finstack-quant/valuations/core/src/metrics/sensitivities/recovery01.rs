@@ -318,10 +318,11 @@ pub fn hazard_recovery01(
             "{label}: no live recovery source"
         )));
     };
-    let base_pv = context.base_value.amount();
     let mut eval = |shift: f64| -> Result<f64> {
         if shift == 0.0 {
-            return Ok(base_pv);
+            // Reprice raw unrounded model center on one-sided stencils instead
+            // of reusing potentially rounded `context.base_value` (VALUATIONS-BONDS-17 §2).
+            return reprice(&context.curves, base_recovery);
         }
         let curve_at = curve_recovery + shift;
         let inst_at = base_recovery + shift;

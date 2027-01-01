@@ -281,7 +281,6 @@ pub fn bond_workout_ladder(
     let quote_ctx = QuoteDateContext::new(bond, market, as_of)?;
     let quote_date = quote_ctx.quote_date;
     let flows = quote_ctx.entitled_flows(bond, market, as_of)?;
-    let notional = bond.notional.amount();
     let currency = bond.notional.currency();
     let quoted_clean = bond
         .instrument_pricing_overrides
@@ -346,8 +345,10 @@ pub fn bond_workout_ladder(
         instrument_id: bond.id.as_str().to_string(),
         as_of,
         quote_date,
-        clean_price_pct: quoted_clean
-            .unwrap_or((dirty - quote_ctx.accrued_at_quote_date()?) / notional * 100.0),
+        clean_price_pct: match quoted_clean {
+            Some(clean) => clean,
+            None => quote_ctx.price_pct(dirty - quote_ctx.accrued_at_quote_date()?)?,
+        },
         dirty_price,
         rows,
     })

@@ -354,8 +354,11 @@ fn quote_carry(
         });
     }
 
-    let curve = financing_curve(bond, curves)?;
-    let settlement_df = curve.df_between_dates(as_of, quote_date)?;
+    let fin_curve = financing_curve(bond, curves)?;
+    let settlement_df = fin_curve.df_between_dates(as_of, quote_date)?;
+    // Rec 02 §4: financing curve governs `F = D_fin(V, S)`, while detached
+    // buyer-claim cashflows `Δ = H − J` discount on the security curve.
+    let security_curve = curves.get_discount(bond.discount_curve_id.as_str())?;
 
     // Aggregate the valuation-date holder flows, then subtract every flow
     // retained by a buyer settling on `quote_date`. The residual includes
@@ -376,7 +379,7 @@ fn quote_carry(
     let mut detached_pv_as_of = finstack_quant_core::math::summation::NeumaierAccumulator::new();
     for (date, amount) in detached_by_date {
         if amount != 0.0 {
-            detached_pv_as_of.add(amount * curve.df_between_dates(as_of, date)?)?;
+            detached_pv_as_of.add(amount * security_curve.df_between_dates(as_of, date)?)?;
         }
     }
 
@@ -737,6 +740,72 @@ mod tests {
         assert!(
             (rev_repo - 999.890_416_963_563_8).abs() < 1e-9,
             "{rev_repo}"
+        );
+    }
+
+    #[test]
+    fn quote_carry_discounts_detached_cash_on_security_curve_not_repo() {
+        // Rec 02 §4: financing curve governs F = D_fin(V, S) while detached
+        // coupon cash Δ = H - J discounts on the security curve.
+        let as_of = date!(2025 - 06 - 20);
+        let quote_date = date!(2025 - 06 - 24);
+        let mut bond = Bond::builder()
+            .id("EX-CPN-REPO-SEC".into())
+            .notional(Money::from((1_000_i64, Currency::USD)))
+            .issue_date(date!(2025 - 01 - 01))
+            .maturity(date!(2026 - 01 - 01))
+            .cashflow_spec(
+                crate::bond::CashflowSpec::fixed(
+                    0.05,
+                    finstack_quant_core::dates::Tenor::semi_annual(),
+                    finstack_quant_core::dates::DayCount::Act365F,
+                )
+                .expect("fixed spec"),
+            )
+            .quote_compounding(finstack_quant_core::math::Compounding::Continuous)
+            .discount_curve_id("USD-OIS".into())
+            .build()
+            .expect("bond");
+        bond.repo_curve_id = Some("USD-REPO".into());
+        bond.settlement_convention = Some(crate::bond::BondSettlementConvention {
+            settlement_days: 2,
+            settlement_calendar_id: Some("weekends_only".into()),
+            ex_coupon_days: 7,
+            ..Default::default()
+        });
+        let market = MarketContext::new()
+            .insert(
+                DiscountCurve::flat(
+                    "USD-OIS",
+                    as_of,
+                    0.10,
+                    finstack_quant_core::dates::DayCount::Act365F,
+                )
+                .expect("sec"),
+            )
+            .expect("insert sec")
+            .insert(
+                DiscountCurve::flat(
+                    "USD-REPO",
+                    as_of,
+                    0.02,
+                    finstack_quant_core::dates::DayCount::Act365F,
+                )
+                .expect("repo"),
+            )
+            .expect("insert repo");
+        // Verify offline 50-digit Python Decimal reference (security curve 10% for
+        // detached ACT/365F 181/365 coupon 24.794520547945205 USD on 2025-07-01;
+        // repo curve 2% for 4-day F):
+        // 1000 * exp(-0.02*4/365) + 24.794520547945205 * exp(-0.10*11/365) = 1024.500755754500430.
+        // Buggy repo-only formula gave 1024.560426343952598 (+0.05967).
+        let pv =
+            quote_dirty_at_as_of(&bond, &market, as_of, quote_date, 1_000.0).expect("quote carry");
+        let expected = 1_024.500_755_754_500_4;
+        assert!(
+            (pv - expected).abs() < 1e-9,
+            "pv={pv} vs expected={expected} (diff={})",
+            pv - expected
         );
     }
 }

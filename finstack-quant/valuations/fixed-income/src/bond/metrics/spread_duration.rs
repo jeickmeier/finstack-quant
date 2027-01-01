@@ -27,9 +27,9 @@ impl MetricCalculator for BondSpreadDurationCalculator {
         }
 
         let (base_pv, bumped_pv) = z_spread_bumped_pvs(context)?;
-        if !base_pv.is_finite() || base_pv == 0.0 {
+        if !base_pv.is_finite() || base_pv <= 0.0 {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "bond spread duration is undefined for zero or non-finite quote-reproducing \
+                "bond spread duration requires a strictly positive finite quote-reproducing \
                  base PV ({base_pv})"
             )));
         }

@@ -32,6 +32,8 @@ pub enum BondQuoteInput {
     DiscountMargin(f64),
     /// Option-adjusted spread (decimal): the whole spread over the risk-free curve.
     Oas(f64),
+    /// Asset swap par spread (decimal).
+    AswPar(f64),
     /// Asset swap market spread (decimal).
     AswMarket(f64),
     /// I-spread (decimal).

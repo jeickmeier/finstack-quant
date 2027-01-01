@@ -291,11 +291,9 @@ pub enum ProtectionWindow {
 pub struct ReturnFloorSpec {
     /// Which return metric is guaranteed, and its target.
     pub kind: ReturnFloorKind,
-    /// Issue price = invested capital `V0` (amount funded at issue). Default: par.
-    #[serde(default = "default_issue_price")]
+    /// Issue price = invested capital `V0` (amount funded at issue; required on wire per VALUATIONS-BONDS-05 §2).
     pub issue_price: IssuePrice,
-    /// Protection window. Default: [`ProtectionWindow::Full`].
-    #[serde(default = "default_window")]
+    /// Protection window (required on wire per VALUATIONS-BONDS-05 §1).
     pub window: ProtectionWindow,
 }
 
@@ -438,10 +436,10 @@ impl ReturnFloorSpec {
             )));
         }
         if let ProtectionWindow::Between { start, end } = self.window
-            && start >= end
+            && start > end
         {
             return Err(finstack_quant_core::Error::Validation(
-                "return floor window: start must be before end".to_string(),
+                "return floor window: start must not be after end".to_string(),
             ));
         }
         Ok(())
@@ -538,17 +536,17 @@ mod tests {
     }
 
     #[test]
-    fn validate_rejects_degenerate_between_window() {
+    fn validate_allows_one_day_between_window_and_rejects_inverted() {
         use time::macros::date;
 
-        // start == end
+        // VALUATIONS-BONDS-05 §1: one-day Between window (start == end) is valid.
         let equal = ReturnFloorSpec::moic(1.25).window(ProtectionWindow::Between {
             start: date!(2027 - 01 - 01),
             end: date!(2027 - 01 - 01),
         });
-        assert!(equal.validate().is_err());
+        assert!(equal.validate().is_ok());
 
-        // start > end
+        // start > end is rejected.
         let inverted = ReturnFloorSpec::moic(1.25).window(ProtectionWindow::Between {
             start: date!(2028 - 01 - 01),
             end: date!(2027 - 01 - 01),

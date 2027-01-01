@@ -40,6 +40,7 @@
 
 /// Accrued interest calculator
 pub(crate) mod accrued;
+pub(crate) mod breakeven;
 pub(crate) mod carry;
 /// Convexity calculator
 pub(crate) mod convexity;
@@ -54,7 +55,6 @@ pub(crate) mod duration_modified;
 /// Option-aware bond DV01 calculator
 pub(crate) mod dv01;
 /// Effective duration and convexity for bonds with embedded options
-#[cfg(test)]
 pub(crate) mod effective;
 /// Price, yield, and spread metrics
 pub(crate) mod price_yield_spread;

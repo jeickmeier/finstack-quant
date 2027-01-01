@@ -16,6 +16,89 @@ use finstack_quant_models::trees::tree_framework::LatticeSpread;
 use finstack_quant_models::trees::two_factor_rates_credit::RatesCreditTree;
 use finstack_quant_valuations_core::instruments::pricing::monte_carlo::resolve_mc_paths;
 
+thread_local! {
+    static ESTIMATOR_CAPTURE: std::cell::RefCell<Option<Vec<f64>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Summary of a paired per-estimator LSMC difference `up[i] - down[i]`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct PairedLsmcDifference {
+    /// Sample mean of the matched estimator differences.
+    pub(crate) mean: f64,
+    /// Two-sided 95% Student-t confidence-interval half-width of the paired differences.
+    pub(crate) ci_half_width: f64,
+}
+
+/// Capture per-estimator logical-draw values produced inside `f` without
+/// changing pricer trait signatures (VALUATIONS-BONDS-18 §6).
+pub(crate) fn capture_estimators<T>(
+    f: impl FnOnce() -> Result<T>,
+) -> Result<(T, Option<Vec<f64>>)> {
+    struct Guard(Option<Vec<f64>>);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            ESTIMATOR_CAPTURE.with(|slot| {
+                *slot.borrow_mut() = self.0.take();
+            });
+        }
+    }
+    let previous = ESTIMATOR_CAPTURE.with(|slot| slot.replace(Some(Vec::new())));
+    let mut guard = Guard(previous);
+    let result = f();
+    let captured = ESTIMATOR_CAPTURE.with(|slot| slot.replace(guard.0.take()));
+    let value = result?;
+    Ok((value, captured.filter(|vals| !vals.is_empty())))
+}
+
+/// Compute the paired per-estimator difference `scale * (up[i] - down[i])` and
+/// its exact 95% Student-t confidence-interval half-width.
+pub(crate) fn paired_difference(
+    up: &[f64],
+    down: &[f64],
+    scale: f64,
+    target_ci_half_width: Option<f64>,
+    label: &str,
+) -> Result<PairedLsmcDifference> {
+    if up.len() != down.len() || up.len() < 2 {
+        return Err(Error::Validation(format!(
+            "{label}: paired LSMC estimators require matching lengths >= 2 (got {} vs {})",
+            up.len(),
+            down.len()
+        )));
+    }
+    let mut stats = OnlineStats::new();
+    for (&u, &d) in up.iter().zip(down.iter()) {
+        stats.update((u - d) * scale)?;
+    }
+    let mean = stats.get_mean()?.ok_or_else(|| {
+        Error::Validation(format!(
+            "{label}: could not compute mean for paired LSMC difference"
+        ))
+    })?;
+    let ci_half_width = stats.get_ci_half_width(0.05)?.ok_or_else(|| {
+        Error::Validation(format!(
+            "{label}: could not compute Student-t 95% CI half-width for paired LSMC difference"
+        ))
+    })?;
+    if !mean.is_finite() || !ci_half_width.is_finite() {
+        return Err(Error::Validation(format!(
+            "{label}: paired LSMC difference produced non-finite estimate (mean={mean}, ci={ci_half_width})"
+        )));
+    }
+    if let Some(target) = target_ci_half_width
+        && ci_half_width > target
+    {
+        return Err(Error::Validation(format!(
+            "{label}: paired LSMC 95% Student-t CI half-width {ci_half_width} exceeds target {target}"
+        )));
+    }
+    Ok(PairedLsmcDifference {
+        mean,
+        ci_half_width,
+    })
+}
+
 /// Default independent-estimator budget in each training or pricing stage.
 /// With antithetic sampling each estimator averages two physical factor paths,
 /// so the default produces 40,000 unique factor paths per stage.
@@ -363,6 +446,11 @@ fn simulate(
         )?;
         for (value, selected) in estimators {
             stats.update(value)?;
+            ESTIMATOR_CAPTURE.with(|slot| {
+                if let Some(buf) = slot.borrow_mut().as_mut() {
+                    buf.push(value);
+                }
+            });
             for result in selected {
                 if let Some(rec) = capture.as_mut() {
                     match result {

@@ -21,7 +21,7 @@ pub use annuity::{
 };
 pub use breakeven_ladder::{BondBreakevenLadder, BondBreakevenRow, bond_breakeven_ladder};
 pub use compute::compute_quotes;
-pub use spread_price::{price_from_dm, price_from_oas, price_from_z_spread};
+pub use spread_price::{price_from_asw_par, price_from_dm, price_from_oas, price_from_z_spread};
 pub(crate) use types::ExitCandidate;
 pub use types::{BondQuoteSet, YieldCompounding};
 pub use workout_ladder::{BondWorkoutLadder, BondWorkoutRow, WorkoutExitKind, bond_workout_ladder};
@@ -39,8 +39,8 @@ pub(crate) use workout_ladder::workout_dirty_target;
 pub(crate) use yield_price::{
     IcmaClock, RedemptionBasis, act365l_flow_times, bond_flow_times,
     clean_price_from_japanese_simple_yield, enumerate_exit_paths, exercise_redemption_amount,
-    flow_times, japanese_simple_yield, price_from_ytm_timed, solve_ytw_from_flows,
-    workout_cashflow_paths,
+    flow_times, japanese_simple_yield, moosmuller_anchor_and_k, moosmuller_df,
+    price_from_ytm_timed, solve_ytw_from_flows, workout_cashflow_paths,
 };
 
 #[cfg(test)]

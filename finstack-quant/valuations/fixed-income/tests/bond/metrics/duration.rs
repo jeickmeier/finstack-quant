@@ -337,24 +337,24 @@ fn test_callable_quoted_bond_defaults_to_workout_risk_basis() {
 }
 
 #[test]
-fn test_floor_only_bond_without_contractual_calls_behaves_as_straight_bond() {
+fn test_floor_only_bond_without_contractual_calls_is_rejected() {
     let as_of = date!(2025 - 01 - 01);
     let floor = floor_only_risk_bond(as_of);
     let market = callable_risk_market(as_of);
-    let result = floor
+    // Return floors require separately authorized contractual issuer calls (VALUATIONS-BONDS-05 §1).
+    let err = floor
         .price_with_metrics(
             &market,
             as_of,
             &[MetricId::Ytm, MetricId::Ytw, MetricId::EmbeddedOptionValue],
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
-        .expect("floor-only risk metrics should compute");
-    // Return floors only lift separately authorized contractual calls (VALUATIONS-BONDS-05).
+        .expect_err("floor-only bond without contractual calls must be rejected");
     assert!(
-        (result.get_measures()["ytm"] - result.get_measures()["ytw"]).abs() < 1e-12,
-        "floor-only bond without contractual calls must yield to maturity"
+        err.to_string()
+            .contains("return_floor requires separately authorized contractual issuer calls"),
+        "unexpected error: {err}"
     );
-    assert_eq!(result.get_measures()["embedded_option_value"], 0.0);
 }
 
 /// After retiring bond_risk_basis (VALUATIONS-BONDS-15), an unquoted callable

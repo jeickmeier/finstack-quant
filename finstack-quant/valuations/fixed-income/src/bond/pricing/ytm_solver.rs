@@ -102,40 +102,74 @@ pub(crate) fn solve_ytm_timed(
             }
         }
     }
+    let mut closed_form_ytm = None;
     if !has_multiple_buckets
         && !has_non_positive_future
         && let Some((years, fv)) = single_bucket
         && years > 0.0
         && fv > 0.0
     {
-        let ytm = match spec.compounding {
-            YieldCompounding::Rate(rate_comp) => rate_comp.rate_from_df(target / fv, years)?,
-            YieldCompounding::Moosmuller => proportional_change(target, fv)? / years,
+        let m = spec.frequency.payments_per_year()?.max(1.0);
+        closed_form_ytm = match spec.compounding {
+            YieldCompounding::Rate(rate_comp) => Some(rate_comp.rate_from_df(target / fv, years)?),
+            YieldCompounding::Moosmuller => {
+                // VALUATIONS-BONDS-10 §5 & §8:
+                // - When `k == 0`, simple inverse over `w`.
+                // - When `w == 1/m` (on-grid regular periods), the factor
+                //   collapses to `(1 + y/m)^(-(k+1))`, which has an exact
+                //   full-precision periodic inverse.
+                // - Otherwise (fractional `w < 1/m` and `k > 0`), fall through
+                //   to Brent on the full Moosmüller factor.
+                let (w, k_minus_1) =
+                    super::quote_conversions::moosmuller_anchor_and_k(years, years, m);
+                if k_minus_1 == 0.0 {
+                    Some(proportional_change(target, fv)? / w)
+                } else if (w - 1.0 / m).abs() <= 1e-12 {
+                    Some(
+                        m * growth::annualize_positive_ratio(
+                            target,
+                            fv,
+                            k_minus_1 + 1.0,
+                            "Moosmüller yield",
+                        )?,
+                    )
+                } else {
+                    None
+                }
+            }
             YieldCompounding::Street => {
-                let m = spec.frequency.payments_per_year()?.max(1.0);
-                m * growth::annualize_positive_ratio(target, fv, m * years, "Street yield")?
+                Some(m * growth::annualize_positive_ratio(target, fv, m * years, "Street yield")?)
             }
         };
-        return Ok(ytm);
     }
 
-    let initial_guess = initial_guess(cashflows, target_price, &spec)?;
-
-    // Brent returns an explicit `SolverConvergenceFailed` error (rather than
-    // a silent last iterate) when the iteration cap is hit, no sign-changing
-    // bracket is found, or the objective is non-finite. A pricing failure
-    // (e.g. a non-positive compounding base `1 + y/m <= 0` in the
-    // deep-negative-yield regime) aborts the solve and is reported as-is,
-    // so no fake root is found around it.
-    let ytm = BrentSolver::new(YTM_TOLERANCE, YTM_MAX_ITERATIONS)?.solve(
-        |y| Ok(price_from_ytm_timed(cashflows, spec.frequency, y, spec.compounding)? - target),
-        initial_guess,
-        -10.0,
-        100.0,
-        0.05,
-        25,
-    )?;
-    // Post-solve dirty price residual gate (VALUATIONS-BONDS-10).
+    let ytm = match closed_form_ytm {
+        Some(ytm) => ytm,
+        None => {
+            let initial_guess = initial_guess(cashflows, target_price, &spec)?;
+            // Brent returns an explicit `SolverConvergenceFailed` error (rather than
+            // a silent last iterate) when the iteration cap is hit, no sign-changing
+            // bracket is found, or the objective is non-finite. A pricing failure
+            // (e.g. a non-positive compounding base `1 + y/m <= 0` in the
+            // deep-negative-yield regime) aborts the solve and is reported as-is,
+            // so no fake root is found around it.
+            BrentSolver::new(YTM_TOLERANCE, YTM_MAX_ITERATIONS)?.solve(
+                |y| {
+                    Ok(
+                        price_from_ytm_timed(cashflows, spec.frequency, y, spec.compounding)?
+                            - target,
+                    )
+                },
+                initial_guess,
+                -10.0,
+                100.0,
+                0.05,
+                25,
+            )?
+        }
+    };
+    // Post-solve dirty price residual gate for BOTH analytic and Brent paths
+    // (VALUATIONS-BONDS-10 §8).
     let repriced = price_from_ytm_timed(cashflows, spec.frequency, ytm, spec.compounding)?;
     let residual = (repriced - target).abs();
     let tol = 1e-8
@@ -583,8 +617,10 @@ mod tests {
         )
         .expect("should solve");
 
-        let expected = 0.05555555555555555;
-        assert!((ytm - expected).abs() < 1e-12);
+        // VALUATIONS-BONDS-10 §5 & §8: at t=2.0, m=1 => w=1.0, k=1 so
+        // 1000 / (1 + y)^2 = 900 => sqrt(1000/900) - 1 (50-digit Python Decimal).
+        let expected = 0.054_092_553_389_459_78;
+        assert!((ytm - expected).abs() < 1e-12, "ytm={ytm} vs {expected}");
     }
 
     #[test]
@@ -595,14 +631,15 @@ mod tests {
             (date!(2026 - 01 - 01), 1.0, Money::zero(Currency::USD)),
             (date!(2027 - 07 - 01), 2.5, notional),
         ];
-        // Offline 50-digit Python Decimal formulas for 900 -> 1000 at t = 2.5:
+        // Offline 50-digit Python Decimal formulas for 900 -> 1000 at t = 2.5, m = 2:
+        // Moosmuller has w=0.5, k=4 => 1000 / (1 + y/2)^5 = 900.
         for (compounding, expected) in [
             (
                 YieldCompounding::Rate(finstack_quant_core::math::Compounding::Continuous),
                 0.042_144_206_263_130_52,
             ),
             (YieldCompounding::Street, 0.042_591_375_200_270_13),
-            (YieldCompounding::Moosmuller, 0.044_444_444_444_444_44),
+            (YieldCompounding::Moosmuller, 0.042_591_375_200_270_13),
         ] {
             let ytm = solve_ytm_timed(
                 &flows,

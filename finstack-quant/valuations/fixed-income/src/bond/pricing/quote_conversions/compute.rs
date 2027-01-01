@@ -67,9 +67,8 @@ pub(crate) fn clear_price_driving_overrides(bond: &mut Bond) {
 /// set: a bond with a call or put on the quote date below the price fails its
 /// `z_spread`, and a bond with exercise rights and no HW1F parameters fails its
 /// `oas`. Discount margin is omitted for non-floating bonds. Asset-swap quotes
-/// require a fixed coupon or a custom cashflow schedule with an explicit floating
-/// specification, and principal repaid at face on one date; otherwise, as on an
-/// amortizing or PIK bond, they are left unset.
+/// support fixed-coupon bullet and amortizing bonds under Decision #2 (A1/B1),
+/// and reject PIK bonds (C1).
 ///
 /// A quote kind that does not apply to the bond is an error rather than an empty
 /// set:
@@ -77,7 +76,7 @@ pub(crate) fn clear_price_driving_overrides(bond: &mut Bond) {
 /// | `quote_input` | Fails on |
 /// | --- | --- |
 /// | `DiscountMargin` | a bond with no floating coupons |
-/// | `AswMarket`, `JapaneseSimpleYield` | a bond with a floating coupon; `AswMarket` also on custom cashflows and on an amortizing or PIK bond |
+/// | `AswMarket`, `JapaneseSimpleYield` | a bond with a floating coupon; `AswMarket` also on PIK bonds |
 /// | `ZSpread`, `AswMarket` | a bond with exercise rights, whose workout path depends on the price |
 /// | any | a non-finite value, or a non-positive `DirtyPriceCurrency` |
 ///
@@ -147,6 +146,15 @@ pub fn compute_quotes(
     //    without routing the settlement value through `Instrument::value`
     //    (whose contract is always an `as_of` NPV).
     clear_price_driving_overrides(&mut bond_for_metrics);
+    let asw_par_dirty = match quote_input {
+        BondQuoteInput::AswPar(v) => Some(super::spread_price::price_from_asw_par(
+            &bond_for_metrics,
+            market,
+            as_of,
+            v,
+        )?),
+        _ => None,
+    };
     {
         let quotes = &mut bond_for_metrics.instrument_pricing_overrides.market_quotes;
         match quote_input {
@@ -157,6 +165,7 @@ pub fn compute_quotes(
             BondQuoteInput::ZSpread(v) => quotes.quoted_z_spread = Some(v),
             BondQuoteInput::DiscountMargin(v) => quotes.quoted_discount_margin = Some(v),
             BondQuoteInput::Oas(v) => quotes.quoted_oas = Some(v),
+            BondQuoteInput::AswPar(_) => quotes.quoted_dirty_price_currency = asw_par_dirty,
             BondQuoteInput::AswMarket(v) => quotes.quoted_asw_market = Some(v),
             BondQuoteInput::ISpread(v) => quotes.quoted_i_spread = Some(v),
             BondQuoteInput::JapaneseSimpleYield(v) => quotes.quoted_japanese_simple_yield = Some(v),
@@ -233,19 +242,14 @@ pub fn compute_quotes(
         MetricId::MoosmullerYtm,
     ];
 
-    let asset_swap_applicable = match (
-        &bond_for_metrics.custom_cashflows,
-        &bond_for_metrics.cashflow_spec,
-    ) {
-        (None, spec) if super::annuity::is_asw_fixed_spec(spec) => true,
-        (Some(_), CashflowSpec::Floating(_)) => true,
-        _ => false,
-    } && super::annuity::has_supported_asw_principal(
-        &bond_for_metrics,
-        market,
-        as_of,
-        quote_ctx.quote_date,
-    )?;
+    let asset_swap_applicable = bond_for_metrics.custom_cashflows.is_none()
+        && super::annuity::is_asw_fixed_spec(&bond_for_metrics.cashflow_spec)
+        && super::annuity::has_supported_asw_principal(
+            &bond_for_metrics,
+            market,
+            as_of,
+            quote_ctx.quote_date,
+        )?;
     let japanese_simple_yield_applicable = matches!(
         &bond_for_metrics.cashflow_spec,
         CashflowSpec::Fixed(spec)

@@ -484,7 +484,28 @@ pub(crate) fn japanese_simple_yield(
             "Japanese simple yield requires a positive clean price (got {clean_price_pct})"
         )));
     }
-    Ok((100.0 * coupon + (100.0 - clean_price_pct) / n) / clean_price_pct)
+    let y = (100.0 * coupon + (100.0 - clean_price_pct) / n) / clean_price_pct;
+    if !y.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Japanese simple yield produced non-finite value {y}"
+        )));
+    }
+    // Verify clean-price repricing residual (VALUATIONS-BONDS-10 §6).
+    let denom = 1.0 + y * n;
+    let num = 1.0 + coupon * n;
+    if !denom.is_finite() || denom <= 0.0 || !num.is_finite() || num <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(
+            "Japanese simple yield violates positive growth-term domain".to_string(),
+        ));
+    }
+    let repriced_clean = 100.0 * num / denom;
+    let tol = 1e-8 * clean_price_pct.max(1.0);
+    if !repriced_clean.is_finite() || (repriced_clean - clean_price_pct).abs() > tol {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Japanese simple yield failed clean-price residual gate: repriced={repriced_clean}, target={clean_price_pct}, tol={tol}"
+        )));
+    }
+    Ok(y)
 }
 
 /// Clean price (% of par) from a Japanese simple yield (単利), the exact

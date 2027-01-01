@@ -1,6 +1,6 @@
 //! Signed holder cash sensitivity of embedded exercise rights per +0.01 model sigma.
 
-use super::embedded_option_value::{held_at_oas, holder_option_value};
+use super::embedded_option_value::{held_at_oas, holder_option_value_paired};
 use crate::bond::Bond;
 use crate::bond::pricing::tree::{TreeModelChoice, bond_tree_config};
 use finstack_quant_core::Error;
@@ -61,7 +61,7 @@ fn holder_option_value_at_vol(
     model: ModelKey,
     channel: ShortRateSigma,
     volatility: f64,
-) -> finstack_quant_core::Result<f64> {
+) -> finstack_quant_core::Result<(f64, Option<Vec<f64>>)> {
     let mut bumped = bond.clone();
     let model_config = &mut bumped.instrument_pricing_overrides.model_config;
     match channel {
@@ -75,7 +75,7 @@ fn holder_option_value_at_vol(
     }
     // The straight leg keeps the bumped rate volatility and every credit-model
     // input, so it is valued under the same stochastic rates-credit process.
-    holder_option_value(context, bumped, model)
+    holder_option_value_paired(context, bumped, model)
 }
 
 /// A one-sided move is admissible only when the full lower side crosses zero.
@@ -115,7 +115,7 @@ impl MetricCalculator for EmbeddedOptionVegaCalculator {
         let (channel, base_vol) = short_rate_sigma(bond, context, model)?;
         let (down_vol, up_vol) = sigma_endpoints(base_vol, bump)?;
         if matches!(channel, ShortRateSigma::RatesCredit)
-            && down_vol == 0.0
+            && (base_vol == 0.0 || down_vol == 0.0)
             && bond
                 .instrument_pricing_overrides
                 .model_config
@@ -127,11 +127,33 @@ impl MetricCalculator for EmbeddedOptionVegaCalculator {
             ));
         }
         let held = held_at_oas(bond.clone(), context)?;
-        let up = holder_option_value_at_vol(&held, context, model, channel, up_vol)?;
-        let down = holder_option_value_at_vol(&held, context, model, channel, down_vol)?;
+        let (up, up_est) = holder_option_value_at_vol(&held, context, model, channel, up_vol)?;
+        let (down, down_est) =
+            holder_option_value_at_vol(&held, context, model, channel, down_vol)?;
         // E is the matched holder difference in whole native currency on each
-        // side. The reporting increment is independent of the calculation step.
-        let cash_vega = (up - down) / (up_vol - down_vol) * 0.01;
+        // side. For RatesCredit LSMC, pair per-estimator logical draws and
+        // enforce Student-t 95% CI half-width if requested (VALUATIONS-BONDS-18 §6).
+        let scale = 0.01 / (up_vol - down_vol);
+        let cash_vega = if let (Some(u), Some(d)) = (up_est, down_est) {
+            let diff = crate::bond::pricing::tree::lsmc::paired_difference(
+                &u,
+                &d,
+                scale,
+                held.instrument_pricing_overrides
+                    .model_config
+                    .mc_target_ci_half_width,
+                "embedded_option_vega",
+            )?;
+            context.insert_computed(
+                finstack_quant_valuations_core::metrics::MetricId::custom(
+                    "embedded_option_vega_ci_half_width",
+                ),
+                diff.ci_half_width,
+            )?;
+            diff.mean
+        } else {
+            (up - down) * scale
+        };
         if !cash_vega.is_finite() {
             return Err(Error::Validation(
                 "embedded_option_vega returned non-finite cash sensitivity".into(),

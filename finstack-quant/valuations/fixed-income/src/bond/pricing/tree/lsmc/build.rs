@@ -81,8 +81,11 @@ pub(super) fn build_overnight_coupon(
                     .conditional_discount_factors(observation_step, end_step)?
                     .into_iter()
                     .map(|node_df| {
-                        let rate = base_index_rate + (1.0 / node_df - 1.0) / accrual
-                            - (1.0 / base_df - 1.0) / accrual;
+                        // Multiplicative gross projection (VALUATIONS-BONDS-06 §3):
+                        // G_node = G_0 * [B(f,s)/B(f,e)] / [B(0,s)/B(0,e)]
+                        //        = (1 + base_index_rate * accrual) * (base_df / node_df).
+                        let gross_0 = 1.0 + base_index_rate * accrual;
+                        let rate = (gross_0 * (base_df / node_df) - 1.0) / accrual;
                         if !rate.is_finite() {
                             return Err(Error::Validation(
                                 "non-finite conditional overnight quote".into(),

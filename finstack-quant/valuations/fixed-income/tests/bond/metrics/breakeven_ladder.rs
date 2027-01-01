@@ -425,15 +425,18 @@ fn note_rows(
 #[test]
 fn quoted_bond_breakeven_holds_the_spread_the_quote_implies() {
     // carry, breakeven in bp at 1M and 12M.
-    // Record 13 §10: Linear mode divides -carry by the horizon slope m_H
-    // (1M: -772.6698201941326, 12M: -717.3858198475791) rather than opening CS01.
+    // VALUATIONS-BONDS-19: plain-rate ZSpread bumps in `bond.quote_compounding`
+    // (Periodic(2)), carried back from settlement to `rolled_date` via
+    // `quote_dirty_at_as_of` to match `carry_total` dollars.
+    // Offline 60-digit Python Decimal references
+    // (1M m_H: -756.576051910908, 12M m_H: -702.916798817227):
     let linear = [
-        (4_384.894_934_968_031, 5.674_991_610_771_741),
-        (51_444.026_500_262_08, 71.710_403_109_192_53),
+        (4_384.894_934_966_677, 5.795_709_398_800),
+        (51_444.026_500_260_89, 73.186_508_825_545),
     ];
     let iterative = [
-        (4_384.894_934_968_031, 5.689_619_497_137_761),
-        (51_444.026_500_262_08, 73.927_668_495_921_67),
+        (4_384.894_934_966_677, 5.811_479_968_410),
+        (51_444.026_500_260_89, 75.589_296_761_586),
     ];
     for (mode, expected) in [
         (BreakevenMode::Linear, linear),
@@ -470,6 +473,6 @@ fn bond_quoted_at_its_curve_price_has_the_unquoted_breakeven() {
         }
     }
     let unquoted = note_rows(None, BreakevenTarget::ZSpread, BreakevenMode::Iterative);
-    assert!((unquoted[0].breakeven_bp - 4.248_684_168_185_86).abs() < 1e-5);
-    assert!((unquoted[1].breakeven_bp - 55.917_785_282_333_2).abs() < 1e-5);
+    assert!((unquoted[0].breakeven_bp - 4.339_435_820_849).abs() < 1e-5);
+    assert!((unquoted[1].breakeven_bp - 57.148_441_524_180).abs() < 1e-5);
 }

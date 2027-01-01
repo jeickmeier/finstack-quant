@@ -513,6 +513,15 @@ impl Bond {
         as_of: finstack_quant_core::dates::Date,
         capture: Option<&finstack_quant_models::capture::PathRequest>,
     ) -> finstack_quant_core::Result<crate::bond::pricing::merton_mc::MertonMcResult> {
+        self.validate_merton_mc_embedded_rights()?;
+        if config.calibration.is_some() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Bond::price_merton_mc does not run config.calibration for bond '{}'; \
+                 use price_with_metrics with ModelKey::MertonMc (SimpleBondMertonMcPricer) \
+                 or run calibrate_parameter_to_market explicitly (VALUATIONS-BONDS-09 §9)",
+                self.id.as_str()
+            )));
+        }
         let _capture_scope = finstack_quant_models::capture::enter_direct_price(capture.copied());
         let run = self.merton_mc_run(capture.copied())?;
         self.price_merton_mc_with_run(config, &run, discount_rate, as_of)

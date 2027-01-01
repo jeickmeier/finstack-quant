@@ -544,26 +544,45 @@ impl ReplayTemplate {
             }
             // Recoverable-par claim stays exposed until cash repayment date,
             // matching `settlement::recovery_principal_path` (Rec 06 & Rec 17).
-            if matches!(
-                flow.get_kind(),
-                CFKind::Amortization
-                    | CFKind::PrePayment
-                    | CFKind::Notional
-                    | CFKind::RevolvingDraw
-                    | CFKind::RevolvingRepayment
-            ) && let Some(balance_date) = flow.get_balance_date()
-                && flow.get_date() > balance_date
-                && flow.get_date() > as_of
+            // Terminal redemptions stay in `state.outstanding` through
+            // `redemption_step` (excluded from `balance_events`), so skip them
+            // here to avoid double-counting recoverable par on rolled maturity.
+            if !terminal_redemption
+                && matches!(
+                    flow.get_kind(),
+                    CFKind::Amortization
+                        | CFKind::PrePayment
+                        | CFKind::Notional
+                        | CFKind::RevolvingDraw
+                        | CFKind::RevolvingRepayment
+                )
+                && let Some(balance_date) = flow.get_balance_date()
                 && let Some(delta) = static_balance_delta(flow, false)
             {
-                let start_step = if balance_date < as_of {
-                    0
-                } else {
-                    exact_grid_step(times, as_of, balance_date)?
-                };
-                let cash_step = exact_grid_step(times, as_of, flow.get_date())?;
-                for adj in &mut recovery_lag_adjustment[start_step..cash_step] {
-                    *adj -= delta.amount();
+                if flow.get_date() > balance_date && flow.get_date() > as_of {
+                    // Lagged principal settlement: economic balance dropped at
+                    // `balance_date`, but recoverable par stays exposed until `cash_date`.
+                    let start_step = if balance_date < as_of {
+                        0
+                    } else {
+                        exact_grid_step(times, as_of, balance_date)?
+                    };
+                    let cash_step = exact_grid_step(times, as_of, flow.get_date())?;
+                    for adj in &mut recovery_lag_adjustment[start_step..cash_step] {
+                        *adj -= delta.amount();
+                    }
+                } else if flow.get_date() < balance_date && balance_date > as_of {
+                    // Early principal settlement: cash settled at `flow.get_date()`,
+                    // before the contractual `balance_date` reduction in `state.outstanding`.
+                    let start_step = if flow.get_date() < as_of {
+                        0
+                    } else {
+                        exact_grid_step(times, as_of, flow.get_date())?
+                    };
+                    let balance_step = exact_grid_step(times, as_of, balance_date)?;
+                    for adj in &mut recovery_lag_adjustment[start_step..balance_step] {
+                        *adj += delta.amount();
+                    }
                 }
             }
             if flow.get_date() >= as_of && is_holder_distribution(flow) {

@@ -150,9 +150,14 @@ fn exit_paths(ctx: &MetricContext) -> finstack_quant_core::Result<ExitPaths> {
     )?;
     let exits =
         crate::bond::pricing::quote_conversions::enumerate_exit_paths(&eff, &flows, ctx.as_of)
-            .iter()
+            .into_iter()
+            // Rec 20 §5: MOIC to worst minimizes over scheduled maturity and
+            // full issuer-call paths only, excluding voluntary holder puts.
+            .filter(|cand| {
+                cand.kind != crate::bond::pricing::quote_conversions::WorkoutExitKind::Put
+            })
             .map(|cand| {
-                // Call/put schedule prices are clean. Exercise pays accrued
+                // Call schedule prices are clean. Exercise pays accrued
                 // after same-day scheduled distributions, matching the
                 // pricing kernel.
                 let redemption =
@@ -161,7 +166,7 @@ fn exit_paths(ctx: &MetricContext) -> finstack_quant_core::Result<ExitPaths> {
                         &ctx.curves,
                         &flows,
                         &basis,
-                        cand,
+                        &cand,
                     )?;
                 Ok((cand.date, redemption))
             })
@@ -586,5 +591,48 @@ mod tests {
                 "expected error for {bad:?}"
             );
         }
+    }
+
+    #[test]
+    fn moic_to_worst_excludes_voluntary_holder_puts() {
+        let issue = date!(2025 - 01 - 01);
+        let mid = date!(2026 - 01 - 01);
+        let mat = date!(2027 - 01 - 01);
+        let mut bond = Bond::fixed(
+            "MOIC-PUT-EXCL",
+            Money::from((100_i64, Currency::USD)),
+            Rate::from_decimal(0.05).expect("rate"),
+            issue,
+            mat,
+            finstack_quant_core::dates::StubKind::None,
+            "USD-OIS",
+        )
+        .expect("bond");
+        bond.call_put = Some(CallPutSchedule {
+            calls: Vec::new(),
+            puts: vec![CallPut {
+                start: mid,
+                end: mid,
+                price_pct_of_par: 80.0,
+                make_whole: None,
+            }],
+        });
+        let curves = Arc::new(MarketContext::new());
+        let mut ctx = MetricContext::new(
+            Arc::new(bond),
+            curves,
+            issue,
+            Money::from((100_i64, Currency::USD)),
+            MetricContext::default_config(),
+        );
+        let mat_moic = MoicCalculator.calculate(&mut ctx).expect("MOIC");
+        let worst_moic = MoicToWorstCalculator
+            .calculate(&mut ctx)
+            .expect("MOIC to worst");
+        // Rec 20 §5: voluntary holder put at 80% is excluded from moic_to_worst.
+        assert!(
+            (worst_moic - mat_moic).abs() < 1e-12,
+            "worst_moic={worst_moic} must equal maturity moic={mat_moic}"
+        );
     }
 }

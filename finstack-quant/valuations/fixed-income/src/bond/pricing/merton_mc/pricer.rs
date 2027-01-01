@@ -77,7 +77,7 @@ impl SimpleBondMertonMcPricer {
         market: &MarketContext,
         as_of: finstack_quant_core::dates::Date,
         ctx: &PricingErrorContext,
-    ) -> std::result::Result<(MertonMcResult, Option<MertonMcCalibrationOutput>), PricingError>
+    ) -> std::result::Result<(MertonMcResult, Option<(MertonMcCalibrationOutput, f64)>), PricingError>
     {
         bond.validate_merton_mc_embedded_rights()
             .map_err(|error| PricingError::from_core(error, ctx.clone()))?;
@@ -98,10 +98,14 @@ impl SimpleBondMertonMcPricer {
             discount_rate,
         } = merton_mc_time_basis(bond, &disc, as_of, ctx)?;
 
-        // Fit and price on the same dated discount knots. Structural drift
-        // still comes from the model, independently of the discount source.
+        // Fit, validate cash-equivalent claim, and price on the same dated
+        // discount knots. Structural drift comes from the model independently.
         let mut effective_config = base_config.clone();
         populate_cashflow_dfs_if_needed(&mut effective_config, &disc, as_of, &schedule, ctx)?;
+        let request = finstack_quant_models::capture::path_request();
+        let full_run = bond
+            .merton_mc_run(request)
+            .map_err(|e| PricingError::model_failure_with_context(e.to_string(), ctx.clone()))?;
         let calibration = if let Some(ref cal_spec) = base_config.calibration {
             let cal_output = calibrate_parameter_to_market(
                 bond,
@@ -114,18 +118,33 @@ impl SimpleBondMertonMcPricer {
             .map_err(|e| PricingError::model_failure_with_context(e.to_string(), ctx.clone()))?;
             effective_config.merton = cal_output.calibrated_merton.clone();
             effective_config.calibration = None;
-            Some(cal_output)
+            // Independent cash-validation stage (VALUATIONS-BONDS-09 §7–§8):
+            // re-price the cash-equivalent bond under the full pricing budget
+            // so `calibration_residual_pv` compares like-for-like cash PVs
+            // even when the target bond is PIK or toggle.
+            let cash_bond =
+                super::calibration::cash_equivalent_bond(bond, market, as_of).map_err(|e| {
+                    PricingError::model_failure_with_context(e.to_string(), ctx.clone())
+                })?;
+            let mut val_run = full_run;
+            val_run.capture = None;
+            let cash_val_pv = super::calibration::mc_cash_pv(
+                &cash_bond,
+                as_of,
+                discount_rate,
+                &effective_config,
+                &val_run,
+                cal_output.calibrated_merton.clone(),
+            )
+            .map_err(|e| PricingError::model_failure_with_context(e.to_string(), ctx.clone()))?;
+            Some((cal_output, cash_val_pv))
         } else {
             None
         };
 
         // ---- Full pricing pass -----------------------------------------
-        let request = finstack_quant_models::capture::path_request();
         let mut mc_result = bond
-            .merton_mc_run(request)
-            .and_then(|run| {
-                bond.price_merton_mc_with_run(&effective_config, &run, discount_rate, as_of)
-            })
+            .price_merton_mc_with_run(&effective_config, &full_run, discount_rate, as_of)
             .map_err(|e| PricingError::model_failure_with_context(e.to_string(), ctx.clone()))?;
         if let Some(captured) = mc_result.capture.take() {
             finstack_quant_models::capture::publish(captured);
@@ -172,10 +191,12 @@ impl Pricer for SimpleBondMertonMcPricer {
             MetricId::custom("default_rate"),
             mc_result.path_statistics.default_rate,
         );
-        measures.insert(
-            MetricId::custom("avg_terminal_notional"),
-            mc_result.path_statistics.avg_terminal_notional,
-        );
+        if let Some(avg_terminal_notional) = mc_result.path_statistics.avg_terminal_notional {
+            measures.insert(
+                MetricId::custom("avg_terminal_notional"),
+                avg_terminal_notional,
+            );
+        }
         measures.insert(
             MetricId::custom("pik_fraction"),
             mc_result.average_pik_fraction,
@@ -194,9 +215,8 @@ impl Pricer for SimpleBondMertonMcPricer {
             measures.insert(MetricId::custom("expected_shortfall_95"), tail);
         }
 
-        if let Some(cal_output) = calibration {
-            let full_pv = mc_result.dirty_price_pct / 100.0 * bond.notional.amount();
-            let full_residual_pv = full_pv - cal_output.target_pv;
+        if let Some((cal_output, cash_validation_pv)) = calibration {
+            let cash_residual_pv = cash_validation_pv - cal_output.target_pv;
             measures.insert(
                 MetricId::custom("calibrated_debt_barrier"),
                 cal_output.calibrated_merton.debt_barrier(),
@@ -206,8 +226,16 @@ impl Pricer for SimpleBondMertonMcPricer {
                 cal_output.calibrated_merton.asset_vol(),
             );
             measures.insert(
+                MetricId::custom("calibration_trial_residual_pv"),
+                cal_output.residual_pv,
+            );
+            measures.insert(
+                MetricId::custom("calibration_cash_validation_pv"),
+                cash_validation_pv,
+            );
+            measures.insert(
                 MetricId::custom("calibration_residual_pv"),
-                full_residual_pv,
+                cash_residual_pv,
             );
             measures.insert(
                 MetricId::custom("calibration_iterations"),
@@ -604,6 +632,15 @@ mod tests {
         assert_option_guidance(&put_error.to_string());
 
         let mut floored = straight;
+        floored.call_put = Some(CallPutSchedule {
+            calls: vec![CallPut {
+                start: date!(2027 - 01 - 15),
+                end: date!(2027 - 01 - 15),
+                price_pct_of_par: 100.0,
+                make_whole: None,
+            }],
+            puts: Vec::new(),
+        });
         floored.return_floor = Some(ReturnFloorSpec::moic(1.10));
         let floor_error = floored
             .price_merton_mc(&config, 0.03, as_of, None)

@@ -219,7 +219,6 @@ pub(crate) fn register_bond_metrics(
     registry: &mut finstack_quant_valuations_core::metrics::MetricRegistry,
 ) -> std::result::Result<(), finstack_quant_valuations_core::metrics::DuplicateMetricRegistration> {
     use super::risk_view::InBondRiskView;
-    use finstack_quant_valuations_core::metrics::sensitivities::breakeven::BreakevenCalculator;
     use finstack_quant_valuations_core::metrics::sensitivities::carry_decomposition::CarryDecompositionCalculator;
     use finstack_quant_valuations_core::metrics::sensitivities::cross_factor::{
         CrossFactorCalculator, make_credit_bumper, make_rates_bumper,
@@ -245,6 +244,8 @@ pub(crate) fn register_bond_metrics(
             (DurationMod, ModifiedDurationCalculator),
             (YieldDv01, YieldDv01Calculator),
             (Convexity, ConvexityCalculator),
+            (EffectiveDuration, super::effective::EffectiveDurationCalculator),
+            (EffectiveConvexity, super::effective::EffectiveConvexityCalculator),
 
             (Oas, OasCalculator),
             (EmbeddedOptionValue, EmbeddedOptionValueCalculator),
@@ -258,7 +259,7 @@ pub(crate) fn register_bond_metrics(
 
             (WAL, BondWalCalculator),
             (CarryTotal, InBondRiskView(CarryDecompositionCalculator::with_clock(super::carry::BondYieldClock))),
-            (Breakeven, InBondRiskView(BreakevenCalculator)),
+            (Breakeven, InBondRiskView(super::breakeven::BondBreakevenCalculator)),
 
             (Dv01, BondDv01Calculator),
             (BucketedDv01, BondBucketedDv01Calculator),

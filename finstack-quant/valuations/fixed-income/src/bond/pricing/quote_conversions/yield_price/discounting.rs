@@ -54,14 +54,6 @@ pub fn df_from_yield(
         return Ok(1.0);
     }
 
-    // Warn on extreme negative yields which often indicate data errors
-    if ytm < -0.5 {
-        tracing::warn!(
-            ytm = ytm,
-            "Extreme negative yield detected (< -50%). This may indicate a data error."
-        );
-    }
-
     Ok(match comp {
         YieldCompounding::Rate(rate_comp) => {
             let df = rate_comp.df_from_rate(ytm, t)?;
@@ -84,25 +76,38 @@ pub fn df_from_yield(
             base.powf(-m * t)
         }
         YieldCompounding::Moosmuller => {
-            // Time-based Moosmüller: the fractional period at the start is `w`
-            // and the remaining whole coupon periods are `k-1`. On a period
-            // boundary (`t` is a multiple of `1/m`) this collapses to Street:
-            // `w = 1/m` and `DF = (1 + y/m)^(-m*t)`.
             let m = bond_frequency.payments_per_year()?.max(1.0);
-            let n_full = (t * m).floor();
-            let mut w = t - n_full / m;
-            if w <= 1e-12 {
-                w = 1.0 / m;
-            }
-            // Whole coupon periods after the first are `round((t - w) * m)`.
-            let k_minus_1 = if t <= w + 1e-12 {
-                0.0
-            } else {
-                ((t - w) * m).round().max(0.0)
-            };
+            let (w, k_minus_1) = moosmuller_anchor_and_k(t, t, m);
             moosmuller_df(ytm, m, w, k_minus_1)?
         }
     })
+}
+
+/// Resolve the contractual Moosmüller first-period length `w` and whole-period
+/// count `k = round((t - w) * m)` from the earliest strictly future cashflow
+/// time `t_first` on a regular nominal grid of frequency `m`.
+///
+/// When a first coupon is zero or detached, `t_first` exceeds `1/m` by a full
+/// skipped period; reducing modulo `1/m` recovers the next contractual coupon
+/// slot rather than re-anchoring to the first remaining cashflow row
+/// (VALUATIONS-BONDS-10 §5). Regular ACT/365F, ACT/360, and leap-year periods
+/// slightly above `1/m` (within 4% of one nominal period) are kept intact with
+/// `k = 0` so no artificial wrap discontinuity occurs at `1/m`.
+#[inline]
+pub(crate) fn moosmuller_anchor_and_k(t: f64, t_first: f64, m: f64) -> (f64, f64) {
+    let mut n_full = (t_first * m).floor();
+    let mut w = (t_first * m - n_full) / m;
+    if w <= 1e-12 || (n_full >= 1.0 && w * m <= 0.04) {
+        n_full = (n_full - 1.0).max(0.0);
+        w += 1.0 / m;
+    }
+    let _ = n_full;
+    let k_minus_1 = if t <= w + 1e-12 {
+        0.0
+    } else {
+        ((t - w) * m).round().max(0.0)
+    };
+    (w, k_minus_1)
 }
 
 /// Discount already measured bond cashflows under the selected yield convention.
@@ -119,28 +124,31 @@ pub(crate) fn price_from_ytm_timed(
     ytm: f64,
     comp: YieldCompounding,
 ) -> finstack_quant_core::Result<f64> {
-    // Schedule-aware first-period length for Moosmüller: the year-fraction
-    // from `as_of` to the first cashflow strictly after `as_of`.
-    let schedule_first_period = if matches!(comp, YieldCompounding::Moosmuller) {
-        flows.iter().map(|&(_, yf, _)| yf).find(|&yf| yf > 0.0)
+    let m = frequency.payments_per_year()?.max(1.0);
+    // Anchor Moosmüller `w` to the next contractual coupon slot in `(0, 1/m]`
+    // even when the earliest coupon is absent or detached (VALUATIONS-BONDS-10 §5).
+    let moosmuller_w = if matches!(comp, YieldCompounding::Moosmuller) {
+        flows
+            .iter()
+            .map(|&(_, yf, _)| yf)
+            .filter(|&yf| yf > 0.0)
+            .reduce(f64::min)
+            .map(|t_min| moosmuller_anchor_and_k(t_min, t_min, m).0)
     } else {
         None
     };
 
     let mut pv = NeumaierAccumulator::new();
-    let mut moosmuller_k: u32 = 0;
-    let mut moosmuller_date: Option<Date> = None;
-    for &(date, t, amount) in flows {
+    for &(_date, t, amount) in flows {
         if t > 0.0 {
-            let df = match (comp, schedule_first_period) {
+            let df = match (comp, moosmuller_w) {
                 (YieldCompounding::Moosmuller, Some(w)) => {
-                    // Coupon + redemption on the same payment date share `k`.
-                    if moosmuller_date != Some(date) {
-                        moosmuller_k = moosmuller_k.saturating_add(1);
-                        moosmuller_date = Some(date);
-                    }
-                    let m = frequency.payments_per_year()?.max(1.0);
-                    moosmuller_df(ytm, m, w, f64::from(moosmuller_k.saturating_sub(1)))?
+                    let k_minus_1 = if t <= w + 1e-12 {
+                        0.0
+                    } else {
+                        ((t - w) * m).round().max(0.0)
+                    };
+                    moosmuller_df(ytm, m, w, k_minus_1)?
                 }
                 _ => df_from_yield(ytm, t, comp, frequency)?,
             };
@@ -159,7 +167,12 @@ pub(crate) fn price_from_ytm_timed(
 /// ```
 ///
 /// `w` is the year fraction from settlement to the next coupon and `f` is `m`.
-fn moosmuller_df(ytm: f64, m: f64, w: f64, k_minus_1: f64) -> finstack_quant_core::Result<f64> {
+pub(crate) fn moosmuller_df(
+    ytm: f64,
+    m: f64,
+    w: f64,
+    k_minus_1: f64,
+) -> finstack_quant_core::Result<f64> {
     let simple_denom = 1.0 + ytm * w;
     if simple_denom <= 0.0 {
         return Err(finstack_quant_core::Error::Validation(format!(
