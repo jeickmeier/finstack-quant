@@ -424,7 +424,8 @@
           "expiries": [
             0.25,
             1.0,
-            2.0
+            2.0,
+            3.5
           ],
           "id": "USD-CPI-YOY-VOL-QL",
           "interpolation_mode": "vol",
@@ -436,6 +437,9 @@
             0.06
           ],
           "vols_row_major": [
+            0.25,
+            0.25,
+            0.25,
             0.25,
             0.25,
             0.25,

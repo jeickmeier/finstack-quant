@@ -26,6 +26,7 @@
             "start_date": "2025-01-15",
             "maturity": "2025-07-15",
             "day_count": "act_360",
+            "business_day_convention": "unadjusted",
             "fixed_rate": "0.04",
             "discount_curve_id": "USD-OIS",
             "attributes": {}
@@ -50,6 +51,7 @@
             "start_date": "2025-01-15",
             "maturity": "2025-07-15",
             "day_count": "act_360",
+            "business_day_convention": "unadjusted",
             "fixed_rate": "0.04",
             "discount_curve_id": "USD-SOFR",
             "attributes": {}

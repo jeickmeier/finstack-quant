@@ -949,14 +949,15 @@ test('bond breakeven ladder retains horizon order and its signed spread units', 
       [6, 3]
     );
     // QuantLib US Government Bond dates, 4.25% semiannual coupons, T+1,
-    // log-linear 10Y DF 0.70. Spread sensitivity uses a +1bp semiannual spread.
-    for (const [index, carry, breakeven] of [
-      [0, 18911.069633757375, 21.985859928507665],
-      [1, 9413.49368789796, 10.944053280337622],
+    // log-linear 10Y DF 0.70. Under Rec 13, linear breakeven uses the
+    // horizon-end spread sensitivity m_H at +1bp semiannual spread.
+    for (const [index, carry, sensitivity, breakeven] of [
+      [0, 18911.069633757375, -838.4804134443402, 22.55397899644865],
+      [1, 9413.49368789796, -857.5672172389459, 10.976974747479202],
     ]) {
       const row = ladder.rows[index];
       assert.ok(Math.abs(row.carry - carry) < 1e-8);
-      assert.ok(Math.abs(row.sensitivity - -860.1469169389457) < 1e-8);
+      assert.ok(Math.abs(row.sensitivity - sensitivity) < 1e-8);
       assert.ok(Math.abs(row.breakeven_bp - breakeven) < 1e-10);
     }
     const table = instruments.bondBreakevenLadderTable(ladder);

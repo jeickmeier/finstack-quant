@@ -133,13 +133,8 @@ def build_basis_swap() -> dict[str, Any]:
     pv_primary = swap.legNPV(1)
     if pv_reference <= 0.0 or pv_primary <= 0.0 or swap.legBPS(1) <= 0.0:
         raise RuntimeError("QuantLib swap leg order is not pay-reference / receive-primary")
-    # Finstack's basis-swap DV01 bumps each rate curve on its own and sums the
-    # central differences, so the reference does the same per curve.
-    dv01 = (
-        central_difference(lambda shift: priced_swap(shift, 0.0, 0.0).NPV(), 0.0)
-        + central_difference(lambda shift: priced_swap(0.0, shift, 0.0).NPV(), 0.0)
-        + central_difference(lambda shift: priced_swap(0.0, 0.0, shift).NPV(), 0.0)
-    )
+    # Rates Rec 04: simultaneous parallel shift of discount and both projection curves.
+    dv01 = central_difference(lambda shift: priced_swap(shift, shift, shift).NPV(), 0.0)
     expected = {
         # Primary spread that zeroes the NPV: the quoted spread less NPV per basis point of primary spread.
         "basis_par_spread": spread_bp - swap.NPV() / swap.legBPS(1),

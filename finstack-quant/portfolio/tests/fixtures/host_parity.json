@@ -533,11 +533,11 @@
             "2025-01-04",
             "2025-01-05"
           ],
-          "return_basis": "daily_simple_total_return",
           "sampling": "daily",
+          "cutoff": "2025-01-05",
           "fees": "net",
           "flows": "external flows removed",
-          "cutoff": "2025-01-05",
+          "return_basis": "daily_simple_total_return",
           "currency": "USD"
         }
       },
@@ -545,14 +545,14 @@
       "allocations": [
         {
           "id": "S1",
-          "weight": 0.09898451882774165,
+          "weight": 0.09898451882774166,
           "capital": "98984.52",
           "capital_f64": 98984.52,
-          "volatility": 0.015545631755148025
+          "volatility": 0.015545631755148026
         },
         {
           "id": "S2",
-          "weight": 0.9010154811722583,
+          "weight": 0.9010154811722584,
           "capital": "901015.48",
           "capital_f64": 901015.48,
           "volatility": 0.0017078251276599332
@@ -579,12 +579,12 @@
         "scenario_id": "up_10bp",
         "pnl": {
           "total": {
-            "amount": "-1487.41537904",
+            "amount": "-1487.4153790399",
             "currency": "USD"
           },
           "by_position": {
             "POS-0": {
-              "amount": "-495.8051263467",
+              "amount": "-495.8051263466",
               "currency": "USD"
             },
             "POS-1": {
@@ -593,7 +593,7 @@
             }
           },
           "base_value": {
-            "amount": "3000227.8208109116",
+            "amount": "3000227.8208109112",
             "currency": "USD"
           }
         },
@@ -646,16 +646,16 @@
           },
           "by_position": {
             "POS-0": {
-              "amount": "744.1688388477",
+              "amount": "744.1688388478",
               "currency": "USD"
             },
             "POS-1": {
-              "amount": "1488.3376776956",
+              "amount": "1488.3376776955",
               "currency": "USD"
             }
           },
           "base_value": {
-            "amount": "3000227.8208109116",
+            "amount": "3000227.8208109112",
             "currency": "USD"
           }
         },
@@ -702,15 +702,15 @@
     ],
     "attribute_portfolio_pnl": {
       "total_pnl": {
-        "amount": "-1150.5516469855126335883511",
+        "amount": "-1150.5516469855125320801456",
         "currency": "USD"
       },
       "carry": {
-        "amount": "328.8101066148422953180211",
+        "amount": "328.8101066148422663085247",
         "currency": "USD"
       },
       "rates_curves_pnl": {
-        "amount": "-1479.3617536003549289063722",
+        "amount": "-1479.3617536003547983886703",
         "currency": "USD"
       },
       "credit_curves_pnl": {
@@ -756,27 +756,27 @@
       "by_position": {
         "POS-0": {
           "total_pnl": {
-            "amount": "-383.5172156618375445294504",
+            "amount": "-383.5172156618375106933819",
             "currency": "USD"
           },
           "mark_to_market_pnl": {
-            "amount": "-383.5172156618375445294504",
+            "amount": "-383.5172156618375106933819",
             "currency": "USD"
           },
           "pv_t0": {
-            "amount": "1000075.9402703038291542057867",
+            "amount": "1000075.9402703037409218224277",
             "currency": "USD"
           },
           "pv_t1": {
-            "amount": "999692.4230546419916096763363",
+            "amount": "999692.4230546419034111290458",
             "currency": "USD"
           },
           "carry": {
-            "amount": "109.6033688716140984393403",
+            "amount": "109.6033688716140887695082",
             "currency": "USD"
           },
           "rates_curves_pnl": {
-            "amount": "-493.1205845334516429687907",
+            "amount": "-493.1205845334515994628901",
             "currency": "USD"
           },
           "credit_curves_pnl": {
@@ -821,7 +821,7 @@
           },
           "carry_detail": {
             "total": {
-              "amount": "109.6033688716140984393403",
+              "amount": "109.6033688716140887695082",
               "currency": "USD"
             },
             "coupon_income": {
@@ -832,7 +832,7 @@
             },
             "roll_down": {
               "total": {
-                "amount": "109.6033688716140984393403",
+                "amount": "109.6033688716140887695082",
                 "currency": "USD"
               }
             }
@@ -861,27 +861,27 @@
         },
         "POS-1": {
           "total_pnl": {
-            "amount": "-767.0344313236750890589007",
+            "amount": "-767.0344313236750213867637",
             "currency": "USD"
           },
           "mark_to_market_pnl": {
-            "amount": "-767.0344313236750890589007",
+            "amount": "-767.0344313236750213867637",
             "currency": "USD"
           },
           "pv_t0": {
-            "amount": "2000151.8805406076583084115733",
+            "amount": "2000151.8805406074818436448553",
             "currency": "USD"
           },
           "pv_t1": {
-            "amount": "1999384.8461092839832193526726",
+            "amount": "1999384.8461092838068222580916",
             "currency": "USD"
           },
           "carry": {
-            "amount": "219.2067377432281968786808",
+            "amount": "219.2067377432281775390165",
             "currency": "USD"
           },
           "rates_curves_pnl": {
-            "amount": "-986.2411690669032859375815",
+            "amount": "-986.2411690669031989257802",
             "currency": "USD"
           },
           "credit_curves_pnl": {
@@ -926,7 +926,7 @@
           },
           "carry_detail": {
             "total": {
-              "amount": "219.2067377432281968786808",
+              "amount": "219.2067377432281775390165",
               "currency": "USD"
             },
             "coupon_income": {
@@ -937,7 +937,7 @@
             },
             "roll_down": {
               "total": {
-                "amount": "219.2067377432281968786808",
+                "amount": "219.2067377432281775390165",
                 "currency": "USD"
               }
             }
@@ -976,7 +976,7 @@
       {
         "field": "carry",
         "amount": {
-          "amount": "328.8101066148422953180211",
+          "amount": "328.8101066148422663085247",
           "currency": "USD"
         },
         "pct_of_total": -28.578474288949725
@@ -984,10 +984,10 @@
       {
         "field": "rates_curves_pnl",
         "amount": {
-          "amount": "-1479.3617536003549289063722",
+          "amount": "-1479.3617536003547983886703",
           "currency": "USD"
         },
-        "pct_of_total": 128.5784742889497
+        "pct_of_total": 128.57847428894974
       },
       {
         "field": "credit_curves_pnl",
@@ -1088,14 +1088,14 @@
         ]
       ],
       "stressed_decomposition": {
-        "total_risk": 2.2132823285217733,
+        "total_risk": 2.2132823285269687,
         "measure": "variance",
         "factor_contributions": [
           {
             "factor_id": "usd_rates",
-            "absolute_risk": 2.2132823285217733,
+            "absolute_risk": 2.2132823285269687,
             "relative_risk": 1.0,
-            "marginal_risk": -0.029754208633548117
+            "marginal_risk": -0.02975420863358304
           }
         ],
         "residual_risk": 0.0,
@@ -1103,12 +1103,12 @@
           {
             "position_id": "POS-0",
             "factor_id": "usd_rates",
-            "risk_contribution": 0.7377607761739243
+            "risk_contribution": 0.7377607761756563
           },
           {
             "position_id": "POS-1",
             "factor_id": "usd_rates",
-            "risk_contribution": 1.4755215523478487
+            "risk_contribution": 1.4755215523513125
           }
         ],
         "position_residual_contributions": []
@@ -1116,14 +1116,14 @@
     },
     "position_what_if": {
       "before": {
-        "total_risk": 2.2135018485192126,
+        "total_risk": 2.2135018485140168,
         "measure": "variance",
         "factor_contributions": [
           {
             "factor_id": "usd_rates",
-            "absolute_risk": 2.2135018485192126,
+            "absolute_risk": 2.2135018485140168,
             "relative_risk": 1.0,
-            "marginal_risk": -0.02975568415290909
+            "marginal_risk": -0.029755684152874166
           }
         ],
         "residual_risk": 0.0,
@@ -1131,25 +1131,25 @@
           {
             "position_id": "POS-0",
             "factor_id": "usd_rates",
-            "risk_contribution": 0.7378339495064042
+            "risk_contribution": 0.7378339495046723
           },
           {
             "position_id": "POS-1",
             "factor_id": "usd_rates",
-            "risk_contribution": 1.4756678990128085
+            "risk_contribution": 1.4756678990093446
           }
         ],
         "position_residual_contributions": []
       },
       "after": {
-        "total_risk": 0.24594464983546807,
+        "total_risk": 0.24594464983489073,
         "measure": "variance",
         "factor_contributions": [
           {
             "factor_id": "usd_rates",
-            "absolute_risk": 0.24594464983546807,
+            "absolute_risk": 0.24594464983489073,
             "relative_risk": 1.0,
-            "marginal_risk": -0.00991856138430303
+            "marginal_risk": -0.009918561384291388
           }
         ],
         "residual_risk": 0.0,
@@ -1157,7 +1157,7 @@
           {
             "position_id": "POS-0",
             "factor_id": "usd_rates",
-            "risk_contribution": 0.24594464983546807
+            "risk_contribution": 0.24594464983489073
           }
         ],
         "position_residual_contributions": []
@@ -1165,7 +1165,7 @@
       "delta": [
         {
           "factor_id": "usd_rates",
-          "absolute_change": -1.9675571986837446,
+          "absolute_change": -1.967557198679126,
           "relative_change": 0.0
         }
       ]
@@ -1194,16 +1194,16 @@
       "by_position": [
         {
           "position_id": "POS1",
-          "factor_total": 0.3,
+          "factor_total": 0.30000000000000004,
           "idiosyncratic": 0.4,
-          "total": 0.7
+          "total": 0.7000000000000001
         }
       ]
     },
-    "valuation_position_value_base": 2000151.8805406077,
-    "valuation_entity_value": 3000227.8208109117,
-    "metrics_total_dv01": -148.77842076454544,
-    "metrics_position_dv01": -99.1856138430303,
+    "valuation_position_value_base": 2000151.8805406075,
+    "valuation_entity_value": 3000227.8208109112,
+    "metrics_total_dv01": -148.77842076437082,
+    "metrics_position_dv01": -99.18561384291388,
     "builder_spec": {
       "id": "HOST-PARITY",
       "name": "Desk book",
@@ -1521,7 +1521,7 @@
         "start": "2021-01-01",
         "end": "2023-01-01",
         "cumulative": 0.05987,
-        "annualised": 0.029499878581828787,
+        "annualised": 0.029499878581828683,
         "is_annualised": true,
         "terminal_loss": false,
         "num_periods": 3

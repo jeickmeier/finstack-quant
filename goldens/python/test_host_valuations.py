@@ -81,6 +81,8 @@ def test_ineligible_reinvestment_conserves_cash(max_price: float, min_yield: flo
     spec = case["instrument"]["instrument"]["spec"]
     case["as_of"] = spec["closing_date"] = "2024-01-02"
     spec["first_payment_date"] = "2024-04-02"
+    spec["loss_recognition"] = "at_default"
+    spec["loss_allocation"] = "par_preserving"
     spec["maturity"] = spec["pool"]["assets"][0]["maturity"] = end_date
     spec["prepayment_spec"] = {"cpr": 0.36, "curve": "constant"}
     spec["default_spec"] = {"cdr": 0.0, "curve": "constant"}
@@ -88,6 +90,19 @@ def test_ineligible_reinvestment_conserves_cash(max_price: float, min_yield: flo
     spec["pool"]["reinvestment_period"] = {
         "end": end_date,
         "is_active": True,
+        **(
+            {
+                "assumptions": {
+                    "spread_bp": 500,
+                    "price_pct": 100,
+                    "maturity_months": 60,
+                    "forward_curve_id": None,
+                    "all_in_floor_bp": None,
+                }
+            }
+            if max_price >= 100.0
+            else {}
+        ),
         "criteria": {"max_price_pct": max_price, "min_yield": min_yield},
     }
     # Without discounting, the price is the sum of the cash.

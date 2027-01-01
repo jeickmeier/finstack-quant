@@ -351,11 +351,11 @@ pub fn build_market_context(as_of: Date, rate_shift: f64) -> MarketContext {
 
     let equity_vol = VolSurface::from_grid(
         "EQUITY-VOL",
-        &[0.25, 0.5, 1., 2., 2.05],
+        &[1.0 / 365.0, 0.25, 0.5, 1., 2., 2.05],
         &[
             50., 75., 100., 120., 140., 160., 180., 200., 240., 300., 400.,
         ],
-        &[0.25; 55],
+        &[0.25; 66],
         vol_opts.clone(),
         None,
     )
@@ -780,26 +780,33 @@ fn institutional_portfolio(
     for i in 0..positions_per_common {
         let cds_id = format!("CDS_{}", i);
         let convention = CdsConvention::IsdaNa;
+        let cds_spec =
+            finstack_quant_valuations::market::conventions::ConventionRegistry::try_global()
+                .expect("CDS registry")
+                .resolve_cds(
+                    &finstack_quant_valuations::market::conventions::ids::CdsConventionKey {
+                        currency: Currency::USD,
+                        doc_clause: convention.as_doc_clause(),
+                    },
+                )
+                .expect("CDS convention spec");
         let premium = PremiumLegSpec {
             date_regime:
                 finstack_quant_valuations::instruments::credit_derivatives::CdsDateRegime::Standard,
             start: base,
             end: maturity_5y(),
-            frequency: convention.get_spec().expect("CDS registry").frequency,
-            stub: convention.get_spec().expect("CDS registry").stub,
-            business_day_convention: convention
-                .get_spec()
-                .expect("CDS registry")
-                .business_day_convention,
+            frequency: cds_spec.frequency,
+            stub: cds_spec.stub,
+            business_day_convention: cds_spec.business_day_convention,
             calendar_id: None,
-            day_count: convention.get_spec().expect("CDS registry").day_count,
+            day_count: cds_spec.day_count,
             coupon_bp: rust_decimal::Decimal::from(100),
             discount_curve_id: "USD-OIS".into(),
         };
         let protection = ProtectionLegSpec {
             credit_curve_id: "CORP-HAZARD".into(),
             recovery_rate: 0.40,
-            settlement_delay: convention.get_spec().expect("CDS registry").settlement_days,
+            settlement_delay: cds_spec.settlement_days,
         };
         let cds = CreditDefaultSwap {
             include_valuation_date_cashflows: false,
@@ -1064,6 +1071,7 @@ fn institutional_portfolio(
             .observation_frequency(Tenor::daily())
             .observation_calendar_id("USNY".into())
             .realized_var_method(RealizedVarMethod::CloseToClose)
+            .trading_days_per_year(252.0)
             .side(finstack_quant_valuations::instruments::PayReceive::Receive)
             .discount_curve_id("USD-OIS".into())
             .day_count(DayCount::Act365F)

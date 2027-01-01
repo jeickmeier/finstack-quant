@@ -309,7 +309,8 @@
           "bump_config": {
             "rate_bump_bp": 10.0
           }
-        }
+        },
+        "use_quote_replay": true
       }
     }
   },
@@ -318,7 +319,7 @@
     "par_rate": 0.03008377,
     "pv01": -242.6096109829,
     "forward_pv01": -242.6096109829,
-    "dv01": 244.12,
+    "dv01": -244.12,
     "gamma": 0.02
   },
   "tolerances": {

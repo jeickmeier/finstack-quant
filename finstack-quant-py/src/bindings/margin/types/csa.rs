@@ -508,6 +508,13 @@ impl PyOtcMarginSpec {
         }
     }
 
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "OtcMarginSpec.with_counterparty_id")]
+    fn with_counterparty_id(&self, counterparty_id: &str) -> Self {
+        Self {
+            inner: self.inner.clone().with_counterparty_id(counterparty_id),
+        }
+    }
+
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "OtcMarginSpec.validate")]
     fn validate(&self) -> PyResult<()> {
         self.inner.validate().map_err(core_to_py)

@@ -55,6 +55,11 @@ fn loan() -> TermLoan {
     loan.calendar_id = None;
     loan.amortization = AmortizationSpec::None;
     loan.upfront_fee = Some(UpfrontFee::Amount(usd(200_000)));
+    loan.oid_eir = Some(
+        finstack_quant_valuations::instruments::fixed_income::loan_terms::OidEirSpec {
+            include_fees: true,
+        },
+    );
     loan
 }
 
@@ -239,6 +244,11 @@ fn a_revolver_spreads_its_fee_evenly_and_a_repayment_writes_nothing_off() {
         upfront_fee: Some(UpfrontFee::Amount(usd(100_000))),
         ..RevolvingCreditFees::flat(0.0, 0.0, 0.0).expect("no running fees")
     };
+    revolver.oid_eir = Some(
+        finstack_quant_valuations::instruments::fixed_income::loan_terms::OidEirSpec {
+            include_fees: true,
+        },
+    );
     revolver.lc = None;
     let cs = run(
         "RCF",

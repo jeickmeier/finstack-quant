@@ -135,6 +135,7 @@ def build_range_accrual() -> dict[str, Any]:
                     "SPX-VOL-QL",
                     VOL,
                     strikes=[50.0, LOWER_BOUND, SPOT, UPPER_BOUND, 150.0],
+                    expiries=[0.20, 0.25, 1.0, 2.0],
                     reference_date=VALUATION_DATE,
                 )
             ],

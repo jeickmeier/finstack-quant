@@ -692,7 +692,7 @@ fn price_instrument_cms_spread_option_static_replication() {
         &cms_spread_option_json(),
         &cms_spread_market_context_json(),
         "2025-01-01",
-        "static_replication",
+        "cms_spread_lognormal",
     );
     assert!(amount_from_result(&parsed) > 0.0);
     assert!(

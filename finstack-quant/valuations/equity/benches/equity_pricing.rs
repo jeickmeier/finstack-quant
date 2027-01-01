@@ -173,9 +173,9 @@ fn create_equity_market_at(base: Date) -> MarketContext {
 
     let vol_surface = VolSurface::from_grid(
         "SPX",
-        &[0.25, 0.5, 1.0, 2.0, 3.0, 5.0],
+        &[1.0 / 365.0, 0.25, 0.5, 1.0, 2.0, 3.0, 5.0],
         &[4500.0, 4800.0, 5000.0, 5200.0, 5500.0],
-        &[0.28; 30],
+        &[0.28; 35],
         VolGridOpts {
             secondary_axis: VolSurfaceAxis::Strike,
             quote_type: VolQuoteType::BlackLognormal,
@@ -439,11 +439,12 @@ fn variance_strip_market(last_strike: i32) -> MarketContext {
     let strikes: Vec<_> = (1066..=last_strike).map(f64::from).collect();
     let row = vec![0.28; strikes.len()];
     let surface = VolSurface::builder("SPX")
-        .expiries(&[0.25, 0.5])
+        .expiries(&[1.0 / 365.0, 0.25, 0.5])
         .secondary_values(&strikes)
         .secondary_axis(VolSurfaceAxis::Strike)
         .quote_type(VolQuoteType::BlackLognormal)
         .interpolation_mode(VolInterpolationMode::Vol)
+        .row(&row)
         .row(&row)
         .row(&row)
         .build()

@@ -77,7 +77,9 @@ def black_call(forward: float, strike: float, time: float, vol: float) -> float:
     return forward * norm_cdf(d1) - strike * norm_cdf(d2)
 
 
-def reference_swap(spec: dict, valuation: ql.Date, shift: float) -> tuple[float, ql.Date, ql.Date, list[tuple[float, float]], float]:
+def reference_swap(
+    spec: dict, valuation: ql.Date, shift: float
+) -> tuple[float, ql.Date, ql.Date, list[tuple[float, float]], float]:
     """Return ``(forward, fixing, pay, dated_fixed_periods, discount_pay)``."""
     rate = RATE + shift
 

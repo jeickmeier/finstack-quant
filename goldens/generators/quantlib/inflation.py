@@ -489,6 +489,7 @@ def _build_yoy_cap_floor(
                     volatility,
                     quote_type="normal" if normal else "black_lognormal",
                     strikes=[0.0, strike, 0.06] if normal else [0.01, strike, 0.06],
+                    expiries=[0.25, 1.0, 2.0, 3.5],
                 )
             ],
         ),

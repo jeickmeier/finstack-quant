@@ -255,9 +255,11 @@ impl TryFrom<InstrumentCashflowEnvelopeWire> for InstrumentCashflowEnvelope {
                 "cashflow envelope recovery_rate must be finite and in [0, 1], got {recovery}"
             )));
         }
+        let mut exact_native_amounts = Vec::with_capacity(wire.flows.len() + wire.recovery.len());
+        let mut can_sum_exact = wire.scenario_price_shock_decimal.is_none();
         let mut sum = NeumaierAccumulator::new();
         for row in &wire.flows {
-            row.qualified_native_pv()?;
+            let native_pv = row.qualified_native_pv()?;
             if !row.pv.is_finite() {
                 return Err(Error::Validation(format!(
                     "cashflow row pv must be finite, got {}",
@@ -270,6 +272,19 @@ impl TryFrom<InstrumentCashflowEnvelopeWire> for InstrumentCashflowEnvelope {
                 return Err(Error::Validation(format!(
                     "cashflow row fx_rate must be finite and > 0, got {fx}"
                 )));
+            }
+            if can_sum_exact {
+                if row.fx_rate.is_some() {
+                    can_sum_exact = false;
+                } else if let Some(native) = native_pv {
+                    if native.currency() == wire.currency {
+                        exact_native_amounts.push(native);
+                    } else {
+                        can_sum_exact = false;
+                    }
+                } else if row.pv != 0.0 {
+                    can_sum_exact = false;
+                }
             }
             sum.add(row.pv)?;
         }
@@ -286,9 +301,22 @@ impl TryFrom<InstrumentCashflowEnvelopeWire> for InstrumentCashflowEnvelope {
                     item.pv
                 )));
             }
+            if can_sum_exact {
+                if item.native_pv.currency() == wire.currency {
+                    exact_native_amounts.push(item.native_pv);
+                } else {
+                    can_sum_exact = false;
+                }
+            }
             sum.add(item.pv)?;
         }
-        let summed_pv = sum.get_total()?;
+        let summed_pv = if can_sum_exact {
+            Money::zero(wire.currency)
+                .checked_sum(exact_native_amounts)?
+                .amount()
+        } else {
+            sum.get_total()?
+        };
         let sum_tol = (wire.total_pv.abs() * 1e-6).max(1e-6);
         if (summed_pv - wire.total_pv).abs() > sum_tol {
             return Err(Error::Validation(format!(
@@ -1777,7 +1805,7 @@ mod tests {
             Some("-9007199254740992"),
             -9_007_199_254_740_992.0,
         );
-        let report = envelope(0.0, vec![receipt, payment]);
+        let report = envelope(0.01, vec![receipt, payment]);
         let cash = report
             .cash_amount(
                 &[CFKind::Fixed],
@@ -2206,5 +2234,31 @@ mod tests {
         let mut env_json = serde_json::to_value(envelope(0.0, vec![])).expect("serialize");
         env_json["unexpected"] = serde_json::json!(1);
         assert!(serde_json::from_value::<InstrumentCashflowEnvelope>(env_json).is_err());
+    }
+
+    #[test]
+    fn restore_sums_exact_native_pv_without_f64_cancellation() {
+        let pos = flow(
+            "2026-01-15",
+            "USD",
+            "fixed",
+            9_007_199_254_740_992.0,
+            Some(1.0),
+            Some("9007199254740992.01"),
+            9_007_199_254_740_992.0,
+        );
+        let neg = flow(
+            "2026-01-15",
+            "USD",
+            "fixed",
+            -9_007_199_254_740_992.0,
+            Some(1.0),
+            Some("-9007199254740992"),
+            -9_007_199_254_740_992.0,
+        );
+        let restored = try_envelope(0.01, vec![pos.clone(), neg.clone()])
+            .expect("exact Decimal native_pv sum preserves 0.01");
+        assert!((restored.total_pv - 0.01).abs() < 1e-12);
+        assert!(try_envelope(0.0, vec![pos, neg]).is_err());
     }
 }

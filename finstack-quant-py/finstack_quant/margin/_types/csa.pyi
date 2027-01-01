@@ -1868,6 +1868,26 @@ class OtcMarginSpec(_FactoryOnly):
         """
         ...
 
+    def with_counterparty_id(self, counterparty_id: str) -> OtcMarginSpec:
+        """Copy the trade's terms with an explicit counterparty identifier.
+
+        Parameters
+        ----------
+        counterparty_id : str
+            Non-empty counterparty identifier distinct from the CSA agreement ID.
+
+        Returns
+        -------
+        OtcMarginSpec
+            Independent copy with the assigned counterparty identifier.
+
+        Notes
+        -----
+        This method does not raise; blank identifiers are rejected by
+        ``validate``.
+        """
+        ...
+
     def validate(self) -> None:
         """Validate CSA terms and their compatibility with clearing status.
 

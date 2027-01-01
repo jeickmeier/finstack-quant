@@ -445,7 +445,9 @@ class RealEstateAsset(_FactoryOnly):
         Returns
         -------
         Money | None
-            Terminal NOI in the asset currency, or ``None`` to project from the last scheduled NOI.
+            Terminal NOI in the asset currency, or ``None`` when no explicit
+            terminal NOI is set. Required when ``terminal_cap_rate`` is set and
+            ``sale_price`` is absent.
 
         Notes
         -----
@@ -818,7 +820,8 @@ class RealEstateAssetBuilder(_FactoryOnly):
         Parameters
         ----------
         value : Money | None
-            Terminal NOI in the asset currency, or ``None`` to project from the last scheduled NOI.
+            Terminal NOI in the asset currency, or ``None`` to clear it. Required
+            when ``terminal_cap_rate`` is set and ``sale_price`` is absent.
 
         Returns
         -------

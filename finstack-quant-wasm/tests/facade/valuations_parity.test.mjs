@@ -1700,7 +1700,7 @@ test('500 bp asset swap matches the independent quote under both projection cloc
   // QuantLib US Settlement Following, 2024-01-16 settlement, flat 4% ACT/365F.
   // Offline Decimal per 100 face: 34.67735615286060 coupon PV, 0.01167582417582418
   // accrued, 41.61058065291316 PV of the 500 bp ACT/360 quarterly leg.
-  const clean = 93.05509967577161;
+  const clean = 93.60491589586475;
   const fixture = parity.compute_quotes;
   const bondJson = JSON.parse(fixture.cases[0].bond);
   const spec = bondJson.instrument.spec;

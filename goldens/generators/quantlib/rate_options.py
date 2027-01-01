@@ -124,7 +124,7 @@ def _build_optionlet_fixture(
     expected = {
         "dv01": central_difference(price_with_rates, 0.0),
         "npv": optionlet.NPV(),
-        "vega": optionlet.vega() * 0.01,
+        "vega": optionlet.vega() * (0.0001 if normal else 0.01),
     }
     model_name = "Bachelier" if normal else "Black-76"
     reason = (
@@ -330,7 +330,7 @@ def build_black_cap() -> dict[str, Any]:
             product="black_cap",
         ),
         "kind": "pricing",
-        "model": "normal" if normal else "black76",
+        "model": "black76",
         "market": market_snapshot(
             [
                 flat_discount_curve("USD-OIS", discount_rate),

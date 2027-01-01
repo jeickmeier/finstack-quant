@@ -1682,6 +1682,14 @@
           "oid_eir": null,
           "call_schedule": null,
           "settlement_days": 2,
+          "instrument_pricing_overrides": {
+            "model_config": {
+              "hw1f_sigma": 0.0,
+              "hazard_sigma": 0.0,
+              "hw1f_mean_reversion": 0.0,
+              "hazard_mean_reversion": 0.0
+            }
+          },
           "attributes": {}
         }
       }

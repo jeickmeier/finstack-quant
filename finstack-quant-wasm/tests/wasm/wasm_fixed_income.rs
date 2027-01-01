@@ -96,6 +96,14 @@ fn explicit_credit_bond_json(
     spec["id"] = serde_json::json!(id);
     spec["credit_curve_id"] = serde_json::json!("ACME-HZD");
     spec["settlement_days"] = serde_json::json!(0);
+    spec["instrument_pricing_overrides"] = serde_json::json!({
+        "model_config": {
+            "hw1f_mean_reversion": 0.0,
+            "hw1f_sigma": 0.0,
+            "hazard_mean_reversion": 0.0,
+            "hazard_sigma": 0.0,
+        }
+    });
 
     if call_price_pct.is_some() || put_price_pct.is_some() {
         let calls = call_price_pct
@@ -278,7 +286,7 @@ fn rates_credit_values_bond_call_and_put_rights() {
     let mut tree_document: serde_json::Value =
         serde_json::from_str(&callable_json).expect("callable bond JSON");
     tree_document["instrument"]["spec"]["instrument_pricing_overrides"] = serde_json::json!({
-        "model_config": {"hw1f_mean_reversion": 0.03, "hw1f_sigma": 0.01}
+        "model_config": {"tree_model": "hull_white", "hw1f_mean_reversion": 0.03, "hw1f_sigma": 0.01}
     });
     let tree = price(&tree_document.to_string(), &market, "tree");
 
@@ -318,6 +326,9 @@ fn stochastic_rates_credit_result_exports_full_width_seed_as_decimal_string() {
         serde_json::from_str(&explicit_credit_bond_json(id, None, None)).unwrap();
     instrument["instrument"]["spec"]["instrument_pricing_overrides"] = serde_json::json!({
         "model_config": {
+            "hw1f_mean_reversion": 0.0,
+            "hw1f_sigma": 0.0,
+            "hazard_mean_reversion": 0.0,
             "hazard_sigma": 0.01,
             "mc_paths": 2,
             "tree_steps": 4

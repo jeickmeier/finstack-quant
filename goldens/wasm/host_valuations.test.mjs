@@ -81,6 +81,8 @@ for (const endDate of ['2024-04-02', '2025-01-02']) {
       const { spec } = f.instrument.instrument;
       f.as_of = spec.closing_date = '2024-01-02';
       spec.first_payment_date = '2024-04-02';
+      spec.loss_recognition = 'at_default';
+      spec.loss_allocation = 'par_preserving';
       spec.maturity = spec.pool.assets[0].maturity = endDate;
       spec.prepayment_spec = { cpr: 0.36, curve: 'constant' };
       spec.default_spec = { cdr: 0, curve: 'constant' };
@@ -92,6 +94,17 @@ for (const endDate of ['2024-04-02', '2025-01-02']) {
       spec.pool.reinvestment_period = {
         end: endDate,
         is_active: true,
+        ...(maxPrice >= 100
+          ? {
+              assumptions: {
+                spread_bp: 500,
+                price_pct: 100,
+                maturity_months: 60,
+                forward_curve_id: null,
+                all_in_floor_bp: null,
+              },
+            }
+          : {}),
         criteria: { max_price_pct: maxPrice, min_yield: minYield },
       };
       // Without discounting, the price is the sum of the cash.

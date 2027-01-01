@@ -115,9 +115,10 @@ def test_asset_swap_quote_uses_index_accrual_across_projection_clocks() -> None:
     # Independent QuantLib US Settlement schedule from 16 Jan 2025.
     # Coupon PV 31.80276669959578, floating PV 38.15279199741658 at
     # 500bp over zero, ACT/360 cash accrual, 4% ACT/365F discounting.
+    # Market ASW (Decision #2): P_clean = PV_bond / (DF(T) + PV_float) - AI.
     for clock in ("act_360", "act_365f"):
         market = MARKET.copy().insert(ForwardCurve.flat("PROJECTION", AS_OF, 0.0, clock))
         spread = compute_quotes(bond, market, AS_OF, {"asw_market": 0.05})
-        assert spread.clean_price_pct == pytest.approx(93.6382343706875, abs=1e-10)
-        quoted = compute_quotes(bond, market, AS_OF, {"clean_price_pct": 93.6382343706875})
+        assert spread.clean_price_pct == pytest.approx(94.10302060057026, abs=1e-10)
+        quoted = compute_quotes(bond, market, AS_OF, {"clean_price_pct": 94.10302060057026})
         assert quoted.asw_market == pytest.approx(0.05, abs=1e-10)

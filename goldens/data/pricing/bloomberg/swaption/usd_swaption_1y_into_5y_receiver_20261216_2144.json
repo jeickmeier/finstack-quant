@@ -677,7 +677,12 @@
             "screen_vcub_5pct_1y_5y_bp": "103.94"
           }
         },
-        "settlement": "cash"
+        "settlement": "cash",
+        "metric_pricing_overrides": {
+          "bump_config": {
+            "rate_bump_bp": 10.0
+          }
+        }
       }
     }
   },

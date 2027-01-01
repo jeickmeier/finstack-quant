@@ -359,8 +359,8 @@ fn canonical_negative_debt_coupons_are_income() {
 
 #[test]
 fn unmodeled_rate_option_schedule_is_rejected_explicitly() {
-    let option = finstack_quant_valuations::instruments::rates::cap_floor::CapFloor::example()
-        .expect("canonical cap/floor fixture");
+    let option = finstack_quant_valuations::instruments::rates::swaption::Swaption::example()
+        .expect("canonical swaption fixture");
     let as_of = date!(2025 - 01 - 01);
     let period = build_periods("2025..2025", None)
         .expect("annual period")
@@ -376,13 +376,14 @@ fn unmodeled_rate_option_schedule_is_rejected_explicitly() {
     )
     .expect_err("unmodeled contingent payouts must not appear as zero income");
     assert!(
-        error
-            .to_string()
-            .contains("unsupported cashflow schedule for unmodeled payoff")
+        error.to_string().contains(
+            "no fixed contractual cashflow schedule before exercise and settlement determination"
+        ),
+        "unexpected error: {error}"
     );
     let model = {
         let mut model_builder = ModelBuilder::new("placeholder-option");
-        model_builder.add_debt("OPTION", FinancialStatementInstrument::CapFloor(option));
+        model_builder.add_debt("OPTION", FinancialStatementInstrument::Swaption(option));
         model_builder
             .periods("2025..2025", None)
             .expect("annual period");
@@ -397,9 +398,10 @@ fn unmodeled_rate_option_schedule_is_rejected_explicitly() {
         )
         .expect_err("runtime must reject the unsupported payoff too");
     assert!(
-        error
-            .to_string()
-            .contains("unsupported cashflow schedule for unmodeled payoff")
+        error.to_string().contains(
+            "no fixed contractual cashflow schedule before exercise and settlement determination"
+        ),
+        "unexpected error: {error}"
     );
 }
 

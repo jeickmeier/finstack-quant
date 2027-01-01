@@ -1,7 +1,7 @@
 {
   "expected": {
-    "dv01": 221.98635695793473,
-    "npv": 12114.297099267336
+    "dv01": 233.47413418185806,
+    "npv": 13980.558152559648
   },
   "instrument": {
     "instrument": {
@@ -47,7 +47,11 @@
           "count": 3,
           "unit": "months"
         },
-        "vol_surface_id": "USD-CMS10Y-VOL"
+        "vol_surface_id": "USD-CMS10Y-VOL",
+        "replication_support": {
+          "lower": 0.0005,
+          "upper": 0.5
+        }
       },
       "type": "cms_option"
     },
@@ -170,12 +174,12 @@
   "schema": "finstack_quant.golden/1",
   "tolerances": {
     "dv01": {
-      "abs": 0.20564391339900756,
-      "tolerance_reason": "Convention gap, predicted -0.0978 by an independent integral: Finstack normalizes the replication by E[h(S)] and takes the payment-delay exponent as m x Act/365F years, QuantLib by h(F) and in fixed-leg periods. Band is twice the prediction plus 0.01 for QuantLib's integration precision."
+      "rel": 1e-07,
+      "tolerance_reason": "Independent Python Rec 12 finite-support piecewise-linear call-price chord law (Decision #18A / #20A) central +/-1bp difference with volatility and support fixed; tight 1e-7 relative tolerance covers rounding only."
     },
     "npv": {
-      "abs": 9.444202793259224,
-      "tolerance_reason": "Convention gap, predicted -4.7171 by an independent integral: Finstack normalizes the replication by E[h(S)] and takes the payment-delay exponent as m x Act/365F years, QuantLib by h(F) and in fixed-leg periods. Band is twice the prediction plus 0.01 for QuantLib's integration precision."
+      "rel": 1e-07,
+      "tolerance_reason": "Independent Python Rec 12 finite-support piecewise-linear call-price chord law (Decision #18A / #20A) over the fixture's 11 quoted strikes with exact discrete atom masses and dated flat-yield payment weights; tight 1e-7 relative tolerance covers rounding only."
     }
   }
 }

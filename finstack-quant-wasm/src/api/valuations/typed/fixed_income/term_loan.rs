@@ -342,9 +342,11 @@ impl JsOidSchedule {
     /// @param opening - Opening unamortized balance carried into `start`, net of prior write-offs.
     /// @param start - Inclusive ISO-8601 start date of the interval.
     /// @param end - Exclusive ISO-8601 end date of the interval.
-    /// @returns Object with `paid` and `closing` `Money` wire values (`{ paid: Money; closing: Money }`).
+    /// @returns Object with `paid` and `closing` `Money` wire values (`{ paid: { amount: string; currency: Currency }; closing: { amount: string; currency: Currency } }`).
     /// @throws Error - Throws with kind `validation` if a date is malformed, currencies mismatch, or an amount is not representable.
-    #[wasm_bindgen(unchecked_return_type = "{ paid: Money; closing: Money }")]
+    #[wasm_bindgen(
+        unchecked_return_type = "{ paid: generated.valuations.Money; closing: generated.valuations.Money }"
+    )]
     pub fn roll(
         &self,
         opening: &JsMoney,

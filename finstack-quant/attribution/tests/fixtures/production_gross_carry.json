@@ -41,7 +41,13 @@
         "settlement_days": 1,
         "ex_coupon_days": 0,
         "ex_coupon_calendar_id": "usny",
-        "repo_curve_id": "USD-REPO"
+        "repo_curve_id": "USD-REPO",
+        "metric_pricing_overrides": {
+          "carry_funding_amount": {
+            "amount": "1018250.696060391",
+            "currency": "USD"
+          }
+        }
       }
     }
   },

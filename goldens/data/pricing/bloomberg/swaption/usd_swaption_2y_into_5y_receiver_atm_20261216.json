@@ -542,7 +542,12 @@
             "screen_theta_1day": "-129.47"
           }
         },
-        "settlement": "cash"
+        "settlement": "cash",
+        "metric_pricing_overrides": {
+          "bump_config": {
+            "rate_bump_bp": 10.0
+          }
+        }
       }
     }
   },

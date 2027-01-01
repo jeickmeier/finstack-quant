@@ -54,7 +54,8 @@
             "hw1f_sigma": 0.01,
             "oas_quote_compounding": "continuous",
             "tree_discount_curve_id": "USD-OIS",
-            "tree_steps": 200
+            "tree_steps": 200,
+            "tree_model": "hull_white"
           }
         },
         "issue_date": "2026-04-30",

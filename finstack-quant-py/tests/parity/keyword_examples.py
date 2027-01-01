@@ -544,6 +544,10 @@ def _margin(calls: _Calls) -> None:
         margin.OtcMarginSpec.bilateral_simm(csa).with_simm_credit_classification,
         margin.SimmCreditClassification.non_qualifying(),
     )
+    calls(
+        margin.OtcMarginSpec.bilateral_simm(csa).with_counterparty_id,
+        "DEALER",
+    )
     calls(margin.OtcMarginSpec.usd_bilateral, "USD-OIS")
     calls(margin.SimmCalculator().with_mpor, 20)
     calls(margin.MarginFundingSpread.flat, 50.0)

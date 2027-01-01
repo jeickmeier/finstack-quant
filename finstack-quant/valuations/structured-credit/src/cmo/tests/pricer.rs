@@ -803,11 +803,13 @@ mod rate_risk_rebuild_tests {
     fn cmo_dv01_shifts_the_collateral_speed() {
         let cmo = AgencyCmo::example().expect("cmo");
         // Offline sequential Class A ledger including December's in-flight
-        // payment, January 2024 being PSA month 1 (.plans/notebook-analyst-remediation/psa-references/t_cmo_prices.py).
-        // At 4% ±1 bp the 100 PSA speed halves per +100 bp. The
-        // signed central USD move differs from static PSA (−10,838.25).
+        // payment, January 2024 being PSA month 1. At 4% ±1 bp the monthly SMM
+        // derived from 100 PSA halves per +100 bp (matching
+        // `mc_oas::rate_adjusted_smm`). Independently verified with QuantLib
+        // USNY calendar against static PSA (−10,838.25) and old PSA-space
+        // scaling (−13,549.291349466890).
         let actual = dv01(&cmo);
-        let expected = -13_549.291_349_437_088_f64;
+        let expected = -13_474.414_264_794_439_f64;
         assert!(
             (actual - expected).abs() < 1e-6 * expected.abs(),
             "DV01 {actual} vs {expected}"

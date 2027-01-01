@@ -16,10 +16,23 @@ from tests.tests_typed_helpers import CASES, pricing_inputs, pricing_source
 
 
 @pytest.mark.parametrize("kind", ["agency_tba", "bond_future", "composite"])
-@pytest.mark.parametrize("metric", ["carry_total", "coupon_income", "funding_cost", "pull_to_par", "roll_down"])
+@pytest.mark.parametrize("metric", ["carry_total", "coupon_income", "funding_cost"])
 def test_direct_carry(kind: str, metric: str) -> None:
     result = price_instrument(*pricing_inputs(kind), [metric])
     assert math.isfinite(result[metric])
+
+
+@pytest.mark.parametrize("kind", ["agency_tba", "bond_future"])
+@pytest.mark.parametrize("metric", ["pull_to_par", "roll_down"])
+def test_direct_carry_partitions(kind: str, metric: str) -> None:
+    result = price_instrument(*pricing_inputs(kind), [metric])
+    assert math.isfinite(result[metric])
+
+
+@pytest.mark.parametrize("metric", ["pull_to_par", "roll_down"])
+def test_composite_equity_legs_omit_carry_partitions(metric: str) -> None:
+    with pytest.raises(KeyError, match=metric):
+        price_instrument(*pricing_inputs("composite"), [metric])
 
 
 @pytest.mark.parametrize("kind", ["agency_tba", "cap_floor", "cds_option", "composite"])
@@ -110,9 +123,9 @@ def _breakeven(args: tuple[dict, MarketContext, str, str], target: str) -> Valua
     ("kind", "target", "sensitivity", "unit", "risk", "carry", "breakeven"),
     [
         # Offline 100 PSA pool, 4.5% WAC, 25-day delay, settlement month as PSA
-        # month 1. Parallel 1bp shocks include the PSA half-life of 100bp on the
-        # refinancing rate (.plans/notebook-analyst-remediation/psa-references/t_tba_catalogue.py).
-        ("agency_tba", "ytm", "dv01", "basis_points", -6790.466062347405, 74.46277423202991, 0.010965782546932984),
+        # month 1. Parallel 1bp shocks include SMM-space PSA half-life sensitivity
+        # (matching mc_oas::rate_adjusted_smm).
+        ("agency_tba", "ytm", "dv01", "basis_points", -6843.542001716793, 74.46277423202991, 0.010880736059385627),
         # QuantLib US Government Bond dates, forward at 22 Sep 2025, cheapest of the example's two
         # notes: the 3-7/8s of August 2033 at a conversion factor of 0.8698
         # (.plans/notebook-analyst-remediation/o4-references/bond_future_catalogue_case.py).

@@ -184,7 +184,7 @@ def _compute_quotes_case() -> dict[str, Any]:
     market.insert_series(ScalarTimeSeries("FIXING:USD-SOFR-3M", [(datetime.date(2024, 1, 11), 0.03)], "step", "error"))
     callable_spec = json.loads(ins.Bond.example_callable().to_json())
     callable_spec["instrument"]["spec"]["instrument_pricing_overrides"] = {
-        "model_config": {"hw1f_mean_reversion": 0.03, "hw1f_sigma": 0.01}
+        "model_config": {"tree_model": "hull_white", "hw1f_mean_reversion": 0.03, "hw1f_sigma": 0.01}
     }
     bullet_json = ins.Bond.example().to_json()
     callable_json = json.dumps(callable_spec)
@@ -508,7 +508,7 @@ def build_cases() -> dict[str, Any]:
         VolSurface(
             "TECH-VOL",
             [0.25, 1.0, 5.0],
-            [20.0, 40.0, 60.0],
+            [20.0, 40.0, 40_000.0],
             [[0.3, 0.3, 0.3]] * 3,
             secondary_axis="strike",
             quote_type="black_lognormal",

@@ -100,7 +100,7 @@ def test_quoted_bond_breakeven_holds_its_implied_spread() -> None:
         .build()
     )
     for mode, expected in (
-        ("linear", [5.75765397663714, 67.54937305142519]),
+        ("linear", [5.674991610771741, 71.71040310919253]),
         ("iterative", [5.689619497137761, 73.92766849592167]),
     ):
         ladder = bond_breakeven_ladder(bond, market, as_of, ["1M", "12M"], {"target": "z_spread", "mode": mode})

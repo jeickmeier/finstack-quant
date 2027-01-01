@@ -263,7 +263,12 @@ fn zero_shock_roll_and_horizon_match_theta_across_fixed_instruments() {
     let range_market = MarketContext::new()
         .insert(flat_disc("USD-OIS", as_of, 0.96))
         .expect("disc")
-        .insert_surface(flat_vol_surface("SPX-VOL", as_of, &[0.25, 1.0, 2.0], 0.20))
+        .insert_surface(flat_vol_surface(
+            "SPX-VOL",
+            as_of,
+            &[1.0 / 365.0, 0.25, 1.0, 2.0],
+            0.20,
+        ))
         .insert_price(
             "SPX-SPOT",
             MarketScalar::price(Money::new(100.0, Currency::USD).expect("spot")),
@@ -280,7 +285,12 @@ fn zero_shock_roll_and_horizon_match_theta_across_fixed_instruments() {
     let vs_market = MarketContext::new()
         .insert(flat_disc("USD-OIS", as_of, 0.96))
         .expect("disc")
-        .insert_surface(flat_vol_surface("SPX-VOL", as_of, &[0.25, 1.0, 2.0], 0.20))
+        .insert_surface(flat_vol_surface(
+            "SPX-VOL",
+            as_of,
+            &[1.0 / 365.0, 0.25, 1.0, 2.0],
+            0.20,
+        ))
         .insert_price(
             "SPX",
             MarketScalar::price(Money::new(100.0, Currency::USD).expect("spot")),
@@ -381,11 +391,8 @@ fn zero_shock_roll_and_horizon_match_theta_across_fixed_instruments() {
         ));
     assert_theta_parity("revolving_credit_6m", revolver, &rc_market, as_of, "6M");
 
-    // 7. EquityFuture crossing last_trading_date and landing on settlement_date.
-    // Offline control: theta_observed_state freezes settlement_price at
-    // fair_price(ltd_market, last_trading_date = 2024-06-28, 3 days before settlement):
-    // 2 * 50 * (4800 / 0.96^(3/365) - 4800) - 2 * 50 * (4800 / 0.96^(182/365) - 4800)
-    // = -9709.47578687128.
+    // 7. EquityFuture crossing last_trading_date without settlement_price is rejected explicitly
+    // (no fabricated lock-in mark), matching theta_observed_state returning Ok(None).
     let eq_fut = EquityFuture::builder()
         .id(InstrumentId::new("ES-FUT-PARITY"))
         .underlying_ticker("SPX".to_string())
@@ -414,75 +421,67 @@ fn zero_shock_roll_and_horizon_match_theta_across_fixed_instruments() {
             "SPX-SPOT",
             MarketScalar::price(Money::new(4800.0, Currency::USD).expect("spot")),
         );
-    let eq_fut_expected = -9709.47578687128;
-    let eq_fut_theta = valuation_theta(&eq_fut, &eq_fut_market, as_of, "6M");
+    let mut eq_fut_opts = eq_fut.clone();
+    eq_fut_opts.metric_pricing_overrides.theta_period = Some(Tenor::parse("6M").expect("tenor"));
+    let theta_err = eq_fut_opts
+        .price_with_metrics(
+            &eq_fut_market,
+            as_of,
+            &[MetricId::Theta],
+            PricingOptions::default(),
+        )
+        .expect_err("crossing last_trading_date without settlement_price must fail")
+        .to_string();
     assert!(
-        (eq_fut_theta - eq_fut_expected).abs() < 1e-5,
-        "equity_future_6m theta {eq_fut_theta} vs offline {eq_fut_expected}"
+        theta_err.contains("requires settlement_price after last_trading_date"),
+        "unexpected equity_future_6m theta error: {theta_err}"
     );
-    assert_roll_carry(
-        "equity_future_6m",
-        Arc::new(eq_fut),
+    let mut eq_roll_market = eq_fut_market.clone();
+    let mut eq_portfolio: Vec<Box<dyn Instrument>> = vec![Box::new(eq_fut)];
+    let eq_report = apply_roll(&mut eq_roll_market, as_of, "6M", &mut eq_portfolio);
+    assert_eq!(eq_report.failed_instruments.len(), 1);
+    assert!(
+        eq_report.failed_instruments[0]
+            .1
+            .contains("requires settlement_price after last_trading_date"),
+        "unexpected equity_future_6m roll error: {:?}",
+        eq_report.failed_instruments
+    );
+
+    // Live EquityFuture expiring after the 6M roll maintains Theta == TimeRollForward parity.
+    let eq_fut_live = Arc::new(
+        EquityFuture::builder()
+            .id(InstrumentId::new("ES-FUT-LIVE"))
+            .underlying_ticker("SPX".to_string())
+            .underlying_currency(Currency::USD)
+            .terms(
+                ListedFutureTerms::new(
+                    2.0,
+                    50.0,
+                    Currency::USD,
+                    4800.0,
+                    date!(2024 - 09 - 20),
+                    date!(2024 - 09 - 23),
+                    Position::Long,
+                )
+                .expect("terms"),
+            )
+            .spot_id("SPX-SPOT".into())
+            .discount_curve_id(CurveId::new("USD-OIS"))
+            .attributes(Attributes::new())
+            .build()
+            .expect("live equity future"),
+    );
+    assert_theta_parity(
+        "equity_future_live_6m",
+        eq_fut_live,
         &eq_fut_market,
         as_of,
         "6M",
-        eq_fut_expected,
     );
 
-    // Post-settlement EquityFuture: Theta and TimeRollForward both cap at settlement_date.
-    // Offline control: lock-in on last_trading_date = 2024-03-15 (3 days before 2024-03-18):
-    // 2 * 50 * (4800 / 0.96^(3/365) - 4800) - 2 * 50 * (4800 / 0.96^(77/365) - 4800)
-    // = -3990.4183671123974.
-    let eq_fut_capped = EquityFuture::builder()
-        .id(InstrumentId::new("ES-FUT-CAPPED"))
-        .underlying_ticker("SPX".to_string())
-        .underlying_currency(Currency::USD)
-        .terms(
-            ListedFutureTerms::new(
-                2.0,
-                50.0,
-                Currency::USD,
-                4800.0,
-                date!(2024 - 03 - 15),
-                date!(2024 - 03 - 18),
-                Position::Long,
-            )
-            .expect("terms"),
-        )
-        .spot_id("SPX-SPOT".into())
-        .discount_curve_id(CurveId::new("USD-OIS"))
-        .attributes(Attributes::new())
-        .build()
-        .expect("capped equity future");
-    let capped_expected = -3990.4183671123974;
-    let capped_theta = valuation_theta(&eq_fut_capped, &eq_fut_market, as_of, "6M");
-    assert!(
-        (capped_theta - capped_expected).abs() < 1e-5,
-        "equity_future_capped_6m theta {capped_theta} vs offline {capped_expected}"
-    );
-    let mut capped_roll_market = eq_fut_market;
-    let mut capped_portfolio: Vec<Box<dyn Instrument>> = vec![Box::new(eq_fut_capped)];
-    let capped_report = apply_roll(&mut capped_roll_market, as_of, "6M", &mut capped_portfolio);
-    assert!(
-        capped_report.failed_instruments.is_empty(),
-        "equity_future_capped_6m: {:?}",
-        capped_report.failed_instruments
-    );
-    let capped_carry = capped_report
-        .instrument_carry
-        .iter()
-        .find(|(id, _)| id == "ES-FUT-CAPPED")
-        .map(|(_, m)| m.amount())
-        .expect("equity_future_capped_6m: missing carry row");
-    assert!(
-        (capped_carry - capped_expected).abs() < 1e-5,
-        "equity_future_capped_6m: time roll carry {capped_carry} != offline {capped_expected}"
-    );
-
-    // 8. VolatilityIndexFuture crossing last_trading_date and landing on settlement_date.
-    // Offline control: theta_observed_state freezes settlement_price at the opening
-    // mark_price(market, as_of) when crossing settlement_date, so terminal PV equals
-    // opening PV and carry is exactly 0.0.
+    // 8. VolatilityIndexFuture crossing settlement_date without settlement_price is rejected
+    // explicitly (no fabricated SOQ lock-in mark).
     let vix_fut = VolatilityIndexFuture::builder()
         .id(InstrumentId::new("VIX-FUT-PARITY"))
         .terms(
@@ -511,19 +510,60 @@ fn zero_shock_roll_and_horizon_match_theta_across_fixed_instruments() {
         .build()
         .expect("vix curve");
     let vix_market = MarketContext::new().insert(vix_curve).expect("vix market");
-    let vix_expected = 0.0;
-    let vix_theta = valuation_theta(&vix_fut, &vix_market, as_of, "6M");
+    let mut vix_opts = vix_fut.clone();
+    vix_opts.metric_pricing_overrides.theta_period = Some(Tenor::parse("6M").expect("tenor"));
+    let vix_theta_err = vix_opts
+        .price_with_metrics(
+            &vix_market,
+            as_of,
+            &[MetricId::Theta],
+            PricingOptions::default(),
+        )
+        .expect_err("crossing settlement_date without settlement_price must fail")
+        .to_string();
     assert!(
-        (vix_theta - vix_expected).abs() < 1e-5,
-        "vol_index_future_6m theta {vix_theta} vs offline {vix_expected}"
+        vix_theta_err.contains("requires terms.settlement_price on settlement date"),
+        "unexpected vol_index_future_6m theta error: {vix_theta_err}"
     );
-    assert_roll_carry(
-        "vol_index_future_6m",
-        Arc::new(vix_fut),
+    let mut vix_roll_market = vix_market.clone();
+    let mut vix_portfolio: Vec<Box<dyn Instrument>> = vec![Box::new(vix_fut)];
+    let vix_report = apply_roll(&mut vix_roll_market, as_of, "6M", &mut vix_portfolio);
+    assert_eq!(vix_report.failed_instruments.len(), 1);
+    assert!(
+        vix_report.failed_instruments[0]
+            .1
+            .contains("requires terms.settlement_price on settlement date"),
+        "unexpected vol_index_future_6m roll error: {:?}",
+        vix_report.failed_instruments
+    );
+
+    // Live VolatilityIndexFuture expiring after the 6M roll maintains Theta == TimeRollForward parity.
+    let vix_fut_live = Arc::new(
+        VolatilityIndexFuture::builder()
+            .id(InstrumentId::new("VIX-FUT-LIVE"))
+            .terms(
+                ListedFutureTerms::new(
+                    5.0,
+                    1000.0,
+                    Currency::USD,
+                    18.0,
+                    date!(2024 - 09 - 20),
+                    date!(2024 - 09 - 23),
+                    Position::Long,
+                )
+                .expect("terms"),
+            )
+            .vol_index_curve_id(CurveId::new("VIX"))
+            .attributes(Attributes::new())
+            .build()
+            .expect("live vix future"),
+    );
+    assert_theta_parity(
+        "vol_index_future_live_6m",
+        vix_fut_live,
         &vix_market,
         as_of,
         "6M",
-        vix_expected,
     );
 
     // 9. Swaption with a 2D VolSurface rolled inside expiry.
@@ -647,7 +687,7 @@ fn portfolio_time_roll_handles_scheduleless_instruments_per_instrument() {
         .terms(
             ListedFutureTerms::new(
                 1.0,
-                1000.0,
+                10000.0,
                 Currency::USD,
                 105.0,
                 date!(2025 - 06 - 20),
@@ -663,6 +703,7 @@ fn portfolio_time_roll_handles_scheduleless_instruments_per_instrument() {
             conversion_factor: 0.85,
         }])
         .discount_curve_id(CurveId::new("USD-OIS"))
+        .repo_curve_id(CurveId::new("USD-OIS"))
         .attributes(Attributes::new())
         .build()
         .expect("pre bond future");
@@ -672,7 +713,7 @@ fn portfolio_time_roll_handles_scheduleless_instruments_per_instrument() {
         .terms(
             ListedFutureTerms::new(
                 1.0,
-                1000.0,
+                10000.0,
                 Currency::USD,
                 105.0,
                 date!(2025 - 03 - 20),
@@ -688,6 +729,7 @@ fn portfolio_time_roll_handles_scheduleless_instruments_per_instrument() {
             conversion_factor: 0.85,
         }])
         .discount_curve_id(CurveId::new("USD-OIS"))
+        .repo_curve_id(CurveId::new("USD-OIS"))
         .attributes(Attributes::new())
         .build()
         .expect("post bond future");
@@ -731,9 +773,9 @@ fn portfolio_time_roll_handles_scheduleless_instruments_per_instrument() {
     );
     assert_eq!(report.failed_instruments[0].0, "TY-POST");
     assert!(
-        report.failed_instruments[0]
-            .1
-            .contains("theta horizon reaches physical delivery"),
+        report.failed_instruments[0].1.contains(
+            "BondFuture physical delivery cannot be represented as a standalone cashflow schedule"
+        ),
         "{:?}",
         report.failed_instruments
     );
@@ -857,7 +899,12 @@ fn attribution_isolates_vol_shock_without_masking_on_rolled_instruments() {
     let range_market = MarketContext::new()
         .insert(flat_disc("USD-OIS", as_of, 0.96))
         .expect("disc")
-        .insert_surface(flat_vol_surface("SPX-VOL", as_of, &[0.25, 1.0, 2.0], 0.20))
+        .insert_surface(flat_vol_surface(
+            "SPX-VOL",
+            as_of,
+            &[1.0 / 365.0, 0.25, 1.0, 2.0],
+            0.20,
+        ))
         .insert_price(
             "SPX-SPOT",
             MarketScalar::price(Money::new(100.0, Currency::USD).expect("spot")),
@@ -1020,12 +1067,12 @@ fn variance_roll_freezes_official_information_and_settles_once() {
                 VolatilityClock::new(start, DayCount::Act365F, DayCountContextState::default())
                     .unwrap(),
             )
-            .expiries(&[0.25, 1.])
+            .expiries(&[1.0 / 365.0, 0.25, 1.])
             .secondary_values(&[50., 75., 90., 100., 110., 125., 150.])
             .secondary_axis(VolSurfaceAxis::Strike)
             .quote_type(VolQuoteType::BlackLognormal)
             .interpolation_mode(VolInterpolationMode::Vol);
-        for _ in 0..2 {
+        for _ in 0..3 {
             surface = surface.row(&[0.20; 7]);
         }
         let empty = MarketContext::new()

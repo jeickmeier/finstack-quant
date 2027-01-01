@@ -85,7 +85,10 @@ def cmo_semiannual_zspread_act365f() -> dict[str, object]:
     return {
         "description": "3-flow cash stream on flat 4% continuous ACT/365F curve, semiannual Z-spread (Decision #17 Option A).",
         "as_of": as_of.isoformat(),
-        "flows": [{"date": d.isoformat(), "amount": float(cf), "df": float(df)} for d, cf, df in zip(dates, cfs, dfs, strict=True)],
+        "flows": [
+            {"date": d.isoformat(), "amount": float(cf), "df": float(df)}
+            for d, cf, df in zip(dates, cfs, dfs, strict=True)
+        ],
         "par_pv": float(par_pv),
         "spread_at_par_pv": float(spread_zero),
         "target_95pct_pv": float(target_low),
@@ -204,7 +207,9 @@ def cmo_pac_support_3m_deal() -> dict[str, object]:
         "description": "3-month explicit-collateral Agency CMO PAC/Support deal (100k pool @ 4.5% WAC / 4.0% net, 0% PSA, flat 4% Act/365F).",
         "as_of": as_of.isoformat(),
         "flat_rate": float(rate_flat),
-        "pac_targets": [{"date": d.isoformat(), "principal": float(t)} for d, t in zip(pay_dates, pac_targets, strict=True)],
+        "pac_targets": [
+            {"date": d.isoformat(), "principal": float(t)} for d, t in zip(pay_dates, pac_targets, strict=True)
+        ],
         "pac_pv": float(pac_pv),
         "support_pv": float(sup_pv),
         "pac_flows": pac_flows,

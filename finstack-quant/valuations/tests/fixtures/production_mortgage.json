@@ -260,6 +260,7 @@
         "back_settlement_year": 2026,
         "coupon": 0.04,
         "discount_curve_id": "USD-OIS",
+        "repo_curve_id": "USD-OIS",
         "front_price": 98.5,
         "front_settlement_month": 3,
         "front_settlement_year": 2026,

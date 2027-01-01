@@ -85,9 +85,7 @@ def _build(
         else:
             df_up = _discount(expiry, RATE + 1e-4)
             df_down = _discount(expiry, RATE - 1e-4)
-            discount_dv01 = 0.5 * scale * (
-                unit_price(futures_price, df_up) - unit_price(futures_price, df_down)
-            )
+            discount_dv01 = 0.5 * scale * (unit_price(futures_price, df_up) - unit_price(futures_price, df_down))
         expected["dv01"] = delta * price_change_per_bp + discount_dv01
 
     formula = "blackFormula" if model == "black76" else "bachelierBlackFormula"

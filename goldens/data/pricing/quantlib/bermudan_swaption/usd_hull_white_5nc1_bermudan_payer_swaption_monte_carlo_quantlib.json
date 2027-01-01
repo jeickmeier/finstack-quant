@@ -72,7 +72,12 @@
           "start": "2027-04-30",
           "stub": "none"
         },
-        "vol_surface_id": "USD-SWAPTION-VOL-UNUSED"
+        "vol_surface_id": "USD-SWAPTION-VOL-UNUSED",
+        "metric_pricing_overrides": {
+          "bump_config": {
+            "rate_bump_bp": 10.0
+          }
+        }
       },
       "type": "bermudan_swaption"
     },

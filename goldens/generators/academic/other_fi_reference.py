@@ -24,9 +24,10 @@ from __future__ import annotations
 
 import argparse
 import calendar
+from datetime import date, timedelta
+import itertools
 import json
 import math
-from datetime import date, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -36,48 +37,36 @@ REGEN_CMD = "uv run --no-sync python goldens/generators/academic/other_fi_refere
 
 
 def is_usny_holiday(d: date) -> bool:
+    """Return True if ``d`` is a weekend or USNY bank holiday."""
     if d.weekday() >= 5:
         return True
-    y, m, day = d.year, d.month, d.day
+    m, day, wd = d.month, d.day, d.weekday()
     fixed = {(1, 1), (6, 19), (7, 4), (11, 11), (12, 25)}
-    if (m, day) in fixed:
-        return True
-    # Observed Friday if fixed holiday falls on Saturday; Monday if Sunday.
-    if d.weekday() == 4 and (d.month, d.day + 1) in fixed:
-        return True
-    if d.weekday() == 4 and (m, day) == (12, 31):
-        return True
-    if d.weekday() == 0 and (d.month, d.day - 1) in fixed:
-        return True
-    # MLK: 3rd Mon Jan
-    if m == 1 and d.weekday() == 0 and 15 <= day <= 21:
-        return True
-    # Presidents: 3rd Mon Feb
-    if m == 2 and d.weekday() == 0 and 15 <= day <= 21:
-        return True
-    # Memorial: last Mon May
-    if m == 5 and d.weekday() == 0 and day >= 25:
-        return True
-    # Labor: 1st Mon Sep
-    if m == 9 and d.weekday() == 0 and day <= 7:
-        return True
-    # Columbus: 2nd Mon Oct
-    if m == 10 and d.weekday() == 0 and 8 <= day <= 14:
-        return True
-    # Veterans handled above (Nov 11)
-    # Thanksgiving: 4th Thu Nov
-    if m == 11 and d.weekday() == 3 and 22 <= day <= 28:
-        return True
-    return False
+    observed = (
+        (m, day) in fixed
+        or (wd == 4 and ((m, day + 1) in fixed or (m, day) == (12, 31)))
+        or (wd == 0 and (m, day - 1) in fixed)
+    )
+    floating = (
+        (m == 1 and wd == 0 and 15 <= day <= 21)
+        or (m == 2 and wd == 0 and 15 <= day <= 21)
+        or (m == 5 and wd == 0 and day >= 25)
+        or (m == 9 and wd == 0 and day <= 7)
+        or (m == 10 and wd == 0 and 8 <= day <= 14)
+        or (m == 11 and wd == 3 and 22 <= day <= 28)
+    )
+    return observed or floating
 
 
 def following_usny(d: date) -> date:
+    """Roll ``d`` forward to the next USNY business day."""
     while is_usny_holiday(d):
         d += timedelta(days=1)
     return d
 
 
 def mod_following_weekends(d: date) -> date:
+    """Roll ``d`` with modified-following convention using weekends only."""
     orig_m = d.month
     adj = d
     while adj.weekday() >= 5:
@@ -90,6 +79,7 @@ def mod_following_weekends(d: date) -> date:
 
 
 def add_months(d: date, months: int) -> date:
+    """Add whole calendar months to ``d``, clamping to month end."""
     total = d.year * 12 + (d.month - 1) + months
     y, m0 = divmod(total, 12)
     m = m0 + 1
@@ -98,6 +88,7 @@ def add_months(d: date, months: int) -> date:
 
 
 def flat_discount_curve(curve_id: str, base: str, rate_cont: float) -> dict:
+    """Build a flat continuous ACT/365F discount curve snapshot dict."""
     return {
         "base": base,
         "day_count": "act_365f",
@@ -115,10 +106,12 @@ def flat_discount_curve(curve_id: str, base: str, rate_cont: float) -> dict:
 
 
 def df_cont(as_of: date, target: date, rate_cont: float) -> float:
+    """Continuous-compounding ACT/365F discount factor from ``as_of`` to ``target``."""
     return math.exp(-rate_cont * (target - as_of).days / 365.0)
 
 
 def yf_30360(d1: date, d2: date) -> float:
+    """Compute the 30/360 US year fraction between ``d1`` and ``d2``."""
     y1, m1, da1 = d1.year, d1.month, min(d1.day, 30)
     y2, m2, da2 = d2.year, d2.month, d2.day
     if da2 == 31 and da1 == 30:
@@ -127,6 +120,7 @@ def yf_30360(d1: date, d2: date) -> float:
 
 
 def build_revolving_credit_golden() -> dict:
+    """Build the pure-Python reference golden for the fixed 1Y RCF."""
     as_of = date(2025, 1, 1)
     mat = date(2026, 1, 1)
     commitment = 10_000_000.0
@@ -146,16 +140,12 @@ def build_revolving_credit_golden() -> dict:
         mod_following_weekends(date(2025, 10, 1)),
         mod_following_weekends(mat),
     ]
+
     def rcf_pv(rate_d: float) -> float:
         total = 0.0
-        for s, e in zip(dates[:-1], dates[1:]):
+        for s, e in itertools.pairwise(dates):
             yf = (e - s).days / 360.0
-            cf = (
-                drawn * r_fix * yf
-                + undrawn * comm_fee * yf
-                + drawn * usage_fee * yf
-                + commitment * fac_fee * yf
-            )
+            cf = drawn * r_fix * yf + undrawn * comm_fee * yf + drawn * usage_fee * yf + commitment * fac_fee * yf
             total += cf * df_cont(as_of, e, rate_d)
         total += drawn * df_cont(as_of, dates[-1], rate_d)
         return total
@@ -255,6 +245,7 @@ def build_revolving_credit_golden() -> dict:
 
 
 def mbs_0cpr_cashflows(face: float, wac: float, net_coupon: float, issue: date, wam: int):
+    """Compute monthly level-payment MBS cashflows at 0% CPR."""
     r_m = wac / 12.0
     pmt = face * r_m / (1.0 - (1.0 + r_m) ** (-wam))
     bal = face
@@ -275,6 +266,7 @@ def mbs_0cpr_cashflows(face: float, wac: float, net_coupon: float, issue: date, 
 
 
 def mbs_spec(pool_id: str, face_str: str) -> dict:
+    """Build the instrument spec for the 0% CPR FNMA 30Y reference pool."""
     return {
         "id": pool_id,
         "pool_id": "REF001",
@@ -298,6 +290,7 @@ def mbs_spec(pool_id: str, face_str: str) -> dict:
 
 
 def build_mbs_golden() -> dict:
+    """Build the pure-Python reference golden for the 0% CPR FNMA 30Y MBS."""
     as_of = date(2025, 1, 1)
     r_disc = 0.045
     flows = mbs_0cpr_cashflows(1_000_000.0, 0.045, 0.04, as_of, 360)
@@ -363,12 +356,14 @@ def build_mbs_golden() -> dict:
 
 
 def build_tba_golden() -> dict:
+    """Build the pure-Python reference golden for the FNMA 30Y TBA forward."""
     as_of = date(2025, 1, 15)
     settle = date(2025, 8, 14)
     notional = 10_000_000.0
     trade_price = 98.5
     r_disc = 0.045
     flows = mbs_0cpr_cashflows(notional, 0.045, 0.04, date(2025, 8, 1), 360)
+
     def tba_pv(rate_d: float) -> float:
         pool_pv = sum((ni + sp) * df_cont(settle, pay, rate_d) for _, _, pay, _, ni, sp in flows)
         ai_s = notional * 0.04 * (13.0 / 360.0)
@@ -454,6 +449,7 @@ def build_tba_golden() -> dict:
 
 
 def build_dollar_roll_golden() -> dict:
+    """Build the pure-Python reference golden for the FNMA 30Y dollar roll."""
     as_of = date(2025, 1, 15)
     front = date(2025, 8, 14)
     back = date(2025, 9, 11)
@@ -586,6 +582,7 @@ def build_dollar_roll_golden() -> dict:
 
 
 def main() -> None:
+    """CLI entry point to print or write the Other-FI reference goldens."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--write", action="store_true")
     args = parser.parse_args()

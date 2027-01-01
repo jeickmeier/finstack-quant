@@ -109,7 +109,8 @@
           "expiries": [
             0.25,
             1.0,
-            2.0
+            2.0,
+            3.5
           ],
           "id": "ACME-VOL-QL",
           "interpolation_mode": "vol",
@@ -121,6 +122,9 @@
             150.0
           ],
           "vols_row_major": [
+            0.3,
+            0.3,
+            0.3,
             0.3,
             0.3,
             0.3,

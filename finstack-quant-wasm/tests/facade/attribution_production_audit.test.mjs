@@ -97,8 +97,8 @@ test('metrics attribution reports gross carry and a separate funding overlay', (
     (error) => error.kind === 'validation' && /unknown variant/.test(error.message)
   );
   // USD 1,018,250.696060391 dirty DCF. Ten remaining semiannual
-  // coupons, 5% OIS, 3% repo. One day of street yield accretion on
-  // unadjusted 30/360 dates from June 18 settlement (5.06983338643% yield).
+  // coupons, 5% OIS, 3% repo. Under Rec 02, settlement carry uses the 3% repo
+  // curve from June 17 to June 18 (5.07121740151% yield).
   // The payment dates follow USNY. No intervening cash. Allow a cent.
   const detail = result.carry_detail;
   for (const [money, expected] of [
@@ -106,8 +106,8 @@ test('metrics attribution reports gross carry and a separate funding overlay', (
     [result.carry, 139.495951019655],
     [detail.total, 139.495951019655],
     [detail.coupon_income.total, 0],
-    [detail.pull_to_par, 141.6213958091943],
-    [detail.roll_down.total, -2.1254447895393014],
+    [detail.pull_to_par, 141.65957970160093],
+    [detail.roll_down.total, -2.163628681907767],
     [detail.funding_cost, 83.6952775171968],
     [result.residual, 0],
   ]) {

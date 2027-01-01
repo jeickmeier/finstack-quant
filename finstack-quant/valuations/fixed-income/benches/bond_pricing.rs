@@ -394,6 +394,9 @@ fn create_callable_bond(maturity_years: i32) -> Bond {
             .collect(),
         puts: Vec::new(),
     });
+    bond.instrument_pricing_overrides.model_config.tree_model = Some(
+        finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite,
+    );
     bond
 }
 
@@ -631,7 +634,9 @@ fn create_stochastic_hazard_callable(
     });
     let model = &mut bond.instrument_pricing_overrides.model_config;
     model.hw1f_sigma = Some(0.01);
+    model.hw1f_mean_reversion = Some(0.0);
     model.hazard_sigma = Some(0.02);
+    model.hazard_mean_reversion = Some(0.0);
     model.rate_credit_correlation = Some(0.25);
     model.mc_paths = Some(paths);
     model.mc_antithetic = Some(true);
@@ -696,6 +701,9 @@ fn create_call_window_bond() -> Bond {
         }],
         puts: Vec::new(),
     });
+    bond.instrument_pricing_overrides.model_config.tree_model = Some(
+        finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite,
+    );
     bond
 }
 

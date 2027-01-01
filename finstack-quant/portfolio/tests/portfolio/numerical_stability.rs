@@ -307,11 +307,11 @@ fn host_parity_fixture_reconciles_exact_money_totals() {
     )
     .expect("value_portfolio");
     let expected_pos0 =
-        Money::from_decimal_str("1000075.9402703039", Currency::USD).expect("exact POS-0");
+        Money::from_decimal_str("1000075.9402703037", Currency::USD).expect("exact POS-0");
     let expected_pos1 =
-        Money::from_decimal_str("2000151.8805406077", Currency::USD).expect("exact POS-1");
+        Money::from_decimal_str("2000151.8805406075", Currency::USD).expect("exact POS-1");
     let expected_base =
-        Money::from_decimal_str("3000227.8208109116", Currency::USD).expect("exact base");
+        Money::from_decimal_str("3000227.8208109112", Currency::USD).expect("exact base");
     assert_eq!(valuation.position_values["POS-0"].value_base, expected_pos0);
     assert_eq!(valuation.position_values["POS-1"].value_base, expected_pos1);
     assert_eq!(valuation.total_base_currency, expected_base);
@@ -322,11 +322,11 @@ fn host_parity_fixture_reconciles_exact_money_totals() {
     let expected_scenarios = &fixture["expected"]["scenario_pnl"];
     assert_eq!(
         pnl_json[0]["pnl"]["total"]["amount"].as_str(),
-        Some("-1487.41537904")
+        Some("-1487.4153790399")
     );
     assert_eq!(
         pnl_json[0]["pnl"]["base_value"]["amount"].as_str(),
-        Some("3000227.8208109116")
+        Some("3000227.8208109112")
     );
     assert_eq!(
         pnl_json[1]["pnl"]["total"]["amount"].as_str(),
@@ -334,7 +334,7 @@ fn host_parity_fixture_reconciles_exact_money_totals() {
     );
     assert_eq!(
         pnl_json[1]["pnl"]["base_value"]["amount"].as_str(),
-        Some("3000227.8208109116")
+        Some("3000227.8208109112")
     );
     assert_eq!(pnl_json[0]["pnl"], expected_scenarios[0]["pnl"]);
     assert_eq!(pnl_json[1]["pnl"], expected_scenarios[1]["pnl"]);

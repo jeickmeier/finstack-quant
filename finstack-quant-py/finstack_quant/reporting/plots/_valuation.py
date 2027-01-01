@@ -448,11 +448,17 @@ class ValuationResultPlots(_ObjectPlots):
         """
         result = self._obj
         total = result["carry_total"]
-        amounts = [result["coupon_income"], result["pull_to_par"], result["roll_down"], -result["funding_cost"]]
-        labels = ["Coupon income", "Pull to par", "Roll-down", "Funding"]
-        if result.get_metric("carry_decomposition_degenerate"):
-            labels[1:3] = ["Unsplit PV change"]
-            amounts[1:3] = [result["roll_down"]]
+        coupon = result.get_metric("coupon_income") or 0.0
+        funding = result.get_metric("funding_cost") or 0.0
+        if result.get_metric("carry_decomposition_degenerate") or result.get_metric("pull_to_par") is None:
+            unsplit = result.get_metric("roll_down")
+            if unsplit is None:
+                unsplit = total - coupon + funding
+            amounts = [coupon, unsplit, -funding]
+            labels = ["Coupon income", "Unsplit PV change", "Funding"]
+        else:
+            amounts = [coupon, result["pull_to_par"], result["roll_down"], -funding]
+            labels = ["Coupon income", "Pull to par", "Roll-down", "Funding"]
         days = result.get_metric("theta_period_days")
         horizon = "" if days is None else f" · {days:g} calendar day{'' if days == 1 else 's'}"
         ax = _axes(ax, title=f"{result.instrument_id} · carry{horizon}", xlabel="", ylabel=result.currency)

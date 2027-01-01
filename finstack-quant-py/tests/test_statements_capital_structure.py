@@ -532,6 +532,7 @@ def test_upfront_fee_amortizes_outside_interest() -> None:
         .settlement_days(0)
         .discount_curve_id("USD-OIS")
         .upfront_fee({"amount": Money(200_000.0, "USD")})
+        .oid_eir({"include_fees": True})
         .build()
     )
     builder = statements.ModelBuilder("fee").periods("2025Q1..Q2", None)

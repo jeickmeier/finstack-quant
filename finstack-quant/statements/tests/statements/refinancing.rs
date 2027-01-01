@@ -388,6 +388,11 @@ fn an_instalment_due_on_the_call_date_owes_no_premium() {
 fn a_refinancing_in_the_first_period_writes_off_the_fee_left() {
     let mut old = term_loan("OLD", 9_800_000, 0.06, date!(2024 - 01 - 01), MATURITY);
     old.upfront_fee = Some(UpfrontFee::FractionOfCommitment(0.02));
+    old.oid_eir = Some(
+        finstack_quant_valuations::instruments::fixed_income::loan_terms::OidEirSpec {
+            include_fees: true,
+        },
+    );
     old.yield_basis = YieldBasis::Act365F;
     let mut builder = loans(old, new_loan(12_000_000, date!(2025 - 03 - 01)));
     builder.refinancing(rule());
@@ -591,6 +596,11 @@ fn a_draw_cancelled_by_the_refinancing_has_no_discount() {
         // The second date is in the model's first period.
         for (on, q) in [(date!(2025 - 07 - 01), 2), (date!(2025 - 03 - 01), 0)] {
             let mut old = old_loan();
+            old.oid_eir = Some(
+                finstack_quant_valuations::instruments::fixed_income::loan_terms::OidEirSpec {
+                    include_fees: true,
+                },
+            );
             old.ddtl = Some(drawn_on(
                 &[(ISSUE, half), (date!(2025 - 11 - 01), half)],
                 policy.clone(),
@@ -648,6 +658,11 @@ fn a_fixed_discount_adds_to_the_size_of_the_new_debt() {
 fn the_fee_is_spread_at_the_margin_the_new_loan_starts_on() {
     let spread = |rate: f64, step_bp: Option<i64>| {
         let mut new = new_loan(12_000_000, MATURITY);
+        new.oid_eir = Some(
+            finstack_quant_valuations::instruments::fixed_income::loan_terms::OidEirSpec {
+                include_fees: true,
+            },
+        );
         new.rate = RateSpec::Fixed {
             rate: finstack_quant_core::decimal::f64_to_decimal(rate).expect("exact fixture rate"),
         };

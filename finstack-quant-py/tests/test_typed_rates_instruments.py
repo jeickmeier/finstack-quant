@@ -501,8 +501,8 @@ def test_other_listed_futures_roundtrip_typed_terms_at_exchange_marks() -> None:
 @pytest.mark.parametrize(
     ("rate", "cheapest", "price", "dv01"),
     [
-        (0.04, "2.5S-32", 111.58837620793793, -662.4328744203467),
-        (0.07, "4.5S-34", 90.70135075518597, -630.2001363084031),
+        (0.04, "2.5S-32", 111.5877460844515, -662.429250603509),
+        (0.07, "4.5S-34", 90.70873617172401, -630.2483463887474),
     ],
 )
 def test_bond_future_cheapest_deliverable_switches_with_the_yield_level(
@@ -510,7 +510,8 @@ def test_bond_future_cheapest_deliverable_switches_with_the_yield_level(
 ) -> None:
     """The longer note becomes cheapest to deliver once yields are high, and price and DV01 follow it.
 
-    Reference values: QuantLib dates and closed-form flat curves, repo at 4.2%
+    Reference values: QuantLib dates and closed-form flat curves, repo at 4.2%,
+    with T+1 settlement carry on the deliverable bonds (Rec 01)
     (.plans/notebook-analyst-remediation/o4-references/bond_future_basis.py).
     """
     from finstack_quant.core.market_data import DiscountCurve

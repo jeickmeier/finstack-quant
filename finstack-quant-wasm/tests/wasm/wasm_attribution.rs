@@ -193,6 +193,9 @@ fn deposit_principal_redemption_preserves_total_return_after_maturity() {
         .start_date(date!(2024 - 01 - 15))
         .maturity(date!(2025 - 01 - 15))
         .day_count(DayCount::Act360)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .fixed_rate_opt(Some(Default::default()))
         .discount_curve_id("USD-OIS".into())
         .build()

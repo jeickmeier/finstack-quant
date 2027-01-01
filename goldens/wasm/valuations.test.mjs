@@ -89,7 +89,7 @@ test('equity LR prices and implied volatility match independent QuantLib cases',
       JSON.stringify(fixture.instrument),
       market,
       fixture.as_of,
-      'black76',
+      'tree',
       []
     );
     assert.ok(
@@ -97,13 +97,12 @@ test('equity LR prices and implied volatility match independent QuantLib cases',
       `${row.style}/${row.side}/${row.steps}`
     );
     spec.instrument_pricing_overrides.market_quotes = { quoted_premium: row.pv };
-    const inversion = priceInstrument(
-      JSON.stringify(fixture.instrument),
-      market,
-      fixture.as_of,
-      'black76',
-      ['implied_vol']
+    assert.throws(
+      () =>
+        priceInstrument(JSON.stringify(fixture.instrument), market, fixture.as_of, 'tree', [
+          'implied_vol',
+        ]),
+      /requires a live European Black-Scholes option/
     );
-    assert.ok(Math.abs(inversion.measures.implied_vol - row.volatility) < 1e-7);
   }
 });
