@@ -237,8 +237,10 @@
         "ANALYTICS-007",
         "ANALYTICS-008"
       ],
-      "reason": "Public scalar metric guards/composition, dated-CAGR defaults, cashless Martin/worst-n Burke, confidence validation, historical summary selection and table assembly.",
-      "sha256": "7062a757b0d8f9c0d1eb6ff41b7cd6d3ee413892e251b9658d75ad23df1f7043"
+      "reason": "Scalar metric guards, dated-CAGR defaults, cashless Martin and worst-n Burke, summary assembly and validation with plain typed columns.",
+      "sha256": "4f2f7e8ad271bf8393245918fdd386e9d0b32f95be0c1d560794c349856c6512",
+      "audit_sha256": "7062a757b0d8f9c0d1eb6ff41b7cd6d3ee413892e251b9658d75ad23df1f7043",
+      "inspection_date": "2027-01-01"
     },
     {
       "path": "finstack-quant/analytics/src/performance/serialization.rs",

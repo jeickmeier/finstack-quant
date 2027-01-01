@@ -21,7 +21,7 @@ use std::ops::Range;
 
 use finstack_quant_core::{Error, Result};
 
-use crate::constraint::TemplateEffect;
+use crate::constraint::{RowTemplate, TemplateEffect};
 use crate::data::Frame;
 use crate::spec::{ModelSpec, Scope, Term, Unseen};
 use crate::terms::{CategoricalState, SplineState};
@@ -69,14 +69,15 @@ impl CohortDesign {
                 }
                 Term::Categorical { unseen, .. } => {
                     let levels = &frame.levels[categoricals.len()];
-                    let state = shared[categoricals.len()].clone().unwrap_or_else(|| {
-                        CategoricalState::prepare(
+                    let state = match &shared[categoricals.len()] {
+                        Some(state) => state.for_cohort(rows.iter().map(|row| levels[*row])),
+                        None => CategoricalState::prepare(
                             rows.iter()
                                 .zip(weights)
                                 .map(|(row, weight)| (levels[*row], *weight)),
                             *unseen,
-                        )
-                    });
+                        ),
+                    };
                     end += state.width();
                     categoricals.push((index, state));
                 }
@@ -120,8 +121,8 @@ impl CohortDesign {
     /// Write the design row of the observation at `index` of `frame` into
     /// `row`, which has one entry per coefficient.
     ///
-    /// The observation's `x` is clamped to the supported range. A level the
-    /// cohort did not see contributes zero under `unseen: zero` and is an
+    /// The observation's `x` is clamped to the supported range. A level absent
+    /// from the term's training vocabulary (pooled for shared terms) contributes zero under `unseen: zero` and is an
     /// error under `unseen: error`. `spec` is the spec the terms were
     /// prepared from.
     pub(crate) fn row(
@@ -148,34 +149,60 @@ impl CohortDesign {
     /// The entries a hypothetical observation has in the categorical terms,
     /// one entry per coefficient, with zero in the spline's.
     ///
-    /// `effects` says how each categorical term of `spec` enters: `average`
+    /// `observation.effects` says how each categorical term of `spec` enters: `average`
     /// leaves the term's entries zero, `level` gives them the level's design
     /// row, and `mix` the share-weighted sum of its levels' rows. The result
-    /// is `None` when a level is one the term did not see, whatever the
-    /// term's `unseen` policy: the policy says what a prediction uses in
-    /// place of the level's effect, and there is no estimate of it to
-    /// compare.
+    /// is `None` if any named level is absent from this cohort, even for a
+    /// shared term. `opposite` identifies a comparison with the same block's average.
     pub(crate) fn template(
         &self,
         spec: &ModelSpec,
-        effects: &[TemplateEffect],
+        observation: &RowTemplate,
+        opposite: Option<&RowTemplate>,
     ) -> Option<Vec<f64>> {
         let mut template = vec![0.0; self.width()];
         for (term, state) in self.categoricals() {
             let name = spec.terms[term].name();
             let out = &mut template[self.columns(term)];
-            match effects.iter().find(|effect| effect.term() == name) {
+            match observation
+                .effects
+                .iter()
+                .find(|effect| effect.term() == name)
+            {
                 Some(TemplateEffect::Average { .. }) | None => {}
                 Some(TemplateEffect::Level { level, .. }) => {
-                    state.row(state.level_index(level)?, out);
+                    state.row(state.local_index(level)?, out);
                 }
                 Some(TemplateEffect::Mix { shares, .. }) => {
                     let mut row = vec![0.0; state.width()];
+                    let mut magnitudes = vec![0.0; state.width()];
                     for (level, share) in shares {
-                        state.row(state.level_index(level)?, &mut row);
-                        for (entry, value) in out.iter_mut().zip(&row) {
-                            *entry += share * value;
+                        state.row(state.local_index(level)?, &mut row);
+                        for ((entry, magnitude), value) in
+                            out.iter_mut().zip(&mut magnitudes).zip(&row)
+                        {
+                            let contribution = share * value;
+                            *entry += contribution;
+                            *magnitude += contribution.abs();
                         }
+                    }
+                    // Each coordinate has at most two nonzero summands, its
+                    // own share and the dependent level's contribution.
+                    // CURVE-FIT-009 §7 allows for roundoff only when identifying
+                    // the whole mix with the average it is compared against.
+                    let own_average = opposite.is_some_and(|other| {
+                        (other.cohort == observation.cohort || spec.terms[term].scope() == Scope::Shared)
+                            && other.effects.iter().any(|effect| {
+                                matches!(effect, TemplateEffect::Average { term } if term == name)
+                            })
+                    });
+                    if own_average
+                        && out
+                            .iter()
+                            .zip(magnitudes)
+                            .all(|(entry, magnitude)| entry.abs() <= 4.0 * f64::EPSILON * magnitude)
+                    {
+                        out.fill(0.0);
                     }
                 }
             }

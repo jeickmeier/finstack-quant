@@ -1,12 +1,12 @@
 # CURVE-FIT-010: Knots chosen for each cohort by the support of its rows
 
-**Decision status:** Accepted 2026-12-13 — knots chosen for each cohort by the support of its rows. The owner stated the four points of note N1 of the [toolkit specification](../../../plans/partial/CURVE-FITTING-TOOLKIT-SPEC.md) (items 1 to 4), confirmed the rules marked *Added here* (items 5 to 12), and decided one change, all on that day: each cohort's summary lists the knots it kept (item 13). The production candidate list and count are not chosen: the crate has no default, and the values in its example are illustrative. Acceptance is of the rule as built; the evidence is synthetic and its limits are below.
+**Decision status:** Accepted 2026-12-13 — knots chosen for each cohort by the support of its rows. The owner stated the four points of note N1 of the [toolkit specification](../../../plans/partial/CURVE-FITTING-TOOLKIT-SPEC.md) (items 1 to 4), confirmed the rules marked *Added here* (items 5 to 12), and decided one change, all on that day: each cohort's summary lists the knots it kept (item 13). On 2027-01-01 the owner selected the candidate list and minimum count for the USD spread benchmark (N1).
 
 **Implementation status:** Observed. A spline term may state `support` knots, `fit` chooses each cohort's knots before the cohort enters a problem, and a cohort that keeps fewer than three is reported, in Rust, Python and WASM.
 
-**Validation status:** Checks executed on 2026-12-13: the crate's 219 tests, the Python and WASM host tests, and a cross-host golden that holds a fit on chosen knots and one where no cohort keeps three. The rule is checked against counts made by hand; it has no outside reference. See Evidence.
+**Validation status:** See the [2027-01-01 qualification record](qualification.md) for current evidence and limits.
 
-**Audit date / revision:** 2026-12-13, at the commit that last changed the [source ledger](coverage.json). See [scope and source ledger](README.md).
+**Audit date / revision:** Initial audit 2026-12-13. Reviewed 2027-01-01 against the [source ledger](coverage.json). See [scope and source ledger](README.md).
 
 ## Accepted decision for knots chosen by support
 
@@ -35,18 +35,18 @@ Added here, where the four points leave a choice, and confirmed by the owner on 
 
 Every fit whose spline states `support` knots, under the `independent`, `joint` and `pooled` cohort modes. A pooled fit has one cohort, so its knots are chosen from every row.
 
-The candidate list and the count are the spec author's. The crate recommends none. The example spec in the crate's README, its fixture and its schema states ten candidates from 0.5 to 30 and a count of five. Those numbers are illustrative: they were written for the example and come from no methodology. The source note this toolkit was specified from says only that its configuration uses support-based knots.
+**N1, accepted 2027-01-01.** The [USD spread benchmark](../../../../finstack-quant/curve_fit/examples/usd_spreads.json) uses duration candidates 0.5, 1, 2, 3, 5, 7, 10, 15, 20 and 30 years, with `min_count = 5` per cell. The [ladder](09-comparisons-ladders-and-constrained-fits.md) uses both admitted knot sets within each overlap. This selection is specific to that profile. Other specs supply their own candidates and counts. The December example used the same list and count as an illustration. Its source note specified support-based knots without choosing those numbers.
 
-The specification's own example still shows fixed knots. The implementation plan asks for that example to be restored when this work lands; the specification document was not edited, and the crate's example was changed instead.
+The historical toolkit proposal retains its fixed-knot example. The crate example and the USD profile state the implemented support policy explicitly.
 
 ## Ordered computation
 
-The code and the host documentation call a candidate's interval its cell. For each declared cohort, after the `no_data` and `distinct_x` checks and before its weights are scaled:
+The code and the host documentation call a candidate’s interval its cell. For each nonempty cohort, [admission](../../../../finstack-quant/curve_fit/src/fit.rs) chooses and records the knots before checking the distinct range and before scaling weights.
 
-1. Compute the midpoints of neighboring candidates as `0.5 * a + 0.5 * b`.
+1. Compute the midpoints of neighboring candidates as `0.5 * a + 0.5 * b`. **Owner clarification, 2027-01-01.** If rounding collapses this boundary onto the lower candidate, advance it to `a.next_up()`. Ordinary rounded midpoint ties still go up. The [public fit regression](../../../../finstack-quant/curve_fit/tests/curve_fit/knots.rs) uses three adjacent values at 10¹⁶. The original calculation counted the first candidate's own row in the next cell and lost the curve. The correction keeps all three. A separate control retains 1.4 in the upper cell between 1.2 and 1.6. Exact rational comparison of the stored values would move that row down. No USD candidate boundary changes.
 2. For each training row of the cohort, find the number of midpoints at or below its `x`. That number is the index of the candidate the row counts for. Track the smallest and the largest `x`.
 3. Keep each candidate that is at least the smallest `x`, at most the largest, and counted for by at least `min_count` rows.
-4. With fewer than three kept, report the cohort as `unidentified` with the check `knots` and leave it out. Otherwise build the natural cubic basis of CURVE-FIT-001 on the kept candidates.
+4. Build the natural cubic basis of CURVE-FIT-001 when at least three candidates remain. In the outcome, `distinct_x` takes precedence when the range is a point. Otherwise a missing basis gives `unidentified` with the check `knots`. Both outcomes leave the cohort out of the solve.
 
 From there the cohort is fitted as a fixed-knot cohort on those knots. Its spline has one coefficient per kept knot, so the cohorts of one fit can differ in their coefficient counts. Its nodes ([CURVE-FIT-006](06-tabulation-node-merge-and-serving.md)) are the kept knots and the two ends of its range.
 
@@ -66,7 +66,7 @@ Under `fixed` knots step 4's basis is the same for every cohort and steps 1 to 3
 
 **Why both sides' knots enter a constraint grid.** The difference of two served curves changes form at a knot of either. A grid built from one side's knots would miss the points where the other side's curve can turn.
 
-Alternatives not implemented: counting weight in place of rows; intervals of a fixed width; recutting the intervals after a drop; a minimum count per candidate or per cohort; keeping the candidate nearest outside each end of the data; knots at quantiles of the data; a shared spline on the union of its cohorts' choices; and the kept knots as a field of the diagnostics.
+Alternatives not implemented: counting weight in place of rows; intervals of a fixed width; recutting the intervals after a drop; a minimum count per candidate or per cohort; keeping the candidate nearest outside each end of the data; knots at quantiles of the data; a shared spline on the union of its cohorts' choices.
 
 ## Measurements
 
@@ -117,10 +117,20 @@ On this table the kept knots change exactly when the removed row lies in an inte
 - **A published curve embeds the spec, whose `knots` are the candidates.** A reader who takes the knots from the embedded spec gets the candidates, not the knots of any cohort.
 - **A cohort that keeps fewer than three is not fitted at all.** It is not fitted on fewer knots, on a line, or on the nearest three candidates.
 - **A spec that orders cohorts fitted on different knots** compares curves that can turn at different places. The grid holds both sides' knots; between grid points nothing holds the order, as before.
-- **The example's candidates and count are illustrative** and have no evidence behind them.
-- **No outside reference.** No other implementation of this rule was available to compare with.
+- **Count five can be fragile.** The benchmark deliberately requires support. The omission counts below quantify the risk of losing the third knot on two dates.
+- **Study scope.** The observations below illustrate selection and stability under this rule. They do not establish a universal optimal candidate list or count.
 
 ## Evidence
+
+### 2027-01-01 review
+
+The [historical index panel](real-data.md) checks four markets against R. Through session 37 the retained candidates are 9, 17, 25 and 33. Session 37 lies on the midpoint and already counts toward 41. Four additional sessions admit 41 at exactly five observations. With the same five knots, penalties of `1e13` and `1e14` give scaled pivots of about `2.53576e-10` and `2.53575e-11`, on opposite sides of the `1e-10` gate. Support alone cannot guarantee identification.
+
+The [two-date USD bond study](bond-sample.md) checks the approved profile using independent R interval counts. BBB keeps 2, 5 and 7 years from 27 and 26 observations respectively. Exactly five rows support seven years on each date. Omitting every pair in turn leaves fewer than three knots in 120 of 351 and 130 of 325 cases. On the second date 15 of the omissions that preserve the seven-year cell lose the two-year cell instead. The study separates changes in admission from changes in levels on the surviving curves.
+
+### December 2026 evidence
+
+Checks executed on 2026-12-13: the crate's 219 tests, the Python and WASM host tests, and a cross-host golden that holds a fit on chosen knots and one where no cohort keeps three. The rule is checked against counts made by hand; it has no outside reference. See Evidence.
 
 - Owning code: the [rule](../../../../finstack-quant/curve_fit/src/terms/knots.rs) (`KnotPolicy`, `supported`); the [wire type and its rules](../../../../finstack-quant/curve_fit/src/spec.rs) (`Knots`); the [admission of a cohort](../../../../finstack-quant/curve_fit/src/fit.rs) (`admit`); the [check](../../../../finstack-quant/curve_fit/src/diagnostics.rs) (`IdentifiabilityCheck::Knots`); and the [constraint grid](../../../../finstack-quant/curve_fit/src/constraint/rows.rs).
 - Unit tests of the rule on hand-built rows, executed: a candidate kept at the count and dropped one below it; a row on a midpoint; a candidate outside the rows with a full interval; a candidate on an end of the range; row order; no rows; fewer than three kept, which are returned with no basis; and fixed knots unchanged by the rows.
@@ -130,8 +140,8 @@ On this table the kept knots change exactly when the removed row lies in an inte
 - The leave-one-out table was produced by a script run through the Python host on the cross-host golden's rows; the script is not in the repository, and no test asserts its numbers.
 - The bit-equality test ties a fit on chosen knots to the fixed-knot path, which carries the reference evidence of CURVE-FIT-001 to CURVE-FIT-007. The choice of knots itself is checked only against counts made by hand in the tests and in the table above.
 
-Not shown: real data; an outside implementation of the rule; the stability of the chosen knots on real cohorts or when more than one row changes; a calibration of the pivot threshold on chosen knots; support knots in a fit of more than three cohorts; and a recommended candidate list or count.
+Outside the December checks: real data; an outside implementation of the rule; the stability of the chosen knots on real cohorts or when more than one row changes; a calibration of the pivot threshold on chosen knots; support knots in a fit of more than three cohorts; and a recommended candidate list or count.
 
 ## Follow-up tracking
 
-Pending choices and qualification work are in the [curve-fit follow-ups](../FOLLOW_UPS.md#curve-fit).
+See the [qualification record](qualification.md) for the evidence by item and the [follow-up register](../FOLLOW_UPS.md) for current counts.

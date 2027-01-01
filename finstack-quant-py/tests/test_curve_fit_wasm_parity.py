@@ -232,3 +232,27 @@ def test_infeasible_constraints_match_the_shared_fixture(parity: dict[str, Any])
     assert raised.value.args[0] == case["message"]
     assert "'capped'" in case["message"] or "'floored'" in case["message"]
     assert "duration 4" in case["message"]
+
+
+@pytest.mark.parametrize("unseen", ["zero", "error"])
+def test_shared_effect_is_served_but_constraints_require_local_support(unseen: str) -> None:
+    path = Path(__file__).resolve().parents[2] / "finstack-quant/curve_fit/tests/data/shared_support.json"
+    case = json.loads(path.read_text())
+    case["spec"]["terms"][1]["unseen"] = unseen
+    fitted = fit(ModelSpec(case["spec"]), frame(case["data"]))
+    held = fitted.get_diagnostics().constraints
+    # A has no EUR rows. Even a zero EUR share names the level.
+    expected = [
+        {"status": "skipped", "reason": "unseen_level"},
+        {"status": "skipped", "reason": "unseen_level"},
+        {"status": "enforced"},
+    ]
+    assert [summary["outcome"] for summary in held] == expected
+    assert [len(summary["rows"]) for summary in held] == [0, 0, 1]
+    curve = fitted.publish("2026-06-30")
+    assert [summary["outcome"] for summary in curve.constraints] == expected
+
+    # Constant splines and BBB's shared 20 bp EUR premium achieve zero
+    # loss and penalty. Allow 1e-10 bp for the solve and interpolation.
+    assert fitted.predict(frame(case["probe"])) == pytest.approx([100.0], abs=1e-10, rel=0)
+    assert curve.value(CurveQuery("A", 4.0, {"ccy": "EUR"})) == pytest.approx(100.0, abs=1e-10, rel=0)

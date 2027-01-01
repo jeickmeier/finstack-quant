@@ -9,6 +9,210 @@ use crate::common::{
     floats, max_abs_diff, pooled, spec, spread, strings, table, with, x_only, xyw,
 };
 
+#[test]
+fn usd_spread_profile_holds_the_order_on_supported_knots() {
+    let specification = finstack_quant_curve_fit::ModelSpec::from_slice_strict(
+        include_bytes!("../../examples/usd_spreads.json"),
+        &Default::default(),
+    )
+    .expect("spread model");
+    // The model can fit a single currency on matching ranges under several
+    // policies. Check the operating choices even where they are nonbinding.
+    let wire = serde_json::to_value(&specification).expect("spread specification");
+    assert_eq!(wire["cohort"]["mode"], "joint");
+    assert_eq!(wire["response"]["unit"], "bp");
+    assert_eq!(
+        wire["terms"][0]["knots"],
+        json!({
+            "kind":"support", "min_count":5,
+            "candidates":[0.5,1.,2.,3.,5.,7.,10.,15.,20.,30.]
+        })
+    );
+    assert_eq!(
+        wire["loss"],
+        json!({
+            "kind":"huber","multiple":1.345,"floor":2.0,"burn_in":20
+        })
+    );
+    assert_eq!(wire["control"]["tolerance"], 1e-8);
+    assert_eq!(wire["control"]["max_iterations"], 400);
+    let ladder = &wire["constraints"][0];
+    assert_eq!(
+        ladder["across"],
+        json!(["AAA", "AA", "A", "BBB", "BB", "B"])
+    );
+    assert_eq!(ladder["gap"], 0.0);
+    assert_eq!(
+        ladder["others"],
+        json!([{"kind":"level","term":"currency","level":"USD"}])
+    );
+    assert_eq!(
+        ladder["grid"],
+        json!({
+            "column":"duration","pairing":"same",
+            "points":{"kind":"stepped","over":"overlap","step":0.5}
+        })
+    );
+    let data = table(vec![
+        strings(
+            "rating",
+            &["A"; 15].into_iter().chain(["BBB"; 15]).collect::<Vec<_>>(),
+        ),
+        strings("currency", &["USD"; 30]),
+        floats("weight", &[1.; 30]),
+        floats("duration", &[1., 2., 3.].repeat(10)),
+        floats(
+            "spread",
+            &[
+                82., 92., 102., 82., 92., 102., 82., 92., 102., 82., 92., 102., 82., 92., 102.,
+                80., 90., 100., 80., 90., 100., 80., 90., 100., 80., 90., 100., 80., 90., 100.,
+            ],
+        ),
+    ]);
+    // Equal masses, crossed by 2 bp. At each knot the unique constrained
+    // minimum is the midpoint: residuals +/-1 bp are inside the 2 bp
+    // quadratic region. This line pays no curvature or currency penalty
+    // and meets all intermediate rows. Allow 1e-8 bp (ten times the
+    // absolute feasibility budget) for the QP and off-knot evaluation.
+    let model = fit(&specification, &data).expect("joint spread fit");
+    let diagnostics = model.get_diagnostics();
+    for cohort in &diagnostics.cohorts[2..4] {
+        assert_eq!(cohort.knots, [1., 2., 3.]);
+        assert_eq!(cohort.threshold, Some(2.));
+        assert_eq!(cohort.outcome, Outcome::Converged {});
+    }
+    assert_eq!(diagnostics.constraints.len(), 5);
+    let points: Vec<_> = diagnostics.constraints[2]
+        .rows
+        .iter()
+        .map(|r| r.high_x)
+        .collect();
+    assert_eq!(points, [1., 1.5, 2., 2.5, 3.]);
+    let probes = table(vec![
+        strings("rating", &["A", "BBB", "A", "BBB"]),
+        strings("currency", &["USD"; 4]),
+        floats("duration", &[1.5, 1.5, 2.5, 2.5]),
+    ]);
+    let predictions = model.predict(&probes).expect("supported currencies");
+    assert!(max_abs_diff(&predictions, &[86., 86., 96., 96.]) <= 1e-8);
+}
+
+#[test]
+fn kish_weights_preserve_subnormal_inputs_and_reject_unreportable_values() {
+    let knots = [0.0, 1.0, 2.0];
+    let specification = spec(with(
+        pooled(&knots, 0.0),
+        "/weights/kind",
+        json!("effective_sample_size"),
+    ));
+    let data = |weights: &[f64]| xyw(&knots, &[1.0, 4.0, 3.0], weights);
+    // Equal weights give Kish size three. At the knots the unpenalized
+    // design is the identity, so the midpoint predictions are the natural
+    // cubic with interior second derivative -6 (CURVE-FIT-001). Allow
+    // 1e-13 bp for binary64 factorization and interpolation on this scale.
+    let model = fit(&specification, &data(&[1e-310; 3])).expect("finite fitting weights");
+    assert_eq!(
+        model.get_diagnostics().cohorts[0].effective_sample_size,
+        3.0
+    );
+    let predictions = model.predict(&x_only(&[0.5, 1.5])).expect("predictions");
+    assert!(max_abs_diff(&predictions, &[2.875, 3.875]) < 1e-13);
+
+    // Kish size 8/3 gives W = diag(2,4,2)/3. With unit curvature
+    // penalty K = 3 dd'/2, d = (1,-2,1), solving (W+K)v=Wy gives
+    // v = (19,31,39)/10. Same binary64 budget at the three knots.
+    let penalized = spec(with(
+        pooled(&knots, 1.0),
+        "/weights/kind",
+        json!("effective_sample_size"),
+    ));
+    let model = fit(&penalized, &data(&[1e-310, 2e-310, 1e-310])).expect("unequal weights");
+    let predictions = model.predict(&x_only(&knots)).expect("penalized knots");
+    assert!(max_abs_diff(&predictions, &[1.9, 3.1, 3.9]) < 1e-13);
+
+    for (weights, field) in [
+        ([1e308; 3], "weight sum"),
+        ([1e-310, 1e308, 1.0], "fitting weight"),
+    ] {
+        let error = fit(&specification, &data(&weights)).expect_err("outside binary64");
+        assert_eq!(error.kind(), finstack_quant_core::ErrorKind::Computation);
+        assert!(error.to_string().contains(field), "{error}");
+    }
+}
+
+#[test]
+fn a_half_quantum_in_a_weight_total_still_selects_the_middle_residual() {
+    let specification = spec(with(
+        pooled(&[0., 1., 2.], 0.),
+        "/loss",
+        json!({"kind":"huber","multiple":1.345,"floor":4.,"burn_in":0}),
+    ));
+    // Each knot has mean zero. The five equal masses give median zero
+    // and ordered deviations 0,0,1,2,3. Half the total is 2.5 quanta,
+    // so the third observation determines the MAD. The floor keeps all
+    // observations quadratic. Allow 1e-13 bp for the diagonal solve.
+    let data = xyw(&[0., 0., 0., 1., 2.], &[-3., 1., 2., 0., 0.], &[5e-324; 5]);
+    let model = fit(&specification, &data).expect("raw subnormal weights");
+    let summary = &model.get_diagnostics().cohorts[0];
+    assert_eq!(summary.outcome, Outcome::Converged {});
+    assert!((summary.scale.unwrap() - 1.4826).abs() < 1e-13);
+}
+
+#[test]
+fn huber_downweighting_keeps_subnormal_observations() {
+    let specification = spec(with(
+        pooled(&[0., 1., 2.], 0.),
+        "/loss",
+        json!({"kind":"huber","multiple":1.345,"floor":2.,"burn_in":0}),
+    ));
+    // The last two knots carry essentially all the mass and have exact
+    // zero residual, fixing the threshold at 2 bp. At the first knot
+    // the score is 2v-2 for 0 <= v <= 2, so the optimum is 1 bp.
+    // Allow ten times the 1e-10 relative stop at this unit-sized root.
+    let data = xyw(
+        &[0., 0., 0., 1., 2.],
+        &[0., 0., 12., 0., 0.],
+        &[5e-324, 5e-324, 5e-324, 1., 1.],
+    );
+    let model = fit(&specification, &data).expect("Huber fit");
+    let predictions = model.predict(&x_only(&[0., 1., 2.])).expect("knots");
+    assert!(max_abs_diff(&predictions, &[1., 0., 0.]) < 1e-9);
+}
+
+#[test]
+fn a_tiny_weight_does_not_erase_the_response_before_scaling() {
+    let knots = [0., 1., 2.];
+    for scheme in ["raw", "effective_sample_size"] {
+        let specification = spec(with(pooled(&knots, 0.), "/weights/kind", json!(scheme)));
+        // The unique zero-residual line is 0.1 + 0.1x. Even the smallest
+        // binary64 weight is positive. Allow 1e-14 bp for the scaled solve.
+        let model = fit(
+            &specification,
+            &xyw(&knots, &[0.1, 0.2, 0.3], &[5e-324, 1., 1.]),
+        )
+        .expect("positive diagonal");
+        let predictions = model.predict(&x_only(&[0.5, 1.5])).expect("midpoints");
+        assert!(max_abs_diff(&predictions, &[0.15, 0.25]) < 1e-14);
+    }
+}
+
+#[test]
+fn subnormal_diagonals_preserve_the_unpenalized_interpolant() {
+    let knots = [0., 1., 2.];
+    // Identity design with strictly positive diagonal W. The natural
+    // cubic through (1,4,3) has M1=-6, as in the equal Kish case above.
+    for (scheme, weights) in [
+        ("raw", [1e-310; 3]),
+        ("effective_sample_size", [1e-310, 1e-310, 1.]),
+    ] {
+        let specification = spec(with(pooled(&knots, 0.), "/weights/kind", json!(scheme)));
+        let model = fit(&specification, &xyw(&knots, &[1., 4., 3.], &weights))
+            .expect("representable diagonally scaled system");
+        let predictions = model.predict(&x_only(&[0.5, 1.5])).expect("midpoints");
+        assert!(max_abs_diff(&predictions, &[2.875, 3.875]) < 1e-13);
+    }
+}
+
 /// A smooth target with a wiggle the spline cannot follow exactly.
 fn target(x: f64, index: usize) -> f64 {
     50.0 + 20.0 * x.ln_1p() + 4.0 * (1.3 * index as f64).sin()

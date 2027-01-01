@@ -1,0 +1,64 @@
+{
+  "data": {
+    "row_count": 6,
+    "columns": [
+      {"name": "x", "data": {"type": "float64", "values": [0.0, 0.0, 1.0, 1.0, 2.0, 2.0]}},
+      {"name": "y", "data": {"type": "float64", "values": [0.0, 20000.0, 10000.0, 30000.0, 20000.0, 40000.0]}},
+      {"name": "w", "data": {"type": "float64", "values": [1.0, 1.0, 1.0, 1.0, 1.0, 1.0]}},
+      {"name": "level", "data": {"type": "string", "values": ["A", "B", "A", "B", "A", "B"]}}
+    ]
+  },
+  "probe": {
+    "row_count": 2,
+    "columns": [
+      {"name": "x", "data": {"type": "float64", "values": [0.5, 1.5]}},
+      {"name": "level", "data": {"type": "string", "values": ["A", "B"]}}
+    ]
+  },
+  "spec": {
+    "schema": "finstack_quant.curve_fit_spec/1",
+    "cohort": {"mode": "pooled", "label": "ALL"},
+    "response": {"column": "y", "transform": "identity", "unit": "bp"},
+    "weights": {"kind": "raw", "column": "w"},
+    "terms": [
+      {
+        "kind": "spline", "name": "base", "x": "x", "basis": "natural_cubic",
+        "knots": {"kind": "fixed", "values": [0.0, 1.0, 2.0]}, "scope": "per_cohort", "penalties": []
+      },
+      {
+        "kind": "categorical", "name": "ccy", "column": "level", "unseen": "error",
+        "scope": "per_cohort", "penalties": []
+      }
+    ],
+    "loss": {"kind": "squared"},
+    "search": {"kind": "fixed", "values": {}},
+    "control": {"tolerance": 1e-10, "max_iterations": 200, "min_pivot": 1e-10, "feasibility_tolerance": 1e-9},
+    "constraints": []
+  },
+  "comparisons": [
+    {
+      "kind": "compare", "name": "close_points", "relation": "ge", "gap": 5e-9,
+      "high": {"kind": "row", "cohort": "ALL", "effects": [{"kind": "average", "term": "ccy"}]},
+      "low": {"kind": "row", "cohort": "ALL", "effects": [{"kind": "average", "term": "ccy"}]},
+      "grid": {"column": "x", "points": {"kind": "fixed", "values": [1.0, 1.0000000000009095]}, "pairing": "consecutive"}
+    },
+    {
+      "kind": "compare", "name": "close_mixes", "relation": "ge", "gap": 5e-9,
+      "high": {"kind": "row", "cohort": "ALL", "effects": [{"kind": "mix", "term": "ccy", "shares": {"A": 0.49999999999954525, "B": 0.5000000000004547}}]},
+      "low": {"kind": "row", "cohort": "ALL", "effects": [{"kind": "mix", "term": "ccy", "shares": {"A": 0.5, "B": 0.5}}]},
+      "grid": {"column": "x", "points": {"kind": "fixed", "values": [1.0]}, "pairing": "same"}
+    },
+    {
+      "kind": "compare", "name": "distinct_from_average", "relation": "ge", "gap": 5e-9,
+      "high": {"kind": "row", "cohort": "ALL", "effects": [{"kind": "mix", "term": "ccy", "shares": {"A": 0.49999999999954525, "B": 0.5000000000004547}}]},
+      "low": {"kind": "row", "cohort": "ALL", "effects": [{"kind": "average", "term": "ccy"}]},
+      "grid": {"column": "x", "points": {"kind": "fixed", "values": [1.0]}, "pairing": "same"}
+    },
+    {
+      "kind": "compare", "name": "explicit_one_epsilon_mixes", "relation": "ge", "gap": 2e-12,
+      "high": {"kind": "row", "cohort": "ALL", "effects": [{"kind": "mix", "term": "ccy", "shares": {"A": 0.4999999999999998, "B": 0.5000000000000002}}]},
+      "low": {"kind": "row", "cohort": "ALL", "effects": [{"kind": "mix", "term": "ccy", "shares": {"A": 0.5, "B": 0.5}}]},
+      "grid": {"column": "x", "points": {"kind": "fixed", "values": [1.0]}, "pairing": "same"}
+    }
+  ]
+}

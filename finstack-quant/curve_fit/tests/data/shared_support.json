@@ -1,0 +1,68 @@
+{
+  "spec": {
+    "schema": "finstack_quant.curve_fit_spec/1",
+    "cohort": { "mode": "joint", "column": "rating", "levels": ["A", "BBB", "BB"] },
+    "response": { "column": "y", "transform": "identity", "unit": "bp" },
+    "weights": { "kind": "raw", "column": "w" },
+    "terms": [
+      {
+        "kind": "spline", "name": "base", "x": "x", "basis": "natural_cubic",
+        "knots": { "kind": "fixed", "values": [1.0, 3.0, 6.0, 10.0] },
+        "scope": "per_cohort",
+        "penalties": [{ "kind": "curvature", "weight": "lambda" }]
+      },
+      {
+        "kind": "categorical", "name": "ccy", "column": "level", "unseen": "error",
+        "scope": "shared",
+        "penalties": [{ "kind": "ridge", "weight": "ridge" }]
+      }
+    ],
+    "loss": { "kind": "squared" },
+    "search": { "kind": "fixed", "values": { "lambda": { "scalar": 1.0 }, "ridge": { "scalar": 0.0 } } },
+    "control": { "tolerance": 1e-9, "max_iterations": 200, "min_pivot": 1e-10, "feasibility_tolerance": 1e-9 },
+    "constraints": [
+      {
+        "kind": "ordered_ladder", "name": "rating_order", "across": ["A", "BBB"], "within": null,
+        "others": [{ "kind": "level", "term": "ccy", "level": "EUR" }],
+        "grid": { "column": "x", "points": { "kind": "fixed", "values": [3.0] }, "pairing": "same" },
+        "gap": 0.0
+      },
+      {
+        "kind": "compare", "name": "mix",
+        "high": { "kind": "row", "cohort": "A", "effects": [
+          { "kind": "mix", "term": "ccy", "shares": { "EUR": 0.0, "USD": 1.0 } }
+        ] },
+        "low": { "kind": "constant", "value": 0.0 },
+        "grid": { "column": "x", "points": { "kind": "fixed", "values": [3.0] }, "pairing": "same" },
+        "relation": "ge", "gap": 0.0
+      },
+      {
+        "kind": "compare", "name": "supported",
+        "high": { "kind": "row", "cohort": "BBB", "effects": [
+          { "kind": "level", "term": "ccy", "level": "EUR" }
+        ] },
+        "low": { "kind": "constant", "value": 0.0 },
+        "grid": { "column": "x", "points": { "kind": "fixed", "values": [3.0] }, "pairing": "same" },
+        "relation": "ge", "gap": 0.0
+      }
+    ]
+  },
+  "data": {
+    "row_count": 12,
+    "columns": [
+      { "name": "rating", "data": { "type": "string", "values": ["A", "A", "A", "A", "BBB", "BBB", "BBB", "BBB", "BBB", "BBB", "BBB", "BBB"] } },
+      { "name": "x", "data": { "type": "float64", "values": [1.0, 3.0, 6.0, 10.0, 1.0, 3.0, 6.0, 10.0, 1.0, 3.0, 6.0, 10.0] } },
+      { "name": "y", "data": { "type": "float64", "values": [80.0, 80.0, 80.0, 80.0, 100.0, 100.0, 100.0, 100.0, 120.0, 120.0, 120.0, 120.0] } },
+      { "name": "w", "data": { "type": "float64", "values": [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0] } },
+      { "name": "level", "data": { "type": "string", "values": ["USD", "USD", "USD", "USD", "USD", "USD", "USD", "USD", "EUR", "EUR", "EUR", "EUR"] } }
+    ]
+  },
+  "probe": {
+    "row_count": 1,
+    "columns": [
+      { "name": "rating", "data": { "type": "string", "values": ["A"] } },
+      { "name": "x", "data": { "type": "float64", "values": [4.0] } },
+      { "name": "level", "data": { "type": "string", "values": ["EUR"] } }
+    ]
+  }
+}

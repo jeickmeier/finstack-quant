@@ -70,6 +70,49 @@ function checkLevels(model, reference) {
   });
 }
 
+// Run before the first constrained solve because web-time caches the clock.
+test('an absent performance clock only blocks the quadratic solver', () => {
+  const clock = Object.getOwnPropertyDescriptor(globalThis, 'performance');
+  try {
+    Reflect.deleteProperty(globalThis, 'performance');
+    assert.equal(globalThis.performance, undefined);
+    // The unconstrained joint fit and a floor it already clears both
+    // reach the SciPy reference without needing a quadratic solve.
+    const loose = structuredClone(PARITY.joint_spec);
+    loose.constraints.push({
+      kind: 'compare',
+      name: 'floor',
+      high: { kind: 'row', cohort: 'A', effects: [{ kind: 'average', term: 'sector' }] },
+      low: { kind: 'constant', value: 0 },
+      grid: { column: 'duration', points: { kind: 'fixed', values: [5] }, pairing: 'same' },
+      relation: 'ge',
+      gap: 0,
+    });
+    for (const spec of [PARITY.joint_spec, loose]) {
+      const joint = curve_fit.fit(spec, PARITY.data);
+      try {
+        checkLevels(joint, controls.joint);
+      } finally {
+        joint.free();
+      }
+    }
+    assert.throws(() => curve_fit.fit(PARITY.constrained_spec, PARITY.data), {
+      name: 'FinstackError',
+      kind: 'computation',
+      message: /performance\.now/,
+    });
+  } finally {
+    if (clock) Object.defineProperty(globalThis, 'performance', clock);
+  }
+
+  const constrained = curve_fit.fit(PARITY.constrained_spec, PARITY.data);
+  try {
+    checkLevels(constrained, controls.constrained);
+  } finally {
+    constrained.free();
+  }
+});
+
 // The error kind each Python exception type corresponds to.
 const KINDS = { KeyError: 'not_found', ValueError: 'validation' };
 // A message without the prefix that names its kind.
@@ -308,3 +351,54 @@ test('value rejects what Python value rejects, with the matching kind', () => {
     }
   }
 });
+
+for (const unseen of ['zero', 'error']) {
+  test(`shared effects are served but constraints require local support (${unseen})`, () => {
+    const { spec, data, probe } = JSON.parse(
+      readFileSync(
+        new URL(
+          '../../../finstack-quant/curve_fit/tests/data/shared_support.json',
+          import.meta.url
+        ),
+        'utf8'
+      )
+    );
+    spec.terms[1].unseen = unseen;
+    const model = curve_fit.fit(spec, data);
+    try {
+      // A has no EUR rows. Even a zero EUR share names the level.
+      const expected = [
+        { status: 'skipped', reason: 'unseen_level' },
+        { status: 'skipped', reason: 'unseen_level' },
+        { status: 'enforced' },
+      ];
+      const held = model.getDiagnostics().constraints;
+      assert.deepEqual(
+        held.map((summary) => summary.outcome),
+        expected
+      );
+      assert.deepEqual(
+        held.map((summary) => summary.rows.length),
+        [0, 0, 1]
+      );
+      const curve = model.publish('2026-06-30');
+      try {
+        assert.deepEqual(
+          curve.constraints.map((summary) => summary.outcome),
+          expected
+        );
+        // Constant splines and BBB's shared 20 bp EUR premium achieve zero
+        // loss and penalty. Allow 1e-10 bp for the solve and interpolation.
+        const predictions = model.predict(probe);
+        assert.equal(predictions.length, 1);
+        assert.ok(Math.abs(predictions[0] - 100) <= 1e-10);
+        const served = curve.value({ cohort: 'A', x: 4, levels: { ccy: 'EUR' } });
+        assert.ok(Math.abs(served - 100) <= 1e-10);
+      } finally {
+        curve.free();
+      }
+    } finally {
+      model.free();
+    }
+  });
+}

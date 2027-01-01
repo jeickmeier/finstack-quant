@@ -27,6 +27,9 @@ class ModelSpec:
     counted as rows whatever their weights. A cohort that keeps fewer than
     three is ``unidentified`` with the check ``"knots"``. Support knots need
     the scope ``"per_cohort"``.
+    A tie at a rounded midpoint goes to the upper candidate. A midpoint
+    rounded onto the lower candidate moves to the next binary64 value
+    so that each candidate retains its own coordinate.
 
     A constraint is an order, a bound or a pin on the fitting scale. It
     compares two hypothetical observations, never coefficients. Each side is

@@ -3385,8 +3385,8 @@ export interface CurveFitNamespace {
    * among the coefficients the rows allow; under the Huber loss the scale and
    * threshold stay the ones the first fit froze, and the reweighted solves of
    * both stages count against the one `max_iterations`. A comparison that
-   * names a cohort with no converged fit, a level that cannot be served for
-   * its cohort, or a grid with no point gives no rows and is reported as
+   * names a cohort with no converged fit, a level absent from that cohort's
+   * own rows (even for a shared term), or a grid with no pair is reported as
    * skipped in the diagnostics.
    *
    * (Python takes a pandas or Polars DataFrame and converts the columns the
@@ -3395,7 +3395,7 @@ export interface CurveFitNamespace {
    * @param spec - `ModelSpec` wire object, or the same as JSON text, checked as `modelSpecNew` checks it.
    * @param data - Training rows, as a `TableEnvelope` object or its JSON text. The spec names every column read: the cohort column (when cohorts are independent or joint), the response, the weights, the spline's `x` and each categorical's column. A numeric column has type `float64` or `nullable_float64`; a cohort or categorical column has type `string` or `nullable_string`. Other columns are ignored. Units are never converted: the response is fitted in the unit it is given in.
    * @returns The fitted model, with one outcome per declared cohort. Release it with `free()`.
-   * @throws What `modelSpecNew` throws for `spec`. A `FinstackError` of kind `validation` when `data` does not have the shape of a table; a column the spec names is absent or has another type; or a value is null, non-finite, a weight that is not positive, an empty level or an undeclared cohort. The message names the column and the first offending row, counted from zero. Also of kind `validation` when the constraints are proved contradictory, naming the constraint, its two sides and the grid point, and when a stepped grid would have more than 10,000 points. Equalities too close to resolve but not proved contradictory give the cohort outcome `solve_failed` with failure `stopped`. A `FinstackError` of kind `computation` when the solver's library rejects the program it is handed, which no input is known to cause. A `TypeError` (kind `invalid_type`) when `data` is neither an object nor a string.
+   * @throws What `modelSpecNew` throws for `spec`. A `FinstackError` of kind `validation` when `data` does not have the shape of a table; a column the spec names is absent or has another type; or a value is null, non-finite, a weight that is not positive, an empty level or an undeclared cohort. The message names the column and the first offending row, counted from zero. Also of kind `validation` when the constraints are proved contradictory, naming the constraint, its two sides and the grid point, and when a stepped grid would have more than 10,000 points. Equalities too close to resolve but not proved contradictory give the cohort outcome `solve_failed` with failure `stopped`. A `FinstackError` of kind `computation` when the raw weight sum or a normalized fitting weight cannot be represented, when the solver rejects its program, or when a quadratic solve requires a host clock and `performance.now()` is unavailable. A `TypeError` (kind `invalid_type`) when `data` is neither an object nor a string.
    */
   readonly fit: typeof wasm.curveFit;
   /**
@@ -3438,6 +3438,9 @@ export interface CurveFitNamespace {
    * least `min_count` of its rows, counted as rows whatever their weights. A
    * cohort that keeps fewer than three is `unidentified` with the check
    * `"knots"`. Support knots need the scope `"per_cohort"`.
+   * A tie at a rounded midpoint goes to the upper candidate. A midpoint
+   * rounded onto the lower candidate moves to the next binary64 value
+   * so that each candidate retains its own coordinate.
    *
    * A constraint compares two hypothetical observations on the fitting
    * scale. A side is `{ kind: "row", cohort, effects }`, with one effect per

@@ -1,12 +1,12 @@
 # CURVE-FIT-006: Tabulation at the knots and range ends, the node-merge tolerance, and serving by the fit's own interpolant
 
-**Decision status:** Accepted 2026-12-13 — tabulation at the knots and range ends, the node-merge tolerance, serving by the fit's own interpolant, and the published contract. The owner confirmed notes N6 and N9 and open decision D7 of the [toolkit specification](../../../plans/partial/CURVE-FITTING-TOOLKIT-SPEC.md) as built; kept the merge tolerance at `1e-6` with the cost measured below, where the specification says the tabulation error is at rounding level; kept the type error a WASM query gives for an `x` that is not finite; and decided that no prepared or batch read is built. Two fields were added to the contract the same day, on the owner's decisions, and are in item 4: each cohort's summary lists its knots ([CURVE-FIT-010](10-support-based-knots.md)), and the curve lists what each comparison came to ([CURVE-FIT-009](09-comparisons-ladders-and-constrained-fits.md)). Acceptance is of the rule as built; the evidence is synthetic and its limits are below.
+**Decision status:** Accepted 2026-12-13 — tabulation at the knots and range ends, the node-merge tolerance, serving by the fit's own interpolant, and the published contract. The owner confirmed notes N6 and N9 and open decision D7 of the [toolkit specification](../../../plans/partial/CURVE-FITTING-TOOLKIT-SPEC.md) as built; kept the merge tolerance at `1e-6` with the cost measured below, where the specification says the tabulation error is at rounding level; kept the type error a WASM query gives for an `x` that is not finite; and decided that no prepared or batch read is built. Two fields were added to the contract the same day, on the owner's decisions, and are in item 4: each cohort's summary lists its knots ([CURVE-FIT-010](10-support-based-knots.md)), and the curve lists what each comparison came to ([CURVE-FIT-009](09-comparisons-ladders-and-constrained-fits.md)). The original evidence was synthetic.
 
-**Implementation status:** Observed under the identity transform, the only transform a spec can name. A cohort of a joint fit is tabulated and served as any other, with the effects of a shared term copied into its curve. The log transform is not implemented.
+**Implementation status:** Implemented for identity, the only accepted transform exposed by the specification. Shared effects are copied into each fitted cohort's curve. Public reads remain single-point. The fit now evaluates comparison violations from the tabulated curves.
 
-**Validation status:** Checks executed on 2026-12-13: the crate's serving, contract and reference tests pass, and both hosts' tests pass. The independent evidence is one base R interpolation of one synthetic fit. See Evidence.
+**Validation status:** The 2026-12-13 serving, contract, reference and host checks included a synthetic R interpolation. The [historical market cases](real-data.md) now exercise distant knots, node merging and support changes. See the [qualification record](qualification.md) for execution status by host.
 
-**Audit date / revision:** 2026-12-13, at the commit that last changed the [source ledger](coverage.json). See [scope and source ledger](README.md).
+**Audit date / revision:** Reviewed 2026-12-13. Updated 2027-01-01 against the [source ledger](coverage.json) and [scope inventory](README.md).
 
 ## Accepted decision for tabulation, the node merge and serving
 
@@ -18,7 +18,7 @@
 
 ## Scope and actual selection
 
-Every fit publishes this way. The merge tolerance (`1e-6`) and the check grid (each node interval in 8 equal steps) are constants of the crate, not fields of the spec. The date a curve is published under is a label the caller supplies; nothing is computed from it.
+Every converged cohort is tabulated this way. The merge tolerance (`1e-6`) and the check grid (each node interval in 8 equal steps) are constants of the crate, not fields of the spec. The date a curve is published under is a label the caller supplies; nothing is computed from it.
 
 ## Ordered computation
 
@@ -47,7 +47,7 @@ A range end merged into a knot costs nothing: the exact end stays in `x_min` or 
 
 ## The merge tolerance, measured
 
-Two nodes a small distance apart put entries of the order of the reciprocal distance into the basis, so the interpolation loses digits as the distance shrinks, and a coincident pair divides by zero. The table is one synthetic fit of four knots whose range ends a given fraction of the node span beyond the last knot. The error is the largest difference between served and predicted values over a grid past the range on both sides, as a fraction of the curve's size. Below the tolerance the node is put in by the test to show what the rule avoids.
+Two nodes a small distance apart put entries of the order of the reciprocal distance into the basis, so the interpolation loses digits as the distance shrinks, and a coincident pair divides by zero. The original table uses one synthetic fit of four knots whose range ends a given fraction of the node span beyond the last knot. The error is the largest difference between served and predicted values over a grid past the range on both sides, as a fraction of the curve's size. Below the tolerance the node is put in by the test to show what the rule avoids.
 
 | Gap as a fraction of the node span | Relative error | Node kept by the rule |
 | ---: | ---: | --- |
@@ -92,7 +92,32 @@ Every call rebuilds the basis on the cohort's nodes, which factors a dense matri
 - `value` reads one point per call. A missing cohort, term or level is reported as not found and never defaulted, apart from the `zero` policy the spec declares.
 - The hosts do not report a non-finite `x` alike. Rust and Python report the validation error of step 1. The WASM binding reads a query through its strict JSON path, where a number that is not finite is rejected before the query exists, as a `TypeError` of kind `invalid_type`. JSON text cannot hold such a number in any host. Every other error of `value` has the same kind and message in the three hosts.
 
-## Evidence
+## Implementation and evidence, 2027-01-01
+
+The [fit](../../../../finstack-quant/curve_fit/src/fit.rs) tabulates each
+converged cohort before reporting its comparisons. The [comparison
+diagnostic](../../../../finstack-quant/curve_fit/src/constraint/rows.rs)
+uses the very same [interpolant](../../../../finstack-quant/curve_fit/src/publish.rs)
+as the tabulation check grid, with the published offsets in query order.
+This addresses a discrepancy near the node merge threshold. Evaluating
+the original coefficient vector can give a different last digit from the
+value a consumer reads. The solver still checks feasibility and reports
+row slack in coefficient space. `max_violation` describes the served
+curve, at the pin points for equality and on the finer grid for order.
+
+The [public regressions](../../../../finstack-quant/curve_fit/tests/curve_fit/served_violation.rs)
+check a 15 bp peak between two cap points and a 0.03125 bp miss at an
+equality pin. They check each numerical value as well as its agreement
+with the published comparison. This internal reuse adds no prepared or
+batch reading API. The [historical index reference](../../../../goldens/data/curve_fit/real_cohorts.md)
+compares node positions and served values with mgcv and R's natural
+interpolator at 18 queries per converged cohort. On the fixed grid the
+node span is 441 sessions. A gap of 0.0002 merges and a gap of 0.001
+admits the endpoint, while both exterior knots retain their unclamped
+values. A transform other than identity would require a separate decision
+and qualification.
+
+## Historical evidence
 
 - Owning [publish module](../../../../finstack-quant/curve_fit/src/publish.rs): `tabulate`, `node_positions`, `Interpolant`, `PublishedCurve::value`, `PublishedCurve::validate`, `PublishedCurve::from_slice_strict`. `FittedModel::publish` and the fit-time call are in [fit](../../../../finstack-quant/curve_fit/src/fit.rs).
 - [Serving tests](../../../../finstack-quant/curve_fit/tests/curve_fit/serving.rs), executed: `value` equals `predict` on a grid two units past the range on both sides, for seen and unseen levels; the curve is flat outside the range; range ends beyond, at and inside the knots; a range end half a tolerance from a knot is not a node and costs nothing; one twice the tolerance away is a node and its reported error lies between `1e-13` and `1e-10` of the curve's size; the sweep of the table above, bounded by machine epsilon over the gap fraction; the reported smallest value equals a recomputation through `value`; an unconverged cohort reports neither number; every error of `value`.
@@ -101,7 +126,3 @@ Every call rebuilds the basis on the cohort's nodes, which factors a dense matri
 - Host tests, executed: the [Python tests](../../../../finstack-quant-py/tests/test_curve_fit_publish.py) and the [facade tests](../../../../finstack-quant-wasm/tests/facade/curve_fit.test.mjs) serve the same fixture through each binding. That is one reference calculation reached from three hosts, not three.
 - [Cross-host golden](../../../../finstack-quant-py/tests/data/curve_fit_wasm_parity.json), executed: the Python outputs of one synthetic fit of four declared cohorts (two converged under the Huber loss, one with a single distinct `x`, one with no rows) are stored with their inputs: the diagnostics, the published curve, six predictions, 110 queries and seven errors. The [Python test](../../../../finstack-quant-py/tests/test_curve_fit_wasm_parity.py) and the [facade test](../../../../finstack-quant-wasm/tests/facade/curve_fit_parity.test.mjs) each recompute them from the stored inputs and compare at `1e-12` relative, with structure, order, strings and error kinds exact. On the machine that wrote the file the two hosts agree in every bit. The golden shows that the hosts agree; it is not evidence that the fit is right.
 - [Green and Silverman 1994](../../../REFERENCES.md#green-silverman-1994), chapter 2, for the natural cubic spline, its value-second-derivative form and the uniqueness of the natural interpolant.
-
-## Follow-up tracking
-
-Pending choices and qualification work are in the [curve-fit follow-ups](../FOLLOW_UPS.md#curve-fit).

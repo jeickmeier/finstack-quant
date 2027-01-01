@@ -747,7 +747,7 @@ export interface ConstraintSummary {
    */
   comparison: Comparison;
   /**
-   * Largest amount by which the fitted curves miss the comparison, on
+   * Largest amount by which the served curves miss the comparison, on
    * the fitting scale, and zero when it is met wherever it is measured.
    *
    * Under `ge` it is how far `high - low` falls short of the gap on a
@@ -762,10 +762,10 @@ export interface ConstraintSummary {
    * the eighths of the grid's own intervals.
    *
    * Under `eq` it is how far `high - low` is from the gap at the
-   * comparison's own grid points, which is the largest absolute slack of
-   * its rows and within `control.feasibility_tolerance`. An equality
-   * says nothing about the curve away from its points, and nothing is
-   * measured there.
+   * comparison's own grid points. The solver checks feasibility at the
+   * fitted coefficients. Rounding when tabulating and interpolating
+   * the published nodes can make this diagnostic differ from the
+   * largest absolute row slack, even beyond the solver tolerance.
    *
    * Absent when the comparison was skipped.
    */
@@ -954,7 +954,7 @@ export interface PublishedConstraint {
    */
   comparison: Comparison;
   /**
-   * Largest amount by which the fitted curves miss the comparison, on
+   * Largest amount by which the served curves miss the comparison, on
    * the fitting scale, as
    * [`ConstraintSummary::max_violation`](crate::ConstraintSummary::max_violation)
    * measures it: on a finer grid over the union of the two ranges under

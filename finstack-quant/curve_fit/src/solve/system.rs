@@ -26,6 +26,7 @@ use finstack_quant_core::math::linalg::{
     CholeskyError, PivotedCholesky, cholesky_pivoted, cholesky_solve, cholesky_solve_many,
     solve_lower_triangular, solve_lower_triangular_transpose,
 };
+use finstack_quant_core::math::scaled::ScaledFloat;
 use finstack_quant_core::{Error, Result};
 
 /// The rows of one cohort in a [`System`].
@@ -55,6 +56,9 @@ pub(crate) struct System<'a> {
     /// `1 / sqrt` of the diagonal of the penalized matrix at unit robustness
     /// weights. Kept for every later solve of the problem.
     scaling: Vec<f64>,
+    /// Exact powers of two taken out of `scaling` and applied to the
+    /// design before forming products. The penalty uses the same units.
+    units: Vec<f64>,
     /// Smallest scaled pivot the problem accepts.
     min_pivot: f64,
 }
@@ -116,23 +120,38 @@ impl<'a> System<'a> {
             penalty,
             width,
             scaling: Vec::new(),
+            units: Vec::with_capacity(width),
             min_pivot,
         };
         let data = system.data_diagonal();
         let mut scaling = Vec::with_capacity(width);
         for index in 0..width {
-            let diagonal = data[index] + penalty[index * width + index];
-            if !diagonal.is_finite() {
+            let diagonal = data[index].add_scaled(ScaledFloat::new(penalty[index * width + index]));
+            if !diagonal.significand().is_finite() {
                 return Err(Error::from(CholeskyError::NonFiniteInput {
-                    value: diagonal,
+                    value: diagonal.significand(),
                     row: index,
                     col: index,
                 }));
             }
-            if diagonal <= 0.0 {
+            if diagonal.significand() <= 0.0 {
                 return Ok(None);
             }
-            scaling.push(1.0 / diagonal.sqrt());
+            let factor = ScaledFloat::new(1.)
+                .div_scaled(diagonal.sqrt()?)
+                .checked_value()?;
+            // Forming w*h*z before scaling can lose an entire response
+            // for subnormal weights. Likewise D_i*D_j can overflow even
+            // for a zero Gram entry. Leave ordinary columns untouched
+            // and split extreme D at an exact power of two, keeping the
+            // product of two remaining factors in the normal range.
+            let exponent = ScaledFloat::new(factor).exponent() - 1;
+            system.units.push(if exponent.abs() >= 256 {
+                ScaledFloat::normalize(1., exponent).at_exponent(0)
+            } else {
+                1.
+            });
+            scaling.push(factor);
         }
         system.scaling = scaling;
         Ok(Some(system))
@@ -179,9 +198,8 @@ impl<'a> System<'a> {
     pub(crate) fn solve(&self, robust: Option<&[Vec<f64>]>) -> Result<Solve> {
         let width = self.width;
         let (gram, moment) = self.normal_equations(robust);
-        let scaled = |row: usize, column: usize, value: f64| {
-            self.scaling[row] * self.scaling[column] * value
-        };
+        let remaining = |i: usize| self.scaling[i] / self.units[i];
+        let scaled = |row, column, value| remaining(row) * remaining(column) * value;
         let mut matrix = vec![0.0; width * width];
         for row in 0..width {
             for column in 0..=row {
@@ -191,7 +209,8 @@ impl<'a> System<'a> {
                 let mut value = if row == column && robust.is_none() {
                     1.0
                 } else {
-                    scaled(row, column, gram[index] + self.penalty[index])
+                    let penalty = self.penalty[index] * self.units[row] * self.units[column];
+                    scaled(row, column, gram[index] + penalty)
                 };
                 // At unit weights, unpenalized columns are unit vectors.
                 // Near collinearity recover their cosine from their distance
@@ -245,7 +264,7 @@ impl<'a> System<'a> {
         }
         let ordered_moment: Vec<f64> = order
             .iter()
-            .map(|from| moment[*from] * self.scaling[*from])
+            .map(|from| moment[*from] * remaining(*from))
             .collect();
         let mut solution = vec![0.0; width];
         cholesky_solve(&factor, &ordered_moment, &mut solution)?;
@@ -294,25 +313,26 @@ impl<'a> System<'a> {
     /// leaves on the diagonal at unit robustness weights, formed from the
     /// same products in the same order: a block's rows in row order, then
     /// the blocks in block order.
-    fn data_diagonal(&self) -> Vec<f64> {
-        let mut diagonal = vec![0.0; self.width];
+    fn data_diagonal(&self) -> Vec<ScaledFloat> {
+        let mut diagonal = vec![ScaledFloat::new(0.); self.width];
         for block in &self.blocks {
             let columns = &block.columns;
-            let mut own = vec![0.0; columns.len()];
+            let mut own = vec![ScaledFloat::new(0.); columns.len()];
             for (observation, row) in block.design.chunks_exact(columns.len()).enumerate() {
-                let weight = block.weights[observation];
+                let weight = ScaledFloat::new(block.weights[observation]);
                 for (sum, entry) in own.iter_mut().zip(row) {
-                    *sum += (weight * entry) * entry;
+                    let entry = ScaledFloat::new(*entry);
+                    *sum = sum.add_scaled(weight.mul_scaled(entry).mul_scaled(entry));
                 }
             }
             for (sum, column) in own.iter().zip(columns) {
-                diagonal[*column] += sum;
+                diagonal[*column] = diagonal[*column].add_scaled(*sum);
             }
         }
         diagonal
     }
 
-    /// `H' W Omega H` (row-major, symmetric) and `H' W Omega z`.
+    /// `H' W Omega H` (row-major, symmetric) and `H' W Omega z` in column units.
     ///
     /// Each block is summed on its own, over its rows in row order, into a
     /// matrix of the coefficients its rows reach. The blocks are then added
@@ -330,12 +350,34 @@ impl<'a> System<'a> {
             // The block's own upper triangle and right-hand side.
             let mut own = vec![0.0; count * count];
             let mut own_moment = vec![0.0; count];
+            let mut scaled_row = vec![0.0; count];
+            let adjust = columns
+                .iter()
+                .any(|&column| self.units[column].to_bits() != 1_f64.to_bits());
             for (observation, row) in block.design.chunks_exact(count).enumerate() {
-                let weight = block.weights[observation]
-                    * robust.map_or(1.0, |robust| robust[position][observation]);
+                let mass = block.weights[observation];
+                let omega = robust.map_or(1.0, |robust| robust[position][observation]);
+                let weight = mass * omega;
                 let response = block.response[observation];
+                let row = if adjust {
+                    for ((out, &entry), &column) in scaled_row.iter_mut().zip(row).zip(columns) {
+                        *out = entry * self.units[column];
+                    }
+                    &scaled_row[..]
+                } else {
+                    row
+                };
                 for (index, entry) in row.iter().enumerate() {
-                    let weighted = weight * entry;
+                    // A subnormal mass times the robust weight can round
+                    // to zero before the column units take effect.
+                    let weighted = if weight < f64::MIN_POSITIVE {
+                        ScaledFloat::new(mass)
+                            .mul_scaled(ScaledFloat::new(omega))
+                            .mul_scaled(ScaledFloat::new(*entry))
+                            .at_exponent(0)
+                    } else {
+                        weight * entry
+                    };
                     own_moment[index] += weighted * response;
                     let sums = &mut own[index * count + index..(index + 1) * count];
                     for (sum, value) in sums.iter_mut().zip(&row[index..]) {

@@ -1,5 +1,7 @@
 //! Observation weights of one cohort.
 
+use finstack_quant_core::{Error, Result, math::scaled::ScaledFloat};
+
 use crate::spec::Weights;
 
 /// The weight column of a cohort, summarized.
@@ -41,12 +43,31 @@ pub(crate) fn summarize(weights: &[f64]) -> WeightSummary {
 
 /// The weights a cohort is fitted with: the column as given, or the column
 /// rescaled to sum to the cohort's effective sample size.
-pub(crate) fn fitting_weights(scheme: &Weights, raw: &[f64], summary: WeightSummary) -> Vec<f64> {
+pub(crate) fn fitting_weights(
+    scheme: &Weights,
+    raw: &[f64],
+    summary: WeightSummary,
+) -> Result<Vec<f64>> {
     match scheme {
-        Weights::Raw { .. } => raw.to_vec(),
+        Weights::Raw { .. } => Ok(raw.to_vec()),
         Weights::EffectiveSampleSize { .. } => {
-            let factor = summary.effective_sample_size / summary.sum;
-            raw.iter().map(|weight| weight * factor).collect()
+            // The common factor can overflow for tiny weights even when
+            // every rescaled weight is close to one. Keep the exponent
+            // separate until the product, preserving the order of operations.
+            let factor = ScaledFloat::new(summary.effective_sample_size)
+                .div_scaled(ScaledFloat::new(summary.sum));
+            raw.iter()
+                .map(|&weight| {
+                    ScaledFloat::new(weight)
+                        .mul_scaled(factor)
+                        .checked_value()
+                        .map_err(|_| {
+                            Error::Computation(
+                                "positive fitting weight cannot be represented in binary64".into(),
+                            )
+                        })
+                })
+                .collect()
         }
     }
 }
@@ -93,7 +114,7 @@ mod tests {
     #[test]
     fn raw_weights_are_untouched() {
         let weights = [0.5, 2.0, 7.25];
-        let fitted = fitting_weights(&raw(), &weights, summarize(&weights));
+        let fitted = fitting_weights(&raw(), &weights, summarize(&weights)).expect("raw weights");
         assert_eq!(fitted, weights);
     }
 
@@ -101,7 +122,7 @@ mod tests {
     fn effective_sample_size_weights_sum_to_the_kish_value_and_keep_their_ratios() {
         let weights = [1.0e6, 2.0e6, 3.0e6, 4.0e6];
         let summary = summarize(&weights);
-        let fitted = fitting_weights(&effective(), &weights, summary);
+        let fitted = fitting_weights(&effective(), &weights, summary).expect("rescaled weights");
         assert_eq!(fitted.len(), 4);
         for (actual, expected) in fitted.iter().zip([
             0.3333333333333333,

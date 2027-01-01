@@ -1,0 +1,976 @@
+{
+  "meta": {
+    "suite_id": "curve_fit_robust_scale",
+    "schema_version": 1,
+    "status": "provisional",
+    "description": "Synthetic spreads in bp at twelve tenors. No valuation date or market calibration.",
+    "reference_source": {
+      "name": "SciPy gaussian_kde and make_smoothing_spline, statsmodels RLM, R stats::mad",
+      "version": "SciPy 1.18.1, NumPy 2.5.5, statsmodels 0.15.0, R 4.6.1"
+    },
+    "generated": {
+      "at": "2027-01-01",
+      "by": "goldens/data/curve_fit/robust_scale.py",
+      "command": "uv run --no-project --with scipy==1.18.1 --with statsmodels==0.15.0 --with numpy==2.5.5 python goldens/data/curve_fit/robust_scale.py"
+    }
+  },
+  "cases": [
+    {
+      "id": "kish_smoothing",
+      "inputs": {
+        "spec": {
+          "schema": "finstack_quant.curve_fit_spec/1",
+          "cohort": {
+            "mode": "pooled",
+            "label": "ALL"
+          },
+          "response": {
+            "column": "y",
+            "transform": "identity",
+            "unit": "bp"
+          },
+          "weights": {
+            "kind": "effective_sample_size",
+            "column": "w"
+          },
+          "terms": [
+            {
+              "kind": "spline",
+              "name": "base",
+              "x": "x",
+              "basis": "natural_cubic",
+              "knots": {
+                "kind": "fixed",
+                "values": [
+                  1.0,
+                  2.0,
+                  3.0,
+                  4.0,
+                  5.0,
+                  6.0,
+                  7.0,
+                  8.0,
+                  9.0,
+                  10.0,
+                  11.0,
+                  12.0
+                ]
+              },
+              "scope": "per_cohort",
+              "penalties": [
+                {
+                  "kind": "curvature",
+                  "weight": "lambda"
+                }
+              ]
+            }
+          ],
+          "loss": {
+            "kind": "squared"
+          },
+          "search": {
+            "kind": "fixed",
+            "values": {
+              "lambda": {
+                "scalar": 1.5
+              }
+            }
+          },
+          "control": {
+            "tolerance": 1e-12,
+            "max_iterations": 500,
+            "min_pivot": 1e-10,
+            "feasibility_tolerance": 1e-09
+          },
+          "constraints": []
+        },
+        "data": {
+          "row_count": 12,
+          "columns": [
+            {
+              "name": "x",
+              "data": {
+                "type": "float64",
+                "values": [
+                  1.0,
+                  2.0,
+                  3.0,
+                  4.0,
+                  5.0,
+                  6.0,
+                  7.0,
+                  8.0,
+                  9.0,
+                  10.0,
+                  11.0,
+                  12.0
+                ]
+              }
+            },
+            {
+              "name": "y",
+              "data": {
+                "type": "float64",
+                "values": [
+                  47.0,
+                  51.0,
+                  49.0,
+                  54.0,
+                  56.0,
+                  57.0,
+                  60.0,
+                  178.0,
+                  66.0,
+                  70.0,
+                  72.0,
+                  71.0
+                ]
+              }
+            },
+            {
+              "name": "w",
+              "data": {
+                "type": "float64",
+                "values": [
+                  1.0,
+                  2.0,
+                  3.0,
+                  1.0,
+                  4.0,
+                  1.0,
+                  5.0,
+                  1.0,
+                  2.0,
+                  1.0,
+                  3.0,
+                  2.0
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "expected": {
+        "weight_sum": 26,
+        "effective_sample_size": {
+          "value": 8.894736842105262,
+          "tolerance": {
+            "type": "abs",
+            "value": 1e-12
+          }
+        },
+        "scale": null,
+        "threshold": null,
+        "predictions": [
+          {
+            "value": 47.18402027544485,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-10
+            }
+          },
+          {
+            "value": 48.5101821972545,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-10
+            }
+          },
+          {
+            "value": 49.98365897691997,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-10
+            }
+          },
+          {
+            "value": 52.39673141202118,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-10
+            }
+          },
+          {
+            "value": 56.34322110164569,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-10
+            }
+          },
+          {
+            "value": 62.496364174674696,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-10
+            }
+          },
+          {
+            "value": 71.1726709361024,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-10
+            }
+          },
+          {
+            "value": 79.67730068152147,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-10
+            }
+          },
+          {
+            "value": 80.35005572840421,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-10
+            }
+          },
+          {
+            "value": 77.26598782339173,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-10
+            }
+          },
+          {
+            "value": 73.59760910400836,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-10
+            }
+          },
+          {
+            "value": 70.13953822587433,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-10
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "lower_mad_0",
+      "inputs": {
+        "spec": {
+          "schema": "finstack_quant.curve_fit_spec/1",
+          "cohort": {
+            "mode": "pooled",
+            "label": "ALL"
+          },
+          "response": {
+            "column": "y",
+            "transform": "identity",
+            "unit": "bp"
+          },
+          "weights": {
+            "kind": "raw",
+            "column": "w"
+          },
+          "terms": [
+            {
+              "kind": "spline",
+              "name": "base",
+              "x": "x",
+              "basis": "natural_cubic",
+              "knots": {
+                "kind": "fixed",
+                "values": [
+                  1.0,
+                  4.0,
+                  8.0,
+                  12.0
+                ]
+              },
+              "scope": "per_cohort",
+              "penalties": [
+                {
+                  "kind": "curvature",
+                  "weight": "lambda"
+                }
+              ]
+            }
+          ],
+          "loss": {
+            "kind": "huber",
+            "multiple": 1.345,
+            "floor": 0.01,
+            "burn_in": 0
+          },
+          "search": {
+            "kind": "fixed",
+            "values": {
+              "lambda": {
+                "scalar": 0.0
+              }
+            }
+          },
+          "control": {
+            "tolerance": 1e-12,
+            "max_iterations": 500,
+            "min_pivot": 1e-10,
+            "feasibility_tolerance": 1e-09
+          },
+          "constraints": []
+        },
+        "data": {
+          "row_count": 12,
+          "columns": [
+            {
+              "name": "x",
+              "data": {
+                "type": "float64",
+                "values": [
+                  1.0,
+                  2.0,
+                  3.0,
+                  4.0,
+                  5.0,
+                  6.0,
+                  7.0,
+                  8.0,
+                  9.0,
+                  10.0,
+                  11.0,
+                  12.0
+                ]
+              }
+            },
+            {
+              "name": "y",
+              "data": {
+                "type": "float64",
+                "values": [
+                  47.0,
+                  51.0,
+                  49.0,
+                  54.0,
+                  56.0,
+                  57.0,
+                  60.0,
+                  178.0,
+                  66.0,
+                  70.0,
+                  72.0,
+                  71.0
+                ]
+              }
+            },
+            {
+              "name": "w",
+              "data": {
+                "type": "float64",
+                "values": [
+                  1.0,
+                  2.0,
+                  3.0,
+                  1.0,
+                  4.0,
+                  1.0,
+                  5.0,
+                  1.0,
+                  2.0,
+                  1.0,
+                  3.0,
+                  2.0
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "expected": {
+        "weight_sum": 26,
+        "effective_sample_size": {
+          "value": 8.894736842105262,
+          "tolerance": {
+            "type": "abs",
+            "value": 1e-12
+          }
+        },
+        "scale": {
+          "value": 6.812913021355116,
+          "tolerance": {
+            "type": "abs",
+            "value": 1e-10
+          }
+        },
+        "threshold": {
+          "value": 9.16336801372263,
+          "tolerance": {
+            "type": "abs",
+            "value": 1e-10
+          }
+        },
+        "predictions": [
+          {
+            "value": 48.4270958542461,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-09
+            }
+          },
+          {
+            "value": 49.219078349696204,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-09
+            }
+          },
+          {
+            "value": 50.366467006935956,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-09
+            }
+          },
+          {
+            "value": 52.22466798775497,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-09
+            }
+          },
+          {
+            "value": 55.011925995800055,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-09
+            }
+          },
+          {
+            "value": 58.39783990214685,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-09
+            }
+          },
+          {
+            "value": 61.91484711972814,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-09
+            }
+          },
+          {
+            "value": 65.09538506147668,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-09
+            }
+          },
+          {
+            "value": 67.58331956579066,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-09
+            }
+          },
+          {
+            "value": 69.46823017292972,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-09
+            }
+          },
+          {
+            "value": 70.95112484861879,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-09
+            }
+          },
+          {
+            "value": 72.23301155858289,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-09
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "lower_mad_1",
+      "inputs": {
+        "spec": {
+          "schema": "finstack_quant.curve_fit_spec/1",
+          "cohort": {
+            "mode": "pooled",
+            "label": "ALL"
+          },
+          "response": {
+            "column": "y",
+            "transform": "identity",
+            "unit": "bp"
+          },
+          "weights": {
+            "kind": "raw",
+            "column": "w"
+          },
+          "terms": [
+            {
+              "kind": "spline",
+              "name": "base",
+              "x": "x",
+              "basis": "natural_cubic",
+              "knots": {
+                "kind": "fixed",
+                "values": [
+                  1.0,
+                  4.0,
+                  8.0,
+                  12.0
+                ]
+              },
+              "scope": "per_cohort",
+              "penalties": [
+                {
+                  "kind": "curvature",
+                  "weight": "lambda"
+                }
+              ]
+            }
+          ],
+          "loss": {
+            "kind": "huber",
+            "multiple": 1.345,
+            "floor": 0.01,
+            "burn_in": 1
+          },
+          "search": {
+            "kind": "fixed",
+            "values": {
+              "lambda": {
+                "scalar": 0.0
+              }
+            }
+          },
+          "control": {
+            "tolerance": 1e-12,
+            "max_iterations": 500,
+            "min_pivot": 1e-10,
+            "feasibility_tolerance": 1e-09
+          },
+          "constraints": []
+        },
+        "data": {
+          "row_count": 12,
+          "columns": [
+            {
+              "name": "x",
+              "data": {
+                "type": "float64",
+                "values": [
+                  1.0,
+                  2.0,
+                  3.0,
+                  4.0,
+                  5.0,
+                  6.0,
+                  7.0,
+                  8.0,
+                  9.0,
+                  10.0,
+                  11.0,
+                  12.0
+                ]
+              }
+            },
+            {
+              "name": "y",
+              "data": {
+                "type": "float64",
+                "values": [
+                  47.0,
+                  51.0,
+                  49.0,
+                  54.0,
+                  56.0,
+                  57.0,
+                  60.0,
+                  178.0,
+                  66.0,
+                  70.0,
+                  72.0,
+                  71.0
+                ]
+              }
+            },
+            {
+              "name": "w",
+              "data": {
+                "type": "float64",
+                "values": [
+                  1.0,
+                  2.0,
+                  3.0,
+                  1.0,
+                  4.0,
+                  1.0,
+                  5.0,
+                  1.0,
+                  2.0,
+                  1.0,
+                  3.0,
+                  2.0
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "expected": {
+        "weight_sum": 26,
+        "effective_sample_size": {
+          "value": 8.894736842105262,
+          "tolerance": {
+            "type": "abs",
+            "value": 1e-12
+          }
+        },
+        "scale": {
+          "value": 2.548783496212935,
+          "tolerance": {
+            "type": "abs",
+            "value": 1e-10
+          }
+        },
+        "threshold": {
+          "value": 3.4281138024063975,
+          "tolerance": {
+            "type": "abs",
+            "value": 1e-10
+          }
+        },
+        "predictions": [
+          {
+            "value": 48.10096354446161,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-09
+            }
+          },
+          {
+            "value": 49.21620650550474,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-09
+            }
+          },
+          {
+            "value": 50.58766277480659,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-09
+            }
+          },
+          {
+            "value": 52.47154566062579,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-09
+            }
+          },
+          {
+            "value": 55.02857931853853,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-09
+            }
+          },
+          {
+            "value": 58.03753129339096,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-09
+            }
+          },
+          {
+            "value": 61.18167997734665,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-09
+            }
+          },
+          {
+            "value": 64.14430376256918,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-09
+            }
+          },
+          {
+            "value": 66.68222824696866,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-09
+            }
+          },
+          {
+            "value": 68.846467851441,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-09
+            }
+          },
+          {
+            "value": 70.76158420262857,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-09
+            }
+          },
+          {
+            "value": 72.55213892717376,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-09
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "lower_mad_5",
+      "inputs": {
+        "spec": {
+          "schema": "finstack_quant.curve_fit_spec/1",
+          "cohort": {
+            "mode": "pooled",
+            "label": "ALL"
+          },
+          "response": {
+            "column": "y",
+            "transform": "identity",
+            "unit": "bp"
+          },
+          "weights": {
+            "kind": "raw",
+            "column": "w"
+          },
+          "terms": [
+            {
+              "kind": "spline",
+              "name": "base",
+              "x": "x",
+              "basis": "natural_cubic",
+              "knots": {
+                "kind": "fixed",
+                "values": [
+                  1.0,
+                  4.0,
+                  8.0,
+                  12.0
+                ]
+              },
+              "scope": "per_cohort",
+              "penalties": [
+                {
+                  "kind": "curvature",
+                  "weight": "lambda"
+                }
+              ]
+            }
+          ],
+          "loss": {
+            "kind": "huber",
+            "multiple": 1.345,
+            "floor": 0.01,
+            "burn_in": 5
+          },
+          "search": {
+            "kind": "fixed",
+            "values": {
+              "lambda": {
+                "scalar": 0.0
+              }
+            }
+          },
+          "control": {
+            "tolerance": 1e-12,
+            "max_iterations": 500,
+            "min_pivot": 1e-10,
+            "feasibility_tolerance": 1e-09
+          },
+          "constraints": []
+        },
+        "data": {
+          "row_count": 12,
+          "columns": [
+            {
+              "name": "x",
+              "data": {
+                "type": "float64",
+                "values": [
+                  1.0,
+                  2.0,
+                  3.0,
+                  4.0,
+                  5.0,
+                  6.0,
+                  7.0,
+                  8.0,
+                  9.0,
+                  10.0,
+                  11.0,
+                  12.0
+                ]
+              }
+            },
+            {
+              "name": "y",
+              "data": {
+                "type": "float64",
+                "values": [
+                  47.0,
+                  51.0,
+                  49.0,
+                  54.0,
+                  56.0,
+                  57.0,
+                  60.0,
+                  178.0,
+                  66.0,
+                  70.0,
+                  72.0,
+                  71.0
+                ]
+              }
+            },
+            {
+              "name": "w",
+              "data": {
+                "type": "float64",
+                "values": [
+                  1.0,
+                  2.0,
+                  3.0,
+                  1.0,
+                  4.0,
+                  1.0,
+                  5.0,
+                  1.0,
+                  2.0,
+                  1.0,
+                  3.0,
+                  2.0
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "expected": {
+        "weight_sum": 26,
+        "effective_sample_size": {
+          "value": 8.894736842105262,
+          "tolerance": {
+            "type": "abs",
+            "value": 1e-12
+          }
+        },
+        "scale": {
+          "value": 1.7013952071768759,
+          "tolerance": {
+            "type": "abs",
+            "value": 1e-10
+          }
+        },
+        "threshold": {
+          "value": 2.288376553652898,
+          "tolerance": {
+            "type": "abs",
+            "value": 1e-10
+          }
+        },
+        "predictions": [
+          {
+            "value": 48.036152966274855,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-09
+            }
+          },
+          {
+            "value": 49.215635798840836,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-09
+            }
+          },
+          {
+            "value": 50.63161985964012,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-09
+            }
+          },
+          {
+            "value": 52.52060637690603,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-09
+            }
+          },
+          {
+            "value": 55.0318887467768,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-09
+            }
+          },
+          {
+            "value": 57.96592903701052,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-09
+            }
+          },
+          {
+            "value": 61.035981483270206,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-09
+            }
+          },
+          {
+            "value": 63.95530032121886,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-09
+            }
+          },
+          {
+            "value": 66.50315905443603,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-09
+            }
+          },
+          {
+            "value": 68.72290825816721,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-09
+            }
+          },
+          {
+            "value": 70.72391777557438,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-09
+            }
+          },
+          {
+            "value": 72.61555744981956,
+            "tolerance": {
+              "type": "abs",
+              "value": 1e-09
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

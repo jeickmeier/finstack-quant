@@ -970,3 +970,59 @@ def test_predict_clamps_to_the_range_the_cohort_was_fitted_on() -> None:
     below, at_low, at_high, above = predicted
     assert below == at_low
     assert above == at_high
+
+
+def test_kish_weights_at_float_limits() -> None:
+    spec = spec_dict()
+    spec["weights"]["kind"] = "effective_sample_size"
+    spec["terms"] = spec["terms"][:1]
+    spec["terms"][0]["knots"]["values"] = [0.0, 1.0, 2.0]
+    spec["search"]["values"] = {"lambda": {"scalar": 0.0}}
+    model = ModelSpec(spec)
+    frame = pd.DataFrame({"x": [0.0, 1.0, 2.0], "y": [1.0, 4.0, 3.0], "w": [1e-310, 1e-310, 1e-310]})
+
+    # Equal weights have Kish count three. With one observation per knot
+    # and no curvature penalty the design is the identity. Allow 1e-13 bp
+    # for floating-point operations in the basis and the linear solve.
+    fitted = fit(model, frame)
+    assert fitted.get_diagnostics().cohorts[0]["effective_sample_size"] == 3.0
+    assert fitted.predict(frame) == pytest.approx([1.0, 4.0, 3.0], abs=1e-13, rel=0)
+
+    # CURVE-FIT-001 and 003 give W = diag(2/3, 4/3, 2/3) and
+    # K = (3/2) d d' for d = (1, -2, 1). The exact solution of
+    # (W + K) theta = W y is (1.9, 3.1, 3.9). Same rounding budget.
+    spec["search"]["values"]["lambda"]["scalar"] = 1.0
+    unequal = frame.assign(w=[1e-310, 2e-310, 1e-310])
+    smoothed = fit(ModelSpec(spec), unequal)
+    assert smoothed.get_diagnostics().cohorts[0]["effective_sample_size"] == pytest.approx(
+        2.6666666666666665, abs=1e-13, rel=0
+    )
+    assert smoothed.predict(unequal) == pytest.approx([1.9, 3.1, 3.9], abs=1e-13, rel=0)
+
+    with pytest.raises(RuntimeError, match="weight sum"):
+        fit(model, frame.assign(w=[1e308, 1e308, 1e308]))
+    with pytest.raises(RuntimeError, match="fitting weight"):
+        fit(model, frame.assign(w=[1e-310, 1e308, 1.0]))
+
+
+def test_stepped_grid_limit_counts_points_after_merging() -> None:
+    """CURVE-FIT-009 §4 counts the endpoints and off-step knots."""
+    spec = spec_dict()
+    floor = floor_at("floor", 0.0)
+    floor["grid"]["points"]["step"] = 1.0
+    spec["constraints"] = [floor]
+    frame = pd.DataFrame({
+        "x": [0.0, 5000.0, 9999.0],
+        "y": [5.0, 5.0, 5.0],
+        "w": [1.0, 1.0, 1.0],
+        "level": ["USD", "USD", "USD"],
+    })
+
+    spec["terms"][0]["knots"]["values"] = [0.0, 5000.001, 9999.0]
+    rows = fit(ModelSpec(spec), frame).get_diagnostics().constraints[0]["rows"]
+    assert len(rows) == 10_000
+    assert rows[5000]["high_x"] == 5000.001
+
+    spec["terms"][0]["knots"]["values"] = [0.0, 5000.5, 9999.0]
+    with pytest.raises(ValueError, match=r"constraint 'floor'.*more than 10000 points"):
+        fit(ModelSpec(spec), frame)

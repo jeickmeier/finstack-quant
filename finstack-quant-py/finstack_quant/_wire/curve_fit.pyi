@@ -252,7 +252,10 @@ class KnotsSupport(TypedDict):
     Each candidate has a cell: the values of `x` from the midpoint with
     the candidate below it up to, and not including, the midpoint with
     the candidate above it. The first cell has no lower end and the last
-    no upper end. The cells come from the list as declared and do not
+    no upper end. A binary64 midpoint rounded down onto the lower
+    candidate moves to its next representable neighbor, so every
+    candidate owns its own coordinate. Other rounded midpoints stand.
+    The cells come from the list as declared and do not
     depend on the data. A cohort keeps a candidate when the candidate
     lies inside the range of `x` of the cohort's training rows, ends
     included, and its cell holds at least `min_count` of those rows.
@@ -1071,7 +1074,7 @@ class ConstraintSummary(TypedDict):
     """
     max_violation: NotRequired[float | None]
     """
-    Largest amount by which the fitted curves miss the comparison, on
+    Largest amount by which the served curves miss the comparison, on
     the fitting scale, and zero when it is met wherever it is measured.
 
     Under `ge` it is how far `high - low` falls short of the gap on a
@@ -1086,10 +1089,10 @@ class ConstraintSummary(TypedDict):
     the eighths of the grid's own intervals.
 
     Under `eq` it is how far `high - low` is from the gap at the
-    comparison's own grid points, which is the largest absolute slack of
-    its rows and within `control.feasibility_tolerance`. An equality
-    says nothing about the curve away from its points, and nothing is
-    measured there.
+    comparison's own grid points. The solver checks feasibility at the
+    fitted coefficients. Rounding when tabulating and interpolating
+    the published nodes can make this diagnostic differ from the
+    largest absolute row slack, even beyond the solver tolerance.
 
     Absent when the comparison was skipped.
     """
@@ -1189,7 +1192,7 @@ class PublishedConstraint(TypedDict):
     """
     max_violation: NotRequired[float | None]
     """
-    Largest amount by which the fitted curves miss the comparison, on
+    Largest amount by which the served curves miss the comparison, on
     the fitting scale, as
     [`ConstraintSummary::max_violation`](crate::ConstraintSummary::max_violation)
     measures it: on a finer grid over the union of the two ranges under

@@ -4,7 +4,7 @@
 identified in linked records; runtime-change authorization is not implied. **Audit:** 2026-11-05, source revision
 `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
-This backlog consolidates **207 review items across 12 source scopes with open items**
+This backlog consolidates **191 review items across 11 source scopes with open items**
 in the [algorithm catalogue](README.md). Accepted methodology is identified
 in the owning records; other pending decisions retain their labels.
 Owning records provide formulas, source/test/reference evidence and scope
@@ -19,16 +19,16 @@ evidence with the owning entry instead of duplicating task lists in records.
 
 The labels distinguish the work required:
 
-- **Observed** (14): a static implementation, contract, dispatch or
+- **Observed** (11): a static implementation, contract, dispatch or
   documentation difference. Its financial impact is not necessarily reproduced.
 - **Investigate** (2): a source-derived numerical or economic concern
   requiring targeted reproduction, an independent reference or convergence
   study before a defect conclusion.
-- **Decision** (7): a financial convention, supported domain, approximation,
+- **Decision** (1): a financial convention, supported domain, approximation,
   failure policy or result meaning requiring explicit agreement.
 - **Reconciliation** (164): implementation and verification work against an
   accepted contract, including items labelled **Accepted, implementation pending**.
-- **Evidence** (20): a particular primary-reference, empirical-calibration,
+- **Evidence** (13): a particular primary-reference, empirical-calibration,
   independent-fixture or numerical-qualification gap.
 
 These categories are not severity rankings. A decision can expose implementation
@@ -77,7 +77,7 @@ product consequences remain in their product scope.
 | [Margin regulatory capital and XVA](#margin-regulatory-capital-and-xva) | 30 |
 | [Factor models](#factor-models) | 0 |
 | [Features](#features) | 0 |
-| [Curve fit](#curve-fit) | 16 |
+| [Curve fit](#curve-fit) | 0 |
 | [Arrow interchange](#arrow-interchange) | 0 |
 
 ## Core conventions
@@ -681,41 +681,14 @@ small weights in the divisor of a column average.
 
 ## Curve fit
 
-[Scope inventory](curve-fit/README.md).
+[Scope inventory](curve-fit/README.md) · [2027-01-01 review of all 16 entries](curve-fit/qualification.md).
 
-The owner accepted every record of the scope on 2026-12-13. That closed the entries that asked for confirmation of the toolkit's open choices, the flat range rule, the identifiability gate, the node-merge tolerance with the served rule and the published contract, the joint-fit rules, the solver with its rules, the rules constraints are built on, and the details of the support-knot rule. It also decided four entries, each built the same day: no prepared or batch read of a published curve; a non-finite `x` in a WASM query stays a type error; a failed constrained solve is a cohort's outcome, with an equality's `max_violation` measured at its own points; and a published curve says which constraints held. The two clauses the entries promised are in `INVARIANTS.md` section 1.95. What remains:
-
-- **Decision — Choose the production Huber settings.** The owner confirmed the procedure of notes N3 and N4; the specification leaves `burn_in`, `multiple`, `floor` and `max_iterations` to the spec with no default. The measurements show a burn-in that is too short freezes a contaminated scale while the cohort reports `converged`, that the burn-in needed grows with the logarithm of the contamination, and that a small heavily contaminated cohort needs a budget in the hundreds at a tolerance of `1e-8`. Decide what production specs set, and whether a reported scale far above the spread of the data should be flagged. Records: [004](curve-fit/04-huber-scale-threshold-and-reweighting.md).
-
-- **Decision — Choose what the production order compares and where.** The owner confirmed the design of open decision D9: every template and grid states it and the crate has no default. D9 leaves two choices for the production ladder: whether its template is each cohort's own average mix or a like-for-like observation, and whether its grid spans the overlap of two ranges or their union. The two templates give different fits when the mixes differ. Record: [009](curve-fit/09-comparisons-ladders-and-constrained-fits.md).
-
-- **Decision — Supply the production knot candidates and count.** The owner stated the four points of note N1 and confirmed the details the record adds. The candidate list and the count in the crate's example are illustrative and come from no methodology; the production values are not chosen. Record: [010](curve-fit/10-support-based-knots.md).
-
-- **Decision — Decide whether an existing implementation is a parity target.** Open decision D8 of the specification has two parts. The owner confirmed the first: the reference fixtures come from R (`mgcv`, base R and `mgcv::pcls`). The second is open: whether fits of an implementation that exists outside this repository are to be reproduced, on what data and to what tolerance. No such comparison was made, and every fixture is synthetic. Records: [README](curve-fit/README.md).
-
-- **Decision — Review the remaining solver rules and qualify the conditioning cutoff.** Pivoting by the largest share of a whitened normal and naming the last qualifying equality in an infeasibility certificate remain open for review. The `1e-5` cutoff still limits which pins can be solved; since 2026-12-28 an unresolved pair no longer aborts the fit as contradictory, but ends the affected solve as `stopped`. The scaling choices from 2026-12-22 remain unapproved: a library tolerance factor of `1e-4`, accepting an answer within ten times the library target subject to the original-unit check, and treating a row whose coefficients cancel to `1e-12` of its sides as zero. Records: [008](curve-fit/08-constrained-minimum-and-solver-choice.md) and [009](curve-fit/09-comparisons-ladders-and-constrained-fits.md).
-
-- **Decision — Decide whether the specification is brought in line with the accepted records.** The [toolkit specification](../../plans/partial/CURVE-FITTING-TOOLKIT-SPEC.md) was not edited: it still lists D3 to D9 and the notes as open, shows fixed knots in its example, asks for the largest violation on a finer grid for every constraint, names a computation error for a failed constrained solve, and does not list the published curve's knots, comparison outcomes and shared degrees of freedom, the outcome `solve_failed`, or the fields `binding_rows` and `knots` of a cohort's summary. The records and the crate's documentation state what is built. Decide whether the specification is updated, retired to an archive, or left as the proposal it was.
-
-- **Evidence — The Huber scale and the weight rescaling have no independent reference.** The R loop the Huber fixture compares with follows the same written procedure; only the minimizer of the objective at the frozen threshold is independent, and it says nothing about the scale. The Kish rescaling is checked against its definition. An independent robust-regression implementation with a matching scale rule, or a published worked example, would qualify both. Records: [003](curve-fit/03-observation-weights.md), [004](curve-fit/04-huber-scale-threshold-and-reweighting.md).
-
-- **Evidence — The fit is qualified on synthetic data only.** The identifiability threshold is calibrated on synthetic designs of up to sixty coefficients, and the iteration counts and burn-in table come from synthetic cohorts. Neither has been checked on real cohorts, whose knot placement, weight spread and contamination set the pivots and the solve counts. Records: [004](curve-fit/04-huber-scale-threshold-and-reweighting.md), [005](curve-fit/05-penalized-solve-and-identifiability.md).
-
-- **Evidence — Serving has one independent reference, on one synthetic fit.** The served values are compared with base R's natural spline interpolation of an R fit, for one pooled cohort of five knots under the identity transform. The merge-tolerance table is one synthetic fit of four knots. Neither covers a transform other than identity, which the crate does not yet have, or knots far outside a cohort's data on real cohorts. Records: [006](curve-fit/06-tabulation-node-merge-and-serving.md).
-
-- **Observed — Core's table has no typed column reader.** `TableEnvelope::column` finds a column by name. The curve-fit crate's `data.rs` reads a numeric or a text column, nullable or not, and reports a missing column, a wrong type, a null and a non-finite value by column and row. The statements crate reads its Monte Carlo path table in two places and the analytics crate checks its summary table in `validate_summary`; each matches on the column type itself, for one fixed layout. A typed reader in core would serve all three. Their error types and messages differ, so none was written in the reuse audit of 2026-12-13.
-
-- **Observed — The scale's consistency factor is not the features crate's.** The Huber scale multiplies the weighted median absolute deviation by `1.4826`, the factor of the accepted rule and of R's `mad`. The features crate's robust z-score and Hampel filter multiply an unweighted, interpolated median absolute deviation by `1 / Phi^-1(0.75) = 1.482602218505602`. The factors differ by 1.5 parts in a million and the medians by definition, so neither crate uses the other's code and core holds neither. One shared factor would move every robust fit and its R fixture, or every robust feature. Record: [004](curve-fit/04-huber-scale-threshold-and-reweighting.md).
-
-- **Observed — The specification's bound for a robust joint fit is not a constant above one.** The specification says a joint fit with no shared term equals the independent fits under a robust loss "to the stated multiple of the tolerance" and describes the multiple as above one. The two fits take the same reweighting steps and stop at different ones, so they differ by at most `rho / (1 - rho)` times the tolerance, with `rho` the contraction rate of the slowest cohort: below one for a fast loop and unbounded as `rho` approaches one. The crate's test measures `rho` and asserts that bound (0.501 and a multiple of 1.005 on its data, with 0.69 of the bound used). The specification's wording should state the bound in that form. Record: [007](curve-fit/07-joint-fits-and-shared-terms.md).
-
-- **Evidence — A joint fit has one reference, of two cohorts and one shared effect.** The direct constrained solve in R covers the layout, the shared coding, the single entry of the shared penalty and the split of the degrees of freedom for two cohorts under squared loss. The per-cohort scale of the robust loop is compared with a second implementation of the same written procedure, as for the independent Huber fit. A shared spline has no reference beyond the crate's own pooled fit, and no fit of more than three cohorts is compared with anything. The pivot threshold was calibrated on single cohorts of up to sixty coefficients: it carries over to a joint matrix with no shared term, and is uncalibrated for one with a shared term, where one pivot decides every fitted cohort. The cost table is one unprofiled run on a loaded machine. Record: [007](curve-fit/07-joint-fits-and-shared-terms.md).
-
-- **Evidence — The constrained minimum is qualified on 31 synthetic programs of its own, eleven equality programs through the hosts and four reference fits.** The checks are the conditions of optimality and an enumeration of active sets, both written in the crate's tests. An outside quadratic programming routine, R's `mgcv::pcls`, agrees on four programs built by fits, of at most 12 coefficients and 40 rows (2026-12-13, recorded with the evidence item of record 009 below); no published example was compared, and no outside solver saw an infeasible program, one near the pivot threshold or an equality grid denser than the spline. The comparison of native and wasm32 bits on the 31 programs predates the changes of 2026-12-13 to the equalities and was not repeated; after them, eleven programs with equalities gave the same bits and the same refusals through the Python and WASM hosts, from scripts that are not in the repository. The floor, the dependence threshold and the share of a certificate's weight that names a row are each the one value tried; the tolerance factor, the length the program is scaled to and the multiple of the target within which an answer is accepted (all 2026-12-22) were chosen among a few values on synthetic fits drawn by scripts that are not in the repository. Times are one unprofiled run on a loaded machine. The computation error that remains, for a program the library rejects, is raised by no test and no input is known to cause it. A wasm32 host without a JavaScript clock was not tried. Record: [008](curve-fit/08-constrained-minimum-and-solver-choice.md).
-
-- **Evidence — Constrained fits have an outside reference on four synthetic cases, all on fixed grids.** On 2026-12-13 three cohorts held in order, one curve held rising, capped and pinned on two grids, and a Huber fit held rising were compared with R's `mgcv::pcls`: values, slacks and binding rows agree to a few parts in `1e13` and unique multipliers to three parts in `1e11`. Still without a reference: the stepped grid and its merge rule, the expansion of a ladder, a template with a level or a mix, a shared term under rows, and more than three cohorts, which are checked against direct evaluation of the served curves and against the unconstrained fit. Under the Huber loss the reference loop follows the same written procedure, the scale kept from the fit without rows included (note N13); only the barrier minimizer at the frozen threshold is independent, and it says nothing about that scale. The iteration counts are two synthetic designs; the rate at which the constrained reweighting contracts was counted and not derived, and close to the pivot threshold it needed 7,745 solves at a tolerance of `1e-10` where a well-conditioned design needs 33. Public Rust, Python and WASM tests exercise `row_outside_tolerance` with extreme pins and `stopped` with an unresolved close pair; no production cohort is qualified by these cases. An equality on a grid denser than the spline is checked against the constant curve it implies, not against an outside solver. Cost was measured at 5 and 20 cohorts on one machine, without a warm start. Record: [009](curve-fit/09-comparisons-ladders-and-constrained-fits.md).
-
-- **Evidence — Knots chosen by support have no outside reference, and their stability is measured on one synthetic table.** The rule is checked against counts made by hand, and a fit on chosen knots is shown equal to the fixed-knot fit on the same knots, which carries the earlier reference evidence. No other implementation of the rule was compared. One row added or removed can keep or drop a knot, which changes the number of coefficients and the curve at once; leaving one row out of the golden's rows (2026-12-13) changed the kept knots in up to 7 of a cohort's 48 data sets, moved the curve then by four to fifteen times the median move of an unchanged set, and at a count of eight removed the curve in 8 data sets of each cohort. Real cohorts, and a change of more than one row, were not measured. The pivot threshold was calibrated on fixed-knot designs and not on chosen knots. Record: [010](curve-fit/10-support-based-knots.md).
+No open entries. The dated review records the six owner decisions, seven
+evidence studies and three observations. It also rechecks the December
+decisions on point serving, WASM validation, failed solves, comparison
+outcomes and the [two invariant clauses](../../../INVARIANTS.md#195-curve-fit-supported-range-and-served-curve).
+The [historical proposal](../../plans/partial/CURVE-FITTING-TOOLKIT-SPEC.md)
+remains unchanged.
 
 ## Arrow interchange
 

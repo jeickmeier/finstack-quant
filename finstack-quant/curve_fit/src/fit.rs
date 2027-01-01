@@ -138,8 +138,8 @@ impl Outputs {
 /// result, unchanged. Otherwise the fit is the minimizer among the
 /// coefficients the rows allow, and under a robust loss the loop goes on at
 /// the thresholds the first fit froze. A comparison that names a cohort
-/// with no converged fit, a level that cannot be served for its cohort, or
-/// a grid with no point gives no rows and is reported as skipped in
+/// with no converged fit, a level absent from its cohort's own rows (even
+/// for a shared term), or a grid with no pair is reported as skipped in
 /// [`FittedModel::get_diagnostics`].
 ///
 /// # Arguments
@@ -161,11 +161,11 @@ impl Outputs {
 /// cohort, naming the column and the first offending row (counted from
 /// zero); when the constraints are proved contradictory, naming the
 /// constraint, its two sides and the grid point; or when a stepped grid
-/// would have more than 10,000
-/// points. Also fails when the normal equations of a solve overflow to a
-/// non-finite number, and with a computation error when the solver's
-/// library rejects the program it is handed, which no input is known to
-/// cause.
+/// would have more than 10,000 points. Also fails when the normal
+/// equations overflow. A weight sum or positive fitting weight outside
+/// the finite nonzero binary64 range is a computation error, as is a
+/// failure to initialize the solver. On wasm32 the solver requires a
+/// JavaScript `performance.now()` clock when a constraint requires a solve.
 ///
 /// An unresolved equality, a constrained solve that does not finish, or
 /// an answer that leaves a row outside `control.feasibility_tolerance`
@@ -256,6 +256,11 @@ fn admit(
 ) -> Result<(CohortSummary, Option<Admitted>)> {
     let raw: Vec<f64> = rows.iter().map(|row| frame.weights[*row]).collect();
     let weight_summary = summarize(&raw);
+    if !weight_summary.sum.is_finite() {
+        return Err(Error::Computation(format!(
+            "curve-fit: cohort '{label}' weight sum cannot be represented in binary64"
+        )));
+    }
     let mut summary = CohortSummary {
         observations: rows.len(),
         weight_sum: weight_summary.sum,
@@ -286,7 +291,7 @@ fn admit(
         };
         return Ok((summary, None));
     };
-    let weights = fitting_weights(&spec.weights, &raw, weight_summary);
+    let weights = fitting_weights(&spec.weights, &raw, weight_summary)?;
     let spline = SplineState::new(basis, low, high);
     Ok((summary, Some(Admitted { weights, spline })))
 }
@@ -345,23 +350,31 @@ fn fit_problem(
         return Ok(None);
     };
 
-    let binding = outputs.record_constraints(plan.report(
-        &held,
-        comparisons,
-        &Fitted {
-            coefficients: &solution.coefficients,
-            rows: &solve.rows.unwrap_or_default(),
-            tolerance: spec.control.feasibility_tolerance,
-        },
-    ));
     let trace = solution.degrees_of_freedom(index.owners(), problem.len() + 1)?;
-    for (position, (member, design)) in problem.iter().zip(designs).enumerate() {
-        let coefficients: Vec<f64> = index
+    let mut coefficients = Vec::with_capacity(problem.len());
+    let mut curves = Vec::with_capacity(problem.len());
+    for (position, design) in designs.iter().enumerate() {
+        let local: Vec<f64> = index
             .columns(position)
             .iter()
             .map(|column| solution.coefficients[*column])
             .collect();
-        let tabulated = tabulate(spec, &design, &coefficients)?;
+        curves.push(tabulate(spec, design, &local)?);
+        coefficients.push(local);
+    }
+    let binding = outputs.record_constraints(plan.report(
+        &held,
+        comparisons,
+        &Fitted {
+            curves: &curves,
+            rows: &solve.rows.unwrap_or_default(),
+            tolerance: spec.control.feasibility_tolerance,
+        },
+    )?);
+    let fitted = designs.into_iter().zip(coefficients).zip(curves);
+    for (position, (member, ((design, coefficients), tabulated))) in
+        problem.iter().zip(fitted).enumerate()
+    {
         let summary = &mut outputs.summaries[member.cohort];
         summary.degrees_of_freedom = Some(trace[position]);
         summary.binding_rows = Some(binding);

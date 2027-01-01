@@ -105,6 +105,23 @@ fn an_absent_column_is_named() {
 }
 
 #[test]
+fn layout_errors_precede_cell_errors_even_in_the_first_row() {
+    // The cohort is null and the response is not finite. Resolve all
+    // requested columns first, including the missing categorical term.
+    let data = table(vec![
+        TableColumn::nullable_string("rating", [None::<&str>]),
+        floats("y", &[f64::NAN]),
+        floats("w", &[1.0]),
+        floats("x", &[1.0]),
+    ]);
+    let message = rejected(&data);
+    assert!(
+        message.contains("column 'level' is not in the table"),
+        "{message}"
+    );
+}
+
+#[test]
 fn a_column_of_another_type_is_named() {
     let integers = TableColumnData::Int64(vec![1, 2, 3, 4, 5, 6]);
     for name in ["y", "w", "x"] {

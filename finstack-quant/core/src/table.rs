@@ -188,6 +188,20 @@ impl TableEnvelope {
         self.columns.iter().find(|column| column.name == name)
     }
 
+    /// Resolve a required column before reading any cells.
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - Exact, case-sensitive name in this envelope.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Validation`] naming the missing column.
+    pub fn get_required_column(&self, name: &str) -> Result<&TableColumn> {
+        self.column(name)
+            .ok_or_else(|| Error::Validation(format!("column '{name}' is not in the table")))
+    }
+
     /// Build standard table metadata tagging its `layout` and `source`.
     ///
     /// # Arguments
@@ -219,7 +233,153 @@ pub struct TableColumn {
     pub metadata: IndexMap<String, serde_json::Value>,
 }
 
+/// A borrowed typed column. Checking the storage type does not inspect any
+/// cells, so callers can resolve a whole layout before validating rows.
+#[derive(Debug)]
+pub struct ColumnReader<'a, T> {
+    name: &'a str,
+    values: ColumnValues<'a, T>,
+}
+
+#[derive(Debug)]
+enum ColumnValues<'a, T> {
+    Plain(&'a [T]),
+    Nullable(&'a [Option<T>]),
+}
+
+impl<'a, T> ColumnReader<'a, T> {
+    /// Borrow the original slice, including any floating-point sentinels.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Validation`] for nullable storage even if all rows
+    /// are present. Use this for layouts that require a non-nullable type.
+    pub fn get_plain(&self) -> Result<&'a [T]> {
+        match self.values {
+            ColumnValues::Plain(values) => Ok(values),
+            ColumnValues::Nullable(_) => Err(Error::Validation(format!(
+                "column '{}' must be non-nullable",
+                self.name
+            ))),
+        }
+    }
+
+    /// Borrow a present value from either storage representation.
+    ///
+    /// # Arguments
+    ///
+    /// * `row` - Zero-based row index in the source table.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Validation`] with the column and row for a null
+    /// cell or an index outside the column.
+    pub fn get_required(&self, row: usize) -> Result<&'a T> {
+        let outside = || Error::Validation(format!("row {row} is outside column '{}'", self.name));
+        match self.values {
+            ColumnValues::Plain(values) => values.get(row).ok_or_else(outside),
+            ColumnValues::Nullable(values) => values
+                .get(row)
+                .ok_or_else(outside)?
+                .as_ref()
+                .ok_or_else(|| {
+                    Error::Validation(format!("column '{}' holds a null at row {row}", self.name))
+                }),
+        }
+    }
+}
+
+impl ColumnReader<'_, f64> {
+    /// Read a required finite number in the column's original units.
+    ///
+    /// # Arguments
+    ///
+    /// * `row` - Zero-based row index in the source table.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Validation`] naming the column and row if absent,
+    /// null, infinite or NaN.
+    pub fn get_finite(&self, row: usize) -> Result<f64> {
+        let value = *self.get_required(row)?;
+        if value.is_finite() {
+            Ok(value)
+        } else {
+            Err(Error::Validation(format!(
+                "column '{}' holds the non-finite value {value} at row {row}",
+                self.name
+            )))
+        }
+    }
+}
+
 impl TableColumn {
+    /// Borrow a float64 column, plain or nullable.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Validation`] for any other type.
+    pub fn get_float64(&self) -> Result<ColumnReader<'_, f64>> {
+        let values = match &self.data {
+            TableColumnData::Float64(values) => ColumnValues::Plain(values),
+            TableColumnData::NullableFloat64(values) => ColumnValues::Nullable(values),
+            _ => return Err(self.wrong_type("a float64")),
+        };
+        Ok(ColumnReader {
+            name: &self.name,
+            values,
+        })
+    }
+
+    /// Borrow a string column, plain or nullable.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Validation`] for any other type.
+    pub fn get_strings(&self) -> Result<ColumnReader<'_, String>> {
+        let values = match &self.data {
+            TableColumnData::String(values) => ColumnValues::Plain(values),
+            TableColumnData::NullableString(values) => ColumnValues::Nullable(values),
+            _ => return Err(self.wrong_type("a string")),
+        };
+        Ok(ColumnReader {
+            name: &self.name,
+            values,
+        })
+    }
+
+    /// Borrow a uint32 column, plain or nullable.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Validation`] for any other type.
+    pub fn get_uint32(&self) -> Result<ColumnReader<'_, u32>> {
+        let values = match &self.data {
+            TableColumnData::UInt32(values) => ColumnValues::Plain(values),
+            TableColumnData::NullableUInt32(values) => ColumnValues::Nullable(values),
+            _ => return Err(self.wrong_type("a uint32")),
+        };
+        Ok(ColumnReader {
+            name: &self.name,
+            values,
+        })
+    }
+
+    fn wrong_type(&self, expected: &str) -> Error {
+        let name = &self.name;
+        let found = match &self.data {
+            TableColumnData::String(_) | TableColumnData::NullableString(_) => "string",
+            TableColumnData::Float64(_) | TableColumnData::NullableFloat64(_) => "float64",
+            TableColumnData::UInt32(_) | TableColumnData::NullableUInt32(_) => "uint32",
+            TableColumnData::Int64(_) | TableColumnData::NullableInt64(_) => "int64",
+            TableColumnData::Boolean(_) | TableColumnData::NullableBoolean(_) => "boolean",
+            TableColumnData::Date(_) | TableColumnData::NullableDate(_) => "date",
+        };
+        Error::Validation(format!(
+            "column '{name}' must be {expected} column, found a {found} column"
+        ))
+    }
+
     /// Create a column with no role or metadata.
     ///
     /// # Arguments
@@ -660,6 +820,54 @@ fn checked_integer<T: Copy + Display + TryInto<i64>>(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn typed_columns_check_layout_before_reading_cells() -> Result<()> {
+        let table = TableEnvelope::new(
+            vec![
+                TableColumn::new(
+                    "path",
+                    TableColumnData::NullableUInt32(vec![Some(7), Some(9)]),
+                ),
+                TableColumn::nullable_string("group", [Some("A"), None]),
+                TableColumn::new("x", TableColumnData::NullableFloat64(vec![None, Some(4.5)])),
+            ],
+            Default::default(),
+        )?;
+        assert!(matches!(table.get_required_column("X"),
+            Err(Error::Validation(message)) if message == "column 'X' is not in the table"));
+        let paths = table.get_required_column("path")?;
+        assert!(matches!(paths.get_float64(),
+            Err(Error::Validation(message)) if message == "column 'path' must be a float64 column, found a uint32 column"));
+        // A strict layout requires plain storage even with no nulls.
+        assert!(matches!(paths.get_uint32()?.get_plain(),
+            Err(Error::Validation(message)) if message == "column 'path' must be non-nullable"));
+        assert_eq!(*paths.get_uint32()?.get_required(1)?, 9);
+        let groups = table.get_required_column("group")?.get_strings()?;
+        assert_eq!(groups.get_required(0)?, "A");
+        assert!(matches!(groups.get_required(1),
+            Err(Error::Validation(message)) if message == "column 'group' holds a null at row 1"));
+        let x = table.get_required_column("x")?.get_float64()?;
+        assert_eq!(x.get_finite(1)?, 4.5);
+        assert!(matches!(x.get_finite(0),
+            Err(Error::Validation(message)) if message == "column 'x' holds a null at row 0"));
+        assert!(matches!(x.get_finite(2),
+            Err(Error::Validation(message)) if message == "row 2 is outside column 'x'"));
+        Ok(())
+    }
+
+    #[test]
+    fn typed_float_columns_distinguish_result_sentinels_from_finite_inputs() -> Result<()> {
+        let column = TableColumn::float64("value", [1.5, f64::NEG_INFINITY]);
+        let values = column.get_float64()?;
+        assert_eq!(values.get_plain()?, &[1.5, f64::NEG_INFINITY]);
+        assert_eq!(values.get_finite(0)?, 1.5);
+        assert!(matches!(values.get_finite(1),
+            Err(Error::Validation(message)) if message == "column 'value' holds the non-finite value -inf at row 1"));
+        assert!(matches!(values.get_finite(2),
+            Err(Error::Validation(message)) if message == "row 2 is outside column 'value'"));
+        Ok(())
+    }
 
     #[test]
     fn table_validates_column_lengths() {
