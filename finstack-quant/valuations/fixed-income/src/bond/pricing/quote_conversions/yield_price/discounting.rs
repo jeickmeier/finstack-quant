@@ -83,20 +83,25 @@ pub fn df_from_yield(
     })
 }
 
-/// Resolve the contractual Moosmüller first-period length `w` in `(0, 1/m]`
-/// and whole-period count `k = round((t - w) * m)` from the earliest strictly
-/// future cashflow time `t_first` on a regular nominal grid of frequency `m`.
+/// Resolve the contractual Moosmüller first-period length `w` and whole-period
+/// count `k = round((t - w) * m)` from the earliest strictly future cashflow
+/// time `t_first` on a regular nominal grid of frequency `m`.
 ///
-/// When a first coupon is zero or detached, `t_first` exceeds `1/m`; reducing
-/// `t_first` modulo `1/m` recovers the next contractual coupon slot rather
-/// than re-anchoring to the first remaining cashflow row (VALUATIONS-BONDS-10 §5).
+/// When a first coupon is zero or detached, `t_first` exceeds `1/m` by a full
+/// skipped period; reducing modulo `1/m` recovers the next contractual coupon
+/// slot rather than re-anchoring to the first remaining cashflow row
+/// (VALUATIONS-BONDS-10 §5). Regular ACT/365F, ACT/360, and leap-year periods
+/// slightly above `1/m` (within 4% of one nominal period) are kept intact with
+/// `k = 0` so no artificial wrap discontinuity occurs at `1/m`.
 #[inline]
 pub(crate) fn moosmuller_anchor_and_k(t: f64, t_first: f64, m: f64) -> (f64, f64) {
-    let n_full = (t_first * m).floor();
+    let mut n_full = (t_first * m).floor();
     let mut w = (t_first * m - n_full) / m;
-    if w <= 1e-12 {
-        w = 1.0 / m;
+    if w <= 1e-12 || (n_full >= 1.0 && w * m <= 0.04) {
+        n_full = (n_full - 1.0).max(0.0);
+        w += 1.0 / m;
     }
+    let _ = n_full;
     let k_minus_1 = if t <= w + 1e-12 {
         0.0
     } else {

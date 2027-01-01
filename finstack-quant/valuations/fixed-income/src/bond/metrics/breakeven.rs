@@ -56,12 +56,22 @@ pub(crate) fn try_horizon_slope(
         .or_else(|| context.computed.get(&MetricId::ZSpread).copied())
         .unwrap_or(0.0);
     let kernel = BondZSpreadPricingKernel::new(bond, &held_market, rolled_date)?;
+    let pv_at_horizon = |z: f64| -> Result<f64> {
+        let dirty_q = kernel.price(z)?;
+        crate::bond::pricing::settlement::quote_dirty_at_as_of(
+            bond,
+            &held_market,
+            rolled_date,
+            kernel.quote_date,
+            dirty_q,
+        )
+    };
     let bump_bp =
         finstack_quant_valuations_core::metrics::sensitivities::bump_config::resolve(context)?
             .rate_bump_bp;
     let dz = bump_bp / 10_000.0;
-    let pv_up = kernel.price(base_z + dz)?;
-    let pv_down = kernel.price(base_z - dz)?;
+    let pv_up = pv_at_horizon(base_z + dz)?;
+    let pv_down = pv_at_horizon(base_z - dz)?;
     let slope = (pv_up - pv_down) / (2.0 * bump_bp);
     if !slope.is_finite() {
         return Err(finstack_quant_core::Error::Validation(format!(
@@ -107,9 +117,19 @@ fn iterative_z_spread_breakeven(
         .or_else(|| context.computed.get(&MetricId::ZSpread).copied())
         .unwrap_or(0.0);
     let kernel = BondZSpreadPricingKernel::new(bond, &held_market, rolled_date)?;
-    let base_pv = kernel.price(base_z)?;
-    if kernel.price(base_z + 1e-4)?.to_bits() == base_pv.to_bits()
-        && kernel.price(base_z - 1e-4)?.to_bits() == base_pv.to_bits()
+    let pv_at_horizon = |z: f64| -> Result<f64> {
+        let dirty_q = kernel.price(z)?;
+        crate::bond::pricing::settlement::quote_dirty_at_as_of(
+            bond,
+            &held_market,
+            rolled_date,
+            kernel.quote_date,
+            dirty_q,
+        )
+    };
+    let base_pv = pv_at_horizon(base_z)?;
+    if pv_at_horizon(base_z + 1e-4)?.to_bits() == base_pv.to_bits()
+        && pv_at_horizon(base_z - 1e-4)?.to_bits() == base_pv.to_bits()
     {
         return Err(finstack_quant_core::Error::Validation(format!(
             "BreakevenMode::Iterative cannot move ZSpread for '{}': shifting by ±1 bp leaves horizon PV unchanged ({base_pv}).",
@@ -126,7 +146,7 @@ fn iterative_z_spread_breakeven(
         .filter(|g| g.is_finite())
         .unwrap_or(0.0);
     let objective = |delta_bp: f64| -> Result<f64> {
-        let pv = kernel.price(base_z + delta_bp / 10_000.0)?;
+        let pv = pv_at_horizon(base_z + delta_bp / 10_000.0)?;
         Ok(carry_total + pv - base_pv)
     };
     let half_width = (initial_guess.abs() * 0.01).max(0.01);

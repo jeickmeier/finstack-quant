@@ -104,9 +104,9 @@ fn effective_duration_convexity(
     let risk_bond: &Bond = context.instrument_as()?;
     let base_price = context.reprice_instrument_raw(risk_bond, &context.curves, context.as_of)?;
 
-    if !base_price.is_finite() || base_price == 0.0 {
+    if !base_price.is_finite() || base_price <= 0.0 {
         return Err(finstack_quant_core::Error::Validation(format!(
-            "effective duration/convexity is undefined for zero or non-finite base price ({base_price})"
+            "effective duration/convexity requires a strictly positive finite base price ({base_price})"
         )));
     }
 
@@ -151,6 +151,22 @@ impl MetricCalculator for EffectiveDurationCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         Ok(effective_duration_convexity_cached(context, None)?.duration)
     }
+
+    fn dynamic_dependencies<'a>(
+        &'a self,
+        context: &MetricContext,
+    ) -> std::borrow::Cow<'a, [finstack_quant_valuations_core::metrics::MetricId]> {
+        if context
+            .instrument_as::<Bond>()
+            .is_ok_and(|bond| super::risk_view::plain_rate_quote_requires_z_spread(context, bond))
+        {
+            std::borrow::Cow::Borrowed(&[
+                finstack_quant_valuations_core::metrics::MetricId::ZSpread,
+            ])
+        } else {
+            std::borrow::Cow::Borrowed(&[])
+        }
+    }
 }
 
 /// Effective convexity calculator for bonds (registered under `effective_convexity`).
@@ -159,6 +175,13 @@ pub(crate) struct EffectiveConvexityCalculator;
 impl MetricCalculator for EffectiveConvexityCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         Ok(effective_duration_convexity_cached(context, None)?.convexity)
+    }
+
+    fn dynamic_dependencies<'a>(
+        &'a self,
+        context: &MetricContext,
+    ) -> std::borrow::Cow<'a, [finstack_quant_valuations_core::metrics::MetricId]> {
+        EffectiveDurationCalculator.dynamic_dependencies(context)
     }
 }
 

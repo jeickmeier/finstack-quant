@@ -2664,3 +2664,28 @@ fn lagged_principal_recovery_matches_settlement_path() {
     }
     assert!(lagged_count > 0, "fixture must contain lagged amortization");
 }
+
+#[test]
+fn paired_difference_computes_exact_student_t_ci_and_enforces_target() {
+    // Offline Python reference for d = [1, 2, 3, 6]:
+    // mean = 3.0, se = sqrt(7/6) = 1.0801234497346435,
+    // t_{0.975, df=3} * se = 3.437434881858908.
+    let up = [11.0, 12.0, 13.0, 16.0];
+    let down = [10.0, 10.0, 10.0, 10.0];
+    let diff = super::paired_difference(&up, &down, 1.0, Some(4.0), "paired_test")
+        .expect("within target CI");
+    assert!((diff.mean - 3.0).abs() < 1e-12, "mean={}", diff.mean);
+    assert!(
+        (diff.ci_half_width - 3.437_434_881_858_908).abs() < 1e-10,
+        "ci={}",
+        diff.ci_half_width
+    );
+
+    let err = super::paired_difference(&up, &down, 1.0, Some(3.0), "paired_test")
+        .expect_err("CI above target must fail");
+    assert!(
+        err.to_string()
+            .contains("paired LSMC 95% Student-t CI half-width"),
+        "unexpected error: {err}"
+    );
+}

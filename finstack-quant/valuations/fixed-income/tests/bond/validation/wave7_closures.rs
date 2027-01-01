@@ -160,14 +160,34 @@ fn bond_registers_effective_duration_and_convexity() {
 
     let edur = res.get_measures()["effective_duration"];
     let ecvx = res.get_measures()["effective_convexity"];
-    // 5-year (1826/365 = 5.002739726 y) zero-coupon bond under continuous flat 5%:
-    let t = 1826.0 / 365.0;
-    assert!((edur - t).abs() < 1e-3, "edur={edur}, expected ~{t}");
+    // Offline 60-digit Python Decimal for 5-year (1826/365 y) zero under flat continuous 5%:
+    let exp_dur = 5.002_739_726_027_397;
+    let exp_cvx = 25.027_404_766_372_68;
     assert!(
-        (ecvx - t * t).abs() < 0.05,
-        "ecvx={ecvx}, expected ~{}",
-        t * t
+        (edur - exp_dur).abs() < 1e-3,
+        "edur={edur}, expected ~{exp_dur}"
     );
+    assert!(
+        (ecvx - exp_cvx).abs() < 0.05,
+        "ecvx={ecvx}, expected ~{exp_cvx}"
+    );
+
+    // Quoted plain-rate bond must also compute EffectiveDuration/EffectiveConvexity
+    // via dynamic ZSpread dependency without missing-metric failure.
+    let mut quoted = bond;
+    quoted.instrument_pricing_overrides = quoted
+        .instrument_pricing_overrides
+        .with_quoted_clean_price_pct(78.0);
+    let q_res = quoted
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[MetricId::EffectiveDuration, MetricId::EffectiveConvexity],
+            PricingOptions::default(),
+        )
+        .expect("quoted plain bond effective metrics");
+    assert!(q_res.get_measures()["effective_duration"] > 0.0);
+    assert!(q_res.get_measures()["effective_convexity"] > 0.0);
 }
 
 /// Item #26: BondBreakevenCalculator bumps plain-rate ZSpread in
@@ -209,13 +229,16 @@ fn bond_breakeven_z_spread_uses_quote_compounding_not_continuous_zero() {
         .expect("breakeven periodic z-spread");
     let carry = res.get_measures()["carry_total"];
     let be = res.get_measures()["breakeven"];
-    let implied_slope = -carry / be;
-    // Offline Periodic(1) 1Y horizon slope on 1000 face at c=0.10:
-    // -(1000 * e^-0.10) / e^0.10 = -1000 * e^-0.20 * 1e-4 = -0.08187307530779818.
-    let expected_periodic_slope = -0.081_873_075_307_798_18;
+    // Offline 60-digit Python Decimal references for 1000 zero, 10% cont, 1Y horizon, Periodic(1):
+    // carry = 86.106664957977714, m_H = -0.081873075978118, breakeven_bp = 1051.7091721458098
+    // (continuous zero shift would give ~951.63 bp, off by ~10%).
     assert!(
-        (implied_slope - expected_periodic_slope).abs() < 1e-4,
-        "expected Periodic(1) horizon slope ~{expected_periodic_slope}, got {implied_slope}"
+        (carry - 86.106_664_957_977_71).abs() < 1e-6,
+        "carry={carry} vs offline 86.106664957977714"
+    );
+    assert!(
+        (be - 1_051.709_172_145_809_8).abs() < 1e-3,
+        "breakeven_bp={be} vs offline Periodic(1) 1051.7091721458098"
     );
 }
 
@@ -558,20 +581,71 @@ fn rates_credit_paired_option_value_enforces_student_t_ci() {
         "callable EOV must be negative, got {eov}"
     );
 
+    // With target CI = 0.50, base PV passes (~0.12 CI) and CRN-paired
+    // EmbeddedOptionVega also passes its paired Student-t 95% CI target.
+    // Exact Student-t CI rejection is tested directly in `lsmc::tests`.
     bond.instrument_pricing_overrides
         .model_config
-        .mc_target_ci_half_width = Some(1e-12);
-    let err = bond
+        .mc_target_ci_half_width = Some(0.50);
+    let vega_res = bond
         .price_with_metrics(
             &market,
             as_of,
-            &[MetricId::EmbeddedOptionValue],
+            &[MetricId::EmbeddedOptionVega],
             PricingOptions::default().with_model(ModelKey::RatesCredit),
         )
-        .expect_err("impossibly tight paired Student-t CI must fail");
+        .expect("CRN-paired vega within 0.50 Student-t CI");
+    let vega = vega_res.get_measures()["embedded_option_vega"];
     assert!(
-        err.to_string().contains("95% CI half-width")
-            || err.to_string().contains("Student-t CI half-width"),
-        "unexpected error: {err}"
+        vega.is_finite() && vega < 0.0,
+        "callable vega must be negative, got {vega}"
+    );
+}
+
+/// Verifier #3: regular ACT/365F (184/365, 366/365) and ACT/360 (181/360) periods
+/// slightly exceeding 1/m must not wrap modulo 1/m in Moosmüller pricing.
+#[test]
+fn moosmuller_regular_actual_periods_above_nominal_do_not_wrap() {
+    use finstack_quant_valuations_fixed_income::bond::pricing::quote_conversions::{
+        YieldCompounding, df_from_yield,
+    };
+
+    // Offline 50-digit Python Decimal: 1 / (1 + 0.06 * 184/365).
+    let df_184 = df_from_yield(
+        0.06,
+        184.0 / 365.0,
+        YieldCompounding::Moosmuller,
+        Tenor::semi_annual(),
+    )
+    .expect("184/365 moosmuller");
+    assert!(
+        (df_184 - 0.970_641_421_125_412_2).abs() < 1e-12,
+        "df_184={df_184}"
+    );
+
+    // Offline 50-digit Python Decimal: 1 / (1 + 0.06 * 366/365).
+    let df_366 = df_from_yield(
+        0.06,
+        366.0 / 365.0,
+        YieldCompounding::Moosmuller,
+        Tenor::annual(),
+    )
+    .expect("366/365 moosmuller");
+    assert!(
+        (df_366 - 0.943_249_948_315_071_3).abs() < 1e-12,
+        "df_366={df_366}"
+    );
+
+    // Offline 50-digit Python Decimal: 1 / (1 + 0.06 * 181/360).
+    let df_181 = df_from_yield(
+        0.06,
+        181.0 / 360.0,
+        YieldCompounding::Moosmuller,
+        Tenor::semi_annual(),
+    )
+    .expect("181/360 moosmuller");
+    assert!(
+        (df_181 - 0.970_716_712_506_067).abs() < 1e-12,
+        "df_181={df_181}"
     );
 }
