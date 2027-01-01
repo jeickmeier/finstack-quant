@@ -46,6 +46,15 @@ getters!(JsRangeAccrual, "RangeAccrual", |i| {
     /// Read the contract's terms.
     /// @returns Contract terms of the range accrual, serialized flat at this level.
     terms as terms: "generated.valuations.RangeAccrualTerms" => json(i.terms),
+    /// Read the contract's position side.
+    /// @returns `"long"` or `"short"`.
+    position as position: "generated.valuations.Position" => json(i.position),
+    /// Read the optional digital static-replication call-spread bandwidth.
+    /// @returns Positive bandwidth in underlying quote units, or null.
+    static_replication_bandwidth as staticReplicationBandwidth: "number | null" => json(i.static_replication_bandwidth),
+    /// Read the observation series authority for realized fixings.
+    /// @returns `SeriesAuthority` plain object, or null.
+    observation_authority as observationAuthority: "generated.valuations.SeriesAuthority | null" => json(i.observation_authority),
 });
 common_getters!(JsRangeAccrual, "RangeAccrual");
 
@@ -94,5 +103,20 @@ setters!(JsRangeAccrualBuilder, "RangeAccrualBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     terms as terms: "generated.valuations.RangeAccrualTerms" => js_wire,
+    /// Set the contract's position side.
+    /// @param value - `"long"` or `"short"`.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    position as position: "generated.valuations.Position" => js_wire,
+    /// Set the optional digital static-replication call-spread bandwidth.
+    /// @param value - Positive bandwidth in underlying quote units, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    static_replication_bandwidth as staticReplicationBandwidth: "number | null" => opt_f64 via static_replication_bandwidth_opt,
+    /// Set the observation series authority for realized fixings.
+    /// @param value - `SeriesAuthority` plain object, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    observation_authority as observationAuthority: "generated.valuations.SeriesAuthority | null" => opt_wire via observation_authority_opt,
 });
 common_setters!(JsRangeAccrualBuilder, "RangeAccrualBuilder");

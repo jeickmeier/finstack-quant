@@ -91,11 +91,23 @@ getters!(JsFxSwap, "FxSwap", |i| {
     /// @returns Foreign discount curve id (base currency)
     foreign_discount_curve_id as foreignDiscountCurveId: "string" => json(i.foreign_discount_curve_id),
     /// Read the contract's near rate.
-    /// @returns Optional near leg FX rate (quote per base). If absent, use the market outright forward from the valuation date to near settlement.
-    near_rate as nearRate: "number | null" => json(i.near_rate),
+    /// @returns Booked near leg FX rate (quote per base, strictly positive finite).
+    near_rate as nearRate: "number" => json(i.near_rate),
     /// Read the contract's far rate.
-    /// @returns Optional far leg FX rate (quote per base). If absent, use the market outright forward from the valuation date to far settlement.
-    far_rate as farRate: "number | null" => json(i.far_rate),
+    /// @returns Booked far leg FX rate (quote per base, strictly positive finite).
+    far_rate as farRate: "number" => json(i.far_rate),
+    /// Read the contract's position direction.
+    /// @returns Holder side (`long` receives base on near / pays base on far).
+    position as position: "generated.valuations.Position" => json(i.position),
+    /// Read the contract's spot value-date basis.
+    /// @returns Value-date basis of the active FX spot quote (`cash` or `spot`).
+    spot_basis as spotBasis: "generated.valuations.FxSpotBasis" => json(i.spot_basis),
+    /// Read the near leg payment status.
+    /// @returns Explicit settlement disposition on or after `near_date`, or null.
+    near_payment_status as nearPaymentStatus: "generated.valuations.PaymentDisposition | null" => json(i.near_payment_status),
+    /// Read the far leg payment status.
+    /// @returns Explicit settlement disposition on or after `far_date`, or null.
+    far_payment_status as farPaymentStatus: "generated.valuations.PaymentDisposition | null" => json(i.far_payment_status),
     /// Read the contract's base calendar id.
     /// @returns Optional base currency calendar for spot/settlement adjustment metadata.
     base_calendar_id as baseCalendarId: "string | null" => json(i.base_calendar_id),
@@ -161,15 +173,35 @@ setters!(JsFxSwapBuilder, "FxSwapBuilder", {
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     foreign_discount_curve_id as foreignDiscountCurveId: "string" => id,
     /// Set the contract's near rate.
-    /// @param value - Optional near leg FX rate (quote per base). If absent, use the market outright forward from the valuation date to near settlement.
+    /// @param value - Booked near leg FX rate (quote per base, strictly positive finite).
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
-    near_rate as nearRate: "number | null" => opt_f64 via near_rate_opt,
+    near_rate as nearRate: "number" => js_f64,
     /// Set the contract's far rate.
-    /// @param value - Optional far leg FX rate (quote per base). If absent, use the market outright forward from the valuation date to far settlement.
+    /// @param value - Booked far leg FX rate (quote per base, strictly positive finite).
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
-    far_rate as farRate: "number | null" => opt_f64 via far_rate_opt,
+    far_rate as farRate: "number" => js_f64,
+    /// Set the contract's position direction.
+    /// @param value - Holder side (`long` or `short`).
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    position as position: "generated.valuations.Position" => js_wire,
+    /// Set the contract's spot value-date basis.
+    /// @param value - Value-date basis of the active FX spot quote (`cash` or `spot`).
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    spot_basis as spotBasis: "generated.valuations.FxSpotBasis" => js_wire,
+    /// Set the near leg payment status.
+    /// @param value - Explicit settlement disposition on or after `near_date`, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    near_payment_status as nearPaymentStatus: "generated.valuations.PaymentDisposition | null" => opt_wire via near_payment_status_opt,
+    /// Set the far leg payment status.
+    /// @param value - Explicit settlement disposition on or after `far_date`, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    far_payment_status as farPaymentStatus: "generated.valuations.PaymentDisposition | null" => opt_wire via far_payment_status_opt,
     /// Set the contract's base calendar id.
     /// @param value - Optional base currency calendar for spot/settlement adjustment metadata.
     /// @returns The active builder.

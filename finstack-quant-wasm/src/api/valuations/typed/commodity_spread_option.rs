@@ -74,6 +74,24 @@ getters!(JsCommoditySpreadOption, "CommoditySpreadOption", |i| {
     /// Read the contract's day count.
     /// @returns Day count convention for time to expiry.
     day_count as dayCount: "DayCount" => day_count(i.day_count),
+    /// Read the contract's position side.
+    /// @returns `"long"` or `"short"`.
+    position as position: "generated.valuations.Position" => json(i.position),
+    /// Read the optional settlement payment date override.
+    /// @returns ISO-8601 payment date, or null.
+    payment_date as paymentDate: "string | null" => opt_date(i.payment_date),
+    /// Read the recorded expiry fixing for both legs.
+    /// @returns `CommoditySpreadObservedFixing` plain object, or null.
+    observed_fixing as observedFixing: "CommoditySpreadObservedFixing | null" => json(i.observed_fixing),
+    /// Read the post-payment settlement disposition.
+    /// @returns `"pending"`, `"discharged"`, or null.
+    payment_status as paymentStatus: "generated.valuations.PaymentDisposition | null" => json(i.payment_status),
+    /// Read the unit conversion multiplier applied to leg 1 prices.
+    /// @returns Positive finite conversion factor (default 1.0).
+    leg1_conversion as leg1Conversion: "number" => json(i.leg1_conversion),
+    /// Read the unit conversion multiplier applied to leg 2 prices.
+    /// @returns Positive finite conversion factor (default 1.0).
+    leg2_conversion as leg2Conversion: "number" => json(i.leg2_conversion),
 });
 common_getters!(JsCommoditySpreadOption, "CommoditySpreadOption");
 
@@ -167,6 +185,36 @@ setters!(JsCommoditySpreadOptionBuilder, "CommoditySpreadOptionBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     correlation as correlation: "number" => js_f64,
+    /// Set the contract's position side.
+    /// @param value - `"long"` or `"short"`.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    position as position: "generated.valuations.Position" => js_wire,
+    /// Set the optional settlement payment date override.
+    /// @param value - ISO-8601 payment date, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    payment_date as paymentDate: "string | null" => opt_date via payment_date_opt,
+    /// Set the recorded expiry fixing for both legs.
+    /// @param value - `CommoditySpreadObservedFixing` plain object, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    observed_fixing as observedFixing: "CommoditySpreadObservedFixing | null" => opt_wire via observed_fixing_opt,
+    /// Set the post-payment settlement disposition.
+    /// @param value - `"pending"`, `"discharged"`, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    payment_status as paymentStatus: "generated.valuations.PaymentDisposition | null" => opt_wire via payment_status_opt,
+    /// Set the unit conversion multiplier applied to leg 1 prices.
+    /// @param value - Positive finite conversion factor.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    leg1_conversion as leg1Conversion: "number" => js_f64,
+    /// Set the unit conversion multiplier applied to leg 2 prices.
+    /// @param value - Positive finite conversion factor.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    leg2_conversion as leg2Conversion: "number" => js_f64,
 });
 common_setters!(
     JsCommoditySpreadOptionBuilder,

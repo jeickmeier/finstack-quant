@@ -1047,8 +1047,14 @@ export type DensePaths = {
   steps: number;
 };
 
+/** One retained Monte Carlo trajectory with updated draw spread attribution naming. */
+export type CapturedPath = Omit<generated.models.PathDataset['paths'][number], 'draw_option_cost'> & {
+  /** Matched reference-path draw spread attribution when computed, or `null`. */
+  draw_spread_attribution?: number | null;
+};
+
 /** Live path dataset including non-enumerable table projections. */
-export type PathDataset = generated.models.PathDataset & {
+export type PathDataset = WithFields<generated.models.PathDataset, { paths: CapturedPath[] }> & {
   /**
    * Each actual state observation with its physical path ID, time and model factors.
    * @returns The corresponding columnar table in native model units.
@@ -1135,6 +1141,35 @@ export type StochasticPricingResult = WithFields<
 
 type HostValuationResult = generated.valuations.ValuationResult;
 
+/** Concrete market-data source namespace resolved for an active binding. */
+export type ActiveBindingNamespace =
+  | 'discount_curve'
+  | 'forward_curve'
+  | 'hazard_curve'
+  | 'inflation_curve'
+  | 'inflation_index'
+  | 'price_curve'
+  | 'credit_index'
+  | 'vol_surface'
+  | 'vol_cube'
+  | 'fx_delta_vol_surface'
+  | 'market_scalar'
+  | 'fx_pair'
+  | 'time_series'
+  | 'instrument_override';
+
+/** Active market binding resolved during valuation, distinct from static market dependencies. */
+export type ActiveMarketBinding = {
+  /** Resolved source namespace / concrete artifact kind. */
+  namespace: ActiveBindingNamespace;
+  /** Source identifier (curve ID, surface ID, scalar ID, series ID, or `BASE/QUOTE` FX pair). */
+  id: string;
+  /** Financial role in which the valuation consumed this source. */
+  role: string;
+  /** Optional basis or provenance qualifier. */
+  basis?: string;
+};
+
 /**
  * Valuation envelope returned by the `priceInstrument*` entry points (Rust `ValuationResult`).
  *
@@ -1153,7 +1188,10 @@ export type ValuationResult = Omit<
   metric_failure?: NonNullable<HostValuationResult['metric_failure']>;
   details?: NonNullable<HostValuationResult['details']>;
   explanation?: NonNullable<HostValuationResult['explanation']>;
-  provenance?: NonNullable<HostValuationResult['provenance']>;
+  provenance?: NonNullable<HostValuationResult['provenance']> & {
+    effective_as_of_rule?: string;
+    active_bindings?: ActiveMarketBinding[];
+  };
 };
 
 /**
@@ -2207,3 +2245,648 @@ export type ParametricCurveParams = Omit<
   Extract<CalibrationStepInput, { kind: 'parametric' }>,
   'kind'
 >;
+
+/** Dated market convention record effective across an optional date window. */
+export interface DatedConvention<T> {
+  /** Effective start date (ISO-8601), or null when open-ended on the left. */
+  effective_from?: string | null;
+  /** Effective end date (ISO-8601), or null when open-ended on the right. */
+  effective_to?: string | null;
+  /** Convention record active during the window. */
+  convention: T;
+}
+
+/** Explicit contractual inputs for `Repo.overnight`. */
+export interface OvernightRepoParams {
+  /** Unique instrument identifier. */
+  id: string;
+  /** Cash amount lent or borrowed. */
+  cash_amount: generated.core.Money;
+  /** Collateral specification. */
+  collateral: generated.valuations.CollateralSpec;
+  /** Annual simple repo rate as a decimal (e.g. `0.05` = 5%). */
+  repo_rate: number;
+  /** Nominal ISO-8601 start date. */
+  start_date: string;
+  /** Haircut fraction in `[0, 1)`. */
+  haircut: number;
+  /** Accrual day-count convention. */
+  day_count: generated.core.DayCount;
+  /** Business-day convention for adjusting `start_date`. */
+  business_day_convention: generated.core.BusinessDayConvention;
+  /** Settlement holiday calendar identifier (e.g. `"usny"`). */
+  calendar_id: string;
+  /** Discount curve identifier for valuation. */
+  discount_curve_id: string;
+}
+
+/** Explicit contractual inputs for `Repo.term`. */
+export interface TermRepoParams {
+  /** Unique instrument identifier. */
+  id: string;
+  /** Cash amount lent or borrowed. */
+  cash_amount: generated.core.Money;
+  /** Collateral specification. */
+  collateral: generated.valuations.CollateralSpec;
+  /** Annual simple repo rate as a decimal (e.g. `0.05` = 5%). */
+  repo_rate: number;
+  /** ISO-8601 start date of the repo. */
+  start_date: string;
+  /** ISO-8601 maturity date of the repo. */
+  maturity: string;
+  /** Haircut fraction in `[0, 1)`. */
+  haircut: number;
+  /** Accrual day-count convention. */
+  day_count: generated.core.DayCount;
+  /** Business-day convention for adjusting start and maturity dates. */
+  business_day_convention: generated.core.BusinessDayConvention;
+  /** Settlement holiday calendar identifier (e.g. `"usny"`). */
+  calendar_id: string;
+  /** Discount curve identifier for valuation. */
+  discount_curve_id: string;
+}
+
+/** Explicit monthly MBS distribution date, business-day adjustment, and holiday calendar rule. */
+export interface MbsPaymentRule {
+  /** Positive calendar month offset after the accrual month (e.g. `1` for M+1). */
+  month_offset: number;
+  /** Unadjusted day-of-month rule (`{ exact_day: number }` or `"month_end"`). */
+  payment_day: { exact_day: number } | 'month_end';
+  /** Business-day adjustment convention applied to the unadjusted due date. */
+  business_day_convention: generated.core.BusinessDayConvention;
+  /** Qualified holiday calendar identifier (e.g. `"usny"`). */
+  calendar_id: string;
+}
+
+/** Factor-vintage and publication provenance for an agency MBS passthrough. */
+export interface FactorVintage {
+  /** Effective continuing-accrual year. */
+  effective_year: number;
+  /** Effective continuing-accrual month (`1..=12`). */
+  effective_month: number;
+  /** Optional published factor reconciled against `current_face / original_face`. */
+  published_factor?: number | null;
+  /** Optional ISO-8601 publication date. */
+  publication_date?: string | null;
+  /** Optional publication source identifier. */
+  source?: string | null;
+  /** Optional publication version label. */
+  version?: string | null;
+}
+
+/** Determined prior-month P&I distribution carried separately from continuing balance projection. */
+export interface PendingDistribution {
+  /** First calendar day of the accrual month (ISO-8601). */
+  accrual_start: string;
+  /** Last calendar day of the accrual month (ISO-8601). */
+  accrual_end: string;
+  /** ISO-8601 record date establishing entitlement. */
+  record_date: string;
+  /** Original scheduled ISO-8601 payment date. */
+  scheduled_payment_date: string;
+  /** Authorized actual ISO-8601 remittance cash date. */
+  cash_date: string;
+  /** Determined investor interest receipt. */
+  interest: generated.core.Money;
+  /** Determined total principal receipt. */
+  principal: generated.core.Money;
+  /** Whether `principal` is already deducted from opening `current_face`. */
+  reflected_in_current_face: boolean;
+  /** Ownership and payment status. */
+  status: 'pending_holder_receivable' | 'seller_retained' | 'settled';
+}
+
+/** Separately authorized terminal principal discharge rule for an MBS pool. */
+export interface TerminalPrincipalRule {
+  /** Final accrual month end on which residual principal is discharged (ISO-8601). */
+  final_accrual_month_end: string;
+  /** Authorized cash remittance date for terminal discharge (ISO-8601). */
+  payment_date: string;
+}
+
+/** Refinancing-rate prepayment response policy for MBS effective rate risk and MC OAS. */
+export type PrepaymentResponseSpec =
+  | {
+      /** Frozen prepayment speed across rate shocks and simulated paths. */
+      mode: 'frozen';
+    }
+  | {
+      /** Survival-exponent refinancing rate response. */
+      mode: 'responsive';
+      /** Finite non-negative sensitivity per unit of annual decimal refinancing rate. */
+      sensitivity: number;
+      /** Positive whole-month calendar tenor for the forward refinance proxy. */
+      proxy_tenor_months: number;
+      /** Optional distinct refinance discount curve identifier. */
+      refinance_curve_id?: string | null;
+    };
+
+/** Solver controls for MBS MC-OAS and frozen-strip Z-spread root finding. */
+export interface McOasSolverControls {
+  /** Ordered search bracket `[lower, upper]` in continuous decimal spread units. */
+  bracket: [number, number];
+  /** Positive spread coordinate convergence tolerance. */
+  spread_tolerance: number;
+  /** Positive native-currency dirty-price residual gate. */
+  price_residual_tolerance: number;
+  /** Maximum number of solver iterations. */
+  max_iterations: number;
+}
+
+/** Result of solving an MBS frozen-strip continuous Z-spread. */
+export interface FrozenStripZSpreadResult {
+  /** Solved continuous decimal Z-spread. */
+  z_spread: number;
+  /** Target settlement dirty price in native currency. */
+  dirty_target: number;
+  /** Repriced model dirty price at `z_spread`. */
+  model_price: number;
+  /** Signed residual `model_price - dirty_target`. */
+  price_residual: number;
+  /** Search bracket `[lower, upper]` used for the solve. */
+  bracket: [number, number];
+}
+
+/** Expressly authored generic collateral assumptions for an agency TBA leg. */
+export interface GenericPoolAssumptions {
+  /** Gross weighted average coupon as a decimal rate. */
+  wac: number;
+  /** Remaining weighted average maturity in whole months. */
+  wam_months: number;
+  /** Weighted average loan age in whole months at settlement. */
+  wala_months: number;
+  /** Explicit monthly distribution rule. */
+  payment_rule: MbsPaymentRule;
+  /** Prepayment model specification. */
+  prepayment_spec: generated.valuations.AgencyMbsPassthrough['prepayment_spec'];
+  /** Optional refinancing-rate response specification. */
+  prepayment_response?: PrepaymentResponseSpec | null;
+  /** Optional disclosed servicing fee in basis points. */
+  servicing_fee_bp?: number | null;
+  /** Optional disclosed guarantee fee in basis points. */
+  guarantee_fee_bp?: number | null;
+}
+
+/** One SIFMA Chapter 8 TBA delivery lot. */
+export interface TbaDeliveryLot {
+  /** Agreed target current face of this lot. */
+  target_current_face: generated.core.Money;
+  /** Allocated pool pieces delivering into this lot. */
+  pools: Array<{
+    /** Allocated underlying MBS pool specification. */
+    pool: NonNullable<generated.valuations.AgencyTba['assumed_pool']>;
+    /** Allocated current face for this lot. */
+    allocated_current_face: generated.core.Money;
+  }>;
+}
+
+/** Settlement and DVP delivery lifecycle state of an agency TBA forward. */
+export type TbaDeliveryState =
+  | {
+      /** Open pre-DVP forward obligation. */
+      status: 'open';
+    }
+  | {
+      /** Authenticated DVP completion or termination. */
+      status: 'completed_dvp';
+      /** Authenticated ISO-8601 DVP completion date. */
+      completion_date: string;
+      /** Confirmed dirty invoice cash exchanged at DVP. */
+      confirmed_invoice_cash: generated.core.Money;
+      /** Confirmed delivered current face. */
+      delivered_current_face: generated.core.Money;
+      /** Confirmed delivered original face. */
+      delivered_original_face: generated.core.Money;
+    }
+  | {
+      /** Delivery fail past original scheduled settlement. */
+      status: 'failed';
+      /** Original scheduled ISO-8601 settlement date that failed. */
+      original_settlement_date: string;
+      /** Authoritative remaining open current face. */
+      open_current_face: generated.core.Money;
+      /** Authorized rescheduled ISO-8601 settlement date, if any. */
+      rescheduled_settlement_date?: string | null;
+      /** Optional confirmed fail compensation / TMPG fail charge. */
+      fail_compensation?: generated.core.Money | null;
+    }
+  | {
+      /** Partial DVP delivery with remaining open face. */
+      status: 'partial_delivery';
+      /** ISO-8601 date on which partial delivery settled DVP. */
+      partial_settlement_date: string;
+      /** Confirmed settled current face. */
+      settled_current_face: generated.core.Money;
+      /** Confirmed dirty invoice cash exchanged for the settled portion. */
+      settled_invoice_cash: generated.core.Money;
+      /** Authoritative remaining open current face. */
+      open_current_face: generated.core.Money;
+      /** Authorized ISO-8601 settlement date for the remaining open face, if any. */
+      remaining_settlement_date?: string | null;
+      /** Optional signed due-bill or compensation adjustment. */
+      compensation?: generated.core.Money | null;
+    };
+
+/** Typed physical exchange report for an agency TBA leg. */
+export interface TbaPhysicalExchange {
+  /** Instrument identifier of this TBA leg. */
+  leg_id: string;
+  /** Exchange side (`"buy"` or `"sell"`). */
+  side: 'buy' | 'sell';
+  /** Settlement or completion ISO-8601 date. */
+  settlement_date: string;
+  /** Lifecycle status (`"projected"`, `"confirmed"`, `"failed"`, or `"partial"`). */
+  status: 'projected' | 'confirmed' | 'failed' | 'partial';
+  /** Agreed contractual current-face target. */
+  agreed_current_face: generated.core.Money;
+  /** Total delivered or open-deliverable current face. */
+  delivered_current_face: generated.core.Money;
+  /** Total delivered or open-deliverable original face. */
+  delivered_original_face: generated.core.Money;
+  /** Aggregate clean invoice principal. */
+  clean_invoice_amount: generated.core.Money;
+  /** Aggregate SIFMA 30/360 settlement accrued interest. */
+  accrued_interest: generated.core.Money;
+  /** Signed bilateral dirty invoice cash. */
+  signed_invoice_cash: generated.core.Money;
+  /** Individual security stock legs transferred in the exchange. */
+  security_legs: Array<{
+    /** Delivered pool identifier. */
+    pool_id: string;
+    /** Issuing agency program. */
+    agency: generated.valuations.AgencyTba['agency'];
+    /** Signed delivered original face. */
+    signed_original_face: generated.core.Money;
+    /** Signed delivered current face. */
+    signed_current_face: generated.core.Money;
+    /** Applicable pool factor. */
+    factor: number;
+    /** Optional factor-vintage provenance. */
+    factor_vintage?: FactorVintage | null;
+    /** SIFMA 30/360 accrued days. */
+    accrued_days: number;
+    /** First calendar day of the transferred accrual month (ISO-8601). */
+    transferred_accrual_start: string;
+  }>;
+}
+
+/** Paired physical exchange report for a dollar roll. */
+export interface DollarRollPhysicalExchange {
+  /** Dollar roll instrument identifier. */
+  roll_id: string;
+  /** Front-month TBA sale exchange. */
+  front_leg: TbaPhysicalExchange;
+  /** Back-month TBA purchase exchange. */
+  back_leg: TbaPhysicalExchange;
+}
+
+/** Dollar-roll surviving-face carry analytics result. */
+export interface DollarRollCarryResult {
+  /** Implied surviving-face financing rate (annual decimal, simple ACT/360). */
+  implied_rate: number;
+  /** Clean dollar drop (`front_price - back_price`), points per 100 face. */
+  drop: number;
+  /** Actual civil days between effective front and back settlement dates. */
+  roll_days: number;
+  /** Foregone coupon income across the roll entitlement cut (per 100 opening face). */
+  coupon_income: number;
+  /** Reference principal paydown reducing surviving face at back settlement (per 100 opening face). */
+  principal_paydown: number;
+  /** Back-date transported value `W` of all foregone P&I (per 100 opening face). */
+  transported_cash_w: number;
+  /** Surviving current face percentage (`100 - principal_paydown`). */
+  surviving_face_pct: number;
+}
+
+/** Provenance-backed FX barrier/touch observation state. */
+export type FxBarrierObservation =
+  | {
+      /** Certified no-breach coverage through `as_of`. */
+      status: 'not_breached';
+      /** ISO-8601 information cutoff date covered. */
+      as_of: string;
+      /** Authorized benchmark or market feed identifier. */
+      benchmark: string;
+      /** Event phase or observation cut label. */
+      cut: string;
+    }
+  | {
+      /** Latched first qualifying barrier breach. */
+      status: 'breached';
+      /** First eligible ISO-8601 hit date. */
+      hit_date: string;
+      /** Observed quote-per-base FX level that touched or crossed the barrier. */
+      fixing: number;
+      /** Authorized benchmark or market feed identifier. */
+      benchmark: string;
+      /** Event phase or observation cut label. */
+      cut: string;
+    };
+
+/** Snowball or inverse-floater variant specification with variant-specific parameters. */
+export type SnowballVariantSpec =
+  | {
+      /** Path-dependent snowball recursion. */
+      kind: 'snowball';
+      /** Exact decimal string initial coupon `c_0`. */
+      initial_coupon: string;
+    }
+  | {
+      /** Inverse floater formula `fixed_rate - gearing * L_i`. */
+      kind: 'inverse_floater';
+      /** Exact decimal string positive gearing multiplier. */
+      gearing: string;
+    };
+
+/** Explicit per-period schedule entry for structured rate notes (`Snowball`, `Tarn`). */
+export interface RateNotePeriod {
+  /** ISO-8601 fixing observation date. */
+  fixing_date: string;
+  /** ISO-8601 index accrual start date. */
+  index_start: string;
+  /** ISO-8601 index accrual end date. */
+  index_end: string;
+  /** ISO-8601 coupon accrual start date. */
+  accrual_start: string;
+  /** ISO-8601 coupon accrual end date. */
+  accrual_end: string;
+  /** ISO-8601 coupon payment date. */
+  payment_date: string;
+}
+
+/** Authorized historical state for a seasoned snowball or inverse-floater note. */
+export type SnowballState =
+  | {
+      /** Ordered prefix of authorized index fixings covering elapsed periods. */
+      kind: 'fixing_prefix';
+      /** Ordered observed coupon fixings. */
+      fixings: Array<{
+        /** Zero-based period index. */
+        period_index: number;
+        /** Exact decimal string observed fixing rate. */
+        rate: string;
+      }>;
+    }
+  | {
+      /** Validated point-in-time snapshot summarizing the processed prefix. */
+      kind: 'snapshot';
+      /** Number of leading coupon periods already fixed and processed. */
+      processed_periods: number;
+      /** Last applied annual decimal coupon rate (required for Snowball variant). */
+      last_applied_coupon?: string | null;
+      /** Fixed coupons from the processed prefix that remain unpaid. */
+      pending_coupons?: Array<{
+        /** ISO-8601 payment date. */
+        payment_date: string;
+        /** Unpaid coupon amount. */
+        amount: generated.core.Money;
+      }>;
+    };
+
+/** Authorized historical state for a seasoned TARN. */
+export type TarnState =
+  | {
+      /** Ordered prefix of authorized index fixings covering elapsed periods. */
+      kind: 'fixing_prefix';
+      /** Ordered observed coupon fixings. */
+      fixings: Array<{
+        /** Zero-based period index. */
+        period_index: number;
+        /** Exact decimal string observed fixing rate. */
+        rate: string;
+      }>;
+    }
+  | {
+      /** Validated point-in-time snapshot summarizing the processed prefix. */
+      kind: 'snapshot';
+      /** Number of leading coupon periods already fixed and processed. */
+      processed_periods: number;
+      /** Remaining cumulative coupon target as an exact decimal string. */
+      remaining_target: string;
+      /** Zero-based period index that triggered early redemption, if any. */
+      triggered_period?: number | null;
+      /** Fixed coupons from the processed prefix that remain unpaid. */
+      pending_coupons?: Array<{
+        /** ISO-8601 payment date. */
+        payment_date: string;
+        /** Unpaid coupon amount. */
+        amount: generated.core.Money;
+      }>;
+    };
+
+/** Recorded outcome of elapsed issuer call decisions on a callable range accrual. */
+export type IssuerCallState =
+  | {
+      /** Issuer has not exercised through `certified_through`. */
+      status: 'not_called';
+      /** ISO-8601 cutoff date through which elapsed call dates were not exercised. */
+      certified_through: string;
+    }
+  | {
+      /** Issuer exercised its call right on `call_date`. */
+      status: 'called';
+      /** ISO-8601 exercise date. */
+      call_date: string;
+      /** Optional ISO-8601 settlement date for the called redemption. */
+      settlement_date?: string | null;
+    };
+
+/** Explicit Monte Carlo parameters for commodity spot options. */
+export interface CommodityMcParams {
+  /** Number of simulated Monte Carlo paths. */
+  num_paths: number;
+  /** Number of time steps per path. */
+  num_steps: number;
+  /** Explicit random seed as a decimal string (`u64`). */
+  seed: string;
+}
+
+/** Explicit configuration for a structured-credit tranche break-even CDR solve. */
+export interface BreakevenCdrConfig {
+  /** Native-currency incremental post-cut principal credit-loss threshold. */
+  loss_threshold: generated.core.Money;
+  /** Lower bound of the searched annual decimal CDR interval (`[0, 1]`). */
+  min_cdr: number;
+  /** Upper bound of the searched annual decimal CDR interval (`(min_cdr, 1]`). */
+  max_cdr: number;
+  /** Positive stopping width on the annual decimal CDR bracket. */
+  tolerance: number;
+  /** Maximum number of bisection steps permitted. */
+  max_iterations: number;
+}
+
+/** Frozen-strip duration, convexity, and yield DV01 metrics. */
+export interface YieldRiskMetrics {
+  /** Macaulay duration in years. */
+  macaulay_duration: number;
+  /** Modified duration in years. */
+  modified_duration: number;
+  /** Unscaled second-derivative convexity (`P''(y) / P(y)`). */
+  convexity: number;
+  /** Dollar value of a 1 bp parallel yield increase. */
+  yield_dv01: number;
+}
+
+/** Provenance metadata stamped on a structured-credit deal built from a starter profile. */
+export interface StarterProfileProvenance {
+  /** Starter profile family label. */
+  profile_family: string;
+  /** Version string of the starter profile schema/assumptions. */
+  profile_version: string;
+  /** Content digest or identifier of the embedded assumptions bundle. */
+  assumptions_digest: string;
+}
+
+/** Explicit solver controls for convertible-bond implied volatility. */
+export interface ConvertibleIvControls {
+  /** Lower volatility bound (decimal, strictly above `crrDomainLowerBound`). */
+  lower: number;
+  /** Upper volatility bound (decimal). */
+  upper: number;
+  /** Positive root-finder coordinate tolerance. */
+  solver_tol: number;
+  /** Maximum solver iterations. */
+  max_iters: number;
+  /** Positive native-currency dirty-price residual gate. */
+  residual_tol: number;
+}
+
+/** Explicit solver controls for convertible-bond implied parallel hazard spread. */
+export interface HazardSpreadControls {
+  /** Lower additive hazard-shift bound (decimal). */
+  lower_shift: number;
+  /** Upper additive hazard-shift bound (decimal). */
+  upper_shift: number;
+  /** Positive root-finder coordinate tolerance. */
+  solver_tol: number;
+  /** Maximum solver iterations. */
+  max_iters: number;
+  /** Positive native-currency dirty-price residual gate. */
+  residual_tol: number;
+}
+
+/** Real-yield quoting convention for inflation-linked bonds. */
+export type RealYieldConvention =
+  | 'street'
+  | 'tips_auction'
+  | 'uk_dmo3_month'
+  | 'french_cno_annual';
+
+/** Explicit solver controls for inflation-linked bond real-yield inversion. */
+export interface RealYieldSolverControls {
+  /** Ordered search bracket `[lower, upper]` in annual decimal real yield. */
+  bracket: [number, number];
+  /** Positive yield coordinate tolerance. */
+  yield_tolerance: number;
+  /** Positive native-currency dirty-price residual gate. */
+  price_residual_tolerance: number;
+  /** Maximum number of solver iterations. */
+  max_iterations: number;
+}
+
+/** Term-loan yield-to-worst evaluation result across all eligible call cuts and maturity. */
+export interface TermLoanYtwResult {
+  /** Minimum finite pre-rounding yield across all reachable workouts. */
+  yield_to_worst: number;
+  /** Co-minimizing workout candidates achieving `yield_to_worst`. */
+  co_minimizers: Array<{
+    /** Workout kind (`"call"` or `"maturity"`). */
+    kind: 'call' | 'maturity';
+    /** ISO-8601 workout exercise date. */
+    date: string;
+    /** Annual decimal yield to this workout. */
+    yield_rate: number;
+  }>;
+  /** Every evaluated workout candidate. */
+  candidates: Array<{
+    /** Workout kind (`"call"` or `"maturity"`). */
+    kind: 'call' | 'maturity';
+    /** ISO-8601 workout exercise date. */
+    date: string;
+    /** Annual decimal yield to this workout. */
+    yield_rate: number;
+  }>;
+}
+
+/** Delivery invoice breakdown for a bond-future deliverable assignment. */
+export interface BondFutureDeliveryInvoice {
+  /** Deliverable bond identifier. */
+  bond_id: string;
+  /** ISO-8601 delivery date. */
+  delivery_date: string;
+  /** Official futures invoice mark (points per 100 face). */
+  invoice_mark: number;
+  /** Conversion factor of the assigned bond. */
+  conversion_factor: number;
+  /** Delivered face amount. */
+  delivered_face: number;
+  /** Clean invoice principal (`delivered_face * invoice_mark / 100 * conversion_factor`). */
+  clean_invoice: generated.core.Money;
+  /** Delivery accrued interest on the assigned bond. */
+  accrued_interest: generated.core.Money;
+  /** Total dirty invoice payable at delivery (`clean_invoice + accrued_interest`). */
+  dirty_invoice: generated.core.Money;
+}
+
+/** Explicit Monte Carlo estimator election for GBM Asian option pricing. */
+export type AsianMcEstimator = 'plain_gbm' | 'geometric_control_variate';
+
+/** Policy governing constant-coefficient analytical and PDE carry rates on non-flat curves. */
+export type FlatCarryPolicy = 'exact_constant' | 'terminal_matched_proxy';
+
+/** Explicit numerical controls for 1D log-spot barrier PDE pricing. */
+export interface BarrierPdeConfig {
+  /** Minimum number of spatial log-spot nodes (`>= 5`). */
+  space_points: number;
+  /** Number of base time steps across `[0, maturity]` (`>= 4`). */
+  time_steps: number;
+  /** Number of diffusion standard deviations sizing the remote spatial boundary (`> 0`). */
+  truncation_std_devs: number;
+  /** Minimum half-width in log-spot units for the truncation boundary (`> 0`). */
+  min_truncation_half_width: number;
+  /** Sinh grid concentration intensity around the strike or barrier (`> 0`). */
+  grid_concentration: number;
+  /** Hard upper bound on `nodes * total_steps` per solve (`> 0`). */
+  max_grid_work: number;
+}
+
+/** Listed commodity future mark basis election. */
+export type CommodityFutureMarkBasis = 'observed_mark' | 'curve_projection';
+
+/** Realized commodity spread fixing recorded at expiry. */
+export interface CommoditySpreadObservedFixing {
+  /** Authorized ISO-8601 fixing date (must equal contract `expiry`). */
+  date: string;
+  /** Realized leg 1 price in leg 1 native price units. */
+  leg1_price: number;
+  /** Realized leg 2 price in leg 2 native price units. */
+  leg2_price: number;
+}
+
+/** Recorded exercise, assignment, or lapse of a commodity swaption. */
+export interface CommoditySwaptionExercise {
+  /** ISO-8601 exercise or lapse date (must equal contract `expiry`). */
+  date: string;
+  /** `true` if exercised or assigned; `false` if lapsed unexercised. */
+  exercised: boolean;
+  /** Optional non-negative closeout cash amount in contract currency. */
+  cash_settlement_amount?: number | null;
+  /** Optional actual ISO-8601 payment date for cash closeout. */
+  payment_date?: string | null;
+}
+
+/** Booked premium cashflow attached to an FX option. */
+export interface FxOptionPremium {
+  /** Signed premium cashflow from the holder's perspective. */
+  amount: generated.core.Money;
+  /** Contractual ISO-8601 payment date of the booked premium. */
+  payment_date: string;
+  /** Optional settlement disposition on or after `payment_date`. */
+  payment_status?: generated.valuations.PaymentDisposition | null;
+}
+
+/** Listed FX future mark source election. */
+export type FxFutureMarkSource = 'observed_mark' | 'cip_proxy';
+
+/** Policy governing Carr-Madan strike-strip tails in FX variance swaps. */
+export type VarianceWingPolicy = 'finite_strip' | 'flat_black';

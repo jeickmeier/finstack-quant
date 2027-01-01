@@ -184,6 +184,7 @@ impl JsFxOption {
     /// @param marketJson - Serialized `MarketContext` carrying both discount curves and the FX spot.
     /// @param asOf - Valuation date as an ISO-8601 string.
     /// @param targetPrice - Observed option PV in quote currency, on the same scale as `price`.
+    /// @param controls - `IvControls` object or JSON text controlling bracket, tolerances and iteration cap.
     /// @returns Annualized lognormal volatility as a decimal (`0.10` = 10%).
     /// @throws Error - Throws with kind `not_found` if a curve or the spot is missing, kind `validation` if an input is malformed, and kind `computation` if the root search does not converge (price outside the no-arbitrage bounds).
     #[wasm_bindgen(js_name = impliedVol)]
@@ -194,11 +195,19 @@ impl JsFxOption {
         #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
         #[wasm_bindgen(js_name = "targetPrice", unchecked_param_type = "number")]
         target_price: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "IvControls | string")] controls: JsValue,
     ) -> Result<f64, JsValue> {
         let market = load_market(&market_json, "marketJson")?;
         let as_of = js_date(&as_of, "asOf")?;
+        let controls: finstack_quant_models::closed_form::IvControls =
+            from_js_json(&controls, "controls")?;
         self.inner
-            .implied_vol(&market, as_of, js_f64(&target_price, "targetPrice")?)
+            .implied_vol(
+                &market,
+                as_of,
+                js_f64(&target_price, "targetPrice")?,
+                &controls,
+            )
             .map_err(to_js_err)
     }
 }
@@ -268,6 +277,9 @@ getters!(JsFxForward, "FxForward", |i| {
         /// Expiry as seen by the pricer.
         /// @returns `null`: FX forwards carry no option expiry.
         expiry as expiry: "string | null" => opt_date(Instrument::expiry(i)),
+        /// Settlement disposition on or after maturity.
+        /// @returns `"pending"`, `"discharged"`, or null.
+        payment_status as paymentStatus: "generated.valuations.PaymentDisposition | null" => json(i.payment_status),
 });
 
 common_getters!(JsFxForward, "FxForward");
@@ -339,6 +351,11 @@ setters!(JsFxForwardBuilder, "FxForwardBuilder", {
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         quote_calendar_id as quoteCalendarId: "string" => id,
+        /// Set the settlement disposition on or after maturity.
+        /// @param value - `"pending"`, `"discharged"`, or null.
+        /// @returns The builder, for chaining.
+        /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
+        payment_status as paymentStatus: "generated.valuations.PaymentDisposition | null" => opt_wire via payment_status_opt,
 });
 
 common_setters!(JsFxForwardBuilder, "FxForwardBuilder");
@@ -419,6 +436,9 @@ getters!(JsFxOption, "FxOption", |i| {
         /// FX volatility surface identifier.
         /// @returns The surface id.
         vol_surface_id as volSurfaceId: "string" => text(i.vol_surface_id),
+        /// Booked premium cashflow attached to the option, if any.
+        /// @returns `FxOptionPremium` plain object, or null.
+        booked_premium as bookedPremium: "FxOptionPremium | null" => json(i.booked_premium),
 });
 
 common_getters!(JsFxOption, "FxOption");
@@ -490,6 +510,11 @@ setters!(JsFxOptionBuilder, "FxOptionBuilder", {
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         vol_surface_id as volSurfaceId: "string" => id,
+        /// Set the booked premium cashflow attached to the option.
+        /// @param value - `FxOptionPremium` plain object, or null.
+        /// @returns The builder, for chaining.
+        /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
+        booked_premium as bookedPremium: "FxOptionPremium | null" => opt_wire via booked_premium_opt,
 });
 
 common_setters!(JsFxOptionBuilder, "FxOptionBuilder");

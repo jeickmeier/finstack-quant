@@ -956,6 +956,45 @@ impl JsMarketContext {
             })
             .map_err(to_js_err)
     }
+
+    /// Insert or replace a complete stochastic-volatility parameter block (mirrors Rust `MarketContext::insert_stochastic_vol_model_mut`).
+    /// @param model - Complete `StochasticVolModel` object or JSON string (`heston`, `rough_heston`, or `rough_bergomi` with underlying, origin date, and model clock).
+    /// @returns This context, updated in place, so calls can be chained.
+    /// @throws Error - Throws with kind `validation` if `model` is malformed, its underlying is blank, or parameters lie outside the admissible domain.
+    #[wasm_bindgen(js_name = insertStochasticVolModel)]
+    pub fn insert_stochastic_vol_model(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "generated.core.StochasticVolModel | string")]
+        model: JsValue,
+    ) -> Result<(), JsValue> {
+        let model: finstack_quant_core::market_data::context::StochasticVolModel =
+            from_js_json(&model, "model")?;
+        self.context_mut()
+            .insert_stochastic_vol_model_mut(model)
+            .map_err(to_js_err)
+    }
+
+    /// Retrieve a stored stochastic-volatility parameter block by model family and underlying (mirrors Rust `MarketContext::get_stochastic_vol_model`).
+    /// @param model - Stochastic-volatility model family (`"heston"`, `"rough_heston"`, or `"rough_bergomi"`).
+    /// @param underlying - Underlying identifier scoping the parameter block (e.g. `"SPX"`).
+    /// @returns The matching `StochasticVolModel` plain object.
+    /// @throws Error - Throws with kind `not_found` when no block is installed for `(model, underlying)`, kind `validation` for an unknown model kind, and kind `invalid_type` for a non-string argument.
+    #[wasm_bindgen(js_name = getStochasticVolModel, unchecked_return_type = "generated.core.StochasticVolModel")]
+    pub fn get_stochastic_vol_model(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "'heston' | 'rough_heston' | 'rough_bergomi'")]
+        model: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "string")] underlying: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let kind: finstack_quant_core::market_data::context::StochasticVolModelKind =
+            crate::utils::wire::js_wire(&model, "model")?;
+        let underlying = js_string(&underlying, "underlying")?;
+        let stored = self
+            .inner
+            .get_stochastic_vol_model(kind, &underlying)
+            .map_err(to_js_err)?;
+        to_js_value(stored)
+    }
 }
 
 impl JsMarketContext {

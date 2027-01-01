@@ -80,6 +80,21 @@ getters!(JsAsianOption, "AsianOption", |i| {
     /// Read the contract's past fixings.
     /// @returns Past fixings for seasoned options (date, observed price pairs). For seasoned options where some averaging observations have already occurred, provide the historical fixings here. Only fixings that match dates in fixing_dates and are on or before the valuation date are considered.
     past_fixings as pastFixings: "generated.valuations.AsianOption['past_fixings']" => dated_nums(i.past_fixings),
+    /// Read the contract's position side.
+    /// @returns `"long"` or `"short"`.
+    position as position: "generated.valuations.Position" => json(i.position),
+    /// Read the contract's settlement payment date override.
+    /// @returns ISO-8601 payment date, or null when settlement occurs on `expiry`.
+    payment_date as paymentDate: "string | null" => opt_date(i.payment_date),
+    /// Read the contract's post-payment settlement disposition.
+    /// @returns `"pending"` or `"discharged"`, or null before payment date.
+    payment_status as paymentStatus: "generated.valuations.PaymentDisposition | null" => json(i.payment_status),
+    /// Read the fixing series authority for realized observations.
+    /// @returns `SeriesAuthority` plain object, or null.
+    fixing_authority as fixingAuthority: "generated.valuations.SeriesAuthority | null" => json(i.fixing_authority),
+    /// Read the Monte Carlo estimator election for GBM Asian pricing.
+    /// @returns `"plain_gbm"`, `"geometric_control_variate"`, or null.
+    mc_estimator as mcEstimator: "AsianMcEstimator | null" => json(i.mc_estimator),
 });
 common_getters!(JsAsianOption, "AsianOption");
 
@@ -183,6 +198,31 @@ setters!(JsAsianOptionBuilder, "AsianOptionBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     past_fixings as pastFixings: "generated.valuations.AsianOption['past_fixings']" => js_wire,
+    /// Set the contract's position side.
+    /// @param value - `"long"` or `"short"`.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    position as position: "generated.valuations.Position" => js_wire,
+    /// Set the contract's settlement payment date override.
+    /// @param value - ISO-8601 payment date, or null to settle on `expiry`.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    payment_date as paymentDate: "string | null" => opt_date via payment_date_opt,
+    /// Set the contract's post-payment settlement disposition.
+    /// @param value - `"pending"`, `"discharged"`, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    payment_status as paymentStatus: "generated.valuations.PaymentDisposition | null" => opt_wire via payment_status_opt,
+    /// Set the fixing series authority for realized observations.
+    /// @param value - `SeriesAuthority` plain object, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    fixing_authority as fixingAuthority: "generated.valuations.SeriesAuthority | null" => opt_wire via fixing_authority_opt,
+    /// Set the Monte Carlo estimator election for GBM Asian pricing.
+    /// @param value - `"plain_gbm"`, `"geometric_control_variate"`, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    mc_estimator as mcEstimator: "AsianMcEstimator | null" => opt_wire via mc_estimator_opt,
 });
 common_setters!(JsAsianOptionBuilder, "AsianOptionBuilder");
 

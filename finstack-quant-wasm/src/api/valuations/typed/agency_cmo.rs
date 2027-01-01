@@ -54,17 +54,8 @@ getters!(JsAgencyCmo, "AgencyCmo", |i| {
     /// @returns Reference tranche ID for pricing (which tranche to value)
     reference_tranche_id as referenceTrancheId: "string" => text(i.reference_tranche_id),
     /// Read the contract's collateral.
-    /// @returns Collateral pool (optional - for detailed cashflow projection)
-    collateral as collateral: "NonNullable<generated.valuations.AgencyCmo['collateral']> | null" => json(i.collateral),
-    /// Read the contract's collateral wac.
-    /// @returns Collateral WAC (if no explicit collateral)
-    collateral_wac as collateralWac: "number | null" => json(i.collateral_wac),
-    /// Read the contract's collateral wam months.
-    /// @returns Remaining collateral WAM in months (if no explicit collateral).
-    collateral_wam_months as collateralWamMonths: "number | null" => json(i.collateral_wam_months),
-    /// Read the contract's collateral issue loan age months.
-    /// @returns Weighted average age of the collateral loans, in whole months, at the start of the deal's issue month. It places the generated pool on the PSA ramp. 0 means loans that begin amortizing in the issue month. Required when collateral is omitted; ignored when it is supplied.
-    collateral_issue_loan_age_months as collateralIssueLoanAgeMonths: "number | null" => json(i.collateral_issue_loan_age_months),
+    /// @returns Authoritative underlying agency MBS collateral pool backing the deal.
+    collateral as collateral: "NonNullable<generated.valuations.AgencyCmo['collateral']>" => json(i.collateral),
     /// Read the contract's discount curve id.
     /// @returns Discount curve identifier.
     discount_curve_id as discountCurveId: "string" => text(i.discount_curve_id),
@@ -131,25 +122,10 @@ setters!(JsAgencyCmoBuilder, "AgencyCmoBuilder", {
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     reference_tranche_id as referenceTrancheId: "string" => id,
     /// Set the contract's collateral.
-    /// @param value - Collateral pool (optional - for detailed cashflow projection)
+    /// @param value - Authoritative underlying agency MBS collateral pool backing the deal.
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
-    collateral as collateral: "NonNullable<generated.valuations.AgencyCmo['collateral']> | null" => opt_wire via collateral_opt,
-    /// Set the contract's collateral wac.
-    /// @param value - Collateral WAC (if no explicit collateral)
-    /// @returns The active builder.
-    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
-    collateral_wac as collateralWac: "number | null" => opt_f64 via collateral_wac_opt,
-    /// Set the contract's collateral wam months.
-    /// @param value - Remaining collateral WAM in months (if no explicit collateral).
-    /// @returns The active builder.
-    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
-    collateral_wam_months as collateralWamMonths: "number | null" => opt_uint via collateral_wam_months_opt,
-    /// Set the contract's collateral issue loan age months.
-    /// @param value - Weighted average age of the collateral loans, in whole months, at the start of the deal's issue month. It places the generated pool on the PSA ramp. 0 means loans that begin amortizing in the issue month. Required when collateral is omitted; ignored when it is supplied.
-    /// @returns The active builder.
-    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
-    collateral_issue_loan_age_months as collateralIssueLoanAgeMonths: "number | null" => opt_uint via collateral_issue_loan_age_months_opt,
+    collateral as collateral: "NonNullable<generated.valuations.AgencyCmo['collateral']>" => js_wire,
     /// Set the contract's discount curve id.
     /// @param value - Discount curve identifier.
     /// @returns The active builder.

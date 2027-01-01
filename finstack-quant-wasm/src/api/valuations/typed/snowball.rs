@@ -40,24 +40,30 @@ getters!(JsSnowball, "Snowball", |i| {
     /// Registered pricing model for the contract.
     /// @returns The registered default pricing model name.
     default_model as defaultModel: "string" => text(Instrument::default_model(i)),
+    /// Read the contract's position direction.
+    /// @returns Holder position direction (`long` receives coupons and par; `short` pays).
+    position as position: "generated.valuations.Position" => json(i.position),
     /// Read the contract's variant.
-    /// @returns Snowball or inverse floater variant.
-    variant as variant: "generated.valuations.Snowball['variant']" => json(i.variant),
-    /// Read the contract's initial coupon.
-    /// @returns Initial coupon for snowball (c_0); ignored for inverse floater.
-    initial_coupon as initialCoupon: "number" => json(i.initial_coupon),
+    /// @returns Snowball (with `initial_coupon`) or inverse floater (with `gearing`) variant.
+    variant as variant: "SnowballVariantSpec" => json(i.variant),
     /// Read the contract's fixed rate.
     /// @returns Fixed rate component as a decimal annual rate (0.05 = 5%).
     fixed_rate as fixedRate: "string" => text(i.fixed_rate),
-    /// Read the contract's gearing.
-    /// @returns Multiplier on the floating fixing (1.0 for snowball, variable for inverse floater).
-    gearing as gearing: "number" => json(i.gearing),
     /// Read the contract's coupon floor.
-    /// @returns Floor on each period coupon (typically 0.0).
-    coupon_floor as couponFloor: "number" => json(i.coupon_floor),
+    /// @returns Non-negative floor on each period annual coupon rate as exact decimal string.
+    coupon_floor as couponFloor: "string" => text(i.coupon_floor),
     /// Read the contract's coupon cap.
-    /// @returns Optional cap on each period coupon.
-    coupon_cap as couponCap: "number | null" => json(i.coupon_cap),
+    /// @returns Optional cap on each period annual coupon rate as exact decimal string, or null.
+    coupon_cap as couponCap: "string | null" => opt_exact_decimal(i.coupon_cap),
+    /// Read the contract's explicit per-period schedule.
+    /// @returns Optional explicit per-period schedule, or null.
+    periods as periods: "RateNotePeriod[] | null" => json(i.periods),
+    /// Read the authorized historical seasoned state.
+    /// @returns Fixing prefix or validated snapshot for seasoned notes, or null.
+    seasoned_state as seasonedState: "SnowballState | null" => json(i.seasoned_state),
+    /// Read the recorded settlement disposition of maturity principal.
+    /// @returns Explicit payment status, or null.
+    principal_status as principalStatus: "generated.valuations.PaymentDisposition | null" => json(i.principal_status),
     /// Read the contract's notional.
     /// @returns Notional amount.
     notional as notional: "Money" => money(i.notional),
@@ -117,36 +123,46 @@ setters!(JsSnowballBuilder, "SnowballBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError for invalid inputs or an inactive builder.
     id as id: "string" => id,
+    /// Set the contract's position direction.
+    /// @param value - Holder position direction (`long` or `short`).
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    position as position: "generated.valuations.Position" => js_wire,
     /// Set the contract's variant.
-    /// @param value - Snowball or inverse floater variant.
+    /// @param value - Snowball (with `initial_coupon`) or inverse floater (with `gearing`) variant.
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
-    variant as variant: "generated.valuations.Snowball['variant']" => js_wire,
-    /// Set the contract's initial coupon.
-    /// @param value - Initial coupon for snowball (c_0); ignored for inverse floater.
-    /// @returns The active builder.
-    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
-    initial_coupon as initialCoupon: "number" => js_f64,
+    variant as variant: "SnowballVariantSpec" => js_wire,
     /// Set the contract's fixed rate.
-    /// @param value - Fixed rate component as a decimal annual rate (0.05 = 5%).
+    /// @param value - Fixed rate component as an exact decimal string (`"0.05"` = 5%).
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     fixed_rate as fixedRate: "string" => exact_decimal,
-    /// Set the contract's gearing.
-    /// @param value - Multiplier on the floating fixing (1.0 for snowball, variable for inverse floater).
-    /// @returns The active builder.
-    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
-    gearing as gearing: "number" => js_f64,
     /// Set the contract's coupon floor.
-    /// @param value - Floor on each period coupon (typically 0.0).
+    /// @param value - Non-negative floor on each period annual coupon rate as an exact decimal string.
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
-    coupon_floor as couponFloor: "number" => js_f64,
+    coupon_floor as couponFloor: "string" => exact_decimal,
     /// Set the contract's coupon cap.
-    /// @param value - Optional cap on each period coupon.
+    /// @param value - Optional cap on each period annual coupon rate as an exact decimal string, or null.
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
-    coupon_cap as couponCap: "number | null" => opt_f64 via coupon_cap_opt,
+    coupon_cap as couponCap: "string | null" => opt_exact_decimal via coupon_cap_opt,
+    /// Set the contract's explicit per-period schedule.
+    /// @param value - Optional explicit per-period schedule, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    periods as periods: "RateNotePeriod[] | null" => opt_wire via periods_opt,
+    /// Set the authorized historical seasoned state.
+    /// @param value - Fixing prefix or validated snapshot for seasoned notes, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    seasoned_state as seasonedState: "SnowballState | null" => opt_wire via seasoned_state_opt,
+    /// Set the recorded settlement disposition of maturity principal.
+    /// @param value - Explicit payment status, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    principal_status as principalStatus: "generated.valuations.PaymentDisposition | null" => opt_wire via principal_status_opt,
     /// Set the contract's start date.
     /// @param value - Accrual start of the first coupon period; also the first in-advance fixing date.
     /// @returns The active builder.

@@ -81,9 +81,21 @@ getters!(JsFxTouchOption, "FxTouchOption", |i| {
     /// Read the contract's vol surface id.
     /// @returns FX volatility surface ID
     vol_surface_id as volSurfaceId: "string" => json(i.vol_surface_id),
-    /// Read the processed hit state independently of payment.
-    /// @returns Prior breach history, or null before monitoring begins.
-    observed_barrier_breached as observedBarrierBreached: "boolean | null" => json(i.observed_barrier_breached),
+    /// Read the contract's position direction.
+    /// @returns Holder direction (`long` receives payout, `short` owes payout).
+    position as position: "generated.valuations.Position" => json(i.position),
+    /// Read the contract's spot value-date basis.
+    /// @returns Value-date basis of the selected ordered FX spot quote.
+    spot_basis as spotBasis: "generated.valuations.FxSpotBasis" => json(i.spot_basis),
+    /// Read the contract's contractual settlement date.
+    /// @returns Contractual payout date.
+    payment_date as paymentDate: "string" => date(i.payment_date),
+    /// Read the provenance-backed touch observation state.
+    /// @returns First hit or certified no-hit coverage record, or null before monitoring begins.
+    barrier_observation as barrierObservation: "FxBarrierObservation | null" => json(i.barrier_observation),
+    /// Read the settlement disposition of a deferred payout.
+    /// @returns Explicit payment status, or null.
+    payment_status as paymentStatus: "generated.valuations.PaymentDisposition | null" => json(i.payment_status),
     /// Read the dated disposition of earned at-hit cash.
     /// @returns Unpaid or discharged cash with a hit date and due or discharge date, or null if no claim was earned.
     at_hit_payment as atHitPayment: "NonNullable<generated.valuations.FxTouchOption['at_hit_payment']> | null" => json(i.at_hit_payment),
@@ -170,11 +182,31 @@ setters!(JsFxTouchOptionBuilder, "FxTouchOptionBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     vol_surface_id as volSurfaceId: "string" => id,
-    /// Set the processed hit state independently of payment.
-    /// @param value - Prior breach history, or null before monitoring begins.
+    /// Set the contract's position direction.
+    /// @param value - Holder direction (`long` or `short`).
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    position as position: "generated.valuations.Position" => js_wire,
+    /// Set the contract's spot value-date basis.
+    /// @param value - Value-date basis of the selected ordered FX spot quote.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    spot_basis as spotBasis: "generated.valuations.FxSpotBasis" => js_wire,
+    /// Set the contract's contractual settlement date.
+    /// @param value - Contractual payout date.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    payment_date as paymentDate: "string" => js_date,
+    /// Set the provenance-backed touch observation state.
+    /// @param value - First hit or certified no-hit coverage record, or null.
     /// @returns The active builder.
     /// @throws FinstackError for invalid input or a consumed builder.
-    observed_barrier_breached as observedBarrierBreached: "boolean | null" => opt_bool via observed_barrier_breached_opt,
+    barrier_observation as barrierObservation: "FxBarrierObservation | null" => opt_wire via barrier_observation_opt,
+    /// Set the settlement disposition of a deferred payout.
+    /// @param value - Explicit payment status, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    payment_status as paymentStatus: "generated.valuations.PaymentDisposition | null" => opt_wire via payment_status_opt,
     /// Set the dated disposition of earned at-hit cash.
     /// @param value - Unpaid or discharged cash with a hit date and due or discharge date, or null if no claim was earned.
     /// @returns The active builder.

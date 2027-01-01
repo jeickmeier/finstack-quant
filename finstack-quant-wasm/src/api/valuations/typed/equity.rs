@@ -267,15 +267,16 @@ impl JsEquityOption {
         crate::utils::to_js_value(&params)
     }
 
-    /// Solve for the Black-Scholes volatility that reproduces a target price.
+    /// Solve for the Black-Scholes volatility that reproduces a target price for a live European equity option.
     ///
-    /// Mirrors Rust `EquityOption::implied_vol`.
+    /// Mirrors Rust `EquityOption::implied_vol`. Supports live European Black-Scholes options only;
+    /// American and Bermudan exercise styles are rejected.
     /// @param marketJson - Canonical market-context JSON (string or plain object) supplying the discount curve, spot and dividend yield.
-    /// @param asOf - ISO-8601 valuation date.
+    /// @param asOf - ISO-8601 valuation date (strictly before expiry).
     /// @param targetPrice - Observed option value for the whole position, on the same scale as `price`.
     /// @param controls - `IvControls` object or JSON text controlling bracket, tolerances and iteration cap.
     /// @returns Decimal lognormal volatility annualized on the option model day count (`0.20` = 20%).
-    /// @throws Error - Throws with kind `not_found` if required market data is missing, kind `validation` if an input is malformed, and kind `computation` if the root search does not converge.
+    /// @throws Error - Throws with kind `not_found` if required market data is missing, kind `validation` if the option is American or Bermudan, expired, or an input is malformed, and kind `computation` if the root search does not converge.
     #[wasm_bindgen(js_name = impliedVol)]
     pub fn implied_vol(
         &self,

@@ -59,8 +59,17 @@ getters!(JsCommodityForward, "CommodityForward", |i| {
     /// @returns Position direction (long or short). - Long: buyer of the commodity at settlement - Short: seller of the commodity at settlement
     position as position: "generated.valuations.CommodityForward['position']" => json(i.position),
     /// Read the contract's contract price.
-    /// @returns Contract price (entry/trade price K). If None, the forward is treated as **at-market** (K = F), meaning NPV ≈ 0 at inception (like a newly opened futures position). If Some(K), the forward is **off-market** and NPV reflects the mark-to-market difference: sign × (F - K) × Q × M × DF.
-    contract_price as contractPrice: "number | null" => json(i.contract_price),
+    /// @returns Booked contractual price K (required; finite signed prices admitted).
+    contract_price as contractPrice: "number" => json(i.contract_price),
+    /// Read the optional explicit cash payment or physical invoice date.
+    /// @returns Explicit payment date override, or null.
+    payment_date_override as paymentDateOverride: "string | null" => opt_date(i.payment_date_override),
+    /// Read whether physical commodity delivery has been fulfilled.
+    /// @returns True once physical commodity delivery has been fulfilled.
+    delivery_fulfilled as deliveryFulfilled: "boolean" => json(i.delivery_fulfilled),
+    /// Read the recorded disposition of cash settlement or physical invoice payment.
+    /// @returns Explicit payment status, or null.
+    payment_status as paymentStatus: "generated.valuations.PaymentDisposition | null" => json(i.payment_status),
     /// Read the contract's quoted forward.
     /// @returns Optional quoted forward price (overrides curve lookup for F). This is a market price override, not the contract entry price. Use contract_price for the trade entry price K.
     quoted_forward as quotedForward: "number | null" => json(i.quoted_forward),
@@ -160,10 +169,25 @@ setters!(JsCommodityForwardBuilder, "CommodityForwardBuilder", {
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     position as position: "generated.valuations.CommodityForward['position']" => js_wire,
     /// Set the contract's contract price.
-    /// @param value - Contract price (entry/trade price K). If None, the forward is treated as **at-market** (K = F), meaning NPV ≈ 0 at inception (like a newly opened futures position). If Some(K), the forward is **off-market** and NPV reflects the mark-to-market difference: sign × (F - K) × Q × M × DF.
+    /// @param value - Booked contractual price K (required; finite signed prices admitted).
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
-    contract_price as contractPrice: "number | null" => opt_f64 via contract_price_opt,
+    contract_price as contractPrice: "number" => js_f64,
+    /// Set the optional explicit cash payment or physical invoice date.
+    /// @param value - Explicit payment date override, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    payment_date_override as paymentDateOverride: "string | null" => opt_date via payment_date_override_opt,
+    /// Set whether physical commodity delivery has been fulfilled.
+    /// @param value - True once physical commodity delivery has been fulfilled.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    delivery_fulfilled as deliveryFulfilled: "boolean" => js_bool,
+    /// Set the recorded disposition of cash settlement or physical invoice payment.
+    /// @param value - Explicit payment status, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    payment_status as paymentStatus: "generated.valuations.PaymentDisposition | null" => opt_wire via payment_status_opt,
     /// Set the contract's quoted forward.
     /// @param value - Optional quoted forward price (overrides curve lookup for F). This is a market price override, not the contract entry price. Use contract_price for the trade entry price K.
     /// @returns The active builder.

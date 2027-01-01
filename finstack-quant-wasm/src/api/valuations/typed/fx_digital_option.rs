@@ -63,12 +63,27 @@ getters!(JsFxDigitalOption, "FxDigitalOption", |i| {
     /// Read the contract's expiry.
     /// @returns Option expiry date
     expiry as expiry: "string" => date(i.expiry),
+    /// Read the contract's position direction.
+    /// @returns Holder direction (`long` receives payout, `short` owes payout).
+    position as position: "generated.valuations.Position" => json(i.position),
+    /// Read the contract's spot value-date basis.
+    /// @returns Value-date basis of the selected ordered FX spot quote.
+    spot_basis as spotBasis: "generated.valuations.FxSpotBasis" => json(i.spot_basis),
+    /// Read the contract's benchmark value date.
+    /// @returns Benchmark value date used to project the trigger forward.
+    benchmark_value_date as benchmarkValueDate: "string" => date(i.benchmark_value_date),
+    /// Read the contract's contractual settlement date.
+    /// @returns Contractual settlement / payout date.
+    payment_date as paymentDate: "string" => date(i.payment_date),
+    /// Read the authorized expiry fixing.
+    /// @returns Quote-per-base expiry fixing establishing post-expiry entitlement, or null.
+    observed_fixing as observedFixing: "number | null" => json(i.observed_fixing),
+    /// Read the settlement disposition on and after payment_date.
+    /// @returns Explicit payment status, or null.
+    payment_status as paymentStatus: "generated.valuations.PaymentDisposition | null" => json(i.payment_status),
     /// Read the contract's day count.
-    /// @returns Day count convention (defaults to ACT/365F).
+    /// @returns Day count convention.
     day_count as dayCount: "DayCount" => day_count(i.day_count),
-    /// Read the contract's notional.
-    /// @returns Notional amount in base currency
-    notional as notional: "Money" => money(i.notional),
     /// Read the contract's domestic discount curve id.
     /// @returns Domestic currency discount curve ID
     domestic_discount_curve_id as domesticDiscountCurveId: "string" => json(i.domestic_discount_curve_id),
@@ -136,6 +151,36 @@ setters!(JsFxDigitalOptionBuilder, "FxDigitalOptionBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     expiry as expiry: "string" => js_date,
+    /// Set the contract's position direction.
+    /// @param value - Holder direction (`long` or `short`).
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    position as position: "generated.valuations.Position" => js_wire,
+    /// Set the contract's spot value-date basis.
+    /// @param value - Value-date basis of the selected ordered FX spot quote.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    spot_basis as spotBasis: "generated.valuations.FxSpotBasis" => js_wire,
+    /// Set the contract's benchmark value date.
+    /// @param value - Benchmark value date used to project the trigger forward.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    benchmark_value_date as benchmarkValueDate: "string" => js_date,
+    /// Set the contract's payment date.
+    /// @param value - Contractual settlement / payout date.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    payment_date as paymentDate: "string" => js_date,
+    /// Set the authorized expiry fixing.
+    /// @param value - Quote-per-base expiry fixing establishing post-expiry entitlement, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    observed_fixing as observedFixing: "number | null" => opt_f64 via observed_fixing_opt,
+    /// Set the settlement disposition on and after payment_date.
+    /// @param value - Explicit payment status, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    payment_status as paymentStatus: "generated.valuations.PaymentDisposition | null" => opt_wire via payment_status_opt,
     /// Set the contract's domestic discount curve id.
     /// @param value - Domestic currency discount curve ID
     /// @returns The active builder.
@@ -156,15 +201,10 @@ common_setters!(JsFxDigitalOptionBuilder, "FxDigitalOptionBuilder");
 
 handle_setters!(JsFxDigitalOptionBuilder, "FxDigitalOptionBuilder", {
     /// Set the contract's payout amount.
-    /// @param value - Fixed payout amount (used for cash-or-nothing; for asset-or-nothing this is the notional of foreign currency delivered)
+    /// @param value - Fixed payout amount (quote currency for cash-or-nothing; base currency for asset-or-nothing)
     /// @returns The active builder.
     /// @throws FinstackError if the builder has already been consumed.
     payout_amount as payoutAmount => JsMoney,
-    /// Set the contract's notional.
-    /// @param value - Notional amount in base currency
-    /// @returns The active builder.
-    /// @throws FinstackError if the builder has already been consumed.
-    notional as notional => JsMoney,
     /// Set the contract's base currency.
     /// @param value - Base currency (foreign currency)
     /// @returns The active builder.

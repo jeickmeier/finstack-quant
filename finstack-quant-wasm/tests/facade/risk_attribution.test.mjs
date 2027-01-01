@@ -124,6 +124,7 @@ const swap = (quote) =>
     })
     .discountCurveId('USD-OIS')
     .dayCount(core.DayCount.act365f())
+    .businessDayConvention('unadjusted')
     .side('pay')
     .lag('none')
     .interpolation('step')

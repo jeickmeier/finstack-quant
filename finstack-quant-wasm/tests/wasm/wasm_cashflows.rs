@@ -283,18 +283,53 @@ fn cashflows_json_bridge_builds_accrues_and_prices_custom_bond() {
     assert_eq!(flows.len(), schedule["flows"].as_array().unwrap().len());
     assert!(accrued_interest(&schedule_json, "2025-02-28", "[]").unwrap() > 0.0);
 
-    let instrument_json = JsBond::from_cashflows(
-        JsValue::from("CUSTOM-CF"),
-        &cashflows::schedule::JsCashFlowSchedule::from_json(JsValue::from(&schedule_json))
-            .expect("typed schedule"),
-        JsValue::from("30_360"),
-        JsValue::from("{\"periodic\":4}"),
-        JsValue::from("USD-OIS"),
-        Some(JsValue::from(99.0)),
-    )
-    .expect("typed bond")
-    .to_json()
-    .expect("bond JSON");
+    let schedule_val: serde_json::Value = serde_json::from_str(&schedule_json).unwrap();
+    let custom_spec = serde_json::json!({
+        "fixed": {
+            "coupon_type": "cash",
+            "rate": "0.0",
+            "schedule": {
+                "frequency": {"count": 6, "unit": "months"},
+                "day_count": "30_360",
+                "business_day_convention": "following",
+                "stub": "short_front",
+                "grid": "natural",
+                "payment_lag_days": 0,
+                "adjust_accrual_dates": false,
+                "calendar_id": "usny"
+            }
+        }
+    });
+    let usd = finstack_quant_wasm::api::core::currency::JsCurrency::new(JsValue::from("USD"))
+        .expect("USD");
+    let notional =
+        finstack_quant_wasm::api::core::money::JsMoney::new(JsValue::from(1_000_000.0), &usd, None)
+            .expect("notional");
+    let instrument_json = JsBond::builder()
+        .id(JsValue::from("CUSTOM-CF"))
+        .expect("id")
+        .notional(&notional)
+        .expect("notional")
+        .issue_date(JsValue::from("2024-09-03"))
+        .expect("issue")
+        .maturity(JsValue::from("2026-09-03"))
+        .expect("maturity")
+        .cashflow_spec(JsValue::from(custom_spec.to_string()))
+        .expect("spec")
+        .custom_cashflows(JsValue::from(schedule_val.to_string()))
+        .expect("custom cashflows")
+        .quote_compounding(JsValue::from("{\"periodic\":4}"))
+        .expect("compounding")
+        .discount_curve_id(JsValue::from("USD-OIS"))
+        .expect("curve")
+        .instrument_pricing_overrides(JsValue::from(
+            r#"{"market_quotes":{"quoted_clean_price_pct":99.0}}"#,
+        ))
+        .expect("overrides")
+        .build()
+        .expect("typed bond")
+        .to_json()
+        .expect("bond JSON");
     // `priceInstrument` hands back a structured JS object; stringify to decode
     // it (a `Map` would collapse to `{}` and fail the assertion below).
     let priced = price_instrument(
@@ -483,18 +518,48 @@ fn cashflows_json_bridge_accepts_ex_dates_and_missing_quoted_clean_price_pct() {
     assert!(accrued_interest(&schedule_json, "2025-08-29", first_ex_dates).unwrap() < 0.0);
     assert!(accrued_interest(&schedule_json, "2025-08-29", "[]").unwrap() > 0.0);
 
-    let instrument_json = JsBond::from_cashflows(
-        JsValue::from("CUSTOM-CF-NO-QUOTE"),
-        &cashflows::schedule::JsCashFlowSchedule::from_json(JsValue::from(&schedule_json))
-            .expect("typed schedule"),
-        JsValue::from("30_360"),
-        JsValue::from("{\"periodic\":1}"),
-        JsValue::from("USD-OIS"),
-        None,
-    )
-    .expect("typed bond")
-    .to_json()
-    .expect("bond JSON");
+    let custom_spec = serde_json::json!({
+        "fixed": {
+            "coupon_type": "cash",
+            "rate": "0.0",
+            "schedule": {
+                "frequency": {"count": 6, "unit": "months"},
+                "day_count": "30_360",
+                "business_day_convention": "following",
+                "stub": "short_front",
+                "grid": "natural",
+                "payment_lag_days": 0,
+                "adjust_accrual_dates": false,
+                "calendar_id": "usny"
+            }
+        }
+    });
+    let usd = finstack_quant_wasm::api::core::currency::JsCurrency::new(JsValue::from("USD"))
+        .expect("USD");
+    let notional =
+        finstack_quant_wasm::api::core::money::JsMoney::new(JsValue::from(1_000_000.0), &usd, None)
+            .expect("notional");
+    let instrument_json = JsBond::builder()
+        .id(JsValue::from("CUSTOM-CF-NO-QUOTE"))
+        .expect("id")
+        .notional(&notional)
+        .expect("notional")
+        .issue_date(JsValue::from("2024-09-03"))
+        .expect("issue")
+        .maturity(JsValue::from("2026-09-03"))
+        .expect("maturity")
+        .cashflow_spec(JsValue::from(custom_spec.to_string()))
+        .expect("spec")
+        .custom_cashflows(JsValue::from(&schedule_json))
+        .expect("custom cashflows")
+        .quote_compounding(JsValue::from("{\"periodic\":1}"))
+        .expect("compounding")
+        .discount_curve_id(JsValue::from("USD-OIS"))
+        .expect("curve")
+        .build()
+        .expect("typed bond")
+        .to_json()
+        .expect("bond JSON");
     let instrument: serde_json::Value = serde_json::from_str(&instrument_json).unwrap();
     assert_eq!(instrument["instrument"]["spec"]["id"], "CUSTOM-CF-NO-QUOTE");
 }

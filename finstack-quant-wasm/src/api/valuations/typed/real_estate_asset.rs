@@ -69,11 +69,8 @@ getters!(JsRealEstateAsset, "RealEstateAsset", |i| {
     /// @returns Terminal NOI as `Money`, or `null` when no explicit terminal NOI is set. Required when `terminal_cap_rate` is set and `sale_price` is absent.
     terminal_noi as terminalNoi: "NonNullable<generated.valuations.RealEstateAsset['terminal_noi']> | null" => json(i.terminal_noi),
     /// Read the contract's terminal cap rate.
-    /// @returns Optional terminal cap rate for DCF (uses last NOI).
+    /// @returns Optional terminal cap rate for DCF (uses terminal NOI).
     terminal_cap_rate as terminalCapRate: "number | null" => json(i.terminal_cap_rate),
-    /// Read the contract's terminal growth rate.
-    /// @returns Optional terminal growth rate used to project NOI_{N+1} for exit valuation. Market convention for exit-cap terminal value is (TV = NOI_{N+1} / cap_rate_exit). When not provided, defaults to 0 (uses last NOI as-is, i.e. a trailing-NOI terminal value). Exactly **one** period of growth is applied to the last NOI on/before the exit date — it is not compounded over any gap between the last scheduled NOI and a later sale_date. Validation range is ([-100%, 20%]) to guard against configuration errors.
-    terminal_growth_rate as terminalGrowthRate: "number | null" => json(i.terminal_growth_rate),
     /// Read the contract's sale date.
     /// @returns Optional sale/exit date that truncates the DCF horizon. When set, DCF only values unlevered flows up to and including sale_date. Terminal proceeds (if configured) are realized on sale_date.
     sale_date as saleDate: "string | null" => opt_date(i.sale_date),
@@ -182,15 +179,10 @@ setters!(JsRealEstateAssetBuilder, "RealEstateAssetBuilder", {
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     terminal_noi as terminalNoi: "NonNullable<generated.valuations.RealEstateAsset['terminal_noi']> | null" => opt_wire via terminal_noi_opt,
     /// Set the contract's terminal cap rate.
-    /// @param value - Optional terminal cap rate for DCF (uses last NOI).
+    /// @param value - Optional terminal cap rate for DCF (uses terminal NOI).
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     terminal_cap_rate as terminalCapRate: "number | null" => opt_f64 via terminal_cap_rate_opt,
-    /// Set the contract's terminal growth rate.
-    /// @param value - Optional terminal growth rate used to project NOI_{N+1} for exit valuation. Market convention for exit-cap terminal value is (TV = NOI_{N+1} / cap_rate_exit). When not provided, defaults to 0 (uses last NOI as-is, i.e. a trailing-NOI terminal value). Exactly **one** period of growth is applied to the last NOI on/before the exit date — it is not compounded over any gap between the last scheduled NOI and a later sale_date. Validation range is ([-100%, 20%]) to guard against configuration errors.
-    /// @returns The active builder.
-    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
-    terminal_growth_rate as terminalGrowthRate: "number | null" => opt_f64 via terminal_growth_rate_opt,
     /// Set the contract's sale date.
     /// @param value - Optional sale/exit date that truncates the DCF horizon. When set, DCF only values unlevered flows up to and including sale_date. Terminal proceeds (if configured) are realized on sale_date.
     /// @returns The active builder.

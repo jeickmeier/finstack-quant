@@ -103,6 +103,60 @@ pub fn calculate_simm(
     to_js_value(&result)
 }
 
+/// Calculate model SIMM for a netting set using an explicit prepared valuation model basis (mirrors Rust `calculate_simm_with_model`).
+/// @param instruments - Canonical instrument envelopes from one netting set. Each trades at its own contractual amount and direction. The whole array is capped at 64 MiB.
+/// @param market - MarketContext supplying the trades' SIMM risk factors.
+/// @param asOf - ISO-8601 valuation date used for sensitivities and the result.
+/// @param version - Embedded SIMM label, omitted for the registered default.
+/// @param mporDays - Positive margin period of risk in business days, omitted for the version's default.
+/// @param currency - USD calculation currency, omitted for USD. Sensitivities must already be USD.
+/// @param model - Optional explicit pricing model key selecting the prepared valuation basis (`"discounting"`, etc.); omitted uses each instrument's default model.
+/// @returns Initial margin in USD, with breakdown, methodology, valuation date and approximation flag.
+/// @throws TypeError for a mistyped input, or FinstackError for an invalid instrument, empty set, non-default model mismatch, unsupported currency, invalid version or margin period, missing market data or failed repricing.
+#[wasm_bindgen(js_name = calculateSimmWithModel, unchecked_return_type = "generated.margin.ImResult")]
+pub fn calculate_simm_with_model(
+    #[wasm_bindgen(
+        unchecked_param_type = "readonly (generated.valuations.InstrumentEnvelope | string)[]"
+    )]
+    instruments: JsValue,
+    market: &JsMarketContext,
+    #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
+    #[wasm_bindgen(unchecked_optional_param_type = "string | null")] version: Option<JsValue>,
+    #[wasm_bindgen(js_name = "mporDays", unchecked_optional_param_type = "number | null")]
+    mpor_days: Option<JsValue>,
+    #[wasm_bindgen(unchecked_optional_param_type = "string | null")] currency: Option<JsValue>,
+    #[wasm_bindgen(unchecked_optional_param_type = "string | null")] model: Option<JsValue>,
+) -> Result<JsValue, JsValue> {
+    let instruments = parse_instruments(&instruments)?;
+    let refs = instruments
+        .iter()
+        .map(|item| item.as_instrument())
+        .collect::<Vec<_>>();
+    let as_of = js_date(&as_of, "asOf")?;
+    let version = js_opt_string(version.as_ref(), "version")?
+        .map(|value| value.parse::<SimmVersion>())
+        .transpose()
+        .map_err(to_js_err)?;
+    let mpor_days = js_opt_uint(mpor_days.as_ref(), "mporDays")?;
+    let currency = js_opt_currency(currency.as_ref(), "currency")?;
+    let model = js_opt_string(model.as_ref(), "model")?
+        .as_deref()
+        .map(finstack_quant_valuations::pricer::parse_model_key)
+        .transpose()
+        .map_err(to_js_err)?;
+    let result = finstack_quant_valuations::margin::calculate_simm_with_model(
+        &refs,
+        market.inner(),
+        as_of,
+        version,
+        mpor_days,
+        currency,
+        model,
+    )
+    .map_err(to_js_err)?;
+    to_js_value(&result)
+}
+
 /// Calculate BCBS-IOSCO regulatory-schedule initial margin for a selected set of trades.
 ///
 /// Each trade is priced for its mark and classified by its regulatory notional,

@@ -181,7 +181,12 @@ function pool(hazard, loading) {
   });
   Object.assign(spec.pool.assets[0], { maturity, rate: 0 });
   Object.assign(spec.tranches.tranches[0], { maturity, coupon: { fixed: { rate: '0' } } });
-  return [valuations.instruments.StructuredCredit.fromJson(fixture.instrument), fixture.market];
+  // Splice exact u64 seed 16584765242662799853 (exceeds Number.MAX_SAFE_INTEGER) as JSON integer.
+  const dealJson = JSON.stringify(fixture.instrument).replace(
+    '"id":"CLO-EXAMPLE",',
+    '"id":"CLO-EXAMPLE","stochastic_seed":16584765242662799853,'
+  );
+  return [valuations.instruments.StructuredCredit.fromJson(dealJson), fixture.market];
 }
 
 // Independent Random123 Philox4x32-10, FNV seed 16584765242662799853 for

@@ -76,6 +76,33 @@ impl JsRevolvingCredit {
             .map(super::term_loan::JsOidSchedule::from_inner)
             .map_err(to_js_err)
     }
+
+    /// Frozen-state weighted average cost per unit of commitment over an explicit reporting horizon `(asOf, horizonEnd]` (mirrors Rust `weighted_average_cost_over_horizon`).
+    /// @param marketJson - Canonical market-context JSON supplying forward curves and historical fixings for floating rates.
+    /// @param asOf - ISO-8601 state cut date; must precede `horizonEnd` and facility maturity.
+    /// @param horizonEnd - Explicit ISO-8601 reporting horizon end date (`asOf < horizonEnd <= maturity`).
+    /// @returns Annualized weighted average cost as a decimal rate.
+    /// @throws Error - Throws with kind `validation` if commitment is non-positive or dates violate `asOf < horizonEnd <= maturity`, and kind `not_found` if required curves or fixings are missing.
+    #[wasm_bindgen(js_name = weightedAverageCostOverHorizon)]
+    pub fn weighted_average_cost_over_horizon(
+        &self,
+        #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "JsonInput")]
+        market_json: JsValue,
+        #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
+        #[wasm_bindgen(js_name = "horizonEnd", unchecked_param_type = "string")]
+        horizon_end: JsValue,
+    ) -> Result<f64, JsValue> {
+        let market = load_market(&market_json, "marketJson")?;
+        let as_of = js_date(&as_of, "asOf")?;
+        let horizon_end = js_date(&horizon_end, "horizonEnd")?;
+        finstack_quant_valuations::instruments::fixed_income::revolving_credit::weighted_average_cost_over_horizon(
+            &self.inner,
+            &market,
+            as_of,
+            horizon_end,
+        )
+        .map_err(to_js_err)
+    }
 }
 
 factories!(JsRevolvingCredit, "RevolvingCredit", finstack_quant_valuations::instruments::fixed_income::revolving_credit::RevolvingCredit, {

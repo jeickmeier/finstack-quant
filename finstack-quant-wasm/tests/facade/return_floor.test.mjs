@@ -108,6 +108,13 @@ function bondInstrumentJson(returnFloor = null) {
     attributes: {},
   };
   if (returnFloor !== null) {
+    spec.call_put = {
+      calls: [
+        { start: '2026-01-01', end: '2026-01-01', price_pct_of_par: 100.0 },
+        { start: '2027-01-01', end: '2027-01-01', price_pct_of_par: 100.0 },
+      ],
+      puts: [],
+    };
     spec.return_floor = returnFloor;
   }
   return JSON.stringify({

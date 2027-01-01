@@ -34,18 +34,21 @@ test('time roll preserves the raw crossed fixing and supports repeated rolls', (
     [10, 1],
   ];
   f.market.series.push(emptyUsdFixings('USD-SOFR-3M'));
-  const bond = valuations.instruments.Bond.floating({
-    id: 'ROLL-FRN',
-    notional: { amount: '1000000', currency: 'USD' },
-    forward_curve_id: 'USD-SOFR-3M',
-    spread_bp: '150',
-    issue_date: '2025-01-03',
-    maturity: '2026-01-03',
-    frequency: { count: 3, unit: 'months' },
-    day_count: 'act_360',
-    quote_compounding: { periodic: 4 },
-    discount_curve_id: 'USD-OIS',
-  });
+  const bond = valuations.instruments.Bond.floatingWithConvention(
+    {
+      id: 'ROLL-FRN',
+      notional: { amount: '1000000', currency: 'USD' },
+      forward_curve_id: 'USD-SOFR-3M',
+      spread_bp: '150',
+      issue_date: '2025-01-03',
+      maturity: '2026-01-03',
+      frequency: { count: 3, unit: 'months' },
+      day_count: 'act_360',
+      quote_compounding: { periodic: 4 },
+      discount_curve_id: 'USD-OIS',
+    },
+    'us_corporate'
+  );
   const instrument = JSON.parse(bond.toJson());
   instrument.instrument.spec.cashflow_spec.floating.rate_spec.reset_lag_days = 0;
   f.market.curves.push({

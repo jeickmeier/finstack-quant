@@ -75,9 +75,15 @@ getters!(JsAgencyTba, "AgencyTba", |i| {
     /// Read the contract's assumed pool.
     /// @returns Optional assumed pool for valuation. Its current and original faces are scaled together to the trade's purchased current face. If absent, generic pool characteristics apply.
     assumed_pool as assumedPool: "NonNullable<generated.valuations.AgencyTba['assumed_pool']> | null" => json(i.assumed_pool),
-    /// Read the contract's prepayment spec.
-    /// @returns Prepayment model of the generic assumed pool. Applies only when assumed_pool is absent (an explicit pool carries its own model); None uses the embedded generic PSA assumption. Setting it together with assumed_pool is rejected.
-    prepayment_spec as prepaymentSpec: "NonNullable<generated.valuations.AgencyTba['prepayment_spec']> | null" => json(i.prepayment_spec),
+    /// Read the contract's generic assumptions.
+    /// @returns Expressly authored generic collateral assumptions when no specific assumed pool or delivery allocation is supplied, or null.
+    generic_assumptions as genericAssumptions: "GenericPoolAssumptions | null" => json(i.generic_assumptions),
+    /// Read the contract's delivery allocation.
+    /// @returns Complete authorized SIFMA Chapter 8 multi-lot delivery allocation, or null.
+    delivery_allocation as deliveryAllocation: "TbaDeliveryLot[] | null" => json(i.delivery_allocation),
+    /// Read the contract's delivery state.
+    /// @returns Settlement and DVP delivery lifecycle state (`open`, `completed_dvp`, `failed`, or `partial_delivery`).
+    delivery_state as deliveryState: "TbaDeliveryState" => json(i.delivery_state),
     /// Read the contract's discount curve id.
     /// @returns Discount curve identifier.
     discount_curve_id as discountCurveId: "string" => text(i.discount_curve_id),
@@ -173,11 +179,21 @@ setters!(JsAgencyTbaBuilder, "AgencyTbaBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     assumed_pool as assumedPool: "NonNullable<generated.valuations.AgencyTba['assumed_pool']> | null" => opt_wire via assumed_pool_opt,
-    /// Set the contract's prepayment spec.
-    /// @param value - Prepayment model of the generic assumed pool. Applies only when assumed_pool is absent (an explicit pool carries its own model); None uses the embedded generic PSA assumption. Setting it together with assumed_pool is rejected.
+    /// Set the contract's generic assumptions.
+    /// @param value - Expressly authored generic collateral assumptions when no specific assumed pool or delivery allocation is supplied, or null to clear.
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
-    prepayment_spec as prepaymentSpec: "NonNullable<generated.valuations.AgencyTba['prepayment_spec']> | null" => opt_wire via prepayment_spec_opt,
+    generic_assumptions as genericAssumptions: "GenericPoolAssumptions | null" => opt_wire via generic_assumptions_opt,
+    /// Set the contract's delivery allocation.
+    /// @param value - Complete authorized SIFMA Chapter 8 multi-lot delivery allocation, or null to clear.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    delivery_allocation as deliveryAllocation: "TbaDeliveryLot[] | null" => opt_wire via delivery_allocation_opt,
+    /// Set the contract's delivery state.
+    /// @param value - Settlement and DVP delivery lifecycle state (`open`, `completed_dvp`, `failed`, or `partial_delivery`).
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    delivery_state as deliveryState: "TbaDeliveryState" => js_wire,
     /// Set the contract's discount curve id.
     /// @param value - Discount curve identifier.
     /// @returns The active builder.
@@ -193,3 +209,24 @@ handle_setters!(JsAgencyTbaBuilder, "AgencyTbaBuilder", {
     /// @throws FinstackError if the builder has already been consumed.
     notional as notional => JsMoney,
 });
+
+#[wasm_bindgen(js_class = AgencyTba)]
+impl JsAgencyTba {
+    /// Report the typed physical exchange (signed bilateral dirty invoice cash plus delivered security legs) (mirrors Rust `AgencyTba::physical_exchange`).
+    /// @param side - Exchange perspective: `"buy"` (negative invoice cash, positive security face) or `"sell"` (positive invoice cash, negative security face).
+    /// @returns `TbaPhysicalExchange` plain object with invoice amounts, status, and security stock legs.
+    /// @throws Error - Throws with kind `validation` if `side` is invalid or the TBA collateral/settlement state cannot form a valid exchange.
+    #[wasm_bindgen(js_name = physicalExchange, unchecked_return_type = "TbaPhysicalExchange")]
+    pub fn physical_exchange(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "'buy' | 'sell'")] side: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let side: finstack_quant_valuations::instruments::fixed_income::tba::PhysicalExchangeSide =
+            crate::utils::wire::js_wire(&side, "side")?;
+        let exchange = self
+            .inner
+            .physical_exchange(side)
+            .map_err(crate::utils::to_js_err)?;
+        crate::utils::to_js_value(&exchange)
+    }
+}

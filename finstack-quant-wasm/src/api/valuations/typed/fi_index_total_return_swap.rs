@@ -65,6 +65,9 @@ getters!(JsFiIndexTotalReturnSwap, "FiIndexTotalReturnSwap", |i| {
     /// Read the contract's margin spec.
     /// @returns Optional OTC margin specification for VM/IM. Fixed income index TRS use duration-based margin calculations.
     margin_spec as marginSpec: "NonNullable<generated.valuations.FiIndexTotalReturnSwap['margin_spec']> | null" => json(i.margin_spec),
+    /// Read the optional variation-margin mark identifier.
+    /// @returns Market scalar identifier for explicit VM mark valuation, or null.
+    vm_mark_id as vmMarkId: "string | null" => opt_text(i.vm_mark_id),
 });
 common_getters!(JsFiIndexTotalReturnSwap, "FiIndexTotalReturnSwap");
 to_builder_method!(
@@ -137,6 +140,11 @@ setters!(JsFiIndexTotalReturnSwapBuilder, "FiIndexTotalReturnSwapBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     margin_spec as marginSpec: "NonNullable<generated.valuations.FiIndexTotalReturnSwap['margin_spec']> | null" => opt_wire via margin_spec_opt,
+    /// Set the optional variation-margin mark identifier.
+    /// @param value - Market scalar identifier for explicit VM mark valuation, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    vm_mark_id as vmMarkId: "string | null" => optional_id via vm_mark_id_opt,
 });
 common_setters!(
     JsFiIndexTotalReturnSwapBuilder,

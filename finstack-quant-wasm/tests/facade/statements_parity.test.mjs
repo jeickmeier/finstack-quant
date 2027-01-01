@@ -370,16 +370,32 @@ test('ModelBuilder capital-structure and registry steps build a valid model', ()
   // construction helpers.
   const { core, valuations } = facade;
   const usd = new core.Currency('USD');
-  const bond = (id, convention, coupon) =>
-    valuations.instruments.Bond.withConvention(
-      id,
-      new core.Money(1_000_000, usd),
-      new core.Rate(coupon),
-      '2025-01-15',
-      '2030-01-15',
-      convention,
-      'USD-OIS'
-    );
+  const bond = (id, dayCount, coupon) =>
+    valuations.instruments.Bond.builder()
+      .id(id)
+      .notional(new core.Money(1_000_000, usd))
+      .issueDate('2025-01-15')
+      .maturity('2030-01-15')
+      .cashflowSpec({
+        fixed: {
+          coupon_type: 'cash',
+          rate: String(coupon),
+          schedule: {
+            frequency: { count: 6, unit: 'months' },
+            day_count: dayCount,
+            business_day_convention: 'modified_following',
+            calendar_id: 'usny',
+            stub: 'short_front',
+            grid: 'natural',
+            payment_lag_days: 0,
+            adjust_accrual_dates: false,
+          },
+        },
+      })
+      .quoteCompounding({ periodic: 2 })
+      .discountCurveId('USD-OIS')
+      .settlementConvention({ settlement_days: 1, ex_coupon_days: 0 })
+      .build();
   const swap = valuations.instruments.InterestRateSwap.fromConventions({
     id: 'SWAP-1',
     notional: { amount: '1000000', currency: 'USD' },
@@ -391,8 +407,8 @@ test('ModelBuilder capital-structure and registry steps build a valid model', ()
     discount_curve_id: 'USD-OIS',
     forward_curve_id: 'USD-SOFR-3M',
   });
-  const treasury = bond('BOND-2', 'us_treasury', 0.03);
-  builder.addDebt('BOND-1', bond('BOND-1', 'us_corporate', 0.05).toJson());
+  const treasury = bond('BOND-2', 'act_act_isma', 0.03);
+  builder.addDebt('BOND-1', bond('BOND-1', '30_360', 0.05).toJson());
   builder.addDebt('BOND-2', treasury.toJson());
   builder.addDebt('SWAP-1', swap.toJson());
   for (const helper of ['addBond', 'addBondWithConvention', 'addSwap', 'addSwapWithConventions'])

@@ -98,6 +98,21 @@ getters!(JsBarrierOption, "BarrierOption", |i| {
     /// Read the contract's div yield id.
     /// @returns Optional dividend-yield scalar ID
     div_yield_id as divYieldId: "string | null" => opt_text(i.div_yield_id),
+    /// Read the contract's position side.
+    /// @returns `"long"` or `"short"`.
+    position as position: "generated.valuations.Position" => json(i.position),
+    /// Read the contract's settlement payment date override.
+    /// @returns ISO-8601 payment date, or null when settlement occurs on `expiry`.
+    payment_date as paymentDate: "string | null" => opt_date(i.payment_date),
+    /// Read the contract's post-payment settlement disposition.
+    /// @returns `"pending"` or `"discharged"`, or null before payment date.
+    payment_status as paymentStatus: "generated.valuations.PaymentDisposition | null" => json(i.payment_status),
+    /// Read the constant-coefficient carry rate policy.
+    /// @returns `"exact_constant"` or `"terminal_matched_proxy"`.
+    flat_carry_policy as flatCarryPolicy: "FlatCarryPolicy" => json(i.flat_carry_policy),
+    /// Read the explicit 1D log-spot barrier PDE controls.
+    /// @returns `BarrierPdeConfig` plain object, or null.
+    pde_config as pdeConfig: "BarrierPdeConfig | null" => json(i.pde_config),
 });
 common_getters!(JsBarrierOption, "BarrierOption");
 
@@ -231,6 +246,31 @@ setters!(JsBarrierOptionBuilder, "BarrierOptionBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     div_yield_id as divYieldId: "string | null" => optional_id via div_yield_id_opt,
+    /// Set the contract's position side.
+    /// @param value - `"long"` or `"short"`.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    position as position: "generated.valuations.Position" => js_wire,
+    /// Set the contract's settlement payment date override.
+    /// @param value - ISO-8601 payment date, or null to settle on `expiry`.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    payment_date as paymentDate: "string | null" => opt_date via payment_date_opt,
+    /// Set the contract's post-payment settlement disposition.
+    /// @param value - `"pending"`, `"discharged"`, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    payment_status as paymentStatus: "generated.valuations.PaymentDisposition | null" => opt_wire via payment_status_opt,
+    /// Set the constant-coefficient carry rate policy.
+    /// @param value - `"exact_constant"` or `"terminal_matched_proxy"`.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    flat_carry_policy as flatCarryPolicy: "FlatCarryPolicy" => js_wire,
+    /// Set the explicit 1D log-spot barrier PDE controls.
+    /// @param value - `BarrierPdeConfig` plain object, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    pde_config as pdeConfig: "BarrierPdeConfig | null" => opt_wire via pde_config_opt,
 });
 common_setters!(JsBarrierOptionBuilder, "BarrierOptionBuilder");
 

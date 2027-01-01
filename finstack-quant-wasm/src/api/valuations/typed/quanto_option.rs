@@ -54,15 +54,33 @@ getters!(JsQuantoOption, "QuantoOption", |i| {
     /// Read the contract's expiry.
     /// @returns Option expiry date
     expiry as expiry: "string" => date(i.expiry),
+    /// Read the contract's position direction.
+    /// @returns Holder direction (`long` or `short`).
+    position as position: "generated.valuations.Position" => json(i.position),
+    /// Read the contract's spot value-date basis.
+    /// @returns Value-date basis of the active FX spot quote.
+    spot_basis as spotBasis: "generated.valuations.FxSpotBasis" => json(i.spot_basis),
+    /// Read the contract's contractual settlement date.
+    /// @returns Contractual payout currency payment date.
+    payment_date as paymentDate: "string" => date(i.payment_date),
+    /// Read the optional FX forward value date.
+    /// @returns Optional FX forward value date for FX vol lookup, or null.
+    fx_value_date as fxValueDate: "string | null" => opt_date(i.fx_value_date),
+    /// Read the authorized underlying fixing.
+    /// @returns Authorized underlying fixing in base_currency establishing post-expiry entitlement, or null.
+    observed_fixing as observedFixing: "number | null" => json(i.observed_fixing),
+    /// Read the explicit settlement disposition on and after payment_date.
+    /// @returns Explicit payment status, or null.
+    payment_status as paymentStatus: "generated.valuations.PaymentDisposition | null" => json(i.payment_status),
     /// Read the contract's notional.
-    /// @returns Strike-equivalent domestic reference notional. When quantity and payoff_fx_rate are supplied, this must equal quantity * payoff_fx_rate * strike.
+    /// @returns Strike-equivalent domestic reference notional (`quantity * payoff_fx_rate * strike`).
     notional as notional: "Money" => money(i.notional),
     /// Read the contract's quantity.
-    /// @returns Number of underlying units covered by the option payoff. Quanto pricing is performed per unit of the underlying in the base currency. This quantity converts the per-unit price into contract-level exposure.
-    quantity as quantity: "number | null" => json(i.quantity),
+    /// @returns Positive number of underlying units covered by the option payoff.
+    quantity as quantity: "number" => json(i.quantity),
     /// Read the contract's payoff fx rate.
-    /// @returns Fixed payoff FX conversion rate from base-currency payoff into quote currency. Example: for a JPY-underlying option settled in USD at a fixed 140 JPY/USD conversion, payoff_fx_rate is 1.0 / 140.0 USD per JPY.
-    payoff_fx_rate as payoffFxRate: "number | null" => json(i.payoff_fx_rate),
+    /// @returns Positive fixed payoff FX conversion rate from base-currency payoff into quote currency.
+    payoff_fx_rate as payoffFxRate: "number" => json(i.payoff_fx_rate),
     /// Read the contract's base currency.
     /// @returns Base currency (equity denomination)
     base_currency as baseCurrency: "Currency" => currency(i.base_currency),
@@ -154,16 +172,46 @@ setters!(JsQuantoOptionBuilder, "QuantoOptionBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     expiry as expiry: "string" => js_date,
+    /// Set the contract's position direction.
+    /// @param value - Holder direction (`long` or `short`).
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    position as position: "generated.valuations.Position" => js_wire,
+    /// Set the contract's spot value-date basis.
+    /// @param value - Value-date basis of the active FX spot quote.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    spot_basis as spotBasis: "generated.valuations.FxSpotBasis" => js_wire,
+    /// Set the contract's contractual settlement date.
+    /// @param value - Contractual payout currency payment date.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    payment_date as paymentDate: "string" => js_date,
+    /// Set the optional FX forward value date.
+    /// @param value - Optional FX forward value date for FX vol lookup, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    fx_value_date as fxValueDate: "string | null" => opt_date via fx_value_date_opt,
+    /// Set the authorized underlying fixing.
+    /// @param value - Authorized underlying fixing in base_currency, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    observed_fixing as observedFixing: "number | null" => opt_f64 via observed_fixing_opt,
+    /// Set the explicit settlement disposition on and after payment_date.
+    /// @param value - Explicit payment status, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    payment_status as paymentStatus: "generated.valuations.PaymentDisposition | null" => opt_wire via payment_status_opt,
     /// Set the contract's quantity.
-    /// @param value - Number of underlying units covered by the option payoff. Quanto pricing is performed per unit of the underlying in the base currency. This quantity converts the per-unit price into contract-level exposure.
+    /// @param value - Positive number of underlying units covered by the option payoff.
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
-    quantity as quantity: "number | null" => opt_f64 via quantity_opt,
+    quantity as quantity: "number" => js_f64,
     /// Set the contract's payoff fx rate.
-    /// @param value - Fixed payoff FX conversion rate from base-currency payoff into quote currency. Example: for a JPY-underlying option settled in USD at a fixed 140 JPY/USD conversion, payoff_fx_rate is 1.0 / 140.0 USD per JPY.
+    /// @param value - Positive fixed payoff FX conversion rate from base-currency payoff into quote currency.
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
-    payoff_fx_rate as payoffFxRate: "number | null" => opt_f64 via payoff_fx_rate_opt,
+    payoff_fx_rate as payoffFxRate: "number" => js_f64,
     /// Set the contract's correlation.
     /// @param value - Correlation between equity price and FX rate
     /// @returns The active builder.

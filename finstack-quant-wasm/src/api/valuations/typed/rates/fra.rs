@@ -79,6 +79,12 @@ getters!(JsForwardRateAgreement, "ForwardRateAgreement", |i| {
     /// Read the contract's forward curve id.
     /// @returns Market curve used for the projected fixing.
     forward_curve_id as forwardCurveId: "string" => text(i.forward_curve_id),
+    /// Read the optional explicit benchmark index identifier.
+    /// @returns Benchmark index id (e.g. `"USD-SOFR-3M"`), or null to use `forward_curve_id`.
+    index_id as indexId: "string | null" => opt_text(i.index_id),
+    /// Read whether FRA DV01/risk uses rate-quote replay.
+    /// @returns `true` when rate-quote replay is enabled, otherwise `false`.
+    use_quote_replay as useQuoteReplay: "boolean" => json(i.use_quote_replay),
     /// Read the contract's side.
     /// @returns Fixed leg direction, pay or receive.
     side as side: "generated.valuations.ForwardRateAgreement['side']" => json(i.side),
@@ -171,6 +177,16 @@ setters!(JsForwardRateAgreementBuilder, "ForwardRateAgreementBuilder", {
     /// @returns The builder for chaining.
     /// @throws Error - Throws for a mistyped value or a consumed builder.
     forward_curve_id as forwardCurveId: "string" => id,
+    /// Set the optional explicit benchmark index identifier.
+    /// @param value - Benchmark index id (e.g. `"USD-SOFR-3M"`), or null to use `forward_curve_id`.
+    /// @returns The builder for chaining.
+    /// @throws Error - Throws for a mistyped value or a consumed builder.
+    index_id as indexId: "string | null" => optional_id via index_id_opt,
+    /// Set whether FRA risk uses rate-quote replay.
+    /// @param value - `true` to enable rate-quote replay, `false` otherwise.
+    /// @returns The builder for chaining.
+    /// @throws Error - Throws for a mistyped value or a consumed builder.
+    use_quote_replay as useQuoteReplay: "boolean" => js_bool,
     /// Set the contract's side.
     /// @param value - Wire label pay for paying fixed and receiving floating, or receive for the opposite cash flow.
     /// @returns The builder for chaining.

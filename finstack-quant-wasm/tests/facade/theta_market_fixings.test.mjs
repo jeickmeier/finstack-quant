@@ -23,6 +23,8 @@ const inputs = JSON.parse(
     )
   )
 );
+inputs.instrument.instrument.spec.fixed_leg.business_day_convention = 'modified_following';
+inputs.instrument.instrument.spec.float_leg.business_day_convention = 'modified_following';
 const AS_OF = '2026-05-04';
 const ROLLED = '2026-05-05';
 const INSTRUMENT = JSON.stringify(inputs.instrument);

@@ -217,6 +217,9 @@ getters!(JsAssetBackedFacility, "AssetBackedFacility", |i| {
         /// Default pricing model key from the `Instrument` trait (`"discounting"`).
         /// @returns The model key.
         default_model as defaultModel: "string" => text(Instrument::default_model(i)),
+        /// Optional residual equity capital attached to the facility.
+        /// @returns Currency-tagged residual capital `Money` object, or null.
+        residual_capital as residualCapital: "MoneyValue | null" => json(i.residual_capital),
 });
 
 common_getters!(JsAssetBackedFacility, "AssetBackedFacility", overrides);
@@ -348,6 +351,11 @@ setters!(JsAssetBackedFacilityBuilder, "AssetBackedFacilityBuilder", {
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         recovery_spec as recoverySpec: "NonNullable<generated.valuations.AssetBackedFacility['recovery_spec']>" => from_js_json,
+        /// Set optional residual equity capital attached to the facility.
+        /// @param value - `Money` wire object `{ amount, currency }`, or null.
+        /// @returns The builder, for chaining.
+        /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
+        residual_capital as residualCapital: "MoneyValue | null" => opt_wire via residual_capital_opt,
         /// Set scenario-selection attributes.
         /// @param value - Attribute map; `null` clears it.
         /// @returns The builder, for chaining.

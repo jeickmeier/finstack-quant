@@ -146,6 +146,11 @@ pub(crate) mod arg {
         crate::utils::input::js_opt_uint(Some(value), label)
     }
 
+    /// An optional unsigned 64-bit integer (safe number or decimal string); `null` and `undefined` yield `None`.
+    pub(crate) fn opt_u64(value: &JsValue, label: &str) -> Result<Option<u64>, JsValue> {
+        crate::utils::input::js_opt_u64(Some(value), label)
+    }
+
     /// An optional ISO-8601 date string; `null` and `undefined` yield `None`.
     pub(crate) fn opt_date(value: &JsValue, label: &str) -> Result<Option<Date>, JsValue> {
         crate::utils::wire::js_opt_date(Some(value), label)
@@ -194,6 +199,17 @@ pub(crate) mod arg {
     /// Contractual exact decimal, encoded as a string.
     pub(crate) fn exact_decimal(value: &JsValue, label: &str) -> Result<Decimal, JsValue> {
         crate::utils::wire::js_decimal(value, label).map(|value| value.0)
+    }
+
+    /// Optional contractual exact decimal, encoded as a string; `null` and `undefined` yield `None`.
+    pub(crate) fn opt_exact_decimal(
+        value: &JsValue,
+        label: &str,
+    ) -> Result<Option<Decimal>, JsValue> {
+        if value.is_null() || value.is_undefined() {
+            return Ok(None);
+        }
+        exact_decimal(value, label).map(Some)
     }
 
     /// A JavaScript number stored as an exact `Decimal`.

@@ -19,16 +19,39 @@ fn usd_money(amount: f64) -> JsMoney {
 }
 
 fn fixed_bond() -> JsBond {
-    JsBond::fixed(
-        JsValue::from("BOND-1"),
-        &usd_money(1_000_000.0),
-        &JsRate::new(JsValue::from(0.05)).expect("rate"),
-        JsValue::from("2024-01-01"),
-        JsValue::from("2034-01-01"),
-        JsValue::from("short_front"),
-        JsValue::from("USD-OIS"),
-    )
-    .expect("fixed bond")
+    let spec = serde_json::json!({
+        "fixed": {
+            "coupon_type": "cash",
+            "rate": "0.05",
+            "schedule": {
+                "frequency": {"count": 6, "unit": "months"},
+                "day_count": "30_360",
+                "business_day_convention": "following",
+                "stub": "short_front",
+                "grid": "natural",
+                "payment_lag_days": 0,
+                "adjust_accrual_dates": false,
+                "calendar_id": "usny"
+            }
+        }
+    });
+    JsBond::builder()
+        .id(JsValue::from("BOND-1"))
+        .expect("id")
+        .notional(&usd_money(1_000_000.0))
+        .expect("notional")
+        .issue_date(JsValue::from("2024-01-01"))
+        .expect("issue_date")
+        .maturity(JsValue::from("2034-01-01"))
+        .expect("maturity")
+        .cashflow_spec(JsValue::from(spec.to_string()))
+        .expect("cashflow_spec")
+        .quote_compounding(JsValue::from("{\"periodic\":2}"))
+        .expect("quote_compounding")
+        .discount_curve_id(JsValue::from("USD-OIS"))
+        .expect("discount_curve_id")
+        .build()
+        .expect("fixed bond")
 }
 
 fn market_context_json() -> String {
@@ -175,23 +198,50 @@ fn bond_fixed_to_json_is_tagged_and_matches_rust() {
     assert_eq!(value["instrument"]["type"], "bond");
     assert_eq!(value["instrument"]["spec"]["id"], "BOND-1");
 
-    // Same constructor called directly in Rust serializes identically.
-    let rust_bond = finstack_quant_valuations::instruments::fixed_income::bond::Bond::fixed(
-        "BOND-1",
-        finstack_quant_core::money::Money::new(
-            1_000_000.0,
-            finstack_quant_core::currency::Currency::USD,
+    // Same builder called directly in Rust serializes identically.
+    let mut rust_spec =
+        finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec::fixed(
+            0.05,
+            finstack_quant_core::dates::Tenor::semi_annual(),
+            finstack_quant_core::dates::DayCount::Thirty360,
         )
-        .expect("valid money fixture"),
-        finstack_quant_core::types::Rate::from_decimal(0.05).expect("valid rate fixture"),
-        finstack_quant_core::dates::Date::from_calendar_date(2024, time::Month::January, 1)
-            .unwrap(),
-        finstack_quant_core::dates::Date::from_calendar_date(2034, time::Month::January, 1)
-            .unwrap(),
-        finstack_quant_core::dates::StubKind::ShortFront,
-        "USD-OIS",
-    )
-    .unwrap();
+        .unwrap();
+    if let finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec::Fixed(
+        ref mut fixed,
+    ) = rust_spec
+    {
+        fixed
+            .schedule
+            .update(|input| {
+                input.business_day_convention =
+                    finstack_quant_core::dates::BusinessDayConvention::Following;
+                input.stub = finstack_quant_core::dates::StubKind::ShortFront;
+                input.calendar_id = Some("usny".into());
+            })
+            .unwrap();
+    }
+    let rust_bond = finstack_quant_valuations::instruments::fixed_income::bond::Bond::builder()
+        .id("BOND-1".into())
+        .notional(
+            finstack_quant_core::money::Money::new(
+                1_000_000.0,
+                finstack_quant_core::currency::Currency::USD,
+            )
+            .expect("valid money fixture"),
+        )
+        .issue_date(
+            finstack_quant_core::dates::Date::from_calendar_date(2024, time::Month::January, 1)
+                .unwrap(),
+        )
+        .maturity(
+            finstack_quant_core::dates::Date::from_calendar_date(2034, time::Month::January, 1)
+                .unwrap(),
+        )
+        .cashflow_spec(rust_spec)
+        .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
+        .discount_curve_id("USD-OIS".into())
+        .build()
+        .unwrap();
     let rust_json = serde_json::to_string(
         &finstack_quant_valuations::instruments::json_loader::InstrumentEnvelope::new(
             finstack_quant_valuations::instruments::json_loader::InstrumentJson::Bond(rust_bond),
@@ -215,7 +265,11 @@ fn bond_floating_constructor_builds_frn() {
         "quote_compounding": {"periodic": 4},
         "discount_curve_id": "USD-OIS",
     });
-    let frn = JsBond::floating(JsValue::from(params.to_string())).expect("floating bond");
+    let frn = JsBond::floating_with_convention(
+        JsValue::from(params.to_string()),
+        JsValue::from("us_corporate"),
+    )
+    .expect("floating bond");
     assert_eq!(frn.id(), "FRN-1");
     let value: serde_json::Value = serde_json::from_str(&frn.to_json().unwrap()).unwrap();
     assert_eq!(value["instrument"]["type"], "bond");

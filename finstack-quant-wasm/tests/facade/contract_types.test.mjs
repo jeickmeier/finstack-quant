@@ -222,6 +222,8 @@ test('server JSON parsed by the codec matches the generated result type', () => 
   // browser: canonical JSON text (what Python `ValuationResult.to_json()`
   // writes), parsed against the bundled schema with no engine in the page.
   const inputs = JSON.parse(readFileSync(BARRIER, 'utf8'));
+  // Extend flat 10% vol grid to cover 91/365 = 0.2493y under strict no-extrapolation.
+  inputs.market.surfaces[0].expiries[0] = 0.2;
   const envelope = structuredClone(inputs.instrument);
   Object.assign(envelope.instrument.spec, {
     monitoring: { type: 'discrete', observation_dates: ['2026-05-29', '2026-06-30', '2026-07-30'] },
@@ -644,6 +646,7 @@ test('namespace results match their published result types', () => {
     portfolio.twrrLinked(JSON.stringify([0.05, 0.03]), ['2024-01-01', '2024-07-01', '2025-01-01']),
   ]);
   const inputs = JSON.parse(readFileSync(BARRIER, 'utf8'));
+  inputs.market.surfaces[0].expiries[0] = 0.2;
   const barrier = structuredClone(inputs.instrument);
   Object.assign(barrier.instrument.spec, {
     monitoring: { type: 'discrete', observation_dates: ['2026-05-29', '2026-06-30', '2026-07-30'] },

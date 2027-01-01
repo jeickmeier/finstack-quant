@@ -20,6 +20,8 @@ const inputs = JSON.parse(
     )
   )
 );
+// Extend flat 10% vol grid to cover 91/365 = 0.2493y under strict no-extrapolation.
+inputs.market.surfaces[0].expiries[0] = 0.2;
 const AS_OF = '2026-04-30';
 const MARKET = JSON.stringify(inputs.market);
 

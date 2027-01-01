@@ -55,17 +55,33 @@ test('RevolvingCredit.example round-trips through the canonical envelope', () =>
   assert.throws(() => valuations.instruments.RevolvingCredit.fromJson('{not json'));
 });
 
-test('Bond.fixed constructs, round-trips through the canonical envelope', () => {
+test('Bond.builder constructs, round-trips through the canonical envelope', () => {
   const usd = new core.Currency('USD');
-  const bond = valuations.instruments.Bond.fixed(
-    'BOND-1',
-    new core.Money(1_000_000, usd),
-    new core.Rate(0.05),
-    '2024-01-01',
-    '2034-01-01',
-    'none',
-    'USD-OIS'
-  );
+  const bond = valuations.instruments.Bond.builder()
+    .id('BOND-1')
+    .notional(new core.Money(1_000_000, usd))
+    .issueDate('2024-01-01')
+    .maturity('2034-01-01')
+    .cashflowSpec({
+      fixed: {
+        coupon_type: 'cash',
+        rate: '0.05',
+        schedule: {
+          frequency: { count: 6, unit: 'months' },
+          day_count: '30_360',
+          business_day_convention: 'modified_following',
+          calendar_id: 'usny',
+          stub: 'none',
+          grid: 'natural',
+          payment_lag_days: 0,
+          adjust_accrual_dates: false,
+        },
+      },
+    })
+    .quoteCompounding({ periodic: 2 })
+    .discountCurveId('USD-OIS')
+    .settlementConvention({ settlement_days: 1, ex_coupon_days: 0 })
+    .build();
   assert.equal(bond.id, 'BOND-1');
   const json = bond.toJson();
   const payload = JSON.parse(json);
@@ -77,15 +93,27 @@ test('Bond.fixed constructs, round-trips through the canonical envelope', () => 
   assert.equal(roundTripped.toJson(), json);
   assert.throws(() => valuations.instruments.Bond.fromJson(JSON.stringify(payload.instrument)));
   assert.throws(() =>
-    valuations.instruments.Bond.fixed(
-      'BAD-STUB',
-      new core.Money(1_000_000, usd),
-      new core.Rate(0.05),
-      '2024-01-01',
-      '2034-01-01',
-      'not_a_stub',
-      'USD-OIS'
-    )
+    valuations.instruments.Bond.builder()
+      .id('BAD-STUB')
+      .notional(new core.Money(1_000_000, usd))
+      .issueDate('2024-01-01')
+      .maturity('2034-01-01')
+      .cashflowSpec({
+        fixed: {
+          coupon_type: 'cash',
+          rate: '0.05',
+          schedule: {
+            frequency: { count: 6, unit: 'months' },
+            day_count: '30_360',
+            business_day_convention: 'modified_following',
+            calendar_id: 'usny',
+            stub: 'not_a_stub',
+            grid: 'natural',
+            payment_lag_days: 0,
+            adjust_accrual_dates: false,
+          },
+        },
+      })
   );
 });
 
@@ -93,22 +121,38 @@ test('Bond.fromJson rejects malformed JSON', () => {
   assert.throws(() => valuations.instruments.Bond.fromJson('{not valid json'));
 });
 
-test('Bond.withConvention applies a preset and withStub overrides its stub', () => {
+test('Bond.withStub overrides the schedule stub without mutating receiver', () => {
   const gbp = new core.Currency('GBP');
-  const gilt = valuations.instruments.Bond.withConvention(
-    'GILT-1',
-    new core.Money(1_000_000, gbp),
-    new core.Rate(0.04),
-    '2024-01-15',
-    '2034-03-07',
-    'uk_gilt',
-    'GBP-SONIA'
-  );
+  const gilt = valuations.instruments.Bond.builder()
+    .id('GILT-1')
+    .notional(new core.Money(1_000_000, gbp))
+    .issueDate('2024-01-15')
+    .maturity('2034-03-07')
+    .cashflowSpec({
+      fixed: {
+        coupon_type: 'cash',
+        rate: '0.04',
+        schedule: {
+          frequency: { count: 6, unit: 'months' },
+          day_count: 'act_act_isma',
+          business_day_convention: 'modified_following',
+          calendar_id: 'gblo',
+          stub: 'short_front',
+          grid: 'natural',
+          payment_lag_days: 0,
+          adjust_accrual_dates: false,
+        },
+      },
+    })
+    .quoteCompounding({ periodic: 2 })
+    .discountCurveId('GBP-SONIA')
+    .settlementConvention({ settlement_days: 1, ex_coupon_days: 7 })
+    .build();
   const presetSpec = JSON.parse(gilt.toJson()).instrument.spec;
   const longBack = gilt.withStub('long_back');
   const spec = JSON.parse(longBack.toJson()).instrument.spec;
   assert.equal(spec.cashflow_spec.fixed.schedule.stub, 'long_back');
-  // Only the stub changes; the receiver keeps the preset's stub.
+  // Only the stub changes; the receiver keeps its original stub.
   assert.equal(
     JSON.parse(gilt.toJson()).instrument.spec.cashflow_spec.fixed.schedule.stub,
     presetSpec.cashflow_spec.fixed.schedule.stub
@@ -118,19 +162,6 @@ test('Bond.withConvention applies a preset and withStub overrides its stub', () 
   assert.deepEqual(spec, presetSpec);
   assert.throws(
     () => gilt.withStub('not_a_stub'),
-    (error) => error.kind === 'validation'
-  );
-  assert.throws(
-    () =>
-      valuations.instruments.Bond.withConvention(
-        'BAD',
-        new core.Money(1_000_000, gbp),
-        new core.Rate(0.04),
-        '2024-01-15',
-        '2034-03-07',
-        'not_a_convention',
-        'GBP-SONIA'
-      ),
     (error) => error.kind === 'validation'
   );
 });
@@ -217,7 +248,9 @@ test('RevolvingCredit.price retains complete stochastic economics through shared
       mc_config: { credit_spread_process: { constant: 0.025 } },
     },
   };
-  spec.instrument_pricing_overrides = { model_config: { mc_paths: 8 } };
+  spec.instrument_pricing_overrides = {
+    model_config: { mc_paths: 8, mc_antithetic: false, mc_seed_scenario: 'base' },
+  };
   const facility = valuations.instruments.RevolvingCredit.fromJson(JSON.stringify(envelope));
   const base = facility.price(FLAT_MARKET, '2024-01-15');
   const result = facility.price(FLAT_MARKET, '2024-01-15', null, [], {
@@ -236,19 +269,18 @@ test('RevolvingCredit.price retains complete stochastic economics through shared
   inconsistent.capture.streamed_paths = 1;
   assert.throws(() => valuations.valuationResultToJson(inconsistent));
   // Offline Random123 Philox4x32-10 (seed 15116833557685656328), Box-Muller,
-  // bounded OU utilization on 160 steps through maturity, then one settlement
-  // step. Independent 48-digit Decimal ledger with midpoint funding, average
-  // balances, ACT/360 accrual and 3% ACT/365F discounting reproduces all eight
-  // former pins when hazard stops on Jan 1. Revolver decision 11 §7 applies
-  // 250 bp hazard until USNY settlement on Jan 4. No extra accrual or funding.
-  // Bounds cover binary64 path and ledger rounding for the same eight streams.
+  // bounded OU utilization on 160 weekly steps through maturity, then one
+  // settlement step. Revolver decision 11 §8 holds funded dollars piecewise-
+  // constant between weekly-refined dated nodes with right-endpoint draws,
+  // ACT/360 accrual, 3% ACT/365F discounting, and 250 bp hazard through USNY
+  // settlement on Jan 4 (open-window recovery on pending principal).
   assert.equal(paths.run.seed, '15116833557685656328');
   assert.equal(paths.run.num_steps, 161);
-  assert.ok(Math.abs(Number(pv.mean.amount) - 10691464.351979317) < 1e-7);
-  assert.ok(Math.abs(pv.stderr - 18614.59642599248) < 1e-8);
+  assert.ok(Math.abs(Number(pv.mean.amount) - 10687289.236573013) < 1e-7);
+  assert.ok(Math.abs(pv.stderr - 19112.262281875635) < 1e-8);
   const referencePvs = [
-    10723120.222493567, 10725649.638330432, 10696211.55340592, 10751287.47199187, 10654343.85404288,
-    10601567.419799339, 10735412.48146934, 10644122.174301187,
+    10728085.581248052, 10722437.362081807, 10701149.64317298, 10741687.343542986,
+    10647686.543925608, 10600586.768458007, 10729127.849327952, 10627552.800826713,
   ];
   for (const [id, path] of paths.paths.entries()) {
     assert.equal(path.path_id, id);
@@ -260,8 +292,8 @@ test('RevolvingCredit.price retains complete stochastic economics through shared
     assert.equal(redemption.date, '2027-01-04');
   }
   const first = paths.paths[0];
-  assert.deepEqual(first.dates.slice(0, 3), ['2024-01-01', '2024-04-01', '2024-07-01']);
-  assert.deepEqual(first.times.slice(0, 3), [0, 0.2493150684931507, 0.4986301369863014]);
+  assert.deepEqual(first.dates.slice(0, 3), ['2024-01-01', '2024-01-15', '2024-01-22']);
+  assert.deepEqual(first.times.slice(0, 3), [0, 0.038356164383561646, 0.057534246575342465]);
   assert.deepEqual(first.states.slice(0, 3), [0.2, 0.06, 0.025]);
   const simulation = paths.simulationTable();
   assert.deepEqual(models.capture.pathSimulationTable(JSON.stringify(paths)), simulation);
@@ -271,7 +303,7 @@ test('RevolvingCredit.price retains complete stochastic economics through shared
   assert.deepEqual(paths.simulation_factors, paths.factors);
   assert.equal(first.simulation_times.length, 162);
   assert.equal(first.simulation_times[0], 0);
-  assert.ok(first.simulation_times.length > first.times.length);
+  assert.equal(first.times.length, 163);
   assert.deepEqual(
     simulation.columns.find((col) => col.name === 'time').data.values,
     paths.paths.flatMap((row) => row.simulation_times)
@@ -280,32 +312,31 @@ test('RevolvingCredit.price retains complete stochastic economics through shared
     simulation.columns.find((col) => col.name === 'utilization').data.values,
     paths.paths.flatMap((row) => row.simulation_states.filter((_, i) => i % 3 === 0))
   );
-  assert.ok(Math.abs(first.states[3] - 0.2894526750124693) < 1e-14);
-  assert.equal(first.schedule.flows.length, 61);
+  const q1Idx = first.dates.indexOf('2024-04-01');
+  assert.equal(q1Idx, 12);
+  assert.ok(Math.abs(first.states[q1Idx * 3] - 0.28945267501246924) < 1e-14);
+  assert.equal(first.schedule.flows.length, 208);
   assert.equal(first.schedule.opening.balance.amount, '10000000');
-  assert.equal(first.schedule.flows[1].accrual.day_count, 'act_360');
-  assert.equal(first.schedule.flows[1].accrual.end, first.dates[1]);
-  // Independent 70-digit Decimal replay of the first 11 steps (77 ACT/365F days),
-  // summing the three binary64 OU terms with expm1 gain and variance at each step,
-  // gives closing utilization 0.28945267501246913. The USD 50M line draws an
-  // average fraction 0.24472633750623457. The 91-day coupon factor in decimal
-  // is 0.015166666666666665, with the product rounded to 23 fractional places.
-  assert.deepEqual(first.schedule.flows[1].amount, {
-    amount: '185584.13927556119518947187448',
-    currency: 'USD',
-  });
+  const q1Coupon = first.schedule.flows.find((f) => f.date === '2024-04-01' && f.kind === 'fixed');
+  assert.equal(q1Coupon.accrual.day_count, 'act_360');
+  assert.equal(q1Coupon.accrual.end, '2024-04-01');
+  // Independent 60-digit Decimal sum over the 12 piecewise-constant weekly
+  // sub-intervals in [2024-01-01, 2024-04-01) (14d + 11*7d = 91d ACT/360 at 6%
+  // on USD 50M commitment) gives 219073.44760716303 USD.
+  assert.ok(Math.abs(Number(q1Coupon.amount.amount) - 219073.44760716302) < 1e-10);
+  assert.equal(q1Coupon.amount.currency, 'USD');
   for (const estimate of [pv, cost]) {
     assert.equal(estimate.sampling.type, 'independent');
     assert.ok(Number.isFinite(estimate.stderr));
     assert.equal(estimate.ci_95.length, 2);
   }
   assert.equal(cost.mean.currency, 'USD');
-  assert.ok(paths.paths.every((path) => Number.isFinite(path.draw_option_cost)));
+  assert.ok(paths.paths.every((path) => Number.isFinite(path.draw_spread_attribution)));
   assert.ok(paths.paths.every((path) => path.schedule && path.dates.length > 0));
   assert.ok(paths.cashflowsTable().columns[0].data.values.length > 0);
   assert.deepEqual(
-    paths.outcomesTable().columns.find((col) => col.name === 'draw_option_cost').data.values,
-    paths.paths.map((path) => path.draw_option_cost)
+    paths.outcomesTable().columns.find((col) => col.name === 'draw_spread_attribution').data.values,
+    paths.paths.map((path) => path.draw_spread_attribution)
   );
   assert.deepEqual(JSON.parse(valuations.valuationResultToJson(result)), result);
   assert.equal('priceWithPaths' in facility, false);
@@ -435,15 +466,32 @@ test('validateInstrumentJson merges metric-pricing overrides before validation',
 // Python-binding audit PR 14: VaR, spec envelopes and the typed CdsOption.
 
 function flatBond(id, amount) {
-  return valuations.instruments.Bond.fixed(
-    id,
-    new core.Money(amount, new core.Currency('USD')),
-    new core.Rate(0.05),
-    '2024-01-15',
-    '2029-01-15',
-    'none',
-    'USD-OIS'
-  ).toJson();
+  return valuations.instruments.Bond.builder()
+    .id(id)
+    .notional(new core.Money(amount, new core.Currency('USD')))
+    .issueDate('2024-01-15')
+    .maturity('2029-01-15')
+    .cashflowSpec({
+      fixed: {
+        coupon_type: 'cash',
+        rate: '0.05',
+        schedule: {
+          frequency: { count: 6, unit: 'months' },
+          day_count: '30_360',
+          business_day_convention: 'modified_following',
+          calendar_id: 'usny',
+          stub: 'none',
+          grid: 'natural',
+          payment_lag_days: 0,
+          adjust_accrual_dates: false,
+        },
+      },
+    })
+    .quoteCompounding({ periodic: 2 })
+    .discountCurveId('USD-OIS')
+    .settlementConvention({ settlement_days: 1, ex_coupon_days: 0 })
+    .build()
+    .toJson();
 }
 
 const RATE_HISTORY = {
@@ -639,15 +687,32 @@ test('calculateVar two-shock bond replay uses empirical ES and signed gains', ()
   };
   const usd = new core.Currency('USD');
   const bond = JSON.parse(
-    valuations.instruments.Bond.fixed(
-      'A',
-      new core.Money(1_000_000, usd),
-      new core.Rate(0.05),
-      asOf,
-      '2029-01-02',
-      'none',
-      'USD-OIS'
-    ).toJson()
+    valuations.instruments.Bond.builder()
+      .id('A')
+      .notional(new core.Money(1_000_000, usd))
+      .issueDate(asOf)
+      .maturity('2029-01-02')
+      .cashflowSpec({
+        fixed: {
+          coupon_type: 'cash',
+          rate: '0.05',
+          schedule: {
+            frequency: { count: 6, unit: 'months' },
+            day_count: '30_360',
+            business_day_convention: 'modified_following',
+            calendar_id: 'usny',
+            stub: 'none',
+            grid: 'natural',
+            payment_lag_days: 0,
+            adjust_accrual_dates: false,
+          },
+        },
+      })
+      .quoteCompounding({ periodic: 2 })
+      .discountCurveId('USD-OIS')
+      .settlementConvention({ settlement_days: 1, ex_coupon_days: 0 })
+      .build()
+      .toJson()
   );
   const shift = (s) => [
     {
@@ -730,6 +795,7 @@ test('instrumentEnvelopeFromSpec wraps a bare spec and rejects tagged payloads',
     base_currency: 'EUR',
     quote_currency: 'USD',
     settlement_date: '2025-01-17',
+    contract_rate: 1.2,
     quoted_spot: 1.2,
     notional: { amount: '1000000', currency: 'EUR' },
     attributes: {},
@@ -950,10 +1016,11 @@ test('bond breakeven ladder retains horizon order and its signed spread units', 
     );
     // QuantLib US Government Bond dates, 4.25% semiannual coupons, T+1,
     // log-linear 10Y DF 0.70. Under Rec 13, linear breakeven uses the
-    // horizon-end spread sensitivity m_H at +1bp semiannual spread.
+    // horizon-end sensitivity m_H from a centered ±1bp parallel spread bump
+    // on the bond's Periodic(2) quote_compounding basis.
     for (const [index, carry, sensitivity, breakeven] of [
-      [0, 18911.069633757375, -838.4804134443402, 22.55397899644865],
-      [1, 9413.49368789796, -857.5672172389459, 10.976974747479202],
+      [0, 18911.069633757375, -823.3767219258007, 22.967700118514426],
+      [1, 9413.49368789796, -842.1229913622374, 11.17828842633834],
     ]) {
       const row = ladder.rows[index];
       assert.ok(Math.abs(row.carry - carry) < 1e-8);

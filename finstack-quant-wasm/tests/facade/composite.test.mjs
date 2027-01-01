@@ -106,10 +106,10 @@ test('composite valuation preserves signed share deltas and their bases through 
   const shareBasis = { aggregation: 'factor_quantity', shock: 'none' };
   const persisted = JSON.parse(facade.valuations.valuationResultToJson(priced));
   for (const result of [priced, persisted]) {
-    assert.deepEqual(result.measures, { 'delta::A': 2, 'delta::B': -1 });
+    assert.deepEqual(result.measures, { 'delta::A-SPOT': 2, 'delta::B-SPOT': -1 });
     assert.deepEqual(result.details.data.metric_bases, {
-      'delta::A': shareBasis,
-      'delta::B': shareBasis,
+      'delta::A-SPOT': shareBasis,
+      'delta::B-SPOT': shareBasis,
     });
   }
   delete persisted.details.data.metric_bases;

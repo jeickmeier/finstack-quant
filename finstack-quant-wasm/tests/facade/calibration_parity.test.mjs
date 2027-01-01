@@ -507,6 +507,7 @@ test('CDS DV01 rejects a restored discount curve that fails its unshocked replay
     import.meta.url
   );
   const deal = JSON.parse(readFileSync(fixture, 'utf8'));
+  deal.instrument.instrument.spec.premium_leg.business_day_convention = 'following';
   const envelope = structuredClone(PARITY.envelope);
   const asOf = deal.valuation_date;
   Object.assign(envelope.plan.steps[0], {

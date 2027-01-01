@@ -189,15 +189,31 @@ test('horizon facade uses null for undefined returns', () => {
 for (const [name, method] of horizonMethods()) {
   test(`horizon ${name} supports standard fixed-income instruments`, () => {
     const { instrument, market } = depositFixture();
-    const bond = valuations.instruments.Bond.fixed(
-      'HORIZON-BOND',
-      new core.Money(100, new core.Currency('USD')),
-      new core.Rate(0.05),
-      '2024-01-01',
-      '2034-01-01',
-      'none',
-      'USD-OIS'
-    );
+    const bond = valuations.instruments.Bond.builder()
+      .id('HORIZON-BOND')
+      .notional(new core.Money(100, new core.Currency('USD')))
+      .issueDate('2024-01-01')
+      .maturity('2034-01-01')
+      .cashflowSpec({
+        fixed: {
+          coupon_type: 'cash',
+          rate: '0.05',
+          schedule: {
+            frequency: { count: 6, unit: 'months' },
+            day_count: '30_360',
+            business_day_convention: 'modified_following',
+            calendar_id: 'usny',
+            stub: 'none',
+            grid: 'natural',
+            payment_lag_days: 0,
+            adjust_accrual_dates: false,
+          },
+        },
+      })
+      .quoteCompounding({ periodic: 2 })
+      .discountCurveId('USD-OIS')
+      .settlementConvention({ settlement_days: 1, ex_coupon_days: 0 })
+      .build();
     const spec = JSON.stringify(
       scenarios.parseScenarioSpec({
         id: 'rates-up',
@@ -351,18 +367,21 @@ test('floating horizons preserve opening-day and crossed fixings for every metho
       extrapolation: 'error',
     });
     const market = JSON.stringify(snapshot);
-    const bond = valuations.instruments.Bond.floating({
-      id: 'HORIZON-FRN',
-      notional: { amount: '1000000', currency: 'USD' },
-      forward_curve_id: 'USD-SOFR-3M',
-      spread_bp: '150',
-      issue_date: issueDate,
-      maturity: '2026-01-03',
-      frequency: { count: 3, unit: 'months' },
-      day_count: 'act_360',
-      quote_compounding: { periodic: 4 },
-      discount_curve_id: 'USD-OIS',
-    });
+    const bond = valuations.instruments.Bond.floatingWithConvention(
+      {
+        id: 'HORIZON-FRN',
+        notional: { amount: '1000000', currency: 'USD' },
+        forward_curve_id: 'USD-SOFR-3M',
+        spread_bp: '150',
+        issue_date: issueDate,
+        maturity: '2026-01-03',
+        frequency: { count: 3, unit: 'months' },
+        day_count: 'act_360',
+        quote_compounding: { periodic: 4 },
+        discount_curve_id: 'USD-OIS',
+      },
+      'us_corporate'
+    );
     const original = bond.toJson();
     const envelope = JSON.parse(original);
     envelope.instrument.spec.cashflow_spec.floating.rate_spec.reset_lag_days = 0;
@@ -420,15 +439,31 @@ test('floating horizons preserve opening-day and crossed fixings for every metho
 });
 
 test('scenario facade returns reusable shocked instrument copies', () => {
-  const bond = valuations.instruments.Bond.fixed(
-    'BOND',
-    new core.Money(100, new core.Currency('USD')),
-    new core.Rate(0.05),
-    '2024-01-01',
-    '2034-01-01',
-    'none',
-    'USD-OIS'
-  );
+  const bond = valuations.instruments.Bond.builder()
+    .id('BOND')
+    .notional(new core.Money(100, new core.Currency('USD')))
+    .issueDate('2024-01-01')
+    .maturity('2034-01-01')
+    .cashflowSpec({
+      fixed: {
+        coupon_type: 'cash',
+        rate: '0.05',
+        schedule: {
+          frequency: { count: 6, unit: 'months' },
+          day_count: '30_360',
+          business_day_convention: 'modified_following',
+          calendar_id: 'usny',
+          stub: 'none',
+          grid: 'natural',
+          payment_lag_days: 0,
+          adjust_accrual_dates: false,
+        },
+      },
+    })
+    .quoteCompounding({ periodic: 2 })
+    .discountCurveId('USD-OIS')
+    .settlementConvention({ settlement_days: 1, ex_coupon_days: 0 })
+    .build();
   const original = bond.toJson();
   const inventory = JSON.stringify([JSON.parse(original)]);
   const market = JSON.stringify({

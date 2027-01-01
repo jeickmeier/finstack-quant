@@ -2,11 +2,31 @@
 
 use crate::api::core::market_context::load_market;
 use crate::api::core::money::JsMoney;
-use crate::utils::input::{from_js_json, js_f64, js_opt_f64_seq, js_opt_string};
+use crate::utils::input::{from_js_json, js_f64, js_f64_seq, js_opt_string, js_string};
 use crate::utils::wire::js_date;
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_valuations::instruments::Instrument;
+use finstack_quant_valuations::instruments::fixed_income::convertible as conv;
 use wasm_bindgen::prelude::*;
+
+fn parse_convertible_model(
+    value: &JsValue,
+    label: &str,
+) -> Result<conv::ConvertibleModel, JsValue> {
+    let text = js_string(value, label)?;
+    let key = finstack_quant_valuations::pricer::parse_model_key(&text).map_err(to_js_err)?;
+    match key {
+        finstack_quant_valuations::pricer::ModelKey::Tree => {
+            Ok(conv::ConvertibleModel::DefaultableEquity)
+        }
+        finstack_quant_valuations::pricer::ModelKey::TsiveriotisFernandes => {
+            Ok(conv::ConvertibleModel::TsiveriotisFernandes)
+        }
+        other => Err(to_js_err(finstack_quant_core::Error::Validation(format!(
+            "unsupported convertible lattice model '{other}'; expected 'tree' or 'tsiveriotis_fernandes'"
+        )))),
+    }
+}
 
 instrument_class!(
     /// Debt convertible into shares. Unpaid coupons for periods completed on or before conversion
@@ -110,13 +130,13 @@ to_builder_method!(
     JsConvertibleBondBuilder
 );
 
-/// Price, delta, parity, conversion premium, regime and bond floor of a convertible at a ladder of share prices (mirrors Rust `convertible_spot_ladder`).
+/// Price, delta, parity, conversion premium, regime and bond floor of a convertible at an explicit ladder of share prices (mirrors Rust `convertible_spot_ladder`).
 ///
 /// Each row reprices on the market with only the share price moved, on the lattice `model` selects; volatility, rates and credit stay as supplied.
 /// @param bond - Borrowed `ConvertibleBond` handle; it is not consumed. Its `metric_pricing_overrides.bump_config` sets the spot bump behind delta (default 1% of each row's share price).
 /// @param marketJson - Canonical market-context JSON holding the bond's discount curve, share price, volatility and any dividend yield, hazard curve and floating index.
 /// @param asOf - ISO-8601 valuation date and origin of the tree's ACT/365F clock.
-/// @param spots - Share prices in the bond's currency, each finite and positive, sorted ascending with duplicates dropped; omit for 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2 and 3 times the market's share price.
+/// @param spots - Required non-empty array of finite positive share prices in the bond's currency, sorted ascending with duplicates dropped.
 /// @param model - Lattice for every price, delta and bond floor. `"tree"` (omitted or `null`) models a jump to zero with principal recovery. `"tsiveriotis_fernandes"` applies the issuer spread only to cash, with no default event. Without credit the two coincide.
 /// @returns `ConvertibleSpotLadder` plain object: `instrument_id`, `as_of`, `currency`, `market_spot` and `rows` in ascending share price, each with `spot`, `is_market_spot`, `price`, `conversion_value` and `bond_floor` in `currency`, `parity` over notional, and `delta` per unit of share price, `hedge_ratio` as a decimal share of the conversion ratio, `regime` (`busted` below 0.40, `balanced` to 0.80, `equity_sensitive` above) and `conversion_premium` as a decimal, each `null` where undefined: a mandatory-variable bond has no hedge ratio or regime; `pnl` is the price change from the market share price, `hedge_pnl` the gain on a short of the market-spot delta in shares and `hedged_pnl` their sum, `null` when the market-spot delta is.
 /// @throws Error - Throws with kind `validation` if `spots` is empty or holds a value that is not finite and positive, `model` is not a convertible lattice, the grid has no step for a coupon after an earlier exercise expiry, or the bond or market JSON is invalid, and kind `not_found` if market data the bond needs is missing.
@@ -126,29 +146,21 @@ pub fn convertible_spot_ladder(
     #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "JsonInput")]
     market_json: JsValue,
     #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
-    #[wasm_bindgen(unchecked_optional_param_type = "readonly number[] | null")] spots: Option<
-        JsValue,
-    >,
+    #[wasm_bindgen(unchecked_param_type = "readonly number[]")] spots: JsValue,
     #[wasm_bindgen(unchecked_optional_param_type = "'tree' | 'tsiveriotis_fernandes' | null")]
     model: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
     let market = load_market(&market_json, "marketJson")?;
     let as_of = js_date(&as_of, "asOf")?;
-    let spots = js_opt_f64_seq(spots.as_ref(), "spots")?;
+    let spots = js_f64_seq(&spots, "spots")?;
     let model = js_opt_string(model.as_ref(), "model")?
         .as_deref()
         .map(finstack_quant_valuations::pricer::parse_model_key)
         .transpose()
         .map_err(to_js_err)?;
     to_js_value(
-        &finstack_quant_valuations::instruments::fixed_income::convertible::convertible_spot_ladder(
-            &bond.inner,
-            &market,
-            as_of,
-            spots.as_deref(),
-            model,
-        )
-        .map_err(to_js_err)?,
+        &conv::convertible_spot_ladder(&bond.inner, &market, as_of, Some(&spots), model)
+            .map_err(to_js_err)?,
     )
 }
 
@@ -367,5 +379,172 @@ impl JsConvertibleBond {
         let market = load_market(&market_json, "marketJson")?;
         let as_of = js_date(&as_of, "asOf")?;
         to_js_value(&self.inner.greeks(&market, as_of).map_err(to_js_err)?)
+    }
+
+    /// Conversion parity using anti-dilution adjustments effective on or before `asOf` (mirrors Rust `ConvertibleBond::parity_as_of`).
+    /// @param marketJson - Canonical market-context JSON carrying the underlying spot under `spot_id`.
+    /// @param asOf - ISO-8601 cutoff date filtering recorded dilution events to `event.date <= asOf`.
+    /// @returns Conversion value divided by notional.
+    /// @throws Error - Throws with kind `not_found` if the spot is missing, and kind `validation` if the market JSON or `asOf` is malformed or the bond fails validation.
+    #[wasm_bindgen(js_name = parityAsOf)]
+    pub fn parity_as_of(
+        &self,
+        #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "JsonInput")]
+        market_json: JsValue,
+        #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
+    ) -> Result<f64, JsValue> {
+        let market = load_market(&market_json, "marketJson")?;
+        let as_of = js_date(&as_of, "asOf")?;
+        self.inner.parity_as_of(&market, as_of).map_err(to_js_err)
+    }
+
+    /// Conversion premium over parity using anti-dilution adjustments effective on or before `asOf` (mirrors Rust `ConvertibleBond::conversion_premium_as_of`).
+    /// @param marketJson - Canonical market-context JSON carrying the underlying spot under `spot_id`.
+    /// @param bondPrice - Finite nonnegative total bond price in currency units for the whole notional.
+    /// @param asOf - ISO-8601 cutoff date filtering recorded dilution events to `event.date <= asOf`.
+    /// @returns Premium as a decimal fraction of parity (`bondPrice / conversionValue - 1`).
+    /// @throws Error - Throws with kind `not_found` if the spot is missing, kind `validation` if the market JSON, `asOf`, or bond price is invalid, and kind `invalid_type` if `bondPrice` is not a number.
+    #[wasm_bindgen(js_name = conversionPremiumAsOf)]
+    pub fn conversion_premium_as_of(
+        &self,
+        #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "JsonInput")]
+        market_json: JsValue,
+        #[wasm_bindgen(js_name = "bondPrice", unchecked_param_type = "number")] bond_price: JsValue,
+        #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
+    ) -> Result<f64, JsValue> {
+        let market = load_market(&market_json, "marketJson")?;
+        let bond_price = js_f64(&bond_price, "bondPrice")?;
+        let as_of = js_date(&as_of, "asOf")?;
+        self.inner
+            .conversion_premium_as_of(&market, bond_price, as_of)
+            .map_err(to_js_err)
+    }
+
+    /// Minimum CRR volatility lower bound `max_i |b_i| / sqrt(h_i)` on the aligned convertible lattice (mirrors Rust `crr_domain_lower_bound`).
+    /// @param marketJson - Canonical market-context JSON supplying discount curve, spot, dividend yield, and optional issuer hazard curve.
+    /// @param asOf - ISO-8601 valuation date strictly before maturity.
+    /// @param model - Convertible lattice model (`"tree"` or `"tsiveriotis_fernandes"`).
+    /// @returns Lower bound volatility (decimal); trial volatilities must lie strictly above this value.
+    /// @throws Error - Throws with kind `validation` if `model` or `asOf` is invalid or on/after maturity, and kind `not_found` if required market data is missing.
+    #[wasm_bindgen(js_name = crrDomainLowerBound)]
+    pub fn crr_domain_lower_bound(
+        &self,
+        #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "JsonInput")]
+        market_json: JsValue,
+        #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "'tree' | 'tsiveriotis_fernandes'")] model: JsValue,
+    ) -> Result<f64, JsValue> {
+        let market = load_market(&market_json, "marketJson")?;
+        let as_of = js_date(&as_of, "asOf")?;
+        let model = parse_convertible_model(&model, "model")?;
+        conv::crr_domain_lower_bound(&self.inner, &market, as_of, model).map_err(to_js_err)
+    }
+
+    /// Solve implied equity volatility for a convertible bond with explicit solver controls (mirrors Rust `implied_vol_with_controls`).
+    /// @param marketJson - Canonical market-context JSON supplying spot, dividend yield, discount, and optional credit curves.
+    /// @param asOf - ISO-8601 valuation date strictly before maturity.
+    /// @param model - Convertible lattice model (`"tree"` or `"tsiveriotis_fernandes"`).
+    /// @param controls - `ConvertibleIvControls` object or JSON (`lower`, `upper`, `solver_tol`, `max_iters`, `residual_tol`).
+    /// @returns Annualized decimal implied volatility.
+    /// @throws Error - Throws with kind `validation` if `quoted_clean_price_pct` is missing, `controls.lower` is not above `crrDomainLowerBound`, or the objective is flat/unbracketed, and kind `not_found` if required market data is missing.
+    #[wasm_bindgen(js_name = impliedVolWithControls)]
+    pub fn implied_vol_with_controls(
+        &self,
+        #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "JsonInput")]
+        market_json: JsValue,
+        #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "'tree' | 'tsiveriotis_fernandes'")] model: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "ConvertibleIvControls | string")] controls: JsValue,
+    ) -> Result<f64, JsValue> {
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct IvControlsWire {
+            lower: f64,
+            upper: f64,
+            solver_tol: f64,
+            max_iters: usize,
+            residual_tol: f64,
+        }
+        let market = load_market(&market_json, "marketJson")?;
+        let as_of = js_date(&as_of, "asOf")?;
+        let model = parse_convertible_model(&model, "model")?;
+        let wire: IvControlsWire = from_js_json(&controls, "controls")?;
+        let controls = conv::IvControls {
+            lower: wire.lower,
+            upper: wire.upper,
+            solver_tol: wire.solver_tol,
+            max_iters: wire.max_iters,
+            residual_tol: wire.residual_tol,
+        };
+        conv::implied_vol_with_controls(&self.inner, &market, as_of, model, controls)
+            .map_err(to_js_err)
+    }
+
+    /// Solve implied parallel hazard-curve spread shift for a convertible bond with explicit controls (mirrors Rust `implied_hazard_spread`).
+    /// @param marketJson - Canonical market-context JSON supplying the active issuer `HazardCurve`, discount curve, spot, volatility, and optional dividend yield.
+    /// @param asOf - ISO-8601 valuation date strictly before maturity.
+    /// @param model - Convertible lattice model (`"tree"` or `"tsiveriotis_fernandes"`).
+    /// @param controls - `HazardSpreadControls` object or JSON (`lower_shift`, `upper_shift`, `solver_tol`, `max_iters`, `residual_tol`).
+    /// @returns Implied additive parallel hazard-rate shift in decimal units.
+    /// @throws Error - Throws with kind `validation` if `credit_curve_id`, `recovery_rate`, or `quoted_clean_price_pct` is missing, or if the solve fails, and kind `not_found` if required market data is missing.
+    #[wasm_bindgen(js_name = impliedHazardSpread)]
+    pub fn implied_hazard_spread(
+        &self,
+        #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "JsonInput")]
+        market_json: JsValue,
+        #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "'tree' | 'tsiveriotis_fernandes'")] model: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "HazardSpreadControls | string")] controls: JsValue,
+    ) -> Result<f64, JsValue> {
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct HazardSpreadControlsWire {
+            lower_shift: f64,
+            upper_shift: f64,
+            solver_tol: f64,
+            max_iters: usize,
+            residual_tol: f64,
+        }
+        let market = load_market(&market_json, "marketJson")?;
+        let as_of = js_date(&as_of, "asOf")?;
+        let model = parse_convertible_model(&model, "model")?;
+        let wire: HazardSpreadControlsWire = from_js_json(&controls, "controls")?;
+        let controls = conv::HazardSpreadControls {
+            lower_shift: wire.lower_shift,
+            upper_shift: wire.upper_shift,
+            solver_tol: wire.solver_tol,
+            max_iters: wire.max_iters,
+            residual_tol: wire.residual_tol,
+        };
+        conv::implied_hazard_spread(&self.inner, &market, as_of, model, controls).map_err(to_js_err)
+    }
+
+    /// Calculate settlement accrued interest with explicit per-coupon first-ex dates (mirrors Rust `calculate_accrued_interest_with_ex_dates`).
+    /// @param marketJson - Canonical market-context JSON supplying forward curves and realized fixings for floating coupons.
+    /// @param asOf - ISO-8601 trade or valuation date from which settlement is resolved.
+    /// @param firstExDates - Array of optional ISO-8601 inclusive first-ex dates (`(string | null)[]`) per cash coupon in schedule order, or empty array for completed-period default entitlement.
+    /// @returns Signed accrued interest in the bond's currency (negative when settled ex-coupon before payment).
+    /// @throws Error - Throws with kind `validation` if dates or schedule inputs are malformed, and kind `not_found` if floating-coupon market data is missing.
+    #[wasm_bindgen(js_name = calculateAccruedInterestWithExDates)]
+    pub fn calculate_accrued_interest_with_ex_dates(
+        &self,
+        #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "JsonInput")]
+        market_json: JsValue,
+        #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
+        #[wasm_bindgen(
+            js_name = "firstExDates",
+            unchecked_param_type = "readonly (string | null)[]"
+        )]
+        first_ex_dates: JsValue,
+    ) -> Result<f64, JsValue> {
+        let market = load_market(&market_json, "marketJson")?;
+        let as_of = js_date(&as_of, "asOf")?;
+        let raw_dates: Vec<Option<String>> = from_js_json(&first_ex_dates, "firstExDates")?;
+        let ex_dates = raw_dates
+            .into_iter()
+            .map(|opt| opt.map(|s| crate::utils::parse_iso_date(&s)).transpose())
+            .collect::<Result<Vec<_>, JsValue>>()?;
+        conv::calculate_accrued_interest_with_ex_dates(&self.inner, &market, as_of, &ex_dates)
+            .map_err(to_js_err)
     }
 }

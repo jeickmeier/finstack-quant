@@ -121,9 +121,9 @@ pub fn bond_quote_set_table(
 /// @param bond - Borrowed `Bond` handle; it is not consumed. A bond with exercise rights needs HW1F parameters on the bond or in the market, because its `oas` is part of the set.
 /// @param marketJson - Canonical market-context JSON holding the bond's discount curve, the source of the swap par rates, and any floating index curve.
 /// @param asOf - ISO-8601 valuation date; the quote date and accrued interest follow the bond's settlement convention.
-/// @param quoteInput - One `BondQuoteInput`, a plain object or JSON string with exactly one key: `clean_price_pct` (percent of par), `dirty_price_currency` (currency, the whole notional), `ytm`, `ytw`, `z_spread`, `discount_margin`, `oas`, `asw_market`, `i_spread` or `japanese_simple_yield` (decimals, `0.01` = 100bp).
+/// @param quoteInput - One `BondQuoteInput`, a plain object or JSON string with exactly one key: `clean_price_pct` (percent of par), `dirty_price_currency` (currency, the whole notional), `ytm`, `ytw`, `z_spread`, `discount_margin`, `oas`, `asw_par`, `asw_market`, `i_spread` or `japanese_simple_yield` (decimals, `0.01` = 100bp).
 /// @returns `BondQuoteSet` plain object: `clean_price_currency`, `clean_price_pct`, `dirty_price_currency`, and `ytm`, `ytw`, `z_spread`, `discount_margin`, `oas`, `asw_par`, `asw_market`, `i_spread`, `japanese_simple_yield` and `moosmuller_ytm` as decimals, each `null` when it does not apply to the bond or has no finite value.
-/// @throws Error - Throws with kind `validation` if `quoteInput` has an unknown or second key or a non-finite value, a dirty price is not positive, the market JSON or `asOf` is malformed, the quote kind does not apply to the bond (`discount_margin` with no floating coupons, `asw_market` or `japanese_simple_yield` on a floating coupon, `asw_market` on an amortizing or PIK bond, `z_spread` or `asw_market` with exercise rights, whose workout path depends on the price), or a metric of the set cannot be solved, which fails the whole set (`z_spread` with a call or put on the quote date below the price, `oas` with exercise rights and no HW1F parameters); and with kind `not_found` if a curve the bond needs to normalize the quote is missing.
+/// @throws Error - Throws with kind `validation` if `quoteInput` has an unknown or second key or a non-finite value, a dirty price is not positive, the market JSON or `asOf` is malformed, the quote kind does not apply to the bond (`discount_margin` with no floating coupons, `asw_par`/`asw_market` or `japanese_simple_yield` on a floating coupon, `asw_par`/`asw_market` on a PIK bond or custom cashflows, `z_spread` or `asw_par`/`asw_market` with exercise rights, whose workout path depends on the price), or a metric of the set cannot be solved, which fails the whole set (`z_spread` with a call or put on the quote date below the price, `oas` with exercise rights and no HW1F parameters); and with kind `not_found` if a curve the bond needs to normalize the quote is missing.
 #[wasm_bindgen(js_name = computeQuotes, unchecked_return_type = "generated.valuations.BondQuoteSet")]
 pub fn compute_quotes(
     bond: &JsBond,
@@ -149,4 +149,31 @@ pub fn compute_quotes(
         )
         .map_err(to_js_err)?,
     )
+}
+
+/// Dirty currency price of a fixed-coupon bullet or amortizing bond from a par asset swap spread (mirrors Rust `price_from_asw_par`).
+/// @param bond - Borrowed `Bond` handle; must be a deterministic fixed-coupon bond without custom cashflows or exercise rights.
+/// @param marketJson - Canonical market-context JSON supplying discount and forward curves.
+/// @param asOf - ISO-8601 valuation date used to derive settlement and entitled flows.
+/// @param aswPar - Par asset swap spread as a decimal (e.g. `0.01` = 100 bp).
+/// @returns Dirty price in the bond's currency for the whole notional.
+/// @throws Error - Throws with kind `validation` if the bond has floating coupons, custom cashflows, PIK, or exercise rights, or an input is malformed, and kind `not_found` if a required curve is missing.
+#[wasm_bindgen(js_name = priceFromAswPar)]
+pub fn price_from_asw_par(
+    bond: &JsBond,
+    #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "JsonInput")]
+    market_json: JsValue,
+    #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
+    #[wasm_bindgen(js_name = "aswPar", unchecked_param_type = "number")] asw_par: JsValue,
+) -> Result<f64, JsValue> {
+    let market = load_market(&market_json, "marketJson")?;
+    let as_of = js_date(&as_of, "asOf")?;
+    let asw_par = crate::utils::input::js_f64(&asw_par, "aswPar")?;
+    finstack_quant_valuations::instruments::fixed_income::bond::pricing::quote_conversions::price_from_asw_par(
+        &bond.inner,
+        &market,
+        as_of,
+        asw_par,
+    )
+    .map_err(to_js_err)
 }

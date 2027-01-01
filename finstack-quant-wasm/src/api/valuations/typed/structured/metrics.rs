@@ -50,11 +50,12 @@ pub fn tranche_discount_margin(
 /// @param trancheId - Stable tranche identifier used to select the required domain object.
 /// @param marketJson - Canonical market-context JSON supplying curves, quotes, and FX data.
 /// @param asOf - ISO-8601 valuation date used to resolve date-dependent market data.
-/// @returns Tagged `BreakevenCdrOutcome` object (`{ status: "cdr", cdr }`, `{ status: "loss_remote_above", upper_bound }`, or `{ status: "already_impaired" }`).
-/// @throws Error - Throws with kind `invalid_type` for mistyped arguments, kind `validation` if the market JSON or `asOf` is malformed or the deal fails pricing validation, kind `not_found` if the tranche or required market data is missing, or kind `computation` if the break-even calculation fails.
+/// @param config - Explicit `BreakevenCdrConfig` object or JSON (`loss_threshold`, `min_cdr`, `max_cdr`, `tolerance`, `max_iterations`).
+/// @returns Tagged `BreakevenCdrOutcome` object (`{ status: "cdr", cdr, safe_cdr, breached_cdr }`, `{ status: "loss_remote_above", upper_bound }`, or `{ status: "already_impaired", lower_bound }`).
+/// @throws Error - Throws with kind `invalid_type` for mistyped arguments, kind `validation` if the market JSON, `config`, or `asOf` is malformed or the deal fails pricing validation, kind `not_found` if the tranche or required market data is missing, or kind `computation` if the break-even calculation fails.
 #[wasm_bindgen(
     js_name = trancheBreakevenCdr,
-    unchecked_return_type = "{ status: 'cdr'; cdr: number } | { status: 'loss_remote_above'; upper_bound: number } | { status: 'already_impaired' }"
+    unchecked_return_type = "{ status: 'cdr'; cdr: number; safe_cdr: number; breached_cdr: number } | { status: 'loss_remote_above'; upper_bound: number } | { status: 'already_impaired'; lower_bound: number }"
 )]
 pub fn tranche_breakeven_cdr(
     deal: &JsStructuredCredit,
@@ -62,13 +63,48 @@ pub fn tranche_breakeven_cdr(
     #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "JsonInput")]
     market_json: JsValue,
     #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "BreakevenCdrConfig | string")] config: JsValue,
 ) -> Result<JsValue, JsValue> {
     let tranche_id: &str = &js_string(&tranche_id, "trancheId")?;
     let market = load_market(&market_json, "marketJson")?;
     let as_of = js_date(&as_of, "asOf")?;
-    let outcome =
-        sc::tranche_breakeven_cdr(&deal.inner, tranche_id, &market, as_of).map_err(to_js_err)?;
+    let config: sc::BreakevenCdrConfig = from_js_json(&config, "config")?;
+    let outcome = sc::tranche_breakeven_cdr(&deal.inner, tranche_id, &market, as_of, &config)
+        .map_err(to_js_err)?;
     to_js_value(&outcome)
+}
+
+/// Compute frozen-strip Macaulay duration, modified duration, unscaled convexity, and yield DV01 at an explicit nominal periodic yield, compounding frequency, and day-count convention (mirrors Rust `calculate_yield_risk`).
+/// @param cashflows - Array of `[isoDate, Money]` pairs representing entitled dated cashflows in one currency.
+/// @param settlement - ISO-8601 settlement date and origin for elapsed time.
+/// @param yieldRate - Annual decimal nominal periodic yield (`y > -frequency`).
+/// @param frequency - Positive integer compounding periods per year (e.g. `12` for monthly).
+/// @param dayCount - Day-count convention label for settlement-relative elapsed time (e.g. `"act_365f"` or `"30_360"`).
+/// @returns `YieldRiskMetrics` plain object with `macaulay_duration`, `modified_duration`, `convexity`, and `yield_dv01`.
+/// @throws Error - Throws with kind `invalid_type` for mistyped arguments or kind `validation` if `frequency` is zero, `1 + yieldRate / frequency <= 0`, `dayCount` is unknown, any flow is non-finite, or the resulting dirty PV is not positive.
+#[wasm_bindgen(js_name = calculateYieldRisk, unchecked_return_type = "YieldRiskMetrics")]
+pub fn calculate_yield_risk(
+    #[wasm_bindgen(unchecked_param_type = "readonly [string, generated.core.Money][] | string")]
+    cashflows: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "string")] settlement: JsValue,
+    #[wasm_bindgen(js_name = "yieldRate", unchecked_param_type = "number")] yield_rate: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "number")] frequency: JsValue,
+    #[wasm_bindgen(js_name = "dayCount", unchecked_param_type = "generated.core.DayCount")]
+    day_count: JsValue,
+) -> Result<JsValue, JsValue> {
+    let raw_flows: Vec<(String, finstack_quant_core::money::Money)> =
+        from_js_json(&cashflows, "cashflows")?;
+    let flows = raw_flows
+        .into_iter()
+        .map(|(d, m)| Ok((crate::utils::parse_iso_date(&d)?, m)))
+        .collect::<Result<Vec<_>, JsValue>>()?;
+    let settlement = js_date(&settlement, "settlement")?;
+    let yield_rate = js_f64(&yield_rate, "yieldRate")?;
+    let frequency = crate::utils::input::js_uint(&frequency, "frequency")?;
+    let day_count = crate::utils::wire::js_wire(&day_count, "dayCount")?;
+    let result = sc::calculate_yield_risk(&flows, settlement, yield_rate, frequency, day_count)
+        .map_err(to_js_err)?;
+    to_js_value(&result)
 }
 
 /// Option-adjusted spread for a tranche; returns a typed `OasResult` object.

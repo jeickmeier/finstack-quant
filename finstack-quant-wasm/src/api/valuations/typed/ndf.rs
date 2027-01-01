@@ -78,9 +78,21 @@ getters!(JsNdf, "Ndf", |i| {
     /// Read the contract's notional.
     /// @returns Notional amount in base currency.
     notional as notional: "Money" => money(i.notional),
+    /// Read the contract's position direction.
+    /// @returns Holder direction (`long` buys base / sells settlement; `short` sells base / buys settlement).
+    position as position: "generated.valuations.Position" => json(i.position),
     /// Read the contract's contract rate.
-    /// @returns Contract forward rate. Interpretation depends on quote_convention: - BasePerSettlement: base per settlement (e.g., 7.25 CNY per USD) - SettlementPerBase: settlement per base (e.g., 0.138 USD per CNY) None values the NDF at-market: the contract rate equals the market forward, so the settlement amount and PV are zero.
-    contract_rate as contractRate: "number | null" => json(i.contract_rate),
+    /// @returns Booked contract forward rate (strictly positive finite) in `quote_convention` units.
+    contract_rate as contractRate: "number" => json(i.contract_rate),
+    /// Read the contract's spot value-date basis.
+    /// @returns Value-date basis of the selected spot quote for pre-fixing CIP projection.
+    spot_basis as spotBasis: "generated.valuations.FxSpotBasis" => json(i.spot_basis),
+    /// Read the optional benchmark reference value date.
+    /// @returns Optional benchmark value date for pre-fixing CIP projection, or null.
+    benchmark_value_date as benchmarkValueDate: "string | null" => opt_date(i.benchmark_value_date),
+    /// Read the explicit settlement disposition on or after maturity.
+    /// @returns Explicit payment status, or null.
+    payment_status as paymentStatus: "generated.valuations.PaymentDisposition | null" => json(i.payment_status),
     /// Read the contract's domestic discount curve id.
     /// @returns Settlement currency discount curve ID.
     domestic_discount_curve_id as domesticDiscountCurveId: "string" => json(i.domestic_discount_curve_id),
@@ -156,11 +168,31 @@ setters!(JsNdfBuilder, "NdfBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     maturity as maturity: "string" => js_date,
-    /// Set the contract's contract rate.
-    /// @param value - Contract forward rate. Interpretation depends on quote_convention: - BasePerSettlement: base per settlement (e.g., 7.25 CNY per USD) - SettlementPerBase: settlement per base (e.g., 0.138 USD per CNY) None values the NDF at-market: the contract rate equals the market forward, so the settlement amount and PV are zero.
+    /// Set the contract's position direction.
+    /// @param value - Holder direction (`long` or `short`).
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
-    contract_rate as contractRate: "number | null" => opt_f64 via contract_rate_opt,
+    position as position: "generated.valuations.Position" => js_wire,
+    /// Set the contract's contract rate.
+    /// @param value - Booked contract forward rate (strictly positive finite) in `quote_convention` units.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    contract_rate as contractRate: "number" => js_f64,
+    /// Set the contract's spot value-date basis.
+    /// @param value - Value-date basis of the selected spot quote for pre-fixing CIP projection.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    spot_basis as spotBasis: "generated.valuations.FxSpotBasis" => js_wire,
+    /// Set the optional benchmark reference value date.
+    /// @param value - Optional benchmark value date for pre-fixing CIP projection, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    benchmark_value_date as benchmarkValueDate: "string | null" => opt_date via benchmark_value_date_opt,
+    /// Set the explicit settlement disposition on or after maturity.
+    /// @param value - Explicit payment status, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    payment_status as paymentStatus: "generated.valuations.PaymentDisposition | null" => opt_wire via payment_status_opt,
     /// Set the contract's domestic discount curve id.
     /// @param value - Settlement currency discount curve ID.
     /// @returns The active builder.

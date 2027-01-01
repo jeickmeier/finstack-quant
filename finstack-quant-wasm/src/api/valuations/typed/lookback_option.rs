@@ -89,6 +89,21 @@ getters!(JsLookbackOption, "LookbackOption", |i| {
     /// Read the contract's observed max.
     /// @returns Observed maximum underlying level since inception, in the same quote units as strike (required for Floating Put / Fixed Call once seasoned).
     observed_max as observedMax: "number | null" => json(i.observed_max),
+    /// Read the contract's position side.
+    /// @returns `"long"` or `"short"`.
+    position as position: "generated.valuations.Position" => json(i.position),
+    /// Read the contract's settlement payment date override.
+    /// @returns ISO-8601 payment date, or null when settlement occurs on `expiry`.
+    payment_date as paymentDate: "string | null" => opt_date(i.payment_date),
+    /// Read the contract's post-payment settlement disposition.
+    /// @returns `"pending"` or `"discharged"`, or null before payment date.
+    payment_status as paymentStatus: "generated.valuations.PaymentDisposition | null" => json(i.payment_status),
+    /// Read the fixing series authority for realized observations.
+    /// @returns `SeriesAuthority` plain object, or null.
+    fixing_authority as fixingAuthority: "generated.valuations.SeriesAuthority | null" => json(i.fixing_authority),
+    /// Read the constant-coefficient carry rate policy.
+    /// @returns `"exact_constant"` or `"terminal_matched_proxy"`.
+    flat_carry_policy as flatCarryPolicy: "FlatCarryPolicy" => json(i.flat_carry_policy),
 });
 common_getters!(JsLookbackOption, "LookbackOption");
 
@@ -207,6 +222,31 @@ setters!(JsLookbackOptionBuilder, "LookbackOptionBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     observed_max as observedMax: "number | null" => opt_f64 via observed_max_opt,
+    /// Set the contract's position side.
+    /// @param value - `"long"` or `"short"`.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    position as position: "generated.valuations.Position" => js_wire,
+    /// Set the contract's settlement payment date override.
+    /// @param value - ISO-8601 payment date, or null to settle on `expiry`.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    payment_date as paymentDate: "string | null" => opt_date via payment_date_opt,
+    /// Set the contract's post-payment settlement disposition.
+    /// @param value - `"pending"`, `"discharged"`, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    payment_status as paymentStatus: "generated.valuations.PaymentDisposition | null" => opt_wire via payment_status_opt,
+    /// Set the fixing series authority for realized observations.
+    /// @param value - `SeriesAuthority` plain object, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    fixing_authority as fixingAuthority: "generated.valuations.SeriesAuthority | null" => opt_wire via fixing_authority_opt,
+    /// Set the constant-coefficient carry rate policy.
+    /// @param value - `"exact_constant"` or `"terminal_matched_proxy"`.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    flat_carry_policy as flatCarryPolicy: "FlatCarryPolicy" => js_wire,
 });
 common_setters!(JsLookbackOptionBuilder, "LookbackOptionBuilder");
 

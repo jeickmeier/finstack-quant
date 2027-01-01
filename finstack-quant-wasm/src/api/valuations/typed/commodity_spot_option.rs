@@ -86,6 +86,27 @@ getters!(JsCommoditySpotOption, "CommoditySpotOption", |i| {
     /// Read the contract's day count.
     /// @returns Day count convention for time to expiry.
     day_count as dayCount: "DayCount" => day_count(i.day_count),
+    /// Read the optional explicit Monte Carlo parameters.
+    /// @returns `CommodityMcParams` plain object, or null.
+    mc_params as mcParams: "CommodityMcParams | null" => json(i.mc_params),
+    /// Read the contract's position side.
+    /// @returns `"long"` or `"short"`.
+    position as position: "generated.valuations.Position" => json(i.position),
+    /// Read the optional cash settlement payment date override.
+    /// @returns ISO-8601 payment date, or null.
+    payment_date as paymentDate: "string | null" => opt_date(i.payment_date),
+    /// Read the optional physical delivery date.
+    /// @returns ISO-8601 delivery date, or null.
+    delivery_date as deliveryDate: "string | null" => opt_date(i.delivery_date),
+    /// Read the optional physical invoice date.
+    /// @returns ISO-8601 invoice date, or null.
+    invoice_date as invoiceDate: "string | null" => opt_date(i.invoice_date),
+    /// Read whether physical delivery obligations have been fulfilled.
+    /// @returns `true` if delivery is fulfilled, otherwise `false`.
+    delivery_fulfilled as deliveryFulfilled: "boolean" => json(i.delivery_fulfilled),
+    /// Read the post-payment settlement disposition.
+    /// @returns `"pending"`, `"discharged"`, or null.
+    payment_status as paymentStatus: "generated.valuations.PaymentDisposition | null" => json(i.payment_status),
 });
 common_getters!(JsCommoditySpotOption, "CommoditySpotOption");
 
@@ -199,6 +220,41 @@ setters!(JsCommoditySpotOptionBuilder, "CommoditySpotOptionBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     quoted_forward as quotedForward: "number | null" => opt_f64 via quoted_forward_opt,
+    /// Set the optional explicit Monte Carlo parameters.
+    /// @param value - `CommodityMcParams` plain object, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    mc_params as mcParams: "CommodityMcParams | null" => opt_wire via mc_params_opt,
+    /// Set the contract's position side.
+    /// @param value - `"long"` or `"short"`.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    position as position: "generated.valuations.Position" => js_wire,
+    /// Set the optional cash settlement payment date override.
+    /// @param value - ISO-8601 payment date, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    payment_date as paymentDate: "string | null" => opt_date via payment_date_opt,
+    /// Set the optional physical delivery date.
+    /// @param value - ISO-8601 delivery date, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    delivery_date as deliveryDate: "string | null" => opt_date via delivery_date_opt,
+    /// Set the optional physical invoice date.
+    /// @param value - ISO-8601 invoice date, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    invoice_date as invoiceDate: "string | null" => opt_date via invoice_date_opt,
+    /// Set whether physical delivery obligations have been fulfilled.
+    /// @param value - `true` if delivery is fulfilled, otherwise `false`.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    delivery_fulfilled as deliveryFulfilled: "boolean" => js_bool,
+    /// Set the post-payment settlement disposition.
+    /// @param value - `"pending"`, `"discharged"`, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    payment_status as paymentStatus: "generated.valuations.PaymentDisposition | null" => opt_wire via payment_status_opt,
 });
 common_setters!(JsCommoditySpotOptionBuilder, "CommoditySpotOptionBuilder");
 

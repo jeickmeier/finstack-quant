@@ -121,6 +121,7 @@ function stub(base) {
         },
         discount_curve_id: 'USD-OIS',
         day_count: 'act_365f',
+        business_day_convention: 'unadjusted',
         side: 'pay',
         lag: { months: 3 },
         interpolation: 'step',
@@ -268,30 +269,56 @@ function linker(maturity, frequency, knots) {
       { reference_month: '2026-02-01', expected_release: '2026-03-15', known_on: '2025-01-01' },
     ])
   );
-  return bond.price(market.toJson(), '2025-01-01', null, ['breakeven_inflation']).measures
-    .breakeven_inflation;
+  return { bond, market };
 }
 
-// Offline 120-digit Decimal, exact input DF. Fisher uses reciprocal maturity
-// DF divided by 1.0404 less one. Allow 1e-12 for the par real-yield solve.
-for (const [df, expected] of [
-  [0.970873786407767, -0.00999615532487506],
-  [0.9999999999999999, -0.0388312187620145],
-  [1.0000000000000002, -0.03883121876201482],
-]) {
-  test(`Par linker Fisher breakeven with maturity DF ${df}`, () => {
-    const actual = linker('2026-01-01', '6M', [0, 1, 0.5, 0.9950371902099892, 1, df]);
-    assert.ok(Math.abs(actual - expected) < 1e-12);
-  });
-}
-
-test('Linker rejects a one-month DF implying an unrepresentable nominal annual factor', () => {
-  assert.throws(
-    () => linker('2025-02-01', '1M', [0, 1, 0.08493150684931507, 1e-27]),
-    (error) =>
-      error.kind === 'computation' &&
-      /breakeven_inflation.*rate_from_df overflowed/.test(error.message)
+test('Linker breakeven_inflation rejects missing nominal_benchmark_bond and matches Fisher vs par nominal bond', () => {
+  const { bond, market } = linker(
+    '2026-01-01',
+    '6M',
+    [0, 1, 0.5, 0.9950371902099892, 1, 0.970873786407767]
   );
+  const marketJson = market.toJson();
+  assert.throws(
+    () => bond.price(marketJson, '2025-01-01', null, ['breakeven_inflation']),
+    (error) => error.kind === 'validation' && /nominal_benchmark_bond/.test(error.message)
+  );
+  // Comparable 1Y semi-annual par nominal bond at 5% coupon -> nominal effective annual yield = 1.025^2 - 1 = 0.050625.
+  // Par 4% semi-annual linker -> real effective annual yield = 1.02^2 - 1 = 0.0404.
+  // Exact Fisher breakeven = (1.050625 / 1.0404) - 1 = 0.009827950788158401.
+  const nominal = valuations.instruments.Bond.builder()
+    .id('NOM-1Y')
+    .notional(new core.Money(1_000_000, new core.Currency('USD')))
+    .issueDate('2025-01-01')
+    .maturity('2026-01-01')
+    .cashflowSpec({
+      fixed: {
+        coupon_type: 'cash',
+        rate: '0.05',
+        schedule: {
+          frequency: { count: 6, unit: 'months' },
+          day_count: '30_360',
+          business_day_convention: 'unadjusted',
+          calendar_id: 'weekends_only',
+          stub: 'none',
+          grid: 'natural',
+          payment_lag_days: 0,
+          adjust_accrual_dates: false,
+        },
+      },
+    })
+    .quoteCompounding({ periodic: 2 })
+    .discountCurveId('USD-OIS')
+    .settlementConvention({ settlement_days: 0, ex_coupon_days: 0 })
+    .build();
+  try {
+    const bei = bond.breakevenInflationVsBond(nominal, 100.0, marketJson, '2025-01-01');
+    assert.ok(Math.abs(bei - 0.009827950788158402) < 1e-12, `got ${bei}`);
+  } finally {
+    nominal.free();
+    bond.free();
+    market.free();
+  }
 });
 
 function cpiMarket(oneYear, twoYear, unrelated) {
@@ -377,6 +404,7 @@ for (const [oneYear, twoYear, shiftBp, pnl] of [
       })
       .discountCurveId('USD-OIS')
       .dayCount(core.DayCount.act365f())
+      .businessDayConvention('unadjusted')
       .side('pay')
       .lag('none')
       .interpolation('step')

@@ -339,16 +339,31 @@ test('scenario preserves direct risk and fixed coupon eligibility', () => {
   const market = core.MarketContext.fromJson(inputs.market_t0);
   const usd = new core.Currency('USD');
   const amount = new core.Money(1_000_000, usd);
-  const rate = new core.Rate(0.05);
-  const bond = valuations.instruments.Bond.fixed(
-    'BOND-1',
-    amount,
-    rate,
-    '2024-01-15',
-    '2034-01-15',
-    'none',
-    'USD-OIS'
-  );
+  const bond = valuations.instruments.Bond.builder()
+    .id('BOND-1')
+    .notional(amount)
+    .issueDate('2024-01-15')
+    .maturity('2034-01-15')
+    .cashflowSpec({
+      fixed: {
+        coupon_type: 'cash',
+        rate: '0.05',
+        schedule: {
+          frequency: { count: 6, unit: 'months' },
+          day_count: '30_360',
+          business_day_convention: 'modified_following',
+          calendar_id: 'usny',
+          stub: 'none',
+          grid: 'natural',
+          payment_lag_days: 0,
+          adjust_accrual_dates: false,
+        },
+      },
+    })
+    .quoteCompounding({ periodic: 2 })
+    .discountCurveId('USD-OIS')
+    .settlementConvention({ settlement_days: 1, ex_coupon_days: 0 })
+    .build();
   const position = new portfolio.Position('holding', bond.toJson(), 1);
   const fixed = portfolio.Portfolio.builder('book', 'USD', inputs.as_of_t0)
     .position(position)
@@ -378,7 +393,7 @@ test('scenario preserves direct risk and fixed coupon eligibility', () => {
       });
     }
   } finally {
-    for (const handle of [fixed, position, bond, rate, amount, usd, market]) handle.free();
+    for (const handle of [fixed, position, bond, amount, usd, market]) handle.free();
   }
 });
 

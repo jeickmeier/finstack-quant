@@ -127,6 +127,9 @@ getters!(JsCmsSwap, "CmsSwap", |i| {
     /// Read the contract's vol surface id.
     /// @returns Volatility surface ID for CMS convexity adjustment.
     vol_surface_id as volSurfaceId: "string" => text(i.vol_surface_id),
+    /// Read the optional static-replication integration support specification.
+    /// @returns `ReplicationSupport` plain object, or null.
+    replication_support as replicationSupport: "generated.valuations.ReplicationSupport | null" => json(i.replication_support),
 });
 common_getters!(JsCmsSwap, "CmsSwap");
 to_builder_method!(
@@ -254,6 +257,11 @@ setters!(JsCmsSwapBuilder, "CmsSwapBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     vol_surface_id as volSurfaceId: "string" => id,
+    /// Set the optional static-replication integration support specification.
+    /// @param value - `ReplicationSupport` plain object, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    replication_support as replicationSupport: "generated.valuations.ReplicationSupport | null" => opt_wire via replication_support_opt,
 });
 common_setters!(JsCmsSwapBuilder, "CmsSwapBuilder");
 

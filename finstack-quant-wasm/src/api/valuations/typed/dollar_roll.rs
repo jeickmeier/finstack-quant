@@ -83,12 +83,30 @@ getters!(JsDollarRoll, "DollarRoll", |i| {
     /// Read the contract's trade date.
     /// @returns Trade date.
     trade_date as tradeDate: "string | null" => opt_date(i.trade_date),
-    /// Read the contract's prepayment spec.
-    /// @returns Prepayment model of the generic pool both legs deliver. None uses the embedded generic PSA assumption of the TBA legs.
-    prepayment_spec as prepaymentSpec: "NonNullable<generated.valuations.DollarRoll['prepayment_spec']> | null" => json(i.prepayment_spec),
+    /// Read the contract's front assumed pool.
+    /// @returns Optional explicit assumed pool for the front TBA leg, or null.
+    front_assumed_pool as frontAssumedPool: "NonNullable<generated.valuations.AgencyTba['assumed_pool']> | null" => json(i.front_assumed_pool),
+    /// Read the contract's back assumed pool.
+    /// @returns Optional explicit assumed pool for the back TBA leg, or null.
+    back_assumed_pool as backAssumedPool: "NonNullable<generated.valuations.AgencyTba['assumed_pool']> | null" => json(i.back_assumed_pool),
+    /// Read the contract's front generic assumptions.
+    /// @returns Expressly authored generic collateral assumptions for the front TBA leg, or null.
+    front_generic_assumptions as frontGenericAssumptions: "GenericPoolAssumptions | null" => json(i.front_generic_assumptions),
+    /// Read the contract's back generic assumptions.
+    /// @returns Expressly authored generic collateral assumptions for the back TBA leg, or null.
+    back_generic_assumptions as backGenericAssumptions: "GenericPoolAssumptions | null" => json(i.back_generic_assumptions),
+    /// Read the contract's front delivery state.
+    /// @returns Delivery lifecycle state of the front TBA leg.
+    front_delivery_state as frontDeliveryState: "TbaDeliveryState" => json(i.front_delivery_state),
+    /// Read the contract's back delivery state.
+    /// @returns Delivery lifecycle state of the back TBA leg.
+    back_delivery_state as backDeliveryState: "TbaDeliveryState" => json(i.back_delivery_state),
     /// Read the contract's discount curve id.
     /// @returns Discount curve identifier.
     discount_curve_id as discountCurveId: "string" => text(i.discount_curve_id),
+    /// Read the contract's carry curve id.
+    /// @returns Optional explicit carry curve identifier for transporting foregone P&I to back settlement in surviving-face financing, or null.
+    carry_curve_id as carryCurveId: "string | null" => opt_text(i.carry_curve_id),
     /// Read the contract's repo curve id.
     /// @returns Optional repo/financing curve identifier (carry-only). Discount curve used by roll specialness to calculate the simple financing rate (DF(front)/DF(back) − 1)/τ over the front/back settlement interval, with τ on ACT/360. The implied financing rate itself is determined by prices and carry. See the carry calculations (see crate::dollar_roll::carry module). Does **not** affect the mark-to-market PV, which always discounts both legs at discount_curve_id. When None, the discount curve rate is used as the reference financing rate for carry analytics.
     repo_curve_id as repoCurveId: "string | null" => opt_text(i.repo_curve_id),
@@ -194,16 +212,46 @@ setters!(JsDollarRollBuilder, "DollarRollBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     trade_date as tradeDate: "string | null" => opt_date via trade_date_opt,
-    /// Set the contract's prepayment spec.
-    /// @param value - Prepayment model of the generic pool both legs deliver. None uses the embedded generic PSA assumption of the TBA legs.
+    /// Set the contract's front assumed pool.
+    /// @param value - Optional explicit assumed pool for the front TBA leg, or null to clear.
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
-    prepayment_spec as prepaymentSpec: "NonNullable<generated.valuations.DollarRoll['prepayment_spec']> | null" => opt_wire via prepayment_spec_opt,
+    front_assumed_pool as frontAssumedPool: "NonNullable<generated.valuations.AgencyTba['assumed_pool']> | null" => opt_wire via front_assumed_pool_opt,
+    /// Set the contract's back assumed pool.
+    /// @param value - Optional explicit assumed pool for the back TBA leg, or null to clear.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    back_assumed_pool as backAssumedPool: "NonNullable<generated.valuations.AgencyTba['assumed_pool']> | null" => opt_wire via back_assumed_pool_opt,
+    /// Set the contract's front generic assumptions.
+    /// @param value - Expressly authored generic collateral assumptions for the front TBA leg, or null to clear.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    front_generic_assumptions as frontGenericAssumptions: "GenericPoolAssumptions | null" => opt_wire via front_generic_assumptions_opt,
+    /// Set the contract's back generic assumptions.
+    /// @param value - Expressly authored generic collateral assumptions for the back TBA leg, or null to clear.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    back_generic_assumptions as backGenericAssumptions: "GenericPoolAssumptions | null" => opt_wire via back_generic_assumptions_opt,
+    /// Set the contract's front delivery state.
+    /// @param value - Delivery lifecycle state of the front TBA leg.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    front_delivery_state as frontDeliveryState: "TbaDeliveryState" => js_wire,
+    /// Set the contract's back delivery state.
+    /// @param value - Delivery lifecycle state of the back TBA leg.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    back_delivery_state as backDeliveryState: "TbaDeliveryState" => js_wire,
     /// Set the contract's discount curve id.
     /// @param value - Discount curve identifier.
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     discount_curve_id as discountCurveId: "string" => id,
+    /// Set the contract's carry curve id.
+    /// @param value - Optional explicit carry curve identifier for transporting foregone P&I to back settlement, or null to clear.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    carry_curve_id as carryCurveId: "string | null" => optional_id via carry_curve_id_opt,
     /// Set the contract's repo curve id.
     /// @param value - Optional repo/financing curve identifier (carry-only). Discount curve used by roll specialness to calculate the simple financing rate (DF(front)/DF(back) − 1)/τ over the front/back settlement interval, with τ on ACT/360. The implied financing rate itself is determined by prices and carry. See the carry calculations (see crate::dollar_roll::carry module). Does **not** affect the mark-to-market PV, which always discounts both legs at discount_curve_id. When None, the discount curve rate is used as the reference financing rate for carry analytics.
     /// @returns The active builder.
@@ -219,3 +267,62 @@ handle_setters!(JsDollarRollBuilder, "DollarRollBuilder", {
     /// @throws FinstackError if the builder has already been consumed.
     notional as notional => JsMoney,
 });
+
+#[wasm_bindgen(js_class = DollarRoll)]
+impl JsDollarRoll {
+    /// Report the paired physical exchanges of the front-month sale and back-month purchase (mirrors Rust `DollarRoll::physical_exchange`).
+    /// @returns `DollarRollPhysicalExchange` plain object with `roll_id`, `front_leg`, and `back_leg`.
+    /// @throws Error - Throws with kind `validation` if either TBA leg fails collateral or settlement validation.
+    #[wasm_bindgen(js_name = physicalExchange, unchecked_return_type = "DollarRollPhysicalExchange")]
+    pub fn physical_exchange(&self) -> Result<JsValue, JsValue> {
+        let exchange = self
+            .inner
+            .physical_exchange()
+            .map_err(crate::utils::to_js_err)?;
+        crate::utils::to_js_value(&exchange)
+    }
+
+    /// Surviving-face dollar-roll carry using an explicit qualified carry curve (mirrors Rust `surviving_face_financing_rate`).
+    /// @param marketJson - Canonical market-context JSON supplying `carryCurveId`.
+    /// @param carryCurveId - Explicit discount curve identifier used to transport off-date foregone P&I cashflows to the back settlement date.
+    /// @returns `DollarRollCarryResult` plain object with implied financing rate, drop, coupon income, principal paydown, and roll days.
+    /// @throws Error - Throws with kind `not_found` if `carryCurveId` is missing, and kind `validation` if roll dates, collateral, or discount factors are invalid.
+    #[wasm_bindgen(js_name = survivingFaceFinancingRate, unchecked_return_type = "DollarRollCarryResult")]
+    pub fn surviving_face_financing_rate(
+        &self,
+        #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "JsonInput")]
+        market_json: JsValue,
+        #[wasm_bindgen(js_name = "carryCurveId", unchecked_param_type = "string")]
+        carry_curve_id: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let market = crate::api::core::market_context::load_market(&market_json, "marketJson")?;
+        let carry_curve_id = finstack_quant_core::types::CurveId::new(
+            crate::utils::input::js_string(&carry_curve_id, "carryCurveId")?,
+        );
+        let result = finstack_quant_valuations::instruments::fixed_income::dollar_roll::surviving_face_financing_rate(
+            &self.inner,
+            &market,
+            &carry_curve_id,
+        )
+        .map_err(crate::utils::to_js_err)?;
+        #[derive(serde::Serialize)]
+        struct CarryResultWire {
+            implied_rate: f64,
+            drop: f64,
+            roll_days: i64,
+            coupon_income: f64,
+            principal_paydown: f64,
+            transported_cash_w: f64,
+            surviving_face_pct: f64,
+        }
+        crate::utils::to_js_value(&CarryResultWire {
+            implied_rate: result.implied_rate,
+            drop: result.drop,
+            roll_days: result.roll_days,
+            coupon_income: result.coupon_income,
+            principal_paydown: result.principal_paydown,
+            transported_cash_w: result.transported_cash_w,
+            surviving_face_pct: result.surviving_face_pct,
+        })
+    }
+}
