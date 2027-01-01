@@ -24,7 +24,8 @@ Separate existing accepted rules from proposed elections on draws above
 capacity, fee priority and missing data. Confirm each open election with the owner.
 Require all three hosts to agree on cash, coverage and missing-data status.
 Keep unrelated S1–S4 features out of these corrections. Ship `S0.0` first and
-on its own, because it lets a facility lend more than its borrowing base.
+on its own, because the code as read lets a facility lend more than its
+borrowing base.
 
 ## Proposed public surface
 

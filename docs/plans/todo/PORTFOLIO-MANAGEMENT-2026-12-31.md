@@ -97,6 +97,9 @@ new transitive dependencies to `Cargo.lock` while preserving
   [`factor_models/mod.rs`](../../../finstack-quant/econ/src/factor_models/mod.rs)
   and regime models in
   [`regimes/mod.rs`](../../../finstack-quant/econ/src/regimes/mod.rs).
+  `PM2.3`, `PM2.4` and `PM4.1` add `econ` methods. Each follows the
+  [econ validation rules](ECON-2026-12-31-VALIDATION.md#rules): it names an R or
+  Python reference before coding, or the published example that rule 5 allows.
 - `features` owns `combine_columns`, `neutralize`, `risk_scaled_weights` and
   `rolling_regression` in
   [`multi.rs`](../../../finstack-quant/features/src/multi.rs).

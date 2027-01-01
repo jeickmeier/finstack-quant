@@ -2,7 +2,7 @@
 
 **Proposed · Revised 1 January 2027.** The 17 initiatives cover 37 supporting
 plans plus this roadmap. Six waves, 0 to 5, set the order of work. Only the
-vendor comparisons and two possible crate splits are
+vendor comparisons, two possible crate splits and flags for Rust builds are
 [not in a wave](#not-in-a-wave).
 
 ## How work is chosen
@@ -68,9 +68,10 @@ cases supported by independent evidence. Record parity separately.
 
 ## Wave 0 · Correctness and baselines
 
-1. **`SC-S0.0`, before anything else.** A facility can now lend more than its
-   borrowing base or commitment, because a scheduled draw and a re-advance can
-   use the same capacity.
+1. **`SC-S0.0`, before anything else.** Reading the code shows that a facility
+   can lend more than its borrowing base or commitment, because a scheduled draw
+   and a re-advance can use the same capacity. The slice starts by reproducing
+   this on the production path.
 2. **`SC-S0.1–S0.3`.** Reconcile commitment fees, excess-CCC carrying values
    and obligor reporting against structured-credit records 19, 12 and 02.
    Review the Gate 1 choices individually and start with production regressions
@@ -124,8 +125,9 @@ cases supported by independent evidence. Record parity separately.
    M3.6, then PM2.1–PM2.5 under PM Gates 2 and 3. PM2.2 needs `PC-G5.1` and
    PM2.1, and PM2.5 needs M3.6.
 2. **Valuation and accounting.** M1.1 → M1.2 → M1.3 and M1.4. M2.2 and M2.3,
-   then M2.4 after M1.4. M3.4. Practitioner credit `PC-G1.1–G1.4`, `PC-G2.3`
-   and `PC-C1.1`.
+   then M2.4 after M1.4. M3.4. Mauboussin Gate 1 comes before M1.2, Gate 3
+   before M2.3 and M2.4, and Gate 5 before M3.4. Practitioner credit
+   `PC-G1.1–G1.4`, `PC-G2.3` and `PC-C1.1`.
 3. **Structured credit.** `SC-S4.2` scenario execution after Gate 5, then
    `SC-S1.1–S1.6` after Gate 2. Serialize waterfall edits. `SC-S2.5` is
    independent and has its own regulatory review.
@@ -148,9 +150,10 @@ cases supported by independent evidence. Record parity separately.
    `SC-S4.3–S4.5`. `SC-S2.2` needs a decision that amends record 19.
    `SC-S3.2` needs a new decision for buying after the reinvestment window.
 3. **Practitioner credit.** The Wave 4 [batches](#practitioner-credit-batches).
-4. **Statistics.** M3.1–M3.3 and M3.5. Name the R or Python reference for each
-   new `econ` method first. `PAIR-2` after `PC-G5.1` and `PC-G5.5`. `PAIR-3`
-   after its stopping-policy decision.
+4. **Statistics.** M3.1–M3.3 and M3.5, with M3.1 after Mauboussin Gate 4 and
+   M3.3 after Gate 5. Name the R or Python reference for each new `econ` method
+   first. `PAIR-2` after `PC-G5.1` and `PC-G5.5`. `PAIR-3` after its
+   stopping-policy decision.
 5. **Explanations.** `SHAP-P2–P6`. `SHAP-A2` with `SHAP-P4`, before `SHAP-A3`.
    `SHAP-P3` for credit probabilities. Then `SHAP-A2` → `SHAP-C1` →
    `SHAP-C2–C6`, with C3 before C4. `SHAP-C7` is last and needs A3, C3, C4 and
@@ -205,7 +208,7 @@ Apply the dependencies and individual review gates in the
 | Backtest | Its own crate, above `portfolio`. Register it with the workspace, the umbrella and the `portfolio` and `full` WASM profiles when `BT1` lands. |
 | Portfolio | Own the dated NAV and fill row types that PM3.1 and `BT` share. Serialize edits to `allocation/`. `PC-G5.5` Kelly sizing is a separate entry point. Group shared-deal pricing in `SC-S4.4`. Valuations Core owns the curve-pair metric identifier. |
 | Econ | Every method added after `EV-S2` names an R or Python reference before coding and ships its own comparison and decision record. |
-| Schema and hosts | Keep the schema code in `core`. Serialize registry, codec and generated files. Keep approved semantic annotations in canonical schemas. Authoring views never validate caller payloads. |
+| Schema and hosts | Keep the schema code in `core`. Serialize registry, codec and generated files. `AI-S1`, `UI-U1c` and `FLAGS` Slice 2 all edit the umbrella schema registry, so land them one at a time. Keep approved semantic annotations in canonical schemas. Authoring views never validate caller payloads. |
 | Information cutoffs | Each domain records observation time, first availability, vintage and decision cutoff. Appending later data must leave archived decisions unchanged. |
 
 ## Verification per slice

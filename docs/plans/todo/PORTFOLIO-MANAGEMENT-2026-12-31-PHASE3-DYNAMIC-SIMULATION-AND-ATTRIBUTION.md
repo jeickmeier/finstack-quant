@@ -42,7 +42,7 @@ complementary layers with a strict non-overlapping boundary:
 | Instruments & lifecycle | Abstract asset tickers; no pricing, coupons, or maturities | `BT0`-eligible instruments and supported lifecycle events |
 | Cash ledger | Single-currency return-space accounting | Multi-currency `Decimal` `CashLedger` + explicit `FxSweepPolicy` |
 | Stress tests & margin | Out of scope (return-panel only) | In-loop `ScenarioSpec` stress gates/monitors and `portfolio_margin` |
-| Best fit | Fast alpha research, `PM3.2` AUM capacity sweeps, `PM3.3` PM skill attribution | Multi-asset desk strategies, rates/credit/FX/options books, risk-gated rebalancing, NautilusTrader migration seam |
+| Best fit | Fast alpha research, `PM3.2` AUM capacity sweeps, `PM3.3` PM skill attribution | Multi-asset desk strategies, rates/credit/FX/options books, risk-gated rebalancing |
 
 ### Shared contracts and anti-duplication boundary
 

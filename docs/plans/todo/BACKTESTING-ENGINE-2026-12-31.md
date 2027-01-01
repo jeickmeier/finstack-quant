@@ -4,10 +4,7 @@
 
 Architectural specification and phased implementation plan for a simple,
 deterministic, multi-asset backtesting engine that fits `finstack-quant`'s
-existing pricing, cashflow, scenario, margin, and portfolio crates while
-leaving a clean, low-friction migration path to
-[NautilusTrader](https://nautilustrader.io/) when intraday or live-execution
-complexity is required.
+existing pricing, cashflow, scenario, margin, and portfolio crates.
 
 Cross-references:
 
@@ -45,9 +42,7 @@ metrics and stress tests**, not just price momentum.
 
 ### Explicit non-goals
 
-The following are deliberately out of scope and define the exact boundary where
-a user should graduate to NautilusTrader (see
-[Migration pathway to NautilusTrader](#migration-pathway-to-nautilustrader)):
+The following are deliberately out of scope:
 
 - No async message bus or actor runtime
 - No nanosecond tick replay or L2/L3 order-book matching engine
@@ -252,6 +247,9 @@ result = session.finish()                                   // once after the lo
      - `ClosePosition { client_order_id, position_id, order_type }`
      - `HedgeMetric { client_order_id, metric: MetricId, target_value, hedge_instrument_spec: InstrumentJson }`
      - `FxConvert { client_order_id, from_currency, to_currency, amount }`
+   - `OrderIntent` and `FillRecord` keep the standard execution fields: client
+     order ID, instrument ID, side, quantity, order type, timestamp, fill price,
+     commission, slippage and currency.
    - All inbound/outbound wire structs carry `#[serde(deny_unknown_fields)]` and
      `schemars::JsonSchema`: `CashEvent`, `LifecycleEvent`, `StressSnapshot`,
      `StepRecord`, and `BacktestResult` here, and the shared `FillRecord` and
@@ -315,30 +313,6 @@ add:
 
 ---
 
-## Migration pathway to NautilusTrader
-
-Four explicit seams keep a strategy portable from `finstack-quant-backtest` to
-NautilusTrader without rewriting domain logic:
-
-| Seam | In `finstack-quant-backtest` | After migrating to NautilusTrader |
-| --- | --- | --- |
-| **1. Strategy decision** | Pure function / pipeline: `(StateView, MarketContext, Risk/Stress)` → `Vec<OrderIntent>` | Call the exact same function inside Nautilus `Strategy.on_bar()` / `on_timer()` |
-| **2. Pricing, risk & stress** | Direct Rust calls to `valuations`, `portfolio::scenarios`, `portfolio::margin` | Keep calling `finstack-quant` (Python bindings or Rust crate) as the read-only pricing/risk/stress engine |
-| **3. Execution & OMS** | Synchronous `FillModel` turning `OrderIntent` → `FillRecord` | Replace `session.execute(intents)` with a thin adapter mapping `OrderIntent` → Nautilus `MarketOrder` / `LimitOrder` via `self.submit_order(...)` |
-| **4. Post-trade analytics** | `BacktestResult` exports canonical `NavStep`, `FillRecord`, `CashEvent` tables | Export Nautilus fills/account snapshots into the same `FillRecord` / `NavStep` schema for `analytics::Performance`. Supply factor and holdings histories for `PM3.3` |
-
-### Boundary invariants preserving portability
-
-1. Strategies **never** mutate `Portfolio` or `CashLedger` directly — only via
-   `OrderIntent`.
-2. Valuation, risk, margin, and stress helpers accept read-only
-   `(&Portfolio, &MarketContext)` and never depend on `BacktestSession`.
-3. `OrderIntent` and `FillRecord` remain execution-standard (client order ID,
-   instrument ID, side, quantity, order type, timestamp, fill price, commission,
-   slippage, currency).
-
----
-
 ## Phased delivery roadmap (`BT0`–`BT3`)
 
 | Phase | Scope | Key deliverables |
@@ -346,7 +320,7 @@ NautilusTrader without rewriting domain logic:
 | **`BT0` · Eligibility** | Approve the first instrument and event matrix | Dated event sources, ownership, settlement and failure rules, fixed examples and shared PM cost conventions |
 | **`BT1` · Core kernel & ledger** | Fixed cash bonds and event-free spot equity | `finstack-quant/backtest` crate; `MarketFeed` + `ReplayTimeline` adapter; `Decimal` `CashLedger` + `FxSweepPolicy`; cashflow/maturity settlement; `execution_lag` (`1` / `0`); `FillModel` (`Mid`, `FixedBps`); `BacktestSession` (`advance`, `evaluate_stress`, `execute`, `finish`); `FillRecord` and `NavStep` in `portfolio`; `BacktestResult` with NAV/TWRR, fills, `CashEvent`, `TableEnvelope`; Rust/Python/WASM bindings |
 | **`BT2` · `bt`-style pipeline & stress gates** | Declarative strategy execution & risk gating | `BacktestSpec`, `run_backtest`, `Step` stack (`Trigger`, `Select`, `Size`, `Rebalance`); `StressGate` (with `ScaleDown` / `RejectRiskIncreasing` / `TriggerHedgeOverlay`) + cadenced stress monitoring; `MarginGate`; `MetricLimit`; JSON schemas & full binding parity |
-| **`BT3` · Rolling, impact, books & Nautilus bridge** | Production multi-asset ergonomics | `InstrumentRollRule` parametric templates (bonds, par swaps, IMM CDS/CDX, constant-maturity options); `QuoteSpread` & `AlmgrenChriss` fill models; cash yield / short-borrow / VM accrual; multi-book strategy-of-strategies allocation; Python cookbook showing `OrderIntent` → NautilusTrader `Strategy` adapter |
+| **`BT3` · Rolling, impact & books** | Production multi-asset ergonomics | `InstrumentRollRule` parametric templates (bonds, par swaps, IMM CDS/CDX, constant-maturity options); `QuoteSpread` & `AlmgrenChriss` fill models; cash yield / short-borrow / VM accrual; multi-book strategy-of-strategies allocation |
 
 ---
 
@@ -458,8 +432,8 @@ explicit inputs, production code only, exact independently derived outputs.
    offered as a labelled option.
    Confirm `FillModel` cost-deduction timing and the `StressGate` nonlinear
    re-evaluation rule.
-4. Confirm `OrderIntent` / `FillRecord` wire schema stability for the
-   NautilusTrader adapter seam and shared table alignment with `PM3.1`–`PM3.3`.
+4. Confirm `OrderIntent` / `FillRecord` wire schema stability and shared table
+   alignment with `PM3.1`–`PM3.3`.
 
 ### Schema, binding and gate checklist
 

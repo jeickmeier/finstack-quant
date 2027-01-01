@@ -162,8 +162,13 @@ library:
 - Gate the matching WASM pricing exports.
 - Six other library crates depend on `valuations`: `attribution`, `calibration`,
   `portfolio`, `scenarios`, `statements` and `statements-analytics`. Each must
-  turn off the default families and name only those its own code uses. If one
-  does not, it switches all seven back on. The WASM crate selects the rest.
+  turn off the default families and name those it needs. If one does not, it
+  switches all seven back on. The WASM crate selects the rest.
+- `portfolio`, `scenarios` and `attribution` publish schemas that hold the whole
+  instrument list, and each tests its own schema. Each of them therefore names
+  all seven, or a build of that crate alone would generate a different schema.
+  So family flags can shrink `pricing` and `corporate` only. The `portfolio`
+  profile always carries all seven.
 - `calibration` depends on the `credit` and `rates` crates directly, so both stay
   in every profile with `valuations`. `statements` uses `fixed-income` and
   `rates`, and its tests also use `equity`. `statements-analytics` uses all three.
