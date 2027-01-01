@@ -28,18 +28,15 @@ fn test_complete_pricing_workflow() {
         "Step 2: Delta metric"
     );
 
-    // 3. Pricing with all metrics
+    // 3. Pricing with all registered metrics (Rho -> Pv01, ImpliedVol metric retired per Rec 07)
     let all_metrics = vec![
         MetricId::Delta,
         MetricId::Gamma,
         MetricId::Vega,
-        MetricId::Rho,
+        MetricId::Pv01,
         MetricId::Theta,
         MetricId::Dv01,
-        MetricId::ImpliedVol,
     ];
-    // Independent QuantLib USD premium at 25% with 30% starting surface.
-    let swaption = with_quoted_premium(swaption, 23_873.236_234_705_15);
     let result_all = swaption
         .price_with_metrics(
             &market,
@@ -48,15 +45,24 @@ fn test_complete_pricing_workflow() {
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
-
-    // 7 requested metrics + the `theta_period_days` horizon stamp the theta
-    // producer always emits alongside Theta .
-    assert!((result_all.get_measures()["implied_vol"] - 0.25).abs() < 1e-6);
-    assert_eq!(
-        result_all.get_measures().len(),
-        8,
-        "Step 3: All metrics computed"
-    );
+    // Standalone implied_vol recovers 25% from the independent QuantLib USD premium.
+    let controls =
+        finstack_quant_models::closed_form::IvControls::new(5.0, 1e-12, 200, 1e-6, 1e-10)
+            .expect("controls");
+    let iv = swaption
+        .implied_vol(
+            &market,
+            as_of,
+            finstack_quant_core::money::Money::new(
+                23_873.236_234_705_15,
+                finstack_quant_core::currency::Currency::USD,
+            )
+            .expect("premium"),
+            &controls,
+        )
+        .expect("standalone implied_vol");
+    assert!((iv - 0.25).abs() < 1e-6);
+    assert!(result_all.get_measures().contains_key("pv01::USD_OIS"));
     assert!(result_all.get_measures().contains_key("theta_period_days"));
 
     // 4. Validate all metrics are finite

@@ -51,7 +51,7 @@ pub(crate) fn test_market_context(base_date: Date) -> MarketContext {
         .secondary_axis(VolSurfaceAxis::Strike)
         .quote_type(VolQuoteType::BlackLognormal)
         .interpolation_mode(VolInterpolationMode::Vol)
-        .expiries(&[0.25, 0.5, 1.0, 2.0])
+        .expiries(&[0.001, 0.5, 1.0, 2.0])
         .secondary_values(&[0.01, 0.03, 0.05, 0.07, 0.10])
         .row(&[vol, vol, vol, vol, vol])
         .row(&[vol, vol, vol, vol, vol])

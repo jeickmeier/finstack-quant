@@ -40,6 +40,7 @@ use finstack_quant_valuations_core::results::ValuationResult;
 /// operation; this pricer never queries a volatility surface.
 pub struct BermudanSwaptionLmmPricer {
     config: Hw1fMcConfig,
+    lmm_config: Option<LmmBermudanConfig>,
 }
 
 impl Default for BermudanSwaptionLmmPricer {
@@ -50,7 +51,7 @@ impl Default for BermudanSwaptionLmmPricer {
 
 /// Standard Monte Carlo settings for the LMM Bermudan pricer (25,000 paths,
 /// seed 42, antithetic pairing, minimum 4 steps between exercises, degree-3
-/// polynomial regression; in-sample LSMC).
+/// polynomial regression; out-of-sample LSMC enabled by default).
 #[must_use]
 pub fn lmm_bermudan_mc_config() -> Hw1fMcConfig {
     Hw1fMcConfig {
@@ -59,7 +60,7 @@ pub fn lmm_bermudan_mc_config() -> Hw1fMcConfig {
         antithetic: true,
         min_steps_between_events: 4,
         basis_degree: 3,
-        oos_lsmc: false,
+        oos_lsmc: true,
     }
 }
 
@@ -246,6 +247,43 @@ fn validate_contract(swaption: &BermudanSwaption) -> std::result::Result<(), Pri
 }
 
 impl BermudanSwaptionLmmPricer {
+    /// Create a pricer with an explicit checked [`LmmBermudanConfig`].
+    ///
+    /// Uses the authored `displacement`, `loading_profile`, disjoint
+    /// `train_groups`/`price_groups` budgets, and out-of-sample LSMC policy
+    /// directly during [`Pricer::price_dyn`] without curve-derived shift inference.
+    ///
+    /// # Arguments
+    ///
+    /// * `lmm_config` - Explicit validated LMM run configuration.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if `lmm_config` fails [`LmmBermudanConfig::validate`]
+    /// or if `train_groups + price_groups` overflows `usize`.
+    pub fn with_lmm_config(lmm_config: LmmBermudanConfig) -> finstack_quant_core::Result<Self> {
+        lmm_config.validate()?;
+        let num_paths = lmm_config
+            .train_groups
+            .checked_add(lmm_config.price_groups)
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(
+                    "LMM train_groups + price_groups overflows usize".into(),
+                )
+            })?;
+        Ok(Self {
+            config: Hw1fMcConfig {
+                num_paths,
+                seed: lmm_config.seed,
+                antithetic: lmm_config.antithetic,
+                min_steps_between_events: lmm_config.min_steps_between_events,
+                basis_degree: lmm_config.basis_degree,
+                oos_lsmc: lmm_config.oos_lsmc,
+            },
+            lmm_config: Some(lmm_config),
+        })
+    }
+
     /// Create a pricer with an explicit configuration.
     ///
     /// # Arguments
@@ -254,7 +292,10 @@ impl BermudanSwaptionLmmPricer {
     ///   path-count constraints. [`lmm_bermudan_mc_config`] gives
     ///   the registry defaults.
     pub fn with_config(config: Hw1fMcConfig) -> Self {
-        Self { config }
+        Self {
+            config,
+            lmm_config: None,
+        }
     }
 
     /// Build LMM parameters with explicit displacement and loading profile,
@@ -528,7 +569,18 @@ impl Pricer for BermudanSwaptionLmmPricer {
                 )
             })?;
         market.validate_term_projection(swaption.get_forward_curve_id())?;
-        let lmm_params = Self::build_lmm_params(swaption, disc.as_ref(), as_of, base_vol)?;
+        let lmm_params = if let Some(lmm_cfg) = self.lmm_config {
+            Self::build_lmm_params_checked(
+                swaption,
+                disc.as_ref(),
+                as_of,
+                base_vol,
+                lmm_cfg.displacement,
+                lmm_cfg.loading_profile,
+            )?
+        } else {
+            Self::build_lmm_params(swaption, disc.as_ref(), as_of, base_vol)?
+        };
 
         // Strike and payer/receiver flag
         let strike = swaption.strike_f64()?;
@@ -677,9 +729,13 @@ mod tests {
         for (actual, expected) in params.initial_forwards.iter().zip(forwards) {
             assert!((actual - expected).abs() < 1e-14);
         }
-        let pricer = BermudanSwaptionLmmPricer::default();
         // Single exercise: verify both (a) analytical Black-76 freezing accuracy
         // within 3 MC standard errors, and (b) segregated Philox-42 reproducibility.
+        // Segregated in-sample regression pin (offline NumPy worksheet uses oos_lsmc = false).
+        let pricer = BermudanSwaptionLmmPricer::with_config(Hw1fMcConfig {
+            oos_lsmc: false,
+            ..lmm_bermudan_mc_config()
+        });
         for (option_type, strike, black_analytic, expected, stderr) in [
             (
                 OptionType::Call,
@@ -817,11 +873,14 @@ mod tests {
             BASE_VOL,
         )
         .expect("original structure");
-        let pricer = BermudanSwaptionLmmPricer::default();
-
         // Immediate exercise wins on the two January dates (DCF). July
         // retains two future dates, with continuation fitted by NumPy SVD.
         // Each row fixes the first strictly future period and model time.
+        // Segregated in-sample regression pins (offline NumPy worksheet uses oos_lsmc = false).
+        let pricer = BermudanSwaptionLmmPricer::with_config(Hw1fMcConfig {
+            oos_lsmc: false,
+            ..lmm_bermudan_mc_config()
+        });
         for (as_of, first_live, tenor, count, expected) in [
             (first, 1, 1.0, 4, 1_466_903.667_765_560_6),
             (
@@ -1004,7 +1063,14 @@ mod tests {
                     .with_registry(Arc::clone(&registry)),
             )
             .expect("default LMM pricing");
-        assert!((priced.value.amount() - PAYER_USD).abs() < 0.01);
+        // Default registered pricer uses oos_lsmc = true; verify against Black-76 analytical.
+        let stderr = priced.get_measures()["mc_stderr"];
+        assert!(
+            (priced.value.amount() - 1_422_896.557_853_686_4).abs() < 3.0 * stderr,
+            "default OOS LMM={} vs analytical=1422896.56 (3*SE={})",
+            priced.value.amount(),
+            3.0 * stderr
+        );
 
         // A single independent observation cannot produce sample statistics.
         // Check the override on its own contract, leaving model validation on defaults.

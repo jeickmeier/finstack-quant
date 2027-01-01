@@ -35,6 +35,7 @@ fn term_sofr_reset_respects_publication_holidays_and_precedes_settlement() {
     fra.fixing_date = None;
     fra.start_date = date!(2026 - 07 - 06);
     fra.maturity = date!(2026 - 10 - 06);
+    fra.fixing_business_day_convention = Some(BusinessDayConvention::ModifiedFollowing);
     assert_eq!(fra.resolved_fixing_date().unwrap(), date!(2026 - 07 - 01));
 
     fra.reset_lag_days = 0;
@@ -53,6 +54,7 @@ fn usd_term_sofr_settlement_keeps_reset_and_adjusted_accrual() {
     fra.forward_curve_id = "USD-SOFR-3M".into();
     fra.fixing_date = None;
     fra.fixing_calendar_id = Some("sofr".into());
+    fra.fixing_business_day_convention = Some(BusinessDayConvention::ModifiedFollowing);
     fra.start_date = date!(2027 - 03 - 18);
     fra.maturity = date!(2027 - 06 - 21);
     let market = MarketContext::new()

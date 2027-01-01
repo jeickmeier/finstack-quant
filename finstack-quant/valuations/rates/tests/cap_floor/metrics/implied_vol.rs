@@ -42,12 +42,27 @@ fn build_flat_vol_surface(vol: f64, _base_date: Date, vol_surface_id: &str) -> V
         .secondary_axis(VolSurfaceAxis::Strike)
         .quote_type(VolQuoteType::BlackLognormal)
         .interpolation_mode(VolInterpolationMode::Vol)
-        .expiries(&[0.25, 1.0, 5.0, 10.0])
+        .expiries(&[0.001, 1.0, 5.0, 10.0])
         .secondary_values(&[0.01, 0.03, 0.05, 0.07, 0.10])
         .row(&[vol, vol, vol, vol, vol])
         .row(&[vol, vol, vol, vol, vol])
         .row(&[vol, vol, vol, vol, vol])
         .row(&[vol, vol, vol, vol, vol])
+        .build()
+        .unwrap()
+}
+
+fn build_flat_normal_vol_surface(vol: f64, vol_surface_id: &str) -> VolSurface {
+    VolSurface::builder(vol_surface_id)
+        .secondary_axis(VolSurfaceAxis::Strike)
+        .quote_type(VolQuoteType::Normal)
+        .interpolation_mode(VolInterpolationMode::Vol)
+        .expiries(&[0.001, 1.0, 5.0, 10.0])
+        .secondary_values(&[-0.01, 0.0, 0.03, 0.05, 0.10])
+        .row(&[vol; 5])
+        .row(&[vol; 5])
+        .row(&[vol; 5])
+        .row(&[vol; 5])
         .build()
         .unwrap()
 }
@@ -74,7 +89,7 @@ fn test_implied_vol_round_trips_pricing_vol() {
         .expect("insert market curve")
         .insert_surface(vol_surface);
 
-    let mut caplet = CapFloor {
+    let caplet = CapFloor {
         id: "CAPLET_RT".into(),
         rate_option_type: RateOptionType::Caplet,
         notional: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
@@ -104,23 +119,12 @@ fn test_implied_vol_round_trips_pricing_vol() {
     // Price the caplet with the surface vol, then feed that price back as the
     // market quote the implied-vol solver must match.
     let pv = caplet.value(&market, as_of).expect("caplet should price");
-    caplet
-        .instrument_pricing_overrides
-        .market_quotes
-        .quoted_premium = Some(pv.amount());
-
-    let result = caplet
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::ImpliedVol],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
+    let controls =
+        finstack_quant_models::closed_form::IvControls::new(5.0, 1e-12, 200, 1e-6, 1e-10)
+            .expect("controls");
+    let implied_vol = caplet
+        .implied_vol(&market, as_of, pv, &controls)
         .expect("implied vol should solve");
-    let implied_vol = *result
-        .get_measures()
-        .get("implied_vol")
-        .expect("implied_vol measure present");
 
     assert!(
         (implied_vol - surface_vol).abs() < 1e-4,
@@ -177,15 +181,7 @@ fn test_implied_vol_fails_without_market_price_override() {
         attributes: Default::default(),
     };
 
-    // The premium comes only from market_quotes.quoted_premium. A clean price
-    // in percent of par is a bond quote and must not be read as a caplet
-    // premium, so the metric fails naming the canonical wire path.
-    let mut caplet = caplet;
-    let pv = caplet.value(&market, as_of).expect("caplet PV");
-    caplet
-        .instrument_pricing_overrides
-        .market_quotes
-        .quoted_clean_price_pct = Some(pv.amount());
+    // Legacy `MetricId::ImpliedVol` is retired in favor of standalone `CapFloor::implied_vol` (Rec 06 Cl. 8-9).
     let error = caplet
         .price_with_metrics(
             &market,
@@ -193,11 +189,9 @@ fn test_implied_vol_fails_without_market_price_override() {
             &[MetricId::ImpliedVol],
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
-        .expect_err("ImpliedVol needs market_quotes.quoted_premium");
+        .expect_err("legacy MetricId::ImpliedVol must be rejected");
     assert!(
-        error
-            .to_string()
-            .contains("instrument_pricing_overrides.market_quotes.quoted_premium"),
+        error.to_string().contains("Unknown metric 'implied_vol'"),
         "{error}"
     );
 }
@@ -260,19 +254,12 @@ fn compounded_sofr_implied_vol_round_trip_uses_contractual_coupon_and_payment() 
     let pv = caplet
         .value(&market, as_of)
         .expect("compounded caplet price");
-    caplet
-        .instrument_pricing_overrides
-        .market_quotes
-        .quoted_premium = Some(pv.amount());
-    let result = caplet
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::ImpliedVol],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
+    let controls =
+        finstack_quant_models::closed_form::IvControls::new(5.0, 1e-12, 200, 1e-6, 1e-10)
+            .expect("controls");
+    let implied_vol = caplet
+        .implied_vol(&market, as_of, pv, &controls)
         .expect("compounded implied vol");
-    let implied_vol = result.get_measures()["implied_vol"];
     assert!(
         (implied_vol - surface_vol).abs() < 1.0e-4,
         "shared compounded coupon/payment projection should round-trip {surface_vol}, got \
@@ -289,13 +276,7 @@ fn normal_implied_vol_round_trips_non_positive_forward() {
         .expect("insert market curve")
         .insert(build_flat_forward_curve(-0.005, as_of, "NEGATIVE_TERM"))
         .expect("insert market curve")
-        .insert_surface(
-            finstack_quant_valuations_test_support::volatility::relabel_quote_type(
-                &build_flat_vol_surface(surface_vol, as_of, "USD_CAP_VOL"),
-                finstack_quant_core::market_data::surfaces::VolQuoteType::Normal,
-            )
-            .expect("valid quote convention"),
-        );
+        .insert_surface(build_flat_normal_vol_surface(surface_vol, "USD_CAP_VOL"));
     let mut caplet = CapFloor::new(finstack_quant_valuations_rates::cap_floor::CapFloorParams {
         id: "NORMAL-IV-NEGATIVE".into(),
         rate_option_type: RateOptionType::Caplet,
@@ -313,22 +294,15 @@ fn normal_implied_vol_round_trips_non_positive_forward() {
     .expect("caplet");
     caplet.vol_type = CapFloorVolType::Normal;
     let pv = caplet.value(&market, as_of).expect("normal price");
-    caplet
-        .instrument_pricing_overrides
-        .market_quotes
-        .quoted_premium = Some(pv.amount());
-
-    let result = caplet
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::ImpliedVol],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
+    let controls =
+        finstack_quant_models::closed_form::IvControls::new(5.0, 1e-12, 200, 1e-6, 1e-10)
+            .expect("controls");
+    let iv = caplet
+        .implied_vol(&market, as_of, pv, &controls)
         .expect("normal implied vol");
 
     assert!(
-        (result.get_measures()["implied_vol"] - surface_vol).abs() < 1.0e-6,
+        (iv - surface_vol).abs() < 1.0e-6,
         "normal implied vol should round-trip a non-positive forward"
     );
 }
@@ -375,8 +349,8 @@ fn shifted_lognormal_implied_vol_round_trips_shifted_domain() {
         .quote_type(VolQuoteType::ShiftedBlackLognormal)
         .displacements(&[0.02; 4])
         .interpolation_mode(VolInterpolationMode::Vol)
-        .expiries(&[0.25, 1.0, 5.0, 10.0])
-        .secondary_values(&[0.01, 0.03, 0.05, 0.07, 0.10])
+        .expiries(&[0.001, 1.0, 5.0, 10.0])
+        .secondary_values(&[-0.01, 0.0, 0.03, 0.05, 0.10])
         .row(&[surface_vol; 5])
         .row(&[surface_vol; 5])
         .row(&[surface_vol; 5])
@@ -391,22 +365,15 @@ fn shifted_lognormal_implied_vol_round_trips_shifted_domain() {
         (pv.amount() - 36.777_837_935_314_245).abs() < 1e-6,
         "{pv:?}"
     );
-    caplet
-        .instrument_pricing_overrides
-        .market_quotes
-        .quoted_premium = Some(pv.amount());
-
-    let result = caplet
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::ImpliedVol],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
+    let controls =
+        finstack_quant_models::closed_form::IvControls::new(5.0, 1e-12, 200, 1e-6, 1e-10)
+            .expect("controls");
+    let iv = caplet
+        .implied_vol(&market, as_of, pv, &controls)
         .expect("shifted implied vol");
 
     assert!(
-        (result.get_measures()["implied_vol"] - surface_vol).abs() < 1.0e-4,
+        (iv - surface_vol).abs() < 1.0e-4,
         "shifted-lognormal implied vol should round-trip on shifted positive rates"
     );
 }
@@ -441,13 +408,11 @@ fn same_day_caplet_does_not_synthesize_option_time() {
         .market_quotes
         .quoted_premium = Some(intrinsic.amount());
 
+    let controls =
+        finstack_quant_models::closed_form::IvControls::new(5.0, 1e-12, 200, 1e-6, 1e-10)
+            .expect("controls");
     let err = caplet
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::ImpliedVol],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
+        .implied_vol(&market, as_of, intrinsic, &controls)
         .expect_err("fixed/same-day caplet must not return 0.0 sentinel per Rec 06 Cl. 8-9");
 
     assert!(err.to_string().contains("time_to_fixing"), "{err}");
@@ -462,13 +427,7 @@ fn auto_implied_vol_round_trips_negative_rate_normal_quote() {
         .expect("insert market curve")
         .insert(build_flat_forward_curve(-0.005, as_of, "NEGATIVE_TERM"))
         .expect("insert market curve")
-        .insert_surface(
-            finstack_quant_valuations_test_support::volatility::relabel_quote_type(
-                &build_flat_vol_surface(surface_vol, as_of, "USD_CAP_VOL"),
-                finstack_quant_core::market_data::surfaces::VolQuoteType::Normal,
-            )
-            .expect("valid quote convention"),
-        );
+        .insert_surface(build_flat_normal_vol_surface(surface_vol, "USD_CAP_VOL"));
     let mut caplet = CapFloor::new(finstack_quant_valuations_rates::cap_floor::CapFloorParams {
         id: "AUTO-IV-NEGATIVE".into(),
         rate_option_type: RateOptionType::Caplet,
@@ -486,22 +445,15 @@ fn auto_implied_vol_round_trips_negative_rate_normal_quote() {
     .expect("caplet");
     caplet.vol_type = CapFloorVolType::Normal;
     let pv = caplet.value(&market, as_of).expect("normal price");
-    caplet
-        .instrument_pricing_overrides
-        .market_quotes
-        .quoted_premium = Some(pv.amount());
-
-    let result = caplet
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::ImpliedVol],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
+    let controls =
+        finstack_quant_models::closed_form::IvControls::new(5.0, 1e-12, 200, 1e-6, 1e-10)
+            .expect("controls");
+    let iv = caplet
+        .implied_vol(&market, as_of, pv, &controls)
         .expect("normal implied vol");
 
     assert!(
-        (result.get_measures()["implied_vol"] - surface_vol).abs() < 1.0e-4,
+        (iv - surface_vol).abs() < 1.0e-4,
         "Implied vol must invert the original normal quote"
     );
 }
@@ -609,7 +561,7 @@ fn test_standalone_implied_vol_and_model_dispatch_guards() {
         .secondary_axis(VolSurfaceAxis::Strike)
         .quote_type(VolQuoteType::Normal)
         .interpolation_mode(VolInterpolationMode::Vol)
-        .expiries(&[0.25, 1.0, 5.0])
+        .expiries(&[0.001, 1.0, 5.0])
         .secondary_values(&[0.01, 0.05, 0.10])
         .row(&[0.01, 0.01, 0.01])
         .row(&[0.01, 0.01, 0.01])

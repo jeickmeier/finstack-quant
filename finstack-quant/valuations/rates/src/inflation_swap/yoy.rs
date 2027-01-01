@@ -385,7 +385,24 @@ impl YoYInflationSwap {
             "YoYInflationSwap par_rate remaining annuity",
         )?;
 
-        Ok(sum_infl_pv / sum_annuity)
+        let par = finstack_quant_core::validation::require_finite_f64(
+            sum_infl_pv / sum_annuity,
+            "YoYInflationSwap par_rate",
+        )?;
+
+        // Verify repricing residual at the represented par rate on the same basis (Rec 13 Cl. 6).
+        let mut repriced = self.clone();
+        repriced.fixed_rate = finstack_quant_core::decimal::f64_to_decimal(par)?;
+        let residual = repriced.npv_raw(market, as_of)?;
+        let scale = self.notional.amount().abs().max(1.0);
+        if !residual.is_finite() || residual.abs() > 1e-8 * scale {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "YoYInflationSwap '{}' par_rate {par} failed repricing residual check: {residual}",
+                self.id
+            )));
+        }
+
+        Ok(par)
     }
 
     fn signed_period_flows(

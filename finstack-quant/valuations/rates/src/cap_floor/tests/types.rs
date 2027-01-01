@@ -298,7 +298,7 @@ fn act365l_overnight_cap_uses_each_adjusted_full_coupon() {
             .secondary_axis(VolSurfaceAxis::Strike)
             .quote_type(VolQuoteType::BlackLognormal)
             .interpolation_mode(VolInterpolationMode::Vol)
-            .expiries(&[0.01, 3.0])
+            .expiries(&[0.001, 3.0])
             .secondary_values(&[0.01, 0.1])
             .row(&[0.0, 0.0])
             .row(&[0.0, 0.0])

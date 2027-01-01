@@ -418,13 +418,15 @@ fn ir_future() -> InterestRateFuture {
         period_end: Some(end),
         day_count: DayCount::Act360,
         contract_specs: FutureContractSpecs {
+            face_value: 1_000_000.0,
+            tick_size: 0.0025,
+            delivery_months: 3,
             convexity_adjustment: Some(0.0),
-            ..FutureContractSpecs::default()
         },
         discount_curve_id: CurveId::new("USD-OIS"),
         forward_curve_id: CurveId::new("USD-SOFR-3M"),
         compounding: FloatingLegCompounding::Simple,
-        index_id: None,
+        index_id: Some("USD-SOFR-3M".into()),
         fixing_calendar_id: None,
         vol_surface_id: None,
         instrument_pricing_overrides: Default::default(),

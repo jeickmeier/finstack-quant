@@ -36,7 +36,7 @@ use finstack_quant_valuations_core::impl_instrument_base;
 /// The instrument supports optional settlement convention fields for proper
 /// business-day adjusted cashflow generation:
 ///
-/// - `business_day_convention`: Business day convention for date adjustment (default: ModifiedFollowing)
+/// - `business_day_convention`: Explicit business day convention for date adjustment
 /// - `calendar_id`: Holiday calendar identifier for business day logic (e.g., "nyse", "target")
 ///
 /// `start_date` is always the accrual start (spot) date. Callers holding a
@@ -347,12 +347,21 @@ impl finstack_quant_cashflows::CashflowScheduleSource for Deposit {
         let effective_end = self.effective_end_date()?;
 
         // Classify principal and simple interest separately at maturity.
-        // Use effective dates for proper accrual calculation.
+        // Use effective dates and the declared calendar for proper accrual calculation.
+        let calendar = self
+            .calendar_id
+            .as_deref()
+            .map(calendar_by_id_strict)
+            .transpose()?;
         let yf = self.day_count.year_fraction(
             effective_start,
             effective_end,
-            finstack_quant_core::dates::DayCountContext::default(),
+            finstack_quant_core::dates::DayCountContext {
+                calendar,
+                ..Default::default()
+            },
         )?;
+        validation::validate_f64_positive(yf, "deposit year fraction")?;
 
         let r = self.fixed_rate.ok_or_else(|| {
             finstack_quant_core::Error::Input(finstack_quant_core::InputError::NotFound {

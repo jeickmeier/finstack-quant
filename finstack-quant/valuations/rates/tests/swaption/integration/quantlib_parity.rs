@@ -215,48 +215,54 @@ fn test_quantlib_parity_gamma() {
 }
 
 #[test]
-fn test_quantlib_parity_rho() {
+fn test_quantlib_parity_discount_pv01() {
     let (as_of, expiry, swap_start, swap_end) = standard_dates();
 
     let swaption = create_standard_payer_swaption(expiry, swap_start, swap_end, 0.05);
     let market = create_flat_market(as_of, 0.05, 0.20);
 
     let result = swaption
-        .price_with_metrics(&market, as_of, &[MetricId::Rho], PricingOptions::default())
+        .price_with_metrics(&market, as_of, &[MetricId::Pv01], PricingOptions::default())
         .unwrap();
 
-    let rho = *result.get_measures().get("rho").unwrap();
+    let disc_pv01 = result.get_measures()["pv01::USD_OIS"];
 
     // QuantLib PV half-difference prepared offline with 5.01% and 4.99%
     // discount rates. The projection curve remains at 5%.
-    assert_approx_eq(rho, -5.720_427_782, PARITY_TOL, "Rho in USD per bp");
-    assert!(rho.is_finite(), "Rho should be finite");
-    assert_reasonable(rho.abs(), 0.1, 10_000.0, "Rho magnitude");
+    assert_approx_eq(
+        disc_pv01,
+        -5.720_427_782,
+        PARITY_TOL,
+        "Discount PV01 in USD per bp",
+    );
+    assert!(disc_pv01.is_finite(), "Discount PV01 should be finite");
+    assert_reasonable(disc_pv01.abs(), 0.1, 10_000.0, "Discount PV01 magnitude");
 }
 
-// Implied Volatility Tests
+// Implied Volatility Tests (standalone method per Rec 07 cl. 10)
 
 #[test]
 fn test_quantlib_parity_implied_vol_recovery() {
     let (as_of, expiry, swap_start, swap_end) = standard_dates();
 
     let input_vol = 0.25;
-    let mut swaption = create_standard_payer_swaption(expiry, swap_start, swap_end, 0.05);
+    let swaption = create_standard_payer_swaption(expiry, swap_start, swap_end, 0.05);
     let market = create_flat_market(as_of, 0.05, input_vol);
-
-    swaption.instrument_pricing_overrides = swaption
-        .instrument_pricing_overrides
-        .with_quoted_premium(23_873.236_234_706);
-    let result = swaption
-        .price_with_metrics(
+    let controls =
+        finstack_quant_models::closed_form::IvControls::new(5.0, 1e-12, 200, 1e-6, 1e-10)
+            .expect("controls");
+    let implied_vol = swaption
+        .implied_vol(
             &market,
             as_of,
-            &[MetricId::ImpliedVol],
-            PricingOptions::default(),
+            finstack_quant_core::money::Money::new(
+                23_873.236_234_706,
+                finstack_quant_core::currency::Currency::USD,
+            )
+            .expect("premium"),
+            &controls,
         )
         .unwrap();
-
-    let implied_vol = *result.get_measures().get("implied_vol").unwrap();
 
     assert_approx_eq(
         implied_vol,
@@ -272,6 +278,9 @@ fn test_quantlib_parity_implied_vol_stability() {
 
     let input_vol = 0.20;
     let market = create_flat_market(as_of, 0.05, input_vol);
+    let controls =
+        finstack_quant_models::closed_form::IvControls::new(5.0, 1e-12, 200, 1e-6, 1e-10)
+            .expect("controls");
 
     for (strike, premium_usd) in [
         (0.03, 88_586.435_938_315),
@@ -280,22 +289,20 @@ fn test_quantlib_parity_implied_vol_stability() {
         (0.06, 5_761.550_253_381),
         (0.07, 1_308.812_903_941),
     ] {
-        let mut swaption = create_standard_payer_swaption(expiry, swap_start, swap_end, strike);
-        swaption.instrument_pricing_overrides = swaption
-            .instrument_pricing_overrides
-            .with_quoted_premium(premium_usd);
-        let result = swaption
-            .price_with_metrics(
+        let swaption = create_standard_payer_swaption(expiry, swap_start, swap_end, strike);
+        let implied_vol = swaption
+            .implied_vol(
                 &market,
                 as_of,
-                &[MetricId::ImpliedVol],
-                PricingOptions::default(),
+                finstack_quant_core::money::Money::new(
+                    premium_usd,
+                    finstack_quant_core::currency::Currency::USD,
+                )
+                .expect("premium"),
+                &controls,
             )
             .unwrap();
 
-        let implied_vol = *result.get_measures().get("implied_vol").unwrap();
-
-        // All strikes should recover same vol from flat surface
         assert_approx_eq(
             implied_vol,
             input_vol,
@@ -478,7 +485,7 @@ fn test_quantlib_parity_expiry_tenor_grid() {
 fn test_quantlib_parity_full_greeks_suite() {
     let (as_of, expiry, swap_start, swap_end) = standard_dates();
 
-    let mut swaption = create_standard_payer_swaption(expiry, swap_start, swap_end, 0.05);
+    let swaption = create_standard_payer_swaption(expiry, swap_start, swap_end, 0.05);
     let market = create_flat_market(as_of, 0.05, 0.20);
 
     let all_metrics = vec![
@@ -486,24 +493,15 @@ fn test_quantlib_parity_full_greeks_suite() {
         MetricId::Gamma,
         MetricId::Vega,
         MetricId::Theta,
-        MetricId::Rho,
+        MetricId::Pv01,
         MetricId::Dv01,
-        MetricId::ImpliedVol,
     ];
 
-    swaption.instrument_pricing_overrides = swaption
-        .instrument_pricing_overrides
-        .with_quoted_premium(PAYER_1Y5Y_5PCT_USD);
     let result = swaption
         .price_with_metrics(&market, as_of, &all_metrics, PricingOptions::default())
         .unwrap();
 
-    // Theta also reports its horizon in days.
-    assert_eq!(
-        result.get_measures().len(),
-        8,
-        "All 7 metrics + horizon stamp"
-    );
+    assert!(result.get_measures().contains_key("pv01::USD_OIS"));
     assert!(result.get_measures().contains_key("theta_period_days"));
 
     for (name, value) in result.get_measures() {
@@ -513,7 +511,21 @@ fn test_quantlib_parity_full_greeks_suite() {
     let delta = *result.get_measures().get("delta").unwrap();
     let gamma = *result.get_measures().get("gamma").unwrap();
     let vega = *result.get_measures().get("vega").unwrap();
-    let implied_vol = *result.get_measures().get("implied_vol").unwrap();
+    let controls =
+        finstack_quant_models::closed_form::IvControls::new(5.0, 1e-12, 200, 1e-6, 1e-10)
+            .expect("controls");
+    let implied_vol = swaption
+        .implied_vol(
+            &market,
+            as_of,
+            finstack_quant_core::money::Money::new(
+                PAYER_1Y5Y_5PCT_USD,
+                finstack_quant_core::currency::Currency::USD,
+            )
+            .expect("premium"),
+            &controls,
+        )
+        .unwrap();
 
     assert!(delta > 0.0, "Payer delta should be positive");
     assert!(gamma >= 0.0, "Long option gamma should be non-negative");

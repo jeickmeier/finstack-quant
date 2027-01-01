@@ -144,7 +144,7 @@ impl InflationSwap {
             .side(PayReceive::Pay)
             .lag(InflationLag::months(3))
             .interpolation(SeriesInterpolation::Linear)
-            .business_day_convention(BusinessDayConvention::Following)
+            .business_day_convention(BusinessDayConvention::Unadjusted)
             .attributes(Attributes::new())
             .build()
     }
@@ -257,7 +257,7 @@ impl InflationSwap {
 
     /// Get the adjusted payment date based on business day convention and calendar.
     ///
-    /// If no calendar is specified, returns the unadjusted date.
+    /// Rejects non-`Unadjusted` conventions when no calendar is supplied (Rec 13 Cl. 4).
     fn adjusted_payment_date(&self, date: Date) -> finstack_quant_core::Result<Date> {
         let business_day_convention = self.business_day_convention;
         if let Some(ref cal_id) = self.calendar_id {
@@ -265,7 +265,12 @@ impl InflationSwap {
             let cal = calendar_by_id_strict(cal_id)?;
             return finstack_quant_core::dates::adjust(date, business_day_convention, cal);
         }
-        // No calendar specified - return unadjusted (common for inflation swaps)
+        if business_day_convention != BusinessDayConvention::Unadjusted {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "InflationSwap '{}' requires calendar_id when business_day_convention is {:?} (cannot fall back to unadjusted)",
+                self.id, business_day_convention
+            )));
+        }
         Ok(date)
     }
 

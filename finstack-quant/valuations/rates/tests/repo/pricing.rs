@@ -236,8 +236,8 @@ fn test_pv_at_start() {
 
     let pv = repo.value(&context, date(2025, 1, 15)).unwrap();
 
-    // Linear ACT/365F discounting at January 15, including funding.
-    assert!((pv.amount() - (-6.862_475_981_334_065)).abs() < 1e-7);
+    // Linear ACT/365F discounting at January 15, excluding same-day funding per Rec 15 cl. 4.
+    assert!((pv.amount() - 999_993.137_524_018_7).abs() < 1e-7);
 }
 
 #[test]

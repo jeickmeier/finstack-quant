@@ -502,7 +502,7 @@ pub(super) fn cms_coupon_rate(
         let (swap_start, fixed_schedule) =
             reference_swap.fixed_schedule_times(fixing_date, tenor_months)?;
         let delay = crate::cms_common::signed_act365f_year_fraction(swap_start, payment_date)?;
-        let atm_vol = finstack_quant_models::volatility::get_surface_vol_clamped(
+        let atm_vol = finstack_quant_models::volatility::get_surface_vol(
             &vol_surface,
             time_to_fixing.max(0.0),
             forward_swap_rate,
@@ -695,7 +695,7 @@ pub(super) fn cms_embedded_option_value(
     vol_surface.require_quote_type(
         finstack_quant_core::market_data::surfaces::VolQuoteType::BlackLognormal,
     )?;
-    let sigma = validate_sigma(finstack_quant_models::volatility::get_surface_vol_clamped(
+    let sigma = validate_sigma(finstack_quant_models::volatility::get_surface_vol(
         vol_surface,
         time_to_fixing,
         strike,

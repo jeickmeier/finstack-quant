@@ -166,8 +166,6 @@ pub struct InflationCapFloor {
     /// Clock used by the volatility surface's annualized quotes. This is
     /// independent of CPI publication policy; changing it requires matching
     /// quotes, not merely relabelling the old surface.
-    #[builder(default)]
-    #[serde(default)]
     pub volatility_expiry: InflationVolatilityExpiry,
 
     /// Attributes for scenario selection and tagging.
@@ -213,6 +211,7 @@ impl InflationCapFloor {
             .vol_surface_id(CurveId::new("USD-INFL-VOL"))
             .lag(InflationLag::months(3))
             .interpolation(finstack_quant_core::market_data::scalars::SeriesInterpolation::Linear)
+            .volatility_expiry(InflationVolatilityExpiry::ReferenceDate)
             .attributes(Attributes::new())
             .build()
     }
@@ -462,6 +461,17 @@ impl InflationCapFloor {
                 cpi_end,
                 rate: deterministic_rate,
             } = self.yoy_rate(market, as_of, start, end)?;
+
+            // Enforce positive-CPI lower bound under Normal (Bachelier): 1 + A * K > 0 (Rec 14 Cl. 6).
+            if model == ModelKey::Normal {
+                let cpi_ratio_floor = 1.0 + accrual * strike;
+                if !cpi_ratio_floor.is_finite() || cpi_ratio_floor <= 0.0 {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "InflationCapFloor '{}' Normal strike {strike} violates positive-CPI domain (1 + A*K = {cpi_ratio_floor} <= 0)",
+                        self.id
+                    )));
+                }
+            }
 
             let all_known = cpi_start.is_known && cpi_end.is_known;
             let t_fix = if all_known {

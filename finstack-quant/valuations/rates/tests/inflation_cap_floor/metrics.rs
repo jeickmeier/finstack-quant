@@ -44,6 +44,9 @@ fn build_caplet() -> InflationCapFloor {
         .instrument_pricing_overrides(InstrumentPricingOverrides::default())
         .lag(InflationLag::None)
         .interpolation(SeriesInterpolation::Linear)
+        .volatility_expiry(
+            finstack_quant_valuations_rates::inflation_cap_floor::InflationVolatilityExpiry::ReferenceDate,
+        )
         .attributes(Attributes::new())
         .build()
         .unwrap()
@@ -301,6 +304,9 @@ fn build_option(rate_option_type: RateOptionType, strike: f64) -> InflationCapFl
         .instrument_pricing_overrides(InstrumentPricingOverrides::default())
         .lag(InflationLag::None)
         .interpolation(SeriesInterpolation::Linear)
+        .volatility_expiry(
+            finstack_quant_valuations_rates::inflation_cap_floor::InflationVolatilityExpiry::ReferenceDate,
+        )
         .attributes(Attributes::new())
         .build()
         .unwrap()

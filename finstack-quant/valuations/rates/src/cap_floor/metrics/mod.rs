@@ -11,10 +11,8 @@
 //! - HwSigmaVega (direct Hull-White short-rate sigma sensitivity)
 //! - Theta
 //! - Pv01 (per-curve parallel bp)
-//! - ImpliedVol
 
 mod caplet;
-mod implied_vol;
 mod register;
 mod theta;
 mod vega;

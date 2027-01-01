@@ -74,10 +74,18 @@ impl MetricCalculator for YearFractionCalculator {
             )));
         }
 
+        let calendar = deposit
+            .calendar_id
+            .as_deref()
+            .map(finstack_quant_core::dates::calendar_by_id_strict)
+            .transpose()?;
         deposit.day_count.year_fraction(
             effective_start,
             effective_end,
-            finstack_quant_core::dates::DayCountContext::default(),
+            finstack_quant_core::dates::DayCountContext {
+                calendar,
+                ..Default::default()
+            },
         )
     }
 }

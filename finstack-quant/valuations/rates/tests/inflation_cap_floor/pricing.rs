@@ -519,6 +519,9 @@ fn test_caplet_intrinsic_after_fixing() {
         .instrument_pricing_overrides(InstrumentPricingOverrides::default())
         .lag(InflationLag::months(3))
         .interpolation(SeriesInterpolation::Linear)
+        .volatility_expiry(
+            finstack_quant_valuations_rates::inflation_cap_floor::InflationVolatilityExpiry::ReferenceDate,
+        )
         .attributes(Attributes::new())
         .build()
         .unwrap();
@@ -583,6 +586,9 @@ fn test_floor_value_with_negative_forward_normal_model() {
         .instrument_pricing_overrides(InstrumentPricingOverrides::default())
         .lag(InflationLag::None)
         .interpolation(SeriesInterpolation::Linear)
+        .volatility_expiry(
+            finstack_quant_valuations_rates::inflation_cap_floor::InflationVolatilityExpiry::ReferenceDate,
+        )
         .attributes(Attributes::new())
         .build()
         .unwrap();
@@ -606,6 +612,9 @@ fn test_floor_value_with_negative_forward_normal_model() {
         .instrument_pricing_overrides(InstrumentPricingOverrides::default())
         .lag(InflationLag::None)
         .interpolation(SeriesInterpolation::Linear)
+        .volatility_expiry(
+            finstack_quant_valuations_rates::inflation_cap_floor::InflationVolatilityExpiry::ReferenceDate,
+        )
         .attributes(Attributes::new())
         .build()
         .unwrap();

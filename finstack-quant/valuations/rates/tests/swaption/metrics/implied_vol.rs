@@ -1,33 +1,27 @@
-//! Independent USD premium inversion. QuantLib 1.43 BlackCalculator,
-//! ACT/365F expiry, 5% continuous ACT/360 curve, 30/360 fixed and
-//! quarterly ACT/360 projection. The initial surface is unrelated to the
-//! target volatility. The absolute tolerance allows root-finder error.
+//! Independent USD premium inversion via standalone `Swaption::implied_vol`
+//! (legacy `MetricId::ImpliedVol` retired per Rec 07 cl. 10). QuantLib 1.43
+//! BlackCalculator, ACT/365F expiry, 5% continuous ACT/360 curve, 30/360 fixed
+//! and quarterly ACT/360 projection.
 
 use crate::swaption::common::*;
-use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
-use finstack_quant_valuations_core::metrics::MetricId;
+use finstack_quant_core::currency::Currency;
+use finstack_quant_core::money::Money;
+use finstack_quant_models::closed_form::IvControls;
 
 fn check_premium(strike: f64, premium: f64, expected: f64) {
     let (as_of, expiry, start, end) = standard_dates();
-    let swaption = with_quoted_premium(
-        create_standard_payer_swaption(expiry, start, end, strike),
-        premium,
-    );
+    let swaption = create_standard_payer_swaption(expiry, start, end, strike);
     let market = create_flat_market(as_of, 0.05, 0.19);
-    let result = swaption
-        .price_with_metrics(
+    let controls = IvControls::new(5.0, 1e-12, 200, 1e-6, 1e-10).expect("controls");
+    let iv = swaption
+        .implied_vol(
             &market,
             as_of,
-            &[MetricId::ImpliedVol],
-            PricingOptions::default(),
+            Money::new(premium, Currency::USD).expect("premium"),
+            &controls,
         )
         .unwrap();
-    assert_approx_eq(
-        result.get_measures()["implied_vol"],
-        expected,
-        1e-6,
-        "implied volatility from USD premium",
-    );
+    assert_approx_eq(iv, expected, 1e-6, "implied volatility from USD premium");
 }
 
 #[test]

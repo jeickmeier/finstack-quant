@@ -1214,7 +1214,7 @@ mod tests {
             .secondary_axis(VolSurfaceAxis::Strike)
             .quote_type(VolQuoteType::BlackLognormal)
             .interpolation_mode(VolInterpolationMode::Vol)
-            .expiries(&[0.5, 1.0, 5.0, 10.0, 20.0])
+            .expiries(&[0.001, 1.0, 5.0, 10.0, 20.0])
             .secondary_values(&[0.01, 0.02, 0.03, 0.04, 0.05]);
         for _ in 0..5 {
             vb = vb.row(&[0.20; 5]);

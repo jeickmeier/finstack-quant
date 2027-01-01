@@ -9,7 +9,6 @@ mod cash_greeks;
 pub(crate) mod config;
 mod delta;
 mod gamma;
-mod implied_vol;
 mod register;
 mod vega;
 
@@ -20,6 +19,5 @@ pub(crate) use bermudan_greeks::{
 use cash_greeks::cash_greeks;
 pub(crate) use delta::DeltaCalculator;
 pub(crate) use gamma::GammaCalculator;
-pub(crate) use implied_vol::ImpliedVolCalculator;
 pub(crate) use register::{register_bermudan_swaption_metrics, register_swaption_metrics};
 pub(crate) use vega::VegaCalculator;

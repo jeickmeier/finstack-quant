@@ -60,18 +60,25 @@ impl FraRisk {
         &self,
         fra: &ForwardRateAgreement,
         market: &MarketContext,
-    ) -> Option<ShortRateAxis> {
-        if !fra.use_quote_replay {
-            return None;
+    ) -> Result<Option<ShortRateAxis>> {
+        if !fra.use_quote_replay || matches!(self, Self::Projection | Self::Bucketed) {
+            return Ok(None);
         }
-        let quotes = market
-            .curve(&fra.forward_curve_id)?
-            .forward()?
-            .short_rate_quotes()?;
+        let forward = market.get_forward(&fra.forward_curve_id)?;
+        let quotes = forward.short_rate_quotes().ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "FRA '{}' has use_quote_replay=true but forward curve '{}' carries no short_rate_quotes",
+                fra.id, fra.forward_curve_id
+            ))
+        })?;
         match self {
-            Self::Combined | Self::Gamma => Some(ShortRateAxis::Primary),
-            Self::Basis if quotes.basis.is_some() => Some(ShortRateAxis::Basis),
-            _ => None,
+            Self::Combined | Self::Gamma => Ok(Some(ShortRateAxis::Primary)),
+            Self::Basis if quotes.basis.is_some() => Ok(Some(ShortRateAxis::Basis)),
+            Self::Basis => Err(finstack_quant_core::Error::Validation(format!(
+                "FRA '{}' has use_quote_replay=true but short_rate_quotes on '{}' has no basis quote for PV01 replay",
+                fra.id, fra.forward_curve_id
+            ))),
+            Self::Projection | Self::Bucketed => Ok(None),
         }
     }
 
@@ -123,18 +130,21 @@ impl MetricCalculator for FraRisk {
     fn rate_shock_basis(
         &self,
         instrument: &dyn Instrument,
-        market: &MarketContext,
+        _market: &MarketContext,
     ) -> Option<ShockBasis> {
         let fra = instrument.as_any().downcast_ref::<ForwardRateAgreement>()?;
-        Some(match self.quote_axis(fra, market) {
-            Some(ShortRateAxis::Primary | ShortRateAxis::Basis) => ShockBasis::RateQuote,
-            None if matches!(self, Self::Projection | Self::Basis) => ShockBasis::ForwardRate,
-            None => ShockBasis::DirectRate,
+        Some(match self {
+            Self::Combined | Self::Gamma | Self::Basis if fra.use_quote_replay => {
+                ShockBasis::RateQuote
+            }
+            Self::Projection | Self::Bucketed | Self::Basis => ShockBasis::ForwardRate,
+            Self::Combined | Self::Gamma => ShockBasis::DirectRate,
         })
     }
 
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let fra: &ForwardRateAgreement = context.instrument_as()?;
+        fra.validate()?;
         if context.as_of >= fra.start_date {
             return Ok(0.0);
         }
@@ -143,7 +153,7 @@ impl MetricCalculator for FraRisk {
         if !projected && matches!(self, Self::Projection | Self::Basis) {
             return Ok(0.0);
         }
-        if let Some(axis) = self.quote_axis(fra, &context.curves) {
+        if let Some(axis) = self.quote_axis(fra, &context.curves)? {
             return self.quoted(context, fra, axis);
         }
 

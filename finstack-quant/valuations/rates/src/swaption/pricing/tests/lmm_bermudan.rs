@@ -215,7 +215,10 @@ fn lmm_rejects_exercise_between_tenor_starts() {
                 discount_factor_terminal: 0.9,
                 currency: Currency::USD,
             },
-            &crate::swaption::lmm_bermudan_mc_config(),
+            &Hw1fMcConfig {
+                oos_lsmc: false,
+                ..crate::swaption::lmm_bermudan_mc_config()
+            },
         ),
         "must coincide with tenor starts",
     );
@@ -270,7 +273,10 @@ fn lmm_default_estimate_matches_independent_bermudan_reference() {
             discount_factor_terminal: df_terminal,
             currency: Currency::USD,
         },
-        &crate::swaption::lmm_bermudan_mc_config(),
+        &Hw1fMcConfig {
+            oos_lsmc: false,
+            ..crate::swaption::lmm_bermudan_mc_config()
+        },
     )
     .expect("default price");
     assert_eq!(estimate.num_paths, 25_000);

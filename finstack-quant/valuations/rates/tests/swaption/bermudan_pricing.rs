@@ -396,7 +396,8 @@ fn test_lsmc_vs_tree_sanity() {
         lsmc_result.get_measures().contains_key("mc_stderr"),
         "LSMC result should contain stderr"
     );
-    assert_eq!(lsmc_result.get_measures()["lsmc_num_paths"], 50_000.0);
+    // Under default oos_lsmc = true, 25,000 of 50,000 groups are held-out pricing paths.
+    assert_eq!(lsmc_result.get_measures()["lsmc_num_paths"], 25_000.0);
     assert!(
         lsmc_result.get_measures().contains_key("lsmc_ci95_low"),
         "LSMC result should contain CI95 low"

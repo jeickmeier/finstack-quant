@@ -126,7 +126,7 @@ fn normal_vol_type_handles_negative_forward() {
         .secondary_axis(VolSurfaceAxis::Strike)
         .quote_type(VolQuoteType::Normal)
         .interpolation_mode(VolInterpolationMode::Vol)
-        .expiries(&[0.25, 0.5, 1.0, 2.0])
+        .expiries(&[0.001, 0.5, 1.0, 2.0])
         .secondary_values(&[-0.02, -0.01, 0.0, 0.01, 0.02])
         .row(&[normal_vol, normal_vol, normal_vol, normal_vol, normal_vol])
         .row(&[normal_vol, normal_vol, normal_vol, normal_vol, normal_vol])

@@ -36,8 +36,9 @@ impl MetricCalculator for ThetaCalculator {
                 rolled_date,
                 context.clone_pricer_dispatch().model(),
             )?;
-            let rolled = context.reprice_money(&market, rolled_date)?;
-            (cash, rolled.amount() - context.base_value.amount())
+            let base_raw = context.reprice_raw(&context.curves, as_of)?;
+            let rolled_raw = context.reprice_raw(&market, rolled_date)?;
+            (cash, rolled_raw - base_raw)
         } else {
             (0.0, 0.0)
         };
@@ -689,7 +690,7 @@ mod tests {
             .secondary_axis(VolSurfaceAxis::Strike)
             .quote_type(VolQuoteType::BlackLognormal)
             .interpolation_mode(VolInterpolationMode::Vol)
-            .expiries(&[0.25, 0.5, 1.0])
+            .expiries(&[0.001, 0.5, 1.0])
             .secondary_values(&[0.03, 0.05, 0.08])
             .row(&[0.25, 0.25, 0.25])
             .row(&[0.25, 0.25, 0.25])

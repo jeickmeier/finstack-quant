@@ -220,7 +220,8 @@ fn bermudan_joint_risk_matches_standalone_requests() {
                 Default::default(),
             )
             .unwrap();
-        assert_eq!(TREE_PRICES.get(), 5);
+        // 5 bumped/shared trees + 1 raw center reprice for Gamma (Rec 08 / Rec 09 cl. 10).
+        assert_eq!(TREE_PRICES.get(), 6);
         assert!(
             (mixed.get_measures()[&MetricId::Gamma] - gamma).abs() < gamma.abs().max(1.0) * 1e-10
         );

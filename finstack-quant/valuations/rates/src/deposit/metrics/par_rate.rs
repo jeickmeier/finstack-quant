@@ -1,5 +1,6 @@
 //! Pricing and metric helpers for interest-rate instruments.
 //!
+use crate::deposit::Deposit;
 use finstack_quant_core::validation;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, MetricId};
 
@@ -13,8 +14,10 @@ use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, M
 ///
 /// # Errors
 /// Returns an error if:
+/// - Valuation date is after the deposit's effective start date
 /// - Any required metric is missing
 /// - Year fraction or either discount factor is non-positive or non-finite
+/// - Repricing at the represented par rate exceeds the native-currency residual budget
 pub(crate) struct DepositParRateCalculator;
 
 impl MetricCalculator for DepositParRateCalculator {
@@ -23,6 +26,15 @@ impl MetricCalculator for DepositParRateCalculator {
     }
 
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
+        let deposit: &Deposit = context.instrument_as()?;
+        let effective_start = deposit.effective_start_date()?;
+        validation::require_with(context.as_of <= effective_start, || {
+            format!(
+                "ParRate is undefined after deposit start date: as_of={} > effective_start={}",
+                context.as_of, effective_start
+            )
+        })?;
+
         let df_s = context
             .computed
             .get(&MetricId::DfStart)
@@ -56,6 +68,19 @@ impl MetricCalculator for DepositParRateCalculator {
         validation::validate_f64_positive(df_e, "deposit end discount factor")?;
 
         let par = (df_s / df_e - 1.0) / yf;
-        validation::require_finite_f64(par, "deposit par rate")
+        let par = validation::require_finite_f64(par, "deposit par rate")?;
+
+        let mut repriced = deposit.clone();
+        repriced.fixed_rate = Some(finstack_quant_core::decimal::f64_to_decimal(par)?);
+        let residual = repriced.npv_raw(&context.curves, context.as_of)?;
+        let scale = deposit.notional.amount().abs().max(1.0);
+        if !residual.is_finite() || residual.abs() > 1e-8 * scale {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Deposit '{}' par_rate {par} failed repricing residual check: {residual}",
+                deposit.id
+            )));
+        }
+
+        Ok(par)
     }
 }

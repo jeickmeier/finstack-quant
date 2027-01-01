@@ -24,7 +24,6 @@ use finstack_quant_models::volatility::sabr::SabrParameters;
 use finstack_quant_valuations_core::impl_instrument_base;
 use finstack_quant_valuations_core::instruments::PayReceive;
 use finstack_quant_valuations_core::instruments::pricing::volatility::validate_sigma;
-use finstack_quant_valuations_core::instruments::pricing_overrides::VolSurfaceExtrapolation;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 
@@ -1064,12 +1063,7 @@ impl Swaption {
                     tenor: Some(self.underlying_tenor_years()?),
                     strike,
                     convention,
-                    clamp: !matches!(
-                        self.instrument_pricing_overrides
-                            .model_config
-                            .vol_surface_extrapolation,
-                        VolSurfaceExtrapolation::Error
-                    ),
+                    clamp: false,
                     required_cube_clock,
                 },
             )?

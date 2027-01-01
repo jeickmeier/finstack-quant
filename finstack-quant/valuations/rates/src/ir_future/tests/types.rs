@@ -201,8 +201,10 @@ fn fixed_convexity_metric_matches_partially_fixed_mark_adjustment() {
         .period_end_opt(Some(date!(2025 - 01 - 07)))
         .day_count(DayCount::Act360)
         .contract_specs(FutureContractSpecs {
+            face_value: 1_000_000.0,
+            tick_size: 0.0025,
+            delivery_months: 3,
             convexity_adjustment: Some(0.001),
-            ..FutureContractSpecs::default()
         })
         .discount_curve_id(CurveId::new("USD-OIS"))
         .forward_curve_id(CurveId::new("USD-SOFR"))
@@ -327,7 +329,12 @@ fn quoted_overnight_future_without_hw1f_computes_dv01_without_crashing() {
         .period_start_opt(Some(date!(2025 - 03 - 19)))
         .period_end_opt(Some(date!(2025 - 06 - 18)))
         .day_count(DayCount::Act360)
-        .contract_specs(FutureContractSpecs::CME_SR3)
+        .contract_specs(FutureContractSpecs {
+            face_value: 1_000_000.0,
+            tick_size: 0.0025,
+            delivery_months: 3,
+            convexity_adjustment: None,
+        })
         .discount_curve_id(CurveId::new("USD-OIS"))
         .forward_curve_id(CurveId::new("USD-OIS"))
         .compounding(FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 })

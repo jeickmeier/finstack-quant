@@ -57,8 +57,9 @@ fn test_zero_face_value() {
 
     let specs = FutureContractSpecs {
         face_value: 0.0,
+        tick_size: 0.0025,
+        delivery_months: 3,
         convexity_adjustment: Some(0.0),
-        ..FutureContractSpecs::default()
     };
 
     let mut future = create_standard_future(start, end);

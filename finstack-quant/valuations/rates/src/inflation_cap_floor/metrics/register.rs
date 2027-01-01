@@ -79,7 +79,8 @@ impl MetricCalculator for VegaCalculator {
                 let pv_down = context.reprice_instrument_raw(&bumped, &context.curves, as_of)?;
                 return Ok((pv_up - pv_down) / (2.0 * denom_points));
             }
-            return Ok((pv_up - context.base_value.amount()) / denom_points);
+            let base_pv = context.reprice_raw(&context.curves, as_of)?;
+            return Ok((pv_up - base_pv) / denom_points);
         }
 
         // Bump vol surface up
@@ -104,6 +105,7 @@ impl MetricCalculator for VegaCalculator {
             let pv_down = context.reprice_raw(&curves_down, as_of)?;
             return Ok((pv_up - pv_down) / (2.0 * denom_points));
         }
-        Ok((pv_up - context.base_value.amount()) / denom_points)
+        let base_pv = context.reprice_raw(&context.curves, as_of)?;
+        Ok((pv_up - base_pv) / denom_points)
     }
 }

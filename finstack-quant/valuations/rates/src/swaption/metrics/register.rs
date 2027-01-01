@@ -2,7 +2,7 @@
 
 use super::{
     BermudanDeltaCalculator, BermudanDv01Calculator, BermudanGammaCalculator,
-    BermudanVegaCalculator, DeltaCalculator, GammaCalculator, ImpliedVolCalculator, VegaCalculator,
+    BermudanVegaCalculator, DeltaCalculator, GammaCalculator, VegaCalculator,
 };
 use finstack_quant_valuations_core::metrics::MetricRegistry;
 
@@ -20,13 +20,10 @@ pub(crate) fn register_swaption_metrics(
             (Vega, VegaCalculator),
             (HwSigmaVega, super::vega::HwSigmaVegaCalculator),
             (Dv01, crate::rate_bucketed_dv01::RateDv01::direct_parallel()),
-            // Rho bumps ONLY the discount/funding curve (holding the forward swap
-            // rate fixed) — this is the correct option rho definition.  Using
-            // `parallel_combined()` would also move the forward curve, conflating
-            // discounting sensitivity with delta and producing the wrong sign for
-            // receiver swaptions and wrong magnitude for payers.
-            (Rho, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_discount_only())),
-            (ImpliedVol, ImpliedVolCalculator),
+            (Pv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(
+                finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_per_curve()
+                    .with_series_id(finstack_quant_valuations_core::metrics::MetricId::Pv01),
+            )),
             (BucketedDv01, crate::rate_bucketed_dv01::RateDv01::direct_bucketed()),
         ]
     }

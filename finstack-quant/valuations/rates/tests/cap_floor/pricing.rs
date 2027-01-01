@@ -29,7 +29,7 @@ fn build_flat_vol_surface(vol: f64, _base_date: Date, vol_surface_id: &str) -> V
         .secondary_axis(VolSurfaceAxis::Strike)
         .quote_type(VolQuoteType::BlackLognormal)
         .interpolation_mode(VolInterpolationMode::Vol)
-        .expiries(&[0.25, 1.0, 5.0, 10.0])
+        .expiries(&[0.001, 1.0, 5.0, 10.0])
         .secondary_values(&[0.01, 0.03, 0.05, 0.07, 0.10])
         .row(&[vol, vol, vol, vol, vol])
         .row(&[vol, vol, vol, vol, vol])

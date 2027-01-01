@@ -32,7 +32,6 @@ pub(crate) fn register_cap_floor_metrics(
                     .with_series_id(finstack_quant_valuations_core::metrics::MetricId::Pv01),
             )),
             (Theta, super::theta::ThetaCalculator),
-            (ImpliedVol, super::implied_vol::ImpliedVolCalculator),
             (ForwardPv01, ForwardPv01Calculator),
             (BucketedDv01, crate::rate_bucketed_dv01::RateDv01::direct_bucketed()),
         ]

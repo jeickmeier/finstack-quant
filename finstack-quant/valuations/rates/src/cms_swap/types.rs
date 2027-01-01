@@ -995,7 +995,13 @@ impl finstack_quant_cashflows::CashflowScheduleSource for CmsSwap {
         as_of: Date,
     ) -> finstack_quant_core::Result<CashFlowSchedule> {
         use finstack_quant_valuations_core::instruments::Instrument;
-        self.raw_cashflow_schedule_for_model(market, as_of, self.default_model(), None)
+        use finstack_quant_valuations_core::pricer::ModelKey;
+        let model = if self.replication_support.is_some() {
+            ModelKey::StaticReplication
+        } else {
+            self.default_model()
+        };
+        self.raw_cashflow_schedule_for_model(market, as_of, model, self.replication_support)
     }
 }
 
@@ -1067,7 +1073,7 @@ mod tests {
             .expect("insert market curve")
             .insert_surface(flat_vol_surface(
                 "USD-CMS10Y-VOL",
-                &[0.25, 1.0],
+                &[0.001, 1.0],
                 &[0.03, 0.05],
                 0.20,
                 None,
@@ -1120,7 +1126,7 @@ mod tests {
         use finstack_quant_core::types::CurveId;
 
         let strikes = vec![0.005, 0.02, 0.03, 0.04, 0.06, 0.10];
-        let expiries = vec![0.25, 1.0, 2.0, 5.0, 15.0];
+        let expiries = vec![0.001, 1.0, 2.0, 5.0, 15.0];
         let mut builder = VolSurface::builder(CurveId::new("USD-CMS10Y-VOL"))
             .secondary_axis(VolSurfaceAxis::Strike)
             .quote_type(VolQuoteType::BlackLognormal)

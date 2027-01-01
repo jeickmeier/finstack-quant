@@ -5,19 +5,7 @@ use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::MetricId;
 
 #[test]
-fn test_dv01_vs_rho_relationship() {
-    // DV01 and Rho are intentionally different sensitivities for a swaption:
-    //
-    // * DV01 bumps BOTH the discount and forward curves (combined rate move).
-    //   For a swaption it is dominated by the delta component (forward swap rate
-    //   sensitivity) and is a large number.
-    //
-    // * Rho bumps ONLY the discount/funding curve, holding the forward swap rate
-    //   (and vol) fixed.  This is the pure discounting sensitivity and is much
-    //   smaller — roughly option_pv * time_to_expiry * notional per bp.
-    //
-    // The two must NOT be approximately equal; if they were, it would indicate
-    // that Rho is incorrectly wired to bump the forward curve as well.
+fn test_dv01_vs_discount_pv01_relationship() {
     let (as_of, expiry, swap_start, swap_end) = standard_dates();
     let swaption = create_standard_payer_swaption(expiry, swap_start, swap_end, 0.05);
     let market = create_flat_market(as_of, 0.05, 0.30);
@@ -26,26 +14,20 @@ fn test_dv01_vs_rho_relationship() {
         .price_with_metrics(
             &market,
             as_of,
-            &[MetricId::Dv01, MetricId::Rho],
+            &[MetricId::Dv01, MetricId::Pv01],
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
         .unwrap();
 
-    let dv01 = *result.get_measures().get("dv01").unwrap();
-    let rho = *result.get_measures().get("rho").unwrap();
+    let dv01 = result.get_measures()["dv01"];
+    let disc_pv01 = result.get_measures()["pv01::USD_OIS"];
 
-    // Both should be finite.
     assert!(dv01.is_finite(), "DV01 should be finite");
-    assert!(rho.is_finite(), "Rho should be finite");
+    assert!(disc_pv01.is_finite(), "Discount PV01 should be finite");
 
-    // Rho (discount-only) must be strictly smaller in magnitude than DV01
-    // (combined), because the forward curve drives the dominant sensitivity for
-    // a swaption.  A rough sanity bound: |rho| < 0.1 * |dv01|.
     assert!(
-        rho.abs() < dv01.abs() * 0.5,
-        "Rho (discount-only, {rho:.4}) should be substantially smaller than DV01 \
-         (combined, {dv01:.4}); if they are equal, Rho is incorrectly bumping the \
-         forward curve"
+        disc_pv01.abs() < dv01.abs() * 0.5,
+        "Discount PV01 ({disc_pv01:.4}) should be substantially smaller than DV01 (combined, {dv01:.4})"
     );
 }
 

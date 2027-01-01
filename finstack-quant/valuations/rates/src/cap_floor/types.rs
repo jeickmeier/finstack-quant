@@ -1055,7 +1055,102 @@ impl CapFloor {
             controls.get_price_abs_tol() / weight,
             controls.get_price_rel_tol(),
         )?;
-        implied_vol(&model, unit_price, &unit_controls)
+        let sigma = implied_vol(&model, unit_price, &unit_controls)?;
+
+        // Independent currency-level gross PV and OTM time-value repricing gate (Rec 06 Cl. 9).
+        let (repriced_gross, repriced_otm) = {
+            let gross_quote = crate::vol_resolution::ResolvedVolatility {
+                sigma,
+                convention: match self.vol_type {
+                    CapFloorVolType::Normal => {
+                        finstack_quant_models::volatility::VolatilityConvention::Normal
+                    }
+                    CapFloorVolType::Lognormal => {
+                        finstack_quant_models::volatility::VolatilityConvention::Lognormal
+                    }
+                    CapFloorVolType::ShiftedLognormal => {
+                        finstack_quant_models::volatility::VolatilityConvention::ShiftedLognormal {
+                            shift: self.resolved_vol_shift(),
+                        }
+                    }
+                },
+            };
+            let gross = crate::cap_floor::pricing::pricer::price_caplet_quote_raw(
+                crate::cap_floor::pricing::CapletFloorletInputs {
+                    is_cap: is_call,
+                    notional: self.notional.amount(),
+                    strike,
+                    forward,
+                    discount_factor: resolved_inputs.discount_factor,
+                    sigma,
+                    time_to_fixing: t,
+                    accrual_year_fraction: projection.accrual_year_fraction,
+                    currency: self.notional.currency(),
+                },
+                gross_quote,
+            )?;
+            let otm = crate::cap_floor::pricing::pricer::price_caplet_quote_raw(
+                crate::cap_floor::pricing::CapletFloorletInputs {
+                    is_cap: !is_call,
+                    notional: self.notional.amount(),
+                    strike,
+                    forward,
+                    discount_factor: resolved_inputs.discount_factor,
+                    sigma,
+                    time_to_fixing: t,
+                    accrual_year_fraction: projection.accrual_year_fraction,
+                    currency: self.notional.currency(),
+                },
+                gross_quote,
+            )?;
+            let (gross_tv, otm_tv) = if is_call {
+                let intrinsic = (forward - strike).max(0.0) * weight;
+                let otm_target = price - (forward - strike) * weight;
+                (gross - intrinsic, otm - otm_target)
+            } else {
+                let intrinsic = (strike - forward).max(0.0) * weight;
+                let otm_target = price - (strike - forward) * weight;
+                (gross - intrinsic, otm - otm_target)
+            };
+            (
+                gross - price,
+                if is_call && forward > strike || !is_call && strike > forward {
+                    otm_tv
+                } else {
+                    gross_tv
+                        - (price
+                            - if is_call {
+                                (forward - strike).max(0.0) * weight
+                            } else {
+                                (strike - forward).max(0.0) * weight
+                            })
+                },
+            )
+        };
+        let gross_tol = controls
+            .get_price_abs_tol()
+            .max(controls.get_price_rel_tol() * price.abs());
+        let otm_target_abs = if is_call {
+            price - (forward - strike).max(0.0) * weight
+        } else {
+            price - (strike - forward).max(0.0) * weight
+        };
+        let otm_tol = controls
+            .get_price_abs_tol()
+            .max(controls.get_price_rel_tol() * otm_target_abs.abs());
+        if !repriced_gross.is_finite() || repriced_gross.abs() > gross_tol {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "CapFloor '{}' implied_vol {sigma} failed gross PV repricing gate: residual={repriced_gross}, tol={gross_tol}",
+                self.id
+            )));
+        }
+        if !repriced_otm.is_finite() || repriced_otm.abs() > otm_tol {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "CapFloor '{}' implied_vol {sigma} failed OTM time-value repricing gate: residual={repriced_otm}, tol={otm_tol}",
+                self.id
+            )));
+        }
+        Ok(sigma)
     }
 }
 

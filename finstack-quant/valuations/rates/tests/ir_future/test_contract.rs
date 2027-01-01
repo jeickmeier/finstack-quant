@@ -27,9 +27,9 @@ fn market_dependencies_include_optional_convexity_volatility() {
 }
 
 #[test]
-fn ir_future_defaults_dates_from_last_trading_date_and_contract_specs() {
-    let irf = InterestRateFuture::builder()
-        .id(InstrumentId::new("IRF-DEFAULT-DATES"))
+fn ir_future_rejects_missing_explicit_dates() {
+    let err = InterestRateFuture::builder()
+        .id(InstrumentId::new("IRF-MISSING-DATES"))
         .terms(listed_terms(
             1.0,
             date!(2025 - 03 - 17),
@@ -37,20 +37,21 @@ fn ir_future_defaults_dates_from_last_trading_date_and_contract_specs() {
             Position::Long,
         ))
         .day_count(DayCount::Act360)
-        .contract_specs(FutureContractSpecs::default())
+        .contract_specs(FutureContractSpecs {
+            face_value: 1_000_000.0,
+            tick_size: 0.0025,
+            delivery_months: 3,
+            convexity_adjustment: None,
+        })
         .discount_curve_id(CurveId::new("USD-OIS"))
         .forward_curve_id(CurveId::new("USD-SOFR-3M"))
+        .index_id_opt(Some("USD-SOFR-3M".into()))
         .compounding(FloatingLegCompounding::Simple)
         .attributes(Attributes::new())
         .build()
-        .expect("build");
+        .expect_err("missing explicit dates must be rejected");
 
-    assert_eq!(irf.fixing_date, None);
-    assert_eq!(irf.period_start, None);
-    assert_eq!(irf.period_end, None);
-    let (_fixing, period_start, period_end) = irf.resolve_dates().expect("resolve dates");
-    assert_eq!(period_start, date!(2025 - 03 - 19));
-    assert_eq!(period_end, date!(2025 - 06 - 19));
+    assert!(err.to_string().contains("fixing_date"), "{err}");
 }
 
 #[test]
@@ -67,9 +68,15 @@ fn ir_future_respects_explicit_date_overrides() {
         .period_start_opt(Some(date!(2025 - 03 - 20)))
         .period_end_opt(Some(date!(2025 - 06 - 20)))
         .day_count(DayCount::Act360)
-        .contract_specs(FutureContractSpecs::default())
+        .contract_specs(FutureContractSpecs {
+            face_value: 1_000_000.0,
+            tick_size: 0.0025,
+            delivery_months: 3,
+            convexity_adjustment: None,
+        })
         .discount_curve_id(CurveId::new("USD-OIS"))
         .forward_curve_id(CurveId::new("USD-SOFR-3M"))
+        .index_id_opt(Some("USD-SOFR-3M".into()))
         .compounding(FloatingLegCompounding::Simple)
         .attributes(Attributes::new())
         .build()
@@ -110,26 +117,35 @@ fn in_arrears_future_uses_official_settlement_after_last_trading_date() {
 }
 
 #[test]
-fn future_contract_specs_default_is_infallible_and_matches_registry() {
-    // `Default` must never panic; it returns hardcoded CME:SR3 constants.
-    let specs = FutureContractSpecs::default();
-    assert_eq!(specs.face_value, 1_000_000.0);
-    assert_eq!(specs.tick_size, 0.0025);
-    assert_eq!(specs.delivery_months, 3);
-    assert_eq!(specs.convexity_adjustment, None);
-
-    // Hardcoded constants must stay in sync with the embedded registry.
-    let conventions = finstack_quant_valuations_core::market::conventions::ConventionRegistry::try_global()
-        .and_then(|registry| {
-            registry.require_ir_future(
-                &finstack_quant_valuations_core::market::conventions::ids::IrFutureContractId::new("CME:SR3"),
-            )
+fn ir_future_rejects_missing_explicit_index_id() {
+    let irf = InterestRateFuture::builder()
+        .id(InstrumentId::new("IRF-MISSING-INDEX"))
+        .terms(listed_terms(
+            1.0,
+            date!(2025 - 03 - 17),
+            95.50,
+            Position::Long,
+        ))
+        .fixing_date_opt(Some(date!(2025 - 03 - 17)))
+        .period_start_opt(Some(date!(2025 - 03 - 19)))
+        .period_end_opt(Some(date!(2025 - 06 - 18)))
+        .day_count(DayCount::Act360)
+        .contract_specs(FutureContractSpecs {
+            face_value: 1_000_000.0,
+            tick_size: 0.0025,
+            delivery_months: 3,
+            convexity_adjustment: Some(0.0),
         })
-        .expect("embedded registry should contain CME:SR3");
-    assert_eq!(specs.face_value, conventions.face_value);
-    assert_eq!(specs.tick_size, conventions.tick_size);
-    assert_eq!(specs.delivery_months, conventions.delivery_months);
-    assert_eq!(specs.convexity_adjustment, conventions.convexity_adjustment);
+        .discount_curve_id(CurveId::new("USD-OIS"))
+        .forward_curve_id(CurveId::new("USD-SOFR-3M"))
+        .compounding(FloatingLegCompounding::Simple)
+        .attributes(Attributes::new())
+        .build()
+        .expect("build");
+    let err = irf
+        .model_settlement_rate(&MarketContext::new(), date!(2025 - 03 - 01))
+        .expect_err("curve-ID fixing fallback is retired");
+    assert!(err.to_string().contains("index_id"), "{err}");
 }
 
 #[test]
@@ -147,11 +163,14 @@ fn ir_future_rejects_pre_curve_or_straddling_projection_period() {
         .period_end_opt(Some(date!(2025 - 04 - 17)))
         .day_count(DayCount::Act360)
         .contract_specs(FutureContractSpecs {
+            face_value: 1_000_000.0,
+            tick_size: 0.0025,
+            delivery_months: 3,
             convexity_adjustment: Some(0.0),
-            ..FutureContractSpecs::default()
         })
         .discount_curve_id(CurveId::new("USD-OIS"))
         .forward_curve_id(CurveId::new("USD-SOFR-3M"))
+        .index_id_opt(Some("USD-SOFR-3M".into()))
         .compounding(FloatingLegCompounding::Simple)
         .attributes(Attributes::new())
         .build()

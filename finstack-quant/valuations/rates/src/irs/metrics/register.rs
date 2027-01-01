@@ -64,6 +64,19 @@ impl MetricCalculator for ParRateCalculator {
                 "Par rate calculation produced non-finite value ({par_rate}) for annuity {annuity:.2e}."
             )));
         }
+
+        // Verify represented replacement fixed rate against the already-built
+        // fixed-leg annuity (avoids rebuilding the fixed schedule a second time).
+        let represented_rate = finstack_quant_core::decimal::f64_to_decimal(par_rate)?;
+        let pv_fixed = represented_rate.as_f64() * irs.notional.amount() * annuity;
+        let residual = pv_fixed - pv_float;
+        let scale = irs.notional.amount().abs().max(1.0);
+        if !residual.is_finite() || residual.abs() > 1e-8 * scale {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "IRS '{}' par_rate {par_rate} failed repricing residual check: {residual}",
+                irs.id
+            )));
+        }
         Ok(par_rate)
     }
 }

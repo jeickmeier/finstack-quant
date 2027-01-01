@@ -166,12 +166,12 @@ impl CmsOptionPricer {
             //    convexity-adjusted across strikes — and disagrees with the
             //    static-replication pricer, which already uses σ(F). See
             //    Hagan (2003) and `replication_pricer.rs`.
-            let strike_vol = finstack_quant_models::volatility::get_surface_vol_clamped(
+            let strike_vol = finstack_quant_models::volatility::get_surface_vol(
                 &vol_surface,
                 time_to_fixing.max(0.0),
                 strike,
             )?;
-            let atm_vol = finstack_quant_models::volatility::get_surface_vol_clamped(
+            let atm_vol = finstack_quant_models::volatility::get_surface_vol(
                 &vol_surface,
                 time_to_fixing.max(0.0),
                 forward_swap_rate,

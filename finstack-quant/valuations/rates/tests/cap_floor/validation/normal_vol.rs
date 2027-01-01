@@ -50,7 +50,7 @@ fn flat_normal_vol_surface(sigma: f64, id: &str) -> VolSurface {
         .secondary_axis(VolSurfaceAxis::Strike)
         .quote_type(VolQuoteType::Normal)
         .interpolation_mode(VolInterpolationMode::Vol)
-        .expiries(&[0.25, 0.5, 1.0, 2.0])
+        .expiries(&[0.001, 0.5, 1.0, 2.0])
         .secondary_values(&[-0.02, -0.01, 0.0, 0.01, 0.02])
         .row(&[sigma, sigma, sigma, sigma, sigma])
         .row(&[sigma, sigma, sigma, sigma, sigma])

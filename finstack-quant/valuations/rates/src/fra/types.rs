@@ -218,15 +218,18 @@ impl ForwardRateAgreement {
         if let Some(date) = self.fixing_date {
             return Ok(date);
         }
+        let fixing_bdc = self.fixing_business_day_convention.ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "FRA '{}' requires an explicit fixing_business_day_convention when fixing_date is omitted",
+                self.id
+            ))
+        })?;
         let calendar = self.resolved_fixing_calendar_id()?;
         let fixing = term_reset_date(
             self.benchmark_index_id(),
             self.start_date,
             self.reset_lag_days,
-            Some(
-                self.fixing_business_day_convention
-                    .unwrap_or(BusinessDayConvention::ModifiedFollowing),
-            ),
+            Some(fixing_bdc),
             Some(calendar.as_str()),
         )?;
         validation::require_with(fixing <= self.start_date, || {

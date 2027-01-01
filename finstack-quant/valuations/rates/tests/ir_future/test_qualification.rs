@@ -47,11 +47,14 @@ fn early_term_fixing_hw_convexity_matches_offline_reference_not_accrual_start() 
         .period_end(end)
         .day_count(DayCount::Act360)
         .contract_specs(FutureContractSpecs {
+            face_value: 1_000_000.0,
+            tick_size: 0.0025,
+            delivery_months: 3,
             convexity_adjustment: None,
-            ..FutureContractSpecs::default()
         })
         .discount_curve_id(CurveId::new("USD-OIS"))
         .forward_curve_id(CurveId::new("USD-SOFR-3M"))
+        .index_id(IndexId::new("USD-SOFR-3M"))
         .compounding(FloatingLegCompounding::Simple)
         .attributes(Default::default())
         .build()
@@ -110,8 +113,10 @@ fn compounded_overnight_hw_convexity_rejects_clipped_partial_stochastic_block() 
             .period_end(end)
             .day_count(DayCount::Act360)
             .contract_specs(FutureContractSpecs {
+                face_value: 1_000_000.0,
+                tick_size: 0.0025,
+                delivery_months: 3,
                 convexity_adjustment: None,
-                ..FutureContractSpecs::default()
             })
             .discount_curve_id(CurveId::new("USD-OIS"))
             .forward_curve_id(CurveId::new("USD-OIS"))
@@ -201,8 +206,10 @@ fn saturday_to_tuesday_overnight_fixing_preserves_full_weekend_block() {
             .period_end(end)
             .day_count(DayCount::Act360)
             .contract_specs(FutureContractSpecs {
+                face_value: 1_000_000.0,
+                tick_size: 0.0025,
+                delivery_months: 3,
                 convexity_adjustment: Some(0.0),
-                ..FutureContractSpecs::default()
             })
             .discount_curve_id(CurveId::new("USD-OIS"))
             .forward_curve_id(CurveId::new("USD-SOFR"))
@@ -237,11 +244,14 @@ fn live_quoted_future_dv01_never_clears_quote_or_fails_on_missing_model_data() {
         .period_end(end)
         .day_count(DayCount::Act360)
         .contract_specs(FutureContractSpecs {
+            face_value: 1_000_000.0,
+            tick_size: 0.0025,
+            delivery_months: 3,
             convexity_adjustment: Some(0.0002),
-            ..FutureContractSpecs::default()
         })
         .discount_curve_id(CurveId::new("USD-OIS"))
         .forward_curve_id(CurveId::new("MISSING-FWD"))
+        .index_id(IndexId::new("MISSING-FWD"))
         .compounding(FloatingLegCompounding::Simple)
         .attributes(Default::default())
         .build()
@@ -274,11 +284,14 @@ fn variation_cash_and_option_mapped_vs_discount_dv01_match_rec10_evidence() {
         .period_end(end)
         .day_count(DayCount::Act360)
         .contract_specs(FutureContractSpecs {
+            face_value: 1_000_000.0,
+            tick_size: 0.0025,
+            delivery_months: 3,
             convexity_adjustment: Some(0.0),
-            ..FutureContractSpecs::default()
         })
         .discount_curve_id(CurveId::new("USD-OIS"))
         .forward_curve_id(CurveId::new("USD-OIS"))
+        .index_id(IndexId::new("USD-OIS"))
         .compounding(FloatingLegCompounding::Simple)
         .attributes(Default::default())
         .build()

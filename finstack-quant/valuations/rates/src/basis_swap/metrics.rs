@@ -192,21 +192,6 @@ pub(crate) struct ParSpreadCalculator;
 /// Returns the incremental spread in **basis points** (e.g., 3.0 for 3bp).
 pub(crate) struct IncrementalParSpreadCalculator;
 
-/// Minimum threshold for annuity to prevent division-by-zero.
-///
-/// Chosen to be well below any reasonable annuity value (even a 1-day swap would have
-/// annuity ~0.003) while safely above f64 precision limits (~1e-15). This corresponds
-/// to roughly $1 of discounted accrual on a $1T notional, which is well below any
-/// realistic trading scenario but catches true zeros.
-const MIN_ANNUITY_THRESHOLD: f64 = 1e-12;
-
-/// Minimum threshold for notional to prevent division-by-zero.
-///
-/// Par spread is computed as PV_diff / (notional × annuity). With zero or near-zero
-/// notional, this would produce NaN or Inf. The threshold is set at $0.01 to catch
-/// effectively zero notional while allowing micro-trades for testing purposes.
-const MIN_NOTIONAL_THRESHOLD: f64 = 0.01;
-
 impl MetricCalculator for ParSpreadCalculator {
     fn dependencies(&self) -> &[MetricId] {
         &[MetricId::AnnuityPrimary]
@@ -225,23 +210,18 @@ impl MetricCalculator for ParSpreadCalculator {
                 )
             })?;
 
-        // Guard against zero/near-zero annuity which would cause divide-by-zero
-        if annuity.abs() < MIN_ANNUITY_THRESHOLD {
+        if !annuity.is_finite() || annuity == 0.0 {
             return Err(Error::Validation(format!(
-                "Cannot compute par spread: annuity ({:.2e}) is below minimum threshold ({:.2e})",
-                annuity, MIN_ANNUITY_THRESHOLD
+                "Cannot compute par spread: annuity ({annuity:.2e}) must be finite and non-zero"
             )));
         }
 
         let swap = context.instrument_as::<BasisSwap>()?;
 
-        // Guard against zero/near-zero notional which would cause divide-by-zero
         let notional = swap.notional.amount();
-        if notional.abs() < MIN_NOTIONAL_THRESHOLD {
+        if !notional.is_finite() || notional == 0.0 {
             return Err(Error::Validation(format!(
-                "Cannot compute par spread: notional ({:.2}) is below minimum threshold ({:.2}). \
-                 Zero-notional swaps have undefined par spread.",
-                notional, MIN_NOTIONAL_THRESHOLD
+                "Cannot compute par spread: notional ({notional}) must be finite and non-zero"
             )));
         }
 
@@ -262,8 +242,37 @@ impl MetricCalculator for ParSpreadCalculator {
 
         // Solve for s (decimal). Convert to bp.
         // Formula: par_spread = (PV_reference - PV_primary_no_spread) / (notional × annuity)
-        let s_decimal = (pv_ref - pv_primary_no_spread) / (notional * annuity);
-        Ok(s_decimal * 1e4)
+        let denom = finstack_quant_core::validation::require_finite_f64(
+            notional * annuity,
+            "BasisSwap par_spread denominator",
+        )?;
+        if denom == 0.0 {
+            return Err(Error::Validation(
+                "Cannot compute par spread: notional × annuity underflowed to zero".to_string(),
+            ));
+        }
+        let s_decimal = (pv_ref - pv_primary_no_spread) / denom;
+        let par_spread_bp = finstack_quant_core::validation::require_finite_f64(
+            s_decimal * 1e4,
+            "BasisSwap par_spread_bp",
+        )?;
+
+        // Verify the represented replacement par spread by repricing on the same cash basis.
+        let mut primary_at_par = swap.primary_leg.clone();
+        primary_at_par.spread_bp = finstack_quant_core::decimal::f64_to_decimal(par_spread_bp)?;
+        let pv_primary_at_par = swap
+            .pv_float_leg(&primary_at_par, curves.as_ref(), as_of)?
+            .amount();
+        let residual = pv_primary_at_par - pv_ref;
+        let scale = notional.abs().max(1.0);
+        if !residual.is_finite() || residual.abs() > 1e-8 * scale {
+            return Err(Error::Validation(format!(
+                "BasisSwap '{}' par_spread {par_spread_bp} bp failed repricing residual check: {residual}",
+                swap.id
+            )));
+        }
+
+        Ok(par_spread_bp)
     }
 }
 

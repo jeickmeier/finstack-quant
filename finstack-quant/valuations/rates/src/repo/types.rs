@@ -393,7 +393,8 @@ impl Repo {
         }
 
         let disc_curve = market.get_discount(self.discount_curve_id.as_str())?;
-        let flows = self.get_settlements(market, as_of, as_of, true)?;
+        // Ordinary holder cut excludes same-day cash (Rec 15 Cl. 4).
+        let flows = self.get_settlements(market, as_of, as_of, false)?;
         if flows.is_empty() {
             return Ok(None);
         }
@@ -402,12 +403,12 @@ impl Repo {
 
     /// Compute present value of the repo using curves in the market context.
     ///
-    /// Returns the PV of future cashflows.
+    /// Returns the PV of future cashflows strictly after `as_of`.
     ///
-    /// If `as_of <= start_date`:
+    /// If `as_of < start_date`:
     ///   PV = PV(repayment) - PV(initial_outflow)
     ///
-    /// If `start_date < as_of < maturity`:
+    /// If `start_date <= as_of < maturity`:
     ///   PV = PV(repayment)
     ///
     /// If `as_of >= maturity`:
@@ -437,7 +438,7 @@ impl Repo {
     }
 
     /// Compute unrounded present value of the repo using curves in the market context.
-    fn pv_raw(&self, market: &MarketContext, as_of: Date) -> Result<f64> {
+    pub(crate) fn pv_raw(&self, market: &MarketContext, as_of: Date) -> Result<f64> {
         let Some((disc_curve, flows)) = self.active_discount_inputs(market, as_of)? else {
             return Ok(0.0);
         };
@@ -525,10 +526,9 @@ impl Instrument for Repo {
         false
     }
 
-    fn includes_cashflows_on(&self, as_of: Date) -> Result<bool> {
-        // Funding is due on the adjusted start day. Principal and interest
-        // have settled on the adjusted maturity day.
-        Ok(as_of == self.adjusted_dates()?.0)
+    fn includes_cashflows_on(&self, _as_of: Date) -> Result<bool> {
+        // Ordinary holder cut excludes same-day purchase and repurchase cash (Rec 15 Cl. 4).
+        Ok(false)
     }
 
     impl_instrument_base!(

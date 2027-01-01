@@ -39,7 +39,7 @@ pub(crate) fn resolve_caplet_volatility(
             tenor: None,
             strike,
             convention,
-            clamp: true,
+            clamp: false,
             required_cube_clock: None,
         },
     )

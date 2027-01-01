@@ -1,7 +1,6 @@
 //! Metric registration and calculators.
 
 use finstack_quant_core::Result;
-use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::MetricCalculator;
 use finstack_quant_valuations_core::metrics::MetricContext;
 use finstack_quant_valuations_core::metrics::MetricId;
@@ -25,6 +24,8 @@ pub(crate) fn register_repo_metrics(
             (CollateralCoverage, CollateralCoverageCalculator),
             (RepoInterest, RepoInterestCalculator),
             (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined())),
+            (Pv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_per_curve()
+                .with_series_id(MetricId::Pv01))),
             (FundingRisk, FundingRiskCalculator),
             (EffectiveRate, EffectiveRateCalculator),
             (TimeToMaturity, TimeToMaturityCalculator),
@@ -112,7 +113,7 @@ impl MetricCalculator for CollateralValueCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let repo = context.instrument_as::<crate::repo::Repo>()?;
         let collateral_value = repo.collateral.market_value(&context.curves)?;
-        Ok(collateral_value.amount())
+        require_collateral_in_cash_currency(repo, context, collateral_value.amount())
     }
 }
 
@@ -141,13 +142,13 @@ pub(crate) struct FundingRiskCalculator;
 impl MetricCalculator for FundingRiskCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let repo = context.instrument_as::<crate::repo::Repo>()?;
-        let base_pv = repo.value(&context.curves, context.as_of)?.amount();
+        let base_pv = repo.pv_raw(&context.curves, context.as_of)?;
         let mut repo_bumped = repo.clone();
         repo_bumped.repo_rate +=
             Decimal::try_from(finstack_quant_core::math::units::ONE_BASIS_POINT)
                 .map_err(|_| finstack_quant_core::InputError::ConversionOverflow)?;
-        let bumped_pv = repo_bumped.value(&context.curves, context.as_of)?.amount();
-        // dPV/dy convention: ΔPV for a +1bp bump (NOT the negated change).
+        let bumped_pv = repo_bumped.pv_raw(&context.curves, context.as_of)?;
+        // dPV/dy convention: signed raw ΔPV for a +1bp bump (Rec 15 Cl. 7).
         Ok(bumped_pv - base_pv)
     }
 }

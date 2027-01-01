@@ -69,8 +69,10 @@ fn test_convexity_impact() {
 
     // Case 1: Explicit Zero
     let specs_zero_ca = FutureContractSpecs {
+        face_value: 1_000_000.0,
+        tick_size: 0.0025,
+        delivery_months: 3,
         convexity_adjustment: Some(0.0),
-        ..FutureContractSpecs::default()
     };
     let mut with_zero_ca = create_standard_future(start, end);
     with_zero_ca.contract_specs = specs_zero_ca;
@@ -78,8 +80,10 @@ fn test_convexity_impact() {
 
     // Case 2: Explicit Positive Adjustment
     let specs_pos_ca = FutureContractSpecs {
+        face_value: 1_000_000.0,
+        tick_size: 0.0025,
+        delivery_months: 3,
         convexity_adjustment: Some(0.0050), // 50bps
-        ..FutureContractSpecs::default()
     };
     let mut with_pos_ca = create_standard_future(start, end);
     with_pos_ca.contract_specs = specs_pos_ca;
@@ -97,14 +101,18 @@ fn test_convexity_adjustment_sign() {
 
     // Positive convexity adjustment (typical for futures)
     let positive_ca = FutureContractSpecs {
+        face_value: 1_000_000.0,
+        tick_size: 0.0025,
+        delivery_months: 3,
         convexity_adjustment: Some(0.0010),
-        ..FutureContractSpecs::default()
     };
 
     // Negative convexity adjustment (unusual, but test it)
     let negative_ca = FutureContractSpecs {
+        face_value: 1_000_000.0,
+        tick_size: 0.0025,
+        delivery_months: 3,
         convexity_adjustment: Some(-0.0010),
-        ..FutureContractSpecs::default()
     };
 
     let mut fut_pos = create_standard_future(start, end);
@@ -129,8 +137,10 @@ fn test_large_convexity_adjustment() {
     let market = build_standard_market(as_of, 0.05);
 
     let large_ca = FutureContractSpecs {
+        face_value: 1_000_000.0,
+        tick_size: 0.0025,
+        delivery_months: 3,
         convexity_adjustment: Some(0.02), // 200 bp - unrealistically large
-        ..FutureContractSpecs::default()
     };
 
     let mut future = create_standard_future(start, end);

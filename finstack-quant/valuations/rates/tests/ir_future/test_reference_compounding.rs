@@ -34,8 +34,10 @@ fn overnight_future(
         .period_end(end)
         .day_count(day_count)
         .contract_specs(FutureContractSpecs {
+            face_value: 1_000_000.0,
+            tick_size: 0.0025,
+            delivery_months: 3,
             convexity_adjustment: Some(0.0),
-            ..FutureContractSpecs::default()
         })
         .discount_curve_id("UNUSED-DISCOUNT".into())
         .forward_curve_id(curve_id.into())

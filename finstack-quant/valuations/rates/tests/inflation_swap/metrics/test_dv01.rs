@@ -31,9 +31,7 @@ fn test_dv01_positive_for_positive_pv_swap() {
         .lag(InflationLag::months(3))
         .interpolation(SeriesInterpolation::Linear)
         .attributes(Default::default())
-        .business_day_convention(
-            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
         .build()
         .unwrap();
 
@@ -79,9 +77,7 @@ fn test_dv01_scales_with_time_to_maturity() {
             .lag(InflationLag::months(3))
             .interpolation(SeriesInterpolation::Linear)
             .attributes(Default::default())
-            .business_day_convention(
-                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-            )
+            .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
             .build()
             .unwrap();
 
@@ -130,9 +126,7 @@ fn test_dv01_scales_with_notional() {
         .lag(InflationLag::months(3))
         .interpolation(SeriesInterpolation::Linear)
         .attributes(Default::default())
-        .business_day_convention(
-            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
         .build()
         .unwrap();
 
@@ -150,9 +144,7 @@ fn test_dv01_scales_with_notional() {
         .lag(InflationLag::months(3))
         .interpolation(SeriesInterpolation::Linear)
         .attributes(Default::default())
-        .business_day_convention(
-            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
         .build()
         .unwrap();
 
@@ -200,9 +192,7 @@ fn test_dv01_zero_for_matured_swap() {
         .lag(InflationLag::months(3))
         .interpolation(SeriesInterpolation::Linear)
         .attributes(Default::default())
-        .business_day_convention(
-            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
         .build()
         .unwrap();
 
@@ -242,9 +232,7 @@ fn test_dv01_reasonable_magnitude() {
         .lag(InflationLag::months(3))
         .interpolation(SeriesInterpolation::Linear)
         .attributes(Default::default())
-        .business_day_convention(
-            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
         .build()
         .unwrap();
 

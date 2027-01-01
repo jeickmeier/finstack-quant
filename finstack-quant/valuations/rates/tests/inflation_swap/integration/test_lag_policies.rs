@@ -43,9 +43,7 @@ fn test_missing_lag_is_not_inherited_from_sources() {
         .side(PayReceive::Pay)
         .interpolation(SeriesInterpolation::Linear)
         .attributes(Default::default())
-        .business_day_convention(
-            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
         .build()
         .unwrap();
 
@@ -64,9 +62,7 @@ fn test_missing_lag_is_not_inherited_from_sources() {
         .lag(InflationLag::None)
         .interpolation(SeriesInterpolation::Linear)
         .attributes(Default::default())
-        .business_day_convention(
-            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
         .build()
         .unwrap();
 
@@ -110,9 +106,7 @@ fn test_different_lag_durations() {
             })
             .interpolation(SeriesInterpolation::Linear)
             .attributes(Default::default())
-            .business_day_convention(
-                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-            )
+            .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
             .build()
             .unwrap();
 
@@ -160,9 +154,7 @@ fn test_lag_in_days_vs_months() {
         .lag(InflationLag::months(3))
         .interpolation(SeriesInterpolation::Linear)
         .attributes(Default::default())
-        .business_day_convention(
-            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
         .build()
         .unwrap();
 
@@ -180,9 +172,7 @@ fn test_lag_in_days_vs_months() {
         .lag(InflationLag::days(90))
         .interpolation(SeriesInterpolation::Linear)
         .attributes(Default::default())
-        .business_day_convention(
-            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
         .build()
         .unwrap();
 
@@ -228,9 +218,7 @@ fn test_historical_observation_requires_fixing_or_explicit_contract_base() {
         .lag(InflationLag::None)
         .interpolation(SeriesInterpolation::Linear)
         .attributes(Default::default())
-        .business_day_convention(
-            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
         .build()
         .unwrap();
 

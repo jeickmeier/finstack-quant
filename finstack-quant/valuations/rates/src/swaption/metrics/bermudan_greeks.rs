@@ -229,13 +229,18 @@ impl MetricCalculator for BermudanGammaCalculator {
             return Ok(0.0);
         }
 
-        let bump_bp = self.bump_bp.abs();
+        let bump_bp = context
+            .get_metric_pricing_overrides()
+            .and_then(|o| o.bump_config.rate_bump_bp)
+            .unwrap_or(self.bump_bp)
+            .abs();
         let bump = bump_bp / 10000.0;
         if bump <= 0.0 {
             return Ok(0.0);
         }
 
-        let base_price = context.base_value.amount();
+        // Rec 08 / Rec 09 cl. 10: center MUST be a raw reprice, never rounded base_value.
+        let base_price = context.reprice_raw(&context.curves, context.as_of)?;
         let (price_up, price_dn) = price_bumped_pair(swaption, context, bump_bp)?;
         Ok((price_up - 2.0 * base_price + price_dn) / (bump * bump))
     }

@@ -103,7 +103,7 @@ fn build_realistic_vol_surface(_base_date: Date) -> VolSurface {
         .secondary_axis(VolSurfaceAxis::Strike)
         .quote_type(VolQuoteType::BlackLognormal)
         .interpolation_mode(VolInterpolationMode::Vol)
-        .expiries(&[0.25, 1.0, 2.0, 5.0, 10.0])
+        .expiries(&[0.001, 1.0, 2.0, 5.0, 10.0])
         .secondary_values(&[0.02, 0.04, 0.05, 0.06, 0.08]) // 2%, 4%, 5%, 6%, 8%
         .row(&[0.40, 0.35, 0.30, 0.32, 0.38]) // 3M: vol smile
         .row(&[0.35, 0.30, 0.25, 0.28, 0.33]) // 1Y

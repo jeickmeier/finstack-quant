@@ -385,10 +385,66 @@ impl finstack_quant_cashflows::CashflowScheduleSource for CmsOption {
         use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
         use finstack_quant_core::dates::{DayCount, DayCountContext};
         use finstack_quant_core::market_data::surfaces::{VolQuoteType, VolSurfaceAxis};
+        use finstack_quant_core::market_data::traits::Discounting;
         use finstack_quant_core::money::Money;
         use finstack_quant_models::closed_form::black76_price;
 
         self.validate()?;
+        if let Some(support) = self.replication_support {
+            let discount_curve = curves.get_discount(self.discount_curve_id.as_ref())?;
+            let exports =
+                crate::cms_option::replication_pricer::CmsReplicationPricer::export_periods(
+                    self,
+                    curves,
+                    as_of,
+                    Some(support),
+                )?;
+            let mut flows = Vec::with_capacity(exports.len());
+            for export in exports {
+                let (projected_rate, expected_payoff) = if export.is_observed_fixing {
+                    let rate = export.observed_rate.ok_or_else(|| {
+                        finstack_quant_core::Error::Validation(
+                            "observed CMS option export missing observed_rate".into(),
+                        )
+                    })?;
+                    let payoff = self.option_type.intrinsic(rate, self.strike_f64()?)
+                        * export.accrual_fraction
+                        * self.notional.amount();
+                    (Some(rate), payoff)
+                } else {
+                    let report = export.report.ok_or_else(|| {
+                        finstack_quant_core::Error::Validation(
+                            "live CMS replication export missing report".into(),
+                        )
+                    })?;
+                    let df = discount_curve
+                        .as_ref()
+                        .df_between_dates(as_of, export.payment_date)?;
+                    let payoff = if df > 0.0 {
+                        export.present_value / df
+                    } else {
+                        0.0
+                    };
+                    (Some(report.payment_mean), payoff)
+                };
+                flows.push(
+                    CashFlowParams::new(
+                        export.payment_date,
+                        Some(export.fixing_date),
+                        Money::from_model_value(expected_payoff, self.notional.currency())?,
+                        CFKind::Floating,
+                        export.accrual_fraction,
+                        projected_rate,
+                    )
+                    .build()?,
+                );
+            }
+            return CashFlowSchedule::from_flows(
+                flows,
+                None,
+                CashFlowMeta::new(CashflowRepresentation::Projected),
+            );
+        }
         let strike = self.strike_f64()?;
         let reference = self.reference_swap();
         let swap_tenor_months =
@@ -442,12 +498,12 @@ impl finstack_quant_cashflows::CashflowScheduleSource for CmsOption {
                     fixing_date,
                     DayCountContext::default(),
                 )?;
-                let strike_vol = finstack_quant_models::volatility::get_surface_vol_clamped(
+                let strike_vol = finstack_quant_models::volatility::get_surface_vol(
                     surface,
                     time_to_fixing.max(0.0),
                     strike,
                 )?;
-                let atm_vol = finstack_quant_models::volatility::get_surface_vol_clamped(
+                let atm_vol = finstack_quant_models::volatility::get_surface_vol(
                     surface,
                     time_to_fixing.max(0.0),
                     forward_swap_rate,

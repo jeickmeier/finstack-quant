@@ -471,3 +471,195 @@ fn prepared_hw_model_reuses_exact_grid_for_same_origin() {
     let res = pricer.price_dyn(&berm, &market, as_of).expect("cached");
     assert_eq!(res.get_measures()["used_cached_model"], 1.0);
 }
+
+#[test]
+fn hw_tree_matches_independent_jamshidian_short_front_stub_coupon_benchmark() {
+    // Evidence #20 / Rec 08: 2-coupon short-front stub swap (no leap days):
+    // as_of = 2025-01-01, exercise/start = 2026-01-01 (T0 = 1.0),
+    // stub 2026-01-01 -> 2026-07-01 (181/365), full 2026-07-01 -> 2027-07-01 (365/365).
+    // Flat continuous r = 0.03, K = 0.04, N = 1m, kappa = 0.03, sigma = 0.01.
+    // Offline exact Jamshidian analytical references:
+    //   payer = 1,224.696629738612, receiver = 14,716.488092498241.
+    let as_of = date!(2025 - 01 - 01);
+    let start = date!(2026 - 01 - 01);
+    let end = date!(2027 - 07 - 01);
+    let disc = DiscountCurve::flat("USD-OIS", as_of, 0.03, DayCount::Act365F).expect("disc");
+    let market = MarketContext::new().insert(disc).expect("market");
+
+    for (option_type, expected_pv) in [
+        (OptionType::Call, 1_224.696_629_738_612),
+        (OptionType::Put, 14_716.488_092_498_24),
+    ] {
+        let mut berm = BermudanSwaption::new(BermudanSwaptionParams {
+            id: "HW-STUB-1Y1P5Y".into(),
+            option_type,
+            notional: Money::from((1_000_000_i64, Currency::USD)),
+            strike: 0.04,
+            underlying_start_date: start,
+            underlying_maturity: end,
+            exercise_schedule: BermudanSchedule::new(vec![start]),
+            discount_curve_id: "USD-OIS".into(),
+            forward_curve_id: "USD-OIS".into(),
+            vol_surface_id: "UNUSED".into(),
+        })
+        .expect("berm");
+        berm.underlying_fixed_leg.frequency = Tenor::annual();
+        berm.underlying_fixed_leg.day_count = DayCount::Act365F;
+        berm.underlying_fixed_leg.business_day_convention = BusinessDayConvention::Unadjusted;
+        berm.underlying_fixed_leg.stub = finstack_quant_core::dates::StubKind::ShortFront;
+        berm.underlying_float_leg.frequency = Tenor::annual();
+        berm.underlying_float_leg.day_count = DayCount::Act365F;
+        berm.underlying_float_leg.business_day_convention = BusinessDayConvention::Unadjusted;
+        berm.underlying_float_leg.stub = finstack_quant_core::dates::StubKind::ShortFront;
+        berm.instrument_pricing_overrides
+            .model_config
+            .hw1f_mean_reversion = Some(0.03);
+        berm.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
+
+        let pricer = BermudanSwaptionPricer::tree_with_config(BermudanSwaptionPricerConfig {
+            tree_steps: 200,
+            ..Default::default()
+        });
+        let pv = pricer
+            .price_dyn(&berm, &market, as_of)
+            .expect("tree stub price")
+            .value
+            .amount();
+        assert!(
+            (pv - expected_pv).abs() < 25.0,
+            "{option_type:?} stub: tree={pv} vs Jamshidian={expected_pv}"
+        );
+    }
+}
+
+#[test]
+fn lmm_pricer_wires_explicit_lmm_config_and_rejects_curve_shift_fallback() {
+    // Rec 09 / Items #2, #4, #5: BermudanSwaptionLmmPricer::with_lmm_config wires
+    // authored displacement, loading profile, disjoint train/price groups, and
+    // oos_lsmc = true directly into price_dyn.
+    let as_of = date!(2025 - 01 - 02);
+    let start = date!(2026 - 01 - 02);
+    let end = date!(2028 - 01 - 02);
+    let disc = DiscountCurve::flat("D", as_of, 0.03, DayCount::Act365F).expect("disc");
+    let market = MarketContext::new().insert(disc).expect("market");
+
+    let mut berm = BermudanSwaption::new(BermudanSwaptionParams {
+        id: "LMM-WIRED".into(),
+        option_type: OptionType::Call,
+        notional: Money::from((1_000_000_i64, Currency::USD)),
+        strike: 0.03,
+        underlying_start_date: start,
+        underlying_maturity: end,
+        exercise_schedule: BermudanSchedule::new(vec![start]),
+        discount_curve_id: "D".into(),
+        forward_curve_id: "D".into(),
+        vol_surface_id: "UNUSED".into(),
+    })
+    .expect("berm");
+    berm.underlying_fixed_leg.frequency = Tenor::annual();
+    berm.underlying_fixed_leg.day_count = DayCount::Act360;
+    berm.underlying_fixed_leg.business_day_convention = BusinessDayConvention::Unadjusted;
+    berm.underlying_float_leg.frequency = Tenor::annual();
+    berm.underlying_float_leg.day_count = DayCount::Act360;
+    berm.underlying_float_leg.business_day_convention = BusinessDayConvention::Unadjusted;
+    berm.instrument_pricing_overrides.model_config.lmm_base_vol = Some(0.20);
+
+    // Default registered pricers must have oos_lsmc = true.
+    assert!(finstack_quant_valuations_rates::swaption::lmm_bermudan_mc_config().oos_lsmc);
+    const { assert!(BermudanSwaptionPricerConfig::DEFAULT_MC.oos_lsmc) };
+
+    // Explicit config succeeds and publishes mc_stderr.
+    let valid_cfg = LmmBermudanConfig {
+        displacement: 0.02,
+        loading_profile: LmmLoadingProfile::LinearTwoFactorV1,
+        train_groups: 64,
+        price_groups: 64,
+        seed: 7,
+        antithetic: true,
+        min_steps_between_events: 2,
+        basis_degree: 2,
+        oos_lsmc: true,
+    };
+    let pricer = BermudanSwaptionLmmPricer::with_lmm_config(valid_cfg).expect("wired pricer");
+    let res = pricer.price_dyn(&berm, &market, as_of).expect("lmm price");
+    assert!(res.value.amount() > 0.0);
+    assert!(
+        res.get_measures()
+            .contains_key(&MetricId::custom("mc_stderr"))
+    );
+
+    // Negative authored displacement violating F + d <= 0 must FAIL through price_dyn
+    // (proving it no longer falls back to curve-derived shift).
+    let invalid_shift_cfg = LmmBermudanConfig {
+        displacement: -0.05,
+        ..valid_cfg
+    };
+    let bad_pricer =
+        BermudanSwaptionLmmPricer::with_lmm_config(invalid_shift_cfg).expect("valid config");
+    assert!(
+        bad_pricer.price_dyn(&berm, &market, as_of).is_err(),
+        "price_dyn must honor explicit displacement and reject F + d <= 0"
+    );
+
+    // In-sample oos_lsmc = false must be rejected at constructor boundary.
+    assert!(
+        BermudanSwaptionLmmPricer::with_lmm_config(LmmBermudanConfig {
+            oos_lsmc: false,
+            ..valid_cfg
+        })
+        .is_err()
+    );
+}
+
+#[test]
+fn hw_lsmc_oos_default_matches_jamshidian_1y1y_benchmark() {
+    // Evidence #20 / Rec 08: OOS LSMC with default disjoint split matches
+    // exact analytical Jamshidian reference 866.2410110131535 within MC tolerance.
+    let as_of = date!(2025 - 01 - 01);
+    let start = date!(2026 - 01 - 01);
+    let end = date!(2027 - 01 - 01);
+    let disc = DiscountCurve::flat("USD-OIS", as_of, 0.03, DayCount::Act365F).expect("disc");
+    let market = MarketContext::new().insert(disc).expect("market");
+
+    let mut berm = BermudanSwaption::new(BermudanSwaptionParams {
+        id: "HW-LSMC-1Y1Y".into(),
+        option_type: OptionType::Call,
+        notional: Money::from((1_000_000_i64, Currency::USD)),
+        strike: 0.04,
+        underlying_start_date: start,
+        underlying_maturity: end,
+        exercise_schedule: BermudanSchedule::new(vec![start]),
+        discount_curve_id: "USD-OIS".into(),
+        forward_curve_id: "USD-OIS".into(),
+        vol_surface_id: "UNUSED".into(),
+    })
+    .expect("berm");
+    berm.underlying_fixed_leg.frequency = Tenor::annual();
+    berm.underlying_fixed_leg.day_count = DayCount::Act365F;
+    berm.underlying_fixed_leg.business_day_convention = BusinessDayConvention::Unadjusted;
+    berm.underlying_float_leg.frequency = Tenor::annual();
+    berm.underlying_float_leg.day_count = DayCount::Act365F;
+    berm.underlying_float_leg.business_day_convention = BusinessDayConvention::Unadjusted;
+    berm.instrument_pricing_overrides
+        .model_config
+        .hw1f_mean_reversion = Some(0.03);
+    berm.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
+
+    let lsmc = BermudanSwaptionPricer::lsmc_with_config(BermudanSwaptionPricerConfig {
+        mc: finstack_quant_models::rates::hw1f::Hw1fMcConfig {
+            num_paths: 4_000,
+            ..BermudanSwaptionPricerConfig::DEFAULT_MC
+        },
+        ..Default::default()
+    });
+    let pv = lsmc
+        .price_dyn(&berm, &market, as_of)
+        .expect("lsmc price")
+        .value
+        .amount();
+    const EXPECTED_JAMSHIDIAN: f64 = 866.241_011_013_153_5;
+    assert!(
+        (pv - EXPECTED_JAMSHIDIAN).abs() < 150.0,
+        "OOS LSMC={pv} vs Jamshidian={EXPECTED_JAMSHIDIAN}"
+    );
+}

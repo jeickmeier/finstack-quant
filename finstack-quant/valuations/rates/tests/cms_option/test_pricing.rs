@@ -55,7 +55,7 @@ fn standard_market(as_of: Date) -> MarketContext {
     // Add Vol Surface (Flat 20%)
     // Manually build a grid
     let strikes = vec![0.01, 0.02, 0.03, 0.04, 0.05];
-    let expiries = vec![0.5, 1.0, 5.0, 10.0, 20.0];
+    let expiries = vec![0.001, 1.0, 5.0, 10.0, 20.0];
     let flat_row = vec![0.20; 5];
 
     let mut builder = VolSurface::builder(CurveId::new("USD-CMS10Y-VOL"))
@@ -529,7 +529,7 @@ fn skewed_vol_market(as_of: Date, atm_vol: f64, wing_vol: f64) -> MarketContext 
     let mut market = standard_market(as_of);
     // Replace the flat surface with a skewed one.
     let strikes = vec![0.01, 0.02, 0.03, 0.035, 0.04, 0.05];
-    let expiries = vec![0.5, 1.0, 5.0, 10.0, 20.0];
+    let expiries = vec![0.001, 1.0, 5.0, 10.0, 20.0];
     // Per-strike vols: deep wings carry `wing_vol`, the ATM band carries `atm_vol`.
     let row = vec![wing_vol, wing_vol, atm_vol, atm_vol, atm_vol, atm_vol];
     let mut builder = VolSurface::builder(CurveId::new("USD-CMS10Y-VOL"))
@@ -741,7 +741,7 @@ fn test_single_curve_cms_option_dv01_uses_discount_curve_only() {
         .build()
         .unwrap();
     let strikes = vec![0.01, 0.02, 0.03, 0.04, 0.05];
-    let expiries = vec![0.5, 1.0, 5.0, 10.0, 20.0];
+    let expiries = vec![0.001, 1.0, 5.0, 10.0, 20.0];
     let flat_row = vec![0.20; 5];
     let mut builder = VolSurface::builder(CurveId::new("USD-CMS10Y-VOL"))
         .secondary_axis(VolSurfaceAxis::Strike)

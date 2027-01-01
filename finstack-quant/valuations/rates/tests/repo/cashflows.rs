@@ -49,11 +49,11 @@ fn export_reconciles_funding_and_repayment_at_adjusted_settlement_dates() {
         (
             start,
             [
-                Some(-1_000_000.0),
+                None,
                 Some(998_902.305_159_165_8),
                 Some(998.902_305_159_165_7),
             ],
-            -98.792_535_675_077_49,
+            999_901.207_464_325,
         ),
         (
             date(2025, 1, 18),
@@ -64,13 +64,13 @@ fn export_reconciles_funding_and_repayment_at_adjusted_settlement_dates() {
             ],
             1_000_587.669_916_243_3,
         ),
-        (maturity, [None, Some(0.0), Some(0.0)], 0.0),
+        (maturity, [None, None, None], 0.0),
         (date(2025, 1, 22), [None, None, None], 0.0),
     ];
     for (as_of, expected_rows, expected_total) in cases {
         let export = instrument_cashflows(&repo, &market, &as_of.to_string(), "discounting")
             .expect("repo cashflow export must reconcile");
-        let settlements = repo.get_settlements(&market, as_of, as_of, true).unwrap();
+        let settlements = repo.get_settlements(&market, as_of, as_of, false).unwrap();
         assert_eq!(export.flows.len(), 3);
         for ((date, kind, cash), expected) in exchanges.into_iter().zip(expected_rows) {
             let row = export
@@ -118,16 +118,23 @@ fn period_cash_and_pv_conserve_repo_funding_and_repayment() {
     .unwrap();
     let funding = date(2025, 1, 13);
     let repayment = date(2025, 1, 21);
-    // Zero discounting. The repo is worth its interest before funding,
-    // its repayment while outstanding, and zero on or after settlement.
+    // Zero discounting. Under Rec 15 cl. 4, the ordinary holder mark excludes
+    // same-day funding cash, so cash settling on `funding` belongs to `(Jan 12, funding]`.
     for (start, end, expected_cash, expected_income, opening, closing) in [
-        (date(2025, 1, 12), funding, 0.0, 0.0, 1_000.0, 1_000.0),
         (
+            date(2025, 1, 12),
             funding,
-            date(2025, 1, 14),
             -1_000_000.0,
             0.0,
             1_000.0,
+            1_001_000.0,
+        ),
+        (
+            funding,
+            date(2025, 1, 14),
+            0.0,
+            0.0,
+            1_001_000.0,
             1_001_000.0,
         ),
         (
@@ -139,8 +146,8 @@ fn period_cash_and_pv_conserve_repo_funding_and_repayment() {
             0.0,
         ),
         (repayment, date(2025, 1, 22), 0.0, 0.0, 0.0, 0.0),
-        (funding, repayment, 1_000.0, 1_000.0, 1_000.0, 0.0),
-        (funding, funding, 0.0, 0.0, 1_000.0, 1_000.0),
+        (funding, repayment, 1_001_000.0, 1_000.0, 1_001_000.0, 0.0),
+        (funding, funding, 0.0, 0.0, 1_001_000.0, 1_001_000.0),
         (repayment, repayment, 0.0, 0.0, 0.0, 0.0),
     ] {
         let cash = collect_period_cash(&repo, &market, start, end, Currency::USD).unwrap();

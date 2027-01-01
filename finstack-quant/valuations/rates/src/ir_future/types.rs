@@ -28,7 +28,7 @@
 //! For STIR futures on SOFR, adjustments are typically sourced from broker screens
 //! or implied from listed options.
 // Params-based constructor removed; build via builder instead.
-use finstack_quant_core::dates::{Date, DateExt, DayCount, DayCountContext};
+use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
@@ -83,21 +83,15 @@ pub struct InterestRateFuture {
     pub id: InstrumentId,
     /// Standard listed position, multiplier, price and lifecycle terms.
     pub terms: ListedFutureTerms,
-    /// Underlying rate fixing date.
-    ///
-    /// Defaults to `terms.last_trading_date` when omitted.
+    /// Underlying rate fixing date (must be supplied explicitly).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub fixing_date: Option<Date>,
-    /// Rate period start date.
-    ///
-    /// Defaults to 2 calendar days after fixing date when omitted.
+    /// Rate period start date (must be supplied explicitly).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub period_start: Option<Date>,
-    /// Rate period end date.
-    ///
-    /// Defaults to `period_start + contract_specs.delivery_months` months when omitted.
+    /// Rate period end date (must be supplied explicitly).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub period_end: Option<Date>,
@@ -116,10 +110,10 @@ pub struct InterestRateFuture {
     /// compounded overnight fixings, e.g. CME 3M SOFR). Other variants are
     /// rejected by validation.
     pub compounding: FloatingLegCompounding,
-    /// Optional rate-index identity keying the historical fixing series.
+    /// Explicit rate-index identity keying the historical fixing series.
     ///
-    /// When omitted, historical fixings use `forward_curve_id`. Fixing series
-    /// are looked up strictly as `FIXING:{id}` without alias fallback.
+    /// Fixing series are looked up strictly as `FIXING:{id}` without curve-ID
+    /// or alias fallback.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub index_id: Option<IndexId>,
     /// Optional overnight fixing calendar identifier.
@@ -198,19 +192,6 @@ pub struct FutureContractSpecs {
 }
 
 impl FutureContractSpecs {
-    /// Standard CME 3-month SOFR future (`CME:SR3`) contract specifications.
-    ///
-    /// These are exchange-defined, well-known constants and mirror the
-    /// `CME:SR3` entry in the embedded IR-future conventions registry. They are
-    /// hardcoded here so that [`FutureContractSpecs::default`] is infallible and
-    /// can never panic — a `Default` impl must always succeed.
-    pub const CME_SR3: FutureContractSpecs = FutureContractSpecs {
-        face_value: 1_000_000.0,
-        tick_size: 0.0025,
-        delivery_months: 3,
-        convexity_adjustment: None,
-    };
-
     fn validate(&self, context: &str) -> finstack_quant_core::Result<()> {
         for (field, value) in [
             ("face_value", self.face_value),
@@ -236,16 +217,6 @@ impl FutureContractSpecs {
             )));
         }
         Ok(())
-    }
-}
-
-impl Default for FutureContractSpecs {
-    /// Returns the standard CME 3-month SOFR future ([`FutureContractSpecs::CME_SR3`]).
-    ///
-    /// This is infallible: it returns hardcoded exchange constants rather than
-    /// looking them up in a registry, so it cannot panic.
-    fn default() -> Self {
-        Self::CME_SR3
     }
 }
 
@@ -317,22 +288,34 @@ impl InterestRateFuture {
         Ok(())
     }
 
-    /// Resolve the fixing, reference-period start, and reference-period end dates.
+    /// Resolve the explicit fixing, reference-period start, and reference-period end dates.
+    ///
+    /// All three contractual dates must be provided explicitly; inferred fallbacks
+    /// (`last_trading_date`, `fixing + 2 calendar days`, `delivery_months`) are retired.
     ///
     /// # Errors
     ///
-    /// Returns an invalid-date-range error when the resolved end is not after
-    /// the resolved start.
+    /// Returns a validation error when any contractual date is missing, or an
+    /// invalid-date-range error when the resolved end is not after the resolved start.
     pub fn resolve_dates(&self) -> finstack_quant_core::Result<(Date, Date, Date)> {
-        let fixing = self.fixing_date.unwrap_or(self.terms.last_trading_date);
-        let period_start = self
-            .period_start
-            .unwrap_or(fixing + time::Duration::days(2));
-        let period_end = if let Some(end) = self.period_end {
-            end
-        } else {
-            period_start.add_months(self.contract_specs.delivery_months as i32)?
-        };
+        let fixing = self.fixing_date.ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "IR future '{}' requires an explicit fixing_date",
+                self.id
+            ))
+        })?;
+        let period_start = self.period_start.ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "IR future '{}' requires an explicit period_start",
+                self.id
+            ))
+        })?;
+        let period_end = self.period_end.ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "IR future '{}' requires an explicit period_end",
+                self.id
+            ))
+        })?;
         if period_end <= period_start {
             return Err(finstack_quant_core::InputError::InvalidDateRange.into());
         }
@@ -360,11 +343,14 @@ impl InterestRateFuture {
             .period_end_opt(Some(date!(2025 - 06 - 18)))
             .day_count(finstack_quant_core::dates::DayCount::Act360)
             .contract_specs(FutureContractSpecs {
+                face_value: 1_000_000.0,
+                tick_size: 0.0025,
+                delivery_months: 3,
                 convexity_adjustment: Some(0.0), // Strict mode requires explicit adjustment or vol surface
-                ..FutureContractSpecs::default()
             })
             .discount_curve_id(CurveId::new("USD-OIS"))
             .forward_curve_id(CurveId::new("USD-SOFR-3M"))
+            .index_id_opt(Some(IndexId::new("USD-SOFR-3M")))
             .compounding(FloatingLegCompounding::Simple)
             .attributes(Attributes::new())
             .build()
@@ -382,10 +368,16 @@ impl InterestRateFuture {
         Rate::from_percent(100.0 - self.terms.entry_price)
     }
 
-    fn resolved_index_id(&self) -> &str {
+    fn resolved_index_id(&self) -> finstack_quant_core::Result<&str> {
         self.index_id
             .as_ref()
-            .map_or(self.forward_curve_id.as_str(), IndexId::as_str)
+            .map(IndexId::as_str)
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(format!(
+                    "IR future '{}' requires an explicit index_id (curve-ID fixing-key fallback is retired)",
+                    self.id
+                ))
+            })
     }
 
     /// Calculate the exchange-defined settlement rate over the reference period.
@@ -450,16 +442,13 @@ impl InterestRateFuture {
         };
 
         let (fixing_date, period_start, period_end) = self.resolve_dates()?;
-        context.validate_projection_index(
-            &self.forward_curve_id,
-            &IndexId::new(self.resolved_index_id()),
-        )?;
+        let fixing_id = self.resolved_index_id()?;
+        context.validate_projection_index(&self.forward_curve_id, &IndexId::new(fixing_id))?;
         let fwd = crate::swap_legs::ResolvedProjectionCurve::resolve(
             context,
             &self.forward_curve_id,
             &self.discount_curve_id,
         )?;
-        let fixing_id = self.resolved_index_id();
         let fixings = crate::swap_legs::optional_fixing_series(context, fixing_id)?;
 
         match self.compounding {
@@ -495,13 +484,12 @@ impl InterestRateFuture {
             FloatingLegCompounding::SimpleAverage => {
                 let calendar = resolve_overnight_fixing_calendar(
                     self.fixing_calendar_id.as_deref(),
-                    self.resolved_index_id(),
+                    fixing_id,
                     &format!("IR future '{}'", self.id),
                 )?;
                 let projection =
                     project_arithmetic_overnight_rate(OvernightArithmeticProjectionInput {
-                        published_today: context
-                            .get_fixing_published(self.resolved_index_id(), as_of),
+                        published_today: context.get_fixing_published(fixing_id, as_of),
                         curve: fwd.as_overnight(),
                         fixings,
                         fixing_id,
@@ -525,11 +513,11 @@ impl InterestRateFuture {
             compounding @ FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 } => {
                 let calendar = resolve_overnight_fixing_calendar(
                     self.fixing_calendar_id.as_deref(),
-                    self.resolved_index_id(),
+                    fixing_id,
                     &format!("IR future '{}'", self.id),
                 )?;
                 let projection = project_overnight_coupon(OvernightCouponProjectionInput {
-                    published_today: context.get_fixing_published(self.resolved_index_id(), as_of),
+                    published_today: context.get_fixing_published(fixing_id, as_of),
                     curve: fwd.as_overnight(),
                     fixings,
                     fixing_id,
@@ -708,19 +696,20 @@ impl InterestRateFuture {
             &self.forward_curve_id,
             &self.discount_curve_id,
         )?;
+        let fixing_id = self.resolved_index_id()?;
         let calendar = resolve_overnight_fixing_calendar(
             self.fixing_calendar_id.as_deref(),
-            self.resolved_index_id(),
+            fixing_id,
             "IR future",
         )?;
-        let fixings = crate::swap_legs::optional_fixing_series(context, self.resolved_index_id())?;
+        let fixings = crate::swap_legs::optional_fixing_series(context, fixing_id)?;
         let observation_exposures = match self.compounding {
             FloatingLegCompounding::SimpleAverage => {
                 project_arithmetic_overnight_rate(OvernightArithmeticProjectionInput {
-                    published_today: context.get_fixing_published(self.resolved_index_id(), as_of),
+                    published_today: context.get_fixing_published(fixing_id, as_of),
                     curve: forward.as_overnight(),
                     fixings,
-                    fixing_id: self.resolved_index_id(),
+                    fixing_id,
                     as_of,
                     accrual_start: start,
                     accrual_end: end,
@@ -732,10 +721,10 @@ impl InterestRateFuture {
             }
             compounding @ FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 } => {
                 project_overnight_coupon(OvernightCouponProjectionInput {
-                    published_today: context.get_fixing_published(self.resolved_index_id(), as_of),
+                    published_today: context.get_fixing_published(fixing_id, as_of),
                     curve: forward.as_overnight(),
                     fixings,
-                    fixing_id: self.resolved_index_id(),
+                    fixing_id,
                     as_of,
                     accrual_start: start,
                     accrual_end: end,
@@ -951,7 +940,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for InterestRateFut
             );
         }
         deps.add_series_id(finstack_quant_core::market_data::fixings::fixing_series_id(
-            self.resolved_index_id(),
+            self.resolved_index_id()?,
         ));
         Ok(deps)
     }

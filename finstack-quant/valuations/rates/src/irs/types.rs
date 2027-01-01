@@ -22,8 +22,6 @@ use finstack_quant_valuations_core::impl_instrument_base;
 use finstack_quant_valuations_core::instruments::pricing::overnight_conventions;
 use finstack_quant_valuations_core::market::conventions::ConventionRegistry;
 
-use finstack_quant_cashflows::builder::FloatingLegCompounding;
-
 use crate::{FixedLegSpec, FloatLegSpec};
 use finstack_quant_valuations_core::instruments::PayReceive;
 
@@ -387,22 +385,6 @@ impl InterestRateSwap {
             self.float_leg.index_id.as_str(),
             &self.float_leg.compounding,
         )?;
-        if let FloatingLegCompounding::CompoundedWithObservationShift { shift_days } =
-            self.float_leg.compounding
-            && shift_days > 31
-        {
-            return Err(finstack_quant_core::Error::Validation(
-                "Invalid observation shift days: too large.".into(),
-            ));
-        }
-        if let FloatingLegCompounding::CompoundedWithRateCutoff { cutoff_days } =
-            self.float_leg.compounding
-            && cutoff_days > 31
-        {
-            return Err(finstack_quant_core::Error::Validation(
-                "Invalid rate cut-off days: too large.".into(),
-            ));
-        }
 
         validation::require_with(self.fixed_leg.end > self.fixed_leg.start, || {
             format!(
@@ -613,6 +595,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for InterestRateSwap {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use finstack_quant_cashflows::builder::FloatingLegCompounding;
 
     #[test]
     fn builder_names_missing_required_field_and_builder() {

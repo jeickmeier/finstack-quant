@@ -252,7 +252,7 @@ fn test_cap_floor_raw_cashflow_schedule_emits_period_flows() {
         .secondary_axis(VolSurfaceAxis::Strike)
         .quote_type(VolQuoteType::BlackLognormal)
         .interpolation_mode(VolInterpolationMode::Vol)
-        .expiries(&[0.25, 1.0, 5.0])
+        .expiries(&[0.001, 1.0, 5.0])
         .secondary_values(&[0.01, 0.05, 0.10])
         .row(&[0.30, 0.30, 0.30])
         .row(&[0.30, 0.30, 0.30])

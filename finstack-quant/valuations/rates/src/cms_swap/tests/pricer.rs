@@ -228,7 +228,7 @@ fn cms_market_with_vol(as_of: Date, vol: f64) -> MarketContext {
     };
 
     let strikes = vec![0.005, 0.02, 0.03, 0.04, 0.06, 0.10];
-    let expiries = vec![0.25, 1.0, 5.0, 10.0];
+    let expiries = vec![0.001, 1.0, 5.0, 10.0];
     let mut builder = VolSurface::builder(CurveId::new("USD-CMS10Y-VOL"))
         .secondary_axis(VolSurfaceAxis::Strike)
         .quote_type(VolQuoteType::BlackLognormal)
@@ -254,7 +254,7 @@ fn embedded_black_option_rejects_negative_rates() {
     };
 
     let strikes = vec![0.005, 0.02, 0.04, 0.10];
-    let expiries = vec![0.25, 1.0, 5.0];
+    let expiries = vec![0.001, 1.0, 5.0];
     let mut builder = VolSurface::builder(CurveId::new("V"))
         .secondary_axis(VolSurfaceAxis::Strike)
         .quote_type(VolQuoteType::BlackLognormal)
@@ -808,7 +808,7 @@ fn embedded_cms_option_handles_non_positive_effective_strike_and_low_vol_volga()
         .secondary_axis(VolSurfaceAxis::Strike)
         .quote_type(VolQuoteType::BlackLognormal)
         .interpolation_mode(VolInterpolationMode::Vol)
-        .expiries(&[1.0, 2.0])
+        .expiries(&[0.001, 2.0])
         .secondary_values(&[0.01, 0.05])
         .row(&[0.2, 0.2])
         .row(&[0.2, 0.2])

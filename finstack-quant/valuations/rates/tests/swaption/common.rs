@@ -131,14 +131,6 @@ pub fn create_standard_receiver_swaption(
     swaption
 }
 
-/// Apply an independently priced market premium in USD.
-pub fn with_quoted_premium(mut swaption: Swaption, premium: f64) -> Swaption {
-    swaption.instrument_pricing_overrides = swaption
-        .instrument_pricing_overrides
-        .with_quoted_premium(premium);
-    swaption
-}
-
 /// Flat normal quotes in absolute annual swap-rate units on the tenor axis.
 pub fn create_normal_market(as_of: Date, rate: f64, vol: f64) -> MarketContext {
     let surface = VolSurface::builder("USD_SWAPTION_VOL")

@@ -76,9 +76,7 @@ fn adjacent_cpi_levels_retain_signed_pv_and_stub_par_rate() -> finstack_quant_co
             .lag(InflationLag::months(3))
             .interpolation(SeriesInterpolation::Step)
             .attributes(Attributes::new())
-            .business_day_convention(
-                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-            )
+            .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
             .build()
             .expect("valid inflation swap");
         swap.validate()?;
@@ -118,9 +116,7 @@ fn test_par_rate_gives_zero_pv() {
         .lag(InflationLag::months(3))
         .interpolation(SeriesInterpolation::Linear)
         .attributes(Attributes::new())
-        .business_day_convention(
-            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
         .build()
         .unwrap();
 
@@ -145,9 +141,7 @@ fn test_par_rate_gives_zero_pv() {
         .lag(InflationLag::months(3))
         .interpolation(SeriesInterpolation::Linear)
         .attributes(Attributes::new())
-        .business_day_convention(
-            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
         .build()
         .unwrap();
 
@@ -180,9 +174,7 @@ fn test_fixed_leg_pv_scales_with_notional() {
         .lag(InflationLag::months(3))
         .interpolation(SeriesInterpolation::Linear)
         .attributes(Attributes::new())
-        .business_day_convention(
-            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
         .build()
         .unwrap();
 
@@ -200,9 +192,7 @@ fn test_fixed_leg_pv_scales_with_notional() {
         .lag(InflationLag::months(3))
         .interpolation(SeriesInterpolation::Linear)
         .attributes(Attributes::new())
-        .business_day_convention(
-            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
         .build()
         .unwrap();
 
@@ -235,9 +225,7 @@ fn test_inflation_leg_pv_scales_with_notional() {
         .lag(InflationLag::months(3))
         .interpolation(SeriesInterpolation::Linear)
         .attributes(Attributes::new())
-        .business_day_convention(
-            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
         .build()
         .unwrap();
 
@@ -255,9 +243,7 @@ fn test_inflation_leg_pv_scales_with_notional() {
         .lag(InflationLag::months(3))
         .interpolation(SeriesInterpolation::Linear)
         .attributes(Attributes::new())
-        .business_day_convention(
-            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
         .build()
         .unwrap();
 
@@ -292,9 +278,7 @@ fn test_pv_sign_convention_pay_fixed() {
         .lag(InflationLag::months(3))
         .interpolation(SeriesInterpolation::Linear)
         .attributes(Attributes::new())
-        .business_day_convention(
-            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
         .build()
         .unwrap();
 
@@ -325,9 +309,7 @@ fn test_pv_sign_convention_receive_fixed() {
         .lag(InflationLag::months(3))
         .interpolation(SeriesInterpolation::Linear)
         .attributes(Attributes::new())
-        .business_day_convention(
-            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
         .build()
         .unwrap();
 
@@ -360,9 +342,7 @@ fn test_par_rate_increases_with_inflation_expectations() {
         .lag(InflationLag::months(3))
         .interpolation(SeriesInterpolation::Linear)
         .attributes(Attributes::new())
-        .business_day_convention(
-            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
         .build()
         .unwrap();
 
@@ -399,9 +379,7 @@ fn test_fixed_leg_increases_with_maturity() {
             .lag(InflationLag::months(3))
             .interpolation(SeriesInterpolation::Linear)
             .attributes(Attributes::new())
-            .business_day_convention(
-                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-            )
+            .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
             .build()
             .unwrap();
 
@@ -440,9 +418,7 @@ fn test_inflation_leg_increases_with_maturity() {
             .lag(InflationLag::months(3))
             .interpolation(SeriesInterpolation::Linear)
             .attributes(Attributes::new())
-            .business_day_convention(
-                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-            )
+            .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
             .build()
             .unwrap();
 
@@ -481,9 +457,7 @@ fn test_par_rate_formula_consistency() {
         .lag(InflationLag::months(3))
         .interpolation(SeriesInterpolation::Linear)
         .attributes(Attributes::new())
-        .business_day_convention(
-            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
         .build()
         .unwrap();
 
@@ -519,9 +493,7 @@ fn test_fixed_and_inflation_pvs_and_net_value_usd() {
         .lag(InflationLag::months(3))
         .interpolation(SeriesInterpolation::Linear)
         .attributes(Attributes::new())
-        .business_day_convention(
-            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
         .build()
         .unwrap();
 
@@ -558,9 +530,7 @@ fn test_realistic_market_pricing() {
         .lag(InflationLag::months(3))
         .interpolation(SeriesInterpolation::Linear)
         .attributes(Attributes::new())
-        .business_day_convention(
-            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
         .build()
         .unwrap();
 
@@ -594,9 +564,7 @@ fn test_day_count_impact_on_fixed_leg() {
             .lag(InflationLag::months(3))
             .interpolation(SeriesInterpolation::Linear)
             .attributes(Attributes::new())
-            .business_day_convention(
-                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-            )
+            .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
             .build()
             .unwrap();
 
@@ -639,9 +607,7 @@ fn test_zero_fixed_rate() {
         .lag(InflationLag::months(3))
         .interpolation(SeriesInterpolation::Linear)
         .attributes(Attributes::new())
-        .business_day_convention(
-            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
         .build()
         .unwrap();
 

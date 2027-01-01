@@ -218,7 +218,7 @@ impl BermudanSwaptionPricerConfig {
         antithetic: true,
         min_steps_between_events: 2,
         basis_degree: 3,
-        oos_lsmc: false,
+        oos_lsmc: true,
     };
 
     fn lsmc_grid(
@@ -830,7 +830,8 @@ pub(crate) fn apply_exercise_today(
     if (is_tree && tree_window().is_some())
         || (!is_tree && path_request().is_some_and(|r| r.events))
     {
-        let decision = if exercise >= continuation && exercise > 0.0 {
+        // Rec 08 / Rec 09 cl. 8: strict `>` — equality continues.
+        let decision = if exercise > continuation && exercise > 0.0 {
             "exercise"
         } else {
             "hold"

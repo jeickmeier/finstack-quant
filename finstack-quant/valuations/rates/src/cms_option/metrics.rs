@@ -98,19 +98,20 @@ impl MetricCalculator for ForwardPv01Calculator {
             .instrument_as::<CmsOption>()?
             .forward_curve_id
             .clone();
-        let base_pv =
-            context.reprice_raw(&std::sync::Arc::clone(&context.curves), context.as_of)?;
 
-        // Parallel shift of the curve that drives the forward swap rate.
+        // Central two-sided parallel shift of the curve that drives the forward swap rate.
         let target = context.curves.curve_target(&forward_curve_id)?;
-        let curves_bumped = context
+        let curves_up = context
             .curves
-            .bump([target.into_bump(BumpSpec::parallel_bp(bump_bp))])?;
+            .bump([target.clone().into_bump(BumpSpec::parallel_bp(bump_bp))])?;
+        let curves_down = context
+            .curves
+            .bump([target.into_bump(BumpSpec::parallel_bp(-bump_bp))])?;
 
-        let pv_bumped = context.reprice_raw(&curves_bumped, context.as_of)?;
+        let pv_up = context.reprice_raw(&curves_up, context.as_of)?;
+        let pv_down = context.reprice_raw(&curves_down, context.as_of)?;
 
-        // PV change per 1bp of the forward curve.
-        Ok((pv_bumped - base_pv) / bump_bp)
+        finstack_quant_valuations_core::metrics::sensitivity_central_diff(pv_up, pv_down, bump_bp)
     }
 }
 
@@ -130,19 +131,28 @@ impl MetricCalculator for VegaCalculator {
             }
             option.vol_surface_id.clone()
         };
-        let base_pv = context.reprice_raw(&std::sync::Arc::clone(&context.curves), as_of)?;
+        let surface = context.curves.get_surface(vol_surface_id.as_str())?;
+        let min_vol = surface
+            .grid_points()
+            .map(|(_, _, vol)| vol)
+            .fold(f64::INFINITY, f64::min);
 
-        // Bump volatility surface by an absolute vol amount (vol points).
-        let curves_bumped =
+        let curves_up =
             bump_surface_vol_absolute(&context.curves, vol_surface_id.as_str(), vol_bump)?;
+        let pv_up = context.reprice_raw(&curves_up, as_of)?;
+        let denom_points = vol_bump * VOL_POINTS_PER_ABSOLUTE_VOL;
 
-        // Reprice with bumped vol
-        let pv_bumped = context.reprice_raw(&curves_bumped, as_of)?;
+        // Central two-sided difference on interior sigmas; one-sided only at the
+        // zero-sigma boundary, propagating every pricing/strip/support error.
+        if min_vol > vol_bump {
+            let curves_down =
+                bump_surface_vol_absolute(&context.curves, vol_surface_id.as_str(), -vol_bump)?;
+            let pv_down = context.reprice_raw(&curves_down, as_of)?;
+            return Ok((pv_up - pv_down) / (2.0 * denom_points));
+        }
 
-        // Vega per **vol point** (0.01 annual sigma).
-        let vega = (pv_bumped - base_pv) / (vol_bump * VOL_POINTS_PER_ABSOLUTE_VOL);
-
-        Ok(vega)
+        let base_pv = context.reprice_raw(&std::sync::Arc::clone(&context.curves), as_of)?;
+        Ok((pv_up - base_pv) / denom_points)
     }
 }
 
@@ -230,21 +240,27 @@ impl MetricCalculator for VolgaCalculator {
 
         let vol_bump = bump_config::resolve(context)?.vol_bump_decimal;
         let width = vol_bump * VOL_POINTS_PER_ABSOLUTE_VOL;
+        let surface = context.curves.get_surface(vol_surface_id.as_str())?;
+        let min_vol = surface
+            .grid_points()
+            .map(|(_, _, vol)| vol)
+            .fold(f64::INFINITY, f64::min);
 
         let curves_vol_up =
             bump_surface_vol_absolute(&context.curves, vol_surface_id.as_str(), vol_bump)?;
         let pv_vol_up = context.reprice_raw(&curves_vol_up, as_of)?;
 
-        if let Ok(curves_vol_down) =
-            bump_surface_vol_absolute(&context.curves, vol_surface_id.as_str(), -vol_bump)
-            && let Ok(pv_vol_down) = context.reprice_raw(&curves_vol_down, as_of)
-        {
+        // Use central difference on interior sigmas, propagating every error
+        // unconditionally (never mask StaticReplication strip/support failures).
+        if min_vol > vol_bump {
+            let curves_vol_down =
+                bump_surface_vol_absolute(&context.curves, vol_surface_id.as_str(), -vol_bump)?;
+            let pv_vol_down = context.reprice_raw(&curves_vol_down, as_of)?;
             // Volga per **vol point squared** (consistent with `MetricId::Volga`).
             return Ok((pv_vol_up - 2.0 * base_pv + pv_vol_down) / (width * width));
         }
 
-        // Low-volatility regime where `-vol_bump` fails: fall back to a
-        // forward second difference using `+vol_bump` and `+2 * vol_bump`.
+        // Zero-sigma domain boundary (`min_vol <= vol_bump`): forward second difference.
         let curves_vol_2up =
             bump_surface_vol_absolute(&context.curves, vol_surface_id.as_str(), 2.0 * vol_bump)?;
         let pv_vol_2up = context.reprice_raw(&curves_vol_2up, as_of)?;
