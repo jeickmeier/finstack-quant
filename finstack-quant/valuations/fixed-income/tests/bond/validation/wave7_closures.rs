@@ -388,3 +388,190 @@ fn merton_direct_rejects_calibration_and_double_zero_bracket() {
         "unexpected error: {err}"
     );
 }
+
+/// Items #7 (Rec 13): BondQuoteInput::AswPar round-trips exactly with ASWPar metric.
+#[test]
+fn bond_quote_asw_par_round_trips() {
+    let as_of = date!(2025 - 01 - 01);
+    let bond = unadjusted_fixed(
+        "ASW-PAR-RT",
+        1_000.0,
+        0.05,
+        as_of,
+        date!(2028 - 01 - 01),
+        Tenor::semi_annual(),
+        Compounding::Periodic(std::num::NonZeroU32::new(2).expect("2")),
+    );
+    let market = MarketContext::new()
+        .insert(DiscountCurve::flat("USD-OIS", as_of, 0.04, DayCount::Act365F).expect("disc"))
+        .expect("insert disc");
+    let target_par_spread = 0.0125;
+    let quotes =
+        finstack_quant_valuations_fixed_income::bond::pricing::quote_conversions::compute_quotes(
+            &bond,
+            &market,
+            as_of,
+            BondQuoteInput::AswPar(target_par_spread),
+            PricingOptions::default(),
+        )
+        .expect("asw_par quote set");
+    let recovered = quotes.asw_par.expect("asw_par");
+    assert!(
+        (recovered - target_par_spread).abs() < 1e-10,
+        "recovered={recovered} vs target={target_par_spread}"
+    );
+}
+
+/// Item #13 (Rec 05): ReturnFloorSpec serde rejects omitted issue_price or window.
+#[test]
+fn return_floor_serde_requires_explicit_issue_price_and_window() {
+    let missing = serde_json::json!({ "kind": { "moic": 1.25 } });
+    assert!(
+        serde_json::from_value::<ReturnFloorSpec>(missing).is_err(),
+        "ReturnFloorSpec must reject omitted issue_price and window"
+    );
+}
+
+/// Item #16 (Rec 08): MertonMcResult returns None for conditional default stats
+/// when no path defaulted.
+#[test]
+fn merton_zero_default_stats_are_none() {
+    let as_of = date!(2025 - 01 - 01);
+    let zcb = unadjusted_fixed(
+        "MERTON-NO-DEF",
+        100.0,
+        0.0,
+        as_of,
+        date!(2027 - 01 - 01),
+        Tenor::annual(),
+        Compounding::Continuous,
+    );
+    let merton = MertonModel::new(
+        1_000.0,
+        0.05,
+        1.0,
+        0.0,
+        0.0,
+        MertonBarrierType::Terminal,
+        AssetDynamics::GeometricBrownian,
+    )
+    .expect("merton");
+    let cfg = MertonMcConfig::new(merton, 0.4).expect("cfg");
+    let res = zcb
+        .price_merton_mc(&cfg, 0.0, as_of, None)
+        .expect("merton zero default");
+    assert_eq!(res.path_statistics.default_rate, 0.0);
+    assert_eq!(res.path_statistics.avg_default_time, None);
+    assert_eq!(res.path_statistics.avg_recovery_rate, None);
+    assert_eq!(res.path_statistics.avg_terminal_notional, Some(100.0));
+}
+
+/// Item #28 (Rec 04): Black-Karasinski zero-volatility bond matches exact analytical DF.
+#[test]
+fn black_karasinski_zero_vol_matches_exact_discount_factor() {
+    let as_of = date!(2025 - 01 - 01);
+    let mut bond = unadjusted_fixed(
+        "BK-ZERO-VOL",
+        100.0,
+        0.0,
+        as_of,
+        date!(2027 - 01 - 01),
+        Tenor::annual(),
+        Compounding::Continuous,
+    );
+    let mut overrides = InstrumentPricingOverrides::default();
+    overrides.model_config.tree_model = Some(ShortRateTreeModel::BlackKarasinski);
+    overrides.model_config.bk_mean_reversion = Some(0.05);
+    overrides.model_config.bk_sigma = Some(0.0);
+    overrides.model_config.tree_steps = Some(200);
+    bond.instrument_pricing_overrides = overrides;
+    let market = MarketContext::new()
+        .insert(DiscountCurve::flat("USD-OIS", as_of, 0.04, DayCount::Act365F).expect("disc"))
+        .expect("insert disc");
+    let pv = bond
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[],
+            PricingOptions::default().with_model(ModelKey::Tree),
+        )
+        .expect("BK zero-vol price")
+        .value
+        .amount();
+    // Offline 50-digit Python Decimal: 100 * exp(-0.04 * 730/365) = 92.311634638663578.
+    let expected = 92.311_634_638_663_58;
+    assert!(
+        (pv - expected).abs() < 1e-6,
+        "BK zero-vol PV={pv} vs exact={expected}"
+    );
+}
+
+/// Item #25 (Rec 18): Stochastic RatesCredit paired logical-draw option value
+/// rejects an impossibly tight Student-t 95% CI target while succeeding normally.
+#[test]
+fn rates_credit_paired_option_value_enforces_student_t_ci() {
+    let as_of = date!(2025 - 01 - 01);
+    let mut bond = unadjusted_fixed(
+        "RC-PAIRED-OPT",
+        100.0,
+        0.06,
+        as_of,
+        date!(2027 - 01 - 01),
+        Tenor::annual(),
+        Compounding::Continuous,
+    );
+    bond.credit_curve_id = Some(CurveId::new("USD-HZD"));
+    bond.call_put = Some(CallPutSchedule {
+        calls: vec![CallPut {
+            start: date!(2026 - 01 - 01),
+            end: date!(2026 - 01 - 01),
+            price_pct_of_par: 100.0,
+            make_whole: None,
+        }],
+        puts: Vec::new(),
+    });
+    let mut overrides = InstrumentPricingOverrides::default()
+        .with_hw1f_sigma(0.01)
+        .with_hazard_sigma(0.0)
+        .with_mc_paths(32);
+    overrides.model_config.hw1f_mean_reversion = Some(0.03);
+    overrides.model_config.hazard_mean_reversion = Some(0.03);
+    bond.instrument_pricing_overrides = overrides;
+
+    let market = MarketContext::new()
+        .insert(DiscountCurve::flat("USD-OIS", as_of, 0.04, DayCount::Act365F).expect("disc"))
+        .expect("insert disc")
+        .insert(HazardCurve::flat("USD-HZD", as_of, 0.02, 0.40, DayCount::Act365F).expect("hzd"))
+        .expect("insert hzd");
+
+    let ok = bond
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[MetricId::EmbeddedOptionValue],
+            PricingOptions::default().with_model(ModelKey::RatesCredit),
+        )
+        .expect("paired stochastic option value");
+    let eov = ok.get_measures()["embedded_option_value"];
+    assert!(
+        eov.is_finite() && eov < 0.0,
+        "callable EOV must be negative, got {eov}"
+    );
+
+    bond.instrument_pricing_overrides
+        .model_config
+        .mc_target_ci_half_width = Some(1e-12);
+    let err = bond
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[MetricId::EmbeddedOptionValue],
+            PricingOptions::default().with_model(ModelKey::RatesCredit),
+        )
+        .expect_err("impossibly tight paired Student-t CI must fail");
+    assert!(
+        err.to_string().contains("95% CI half-width")
+            || err.to_string().contains("Student-t CI half-width"),
+        "unexpected error: {err}"
+    );
+}

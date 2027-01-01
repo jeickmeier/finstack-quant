@@ -36,5 +36,6 @@ pub(super) mod state;
 mod tests;
 
 pub(crate) use engine::{
-    BondLsmcConfig, BondLsmcResult, price_bond_lsmc, price_bond_lsmc_held_today,
+    BondLsmcConfig, BondLsmcResult, capture_estimators, paired_difference, price_bond_lsmc,
+    price_bond_lsmc_held_today,
 };

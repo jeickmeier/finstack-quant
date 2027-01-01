@@ -146,6 +146,15 @@ pub fn compute_quotes(
     //    without routing the settlement value through `Instrument::value`
     //    (whose contract is always an `as_of` NPV).
     clear_price_driving_overrides(&mut bond_for_metrics);
+    let asw_par_dirty = match quote_input {
+        BondQuoteInput::AswPar(v) => Some(super::spread_price::price_from_asw_par(
+            &bond_for_metrics,
+            market,
+            as_of,
+            v,
+        )?),
+        _ => None,
+    };
     {
         let quotes = &mut bond_for_metrics.instrument_pricing_overrides.market_quotes;
         match quote_input {
@@ -156,6 +165,7 @@ pub fn compute_quotes(
             BondQuoteInput::ZSpread(v) => quotes.quoted_z_spread = Some(v),
             BondQuoteInput::DiscountMargin(v) => quotes.quoted_discount_margin = Some(v),
             BondQuoteInput::Oas(v) => quotes.quoted_oas = Some(v),
+            BondQuoteInput::AswPar(_) => quotes.quoted_dirty_price_currency = asw_par_dirty,
             BondQuoteInput::AswMarket(v) => quotes.quoted_asw_market = Some(v),
             BondQuoteInput::ISpread(v) => quotes.quoted_i_spread = Some(v),
             BondQuoteInput::JapaneseSimpleYield(v) => quotes.quoted_japanese_simple_yield = Some(v),
@@ -232,19 +242,14 @@ pub fn compute_quotes(
         MetricId::MoosmullerYtm,
     ];
 
-    let asset_swap_applicable = match (
-        &bond_for_metrics.custom_cashflows,
-        &bond_for_metrics.cashflow_spec,
-    ) {
-        (None, spec) if super::annuity::is_asw_fixed_spec(spec) => true,
-        (Some(_), CashflowSpec::Floating(_)) => true,
-        _ => false,
-    } && super::annuity::has_supported_asw_principal(
-        &bond_for_metrics,
-        market,
-        as_of,
-        quote_ctx.quote_date,
-    )?;
+    let asset_swap_applicable = bond_for_metrics.custom_cashflows.is_none()
+        && super::annuity::is_asw_fixed_spec(&bond_for_metrics.cashflow_spec)
+        && super::annuity::has_supported_asw_principal(
+            &bond_for_metrics,
+            market,
+            as_of,
+            quote_ctx.quote_date,
+        )?;
     let japanese_simple_yield_applicable = matches!(
         &bond_for_metrics.cashflow_spec,
         CashflowSpec::Fixed(spec)

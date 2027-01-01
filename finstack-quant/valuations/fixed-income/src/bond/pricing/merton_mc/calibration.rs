@@ -123,6 +123,7 @@ fn target_pv_from_quote(
         BondQuoteInput::ZSpread(z) => price_from_z_spread(bond, market, as_of, z)?,
         BondQuoteInput::DiscountMargin(_)
         | BondQuoteInput::Oas(_)
+        | BondQuoteInput::AswPar(_)
         | BondQuoteInput::AswMarket(_)
         | BondQuoteInput::ISpread(_) => {
             return Err(finstack_quant_core::Error::Validation(

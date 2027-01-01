@@ -21,7 +21,7 @@ pub use annuity::{
 };
 pub use breakeven_ladder::{BondBreakevenLadder, BondBreakevenRow, bond_breakeven_ladder};
 pub use compute::compute_quotes;
-pub use spread_price::{price_from_dm, price_from_oas, price_from_z_spread};
+pub use spread_price::{price_from_asw_par, price_from_dm, price_from_oas, price_from_z_spread};
 pub(crate) use types::ExitCandidate;
 pub use types::{BondQuoteSet, YieldCompounding};
 pub use workout_ladder::{BondWorkoutLadder, BondWorkoutRow, WorkoutExitKind, bond_workout_ladder};

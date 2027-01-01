@@ -81,11 +81,46 @@ pub(super) fn straight_bond(mut bond: Bond) -> Bond {
 /// Holder value of the exercise rights of a [`held_at_oas`] bond: its price minus
 /// the price of the same bond with the call/put schedule and return floor
 /// removed, both under `model` at the context date.
+///
+/// For `ModelKey::RatesCredit`, forms exact per-estimator matched logical-draw
+/// differences and validates the Student-t 95% confidence-interval half-width
+/// when `mc_target_ci_half_width` is configured (VALUATIONS-BONDS-18 §6).
 pub(super) fn holder_option_value(
     context: &MetricContext,
     bond: Bond,
     model: ModelKey,
 ) -> finstack_quant_core::Result<f64> {
+    if model == ModelKey::RatesCredit {
+        let target_ci = bond
+            .instrument_pricing_overrides
+            .model_config
+            .mc_target_ci_half_width;
+        let mut opt_leg = bond;
+        opt_leg
+            .instrument_pricing_overrides
+            .model_config
+            .mc_target_ci_half_width = None;
+        let straight = straight_bond(opt_leg.clone());
+        let (price_with_options, with_est) =
+            crate::bond::pricing::tree::lsmc::capture_estimators(|| {
+                reprice_selected(context, &opt_leg, model, &context.curves, context.as_of)
+            })?;
+        let (price_straight, straight_est) =
+            crate::bond::pricing::tree::lsmc::capture_estimators(|| {
+                reprice_selected(context, &straight, model, &context.curves, context.as_of)
+            })?;
+        if let (Some(up), Some(down)) = (with_est, straight_est) {
+            let diff = crate::bond::pricing::tree::lsmc::paired_difference(
+                &up,
+                &down,
+                1.0,
+                target_ci,
+                "embedded_option_value",
+            )?;
+            return Ok(diff.mean);
+        }
+        return Ok(price_with_options - price_straight);
+    }
     let price_with_options =
         reprice_selected(context, &bond, model, &context.curves, context.as_of)?;
     let price_straight = reprice_selected(
@@ -96,6 +131,45 @@ pub(super) fn holder_option_value(
         context.as_of,
     )?;
     Ok(price_with_options - price_straight)
+}
+
+/// Paired per-estimator option-value vector `(with_i - straight_i)` for
+/// `ModelKey::RatesCredit`, falling back to scalar mean on deterministic paths.
+pub(super) fn holder_option_value_paired(
+    context: &MetricContext,
+    bond: Bond,
+    model: ModelKey,
+) -> finstack_quant_core::Result<(f64, Option<Vec<f64>>)> {
+    if model != ModelKey::RatesCredit {
+        return Ok((holder_option_value(context, bond, model)?, None));
+    }
+    let mut opt_leg = bond;
+    opt_leg
+        .instrument_pricing_overrides
+        .model_config
+        .mc_target_ci_half_width = None;
+    let straight = straight_bond(opt_leg.clone());
+    let (price_with_options, with_est) =
+        crate::bond::pricing::tree::lsmc::capture_estimators(|| {
+            reprice_selected(context, &opt_leg, model, &context.curves, context.as_of)
+        })?;
+    let (price_straight, straight_est) =
+        crate::bond::pricing::tree::lsmc::capture_estimators(|| {
+            reprice_selected(context, &straight, model, &context.curves, context.as_of)
+        })?;
+    if let (Some(up), Some(down)) = (with_est, straight_est) {
+        if up.len() != down.len() || up.len() < 2 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "embedded_option_vega: paired LSMC legs have mismatched estimator counts ({} vs {})",
+                up.len(),
+                down.len()
+            )));
+        }
+        let diffs: Vec<f64> = up.iter().zip(down.iter()).map(|(&u, &d)| u - d).collect();
+        let mean = diffs.iter().sum::<f64>() / diffs.len() as f64;
+        return Ok((mean, Some(diffs)));
+    }
+    Ok((price_with_options - price_straight, None))
 }
 
 /// Calculates the embedded option value for callable, putable, and

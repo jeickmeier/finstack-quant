@@ -291,11 +291,9 @@ pub enum ProtectionWindow {
 pub struct ReturnFloorSpec {
     /// Which return metric is guaranteed, and its target.
     pub kind: ReturnFloorKind,
-    /// Issue price = invested capital `V0` (amount funded at issue). Default: par.
-    #[serde(default = "default_issue_price")]
+    /// Issue price = invested capital `V0` (amount funded at issue; required on wire per VALUATIONS-BONDS-05 §2).
     pub issue_price: IssuePrice,
-    /// Protection window. Default: [`ProtectionWindow::Full`].
-    #[serde(default = "default_window")]
+    /// Protection window (required on wire per VALUATIONS-BONDS-05 §1).
     pub window: ProtectionWindow,
 }
 

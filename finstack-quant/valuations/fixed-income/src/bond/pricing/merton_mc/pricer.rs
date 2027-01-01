@@ -191,10 +191,12 @@ impl Pricer for SimpleBondMertonMcPricer {
             MetricId::custom("default_rate"),
             mc_result.path_statistics.default_rate,
         );
-        measures.insert(
-            MetricId::custom("avg_terminal_notional"),
-            mc_result.path_statistics.avg_terminal_notional,
-        );
+        if let Some(avg_terminal_notional) = mc_result.path_statistics.avg_terminal_notional {
+            measures.insert(
+                MetricId::custom("avg_terminal_notional"),
+                avg_terminal_notional,
+            );
+        }
         measures.insert(
             MetricId::custom("pik_fraction"),
             mc_result.average_pik_fraction,

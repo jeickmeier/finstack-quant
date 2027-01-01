@@ -872,21 +872,12 @@ impl MertonMcEngine {
             0.0
         };
         let default_rate = agg.total_defaults as f64 / actual_paths;
-        let avg_default_time = if agg.total_defaults > 0 {
-            agg.total_default_time / agg.total_defaults as f64
-        } else {
-            0.0
-        };
-        let avg_terminal_notional = if agg.surviving_paths > 0 {
-            agg.total_terminal_notional / agg.surviving_paths as f64
-        } else {
-            notional
-        };
-        let avg_recovery_rate = if agg.total_defaults > 0 {
-            agg.total_recovery_rate / agg.total_defaults as f64
-        } else {
-            0.0
-        };
+        let avg_default_time =
+            (agg.total_defaults > 0).then(|| agg.total_default_time / agg.total_defaults as f64);
+        let avg_terminal_notional = (agg.surviving_paths > 0)
+            .then(|| agg.total_terminal_notional / agg.surviving_paths as f64);
+        let avg_recovery_rate =
+            (agg.total_defaults > 0).then(|| agg.total_recovery_rate / agg.total_defaults as f64);
 
         Ok(MertonMcResult {
             capture: recorder.map(PathRecorder::finish),

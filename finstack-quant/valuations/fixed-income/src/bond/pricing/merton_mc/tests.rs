@@ -722,10 +722,13 @@ fn split_and_stepped_prices_stay_between_cash_and_pik() {
         (0.0..=1.0).contains(&default_rate),
         "PIK default rate should be in [0, 1], got {default_rate}"
     );
+    let pik_term = pik
+        .path_statistics
+        .avg_terminal_notional
+        .expect("surviving PIK paths");
     assert!(
-        pik.path_statistics.avg_terminal_notional >= 100.0,
-        "PIK should accrete notional, got {}",
-        pik.path_statistics.avg_terminal_notional
+        pik_term >= 100.0,
+        "PIK should accrete notional, got {pik_term}"
     );
     assert!(
         pik.standard_error > 0.0,
@@ -838,7 +841,7 @@ fn merton_checks_origin_and_terminal_touches_before_coupon_elections() {
             .pik_schedule(PikSchedule::Uniform(PikMode::Pik));
         let result = MertonMcEngine::price(100.0, 0.1, 1.0, 1, &config, &run, 0.0).unwrap();
         assert_eq!(result.path_statistics.default_rate, 1.0);
-        assert_eq!(result.path_statistics.avg_default_time, expected_time);
+        assert_eq!(result.path_statistics.avg_default_time, Some(expected_time));
         assert_eq!(result.dirty_price_pct, 40.0);
         assert_eq!(result.path_statistics.pik_exercise_rate, 0.0);
     }
@@ -1009,7 +1012,10 @@ fn hazard_toggle_elects_cash_or_pik_from_mapped_intensity() {
             result.average_pik_fraction, pik_fraction,
             "base leverage {base_leverage}"
         );
-        assert_eq!(result.path_statistics.avg_terminal_notional, redemption);
+        assert_eq!(
+            result.path_statistics.avg_terminal_notional,
+            Some(redemption)
+        );
         assert!((result.dirty_price_pct - price).abs() < 1e-10);
     }
 }
@@ -1189,10 +1195,10 @@ fn terminal_barrier_only_defaults_at_maturity() {
         "terminal default rate {}",
         stats.default_rate
     );
+    let avg_dt = stats.avg_default_time.expect("terminal defaults");
     assert!(
-        (stats.avg_default_time - 5.0).abs() < 1e-12,
-        "terminal default time {}",
-        stats.avg_default_time
+        (avg_dt - 5.0).abs() < 1e-12,
+        "terminal default time {avg_dt}"
     );
 }
 

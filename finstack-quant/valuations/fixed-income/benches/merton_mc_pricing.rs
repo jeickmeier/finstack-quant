@@ -38,12 +38,18 @@ fn assert_merton_result(result: &MertonMcResult, run: &MertonMcRun) {
         result.effective_spread_bp.expect("benchmark"),
         result.standard_error,
         result.path_statistics.default_rate,
-        result.path_statistics.avg_default_time,
-        result.path_statistics.avg_terminal_notional,
-        result.path_statistics.avg_recovery_rate,
         result.path_statistics.pik_exercise_rate,
     ] {
         assert!(value.is_finite(), "non-finite Merton MC output");
+    }
+    for opt in [
+        result.path_statistics.avg_default_time,
+        result.path_statistics.avg_terminal_notional,
+        result.path_statistics.avg_recovery_rate,
+    ] {
+        if let Some(value) = opt {
+            assert!(value.is_finite(), "non-finite Merton MC path statistic");
+        }
     }
     assert!(result.standard_error >= 0.0);
     assert!((0.0..=1.0).contains(&result.path_statistics.default_rate));

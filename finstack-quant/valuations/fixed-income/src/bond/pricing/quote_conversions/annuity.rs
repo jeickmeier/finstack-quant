@@ -619,6 +619,34 @@ impl AssetSwapTerms {
         Ok(s)
     }
 
+    /// Buyer-side Par ASW inverse: whole-position dirty settlement amount `P`
+    /// from decimal `spread` (Decision #2 A1).
+    ///
+    /// `P = N_0 + C_pv − F_amort − s · Ann_amort`.
+    pub(crate) fn dirty_from_par_spread(&self, spread: f64) -> finstack_quant_core::Result<f64> {
+        if !spread.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "ASW par spread must be finite, got {spread}"
+            )));
+        }
+        let dirty =
+            self.settlement_face + self.coupon_pv - self.float_pv - spread * self.float_annuity;
+        if !dirty.is_finite() || dirty <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "ASW par spread implies non-positive or non-finite dirty price ({dirty})"
+            )));
+        }
+        let residual = self.float_pv + spread * self.float_annuity
+            - self.coupon_pv
+            - (self.settlement_face - dirty);
+        if residual.abs() > self.residual_budget() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "ASW par spread inverse failed residual check: {residual}"
+            )));
+        }
+        Ok(dirty)
+    }
+
     /// Buyer-side Market (Proceeds) ASW spread `s_mkt` (decimal) for dirty `dirty`.
     ///
     /// Pro-rata amortizing residual (Decision #2 B1):
