@@ -1203,6 +1203,47 @@ fn tier1_builder_floating_margin_steps_step_up_and_windows() {
     assert!(has_kind_on(y3_n, CFKind::Fixed) && has_kind_on(y3_n, CFKind::Pik));
     // Y4 (2029-01-01): back to default Cash -> Fixed ONLY (no Pik)!
     assert!(has_kind_on(y4_n, CFKind::Fixed) && !has_kind_on(y4_n, CFKind::Pik));
+    // By hand, 10% of 100,000, 105,000, 115,500 and 121,275 in turn. A PIK row
+    // pays nothing and adds its interest to the principal repaid at maturity.
+    let rows = |kind| -> Vec<(time::Date, f64)> {
+        nested_sched
+            .get_flows()
+            .iter()
+            .filter(|flow| flow.get_kind() == kind && flow.get_date() > y0)
+            .map(|flow| {
+                let amount = match kind {
+                    CFKind::Pik => flow.get_principal_delta().expect("capitalized interest"),
+                    _ => flow.get_amount(),
+                };
+                (flow.get_date(), amount.amount())
+            })
+            .collect()
+    };
+    assert_eq!(
+        rows(CFKind::Fixed),
+        [(y1_n, 5_000.0), (y3_n, 5_775.0), (y4_n, 12_127.5)]
+    );
+    assert_eq!(
+        rows(CFKind::Pik),
+        [(y1_n, 5_000.0), (y2_n, 10_500.0), (y3_n, 5_775.0)]
+    );
+    assert_eq!(rows(CFKind::Notional), [(y4_n, 121_275.0)]);
+    let cash: Vec<(time::Date, f64)> = nested_sched
+        .get_settlements(time::Date::MIN, true)
+        .expect("dated cash")
+        .iter()
+        .filter(|(date, _)| *date > y0)
+        .map(|(date, amount)| (*date, amount.amount()))
+        .collect();
+    assert_eq!(
+        cash,
+        [
+            (y1_n, 5_000.0),
+            (y3_n, 5_775.0),
+            (y4_n, 12_127.5),
+            (y4_n, 121_275.0)
+        ]
+    );
 
     // Sweep-line tie-break nesting over [y0, y4_n):
     // - Same-start nested windows registered INNER-FIRST: [y0, y1_n) Pik BEFORE [y0, y3_n) Split

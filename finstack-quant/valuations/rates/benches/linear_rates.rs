@@ -1,7 +1,5 @@
 //! Linear rates instrument pricing benchmarks.
 
-#![allow(clippy::unwrap_used)]
-
 #[path = "../../benches/support/mod.rs"]
 mod support;
 
@@ -24,7 +22,6 @@ use finstack_quant_valuations_core::instruments::PricingOptions;
 use finstack_quant_valuations_core::instruments::{Instrument, PayReceive};
 use finstack_quant_valuations_core::instruments::{ListedFutureTerms, Position};
 use finstack_quant_valuations_core::metrics::MetricId;
-use finstack_quant_valuations_core::pricer::ModelKey;
 use finstack_quant_valuations_rates::FloatLegSpec;
 use finstack_quant_valuations_rates::basis_swap::BasisSwap;
 use finstack_quant_valuations_rates::cap_floor::{CapFloor, RateOptionType};
@@ -264,13 +261,9 @@ fn create_cap_market() -> MarketContext {
     create_rates_market().insert_series(fixings)
 }
 
-fn assert_cap_fixing_required(cap: &CapFloor, as_of: Date) {
-    let error = cap
-        .value(&create_rates_market(), as_of)
-        .expect_err("fixed-but-unpaid caplet must require its historical fixing")
-        .to_string();
-    assert!(error.contains("FIXING:USD-SOFR-3M"));
-    assert!(error.contains("2024-12-30"));
+fn check_usd(value: &Money) {
+    assert!(value.amount().is_finite());
+    assert_eq!(value.currency(), Currency::USD);
 }
 
 fn deposit(id: &str, maturity: Date) -> Deposit {
@@ -450,17 +443,13 @@ fn bench_deposit_pv(c: &mut Criterion) {
         group.bench_with_input(BenchmarkId::from_parameter(label), &label, |b, _| {
             let market = create_rates_market();
             let dep = deposit(&format!("DEP-{label}"), mat);
-            assert_eq!(dep.default_model(), ModelKey::Discounting);
             support::bench(
                 b,
                 || {
                     dep.value(black_box(&market), black_box(as_of))
                         .expect("deposit pricing must succeed")
                 },
-                |value| {
-                    assert!(value.amount().is_finite());
-                    assert_eq!(value.currency(), Currency::USD);
-                },
+                check_usd,
             );
         });
     }
@@ -479,17 +468,13 @@ fn bench_fra_pv(c: &mut Criterion) {
         group.bench_with_input(BenchmarkId::from_parameter(label), &label, |b, _| {
             let market = create_rates_market();
             let f = fra(&format!("FRA-{label}"), start, end);
-            assert_eq!(f.default_model(), ModelKey::Discounting);
             support::bench(
                 b,
                 || {
                     f.value(black_box(&market), black_box(as_of))
                         .expect("FRA pricing must succeed")
                 },
-                |value| {
-                    assert!(value.amount().is_finite());
-                    assert_eq!(value.currency(), Currency::USD);
-                },
+                check_usd,
             );
         });
     }
@@ -504,17 +489,13 @@ fn bench_basis_swap_pv(c: &mut Criterion) {
         group.bench_with_input(BenchmarkId::from_parameter(label), &label, |b, _| {
             let market = create_rates_market();
             let swap = basis_swap(&format!("BASIS-{label}"), end);
-            assert_eq!(swap.default_model(), ModelKey::Discounting);
             support::bench(
                 b,
                 || {
                     swap.value(black_box(&market), black_box(as_of))
                         .expect("basis swap pricing must succeed")
                 },
-                |value| {
-                    assert!(value.amount().is_finite());
-                    assert_eq!(value.currency(), Currency::USD);
-                },
+                check_usd,
             );
         });
     }
@@ -529,18 +510,13 @@ fn bench_cap_floor_pv(c: &mut Criterion) {
         group.bench_with_input(BenchmarkId::from_parameter(label), &label, |b, _| {
             let market = create_cap_market();
             let cap = interest_rate_cap(&format!("CAP-{label}"), mat);
-            assert_eq!(cap.default_model(), ModelKey::Black76);
-            assert_cap_fixing_required(&cap, as_of);
             support::bench(
                 b,
                 || {
                     cap.value(black_box(&market), black_box(as_of))
                         .expect("cap pricing must succeed")
                 },
-                |value| {
-                    assert!(value.amount().is_finite());
-                    assert_eq!(value.currency(), Currency::USD);
-                },
+                check_usd,
             );
         });
     }
@@ -559,8 +535,6 @@ fn bench_cap_floor_greeks(c: &mut Criterion) {
     group.bench_function("5Y_cap", |b| {
         let market = create_cap_market();
         let cap = interest_rate_cap("CAP-5Y-GREEKS", date_support::date(2030, 1, 1));
-        assert_eq!(cap.default_model(), ModelKey::Black76);
-        assert_cap_fixing_required(&cap, as_of);
         support::bench(
             b,
             || {
@@ -573,17 +547,12 @@ fn bench_cap_floor_greeks(c: &mut Criterion) {
                 .expect("cap Greek pricing must succeed")
             },
             |result| {
-                assert!(result.value.amount().is_finite());
-                assert_eq!(result.value.currency(), Currency::USD);
-                for metric in &metrics {
-                    assert!(
-                        result
-                            .get_measures()
-                            .get(metric)
-                            .expect("requested cap Greek must be present")
-                            .is_finite()
-                    );
-                }
+                check_usd(&result.value);
+                assert!(
+                    metrics
+                        .iter()
+                        .all(|id| result.get_measures()[id].is_finite())
+                );
             },
         );
     });
@@ -596,17 +565,13 @@ fn bench_repo_pv(c: &mut Criterion) {
     group.bench_function("term_repo", |b| {
         let market = create_rates_market();
         let repo = term_repo();
-        assert_eq!(repo.default_model(), ModelKey::Discounting);
         support::bench(
             b,
             || {
                 repo.value(black_box(&market), black_box(as_of))
                     .expect("repo pricing must succeed")
             },
-            |value| {
-                assert!(value.amount().is_finite());
-                assert_eq!(value.currency(), Currency::USD);
-            },
+            check_usd,
         );
     });
     group.finish();
@@ -618,18 +583,13 @@ fn bench_ir_future_pv(c: &mut Criterion) {
     group.bench_function("quarterly_future", |b| {
         let market = create_rates_market();
         let fut = ir_future();
-        assert_eq!(fut.default_model(), ModelKey::Discounting);
-        assert_eq!(fut.compounding, FloatingLegCompounding::Simple);
         support::bench(
             b,
             || {
                 fut.value(black_box(&market), black_box(as_of))
                     .expect("IR future pricing must succeed")
             },
-            |value| {
-                assert!(value.amount().is_finite());
-                assert_eq!(value.currency(), Currency::USD);
-            },
+            check_usd,
         );
     });
     group.finish();

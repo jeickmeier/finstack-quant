@@ -55,9 +55,11 @@ Inputs match the [Rust Econ benchmark](../../finstack-quant/econ/benches/econ.rs
   Huber regression resamples entire issuer histories.
 - The [empirical controls](../../finstack-quant/econ/tests/reference/2026-12-29-empirical.md)
   pair `panel_iv`, `two_step`, `grunfeld`, `pmg`, `joint_selection`,
-  `three_quantiles`, `automatic_rd` and `joint_bands` with the same
-  independent inputs in Criterion. Each accepts the case name as the
-  single argument to `econ.mjs`. JSON sizes include the argument list.
+  `three_quantiles`, `automatic_rd` and `joint_bands` with Criterion cases
+  on the same inputs. `grunfeld` is the exception: it reads the published
+  panel, and `empirical/random_effects` times a synthetic panel of the same
+  size. Each accepts the case name as the single argument to `econ.mjs`. JSON
+  sizes include the argument list.
 - `wide_pca` retains three components of 512 standardized series over 120
   months. Together they explain about 95.3% of the variance.
 

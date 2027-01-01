@@ -1,13 +1,13 @@
 # Econ evidence · 2026-12-13
 
 Quant 0.11.0 development tree, based on `d7dd2bd6ed`. The
-[inventory](../../../../docs/plans/todo/ECON-2026-12-13-COVERAGE.csv)
+[inventory](../../../../docs/plans/complete/ECON-2026-12-13-COVERAGE.csv)
 maps [MacroEconometricModels.jl v2.1.0](https://github.com/FriedmanJP/MacroEconometricModels.jl/tree/6df1a43128650bef96b84d5391a6262bd93b30b9)
 manual pages (D) and export groups (E) to milestones (S). The IDs below
 identify relevant scope. The [Julia comparisons](../../../../goldens/data/econ/julia/README.md) record
 public calls, matching cases and observed differences. The [inventory
 reconciliation](INVENTORY.md) accounts for all 338 source rows. All rows
-remain partial against the [roadmap](../../../../docs/plans/todo/ECON-2026-12-13-PARITY.md).
+remain partial against the [roadmap](../../../../docs/plans/complete/ECON-2026-12-13-PARITY.md).
 The original controls use synthetic inputs. The [empirical extension](2026-12-29-empirical.md) also uses public reference data. The [time-series evidence](2026-12-29-stage9.md)
 connects all nine milestones to independent controls and two held-out comparisons.
 The [latent model evidence](2026-12-29-stage10.md) covers the state, volatility,

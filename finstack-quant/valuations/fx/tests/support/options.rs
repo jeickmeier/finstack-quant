@@ -1,5 +1,4 @@
-//! FX option fixture builders (also `#[path]`-included by the umbrella crate
-//! and benches).
+//! FX option fixture builders (also `#[path]`-included by the umbrella crate).
 
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::{

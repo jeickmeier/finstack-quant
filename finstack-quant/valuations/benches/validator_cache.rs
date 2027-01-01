@@ -32,7 +32,7 @@ fn bench_validator_cache(c: &mut Criterion) {
         );
     });
     c.bench_function("validator_cache/warm_lookup_and_validate", |b| {
-        // The untimed preflight in support::bench warms the production cache.
+        // The untimed first call in support::bench warms the production cache.
         support::bench(
             b,
             || validate(black_box(selector), black_box(bond)).expect("validate bond"),

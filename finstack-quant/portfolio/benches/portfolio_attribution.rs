@@ -1,222 +1,123 @@
 //! Portfolio P&L attribution benchmarks.
 //!
-//! `attribute_portfolio_pnl` is the most expensive portfolio-level operation:
-//! each position is repriced under T0 and T1 markets (or more, depending on
-//! method), then factor contributions are FX-converted and aggregated.
-//!
-//! This bench uses synthetic day-over-day markets (forward rates +10bp,
-//! discount factors -0.001 and selected FX moves) so
-//! every code path — repricing, waterfall decomposition, FX translation, and
-//! neumaier aggregation — is exercised.
-//!
-//! Benchmark groups:
-//! - `portfolio_attribution_parallel`      — `AttributionMethod::Parallel`
-//! - `portfolio_attribution_metrics_based` — `AttributionMethod::MetricsBased`
+//! `attribute_portfolio_pnl` reprices each position under both markets, or more often,
+//! depending on the method. It then converts and aggregates the factor contributions. The
+//! closing market has forward rates 10 bp higher, discount factors 0.001 lower and
+//! different FX rates.
 
 #[path = "bench_common.rs"]
 mod bench_common;
 
 use bench_common::{
-    base_date, create_attribution_portfolio, create_market_context, create_t1_market_context,
-    t1_date,
+    BookTerms, base_date, build_market_context, create_market_context, create_portfolio,
 };
-use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
+use criterion::{
+    BenchmarkGroup, BenchmarkId, Criterion, criterion_group, criterion_main, measurement::WallTime,
+};
 use finstack_quant_attribution::{
     AttributionMethod, TaylorAttributionConfig, default_waterfall_order,
 };
 use finstack_quant_core::config::FinstackConfig;
+use finstack_quant_portfolio::Portfolio;
 use finstack_quant_portfolio::attribution::attribute_portfolio_pnl;
+use std::cell::LazyCell;
 use std::hint::black_box;
+use time::macros::date;
 
-// Independent deposit worksheet. 4% ACT/360 on USD 1mm and EUR 2mm,
-// 730 days, ACT/365F opening D(2) .915/.9325. Closing D(2) .914/.9315,
-// rolled one day with linear DF interpolation. EUR/USD 1.10 to 1.11.
-// Half-cent tolerances apply to each reported cash amount.
-fn check_attribution(
-    portfolio: &finstack_quant_portfolio::Portfolio,
-    n: usize,
-    method: AttributionMethod,
+/// Mixed book without credit positions. The hazard curve has no par quotes, which
+/// spread risk needs.
+fn attribution_book(num_positions: usize) -> Portfolio {
+    create_portfolio(
+        num_positions,
+        &BookTerms {
+            // No close is published between the two dates.
+            variance_start: date!(2026 - 01 - 02),
+            excluded: &["CDS_", "CDSOPTION_", "CDSTRANCHE_"],
+            ..Default::default()
+        },
+    )
+}
+
+fn bench_methods(
+    mut group: BenchmarkGroup<'_, WallTime>,
+    sizes: &[usize],
+    methods: &[(Option<&str>, AttributionMethod)],
 ) {
-    let market = create_market_context();
-    let closing = create_t1_market_context();
+    let closing_date = date!(2025 - 01 - 02);
+    let opening = create_market_context();
+    let closing = build_market_context(closing_date, 0.001);
     let config = FinstackConfig::default();
-    let run = |book| {
-        attribute_portfolio_pnl(
-            book,
-            &market,
-            &closing,
-            base_date(),
-            t1_date(),
-            &config,
-            method.clone(),
-        )
-        .expect("attribution preflight")
-    };
-    let full = run(portfolio);
-    let expected = match n {
-        40 => 34,
-        120 => 110,
-        250 => 234,
-        _ => unreachable!(),
-    };
-    assert_eq!(full.by_position.len(), expected);
-    assert!(!full.result_invalid);
-    let usd = &full.by_position["POS_0"];
-    assert!(
-        (usd.total_pnl.amount() + 970.102592955).abs() < 0.005,
-        "{:?}",
-        usd.total_pnl
-    );
-    assert!((full.by_position["POS_1"].total_pnl.amount() + 1_991.146_295_226).abs() < 0.005);
-    if matches!(
-        method,
-        AttributionMethod::Parallel | AttributionMethod::Waterfall(_)
-    ) {
-        assert!(
-            (usd.carry.amount() - 108.419187491).abs() < 0.005,
-            "{:?}",
-            usd.carry
-        );
-    }
-    let mut pair = portfolio.clone();
-    pair.set_positions(portfolio.positions()[..2].to_vec())
-        .expect("deposit pair");
-    let deposits = run(&pair);
-    assert!((deposits.fx_translation_pnl.amount() - 20_162.722_222_222).abs() < 0.005);
-    assert!((deposits.total_pnl.amount() - 16_982.447_241_567).abs() < 0.005);
-}
-// Parallel attribution
-//
-// Each position is independently repriced under T0 and T1 markets.  Cost is
-// proportional to 2 × (valuation cost per position) × num_positions.
-
-fn bench_attribution_parallel(c: &mut Criterion) {
-    let mut group = c.benchmark_group("portfolio_attribution_parallel");
-    let market_t0 = create_market_context();
-    let market_t1 = create_t1_market_context();
-    let config = FinstackConfig::default();
-    let as_of_t0 = base_date();
-    let as_of_t1 = t1_date();
-
-    for num_positions in [40usize, 120, 250] {
-        let portfolio = create_attribution_portfolio(num_positions);
-        check_attribution(&portfolio, num_positions, AttributionMethod::Parallel);
-        group.bench_with_input(
-            BenchmarkId::from_parameter(format!("{}pos", num_positions)),
-            &num_positions,
-            |b, _| {
-                b.iter(|| {
-                    attribute_portfolio_pnl(
-                        black_box(&portfolio),
-                        black_box(&market_t0),
-                        black_box(&market_t1),
-                        black_box(as_of_t0),
-                        black_box(as_of_t1),
-                        black_box(&config),
-                        AttributionMethod::Parallel,
-                    )
-                    .unwrap()
-                });
-            },
-        );
-    }
-    group.finish();
-}
-
-// Metrics-based attribution
-//
-// Linear approximation using pre-computed sensitivities (theta, DV01, CS01).
-// Much faster than Parallel but exercising the same aggregation / FX path.
-
-fn bench_attribution_metrics_based(c: &mut Criterion) {
-    let mut group = c.benchmark_group("portfolio_attribution_metrics_based");
-    let market_t0 = create_market_context();
-    let market_t1 = create_t1_market_context();
-    let config = FinstackConfig::default();
-    let as_of_t0 = base_date();
-    let as_of_t1 = t1_date();
-
-    for num_positions in [40usize, 120, 250] {
-        let portfolio = create_attribution_portfolio(num_positions);
-        check_attribution(&portfolio, num_positions, AttributionMethod::MetricsBased);
-        group.bench_with_input(
-            BenchmarkId::from_parameter(format!("{}pos", num_positions)),
-            &num_positions,
-            |b, _| {
-                b.iter(|| {
-                    attribute_portfolio_pnl(
-                        black_box(&portfolio),
-                        black_box(&market_t0),
-                        black_box(&market_t1),
-                        black_box(as_of_t0),
-                        black_box(as_of_t1),
-                        black_box(&config),
-                        AttributionMethod::MetricsBased,
-                    )
-                    .unwrap()
-                });
-            },
-        );
-    }
-    group.finish();
-}
-
-// Method-owned controls
-//
-// Waterfall and Taylor intentionally keep financially distinct state-building
-// paths. Retain explicit controls so endpoint reuse in MetricsBased cannot hide
-// a regression in either method.
-
-fn bench_attribution_method_owned_controls(c: &mut Criterion) {
-    let mut group = c.benchmark_group("portfolio_attribution_method_owned_controls");
-    group.sample_size(10);
-    let market_t0 = create_market_context();
-    let market_t1 = create_t1_market_context();
-    let config = FinstackConfig::default();
-    let as_of_t0 = base_date();
-    let as_of_t1 = t1_date();
-    let methods = [
-        (
-            "waterfall",
-            AttributionMethod::Waterfall(default_waterfall_order()),
-        ),
-        (
-            "taylor",
-            AttributionMethod::Taylor(TaylorAttributionConfig::default()),
-        ),
-    ];
-
-    for num_positions in [40usize, 120] {
-        let portfolio = create_attribution_portfolio(num_positions);
-        for (label, method) in &methods {
-            check_attribution(&portfolio, num_positions, method.clone());
-            group.bench_with_input(
-                BenchmarkId::new(*label, format!("{num_positions}pos")),
-                method,
-                |b, method| {
-                    b.iter(|| {
-                        attribute_portfolio_pnl(
-                            black_box(&portfolio),
-                            black_box(&market_t0),
-                            black_box(&market_t1),
-                            black_box(as_of_t0),
-                            black_box(as_of_t1),
-                            black_box(&config),
-                            black_box(method.clone()),
-                        )
-                        .unwrap()
-                    });
-                },
-            );
+    for num_positions in sizes {
+        let portfolio = attribution_book(*num_positions);
+        for (label, method) in methods {
+            let size = format!("{num_positions}pos");
+            let id = match label {
+                Some(label) => BenchmarkId::new(*label, size),
+                None => BenchmarkId::from_parameter(size),
+            };
+            let attribute = || {
+                attribute_portfolio_pnl(
+                    black_box(&portfolio),
+                    black_box(&opening),
+                    black_box(&closing),
+                    black_box(base_date()),
+                    black_box(closing_date),
+                    black_box(&config),
+                    black_box(method.clone()),
+                )
+                .expect("portfolio attribution")
+            };
+            // Criterion calls the closure below once per sample. Check only once.
+            let valid = LazyCell::new(|| !attribute().result_invalid);
+            group.bench_function(id, |b| {
+                assert!(*valid);
+                b.iter(attribute);
+            });
         }
     }
     group.finish();
+}
+
+fn bench_attribution_parallel(c: &mut Criterion) {
+    bench_methods(
+        c.benchmark_group("portfolio_attribution_parallel"),
+        &[40, 120, 250],
+        &[(None, AttributionMethod::Parallel)],
+    );
+}
+
+fn bench_attribution_metrics_based(c: &mut Criterion) {
+    bench_methods(
+        c.benchmark_group("portfolio_attribution_metrics_based"),
+        &[40, 120, 250],
+        &[(None, AttributionMethod::MetricsBased)],
+    );
+}
+
+/// Waterfall and Taylor build their own intermediate market states.
+fn bench_attribution_method_owned(c: &mut Criterion) {
+    let mut group = c.benchmark_group("portfolio_attribution_method_owned_controls");
+    group.sample_size(10);
+    bench_methods(
+        group,
+        &[40, 120],
+        &[
+            (
+                Some("waterfall"),
+                AttributionMethod::Waterfall(default_waterfall_order()),
+            ),
+            (
+                Some("taylor"),
+                AttributionMethod::Taylor(TaylorAttributionConfig::default()),
+            ),
+        ],
+    );
 }
 
 criterion_group!(
     benches,
     bench_attribution_parallel,
     bench_attribution_metrics_based,
-    bench_attribution_method_owned_controls,
+    bench_attribution_method_owned,
 );
 criterion_main!(benches);

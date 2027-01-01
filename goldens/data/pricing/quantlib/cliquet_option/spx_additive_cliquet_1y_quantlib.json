@@ -94,6 +94,7 @@
       "surfaces": [
         {
           "expiries": [
+            0.0821917808219178,
             0.2493150684931507,
             1.0,
             2.0
@@ -121,6 +122,9 @@
             0.2,
             0.2,
             0.2,
+            0.2,
+            0.2,
+            0.2,
             0.2
           ]
         }
@@ -131,17 +135,17 @@
   },
   "metadata": {
     "captured_by": "finstack-quant",
-    "captured_on": "2026-07-11",
+    "captured_on": "2026-12-31",
     "description": "One-year quarterly additive cliquet with a zero local floor and caps that never bind.",
     "domain": "equity.cliquet_option",
     "last_reviewed_by": "finstack-quant",
-    "last_reviewed_on": "2026-07-11",
+    "last_reviewed_on": "2026-12-31",
     "name": "spx_additive_cliquet_1y_quantlib",
     "regen_command": "uv run python -m goldens.generators.quantlib.generate --product cliquet_option",
     "review_interval_months": 6,
     "screenshots": [],
     "source": "quantlib",
-    "source_detail": "QuantLib 1.43 blackFormula per reset period on the forward ratio with unit strike, summed and discounted from expiry: 168729.38182515223. Discounted payoff standard deviation per unit notional 0.12472031170969756.",
+    "source_detail": "QuantLib 1.44.1 blackFormula per reset period on the forward ratio with unit strike, summed and discounted from expiry: 168729.38182515223. Discounted payoff standard deviation per unit notional 0.12472031170969756.",
     "valuation_date": "2026-04-30"
   },
   "model": "monte_carlo_gbm",

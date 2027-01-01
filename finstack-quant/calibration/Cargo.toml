@@ -70,6 +70,10 @@ harness = false
 name = "sabr_slice"
 harness = false
 
+[[bench]]
+name = "memory"
+harness = false
+
 [[bin]]
 name = "gen_calibration_schemas"
 path = "src/bin/gen_schemas.rs"

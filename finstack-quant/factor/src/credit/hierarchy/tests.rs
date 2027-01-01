@@ -684,7 +684,11 @@ fn nested_edits_invalidate_only_the_changed_clone_including_failed_checks() {
     values[0] = 777.0;
     changed.factor_histories = Some(history);
     assert!(changed.snapshot_basis().is_err());
-    assert!(changed.validate().is_err());
+    let error = changed.validate().unwrap_err().to_string();
+    assert!(
+        error.contains("disagrees with its recorded calibration"),
+        "{error}"
+    );
     changed
         .factor_histories
         .as_mut()

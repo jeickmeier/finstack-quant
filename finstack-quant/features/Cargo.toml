@@ -34,5 +34,9 @@ harness = false
 name = "features_scaling"
 harness = false
 
+[[bench]]
+name = "memory"
+harness = false
+
 [lints]
 workspace = true

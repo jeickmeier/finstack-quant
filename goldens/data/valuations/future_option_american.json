@@ -1,0 +1,117 @@
+{
+ "meta": {
+  "suite_id": "future_option_american",
+  "description": "Value and delta of an American option on a future, by tree size",
+  "reference_source": {
+   "name": "Exact-martingale Cox-Ross-Rubinstein (1979) futures lattice (cross-checked against QuantLib CRR)",
+   "version": "1.44.1"
+  },
+  "generated": {
+   "at": "2027-01-01",
+   "by": "generate_future_option_american.py",
+   "command": "uv run --no-sync python -m goldens.data.valuations.generate_future_option_american"
+  },
+  "status": "certified",
+  "schema_version": 1,
+  "extra": {
+   "as_of": "2026-01-01",
+   "tolerance": {
+    "pv": 1e-09,
+    "delta": 1e-08
+   },
+   "market": {
+    "schema_version": 1,
+    "curves": [
+     {
+      "type": "discount",
+      "id": "USD-OIS",
+      "base": "2026-01-01",
+      "day_count": "act_365f",
+      "knot_points": [
+       [
+        0.0,
+        1.0
+       ],
+       [
+        2.0,
+        0.9
+       ]
+      ],
+      "interp_style": "monotone_convex",
+      "extrapolation": "extend",
+      "rate_calibration": null
+     }
+    ],
+    "fx": null,
+    "surfaces": [],
+    "prices": {},
+    "series": [],
+    "inflation_indices": [],
+    "dividends": [],
+    "credit_indices": [],
+    "fx_delta_vol_surfaces": [],
+    "vol_cubes": [],
+    "hierarchy": null
+   },
+   "instrument": {
+    "schema": "finstack_quant.instrument/1",
+    "instrument": {
+     "type": "interest_rate_future_option",
+     "spec": {
+      "id": "AMERICAN-FUTURE-CALL",
+      "terms": {
+       "underlying": "UNDERLYING-FUTURE",
+       "futures_price": 100.0,
+       "strike": 100.0,
+       "contracts": 1.0,
+       "multiplier": 1.0,
+       "currency": "USD",
+       "option_type": "call",
+       "position": "long",
+       "exercise_style": "american",
+       "expiry": "2026-12-14",
+       "settlement": {
+        "type": "future",
+        "underlying_last_trading_date": "2026-12-16",
+        "underlying_settlement_date": "2026-12-17",
+        "underlying_settlement_price": null
+       },
+       "model": "black76",
+       "premium_style": "premium_paid",
+       "day_count": "act_365f",
+       "discount_curve_id": "USD-OIS",
+       "underlying_price_change_per_bp": -0.01
+      },
+      "instrument_pricing_overrides": {
+       "market_quotes": {
+        "implied_volatility": 0.2
+       }
+      },
+      "metric_pricing_overrides": {
+       "bump_config": {
+        "spot_bump_decimal": 0.0001
+       }
+      },
+      "attributes": {}
+     }
+    }
+   }
+  }
+ },
+ "cases": [
+  {
+   "steps": 201,
+   "pv": 7.480827115838618,
+   "delta": 0.5211688647582591
+  },
+  {
+   "steps": 401,
+   "pv": 7.476134981435164,
+   "delta": 0.5213356982757489
+  },
+  {
+   "steps": 801,
+   "pv": 7.473785101131914
+  }
+ ]
+}

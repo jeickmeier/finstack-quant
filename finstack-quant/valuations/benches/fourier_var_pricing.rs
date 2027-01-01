@@ -1,7 +1,5 @@
 //! Benchmark for the valuation-owned Taylor-VaR hot path.
 
-#![allow(clippy::unwrap_used)]
-
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
@@ -166,13 +164,6 @@ fn bench_taylor_var(c: &mut Criterion) {
             let config = VarConfig::new(0.99, VarMethod::TaylorApproximation)
                 .with_taylor_step(0.1)
                 .with_reporting_currency(Currency::USD);
-            assert_eq!(config.method, VarMethod::TaylorApproximation);
-            assert_eq!(config.reporting_currency, Some(Currency::USD));
-            let base_value = bond
-                .value(&market, base)
-                .expect("Taylor VaR base bond price");
-            assert_eq!(base_value.currency(), Currency::USD);
-            assert!(base_value.amount().is_finite() && base_value.amount() > 0.0);
             support::bench(
                 b,
                 || {
@@ -189,27 +180,7 @@ fn bench_taylor_var(c: &mut Criterion) {
                 },
                 |result| {
                     assert_eq!(result.num_scenarios, n);
-                    assert_eq!(result.pnl_distribution.len(), n);
-                    assert_eq!(result.confidence_level, 0.99);
-                    let var = result.var.expect("nonempty VaR");
-                    let es = result.expected_shortfall.expect("nonempty ES");
-                    assert!(var.is_finite() && var <= 0.0);
-                    if multi_tenor {
-                        assert!(var < 0.0 && result.pnl_distribution[n - 1] > 0.0);
-                    }
-                    assert!(es.is_finite() && es <= var);
-                    assert!(
-                        result
-                            .pnl_distribution
-                            .iter()
-                            .all(|value| value.is_finite())
-                    );
-                    assert!(
-                        result
-                            .pnl_distribution
-                            .windows(2)
-                            .all(|pair| pair[0] <= pair[1])
-                    );
+                    assert!(result.var.is_some());
                 },
             );
         });

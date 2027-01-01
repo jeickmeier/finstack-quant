@@ -69,6 +69,7 @@ fn analytic_levels_require_residual_and_open_domain() {
     spec.variables[0].initial = 2.;
     let fit = steady_state(&spec).unwrap();
     assert_eq!(fit.iterations, 0);
+    assert_eq!(fit.max_residual, 0.);
     close(fit.current[0], 4., 1e-14);
 }
 

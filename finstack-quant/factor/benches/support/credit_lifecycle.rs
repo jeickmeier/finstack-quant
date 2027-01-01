@@ -1,92 +1,91 @@
-//! Cold and warm checks use separate model instances. Calibration/restore
-//! and clones in batched setup are outside the first-read intervals.
+//! First and repeated reads of a calibrated model, and reads after an edit.
+//!
+//! A model checks its recorded calibration once and keeps the outcome. First
+//! reads therefore get a new model, built or restored in untimed setup.
 
-use crate::{Control, CreditBook};
-use criterion::{BatchSize, Criterion};
-use finstack_quant_core::{Error, Result};
-use finstack_quant_factor::credit::decomposition::{LevelsAtDate, decompose_levels};
-use finstack_quant_factor::credit::hierarchy::CreditFactorModel;
 use std::hint::black_box;
 
-fn read(book: &CreditBook, model: &CreditFactorModel) -> LevelsAtDate {
+use criterion::{BatchSize, Criterion};
+use finstack_quant_core::Result;
+use finstack_quant_factor::credit::calibration::CreditCalibrationInputs;
+use finstack_quant_factor::credit::decomposition::{LevelsAtDate, decompose_levels};
+use finstack_quant_factor::credit::hierarchy::CreditFactorModel;
+
+use crate::calibrate;
+use crate::credit_book::{ISSUER_COUNTS, MONTHS, credit_inputs};
+
+fn read(inputs: &CreditCalibrationInputs, model: &CreditFactorModel) -> LevelsAtDate {
     decompose_levels(
         model,
-        &book.inputs.as_of_spreads,
-        *book.inputs.generic_factor.values.last().unwrap(),
-        book.inputs.as_of,
+        &inputs.as_of_spreads,
+        *inputs.generic_factor.values.last().expect("generic values"),
+        inputs.as_of,
         None,
     )
-    .unwrap()
+    .expect("decompose levels")
 }
 
-fn reject(model: &mut CreditFactorModel) -> Result<()> {
+fn change_anchor(model: &mut CreditFactorModel) -> Result<()> {
     model.anchor_state.pc = 97.;
     model.validate()
 }
 
-fn require_failure(result: Result<()>) {
-    assert!(
-        matches!(result,Err(Error::Validation(ref message)) if message.contains("disagrees with its recorded calibration")),
-        "{result:?}"
-    );
-}
-
 pub(crate) fn benchmark(c: &mut Criterion) {
     let mut group = c.benchmark_group("credit_lifecycle");
-    let book = CreditBook::representative();
-    let expected = Control::load("off50");
-    let fresh = book.calibrate();
-    let json = fresh.to_json().unwrap();
-    let restore = || CreditFactorModel::from_json(black_box(&json)).unwrap();
-    let restored = restore();
-    group.bench_function("serialize/50", |b| b.iter(|| fresh.to_json().unwrap()));
-
-    for (origin, model) in [("fresh", &fresh), ("restored", &restored)] {
-        let cold = format!("first_{origin}");
-        let warm = format!("warm_{origin}");
-        let prepare = || {
-            if origin == "fresh" {
-                book.calibrate()
-            } else {
-                restore()
-            }
-        };
-        let first = |new: &mut CreditFactorModel| read(&book, new);
-        let request = || read(&book, model);
-        expected.snapshot(&request());
-        expected.snapshot(&request());
-        group.bench_function(format!("{cold}/50"), |b| {
-            b.iter_batched_ref(prepare, first, BatchSize::SmallInput)
+    for n in ISSUER_COUNTS {
+        let size = format!("{n}x{MONTHS}x3");
+        let inputs = credit_inputs(n, MONTHS, 3);
+        let fresh = calibrate(&inputs);
+        let json = fresh.to_json().expect("serialize model");
+        let restore = || CreditFactorModel::from_json(black_box(&json)).expect("restore model");
+        let restored = restore();
+        group.bench_function(format!("serialize/{size}"), |b| {
+            b.iter(|| fresh.to_json().expect("serialize model"))
         });
-        group.bench_function(format!("{warm}/50"), |b| b.iter(request));
+
+        for (origin, model) in [("fresh", &fresh), ("restored", &restored)] {
+            let prepare = || {
+                if origin == "fresh" {
+                    calibrate(&inputs)
+                } else {
+                    restore()
+                }
+            };
+            group.bench_function(format!("first_{origin}/{size}"), |b| {
+                b.iter_batched_ref(prepare, |new| read(&inputs, new), BatchSize::SmallInput)
+            });
+            // Do the one-time check outside the timer.
+            read(&inputs, model);
+            group.bench_function(format!("warm_{origin}/{size}"), |b| {
+                b.iter(|| read(&inputs, model))
+            });
+        }
+
+        // Without its derived histories a model is still valid but is checked again.
+        group.bench_function(format!("remove_histories/{size}"), |b| {
+            b.iter_batched_ref(
+                || fresh.clone(),
+                |model| {
+                    model.factor_histories = None;
+                    read(&inputs, model)
+                },
+                BatchSize::SmallInput,
+            )
+        });
+        change_anchor(&mut fresh.clone()).expect_err("an edited anchor is rejected");
+        group.bench_function(format!("change_anchor/{size}"), |b| {
+            b.iter_batched_ref(|| fresh.clone(), change_anchor, BatchSize::SmallInput)
+        });
     }
 
-    // Optional derived histories can be dropped. A changed anchor must
-    // fail even if a successful validation and a basis are already cached.
-    let remove = |model: &mut CreditFactorModel| {
-        model.factor_histories = None;
-        read(&book, model)
-    };
-    let mut edited = fresh.clone();
-    expected.snapshot(&remove(&mut edited));
-    expected.snapshot(&read(&book, &edited));
-    group.bench_function("remove_histories/50", |b| {
-        b.iter_batched_ref(|| fresh.clone(), remove, BatchSize::SmallInput)
-    });
-    let mut failed = fresh.clone();
-    require_failure(reject(&mut failed));
-    require_failure(failed.validate());
-    group.bench_function("change_anchor/50", |b| {
-        b.iter_batched_ref(|| fresh.clone(), reject, BatchSize::SmallInput)
-    });
-    group.bench_function("cached_failure/50", |b| b.iter(|| failed.validate()));
+    let mut failed = calibrate(&credit_inputs(100, MONTHS, 3));
+    change_anchor(&mut failed).expect_err("an edited anchor is rejected");
+    group.bench_function("cached_failure/100x36x3", |b| b.iter(|| failed.validate()));
     group.finish();
 }
 
-// These wall times include the scoped threads, start barrier and joins.
-// Every reader sees the same model. A changed artifact requires just one
-// replay and one new basis across all readers.
-fn simultaneous(book: &CreditBook, model: &CreditFactorModel) -> Vec<LevelsAtDate> {
+/// Four threads read one model. The time includes starting and joining them.
+fn simultaneous(inputs: &CreditCalibrationInputs, model: &CreditFactorModel) -> Vec<LevelsAtDate> {
     const READERS: usize = 4;
     let barrier = std::sync::Barrier::new(READERS);
     std::thread::scope(|scope| {
@@ -94,40 +93,38 @@ fn simultaneous(book: &CreditBook, model: &CreditFactorModel) -> Vec<LevelsAtDat
             .map(|_| {
                 scope.spawn(|| {
                     barrier.wait();
-                    read(book, model)
+                    read(inputs, model)
                 })
             })
             .collect::<Vec<_>>();
         readers
             .into_iter()
-            .map(|reader| reader.join().unwrap())
+            .map(|reader| reader.join().expect("reader thread"))
             .collect()
     })
 }
 
 pub(crate) fn readers(c: &mut Criterion) {
     let mut group = c.benchmark_group("credit_readers");
-    let book = CreditBook::representative();
-    let expected = Control::load("off50");
-    let warm = book.calibrate();
-    expected.snapshot(&read(&book, &warm));
-    let prepare = || {
-        let mut changed = warm.clone();
-        changed.factor_histories = None;
-        changed
-    };
-    for model in [&warm, &prepare()] {
-        for snapshot in simultaneous(&book, model) {
-            expected.snapshot(&snapshot);
-        }
+    for n in ISSUER_COUNTS {
+        let size = format!("{n}x{MONTHS}x3");
+        let inputs = credit_inputs(n, MONTHS, 3);
+        let warm = calibrate(&inputs);
+        read(&inputs, &warm);
+        group.bench_function(format!("warm_4/{size}"), |b| {
+            b.iter(|| simultaneous(&inputs, &warm))
+        });
+        group.bench_function(format!("changed_4/{size}"), |b| {
+            b.iter_batched_ref(
+                || {
+                    let mut changed = warm.clone();
+                    changed.factor_histories = None;
+                    changed
+                },
+                |model| simultaneous(&inputs, model),
+                BatchSize::SmallInput,
+            )
+        });
     }
-    group.bench_function("warm_4/50", |b| b.iter(|| simultaneous(&book, &warm)));
-    group.bench_function("changed_4/50", |b| {
-        b.iter_batched_ref(
-            prepare,
-            |model| simultaneous(&book, model),
-            BatchSize::SmallInput,
-        )
-    });
     group.finish();
 }

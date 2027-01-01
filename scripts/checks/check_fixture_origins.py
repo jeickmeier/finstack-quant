@@ -30,11 +30,15 @@ live under ``goldens/data/`` and nothing else does (ADR 0051). Only code under
 ``goldens/`` names that directory. ``SOBOL_TABLES`` is the one exception, and an
 entry there that no longer applies is an error.
 
+Benches build their input in code. A ``benches/`` directory holds only
+``.rs`` and ``.md`` files, and no bench source reads a file, itself or through a
+module it includes by ``#[path]``.
+
 The check fails when ``[unverified]`` or ``[generator]`` appears, an unknown
 section or table key is present, a listed path is non-canonical or missing, a
 file is listed twice, a script is missing or fails its AST checks, an
 external-source file breaks the location rule, code outside ``goldens/`` names
-``goldens/data``, or any file with a data suffix exists anywhere inside a covered
+``goldens/data``, a bench holds or reads a data file, or any file with a data suffix exists anywhere inside a covered
 directory (recursively) without being listed.
 
 The ``fixture-origins`` pre-commit hook runs it.
@@ -78,6 +82,11 @@ SOBOL_TABLES = frozenset({
     "finstack-quant/core/tests/data/sobol_directions.csv",
     "finstack-quant/core/tests/data/sobol_joe_kuo_d2_40.txt",
 })
+
+BENCH_ROOT = "finstack-quant"
+BENCH_SUFFIXES = frozenset({".md", ".rs"})
+BENCH_READ_RE = re.compile(r"\b(include_str!|include_bytes!|fs::read\w*|File::open|read_to_string)")
+BENCH_MODULE_RE = re.compile(r'#\[path\s*=\s*"([^"]+)"\]')
 
 
 def validate_repo_path(path: str, origin: str) -> str:
@@ -323,6 +332,49 @@ def reader_findings(root: Path) -> list[str]:
     return sorted(found)
 
 
+def bench_read(path: Path) -> str | None:
+    """Describe the first file read in a bench source or in a module it includes by path.
+
+    Args:
+        path: Rust source under a bench directory.
+
+    Returns:
+        The read, with the included module that makes it, or ``None``.
+    """
+    source = path.read_text(encoding="utf-8")
+    if read := BENCH_READ_RE.search(source):
+        return f"this one uses `{read[1]}`"
+    for target in BENCH_MODULE_RE.findall(source):
+        module = path.parent / target
+        if module.is_file() and (read := BENCH_READ_RE.search(module.read_text(encoding="utf-8"))):
+            return f"this one includes `{target}`, which uses `{read[1]}`"
+    return None
+
+
+def bench_findings(root: Path) -> list[str]:
+    """Return one message per data file or file read in a bench directory, sorted.
+
+    Args:
+        root: Repository root.
+
+    Returns:
+        Messages for each defect.
+    """
+    found: list[str] = []
+    for current, dirs, files in os.walk(root / BENCH_ROOT):
+        dirs[:] = [name for name in dirs if name not in SKIP_CODE_DIR_NAMES]
+        if "benches" not in Path(current).relative_to(root).parts:
+            continue
+        for name in files:
+            path = Path(current) / name
+            relative = path.relative_to(root).as_posix()
+            if path.suffix not in BENCH_SUFFIXES:
+                found.append(f"{relative}: a bench directory holds only .rs and .md files")
+            elif path.suffix == ".rs" and (read := bench_read(path)):
+                found.append(f"{relative}: a bench builds its input in code, but {read}")
+    return sorted(found)
+
+
 def main() -> int:
     """Check the repository's ledger and print each defect."""
     ledger = tomllib.loads((REPO_ROOT / LEDGER).read_text(encoding="utf-8"))
@@ -331,6 +383,7 @@ def main() -> int:
         *findings(REPO_ROOT, pairs, external_scripts=external_scripts),
         *location_findings(pairs),
         *reader_findings(REPO_ROOT),
+        *bench_findings(REPO_ROOT),
     ]
     for line in found:
         print(line)

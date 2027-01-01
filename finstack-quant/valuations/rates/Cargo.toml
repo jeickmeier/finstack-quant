@@ -55,6 +55,10 @@ name = "mc_pricing"
 harness = false
 
 [[bench]]
+name = "memory"
+harness = false
+
+[[bench]]
 name = "swap_pricing"
 harness = false
 

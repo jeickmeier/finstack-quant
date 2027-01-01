@@ -1,26 +1,18 @@
-//! Deterministic panel fixtures shared by features Criterion targets.
+//! Deterministic panels shared by the features Criterion targets.
 //!
-//! No RNG crate and no clock. A seeded generator is required: these inputs
-//! feed the same code paths the correctness tests pin.
-//!
-//! Compiled independently into each bench binary via `#[path]`, so items used
-//! by only one target look unused to the other.
-#![allow(dead_code)]
+//! No RNG crate and no clock.
 
 use finstack_quant_features::PanelTransformColumn;
 use serde_json::{Value, json};
 
-/// Default research-year panel used by the absolute-cost benches: 100 names
-/// times 252 daily observations (25,200 rows).
-pub const HOT_ENTITIES: usize = 100;
 /// Daily observations in the default research-year panel.
 pub const HOT_OBS: usize = 252;
 /// Default trailing window (one quarter of daily bars).
 pub const HOT_WINDOW: usize = 63;
 /// Default OLS factor count for neutralize / residual benches.
 pub const HOT_FACTORS: usize = 3;
-/// Industry-style groups for the grouped cross-section bench.
-pub const HOT_GROUPS: usize = 10;
+/// Industry-style groups in every panel.
+const HOT_GROUPS: usize = 10;
 
 // Seeded uniform samples used only to supply benchmark inputs.
 fn samples(n: usize, seed: u64, center: f64, width: f64) -> Vec<f64> {
@@ -38,7 +30,7 @@ fn samples(n: usize, seed: u64, center: f64, width: f64) -> Vec<f64> {
 }
 
 /// ISO-8601 calendar days starting at 2020-01-01, one string per observation.
-pub fn iso_dates(n: usize) -> Vec<String> {
+fn iso_dates(n: usize) -> Vec<String> {
     std::iter::successors(Some(time::macros::date!(2020 - 01 - 01)), |d| d.next_day())
         .take(n)
         .map(|d| d.to_string())
@@ -49,8 +41,6 @@ pub fn iso_dates(n: usize) -> Vec<String> {
 pub struct FeaturePanel {
     /// Row-aligned return-like observations; ~5% missing.
     pub values: Vec<Option<f64>>,
-    /// Positive price observations for `drawdown`.
-    pub levels: Vec<Option<f64>>,
     /// Second return column for pairwise rolling stats.
     pub other: Vec<Option<f64>>,
     /// Strictly positive vols for `risk_scaled_weights`.
@@ -98,11 +88,9 @@ pub fn feature_panel(n_entities: usize, n_obs: usize, n_factors: usize, seed: u6
 
     let returns = samples(n_rows, seed, 0., 0.04);
     let other_raw = samples(n_rows, seed.wrapping_add(1), 0., 0.04);
-    let prices = samples(n_rows, seed.wrapping_add(2), 100., 20.);
     let vols = samples(n_rows, seed.wrapping_add(3), 0.02, 0.02);
 
     let mut values = Vec::with_capacity(n_rows);
-    let mut levels = Vec::with_capacity(n_rows);
     let mut other = Vec::with_capacity(n_rows);
     let mut volatility = Vec::with_capacity(n_rows);
     let mut entity = Vec::with_capacity(n_rows);
@@ -124,7 +112,6 @@ pub fn feature_panel(n_entities: usize, n_obs: usize, n_factors: usize, seed: u6
             let idx = obs * n_entities + name;
             let missing = idx % 20 == 19;
             values.push((!missing).then_some(returns[idx]));
-            levels.push((!missing).then_some(prices[idx]));
             other.push((!missing).then_some(other_raw[idx]));
             volatility.push((!missing).then_some(vols[idx]));
             entity.push(entity_ids[name].clone());
@@ -141,7 +128,6 @@ pub fn feature_panel(n_entities: usize, n_obs: usize, n_factors: usize, seed: u6
 
     FeaturePanel {
         values,
-        levels,
         other,
         volatility,
         entity,
@@ -165,9 +151,8 @@ impl FeaturePanel {
     }
 }
 
-// NumPy least squares with intercept on the first entity's first two
-// complete windows. The absolute tolerance covers double precision SVD noise.
-pub fn check_residuals(panel: &FeaturePanel, params: &Value, controls: [(usize, f64); 2]) {
+/// Stop before timing if the regression does not return one residual per row.
+pub fn check_residual_rows(panel: &FeaturePanel, params: &Value) {
     let fit = finstack_quant_features::rolling_regression(
         &panel.values,
         &panel.factors(),
@@ -176,17 +161,8 @@ pub fn check_residuals(panel: &FeaturePanel, params: &Value, controls: [(usize, 
         Some(params),
     )
     .expect("rolling regression");
-    let actual = fit.get_column("residual").expect("residual column");
-    assert_eq!(actual.len(), panel.n_rows);
-    for (idx, target) in controls {
-        assert!((actual[idx].expect("full rank window") - target).abs() < 1e-12);
-    }
-}
-
-/// Default 100 × 252 panel with three exposure columns.
-#[must_use]
-pub fn hot_panel() -> FeaturePanel {
-    feature_panel(HOT_ENTITIES, HOT_OBS, HOT_FACTORS, 42)
+    let residual = fit.get_column("residual").expect("residual column");
+    assert_eq!(residual.len(), panel.n_rows);
 }
 
 /// JSON `{ "window": w, "min_periods": w }`.

@@ -3,7 +3,7 @@
 Run the independent cases with
 `mise run rust-bench-crate -- finstack-quant-econ econ --filter '^structural/'`.
 Criterion uses 20 samples per case, 300 ms of warm-up and a one-second
-measurement target. Inputs and reference checks precede timing. Model
+measurement target. Inputs are built before timing. Model
 declarations are cloned in Criterion setup before timing the consuming
 `build()` call. The equilibrium, policy and history cases measure the complete
 corresponding public operations, each with its own compilation. History
@@ -20,10 +20,9 @@ With log utility, discount factor 0.9, net return zero and a zero borrowing
 limit, invariant savings are zero and consumption equals one. An additional
 0.01 transfer each period of a 24-date path is consumed on receipt since
 marginal utility 1/1.01 exceeds the discounted marginal utility at the
-first date without the transfer. Grids all span [0,4]. Stationary and path
-aggregate controls allow 1e−8 absolute error, matching the production Euler
-inequality criterion. The benchmark also reports actual policy, histogram,
-Euler and budget residuals.
+first date without the transfer. Grids all span [0,4]. The benchmark only
+times these solves. The household and structural tests of the crate check
+the results.
 
 ## Storage accounting
 

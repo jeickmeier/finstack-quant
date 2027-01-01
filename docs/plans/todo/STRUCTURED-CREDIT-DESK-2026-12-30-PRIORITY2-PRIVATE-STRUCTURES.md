@@ -103,6 +103,23 @@ escape concentration limits silently, blocks draws/reinvestment on
 `InstrumentCollateral`, lacks ramp/takeout links, and is skipped by
 [`scenarios/src/adapters/structured_credit.rs`](../../../finstack-quant/scenarios/src/adapters/structured_credit.rs).
 
+### Decision needed first
+
+Items 1 to 3 change
+[VALUATIONS-STRUCTURED-CREDIT-19](../../decisions/financial/valuations-structured-credit/19-borrowing-base-facility.md),
+which the owner accepted on 15 November 2026. Do not start them until a
+decision that amends the record is approved.
+
+| Accepted in record 19 | Proposed here |
+| --- | --- |
+| Item #1: one senior lender claim and a residual | Several lender tranches |
+| Item #2: exact asset-class advance rule, then an authored wildcard | Advance rules chosen by rating, leverage, lien and other attributes |
+| Item #3: reduce each group cap proportionally, in the authored order. Other methods need a qualified calculation and contract terms. | Exclude assets by lowest or highest advance rate |
+
+First reconcile the current code with record 19 as it stands, starting with
+`S0.0` and `S0.1`. Item 5 (scenarios) needs no new decision. Item 4's ramp on
+instrument collateral is also blocked by records 08 and 10, as `S3.2` explains.
+
 ### Specification
 
 1. **Multi-tranche (A/B) & syndicated facility stack:**
@@ -227,36 +244,57 @@ implements `frtb` and `sa_ccr` only; no securitization RWA engine exists.
 
 ### Specification
 
-Add `margin/src/regulatory/securitization/` implementing public BCBS
-CRE40–CRE44 formulas (no proprietary tables; external ratings table is
-caller-supplied or explicitly tagged public CRE42):
+Implement one versioned Basel rule set at a time. Before coding, record
+the framework, jurisdiction, publication and effective dates, exposure
+date, approach hierarchy, pool and tranche eligibility, seniority and
+required supervisory approvals. Return those inputs, rule references and
+eligibility decisions with every result. Require evidence for preferential
+treatment. Do not infer Basel STC eligibility from a local STS designation.
+Treat jurisdiction-specific overlays as separate methodology decisions.
 
-1. `sec_irba_risk_weight(params)`:
-   - Computes supervisory `p`-factor from STS flag, wholesale/retail class,
-     effective obligor count `N`, exposure-weighted LGD and tranche maturity
-     `M_T` (clamped to `[1, 5]` years).
-   - Computes `a = -1 / (p * k_irb)`, `u = d - k_irb`, `l = max(a_pt - k_irb, 0)`
-     and `k_ssfa = (exp(a * u) - exp(a * l)) / (a * (u - l))` with stable
-     `expm1` handling near `u == l`.
-   - Applies 15% non-STS / 10% STS risk-weight floor and 1250% cap below
-     `k_irb` (with pro-rata straddle formula when `A < k_irb < D`).
-2. `sec_sa_risk_weight(params)`: delinquency-adjusted
-   `k_a = (1 - w) * k_sa + 0.5 * w`, `p = 1.0` non-STS / `0.5` STS.
-3. `sec_erba_risk_weight(params)`: caller-configured or public CRE42 lookup
-   by rating, seniority, maturity and thickness.
+1. `sec_irba_risk_weight(params)` follows
+   [CRE44](https://www.bis.org/committees/bcbs/basel-framework/standard/cre/44/inforce/2022-01-01/published/2019-12-15).
+   Compute supervisory `p` from the applicable pool, seniority, maturity,
+   capital and eligibility inputs. Validate `0 <= A < D <= 1`. Use 1250%
+   when `D <= K_IRB`. For the portion above `K_IRB` use
+   `a = -1 / (p * K_IRB)`, `u = D - K_IRB`, `l = max(A - K_IRB, 0)`
+   and `K_SSFA = (exp(a*u) - exp(a*l)) / (a*(u-l))` with stable `expm1`
+   evaluation. Weight the portions for a straddling tranche. Specify all
+   zero-denominator cases in the decision before admitting them.
+2. `sec_sa_risk_weight(params)` follows
+   [CRE41](https://www.bis.org/committees/bcbs/basel-framework/standard/cre/41/inforce/2019-12-15/published/2019-12-15).
+   For eligible ordinary securitizations use delinquency-adjusted
+   `K_A = (1 - W) * K_SA + 0.5 * W` and `p = 1`, or `p = 0.5` for
+   qualifying STC. Apply the prescribed attachment and detachment branches.
+   Exclude unsupported pool types and incomplete delinquency inputs.
+3. For both formula approaches use the ordinary 15% floor. For qualifying
+   STC, apply 10% to senior tranches and 15% to non-senior tranches
+   (CRE41.22 and CRE44.29). Report the pre-floor weight, applied floor
+   and any separately justified cap. `sec_erba_risk_weight(params)` follows
+   [CRE42](https://www.bis.org/committees/bcbs/basel-framework/standard/cre/42/inforce/2023-01-01/published/2023-01-01)
+   rating eligibility, tables, maturity, thickness and seniority rules.
 4. `srt_capital_relief(pre_pool, retained_tranches, sold_tranches, framework)`:
    returns pre-SRT RWA, post-SRT RWA, RWA reduction %, capital freed and
    annual cost-of-capital savings (including protection cost deduction).
 
+   Require a documented transfer assessment and all necessary approvals
+   before recognizing relief. Otherwise report unavailable relief and the
+   reason. Distinguish regulatory capital from economic costs.
+
 ### Worked reference pin
 
-`SEC-IRBA` non-STS tranche with `k_irb = 0.06`, `p = 0.50`, `A = 0.06`,
+`SEC-IRBA` ordinary non-STC tranche with `k_irb = 0.06`, `p = 0.50`, `A = 0.06`,
 `D = 0.14`:
 
 - `a = -1 / (0.50 × 0.06) = -33.3333333333`
 - `u = 0.08`, `l = 0.0`
 - `k_ssfa = (exp(-2.6666666667) - 1) / (-2.6666666667) = 0.3489437058`
 - Risk weight = `max(15%, 12.5 × 0.3489437058) = 436.179632%`.
+
+This arithmetic case isolates the formula. Also freeze complete cases
+that derive `p` from pool inputs, bind both STC floors, cross `K_IRB`,
+exercise equality at each boundary and reject unsupported relief. Pin
+the regulatory edition and source paragraph with each external reference.
 
 ## Binding, schema and verification checklist
 

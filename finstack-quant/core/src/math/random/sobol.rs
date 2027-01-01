@@ -496,6 +496,28 @@ mod tests {
     }
 
     #[test]
+    fn low_digits_are_permuted_as_in_the_reference_hash() {
+        // The first 64 points leave the low 24 digits of every raw word zero.
+        // Python prefix hash, seed 42, dimensions 8 to 15.
+        let rng = SobolRng::new(16, Some(42)).unwrap();
+        let raw = std::array::from_fn(|lane| 0x1234_5678 + 0x0101_0101 * lane as u32);
+        let expected = [
+            0x7ee1_6d27,
+            0x0fcc_1f9c,
+            0xbe14_09ff,
+            0x7c6e_c56a,
+            0xf408_af2c,
+            0x14a7_cb15,
+            0xac34_728c,
+            0x188d_d8f8,
+        ];
+        assert_eq!(rng.permute_chunk8(raw, 8), expected);
+        for (lane, (word, permuted)) in raw.into_iter().zip(expected).enumerate() {
+            assert_eq!(rng.permute_scalar(word, 8 + lane), permuted);
+        }
+    }
+
+    #[test]
     fn zero_seed_matches_prefix_hash_reference_words() {
         let mut rng = SobolRng::new(2, Some(0)).unwrap();
         assert_eq!(rng.permute_scalar(0, 0), 0x992bca72);

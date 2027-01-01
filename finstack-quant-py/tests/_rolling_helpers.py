@@ -16,7 +16,6 @@ from typing import Any
 import pandas as pd
 
 _DATA = Path(__file__).resolve().parents[2] / "finstack-quant/analytics/tests/data"
-_SUPPORT = _DATA.parents[1] / "benches/support"
 _SEEDS = {
     2500: "375a230f6de4d6cbbb1d1ef482839e6a599cc78d3e089909ea1ad2e63b050b19",
     10000: "b8d33f91fc063ccc2a4fba305f1a05b5c813c30cec463c5c63a87669f0db37f6",
@@ -63,10 +62,8 @@ def _case(
 
 
 def _seed_cases() -> Iterator[dict[str, Any]]:
-    words = [line for i in (1, 2) for line in (_SUPPORT / f"seed17_{i}.hex").read_text().splitlines()]
-    targets = [
-        line.split(",") for i in range(1, 5) for line in (_SUPPORT / f"daily_w63_{i}.csv").read_text().splitlines()
-    ]
+    words = [line for i in (1, 2) for line in (_DATA / f"seed17_{i}.hex").read_text().splitlines()]
+    targets = [line.split(",") for i in range(1, 5) for line in (_DATA / f"daily_w63_{i}.csv").read_text().splitlines()]
     if len(words) != 40000 or len(targets) != 39938:
         raise ValueError("incomplete seed17 worksheet")
     values = [struct.unpack(">d", bytes.fromhex(word))[0] for word in words]
@@ -88,7 +85,7 @@ def _seed_cases() -> Iterator[dict[str, Any]]:
 
 
 def _eviction_cases() -> Iterator[dict[str, Any]]:
-    with (_SUPPORT / "eviction.csv").open() as source:
+    with (_DATA / "eviction.csv").open() as source:
         for row in csv.DictReader(source):
             xs = list(map(float, row["returns"].split("|")))
             yield _case(

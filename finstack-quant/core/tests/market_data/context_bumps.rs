@@ -462,6 +462,7 @@ fn scratch_curve_bump_restores_original_curve() {
         .insert(curve)
         .expect("insert market curve");
 
+    let original = ctx.get_discount("USD-OIS").expect("original curve");
     let token = ctx
         .apply_curve_bump_in_place(&CurveId::from("USD-OIS"), BumpSpec::parallel_bp(1.0))
         .expect("curve bump");
@@ -472,6 +473,10 @@ fn scratch_curve_bump_restores_original_curve() {
         .expect("bumped zero");
 
     ctx.revert_scratch_bump(token).expect("revert");
+    assert!(Arc::ptr_eq(
+        &ctx.get_discount("USD-OIS").expect("restored curve"),
+        &original
+    ));
     let restored_zero = ctx
         .get_discount("USD-OIS")
         .expect("restored curve")
@@ -486,6 +491,39 @@ fn scratch_curve_bump_restores_original_curve() {
         (restored_zero - 0.03250378589955498).abs() < 1e-12,
         "restored curve should match original"
     );
+}
+
+#[test]
+fn curve_bump_shares_every_other_curve_with_the_original_context() {
+    let ids = ["USD-OIS", "EUR-OIS", "GBP-OIS"];
+    let mut ctx = MarketContext::new();
+    for id in ids {
+        let curve = DiscountCurve::builder(id)
+            .base_date(as_of())
+            .day_count(finstack_quant_core::dates::DayCount::Act365F)
+            .interp(InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .knots([(0.0, 1.0), (5.0, 0.85)])
+            .build()
+            .expect("curve");
+        ctx.insert_mut(curve).expect("insert market curve");
+    }
+
+    let bumped = ctx
+        .bump([MarketDataTarget::DiscountCurve(CurveId::from("EUR-OIS"))
+            .into_bump(BumpSpec::parallel_bp(1.0))])
+        .expect("curve bump");
+
+    for id in ids {
+        assert_eq!(
+            Arc::ptr_eq(
+                &ctx.get_discount(id).expect("original curve"),
+                &bumped.get_discount(id).expect("curve after the bump"),
+            ),
+            id != "EUR-OIS",
+            "{id}"
+        );
+    }
 }
 
 #[test]

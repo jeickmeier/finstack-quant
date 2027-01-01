@@ -185,6 +185,37 @@ def test_only_the_harness_reads_golden_data(tmp_path: Path, source: str) -> None
     ]
 
 
+@pytest.mark.parametrize(
+    ("name", "content", "message"),
+    [
+        ("data/curve.json", "{}", "a bench directory holds only .rs and .md files"),
+        ("support/seed.hex", "ff", "a bench directory holds only .rs and .md files"),
+        ("support/SHA256SUMS", "ff", "a bench directory holds only .rs and .md files"),
+        (
+            "price.rs",
+            'include_str!("../tests/data/a.json")',
+            "a bench builds its input in code, but this one uses `include_str!`",
+        ),
+        ("price.rs", "std::fs::read(path)", "a bench builds its input in code, but this one uses `fs::read`"),
+        (
+            "price.rs",
+            '#[path = "../tests/controls.rs"]\nmod controls;',
+            "a bench builds its input in code, but this one includes `../tests/controls.rs`, which uses `include_str!`",
+        ),
+    ],
+)
+def test_a_bench_has_no_data_file(tmp_path: Path, name: str, content: str, message: str) -> None:
+    """Source and notes pass; a data file or a file read in a bench directory does not."""
+    bench = "finstack-quant/valuations/credit/benches"
+    _write(tmp_path, f"{bench}/README.md", 'Notes on include_str!("a.json")')
+    _write(tmp_path, f"{bench}/evidence.rs", "std::fs::write(path, report)")
+    _write(tmp_path, "finstack-quant/core/tests/data/market.json")
+    _write(tmp_path, "finstack-quant/valuations/credit/tests/controls.rs", 'include_str!("a.json")')
+    assert _MODULE.bench_findings(tmp_path) == []
+    _write(tmp_path, f"{bench}/{name}", content)
+    assert _MODULE.bench_findings(tmp_path) == [f"{bench}/{name}: {message}"]
+
+
 def test_the_repository_ledger_is_consistent() -> None:
     """The checked-in ledger passes against the checked-in tree."""
     assert _MODULE.main() == 0

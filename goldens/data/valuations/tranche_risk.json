@@ -1,0 +1,248 @@
+{
+ "meta": {
+  "suite_id": "tranche_risk",
+  "description": "Value, correlation delta and rate risk of index tranches",
+  "reference_source": {
+   "name": "Conditional binomial pool over a Gaussian factor",
+   "version": "NumPy 2.5.5"
+  },
+  "generated": {
+   "at": "2026-12-31",
+   "by": "generate_tranche_risk.py",
+   "command": "uv run --no-sync python -m goldens.data.valuations.generate_tranche_risk"
+  },
+  "status": "certified",
+  "schema_version": 1,
+  "extra": {
+   "tolerance": {
+    "pv": 0.01,
+    "correlation_delta": 0.01,
+    "dv01": 5e-06
+   }
+  }
+ },
+ "cases": [
+  {
+   "id": "cdx_ig_3_7",
+   "as_of": "2025-01-01",
+   "maturity": "2029-12-20",
+   "names": 125,
+   "recovery": 0.4,
+   "attach_pct": 3.0,
+   "detach_pct": 7.0,
+   "coupon_bp": 500.0,
+   "notional": 10000000.0,
+   "side": "receive",
+   "correlation": 0.25,
+   "discount_interpolation": "log_linear",
+   "discount_knots": [
+    [
+     0.0,
+     1.0
+    ],
+    [
+     1.0,
+     0.95
+    ],
+    [
+     3.0,
+     0.87
+    ],
+    [
+     5.0,
+     0.78
+    ],
+    [
+     7.0,
+     0.7
+    ],
+    [
+     10.0,
+     0.6
+    ]
+   ],
+   "hazard_knots": [
+    [
+     1.0,
+     0.01
+    ],
+    [
+     3.0,
+     0.014
+    ],
+    [
+     5.0,
+     0.02
+    ],
+    [
+     7.0,
+     0.027
+    ],
+    [
+     10.0,
+     0.032
+    ]
+   ],
+   "pv": -828366.2036551926,
+   "correlation_delta": 19846.5473763271,
+   "dv01": 384.84806868975284,
+   "key_rate_dv01": {
+    "3m": -2.6509496861253865,
+    "6m": -6.0264532410074025,
+    "1y": -3.107168394664768,
+    "2y": 27.50559757882729,
+    "3y": 197.32377547008218,
+    "5y": 171.80326159432298,
+    "7y": 0.0,
+    "10y": 0.0,
+    "15y": 0.0,
+    "20y": 0.0,
+    "30y": 0.0
+   }
+  },
+  {
+   "id": "cdx_ig_0_3",
+   "as_of": "2025-01-01",
+   "maturity": "2029-12-31",
+   "names": 125,
+   "recovery": 0.4,
+   "attach_pct": 0.0,
+   "detach_pct": 3.0,
+   "coupon_bp": 500.0,
+   "notional": 10000000.0,
+   "side": "receive",
+   "correlation": 0.25,
+   "discount_interpolation": "log_linear",
+   "discount_knots": [
+    [
+     0.0,
+     1.0
+    ],
+    [
+     1.0,
+     0.95
+    ],
+    [
+     3.0,
+     0.87
+    ],
+    [
+     5.0,
+     0.78
+    ],
+    [
+     7.0,
+     0.7
+    ],
+    [
+     10.0,
+     0.6
+    ]
+   ],
+   "hazard_knots": [
+    [
+     1.0,
+     0.01
+    ],
+    [
+     3.0,
+     0.0125
+    ],
+    [
+     5.0,
+     0.015
+    ],
+    [
+     7.0,
+     0.018333333333333333
+    ],
+    [
+     10.0,
+     0.021666666666666667
+    ]
+   ],
+   "pv": -4268994.097965372,
+   "correlation_delta": 88669.35682486254,
+   "dv01": 855.9707194254734,
+   "key_rate_dv01": {
+    "3m": 9.804949824232608,
+    "6m": 24.825522068422288,
+    "1y": 97.65837943879887,
+    "2y": 177.33496708376333,
+    "3y": 332.14094948396087,
+    "5y": 214.20594400912523,
+    "7y": 0.0,
+    "10y": 0.0,
+    "15y": 0.0,
+    "20y": 0.0,
+    "30y": 0.0
+   }
+  },
+  {
+   "id": "cdx_ig_0_3_bought",
+   "as_of": "2025-01-01",
+   "maturity": "2030-01-01",
+   "names": 125,
+   "recovery": 0.4,
+   "attach_pct": 0.0,
+   "detach_pct": 3.0,
+   "coupon_bp": 500.0,
+   "notional": 10000000.0,
+   "side": "pay",
+   "correlation": 0.4,
+   "discount_interpolation": "linear",
+   "discount_knots": [
+    [
+     0.0,
+     1.0
+    ],
+    [
+     1.0,
+     0.96
+    ],
+    [
+     5.0,
+     0.78
+    ],
+    [
+     10.0,
+     0.6
+    ],
+    [
+     30.0,
+     0.22
+    ]
+   ],
+   "hazard_knots": [
+    [
+     1.0,
+     0.01
+    ],
+    [
+     5.0,
+     0.02
+    ],
+    [
+     10.0,
+     0.025
+    ]
+   ],
+   "pv": 4039779.008030735,
+   "correlation_delta": -84085.56775085046,
+   "dv01": -798.5296638470609,
+   "key_rate_dv01": {
+    "3m": -7.781212308909744,
+    "6m": -17.91390445525758,
+    "1y": -108.61145957303233,
+    "2y": -198.6926617261488,
+    "3y": -292.59112512273714,
+    "5y": -172.94190770108253,
+    "7y": 0.0026135204825550318,
+    "10y": 0.0,
+    "15y": 0.0,
+    "20y": 0.0,
+    "30y": 0.0
+   }
+  }
+ ]
+}

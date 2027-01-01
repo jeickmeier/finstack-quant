@@ -304,7 +304,7 @@ mise run rust-test
 mise run rust-lint
 
 # Criterion: the `sabr_slice` bench drives `SabrCalibrator` through the
-# calibration API (`sabr_slice_calibration`).
+# calibration API (`sabr_slice_calibration/{4x5,4x21,4x41}`).
 mise run rust-bench
 ```
 

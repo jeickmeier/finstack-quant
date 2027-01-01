@@ -9,9 +9,6 @@
 //! cargo bench -p finstack-quant-features --bench features_scaling
 //! ```
 
-#![allow(clippy::unwrap_used)]
-#![allow(clippy::expect_used)]
-
 #[path = "support/fixtures.rs"]
 mod fixtures;
 #[path = "support/partition_sweep.rs"]
@@ -338,18 +335,9 @@ fn scaling_rolling_regression_window(c: &mut Criterion) {
     let mut group = c.benchmark_group("scaling_rolling_regression_window");
     let panel = feature_panel(50, 126, HOT_FACTORS, 41);
     let factors = panel.factors();
-    for (window, controls) in [
-        (
-            21,
-            [(1000, -0.010963613566725016), (1050, -0.013470946379477098)],
-        ),
-        (
-            63,
-            [(3100, -0.010510357983317592), (3150, 0.012840528675332022)],
-        ),
-    ] {
+    for window in [21_usize, 42, 63] {
         let params = window_params(window);
-        fixtures::check_residuals(&panel, &params, controls);
+        fixtures::check_residual_rows(&panel, &params);
         group.throughput(Throughput::Elements(panel.n_rows as u64));
         group.bench_with_input(BenchmarkId::from_parameter(window), &window, |b, _| {
             b.iter(|| {

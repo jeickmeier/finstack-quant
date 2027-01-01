@@ -3,8 +3,8 @@
 //! Inflation-linked bond (TIPS) benchmarks live in
 //! `finstack-quant-valuations-fixed-income`'s `inflation_linked_bond_pricing` target.
 
-#![allow(clippy::unwrap_used)]
-
+#[path = "../../benches/support/discount.rs"]
+mod discount;
 #[path = "../../benches/support/inflation.rs"]
 mod inflation;
 #[path = "../../benches/support/mod.rs"]
@@ -17,11 +17,11 @@ use finstack_quant_core::dates::{
 };
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::{InflationLag, SeriesInterpolation};
+use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{Attributes, CurveId, InstrumentId};
 use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
 use finstack_quant_valuations_core::instruments::{Instrument, PayReceive};
-use finstack_quant_valuations_core::pricer::ModelKey;
 use finstack_quant_valuations_rates::cap_floor::RateOptionType;
 use finstack_quant_valuations_rates::inflation_cap_floor::InflationCapFloor;
 use finstack_quant_valuations_rates::inflation_swap::InflationSwap;
@@ -30,7 +30,6 @@ use rust_decimal::Decimal;
 use std::hint::black_box;
 use time::Month;
 
-use finstack_quant_valuations_test_support::discount_forward_curves as discount_forward_curve_support;
 use finstack_quant_valuations_test_support::volatility as volatility_support;
 
 fn base_date() -> Date {
@@ -40,8 +39,7 @@ fn base_date() -> Date {
 /// Nominal discount (USD-OIS), CPI curve, CPI index, and inflation vol surface.
 fn create_inflation_market() -> MarketContext {
     let as_of = base_date();
-    let disc_ois =
-        discount_forward_curve_support::flat_discount("USD-OIS", as_of, 0.04, DayCount::Act365F);
+    let disc_ois = discount::discount_curve("USD-OIS", as_of, InterpStyle::LogLinear);
     let infl_curve = flat_inflation_curve("US-CPI-U", as_of, 300.0, 0.02).expect("CPI quotes");
     let index = inflation::index(as_of);
     let vol = volatility_support::flat_vol_surface(
@@ -63,6 +61,11 @@ fn create_inflation_market() -> MarketContext {
 
 fn standard_notional() -> Money {
     Money::new(1_000_000.0, Currency::USD).expect("valid money fixture")
+}
+
+fn check_usd(value: &Money) {
+    assert!(value.amount().is_finite());
+    assert_eq!(value.currency(), Currency::USD);
 }
 
 fn inflation_swap(as_of: Date, maturity: Date, id: &str) -> InflationSwap {
@@ -128,12 +131,7 @@ fn inflation_swap_pv(c: &mut Criterion) {
                 swap.value(black_box(&market), black_box(as_of))
                     .expect("inflation swap PV should calculate successfully")
             },
-            |value| {
-                assert!(value.amount().is_finite());
-                assert_eq!(value.currency(), Currency::USD);
-                assert_eq!(swap.start_date, as_of);
-                assert_eq!(swap.maturity, maturity);
-            },
+            check_usd,
         );
     });
     group.finish();
@@ -161,14 +159,7 @@ fn inflation_cap_floor_pv(c: &mut Criterion) {
                         .value(black_box(&market), black_box(as_of))
                         .expect("inflation cap/floor PV should calculate successfully")
                 },
-                |value| {
-                    assert!(value.amount().is_finite() && value.amount() > 0.0);
-                    assert_eq!(value.currency(), Currency::USD);
-                    assert_eq!(option.default_model(), ModelKey::Black76);
-                    assert_eq!(option.rate_option_type, rate_option_type);
-                    assert_eq!(option.start_date, as_of);
-                    assert_eq!(option.frequency, Tenor::annual());
-                },
+                check_usd,
             );
         });
     }

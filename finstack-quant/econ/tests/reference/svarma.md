@@ -18,7 +18,7 @@ tests, using Gaussian integrated kernels and linear factor regressions.
 
 ## Scope and conventions
 
-The [frozen rows](../../../../docs/plans/todo/ECON-2026-12-13-COVERAGE.csv)
+The [frozen rows](../../../../docs/plans/complete/ECON-2026-12-13-COVERAGE.csv)
 and [rendered Julia manual](https://api.friedman.jp/MacroEconometricModels.jl/stable/multivariate/svarma/)
 establish scope only. The current rendered page can change independently
 of the pin. No upstream implementation, examples or data were used.

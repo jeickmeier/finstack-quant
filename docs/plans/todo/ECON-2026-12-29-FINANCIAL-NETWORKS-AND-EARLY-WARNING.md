@@ -1,10 +1,26 @@
 # Econ 9.10–9.15 · Financial networks, bubbles and early warning
 
-29 December 2026 · **Open** · Extension to
-[Stage 9](../partial/ECON-2026-12-13-09-TIME-SERIES.md).
+29 December 2026 · **Proposed** · Extension to
+[Stage 9](../partial/ECON-2026-12-13-09-TIME-SERIES.md) ·
+[Master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md) ·
+[Econ crate plan](ECON-CRATE-SPLIT-2026-12-31.md).
 Track these milestones separately from the
-[Julia parity work](ECON-2026-12-13-PARITY.md) and its
-[fixed inventory](ECON-2026-12-13-COVERAGE.csv).
+[remaining Econ validation](ECON-2026-12-31-VALIDATION.md) and its
+[fixed inventory](../complete/ECON-2026-12-13-COVERAGE.csv).
+
+The [master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md) puts the 9.15
+baseline in Wave 3 and the other milestones in Wave 5. Each milestone starts by
+writing down two things this plan does not have yet:
+
+1. Rust, Python and WASM signatures with units and error behaviour;
+2. a named R or Python reference, or a published example where none exists.
+
+Each also needs passing [Econ evidence](ECON-2026-12-31-VALIDATION.md) for its
+input methods, including the relevant bubble, DCC and regime models.
+
+Freeze the 9.15 event labels, baseline forecasts and holdout first. Then run
+9.10 → 9.11, 9.12, 9.13 and 9.14 independently. Reserve the holdout for the
+final comparison. New methods go into the existing `econ` crate.
 
 ## Objective and delivery order
 
@@ -131,7 +147,9 @@ Evaluate transfer entropy and multilayer graphs as research extensions.
 
 **Check.** Compare asymmetric, independent and reordered systems against
 fixed [ConnectednessApproach](https://cran.r-project.org/web/packages/ConnectednessApproach/index.html)
-references with matched lag, horizon and normalization. Verify transmitter
+references with matched lag, horizon and normalization. CRAN has archived that
+package, so pin the archived version or compare with
+[frequencyConnectedness](https://cran.r-project.org/web/packages/frequencyConnectedness/index.html). Verify transmitter
 labels, signs, band denominators and unsupported tail samples. Report
 unstable fits. Interpret these links as statistical dependence.
 
@@ -165,7 +183,11 @@ fraction of qualifying fits as a diagnostic. Assess any probability forecast
 separately in 9.15.
 
 **Check.** Use fixed [exuber](https://kvasilopoulos.github.io/exuber/)
-and publication controls. Check size under volatility shifts and serial
+and publication controls. `exuber` currently fails one
+[existing comparison](ECON-2026-12-31-VALIDATION.md#known-failures-to-settle),
+so it cannot be the only reference. Add a second one, such as
+[MultipleBubbles](https://cran.r-project.org/web/packages/MultipleBubbles/index.html),
+or a published table. Check size under volatility shifts and serial
 dependence, power and delay under repeated explosive episodes, and panel
 rejection with correlated series. With three required consecutive rejections
 from Monday through Wednesday, Wednesday is the earliest confirmation.

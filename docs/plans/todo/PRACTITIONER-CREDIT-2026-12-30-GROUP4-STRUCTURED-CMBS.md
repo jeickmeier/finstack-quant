@@ -5,6 +5,7 @@
 · [Group 2: Scorecards](PRACTITIONER-CREDIT-2026-12-30-GROUP2-SCORECARDS.md)
 · [Group 3: Notching and distressed](PRACTITIONER-CREDIT-2026-12-30-GROUP3-CREDIT-NOTCHING-DISTRESSED.md)
 · [Group 5: Portfolio and tail risk](PRACTITIONER-CREDIT-2026-12-30-GROUP5-PORTFOLIO-QUANT-TAIL.md)
+· [Group 6: Leveraged credit and distressed](PRACTITIONER-CREDIT-2026-12-30-GROUP6-LEVERAGED-CREDIT-DISTRESSED.md)
 
 ## Objective
 
@@ -85,8 +86,10 @@ Loss (EL) against rating-target Threshold Loss (TL).
 
 ### Specification
 
-Add `tranche_rating_scenario_grid(deal, market, as_of, spec)` reusing the
-existing deal projection engine:
+Add `tranche_rating_scenario_grid(deal, market, as_of, spec)` after
+[SC-S4.2](STRUCTURED-CREDIT-DESK-2026-12-30-PRIORITY4-DESK-WORKFLOWS.md).
+Reuse its capped, ordered scenario execution and one projection per deal
+and cell. Keep rating-specific axes and loss criteria in this caller.
 
 1. **Grid axes (caller-supplied, capped against combinatorial explosion):**
    - `default_timing_vectors`: named annual/period default-distribution vectors
@@ -129,12 +132,13 @@ covenant-compliant `AssetPool` from indenture limits:
 - Allowed rating/industry buckets with caller-supplied rating factors and
   recovery rates.
 
-Solve via deterministic linear programming (reusing existing LP solver
-infrastructure in `portfolio::optimization::lp_solver` or a minimal crate-local
-simplex/greedy-vertex builder after dependency check) maximizing risk exposure
-subject to every covenant constraint. Verify every constraint on the output
-`AssetPool` via `pool_report` before returning; return `Error::Validation` when
-the limit set is infeasible.
+Specify a numerical linear objective and deterministic tie rule before
+implementation. Use the workspace's [good_lp with microlp](../../../finstack-quant/portfolio/Cargo.toml#L32)
+directly in the structured-credit owner. Keep the portfolio crate out of
+the dependency graph. Verify residuals and every bound in production,
+including on rounded pool amounts. Distinguish infeasibility from solver
+failure. Require independent small cases with a binding optimum, tied
+vertices and an infeasible pool.
 
 ## G4.4 · CRE underwriting and credit-metric layer
 

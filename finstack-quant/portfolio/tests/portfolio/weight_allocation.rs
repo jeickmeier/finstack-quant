@@ -864,6 +864,7 @@ fn allocation_admission_checks_histories_covariance_controls_and_zero_capital() 
     for (case, path, invalid) in [
         ("inverse_subnormal", "/strategies/1/returns", json!([])),
         ("inverse_subnormal", "/strategies/1/returns", json!([0.1])),
+        ("inverse_subnormal", "/strategies/1/id", json!("a")),
         ("inverse_subnormal", "/sample/fees", json!(" ")),
         ("inverse_subnormal", "/sample/sampling", json!("")),
         (

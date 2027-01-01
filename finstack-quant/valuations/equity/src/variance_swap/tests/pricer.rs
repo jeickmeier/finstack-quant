@@ -3,7 +3,7 @@ mod market;
 
 use super::{VarianceSwap, compute_pv};
 use finstack_quant_core::market_data::surfaces::{
-    VolGridOpts, VolQuoteType, VolSurface, VolSurfaceAxis,
+    VolGridOpts, VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
 };
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::pricing::variance_observations::VariancePublication;
@@ -76,6 +76,38 @@ fn replication_rejects_incompatible_surface_contracts() {
         assert!(message.contains("SPX-VOL"), "{message}");
         assert!(message.contains(expected), "{message}");
     }
+}
+
+#[test]
+fn replication_rejects_more_than_a_million_option_evaluations() {
+    let as_of = date!(2025 - 01 - 01);
+    let mut swap = VarianceSwap::example().expect("swap");
+    swap.start_date = date!(2025 - 01 - 02);
+    swap.maturity = date!(2025 - 05 - 27);
+    swap.settlement_date = swap.maturity;
+    swap.publication = VariancePublication::released(as_of);
+    assert_eq!(swap.observation_dates().expect("schedule").len(), 101);
+    // Each of the 101 expiries adds 130 evaluations to the quoted strikes.
+    let strikes: Vec<_> = (0..9_771).map(|i| 50.0 + 0.01 * f64::from(i)).collect();
+    let row = vec![0.20; strikes.len()];
+    let surface = VolSurface::builder("SPX-VOL")
+        .expiries(&[0.25, 0.5])
+        .secondary_values(&strikes)
+        .secondary_axis(VolSurfaceAxis::Strike)
+        .quote_type(VolQuoteType::BlackLognormal)
+        .interpolation_mode(VolInterpolationMode::Vol)
+        .row(&row)
+        .row(&row)
+        .build()
+        .expect("dense strike grid");
+    let error = swap
+        .value(&build_market(as_of).insert_surface(surface), as_of)
+        .expect_err("replication work limit")
+        .to_string();
+    assert!(
+        error.contains("(101 expiries x 9901 steps) exceeds cap 1000000"),
+        "{error}"
+    );
 }
 
 #[test]

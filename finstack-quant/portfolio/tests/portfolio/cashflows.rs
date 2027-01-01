@@ -2,10 +2,14 @@ use crate::common::build_test_market_at;
 use finstack_quant_cashflows::builder::CashflowRepresentation;
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::Date;
+use finstack_quant_core::dates::{Date, DayCount, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::scalars::{
+    ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
+};
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve};
 use finstack_quant_core::math::interp::InterpStyle;
+use finstack_quant_core::math::stats::RealizedVarMethod;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
 use finstack_quant_core::types::CurveId;
@@ -15,11 +19,16 @@ use finstack_quant_portfolio::cashflows::{
 };
 use finstack_quant_portfolio::position::{Position, PositionUnit};
 use finstack_quant_portfolio::types::Entity;
+use finstack_quant_valuations::instruments::PayReceive;
 use finstack_quant_valuations::instruments::commodity::commodity_swap::CommoditySwap;
 use finstack_quant_valuations::instruments::credit_derivatives::cds_index::{
     CdsIndex, CdsIndexSettlement,
 };
+use finstack_quant_valuations::instruments::equity::variance_swap::VarianceSwap;
 use finstack_quant_valuations::instruments::fixed_income::mbs_passthrough::AgencyMbsPassthrough;
+use finstack_quant_valuations::instruments::pricing::variance_observations::{
+    VariancePayment, VariancePublication,
+};
 use finstack_quant_valuations::instruments::rates::swaption::Swaption;
 use indexmap::IndexMap;
 use std::collections::HashMap;
@@ -484,6 +493,83 @@ fn aggregate_full_cashflows_includes_deferred_credit_composite_provider() {
         full.issues.is_empty(),
         "credit composite provider should not raise issues"
     );
+}
+
+#[test]
+fn aggregate_full_cashflows_carries_a_fixed_unpaid_variance_settlement() {
+    let as_of = date!(2025 - 01 - 01);
+    let publication = VariancePublication::released(as_of);
+    let swap = VarianceSwap::builder()
+        .id("VARSWAP".into())
+        .underlying_ticker("AAPL".to_string())
+        .spot_id("AAPL".into())
+        .vol_surface_id("EQUITY-VOL".into())
+        .notional(Money::from((100_000_i64, Currency::USD)))
+        .strike_variance(0.0625)
+        .start_date(date!(2024 - 12 - 30))
+        .maturity(date!(2024 - 12 - 31))
+        .settlement_date(date!(2025 - 01 - 02))
+        .payment(VariancePayment::Unpaid)
+        .publication(publication.clone())
+        .observation_frequency(Tenor::daily())
+        .observation_calendar_id("USNY".into())
+        .realized_var_method(RealizedVarMethod::CloseToClose)
+        .trading_days_per_year(252.0)
+        .side(PayReceive::Receive)
+        .discount_curve_id("USD-OIS".into())
+        .day_count(DayCount::Act365F)
+        .attributes(Default::default())
+        .build()
+        .expect("fixed variance swap");
+    let closes = ScalarTimeSeries::new(
+        "AAPL",
+        vec![
+            (date!(2024 - 12 - 30), 149.98),
+            (date!(2024 - 12 - 31), 149.99),
+        ],
+        None,
+        SeriesInterpolation::Step,
+        SeriesExtrapolation::Error,
+    )
+    .expect("closes")
+    .with_authority(publication.authority())
+    .expect("official closes");
+    let position = Position::new(
+        "POS_VAR",
+        "ENTITY_A",
+        "VARSWAP",
+        Arc::new(swap),
+        1.0,
+        PositionUnit::Units,
+    )
+    .expect("position");
+    let portfolio = Portfolio::builder("VARIANCE")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .entity(Entity::new("ENTITY_A"))
+        .position(position)
+        .build()
+        .expect("portfolio");
+
+    let full = aggregate_full_cashflows(
+        &portfolio,
+        &build_test_market_at(as_of).insert_series(closes),
+        as_of,
+        true,
+        &fail_closed(),
+    )
+    .expect("variance cash ladder");
+
+    // 100,000 * (252 * ln(149.99 / 149.98)^2 - 0.0625) in 60-digit decimals.
+    assert_eq!(full.events.len(), 1);
+    check_usd_flow(
+        &full,
+        "POS_VAR",
+        "2025-01-02",
+        CFKind::DerivativeSettlement,
+        -6_249.887_977_596_557,
+    );
+    assert!(full.issues.is_empty());
 }
 
 #[test]

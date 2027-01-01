@@ -1,5 +1,6 @@
-//! Checked day-count conventions, effective ISMA contexts and TARGET2 Bus/252.
-//! Fixtures and numerical preflights run only inside each selected case.
+//! Day-count conventions, effective ISMA contexts and TARGET2 Bus/252.
+//! Fixtures are built only inside each selected case. The Bus/252 cases make one
+//! untimed call first, so that they read cached calendar years.
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use finstack_quant_core::dates::{
@@ -12,44 +13,24 @@ fn date(year: i32, month: Month, day: u8) -> Date {
     Date::from_calendar_date(year, month, day).expect("valid benchmark date")
 }
 
-fn assert_fraction(actual: f64, expected: f64) {
-    assert!(actual.is_finite() && expected.is_finite());
-    assert!(
-        (actual - expected).abs() <= 1e-12,
-        "year fraction {actual} differs from reference {expected}"
-    );
-}
-
 fn bench_daycount_year_fraction(c: &mut Criterion) {
     let conventions = [
-        (
-            "act_360",
-            DayCount::Act360,
-            [
-                1.013_888_888_888_888_8,
-                5.072_222_222_222_222,
-                10.144_444_444_444_444,
-            ],
-        ),
-        (
-            "act_365f",
-            DayCount::Act365F,
-            [1.0, 5.002_739_726_027_397, 10.005_479_452_054_795],
-        ),
-        ("act_act", DayCount::ActAct, [1., 5., 10.]),
-        ("30_360", DayCount::Thirty360, [1., 5., 10.]),
-        ("30e_360", DayCount::ThirtyE360, [1., 5., 10.]),
+        ("act_360", DayCount::Act360),
+        ("act_365f", DayCount::Act365F),
+        ("act_act", DayCount::ActAct),
+        ("30_360", DayCount::Thirty360),
+        ("30e_360", DayCount::ThirtyE360),
     ];
     let mut group = c.benchmark_group("daycount_year_fraction");
-    for (name, convention, fractions) in conventions {
-        for (years, expected) in [1, 5, 10].into_iter().zip(fractions) {
+    for (name, convention) in conventions {
+        for years in [1, 5, 10] {
             group.bench_function(format!("{name}_{years}y"), |b| {
                 let start = date(2025, Month::January, 1);
                 let end = date(2025 + years, Month::January, 1);
                 let actual = convention
                     .year_fraction(start, end, DayCountContext::default())
                     .expect("valid day-count fixture");
-                assert_fraction(actual, expected);
+                assert!(actual.is_finite());
                 b.iter(|| {
                     let yf = black_box(convention)
                         .year_fraction(black_box(start), black_box(end), DayCountContext::default())
@@ -64,18 +45,12 @@ fn bench_daycount_year_fraction(c: &mut Criterion) {
 
 fn bench_daycount_actact_isma(c: &mut Criterion) {
     let frequencies = [
-        ("Annual", Tenor::annual(), 2025, Month::January, 1.0),
-        ("SemiAnnual", Tenor::semi_annual(), 2024, Month::July, 0.5),
-        ("Quarterly", Tenor::quarterly(), 2024, Month::April, 0.25),
-        (
-            "Monthly",
-            Tenor::monthly(),
-            2024,
-            Month::February,
-            0.083_333_333_333_333_33,
-        ),
+        ("Annual", Tenor::annual(), 2025, Month::January),
+        ("SemiAnnual", Tenor::semi_annual(), 2024, Month::July),
+        ("Quarterly", Tenor::quarterly(), 2024, Month::April),
+        ("Monthly", Tenor::monthly(), 2024, Month::February),
     ];
-    for (name, frequency, end_year, end_month, expected) in frequencies {
+    for (name, frequency, end_year, end_month) in frequencies {
         c.bench_function(&format!("daycount_actact_isma_frequency_{name}"), |b| {
             let start = date(2024, Month::January, 1);
             let end = date(end_year, end_month, 1);
@@ -85,12 +60,10 @@ fn bench_daycount_actact_isma(c: &mut Criterion) {
                 ..DayCountContext::default()
             };
             assert!(start < end);
-            assert_fraction(
-                DayCount::ActActIsma
-                    .year_fraction(start, end, ctx)
-                    .expect("regular coupon"),
-                expected,
-            );
+            let actual = DayCount::ActActIsma
+                .year_fraction(start, end, ctx)
+                .expect("regular coupon");
+            assert!(actual.is_finite());
             b.iter(|| {
                 black_box(
                     DayCount::ActActIsma
@@ -111,13 +84,10 @@ fn bench_daycount_actact_isma(c: &mut Criterion) {
             ..DayCountContext::default()
         };
         assert!(reference_start < start && end < reference_end);
-        let expected = 0.24725274725274726;
-        assert_fraction(
-            DayCount::ActActIsma
-                .year_fraction(start, end, ctx)
-                .expect("partial coupon"),
-            expected,
-        );
+        let actual = DayCount::ActActIsma
+            .year_fraction(start, end, ctx)
+            .expect("partial coupon");
+        assert!(actual.is_finite());
         b.iter(|| {
             black_box(
                 DayCount::ActActIsma
@@ -141,23 +111,14 @@ fn bench_daycount_bus252(c: &mut Criterion) {
             let start = date(2025, Month::January, 1);
             let end = date(end_year, end_month, 1);
             assert!(start < end);
-            let expected = match name {
-                "1m" => 0.0873015873015873,
-                "3m" => 0.25,
-                "6m" => 0.49603174603174605,
-                "1y" => 1.0119047619047619,
-                _ => unreachable!(),
-            };
             let ctx = DayCountContext {
                 calendar: Some(calendar),
                 ..DayCountContext::default()
             };
-            assert_fraction(
-                DayCount::Bus252
-                    .year_fraction(start, end, ctx)
-                    .expect("valid Bus/252"),
-                expected,
-            );
+            let actual = DayCount::Bus252
+                .year_fraction(start, end, ctx)
+                .expect("valid Bus/252");
+            assert!(actual.is_finite());
             b.iter(|| {
                 black_box(
                     DayCount::Bus252
@@ -174,12 +135,10 @@ fn bench_daycount_bus252(c: &mut Criterion) {
             calendar: Some(calendar),
             ..DayCountContext::default()
         };
-        assert_fraction(
-            DayCount::Bus252
-                .year_fraction(start, start, ctx)
-                .expect("empty period"),
-            0.0,
-        );
+        let actual = DayCount::Bus252
+            .year_fraction(start, start, ctx)
+            .expect("empty period");
+        assert!(actual.is_finite());
         b.iter(|| {
             black_box(
                 DayCount::Bus252
@@ -213,12 +172,7 @@ fn bench_daycount_batch_calculations(c: &mut Criterion) {
             };
             let results = calculate();
             assert_eq!(results.len(), size as usize);
-            let expected: Vec<f64> =
-                serde_json::from_str(include_str!("data/fractions.json")).expect("ACT/360 grid");
-            assert_eq!(expected.len(), results.len());
-            for (expected, &actual) in expected.into_iter().zip(&results) {
-                assert_fraction(actual, expected);
-            }
+            assert!(results.iter().all(|value| value.is_finite()));
             b.iter(|| black_box(calculate()));
         },
     );

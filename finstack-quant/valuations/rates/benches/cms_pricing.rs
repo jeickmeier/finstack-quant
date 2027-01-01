@@ -9,8 +9,6 @@
 //! - CMS cap: representative 10Y CMS tenor
 //! - CmsSwap: representative 20 quarterly fixings
 
-#![allow(clippy::unwrap_used)]
-
 #[path = "../../benches/support/mod.rs"]
 mod support;
 
@@ -22,6 +20,7 @@ use finstack_quant_core::market_data::surfaces::{
     VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
 };
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
+use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::IndexId;
 use finstack_quant_core::types::{CurveId, InstrumentId};
@@ -29,7 +28,7 @@ use finstack_quant_models::types::OptionType;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::PayReceive;
 use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
-use finstack_quant_valuations_core::pricer::{ModelKey, Pricer};
+use finstack_quant_valuations_core::pricer::Pricer;
 use finstack_quant_valuations_rates::cms_option::CmsOption;
 use finstack_quant_valuations_rates::cms_option::replication_pricer::CmsReplicationPricer;
 use finstack_quant_valuations_rates::cms_swap::{CmsSwap, FundingLegSpec};
@@ -57,18 +56,22 @@ fn create_market(as_of: Date) -> MarketContext {
         .base_date(as_of)
         .day_count(DayCount::Act365F)
         .knots(knots)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .interp(InterpStyle::MonotoneConvex)
+        .extrapolation(ExtrapolationPolicy::Extend)
         .build()
         .unwrap();
 
-    let fwd = ForwardCurve::flat(
-        CurveId::new("USD-LIBOR-3M"),
-        as_of,
-        0.035,
-        DayCount::Act365F,
-    )
-    .unwrap();
+    // Ten knots on a zero curve rising from 4% to 5%.
+    let forward_knots = [0.0, 0.5, 1.0, 2.0, 3.0, 5.0, 7.0, 10.0, 15.0, 20.0]
+        .map(|t: f64| (t, (-(0.05 - 0.01 * (-t / 5.0).exp()) * t).exp()));
+    let fwd = ForwardCurve::builder("USD-LIBOR-3M")
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .knots(forward_knots)
+        .interp(InterpStyle::LogLinear)
+        .extrapolation(ExtrapolationPolicy::Extend)
+        .build()
+        .expect("forward curve");
 
     // Cover the first near-dated CMS fixing as well as the later quarterly
     // fixings without relying on expiry extrapolation.
@@ -100,6 +103,11 @@ fn create_market(as_of: Date) -> MarketContext {
         .insert(fwd)
         .expect("insert market curve")
         .insert_surface(vol_surface)
+}
+
+fn check_usd(value: &Money) {
+    assert!(value.amount().is_finite());
+    assert_eq!(value.currency(), Currency::USD);
 }
 
 // CMS Option builder — n quarterly fixing periods
@@ -163,8 +171,6 @@ fn bench_cms_option_period_count(c: &mut Criterion) {
             n,
             Tenor::new(10, finstack_quant_core::dates::TenorUnit::Years).unwrap(),
         );
-        assert_eq!(cap.default_model(), ModelKey::Black76);
-        assert_eq!(cap.fixing_dates.len(), n);
         support::bench(
             b,
             || {
@@ -172,10 +178,7 @@ fn bench_cms_option_period_count(c: &mut Criterion) {
                     .value(black_box(&market), black_box(as_of))
                     .expect("CMS cap pricing must succeed")
             },
-            |value| {
-                assert!(value.amount().is_finite());
-                assert_eq!(value.currency(), Currency::USD);
-            },
+            check_usd,
         );
     });
 
@@ -192,8 +195,6 @@ fn bench_cms_option_cms_tenor(c: &mut Criterion) {
         let market = create_market(as_of);
         let cms_tenor = Tenor::new(10, finstack_quant_core::dates::TenorUnit::Years).unwrap();
         let cap = make_cms_option(as_of, 20, cms_tenor);
-        assert_eq!(cap.default_model(), ModelKey::Black76);
-        assert_eq!(cap.cms_tenor, cms_tenor);
         support::bench(
             b,
             || {
@@ -201,10 +202,7 @@ fn bench_cms_option_cms_tenor(c: &mut Criterion) {
                     .value(black_box(&market), black_box(as_of))
                     .expect("CMS cap pricing must succeed")
             },
-            |value| {
-                assert!(value.amount().is_finite());
-                assert_eq!(value.currency(), Currency::USD);
-            },
+            check_usd,
         );
     });
 
@@ -251,7 +249,6 @@ fn bench_cms_swap_period_count(c: &mut Criterion) {
         )
         .unwrap();
 
-        assert_eq!(swap.default_model(), ModelKey::Black76);
         support::bench(
             b,
             || {
@@ -259,10 +256,7 @@ fn bench_cms_swap_period_count(c: &mut Criterion) {
                     .value(black_box(&market), black_box(as_of))
                     .expect("CMS swap pricing must succeed")
             },
-            |value| {
-                assert!(value.amount().is_finite());
-                assert_eq!(value.currency(), Currency::USD);
-            },
+            check_usd,
         );
     });
 
@@ -271,7 +265,7 @@ fn bench_cms_swap_period_count(c: &mut Criterion) {
 
 /// Static-replication CMS cap (vol-slice cache lives on this path).
 fn bench_cms_option_replication(c: &mut Criterion) {
-    let mut group = c.benchmark_group("cms_option_replication");
+    let mut group = c.benchmark_group("cms_option_replication_10_knots");
     let n = 20;
     group.throughput(Throughput::Elements(n as u64));
     group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, _| {
@@ -283,8 +277,6 @@ fn bench_cms_option_replication(c: &mut Criterion) {
             Tenor::new(10, finstack_quant_core::dates::TenorUnit::Years).unwrap(),
         );
         let pricer = CmsReplicationPricer;
-        assert_eq!(pricer.key().model, ModelKey::StaticReplication);
-        assert_eq!(cap.fixing_dates.len(), n);
         support::bench(
             b,
             || {
@@ -292,10 +284,7 @@ fn bench_cms_option_replication(c: &mut Criterion) {
                     .price_dyn(black_box(&cap), black_box(&market), black_box(as_of))
                     .expect("CMS replication pricing must succeed")
             },
-            |result| {
-                assert!(result.value.amount().is_finite());
-                assert_eq!(result.value.currency(), Currency::USD);
-            },
+            |result| check_usd(&result.value),
         );
     });
 

@@ -2,7 +2,7 @@
 
 Quant 0.11.0 development, stage 9.1. This record covers D033–D036
 and the corresponding parts of E097, E098 and E100 in the
-[frozen index](../../../../docs/plans/todo/ECON-2026-12-13-COVERAGE.csv).
+[frozen index](../../../../docs/plans/complete/ECON-2026-12-13-COVERAGE.csv).
 The [Rust estimators](../../src/filters.rs) require finite chronological
 levels with consecutive integer labels. Omitted dates start at zero.
 A period is one observation interval. No annualization, gap filling,

@@ -285,11 +285,12 @@ original weights and source roles. These checks establish source
 selection. Independent calibration replay still needs the full original
 quote inputs and market snapshot.
 
-The [daily settlement worksheet](../../../../finstack-quant/calibration/benches/support/tranche_daily_reference.md)
+The [daily settlement worksheet](../../../../goldens/data/valuations/tranche_quote_risk.md)
 records the independent bootstrap and daily loss calculations for the
 3–7% tranche. Both calibration benchmarks passed on 2026-12-30 with the
 original tolerances for PV, CS01, correlation delta, jump to default and
-par spread.
+par spread. The [golden test](../../../../goldens/rust/tests/valuations/tranche_quote_risk.rs)
+now makes the same comparisons, and the benchmarks only measure time.
 
 The [conditional count calculation](../../../../finstack-quant/valuations/credit/src/cds_tranche/pricing/heterogeneous.rs)
 keeps the full grid and work preflights. After those checks the count

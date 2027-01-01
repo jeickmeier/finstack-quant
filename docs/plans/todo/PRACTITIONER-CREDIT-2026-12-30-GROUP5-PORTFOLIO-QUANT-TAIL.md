@@ -5,6 +5,7 @@
 · [Group 2: Scorecards](PRACTITIONER-CREDIT-2026-12-30-GROUP2-SCORECARDS.md)
 · [Group 3: Notching and distressed](PRACTITIONER-CREDIT-2026-12-30-GROUP3-CREDIT-NOTCHING-DISTRESSED.md)
 · [Group 4: Structured and CMBS](PRACTITIONER-CREDIT-2026-12-30-GROUP4-STRUCTURED-CMBS.md)
+· [Group 6: Leveraged credit and distressed](PRACTITIONER-CREDIT-2026-12-30-GROUP6-LEVERAGED-CREDIT-DISTRESSED.md)
 
 ## Objective
 
@@ -37,7 +38,7 @@ scalar `kelly_risk_fraction`) are extended directly without duplication.
 | Entropy Pooling | `portfolio::entropy_pooling` | `portfolio.entropy_pooling` | `portfolio.entropyPooling` |
 | CMA expected returns | `portfolio::cma_expected_returns` | `portfolio.cma_expected_returns` | `portfolio.cmaExpectedReturns` |
 | Macro-quadrant attribution | `portfolio::macro_quadrant_attribution` | `portfolio.macro_quadrant_attribution` | `portfolio.macroQuadrantAttribution` |
-| Multi-asset fractional Kelly | `AllocationScheme::FractionalKelly` | `AllocationScheme.FRACTIONAL_KELLY` | `"fractional_kelly"` |
+| Multi-asset fractional Kelly | `portfolio::fractional_kelly` | `portfolio.fractional_kelly` | `portfolio.fractionalKelly` |
 | POT GPD fit & EVT risk | `econ::pot_gpd_fit`, `analytics::evt_tail_risk` | `econ.pot_gpd_fit`, `analytics.evt_tail_risk` | `econ.potGpdFit`, `analytics.evtTailRisk` |
 | Delta-hedge P&L sim | `valuations::equity::delta_hedge_pnl_sim` | `valuations.delta_hedge_pnl_sim` | `valuations.deltaHedgePnlSim` |
 | Variance Risk Premium | `analytics::variance_risk_premium` | `analytics.variance_risk_premium` | `analytics.varianceRiskPremium` |
@@ -208,21 +209,30 @@ complete out-of-sample backtest paths.
 
 ### Specification
 
-1. **`AllocationScheme::FractionalKelly` (`portfolio/src/allocation/engine.rs`):**
-   Extend `allocate_weights` (complementing scalar `kelly_risk_fraction` in
-   [`aggregation.rs`](../../../finstack-quant/analytics/src/aggregation.rs))
-   with multi-asset fractional Kelly maximizing
-   `mu^T w - 0.5 * w^T Sigma w` scaled by `kelly_fraction` `c` in `(0, 1]`,
-   supporting:
-   - Unconstrained closed form `f* = c * Sigma^-1 * mu`;
-   - Long-only, box-bound and gross/net leverage caps via QP projection;
-   - Optional covariance shrinkage (`ledoit_wolf_shrinkage`) and mean
-     shrinkage (James–Stein) for estimation-error control.
+1. **`portfolio::fractional_kelly`:** maximize
+   `c * mu^T w - 0.5 * w^T Sigma w` for `kelly_fraction` `c` in (0, 1].
+   This proposed convention scales the expected-return term only. It extends the
+   scalar `kelly_risk_fraction` in
+   [`aggregation.rs`](../../../finstack-quant/analytics/src/aggregation.rs) to
+   several assets.
+   - Make it a separate entry point, not an `AllocationScheme`.
+     [`allocate_weights`](../../../finstack-quant/portfolio/src/allocation/engine.rs)
+     requires nonnegative weights that sum to one. Kelly weights are exposures
+     as a share of capital and need do neither. The first pin below sums to
+     1.33.
+   - Report gross and net exposure and the cash or borrowing it implies.
+   - For positive-definite unconstrained covariance the solution is
+     `c * Sigma^-1 * mu`. Solve the system without forming an inverse.
+   - For long-only, box and gross/net bounds solve the scaled objective
+     directly with PM1.1 against the original constraints. Never scale or
+     clip the solved weights. Apply PM1.1 singularity and failure policies.
+   - Report shrinkage settings, active bounds, slacks and solver diagnostics.
+     Review shrinkage and objective conventions independently at Gate 5.
 2. **`pot_gpd_fit` (`econ/src/fit/`) and `evt_tail_risk` (`analytics/src/risk_metrics/tail_risk.rs`):**
    Pairs cleanly with Mauboussin `M3.4` `power_law`:
    - Fit Generalized Pareto Distribution `(xi, beta)` to exceedances `x - u`
      above threshold `u` via MLE (Grimshaw algorithm) or probability-weighted
-     moments (PWM), plus mean-excess diagnostic plot data;
+     moments (PWM), plus a table of mean excess by threshold;
    - Closed-form parametric EVT VaR and Expected Shortfall (`xi < 1`):
 
      $$
@@ -237,6 +247,10 @@ complete out-of-sample backtest paths.
 
 - **Diagonal 2-asset Kelly (`c = 0.5`):** `mu = [0.08, 0.06]`,
   `diag(Sigma) = [0.04, 0.09]` → `f* = [1.000000, 0.333333]`.
+- **Constrained scalar Kelly.** With `mu = 0.08`, variance `0.04`,
+  `c = 0.5` and bounds `[0, 0.75]`, the proposed objective has its maximum
+  at `0.75`. Scaling the capped full-Kelly allocation would produce `0.375`.
+  Compare the returned weight and binding status to fixed references.
 - **GPD VaR & ES:** `u = 0.02`, `p_u = 0.05`, `alpha = 0.99`, `xi = 0.25`,
   `beta = 0.01` → `VaR_0.99 = 0.0398139512`, `ES_0.99 = 0.0597519350`.
 

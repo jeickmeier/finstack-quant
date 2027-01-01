@@ -50,7 +50,7 @@ fn emit(case: &str, data: Value) {
     eprintln!("FQ_OIS_DIAGNOSTIC {record}");
 }
 
-// Keep these inputs identical to benches/swap_pricing.rs::create_ois_swap.
+// The recorded values depend on these terms.
 fn benchmark_swap(tenor: i32) -> InterestRateSwap {
     let start = date!(2025 - 01 - 01);
     let end = Date::from_calendar_date(2025 + tenor, Month::January, 1).unwrap();

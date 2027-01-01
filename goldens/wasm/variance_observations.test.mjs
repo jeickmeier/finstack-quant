@@ -85,3 +85,21 @@ for (const kind of ['variance_swap', 'fx_variance_swap']) {
     });
   }
 }
+
+const strips = load('valuations/variance_strips.json');
+for (const c of strips.cases) {
+  test(`projected days match QuantLib option strips: ${c.id}`, () => {
+    const { first, last, unit } = c.strikes;
+    const strikes = Array.isArray(c.strikes)
+      ? c.strikes
+      : Array.from({ length: last - first + 1 }, (_, i) => (first + i) * unit);
+    const quotes = {
+      secondary_values: strikes,
+      vols_row_major: Array(2 * strikes.length).fill(c.volatility),
+    };
+    const quoted = { ...c.market, surfaces: [{ ...c.market.surfaces[0], ...quotes }] };
+    const { value } = priceInstrument(c.instrument, quoted, c.as_of, 'discounting', []);
+    assert.equal(value.currency, 'USD');
+    near(value.amount, c.pv, strips.meta.extra.tolerance.pv, c.id);
+  });
+}

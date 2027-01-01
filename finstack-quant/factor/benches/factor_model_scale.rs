@@ -1,31 +1,33 @@
-//! Scaling guards for `finstack-quant-factor`.
+//! Construction, calibration and batch costs of `finstack-quant-factor` by size.
 //!
-//! Complements `factor_model.rs` (absolute cost at one size) by measuring how
-//! cost grows with issuer count, factor dimension, or rule count. Read
-//! ns-per-element across sizes: flat is linear; rising means a super-linear
-//! term is back.
+//! Read the time per element across sizes: flat is linear, rising means a
+//! super-linear term.
 
-#![allow(clippy::unwrap_used)]
-#![allow(clippy::expect_used)]
-
-#[path = "support/credit_controls.rs"]
-mod credit_controls;
-use credit_controls::Control;
-
+#[path = "support/covariance.rs"]
+mod covariance;
+#[path = "support/credit_book.rs"]
+mod credit_book;
 #[path = "support/fixtures.rs"]
 mod fixtures;
+#[path = "support/sensitivity.rs"]
+mod sensitivity;
 
+use std::collections::BTreeMap;
 use std::hint::black_box;
 
+use covariance::{factor_ids, psd_matrix};
+use credit_book::{ISSUER_COUNTS, MONTHS, credit_config, credit_inputs, issuer_id};
 use criterion::{BatchSize, BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
-use finstack_quant_core::types::Attributes;
-use finstack_quant_factor::credit::calibration::CovarianceStrategy;
-use finstack_quant_factor::credit::decomposition::decompose_levels;
-use finstack_quant_factor::{CurveType, FactorCovarianceMatrix, MarketDependency, MatchingConfig};
-use fixtures::{
-    CreditBook, credit_dependency, credit_hierarchical_config, factor_ids, known_issuer_attrs,
-    mapping_rules, psd_matrix, zero_sensitivity_matrix,
+use finstack_quant_core::types::{Attributes, IssuerId};
+use finstack_quant_factor::credit::calibration::{
+    BucketWeighting, CovarianceStrategy, CreditCalibrationConfig, CreditCalibrationInputs,
+    CreditCalibrator, VolModelChoice,
 };
+use finstack_quant_factor::credit::decomposition::decompose_levels;
+use finstack_quant_factor::credit::hierarchy::{IssuerBetaOverride, IssuerBetaPolicy};
+use finstack_quant_factor::{CurveType, FactorCovarianceMatrix, MarketDependency, MatchingConfig};
+use fixtures::{credit_dependency, credit_hierarchical_config, known_issuer_attrs, mapping_rules};
+use sensitivity::zero_sensitivity_matrix;
 
 fn scaling_covariance_construction(c: &mut Criterion) {
     let mut group = c.benchmark_group("scaling_covariance_construction");
@@ -58,13 +60,6 @@ fn scaling_mapping_table(c: &mut Criterion) {
             curve_type: CurveType::Discount,
         };
         group.throughput(Throughput::Elements(n as u64));
-        assert_eq!(
-            matcher.match_factor(&last_dep, &attrs).unwrap().unwrap()[0]
-                .factor_id
-                .as_str(),
-            format!("Factor-{}", n - 1)
-        );
-        assert!(matcher.match_factor(&miss_dep, &attrs).unwrap().is_none());
         group.bench_with_input(BenchmarkId::new("hit_last", n), &n, |b, _| {
             b.iter(|| black_box(matcher.match_factor(&last_dep, &attrs).expect("matching")))
         });
@@ -82,9 +77,6 @@ fn scaling_credit_matcher(c: &mut Criterion) {
         let matcher = MatchingConfig::CreditHierarchical(config.clone()).build_matcher();
         let dep = credit_dependency(&format!("ISSUER-{:04}-HAZARD", n - 1));
         let attrs = known_issuer_attrs(n - 1);
-        let row = matcher.match_factor(&dep, &attrs).unwrap().unwrap();
-        assert_eq!(row[0].factor_id.as_str(), "credit::generic");
-        assert_eq!(row[0].beta, 0.9);
         group.throughput(Throughput::Elements(n as u64));
         group.bench_with_input(BenchmarkId::new("known_last", n), &n, |b, _| {
             b.iter(|| black_box(matcher.match_factor(&dep, &attrs).unwrap()))
@@ -96,68 +88,120 @@ fn scaling_credit_matcher(c: &mut Criterion) {
     group.finish();
 }
 
+/// Fit every issuer except those with an override.
+fn fitted(
+    config: CreditCalibrationConfig,
+    overrides: BTreeMap<IssuerId, IssuerBetaOverride>,
+) -> CreditCalibrationConfig {
+    CreditCalibrationConfig {
+        policy: IssuerBetaPolicy::Dynamic {
+            min_history: 24,
+            overrides,
+        },
+        ..config
+    }
+}
+
 fn scaling_calibration(c: &mut Criterion) {
     let mut group = c.benchmark_group("scaling_calibration");
     if std::env::var_os("FQ_BENCH_SAMPLE_SIZE").is_none() {
         group.sample_size(10);
     }
 
-    let mut run = |case: &str, fixture: &str, book: CreditBook| {
-        let n = book.n_issuers;
-        book.preflight(fixture);
-        let prepare = || book.inputs.clone();
-        let request = |inputs| black_box(book.request(inputs));
-        group.throughput(Throughput::Elements(n as u64));
-        group.bench_with_input(BenchmarkId::new(case, n), &n, |b, _| {
-            b.iter_batched(prepare, request, BatchSize::SmallInput)
+    let mut run = |case: &str, shape: [usize; 3], config: CreditCalibrationConfig| {
+        let [n_issuers, n_months, n_levels] = shape;
+        let inputs = credit_inputs(n_issuers, n_months, n_levels);
+        let id = BenchmarkId::new(case, format!("{n_issuers}x{n_months}x{n_levels}"));
+        group.throughput(Throughput::Elements(n_issuers as u64));
+        group.bench_function(id, |b| {
+            b.iter_batched(
+                || inputs.clone(),
+                |inputs| {
+                    black_box(
+                        CreditCalibrator::new(config.clone())
+                            .calibrate(inputs)
+                            .expect("calibrate book"),
+                    )
+                },
+                BatchSize::SmallInput,
+            )
         });
     };
-    for n in [25_usize, 50, 100, 200, 500] {
+
+    let base = credit_config(3);
+    let with_strategy = |covariance_strategy| CreditCalibrationConfig {
+        covariance_strategy,
+        ..base.clone()
+    };
+    let diagonal = with_strategy(CovarianceStrategy::Diagonal);
+    for n in ISSUER_COUNTS {
+        let shape = [n, MONTHS, 3];
+        run("diagonal_globally_off", shape, diagonal.clone());
+        run("full_sample_globally_off", shape, base.clone());
         run(
-            "diagonal_globally_off",
-            &format!("off{n}"),
-            CreditBook::new(n, 36, 3).with_strategy(CovarianceStrategy::Diagonal),
+            "ledoit_wolf_globally_off",
+            shape,
+            with_strategy(CovarianceStrategy::LedoitWolf),
         );
-    }
-    for n in [25_usize, 50, 200, 500] {
         run(
-            "full_sample_globally_off",
-            &format!("off{n}"),
-            CreditBook::new(n, 36, 3),
+            "dts_globally_off",
+            shape,
+            CreditCalibrationConfig {
+                bucket_weighting: BucketWeighting::Dts,
+                ..base.clone()
+            },
+        );
+        run(
+            "ewma_globally_off",
+            shape,
+            CreditCalibrationConfig {
+                vol_model: VolModelChoice::Ewma { lambda: 0.94 },
+                ..diagonal.clone()
+            },
         );
         run(
             "full_sample_issuer_beta",
-            &format!("on{n}"),
-            CreditBook::new(n, 36, 3).with_issuer_beta(),
+            shape,
+            fitted(base.clone(), BTreeMap::new()),
+        );
+        // Odd-numbered issuers keep unit loadings, the others are fitted.
+        let unit = (1..n)
+            .step_by(2)
+            .map(|idx| (issuer_id(idx), IssuerBetaOverride::ForceBucketOnly))
+            .collect();
+        run("mixed_issuer_beta", shape, fitted(base.clone(), unit));
+        run("one_level_globally_off", [n, MONTHS, 1], credit_config(1));
+    }
+    for n_months in [24, 60] {
+        run(
+            "diagonal_globally_off",
+            [100, n_months, 3],
+            diagonal.clone(),
         );
     }
-    for n in [50_usize, 500] {
-        run(
-            "distinct_globally_off",
-            &format!("distinct_off{n}"),
-            CreditBook::new(n, 36, 3).distinct(),
-        );
-        run(
-            "distinct_issuer_beta",
-            &format!("distinct_on{n}"),
-            CreditBook::new(n, 36, 3).distinct().with_issuer_beta(),
-        );
+    group.finish();
+}
+
+/// Decode a JSON request and calibrate it.
+fn scaling_calibration_json(c: &mut Criterion) {
+    let mut group = c.benchmark_group("scaling_calibration_json");
+    if std::env::var_os("FQ_BENCH_SAMPLE_SIZE").is_none() {
+        group.sample_size(10);
     }
-    run(
-        "mixed_issuer_beta",
-        "mixed50",
-        CreditBook::representative().mixed(),
-    );
-    run(
-        "one_level_globally_off",
-        "shallow50",
-        CreditBook::new(50, 36, 1),
-    );
-    run(
-        "diagonal_24_months_globally_off",
-        "short50",
-        CreditBook::new(50, 24, 3).with_strategy(CovarianceStrategy::Diagonal),
-    );
+    for n in ISSUER_COUNTS {
+        let wire = serde_json::to_string(&(credit_config(3), credit_inputs(n, MONTHS, 3)))
+            .expect("serialize request");
+        group.throughput(Throughput::Bytes(wire.len() as u64));
+        group.bench_function(format!("{n}x{MONTHS}x3"), |b| {
+            b.iter(|| {
+                let (config, inputs): (CreditCalibrationConfig, CreditCalibrationInputs) =
+                    serde_json::from_str(black_box(&wire)).expect("decode request");
+                CreditCalibrator::new(config)
+                    .calibrate(inputs)
+                    .expect("calibrate book")
+            })
+        });
+    }
     group.finish();
 }
 
@@ -167,21 +211,20 @@ fn scaling_decompose_levels(c: &mut Criterion) {
         group.sample_size(15);
     }
 
-    for n in [50_usize, 200, 500] {
-        let book = CreditBook::new(n, 24, 3).with_strategy(CovarianceStrategy::Diagonal);
-        let expected = book.preflight(&format!("short{n}"));
-        let model = book.calibrate();
-        let spreads = book.inputs.as_of_spreads.clone();
-        let generic = *book.inputs.generic_factor.values.last().unwrap();
-        let as_of = book.inputs.as_of;
-        let request = || decompose_levels(&model, &spreads, generic, as_of, None).unwrap();
-        let levels = request();
-        expected.snapshot(&levels);
-        assert!((levels.generic - 102.892198821941).abs() < 1e-10);
-        assert_eq!(levels.adder.len(), n);
+    for n in ISSUER_COUNTS {
+        let inputs = credit_inputs(n, MONTHS, 3);
+        let spreads = &inputs.as_of_spreads;
+        let generic = *inputs.generic_factor.values.last().expect("generic values");
+        let as_of = inputs.as_of;
+        let model = CreditCalibrator::new(credit_config(3))
+            .calibrate(inputs.clone())
+            .expect("calibrate book");
+        let request =
+            || decompose_levels(&model, spreads, generic, as_of, None).expect("decompose levels");
+        assert_eq!(request().adder.len(), n);
         group.throughput(Throughput::Elements(n as u64));
-        group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, _| {
-            b.iter(|| black_box(decompose_levels(&model, &spreads, generic, as_of, None).unwrap()))
+        group.bench_function(format!("{n}x{MONTHS}x3"), |b| {
+            b.iter(|| black_box(request()))
         });
     }
 
@@ -191,27 +234,40 @@ fn scaling_decompose_levels(c: &mut Criterion) {
 fn scaling_sensitivity_matrix(c: &mut Criterion) {
     let mut group = c.benchmark_group("scaling_sensitivity_matrix");
     for (n_pos, n_fac) in [(100_usize, 10_usize), (1_000, 50), (5_000, 50)] {
-        let elements = (n_pos * n_fac) as u64;
-        group.throughput(Throughput::Elements(elements));
-        group.bench_with_input(
-            BenchmarkId::new("zeros", format!("{n_pos}x{n_fac}")),
-            &(n_pos, n_fac),
-            |b, &(n_pos, n_fac)| b.iter(|| black_box(zero_sensitivity_matrix(n_pos, n_fac))),
-        );
-        let matrix = zero_sensitivity_matrix(n_pos, n_fac);
-        assert_eq!(matrix.factor_deltas(0).unwrap(), vec![0.0; n_pos]);
-        group.bench_with_input(
-            BenchmarkId::new("factor_deltas", format!("{n_pos}x{n_fac}")),
-            &(n_pos, n_fac),
-            |b, &(_, n_fac)| {
-                b.iter(|| {
-                    let cols: Vec<Vec<f64>> = (0..n_fac)
-                        .map(|f| matrix.factor_deltas(f).unwrap())
-                        .collect();
-                    black_box(cols);
-                })
-            },
-        );
+        let shape = format!("{n_pos}x{n_fac}");
+        group.throughput(Throughput::Elements((n_pos * n_fac) as u64));
+        group.bench_function(BenchmarkId::new("zeros", &shape), |b| {
+            b.iter(|| black_box(zero_sensitivity_matrix(n_pos, n_fac)))
+        });
+        let mut matrix = zero_sensitivity_matrix(n_pos, n_fac);
+        let mut fill = || {
+            for p in 0..n_pos {
+                for f in 0..n_fac {
+                    matrix.set_delta(p, f, (p + f) as f64 * 0.01);
+                }
+            }
+            black_box(matrix.as_slice()[0]);
+        };
+        // Fill once here, so that a case filter does not leave the matrix empty.
+        fill();
+        group.bench_function(BenchmarkId::new("fill_set_delta", &shape), |b| {
+            b.iter(&mut fill)
+        });
+        group.bench_function(BenchmarkId::new("position_deltas", &shape), |b| {
+            b.iter(|| {
+                for p in 0..n_pos {
+                    black_box(matrix.position_deltas(p).expect("position row"));
+                }
+            })
+        });
+        group.bench_function(BenchmarkId::new("factor_deltas", &shape), |b| {
+            b.iter(|| {
+                let cols: Vec<Vec<f64>> = (0..n_fac)
+                    .map(|f| matrix.factor_deltas(f).expect("factor column"))
+                    .collect();
+                black_box(cols);
+            })
+        });
     }
     group.finish();
 }
@@ -220,9 +276,18 @@ fn scaling_covariance_batch_lookups(c: &mut Criterion) {
     let mut group = c.benchmark_group("scaling_covariance_batch_lookups");
     for n in [20_usize, 50, 100] {
         let ids = factor_ids(n);
-        let matrix = FactorCovarianceMatrix::new(ids.clone(), psd_matrix(n)).unwrap();
-        assert!((matrix.covariance_at(0, 1) - 0.15).abs() < 1e-12);
-        assert!((matrix.correlation(&ids[0], &ids[1]).unwrap() - 0.15).abs() < 1e-12);
+        let matrix =
+            FactorCovarianceMatrix::new(ids.clone(), psd_matrix(n)).expect("covariance matrix");
+        group.throughput(Throughput::Elements(n as u64));
+        group.bench_with_input(BenchmarkId::new("all_variances", n), &n, |b, _| {
+            b.iter(|| {
+                let vars: Vec<f64> = ids
+                    .iter()
+                    .map(|id| matrix.variance(id).expect("known factor"))
+                    .collect();
+                black_box(vars);
+            })
+        });
         let pairs = n * (n - 1) / 2;
         group.throughput(Throughput::Elements(pairs as u64));
         group.bench_with_input(BenchmarkId::new("all_correlations", n), &n, |b, _| {
@@ -230,7 +295,7 @@ fn scaling_covariance_batch_lookups(c: &mut Criterion) {
                 let mut corrs = Vec::with_capacity(pairs);
                 for i in 0..n {
                     for j in (i + 1)..n {
-                        corrs.push(matrix.correlation(&ids[i], &ids[j]).unwrap());
+                        corrs.push(matrix.correlation(&ids[i], &ids[j]).expect("known factors"));
                     }
                 }
                 black_box(corrs);
@@ -246,6 +311,7 @@ criterion_group!(
     scaling_mapping_table,
     scaling_credit_matcher,
     scaling_calibration,
+    scaling_calibration_json,
     scaling_decompose_levels,
     scaling_sensitivity_matrix,
     scaling_covariance_batch_lookups,

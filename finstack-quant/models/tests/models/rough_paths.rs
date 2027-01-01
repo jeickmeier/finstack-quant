@@ -3,7 +3,11 @@
 use finstack_quant_core::{
     currency::Currency,
     market_data::term_structures::ForwardVarianceCurve,
-    math::{fractional::HurstExponent, stats::OnlineStats, time_grid::TimeGrid},
+    math::{
+        fractional::HurstExponent,
+        stats::{OnlineStats, mean, std_dev},
+        time_grid::TimeGrid,
+    },
 };
 use finstack_quant_models::monte_carlo::{
     discretization::{
@@ -16,8 +20,10 @@ use finstack_quant_models::monte_carlo::{
         rough_bergomi::{RoughBergomiParams, RoughBergomiProcess},
     },
     rng::philox::PhiloxRng,
-    simulate::{PathSimulationSpec, ProcessSpec, SchemeSpec, TimeGridSpec, simulate_paths},
-    traits::{Discretization, Payoff},
+    simulate::{
+        PathSimulationSpec, PathSummary, ProcessSpec, SchemeSpec, TimeGridSpec, simulate_paths,
+    },
+    traits::{Discretization, Payoff, StochasticProcess},
 };
 use finstack_quant_models::types::OptionType;
 
@@ -89,6 +95,137 @@ fn rough_states_follow_the_left_endpoint_at_each_step() {
         assert!((rate_state[0] - x).abs() < 1e-16);
         assert!((rate_state[1] - y).abs() < 1e-18);
         assert!((spot[0] - s).abs() < 1e-12);
+    }
+}
+
+/// Mean and standard deviation of one factor at the end of 500 seeded paths.
+fn terminal_moments(paths: &PathSummary, factor: usize) -> [f64; 2] {
+    let values = paths.terminal_values(factor).unwrap().unwrap();
+    [mean(&values), std_dev(&values)].map(|statistic| statistic.unwrap().unwrap())
+}
+
+fn seeded_paths(process: ProcessSpec, scheme: SchemeSpec, initial_state: &[f64]) -> PathSummary {
+    simulate_paths(&PathSimulationSpec {
+        process,
+        scheme,
+        initial_state: initial_state.to_vec(),
+        time_grid: TimeGridSpec::Uniform {
+            expiry: 1.,
+            num_steps: 64,
+        },
+        num_paths: 500,
+        seed: 42,
+        antithetic: false,
+        use_parallel: false,
+    })
+    .unwrap()
+}
+
+/// Undiscounted payoff mean and standard error on 64 steps.
+fn seeded_estimate<P: StochasticProcess, D: Discretization<P> + Clone>(
+    process: &P,
+    disc: &D,
+    initial_state: &[f64],
+    num_paths: usize,
+    payoff: &European,
+) -> [f64; 2] {
+    let grid = TimeGrid::uniform(1., 64).unwrap();
+    let config = McEngineConfig::new(num_paths, grid, false, false);
+    let estimate = McEngine::new(config)
+        .price(McPricingInputs {
+            process,
+            disc,
+            initial_state,
+            rng: &PhiloxRng::with_stream(42, 0),
+            payoff,
+            currency: Currency::USD,
+            discount_factor: 1.,
+        })
+        .unwrap()
+        .estimate;
+    [estimate.mean.amount(), estimate.stderr.unwrap()]
+}
+
+fn assert_close(actual: [f64; 2], expected: [f64; 2], tolerance: [f64; 2]) {
+    for ((actual, expected), tolerance) in actual.into_iter().zip(expected).zip(tolerance) {
+        assert!(
+            (actual - expected).abs() < tolerance,
+            "{actual} vs {expected}"
+        );
+    }
+}
+
+// Offline V8 replay of all 500 Philox streams, with a direct RL convolution and the
+// discrete Gaussian variance compensator.
+#[test]
+fn seeded_bergomi_streams_match_an_independent_replay() {
+    let xi = ForwardVarianceCurve::flat(0.04).unwrap();
+    let hurst = HurstExponent::new(0.1).unwrap();
+    let params = RoughBergomiParams::new(0.05, 0.02, hurst, 1.9, -0.9, xi).unwrap();
+    let paths = seeded_paths(
+        ProcessSpec::RoughBergomi(params.clone()),
+        SchemeSpec::RoughBergomiEuler,
+        &[100.],
+    );
+    assert_close(
+        terminal_moments(&paths, 0),
+        [102.649_269_513_059_11, 16.944_304_085_635_94],
+        [1e-10; 2],
+    );
+    let process = RoughBergomiProcess::new(params);
+    let disc = RoughBergomiEuler::new(&process, &TimeGrid::uniform(1., 64).unwrap()).unwrap();
+    let call = European::new(OptionType::Call, 100.0, 1.0, 64).unwrap();
+    assert_close(
+        seeded_estimate(&process, &disc, &[100.], 500, &call),
+        [8.166_885_891_705_679, 0.398_184_168_744_154_35],
+        [1e-10, 1e-11],
+    );
+}
+
+// The same replay with exact frozen Gaussian transitions for the rate and variance states.
+#[test]
+fn seeded_cheyette_streams_match_an_independent_replay() {
+    let params = |sigma| {
+        let base = BaseVolatility::flat(sigma).unwrap();
+        let hurst = HurstExponent::new(0.1).unwrap();
+        let curve = [(0.0, 0.025), (1.0, 0.03), (5.0, 0.035)];
+        CheyetteRoughVolParams::new(0.03, base, hurst, 1.5, -0.3, &curve).unwrap()
+    };
+    let paths = seeded_paths(
+        ProcessSpec::CheyetteRough(params(0.005)),
+        SchemeSpec::CheyetteRoughFrozenAmplitude,
+        &[0., 0.],
+    );
+    assert_close(
+        terminal_moments(&paths, 0),
+        [-0.000_110_483_821_120_970_16, 0.004_696_072_831_275_06],
+        [1e-14; 2],
+    );
+    assert_close(
+        terminal_moments(&paths, 1),
+        [0.000_023_768_334_279_736_927, 0.000_019_514_587_428_938_347],
+        [1e-16; 2],
+    );
+    let grid = TimeGrid::uniform(1., 64).unwrap();
+    let process = CheyetteRoughVolProcess::new(params(0.005));
+    let disc = CheyetteRoughFrozenAmplitude::new(&process, &grid).unwrap();
+    let call = European::on_short_rate(OptionType::Call, 0.03, 1.0, 64).unwrap();
+    assert_close(
+        seeded_estimate(&process, &disc, &[0., 0.], 500, &call),
+        [0.001_688_660_540_341_087_9, 0.000_109_540_837_952_652_24],
+        [1e-14, 1e-15],
+    );
+
+    // With no diffusion the rate is the curve level plus the decayed initial factor.
+    let still = CheyetteRoughVolProcess::new(params(0.0));
+    let disc = CheyetteRoughFrozenAmplitude::new(&still, &grid).unwrap();
+    let rate = European::on_short_rate(OptionType::Call, 0.0, 1.0, 64).unwrap();
+    for (initial, expected) in [([0.0, 0.0], 0.03), ([0.01, 0.0], 0.039_704_455_335_485_084)] {
+        assert_close(
+            seeded_estimate(&still, &disc, &initial, 4, &rate),
+            [expected, 0.0],
+            [1e-12, 1e-15],
+        );
     }
 }
 

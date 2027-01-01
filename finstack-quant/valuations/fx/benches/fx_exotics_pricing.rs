@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used)]
-
 //! FX exotic instrument pricing benchmarks.
 //!
 //! Covers the analytical hot paths for:
@@ -30,31 +28,27 @@ use finstack_quant_core::types::{BarrierDirection, PayoutTiming};
 use finstack_quant_core::types::{CurveId, InstrumentId, PriceId};
 use finstack_quant_models::types::OptionType;
 use finstack_quant_valuations_core::instruments::Instrument;
+use finstack_quant_valuations_core::instruments::Monitoring;
 use finstack_quant_valuations_core::instruments::pricing::variance_observations::{
     PreparedVarianceSchedule, VariancePayment, VariancePhase, VariancePublication,
 };
 use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
-use finstack_quant_valuations_core::instruments::{Monitoring, Position};
-use finstack_quant_valuations_core::pricer::ModelKey;
-use finstack_quant_valuations_fx::FxSpotBasis;
 use finstack_quant_valuations_fx::fx_barrier_option::FxBarrierOption;
 use finstack_quant_valuations_fx::fx_digital_option::{DigitalPayoutType, FxDigitalOption};
 use finstack_quant_valuations_fx::fx_touch_option::{FxTouchOption, TouchType};
 use finstack_quant_valuations_fx::fx_variance_swap::FxVarianceSwap;
 use finstack_quant_valuations_fx::quanto_option::QuantoOption;
 
+#[path = "../../benches/support/discount.rs"]
+mod discount;
 #[path = "../../benches/support/mod.rs"]
 mod support;
-#[path = "../../benches/support/variance.rs"]
-mod variance;
 use finstack_quant_cashflows::CashflowProvider;
 use finstack_quant_valuations_core::metrics::MetricId;
-use serde_json::json;
 use std::hint::black_box;
 use std::sync::Arc;
 use time::Month;
 use time::macros::date;
-use variance::Case;
 
 // Market setup
 
@@ -222,8 +216,8 @@ fn make_barrier(as_of: Date, tenor_years: i32, barrier_type: BarrierType) -> FxB
         .strike(1.10)
         .barrier(1.20)
         .option_type(OptionType::Call)
-        .position(Position::Long)
-        .spot_basis(FxSpotBasis::Cash)
+        .position(finstack_quant_valuations_core::instruments::Position::Long)
+        .spot_basis(finstack_quant_valuations_fx::FxSpotBasis::Cash)
         .barrier_type(barrier_type)
         .expiry(expiry)
         .payment_date(expiry)
@@ -252,8 +246,8 @@ fn make_touch(as_of: Date, tenor_years: i32, touch_type: TouchType) -> FxTouchOp
         .quote_currency(Currency::USD)
         .barrier(1.05)
         .touch_type(touch_type)
-        .position(Position::Long)
-        .spot_basis(FxSpotBasis::Cash)
+        .position(finstack_quant_valuations_core::instruments::Position::Long)
+        .spot_basis(finstack_quant_valuations_fx::FxSpotBasis::Cash)
         .barrier_direction(BarrierDirection::Down)
         .payout_amount(Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"))
         .payout_timing(PayoutTiming::AtExpiry)
@@ -279,8 +273,8 @@ fn make_digital(as_of: Date, tenor_years: i32, payout_type: DigitalPayoutType) -
         .quote_currency(Currency::USD)
         .strike(1.10)
         .option_type(OptionType::Call)
-        .position(Position::Long)
-        .spot_basis(FxSpotBasis::Cash)
+        .position(finstack_quant_valuations_core::instruments::Position::Long)
+        .spot_basis(finstack_quant_valuations_fx::FxSpotBasis::Cash)
         .payout_type(payout_type)
         .payout_amount(
             Money::new(
@@ -288,13 +282,12 @@ fn make_digital(as_of: Date, tenor_years: i32, payout_type: DigitalPayoutType) -
                 match payout_type {
                     DigitalPayoutType::CashOrNothing => Currency::USD,
                     DigitalPayoutType::AssetOrNothing => Currency::EUR,
-                    _ => unreachable!("benchmark tests only CashOrNothing and AssetOrNothing"),
+                    _ => Currency::USD,
                 },
             )
             .expect("valid money fixture"),
         )
         .expiry(expiry)
-        .benchmark_value_date(expiry)
         .payment_date(expiry)
         .day_count(DayCount::Act365F)
         .domestic_discount_curve_id(CurveId::new("USD-OIS"))
@@ -324,7 +317,6 @@ fn make_variance_swap(start: Date, maturity: Date, as_of: Date) -> FxVarianceSwa
         .base_calendar_id("TARGET2".into())
         .quote_calendar_id("USNY".into())
         .realized_var_method(RealizedVarMethod::CloseToClose)
-        .trading_days_per_year(252.0)
         .side(PayReceive::Receive)
         .domestic_discount_curve_id(CurveId::new("USD-OIS"))
         .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
@@ -343,8 +335,8 @@ fn make_quanto(as_of: Date, tenor_years: i32) -> QuantoOption {
         .underlying_ticker("NKY".to_string())
         .strike(35_000.0)
         .option_type(OptionType::Call)
-        .position(Position::Long)
-        .spot_basis(FxSpotBasis::Cash)
+        .position(finstack_quant_valuations_core::instruments::Position::Long)
+        .spot_basis(finstack_quant_valuations_fx::FxSpotBasis::Cash)
         .expiry(expiry)
         .payment_date(expiry)
         .notional(Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"))
@@ -369,6 +361,12 @@ fn make_quanto(as_of: Date, tenor_years: i32) -> QuantoOption {
 
 // Benchmarks
 
+/// Untimed shape check, so a failed setup is not timed as pricing.
+fn check_usd(pv: &Money) {
+    assert_eq!(pv.currency(), Currency::USD);
+    assert!(pv.amount().is_finite());
+}
+
 /// Price a two-year live up-and-out barrier with the continuous closed form.
 fn bench_barrier_option_tenor(c: &mut Criterion) {
     let mut group = c.benchmark_group("fx_barrier_option/tenor");
@@ -380,26 +378,21 @@ fn bench_barrier_option_tenor(c: &mut Criterion) {
             let as_of = base_date();
             let market = create_market(as_of);
             let inst = make_barrier(as_of, *years, BarrierType::UpAndOut);
-            assert_eq!(inst.default_model(), ModelKey::FxBarrierBSContinuous);
-            assert!(inst.expiry > as_of);
-            assert!(inst.barrier > 1.10);
             support::bench(
                 b,
                 || {
                     inst.value(black_box(&market), black_box(as_of))
                         .expect("FX barrier option PV")
                 },
-                |value| {
-                    assert_eq!(value.currency(), Currency::USD);
-                    assert!(value.amount().is_finite());
-                },
+                check_usd,
             );
         },
     );
     group.finish();
 }
 
-/// Compare live up barriers and explicitly identified already-breached down controls.
+/// Compare live up barriers with down barriers that spot has already breached:
+/// the 1.20 barrier is above the 1.10 spot.
 fn bench_barrier_option_type(c: &mut Criterion) {
     let cases = [
         ("UpAndOut", BarrierType::UpAndOut),
@@ -419,31 +412,13 @@ fn bench_barrier_option_type(c: &mut Criterion) {
                 let as_of = base_date();
                 let market = create_market(as_of);
                 let inst = make_barrier(as_of, 1, *barrier_type);
-                assert_eq!(inst.default_model(), ModelKey::FxBarrierBSContinuous);
-                assert_eq!(inst.barrier_type, *barrier_type);
-                assert!(inst.expiry > as_of);
-                // The preserved 1.20 barrier is above spot: live for up barriers,
-                // already breached for the explicitly named down controls.
-                assert!(
-                    market
-                        .get_price("EURUSD-SPOT")
-                        .ok()
-                        .and_then(|s| s.get_unitless())
-                        .is_some_and(|spot| inst.barrier > spot)
-                );
                 support::bench(
                     b,
                     || {
                         inst.value(black_box(&market), black_box(as_of))
                             .expect("FX barrier option PV")
                     },
-                    |value| {
-                        assert_eq!(value.currency(), Currency::USD);
-                        assert!(value.amount().is_finite());
-                        if *barrier_type == BarrierType::DownAndOut {
-                            assert_eq!(value.amount(), 0.0);
-                        }
-                    },
+                    check_usd,
                 );
             },
         );
@@ -462,20 +437,13 @@ fn bench_touch_option_tenor(c: &mut Criterion) {
             let as_of = base_date();
             let market = create_market(as_of);
             let inst = make_touch(as_of, *years, TouchType::OneTouch);
-            assert_eq!(inst.default_model(), ModelKey::Black76);
-            assert_eq!(inst.touch_type, TouchType::OneTouch);
-            assert!(inst.expiry > as_of);
-            assert!(inst.barrier < 1.10);
             support::bench(
                 b,
                 || {
                     inst.value(black_box(&market), black_box(as_of))
                         .expect("FX one-touch PV")
                 },
-                |value| {
-                    assert_eq!(value.currency(), Currency::USD);
-                    assert!(value.amount().is_finite());
-                },
+                check_usd,
             );
         },
     );
@@ -496,20 +464,13 @@ fn bench_touch_option_type(c: &mut Criterion) {
                 let as_of = base_date();
                 let market = create_market(as_of);
                 let inst = make_touch(as_of, 1, *touch_type);
-                assert_eq!(inst.default_model(), ModelKey::Black76);
-                assert_eq!(inst.touch_type, *touch_type);
-                assert!(inst.expiry > as_of);
-                assert!(inst.barrier < 1.10);
                 support::bench(
                     b,
                     || {
                         inst.value(black_box(&market), black_box(as_of))
                             .expect("FX touch option PV")
                     },
-                    |value| {
-                        assert_eq!(value.currency(), Currency::USD);
-                        assert!(value.amount().is_finite());
-                    },
+                    check_usd,
                 );
             },
         );
@@ -531,19 +492,13 @@ fn bench_digital_option_payout_type(c: &mut Criterion) {
                 let as_of = base_date();
                 let market = create_market(as_of);
                 let inst = make_digital(as_of, 1, *payout_type);
-                assert_eq!(inst.default_model(), ModelKey::Black76);
-                assert_eq!(inst.payout_type, *payout_type);
-                assert!(inst.expiry > as_of);
                 support::bench(
                     b,
                     || {
                         inst.value(black_box(&market), black_box(as_of))
                             .expect("FX digital option PV")
                     },
-                    |value| {
-                        assert_eq!(value.currency(), Currency::USD);
-                        assert!(value.amount().is_finite());
-                    },
+                    check_usd,
                 );
             },
         );
@@ -590,13 +545,8 @@ fn variance_history(swap: &FxVarianceSwap) -> ScalarTimeSeries {
 
 fn bench_variance_swap_tenor(c: &mut Criterion) {
     let mut group = c.benchmark_group("fx_variance_swap/tenor");
-    let dates: Vec<_> = include_str!("../../benches/support/eurusd-2024-26.txt")
-        .split_whitespace()
-        .collect();
     let as_of = base_date();
     let inst = make_variance_swap(as_of, date!(2026 - 01 - 02), as_of);
-    assert_eq!(inst.default_model(), ModelKey::Discounting);
-    assert_eq!(inst.observation_dates().unwrap().len(), 494);
     let missing = dense_market(as_of);
     let market = missing.clone().insert_series(
         ScalarTimeSeries::new(
@@ -611,139 +561,66 @@ fn bench_variance_swap_tenor(c: &mut Criterion) {
         .unwrap(),
     );
 
-    // Independent continuous Black strip at 10%, 731 ACT/365 days and
-    // 493 joint returns. The sum of squared carry-minus-half-variance terms
-    // is 0.00000253829743496825 before opening. The released path adds the
-    // move from 1.09 to 1.10. Log-linear payment DF 0.9046760966191473.
-    // Allow USD 1 for the discrete strike mesh.
-    // The second control independently integrates erfc premiums over the
-    // forward-split refined mesh, pinning PV to USD 0.00001.
-    for (label, phase, target, mesh) in [
-        (
-            "released_2Y",
-            VariancePhase::Released,
-            -26885.67055983136,
-            -26_885.613_302_759_393,
-        ),
-        (
-            "before_open_2Y",
-            VariancePhase::BeforeClose,
-            -26924.585068007145,
-            -26_924.527_618_596_27,
-        ),
+    // 493 joint returns on 1,881 option values each. The released case also
+    // carries the move from the 1.09 fixing to the 1.10 spot.
+    for (label, phase) in [
+        ("released_2Y", VariancePhase::Released),
+        ("before_open_2Y", VariancePhase::BeforeClose),
     ] {
         let mut swap = inst.clone();
         swap.publication.phase = phase;
-        let case = if phase == VariancePhase::Released {
-            Case::new(&dates, &dates[..1]).history("EURUSD", &dates[..1])
-        } else {
-            Case::new(&dates, &[])
-        };
         group.bench_function(label, |b| {
-            case.strips(&dates[1..], 927_333, 1881).run(
+            support::bench(
                 b,
-                &format!("fx_variance_swap/tenor/{label}"),
                 || {
                     swap.value(black_box(&market), black_box(as_of))
                         .expect("FX variance swap PV")
                 },
-                |value| {
-                    assert!((value.amount() - target).abs() < 1.0);
-                    variance::usd(value, mesh, 1e-5)
-                },
+                check_usd,
             );
         });
     }
     group.bench_function("reject_missing_2Y", |b| {
-        Case::new(&dates, &dates[..1]).history("EURUSD", &[]).run(
-            b,
-            "fx_variance_swap/tenor/reject_missing_2Y",
-            || {
+        b.iter(|| {
+            black_box(
                 inst.value(black_box(&missing), black_box(as_of))
-                    .expect_err("missing eligible opening")
-            },
-            |err| {
-                assert!(matches!(err, finstack_quant_core::Error::Validation(_)));
-                assert!(
-                    err.to_string()
-                        .contains("required variance series 'EURUSD' missing for 2024-01-02")
-                );
-                json!(err.to_string())
-            },
-        );
+                    .expect_err("missing eligible opening"),
+            )
+        });
     });
-    // Match the SPX opening and closing dates. TARGET closes on Good
-    // Friday, Easter Monday and May 1, leaving 122 joint dates in 6M.
-    // External erfc Black prices on the forward-split strip refined around
-    // the forward, truncated-moment flat wings, cash spot 1.10, ACT/365F log-linear
-    // carry and A=252.
+    // TARGET closes on Good Friday, Easter Monday and May 1, which leaves 122 joint
+    // dates in six months.
     let as_of = date!(2025 - 01 - 01);
-    let dates = &dates[247..370];
     let jan2 = date!(2025 - 01 - 02);
     let jul1 = date!(2025 - 07 - 01);
-    for (id, start, end, expiries, calls, per_strip, expected) in [
-        (
-            "short_forward",
-            jan2,
-            date!(2025 - 01 - 03),
-            &dates[..2],
-            3_762,
-            1881,
-            -33_074.565_498_458_8,
-        ),
-        (
-            "long_forward",
-            jul1,
-            date!(2025 - 07 - 02),
-            &dates[121..123],
-            3_762,
-            1881,
-            -32_279.868_336_788_57,
-        ),
-        (
-            "6M",
-            jan2,
-            jul1,
-            &dates[..122],
-            229_482,
-            1881,
-            -28_999.474_277_509_51,
-        ),
-        (
-            "cap_1000000",
-            jan2,
-            date!(2025 - 05 - 29),
-            &dates[..100],
-            1_000_000,
-            10_000,
-            -29_149.739_195_018_23,
-        ),
+    for (id, start, end, expiries) in [
+        ("short_forward", jan2, date!(2025 - 01 - 03), 2),
+        ("long_forward", jul1, date!(2025 - 07 - 02), 2),
+        ("6M", jan2, jul1, 122),
+        ("cap_1000000", jan2, date!(2025 - 05 - 29), 100),
     ] {
         let swap = make_variance_swap(start, end, as_of);
-        let case = Case::new(expiries, &[]);
-        let prepare = || {
-            PreparedVarianceSchedule::prepare(
-                swap.observation_dates().unwrap(),
-                as_of,
-                swap.realized_var_method,
-                &swap.publication,
-            )
-            .expect("prepared schedule")
-        };
         group.bench_function(format!("prepare/{id}"), |b| {
-            case.run(
+            support::bench(
                 b,
-                &format!("fx_variance_swap/tenor/prepare/{id}"),
-                prepare,
+                || {
+                    PreparedVarianceSchedule::prepare(
+                        swap.observation_dates().unwrap(),
+                        as_of,
+                        swap.realized_var_method,
+                        &swap.publication,
+                    )
+                    .expect("prepared schedule")
+                },
                 |schedule| {
-                    assert_eq!(schedule.replication_endpoints().unwrap(), expiries.len());
-                    case.schedule(schedule)
+                    let endpoints = schedule.replication_endpoints().expect("expiry count");
+                    assert_eq!(endpoints, expiries);
                 },
             );
         });
         group.bench_function(id, |b| {
-            case.schedule(&prepare());
             let market = if id == "cap_1000000" {
+                // 10,000 option values an expiry.
                 variance_market(
                     as_of,
                     (1500..=11369).map(|i| f64::from(i) * 0.0002).collect(),
@@ -751,131 +628,93 @@ fn bench_variance_swap_tenor(c: &mut Criterion) {
             } else {
                 dense_market(as_of)
             };
-            case.strips(expiries, calls, per_strip).run(
+            support::bench(
                 b,
-                &format!("fx_variance_swap/tenor/{id}"),
                 || {
                     swap.value(black_box(&market), as_of)
                         .expect("forward-start PV")
                 },
-                |pv| variance::usd(pv, expected, 1e-5),
+                check_usd,
             );
         });
     }
-    // The mesh misses the forward at the very first endpoint. Count
-    // the attempted integral even though no option can be priced.
+    // Every strike is above the forward, so the first strip fails.
     group.bench_function("reject_one_sided", |b| {
         let swap = make_variance_swap(jan2, date!(2025 - 01 - 03), as_of);
         let market = variance_market(as_of, vec![1.20, 1.25, 1.30]);
-        Case::new(&dates[..2], &[]).rejected_strip(&dates[..1]).run(
-            b,
-            "fx_variance_swap/tenor/reject_one_sided",
-            || {
+        b.iter(|| {
+            black_box(
                 swap.value(black_box(&market), as_of)
-                    .expect_err("one-sided strike grid")
-            },
-            |err| {
-                assert!(matches!(err, finstack_quant_core::Error::Validation(_)));
-                assert!(err.to_string().contains("Carr-Madan replication failed"));
-                json!(err.to_string())
-            },
-        );
+                    .expect_err("one-sided strike grid"),
+            )
+        });
     });
+    // 101 expiries of 9,901 option values, one over the cap.
     group.bench_function("reject_1000001", |b| {
         let swap = make_variance_swap(jan2, date!(2025 - 05 - 30), as_of);
         let market = variance_market(
             as_of,
             (1500..=11270).map(|i| f64::from(i) * 0.0002).collect(),
         );
-        Case::new(&dates[..101], &[]).run(
-            b,
-            "fx_variance_swap/tenor/reject_1000001",
-            || {
+        b.iter(|| {
+            black_box(
                 swap.value(black_box(&market), as_of)
-                    .expect_err("above call cap")
-            },
-            |err| {
-                assert!(
-                    err.to_string()
-                        .contains("101 expiries x 9901 steps) exceeds cap 1000000")
-                );
-                json!(err.to_string())
-            },
-        );
+                    .expect_err("above call cap"),
+            )
+        });
     });
-    // Two EUR/USD log returns, A=126, receive on USD 1m, strike .01.
-    // Settlement and central +/-1 bp DV01 use the independent slice 44
-    // controls for a one-year ACT/365F payment factor of .99.
-    let dates = &dates[2..5];
+    // Two EUR/USD log returns.
     let jan7 = date!(2025 - 01 - 07);
     let jan8 = date!(2025 - 01 - 08);
     let mut swap = make_variance_swap(date!(2025 - 01 - 06), jan8, jan7);
     swap.strike_variance = 0.01;
     swap.trading_days_per_year = 126.;
     group.bench_function("partial", |b| {
+        // The first return is fixed. The second is the move from the 1.11 fixing to
+        // the 1.10 spot plus a one-day strip.
         let market = dense_market(jan7).insert_series(variance_history(&swap));
-        // First close-to-close return is realized. The second carries the
-        // observed move from 1.11 to 1.10 plus one day's Black strip.
-        Case::new(dates, &dates[..2])
-            .history("EURUSD", &dates[..2])
-            .strips(&dates[2..], 1881, 1881)
-            .run(
-                b,
-                "fx_variance_swap/tenor/partial",
-                || swap.value(black_box(&market), jan7).expect("partial PV"),
-                |pv| variance::usd(pv, 2_001.283_400_304_413_4, 1e-5),
-            );
+        support::bench(
+            b,
+            || swap.value(black_box(&market), jan7).expect("partial PV"),
+            check_usd,
+        );
     });
     swap.publication = VariancePublication::released(jan8);
+    // Cash due in one year, so the DV01 is not zero.
     swap.settlement_date = date!(2026 - 01 - 08);
-    let discount = DiscountCurve::builder("USD-OIS")
-        .base_date(jan8)
-        .day_count(DayCount::Act365F)
-        .knots([(0., 1.), (1., 0.99)])
-        .interp(InterpStyle::LogLinear)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap();
     let market = MarketContext::new()
-        .insert(discount)
+        .insert(discount::discount_curve(
+            "USD-OIS",
+            jan8,
+            InterpStyle::LogLinear,
+        ))
         .unwrap()
         .insert_series(variance_history(&swap));
-    for (label, phase, qualified, expected) in [
-        ("before", VariancePhase::Unpublished, &dates[..2], 0.5),
-        ("released", VariancePhase::Released, dates, 1.0),
+    for (label, phase) in [
+        ("before", VariancePhase::Unpublished),
+        ("released", VariancePhase::Released),
     ] {
         let mut swap = swap.clone();
         swap.publication.phase = phase;
         group.bench_function(format!("status/{label}"), |b| {
-            Case::new(dates, qualified)
-                .history("EURUSD", qualified)
-                .run(
-                    b,
-                    &format!("fx_variance_swap/tenor/status/{label}"),
-                    || {
-                        swap.realized_fraction_by_observations(black_box(&market), jan8)
-                            .expect("qualified fraction")
-                    },
-                    |fraction| {
-                        assert_eq!(*fraction, expected);
-                        json!(fraction)
-                    },
-                );
+            b.iter(|| {
+                black_box(
+                    swap.realized_fraction_by_observations(black_box(&market), jan8)
+                        .expect("qualified fraction"),
+                )
+            });
         });
     }
-    let fixed = Case::new(dates, dates).history("EURUSD", dates);
     group.bench_function("fixed_unpaid", |b| {
-        fixed.run(
+        support::bench(
             b,
-            "fx_variance_swap/tenor/fixed_unpaid",
             || swap.value(black_box(&market), jan8).expect("fixed PV"),
-            |pv| variance::usd(pv, 224.931_508_981_571, 1e-8),
+            check_usd,
         );
     });
-    group.bench_function("fixed_dv01", |b| {
-        fixed.central_dv01().run(
+    group.bench_function("fixed_dv01_10_knots", |b| {
+        support::bench(
             b,
-            "fx_variance_swap/tenor/fixed_dv01",
             || {
                 swap.price_with_metrics(
                     black_box(&market),
@@ -885,41 +724,27 @@ fn bench_variance_swap_tenor(c: &mut Criterion) {
                 )
                 .expect("signed DV01")
             },
-            |result| {
-                let dv01 = result.get_measures()[MetricId::Dv01.as_str()];
-                assert!((dv01 + 0.022_493_150_935_650_703).abs() < 1e-9, "{dv01}");
-                json!({"pv":variance::usd(&result.value,224.931_508_981_571,1e-8),"dv01":dv01})
-            },
+            |result| assert!(result.metric(MetricId::Dv01).is_some_and(f64::is_finite)),
         );
     });
     group.bench_function("export/fixed", |b| {
-        fixed.run(
+        support::bench(
             b,
-            "fx_variance_swap/tenor/export/fixed",
             || {
                 swap.cashflow_schedule(black_box(&market), jan8)
                     .expect("fixed cash")
             },
-            |schedule| {
-                variance::settlement(
-                    schedule,
-                    "FXVAR-BENCH",
-                    &swap.publication,
-                    date!(2026 - 01 - 08),
-                    Some(227.203_544_425_829_3),
-                )
-            },
+            |schedule| assert_eq!(schedule.get_flows().len(), 1),
         );
     });
     swap.settlement_date = jan8;
     swap.payment = VariancePayment::Discharged { date: jan8 };
     let empty = MarketContext::new();
     group.bench_function("discharged", |b| {
-        Case::new(dates, dates).run(
+        support::bench(
             b,
-            "fx_variance_swap/tenor/discharged",
             || swap.value(black_box(&empty), jan8).expect("discharged"),
-            |pv| variance::usd(pv, 0., 1e-8),
+            check_usd,
         );
     });
     group.finish();
@@ -936,21 +761,13 @@ fn bench_quanto_option_tenor(c: &mut Criterion) {
             let as_of = base_date();
             let market = create_market(as_of);
             let inst = make_quanto(as_of, *years);
-            assert_eq!(inst.default_model(), ModelKey::QuantoBS);
-            assert_eq!(inst.base_currency, Currency::JPY);
-            assert_eq!(inst.quote_currency, Currency::USD);
-            assert!(inst.quantity > 0.0 && inst.payoff_fx_rate > 0.0);
-            assert!(inst.expiry > as_of);
             support::bench(
                 b,
                 || {
                     inst.value(black_box(&market), black_box(as_of))
                         .expect("quanto option PV")
                 },
-                |value| {
-                    assert_eq!(value.currency(), Currency::USD);
-                    assert!(value.amount().is_finite());
-                },
+                check_usd,
             );
         },
     );

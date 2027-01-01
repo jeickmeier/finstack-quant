@@ -376,9 +376,9 @@ mod tests {
             CreditHierarchySpec, GenericFactorSpec, HierarchyDimension, IssuerTags,
         };
         use finstack_quant_core::dates::{Date, DateExt};
-        // Same 50-issuer, 36-month panel as credit_factor_calibration.
-        // Each rating has only one region, so its second peel sees the
-        // cancellation in the first peel's centered residuals.
+        // 50 issuers over 36 months. Each rating has only one region, so its
+        // second peel sees the cancellation in the first peel's centered
+        // residuals.
         let rows: Vec<Vec<f64>> =
             serde_json::from_str(include_str!("../../tests/data/legacy_credit.json")).unwrap();
         let first = Date::from_calendar_date(2021, time::Month::April, 15).unwrap();

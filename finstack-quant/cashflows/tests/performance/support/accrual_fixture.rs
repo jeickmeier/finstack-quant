@@ -1,4 +1,4 @@
-//! Test-only contractual fixtures and independent references shared with Criterion.
+//! Contractual schedules and independent references of the accrual panels.
 
 #[path = "accrual_reference.rs"]
 mod reference;

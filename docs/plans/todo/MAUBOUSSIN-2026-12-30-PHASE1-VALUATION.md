@@ -86,9 +86,14 @@ with `normalized_annual_nopat: Option<Money>` on `DiscountedCashFlow` and
 
 $$
 \text{TV}_{\text{VD}} =
-\frac{\text{NOPAT}_{T+1}\left(1 - \frac{g}{\text{RONIC}}\right)}
+\frac{\text{NOPAT}_T\,(1 + g)\left(1 - \frac{g}{\text{RONIC}}\right)}
 {\text{WACC} - g}.
 $$
+
+`normalized_annual_nopat` is $\text{NOPAT}_T$, the normalized annual amount at
+the terminal date, like `normalized_annual_fcff`. The code grows it by
+$1 + g$ to get $\text{NOPAT}_{T+1}$, as `GordonGrowth` already does for FCFF.
+Passing next year's NOPAT in this field would count one year of growth twice.
 
 Validation rules:
 
@@ -99,10 +104,11 @@ Validation rules:
   `stable_growth_rate > -1.0` and `stable_growth_rate < wacc`.
 - When `stable_growth_rate > 0.0`, require `stable_growth_rate < ronic` so the
   steady-state reinvestment rate `b = g / RONIC` lies in `(0, 1)`. Zero
-  growth yields `b = 0` and `TV = NOPAT_{T+1} / WACC`. Negative growth
+  growth yields `b = 0` and `TV = NOPAT_T / WACC`. Negative growth
   releases capital (`b < 0`) and is permitted when finite.
-- Preserve the value-neutral identity: when `RONIC == WACC`, growth adds zero
-  value and `TV == NOPAT_{T+1} / WACC` for every admissible `g < WACC`.
+- Preserve the value-neutral identity: when `RONIC == WACC`,
+  `TV == NOPAT_{T+1} / WACC`. For a given `NOPAT_{T+1}`, growth after year
+  `T+1` adds no value at any admissible `g < WACC`.
 
 Add `expectations_decomposition(model, results, request, spec)` (and a
 standalone `expectations_decomposition_from_values` helper or single
@@ -131,8 +137,8 @@ that do not supply forward NOPAT.
 
 | Case | Inputs | Expected output |
 | --- | --- | --- |
-| Value-creating growth | `NOPAT_{T+1} = USD 100`, `WACC = 0.10`, `g = 0.04`, `RONIC = 0.20` | `b = 0.20`, `TV = USD 1,333.3333333333` |
-| Value-neutral growth | `NOPAT_{T+1} = USD 100`, `WACC = 0.10`, `g = 0.04`, `RONIC = 0.10` | `b = 0.40`, `TV = USD 1,000.0000000000` |
+| Value-creating growth | `normalized_annual_nopat = USD 96.1538461538` (`NOPAT_{T+1} = USD 100`), `WACC = 0.10`, `g = 0.04`, `RONIC = 0.20` | `b = 0.20`, `TV = USD 1,333.3333333333` |
+| Value-neutral growth | `normalized_annual_nopat = USD 96.1538461538` (`NOPAT_{T+1} = USD 100`), `WACC = 0.10`, `g = 0.04`, `RONIC = 0.10` | `b = 0.40`, `TV = USD 1,000.0000000000` |
 | Enterprise PVGO | `EV = USD 1,600`, `NOPAT_1 = USD 100`, `WACC = 0.10` | `SSV = USD 1,000`, `PVGO = USD 600`, `PVGO% = 0.375` |
 | Equity PVGO | `P_0 = USD 80`, `E_1 = USD 5`, `k_e = 0.10` | `SSV_eq = USD 50`, `PVGO_eq = USD 30`, `PVGO_eq% = 0.375` |
 

@@ -469,7 +469,7 @@
       "classification": "test",
       "records": [],
       "reason": "Unit tests for Black-Scholes, tree, lifecycle, and discrete-dividend equity-option pricing.",
-      "sha256": "733cfc9dc60cb3cbe69e768edfe6630945b7237ddabb6079035f289181f4ab53"
+      "sha256": "71fa340552ff21843b0a2f04ff9d63e4a163ba3e7b9c42118bc1a074dc8474b9"
     },
     {
       "path": "finstack-quant/valuations/equity/src/equity_option/tests/types.rs",
@@ -818,7 +818,7 @@
       "classification": "test",
       "records": [],
       "reason": "Unit tests for equity, property, and composition valuation.",
-      "sha256": "09280c60973cd5c262ac8378995350e51032ead67bb28db01ea5220ed2dcced5"
+      "sha256": "b54e2d880f29d17880546e3b422070f4e102c471ec15a468d47e3ca74924b91b"
     },
     {
       "path": "finstack-quant/valuations/equity/src/variance_swap/types.rs",

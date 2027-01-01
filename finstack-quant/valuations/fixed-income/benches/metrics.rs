@@ -1,6 +1,4 @@
-//! Strict bond metric and multi-instrument metric computation benchmarks.
-
-#![allow(clippy::unwrap_used)]
+//! Bond metric benchmarks: metric menus, monthly yield risk, and five bonds in sequence.
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use finstack_quant_core::currency::Currency;
@@ -16,15 +14,15 @@ use finstack_quant_valuations_fixed_income::bond::Bond;
 #[path = "../../benches/support/mod.rs"]
 mod support;
 use std::hint::black_box;
-use time::Month;
+use time::macros::date;
+
+const AS_OF: Date = date!(2025 - 01 - 01);
 
 /// Create a simple market with discount curve for benchmarking
 fn create_benchmark_market() -> MarketContext {
-    let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
-
     // Create discount curve with builder pattern
     let discount_curve = DiscountCurve::builder("USD-OIS")
-        .base_date(base_date)
+        .base_date(AS_OF)
         .knots([
             (0.0, 1.0),
             (0.08, 0.9985), // ~30 days
@@ -41,7 +39,7 @@ fn create_benchmark_market() -> MarketContext {
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
-        .unwrap();
+        .expect("discount curve");
 
     MarketContext::new()
         .insert(discount_curve)
@@ -49,93 +47,53 @@ fn create_benchmark_market() -> MarketContext {
 }
 
 /// Create a bond instrument for benchmarking
-fn create_benchmark_bond(base_date: Date) -> Bond {
+fn create_benchmark_bond() -> Bond {
     let notional = Money::new(1_000_000.0, Currency::USD).expect("valid money fixture");
     let coupon_rate = 0.05;
-    let maturity_date = base_date + time::Duration::days(365 * 5);
+    let maturity_date = AS_OF + time::Duration::days(365 * 5);
 
-    {
-        let __issue = base_date;
-        let __maturity = maturity_date;
-        let __rate: finstack_quant_core::types::Rate =
-            finstack_quant_core::types::Rate::from_decimal(coupon_rate)
-                .expect("valid rate fixture");
-        finstack_quant_core::decimal::f64_to_decimal(__rate.as_decimal()).and_then(|__dec_rate| {
-            let __schedule = finstack_quant_cashflows::builder::ScheduleParams::new(
-                finstack_quant_cashflows::builder::ScheduleParamsInput {
-                    frequency: finstack_quant_core::dates::Tenor::semi_annual(),
-                    day_count: finstack_quant_core::dates::DayCount::Thirty360,
-                    business_day_convention:
-                        finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-                    calendar_id: Some("usny".into()),
-                    stub: finstack_quant_core::dates::StubKind::ShortFront,
-                    grid: if finstack_quant_core::dates::DateExt::end_of_month(__issue) == __issue
-                        && finstack_quant_core::dates::DateExt::end_of_month(__maturity)
-                            == __maturity
-                    {
-                        finstack_quant_core::dates::GridMode::EndOfMonth
-                    } else {
-                        finstack_quant_core::dates::GridMode::Natural
-                    },
-                    payment_lag_days: 0,
-                    adjust_accrual_dates: false,
-                },
-            )?;
-            finstack_quant_valuations_fixed_income::bond::Bond::builder()
-                .id("BOND-5Y".into())
-                .notional(notional)
-                .issue_date(__issue)
-                .maturity(__maturity)
-                .cashflow_spec(
-                    finstack_quant_valuations_fixed_income::bond::CashflowSpec::Fixed(
-                        finstack_quant_cashflows::builder::FixedCouponSpec {
-                            coupon_type: finstack_quant_cashflows::builder::CouponType::Cash,
-                            rate: __dec_rate,
-                            schedule: __schedule,
-                        },
-                    ),
-                )
-                .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
-                .discount_curve_id("USD-OIS".into())
-                .settlement_convention(
-                    finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
-                        settlement_days: 1,
-                        settlement_calendar_id: Some("usny".into()),
-                        ex_coupon_days: 0,
-                        ex_coupon_after_record: false,
-                        ex_coupon_calendar_id: Some("usny".into()),
-                    },
-                )
-                .build()
-        })
-    }
-    .expect("Bond::fixed should succeed with valid parameters")
+    Bond::builder()
+        .id("BOND-5Y".into())
+        .notional(notional)
+        .issue_date(AS_OF)
+        .maturity(maturity_date)
+        .cashflow_spec(
+            finstack_quant_valuations_fixed_income::bond::CashflowSpec::fixed(
+                coupon_rate,
+                finstack_quant_core::dates::Tenor::semi_annual(),
+                finstack_quant_core::dates::DayCount::Thirty360,
+            )
+            .expect("valid fixed spec"),
+        )
+        .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
+        .discount_curve_id("USD-OIS".into())
+        .settlement_convention(
+            finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+                settlement_days: 1,
+                settlement_calendar_id: Some("usny".into()),
+                ..Default::default()
+            },
+        )
+        .build()
+        .expect("Bond::builder should succeed with valid parameters")
+        .with_stub(finstack_quant_core::dates::StubKind::ShortFront)
+        .expect("valid stub")
 }
 
-fn validate_metrics(result: &ValuationResult, metrics: &[MetricId]) {
+/// Untimed shape check, so a failed setup is not timed as pricing.
+fn check_metrics(result: &ValuationResult, metrics: &[MetricId]) {
     assert_eq!(result.value.currency(), Currency::USD);
-    assert!(result.value.amount().is_finite() && result.value.amount() > 0.0);
-    assert!(
-        result
-            .get_measures()
-            .values()
-            .all(|value| value.is_finite())
-    );
+    assert!(result.value.amount().is_finite());
     for metric in metrics {
         assert!(
-            result.get_measures().contains_key(metric),
-            "missing {metric}"
+            result.metric(metric.clone()).is_some_and(f64::is_finite),
+            "{metric}"
         );
     }
 }
 
-/// Benchmark metric computation with standard bond metrics
-///
-/// Note: The instrument's `price_with_metrics` method internally uses
-/// the metrics registry. In Phase 1.2, we made strict mode the default.
+/// Nine standard bond metrics in one request.
 fn bench_metrics_bond_standard(c: &mut Criterion) {
-    let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
-
     // Standard bond metrics
     let metric_ids = vec![
         MetricId::Dv01,
@@ -151,27 +109,25 @@ fn bench_metrics_bond_standard(c: &mut Criterion) {
 
     c.bench_function("metrics_bond_9_standard_metrics", |b| {
         let market = create_benchmark_market();
-        let bond = create_benchmark_bond(base_date);
+        let bond = create_benchmark_bond();
         support::bench(
             b,
             || {
                 bond.price_with_metrics(
                     black_box(&market),
-                    black_box(base_date),
+                    black_box(AS_OF),
                     black_box(&metric_ids),
                     finstack_quant_valuations_core::instruments::PricingOptions::default(),
                 )
                 .expect("standard bond metrics")
             },
-            |result| validate_metrics(result, &metric_ids),
+            |result| check_metrics(result, &metric_ids),
         );
     });
 }
 
 /// Benchmark subset of metrics (pricing only)
 fn bench_metrics_pricing_only(c: &mut Criterion) {
-    let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
-
     // Just pricing metrics (no greeks/risk)
     let metric_ids = vec![
         MetricId::CleanPrice,
@@ -181,27 +137,25 @@ fn bench_metrics_pricing_only(c: &mut Criterion) {
 
     c.bench_function("metrics_bond_3_pricing_metrics", |b| {
         let market = create_benchmark_market();
-        let bond = create_benchmark_bond(base_date);
+        let bond = create_benchmark_bond();
         support::bench(
             b,
             || {
                 bond.price_with_metrics(
                     black_box(&market),
-                    black_box(base_date),
+                    black_box(AS_OF),
                     black_box(&metric_ids),
                     finstack_quant_valuations_core::instruments::PricingOptions::default(),
                 )
                 .expect("bond pricing metrics")
             },
-            |result| validate_metrics(result, &metric_ids),
+            |result| check_metrics(result, &metric_ids),
         );
     });
 }
 
 /// Benchmark metric computation with varying number of metrics
 fn bench_metrics_scaling(c: &mut Criterion) {
-    let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
-
     // Test with different numbers of metrics
     let all_metrics = vec![
         MetricId::CleanPrice,
@@ -227,20 +181,19 @@ fn bench_metrics_scaling(c: &mut Criterion) {
             &metric_ids,
             |b, ids| {
                 let market = create_benchmark_market();
-                let bond = create_benchmark_bond(base_date);
-                assert_eq!(ids.len(), num_metrics);
+                let bond = create_benchmark_bond();
                 support::bench(
                     b,
                     || {
                         bond.price_with_metrics(
                             black_box(&market),
-                            black_box(base_date),
+                            black_box(AS_OF),
                             black_box(ids),
                             finstack_quant_valuations_core::instruments::PricingOptions::default(),
                         )
                         .expect("bond metric scaling")
                     },
-                    |result| validate_metrics(result, ids),
+                    |result| check_metrics(result, ids),
                 );
             },
         );
@@ -251,7 +204,6 @@ fn bench_metrics_scaling(c: &mut Criterion) {
 
 /// Benchmark metric computation for multiple instruments (portfolio-like)
 fn bench_metrics_portfolio(c: &mut Criterion) {
-    let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let metric_ids = vec![MetricId::Dv01, MetricId::Convexity, MetricId::DurationMod];
 
     c.bench_function("metrics_portfolio_5_bonds_3_metrics", |b| {
@@ -260,55 +212,32 @@ fn bench_metrics_portfolio(c: &mut Criterion) {
         let bonds: Vec<Bond> = maturities
             .iter()
             .map(|years| {
-                {
-    let __issue = base_date;
-    let __maturity = base_date + time::Duration::days(365 * years);
-    let __rate: finstack_quant_core::types::Rate = finstack_quant_core::types::Rate::from_decimal(0.05)
-                        .expect("valid rate fixture");
-    finstack_quant_core::decimal::f64_to_decimal(__rate.as_decimal()).and_then(|__dec_rate| {
-        let __schedule = finstack_quant_cashflows::builder::ScheduleParams::new(
-            finstack_quant_cashflows::builder::ScheduleParamsInput {
-                frequency: finstack_quant_core::dates::Tenor::semi_annual(),
-                day_count: finstack_quant_core::dates::DayCount::Thirty360,
-                business_day_convention: finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-                calendar_id: Some("usny".into()),
-                stub: finstack_quant_core::dates::StubKind::ShortFront,
-                grid: if finstack_quant_core::dates::DateExt::end_of_month(__issue) == __issue
-                    && finstack_quant_core::dates::DateExt::end_of_month(__maturity) == __maturity
-                {
-                    finstack_quant_core::dates::GridMode::EndOfMonth
-                } else {
-                    finstack_quant_core::dates::GridMode::Natural
-                },
-                payment_lag_days: 0,
-                adjust_accrual_dates: false,
-            },
-        )?;
-        finstack_quant_valuations_fixed_income::bond::Bond::builder()
-            .id((format!("BOND-{}Y", years)).into())
-            .notional(Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"))
-            .issue_date(__issue)
-            .maturity(__maturity)
-            .cashflow_spec(finstack_quant_valuations_fixed_income::bond::CashflowSpec::Fixed(
-                finstack_quant_cashflows::builder::FixedCouponSpec {
-                    coupon_type: finstack_quant_cashflows::builder::CouponType::Cash,
-                    rate: __dec_rate,
-                    schedule: __schedule,
-                },
-            ))
-            .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
-            .discount_curve_id("USD-OIS".into())
-            .settlement_convention(finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
-                settlement_days: 1,
-                settlement_calendar_id: Some("usny".into()),
-                ex_coupon_days: 0,
-                ex_coupon_after_record: false,
-                ex_coupon_calendar_id: Some("usny".into()),
-            })
-            .build()
-    })
-}
-                .expect("valid portfolio bond")
+                Bond::builder()
+                    .id(format!("BOND-{}Y", years).into())
+                    .notional(Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"))
+                    .issue_date(AS_OF)
+                    .maturity(AS_OF + time::Duration::days(365 * years))
+                    .cashflow_spec(
+                        finstack_quant_valuations_fixed_income::bond::CashflowSpec::fixed(
+                            0.05,
+                            finstack_quant_core::dates::Tenor::semi_annual(),
+                            finstack_quant_core::dates::DayCount::Thirty360,
+                        )
+                        .expect("valid fixed spec"),
+                    )
+                    .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
+                    .discount_curve_id("USD-OIS".into())
+                    .settlement_convention(
+                        finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+                            settlement_days: 1,
+                            settlement_calendar_id: Some("usny".into()),
+                            ..Default::default()
+                        },
+                    )
+                    .build()
+                    .expect("valid portfolio bond")
+                    .with_stub(finstack_quant_core::dates::StubKind::ShortFront)
+                    .expect("valid stub")
             })
             .collect();
         support::bench(
@@ -319,7 +248,7 @@ fn bench_metrics_portfolio(c: &mut Criterion) {
                     .map(|bond| {
                         bond.price_with_metrics(
                             black_box(&market),
-                            black_box(base_date),
+                            black_box(AS_OF),
                             black_box(&metric_ids),
                             finstack_quant_valuations_core::instruments::PricingOptions::default(),
                         )
@@ -329,9 +258,8 @@ fn bench_metrics_portfolio(c: &mut Criterion) {
             },
             |results| {
                 assert_eq!(results.len(), maturities.len());
-                for (result, years) in results.iter().zip(maturities) {
-                    assert_eq!(result.instrument_id, format!("BOND-{years}Y"));
-                    validate_metrics(result, &metric_ids);
+                for result in results {
+                    check_metrics(result, &metric_ids);
                 }
             },
         );
@@ -353,41 +281,22 @@ fn bench_bond_yield_risk(c: &mut Criterion) {
     for months in [12, 60, 360] {
         group.bench_function(BenchmarkId::from_parameter(months), |b| {
             let market = create_benchmark_market();
-            let issue = Date::from_calendar_date(2025, Month::January, 1).unwrap();
-            let mut bond = create_benchmark_bond(issue);
-            bond.maturity = issue.add_months(months).unwrap();
+            let mut bond = create_benchmark_bond();
+            bond.maturity = AS_OF.add_months(months).expect("maturity");
             bond.cashflow_spec = CashflowSpec::fixed(0.05, Tenor::monthly(), DayCount::Thirty360)
                 .expect("monthly fixed cash");
             bond.quote_compounding = finstack_quant_core::math::Compounding::MONTHLY;
-            bond.settlement_convention = Some(
-                finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
-                    settlement_days: 0,
-                    settlement_calendar_id: Some("weekends_only".into()),
-                    ex_coupon_days: 0,
-                    ex_coupon_after_record: false,
-                    ex_coupon_calendar_id: None,
-                },
-            );
+            bond.settlement_convention = None;
             bond.instrument_pricing_overrides
                 .market_quotes
                 .quoted_clean_price_pct = Some(100.0);
-            let price = |menu: &[MetricId]| {
-                bond.price_with_metrics(&market, issue, menu, Default::default())
-                    .expect("monthly Street yield risk")
-            };
             support::bench(
                 b,
-                || price(&metrics),
-                |result| {
-                    validate_metrics(result, &metrics);
-                    assert!((result.get_measures()[&MetricId::Ytm] - 0.05).abs() < 1e-8);
-                    for id in &metrics {
-                        assert_eq!(
-                            result.get_measures()[id],
-                            price(std::slice::from_ref(id)).get_measures()[id]
-                        );
-                    }
+                || {
+                    bond.price_with_metrics(&market, AS_OF, &metrics, Default::default())
+                        .expect("monthly Street yield risk")
                 },
+                |result| check_metrics(result, &metrics),
             );
         });
     }

@@ -1,6 +1,7 @@
 # Mauboussin corporate value, accounting reality and base-rate analytics
 
-30 December 2026 · **Proposed** · Implementation and qualification open
+30 December 2026 · **Proposed** · Implementation and qualification open ·
+[Master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md)
 
 | Phase | Specification and implementation plan | Owning crates | First deliverable |
 | --- | --- | --- | --- |
@@ -87,8 +88,7 @@ implementing each affected slice.
 4. **Cross-sectional reference-class survivorship policy.** Approve how
    exited and delisted entities enter survivor-only vs. survival-adjusted
    `base_rates` and `quantile_transitions` (including absorbing exit states).
-5. **Calibration and tail-fit diagnostics.** Confirm Murphy Brier binning
-   defaults, Satopää et al. BIN model assumptions, continuous Pareto `x_min`
+5. **Calibration and tail-fit diagnostics.** Confirm raw Brier scoring, within-bin corrections, Satopää et al. BIN model assumptions, continuous Pareto `x_min`
    selection floors and Vuong alternative tests.
 6. **Cross-language wire contracts and parity.** Approve exact Rust / Python /
    WASM triplets, single-struct parameter shapes, schema names, table columns
@@ -122,21 +122,29 @@ implementing each affected slice.
 
 ## Delivery sequence
 
+> **Cross-roadmap sequencing** ([master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md)):
+> Wave 1 delivers M2.1 with ST-R1, because both edit `corporate.json` and
+> PC-C1.3 and PC-G1.5 need its accounts. Wave 3 delivers M1.1 → M1.2 → M1.3 and
+> M1.4, M2.2–M2.4 (M1.4 before M2.4), M3.4 before PC-G5.5, and M3.6 before
+> PM2.5. Wave 4 delivers M3.1–M3.3 and M3.5. ST-R1 precedes new templates. Align
+> HHI with PC-G4.1 and PC-G4.5. All of Phase 3 that belongs in `econ` goes into the existing
+> [`econ` crate](ECON-CRATE-SPLIT-2026-12-31.md).
+
 | Slice | Scope | Depends on | Owning crate(s) | Release evidence |
 | --- | --- | --- | --- | --- |
 | M1.1 | Plumb `dilution_securities` through `DcfOptions` | — | `statements-analytics` | Option-overhang per-share dilution matches exact piecewise linear pin |
-| M1.2 | `TerminalValueSpec::ValueDriver` and `expectations_decomposition` | M1.1 | `valuations/equity`, `statements-analytics` | Value-neutral `RONIC = WACC` check and PVGO% reconciliation |
+| M1.2 | `TerminalValueSpec::ValueDriver` and `expectations_decomposition` | M1.1, Review gate 1 | `valuations/equity`, `statements-analytics` | Value-neutral `RONIC = WACC` check and PVGO% reconciliation |
 | M1.3 | `reverse_dcf`, `market_implied_cap` and `meroi` | M1.2 | `statements-analytics` | Fresh-run residual within tolerance; MICAP recovers exact horizon |
 | M1.4 | `EvNopat`, `EvInvestedCapital` and `warranted_multiples` | M1.2 | `statements-analytics` | Infinite-horizon and finite-CAP multiples match explicit DCF pins |
-| M2.1 | `corporate.json` equity items and `fin.*` value-creation metrics | Review gate 2 | `statements` | Alias uniqueness passes; `nopat_margin * ic_turnover == roic` |
-| M2.2 | `templates::intangibles`, FCF invariance check and `templates::red_queen` | M2.1 | `statements-analytics` | Cohort stock roll-forward and zero FCF delta under `CashTaxUnchanged` |
-| M2.3 | `capital_allocation_report`, `buyback_wealth_transfer` and `ma_svar` | M2.1 | `statements-analytics` | Sources-uses reconciliation, exact EVA, buyback and SVAR pins |
-| M2.4 | `tsr_attribution` multiplicative and Carino-linked bridge | M1.4, M2.1 | `statements-analytics` | Factor product equals `1 + TSR` with zero residual |
+| M2.1 | `corporate.json` equity items and `fin.*` value-creation metrics | Review gate 2 | `statements` | Unique aliases and fixed production ROIC reconciliation |
+| M2.2 | `templates::intangibles`, FCF invariance check and `templates::red_queen` | M2.1, ST-R1 | `statements-analytics` | Cohort stock roll-forward and zero FCF delta under `CashTaxUnchanged` |
+| M2.3 | `capital_allocation_report`, `buyback_wealth_transfer` and `ma_svar` | M2.1, Review gate 3 | `statements-analytics` | Sources-uses reconciliation, exact EVA, buyback and SVAR pins |
+| M2.4 | `tsr_attribution` multiplicative and Carino-linked bridge | M1.4, M2.1, Review gate 3 | `statements-analytics` | Factor product equals `1 + TSR` with zero residual |
 | M3.1 | `base_rates` and `quantile_transitions` (with Galton fade) | Review gate 4 | `econ` | Survivor vs. adjusted tables, row sums = 1, two-way clustered fade |
 | M3.2 | `bayesian_update`, `james_stein` and `skill_luck` | `mixed_effects` | `econ` | Conjugate posteriors, ICC and Spearman–Brown `n*` pins |
-| M3.3 | `brier_decomposition`, `bin_decomposition` and `diversity_prediction` | `evaluate_events` | `econ` | Exact Murphy and Page diversity identities with zero residual |
+| M3.3 | `brier_decomposition`, `bin_decomposition` and `diversity_prediction` | `evaluate_events`, Review gate 5 | `econ` | Raw and grouped Brier reconciliation and weighted diversity controls |
 | M3.4 | `power_law` tail fitting and `market_concentration` | Review gate 5 | `econ` | CSN MLE pin, seeded KS bootstrap, Vuong LR and HHI/instability pins |
-| M3.5 | `sbg_retention`, optional `bg_nbd` and `templates::cbcv` | `add_vintage_buildup` | `econ`, `statements-analytics` | Exact sBG curve fed directly into CBCV cohort revenue and CLV |
+| M3.5 | `sbg_retention`, optional `bg_nbd` and `templates::cbcv` | `add_vintage_buildup`, ST-R1 | `econ`, `statements-analytics` | Exact sBG curve fed directly into CBCV cohort revenue and CLV |
 | M3.6 | Panel `drawdown_base_rates` over `DrawdownEpisode` | `drawdown.rs` | `analytics` | Bucketed recovery probabilities, time-to-par and impairment rates |
 
 ## Common acceptance criteria for every public slice

@@ -129,6 +129,10 @@ fn test_erf() {
         "erf(-1) should be ~-0.8427, got {}",
         erf(-1.0).expect("valid variate")
     );
+    // Maclaurin series at 60 decimal digits.
+    for (x, expected) in [(1.25, 0.9229001282564583), (-1.25, -0.9229001282564583)] {
+        assert!((erf(x).expect("valid variate") - expected).abs() <= 1e-14);
+    }
 }
 
 #[test]

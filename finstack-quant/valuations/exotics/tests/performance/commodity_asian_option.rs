@@ -1,4 +1,4 @@
-//! B4 commodity Asian panel, corresponding to `benches/commodity_pricing.rs`.
+//! Commodity Asian option panel.
 //!
 //! The adjacent 17 USD position regression pins and the per-unit edge cases
 //! use compensated double sums over dated

@@ -36,6 +36,12 @@ The 2026-12-12 Heston run retains the zero-variance equation and query
 nodes. It covers the actual strike, spot and carry in the log domain and
 removes deterministic drift by solving in log(S_t) - (r-q)t. The production,
 doubled and quadrupled grids pass the existing second-order convergence test.
+
+Since 2026-12-30 the 1D model solves the out-of-the-money leg of a European option
+and adds the parity value. For the equity call that is the put. The 2026-12-31 run
+measured it again. The error against Black-Scholes falls by a factor of 3.95 and
+then 3.97 as the grid doubles, and is 2.2 times that of the call solved directly on
+the production grid.
 """
 
 from __future__ import annotations
@@ -48,10 +54,12 @@ from .options import build_barrier_option, build_european_equity_option
 from .stochastic_vol import build_heston_equity_call
 
 CAPTURED_ON = "2026-11-25"
+# Products measured again after a change of their scheme.
+RECAPTURED_ON = {"equity_option_pde": "2026-12-31", "heston_equity_call_pde": "2026-12-12"}
 
 # product -> (grid description, price on the production grid, price on the doubled grid).
 REFINEMENT: dict[str, tuple[str, float, float]] = {
-    "equity_option_pde": ("200 space points, 100 time steps", 873.954521237558, 873.950127209540),
+    "equity_option_pde": ("200 space points, 100 time steps", 873.929705598753, 873.943957587459),
     "barrier_option_pde": ("200 space points, 100 time steps", 9.224650159571, 9.225016899444),
     "heston_equity_call_pde": (
         "200 by 80 space points, 100 time steps",
@@ -69,9 +77,7 @@ def _retarget(base: dict[str, Any], *, product: str, model: str, name: str, desc
     meta["name"] = name
     meta["description"] = description
     meta["regen_command"] = f"uv run python -m goldens.generators.quantlib.generate --product {product}"
-    meta["captured_on"] = meta["last_reviewed_on"] = (
-        "2026-12-12" if product == "heston_equity_call_pde" else CAPTURED_ON
-    )
+    meta["captured_on"] = meta["last_reviewed_on"] = RECAPTURED_ON.get(product, CAPTURED_ON)
     meta["source_detail"] = (
         f"{meta['source_detail']} Reference value {base['expected']['npv']!r}. Finstack grid refinement "
         f"({grid}): {production!r} on the production grid, {doubled!r} with every dimension doubled."

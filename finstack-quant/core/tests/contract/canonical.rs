@@ -4,12 +4,17 @@ use std::path::Path;
 
 use finstack_quant_core::canonical::{CANONICAL_VERSION, content_hash, to_canonical_bytes};
 use finstack_quant_core::contract::LoadLimits;
+use finstack_quant_core::dates::DayCount;
 use finstack_quant_core::market_data::context::{MarketContext, MarketContextState};
+use finstack_quant_core::market_data::scalars::MarketScalar;
+use finstack_quant_core::market_data::term_structures::DiscountCurve;
+use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_core::{Error, InputError};
 use indexmap::IndexMap;
 use serde::Serialize;
 use serde_json::json;
 use serde_json::value::RawValue;
+use time::macros::date;
 
 #[test]
 fn canonical_bytes_sort_map_keys_recursively_without_reordering_arrays() {
@@ -201,6 +206,33 @@ fn market_context_state_has_pinned_canonical_bytes_hash_and_order_invariance() {
     assert_eq!(
         canonical,
         to_canonical_bytes(&second).expect("reverse-order state canonicalizes")
+    );
+}
+
+#[test]
+fn market_state_with_a_curve_and_a_price_has_pinned_canonical_bytes_and_hash() {
+    let curve = DiscountCurve::builder("USD-OIS")
+        .base_date(date!(2025 - 01 - 15))
+        .day_count(DayCount::Act365F)
+        .interp(InterpStyle::LogLinear)
+        .extrapolation(ExtrapolationPolicy::Extend)
+        .knots([(0.0, 1.0), (1.0, 0.96), (5.0, 0.85)])
+        .build()
+        .expect("curve");
+    let market = MarketContext::new()
+        .insert(curve)
+        .expect("insert curve")
+        .insert_price("SPOT", MarketScalar::unitless(101.25).expect("scalar"));
+    let state = MarketContextState::try_from(&market).expect("state");
+
+    // Compact sorted JSON and its SHA-256 in the c2 domain, prepared in Python.
+    assert_eq!(
+        String::from_utf8(to_canonical_bytes(&state).expect("canonical state")).expect("UTF-8"),
+        r#"{"credit_indices":[],"curves":[{"base":"2025-01-15","day_count":"act_365f","extrapolation":"extend","fx_policy":null,"id":"USD-OIS","interp_style":"log_linear","knot_points":[[0.0,1.0],[1.0,0.96],[5.0,0.85]],"rate_calibration":null,"type":"discount"}],"dividends":[],"fx":null,"fx_delta_vol_surfaces":[],"hierarchy":null,"inflation_indices":[],"prices":{"SPOT":{"unitless":101.25}},"schema_version":1,"series":[],"surfaces":[],"vol_cubes":[]}"#
+    );
+    assert_eq!(
+        content_hash(&state).expect("state hash"),
+        "sha256:9afd6b8e412b7debaec6d2ab6d214d20e1787b1ce077335de6178945e4803ec8"
     );
 }
 

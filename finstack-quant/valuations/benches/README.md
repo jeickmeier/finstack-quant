@@ -1,49 +1,38 @@
-# Valuations Benchmarks
+# Valuations benchmarks
 
-Criterion benchmarks for valuation pricing, cashflows, risk and schema validation.
-The six umbrella targets are declared in [`Cargo.toml`](../Cargo.toml),
-while family-specific targets (32) live in their owning family crate's
-`benches/` directory and `Cargo.toml` (`rates`, `fixed-income`, `credit`,
-`equity`, `fx`, `exotics`, `structured-credit`). Calibrated credit CS01
-benchmarks live in [`finstack-quant-calibration`](../../calibration/Cargo.toml)
-(`credit_cs01_pricing`). Shared benchmark helpers (`support/{mod,record}.rs`)
-remain here and are path-included by family and calibration benches. With
-`autobenches = false`, adding a source file does not register a benchmark
-target.
+Criterion benches for pricing, cashflows, risk and schema validation. The six umbrella
+targets are declared in [`Cargo.toml`](../Cargo.toml). The other 32 are in the
+`benches/` directory of the family crate that owns the product. Four family crates
+also have a heap target, `memory` (see [Memory](#memory)). All crates set
+`autobenches = false`, so a new file needs a `[[bench]]` entry.
+
+Related targets elsewhere:
+
+- [`finstack-quant-calibration`](../../calibration/Cargo.toml) times curve and credit
+  calibration, and the credit CS01 of calibrated markets (`credit_cs01_pricing`).
+- [`finstack-quant-models`](../../models/benches/README.md) times the numerical engines
+  on their own.
+- [`finstack-quant-portfolio`](../../portfolio/benches/README.md) times whole books.
 
 ## Run
 
-Run commands from the repository root. Prefer the scoped task while iterating:
-
 ```bash
-# Measure one target
+# One target
 mise run rust-bench-crate -- finstack-quant-valuations-fixed-income bond_pricing
 
-# Compare fresh compilation with a warmed bond validator
-mise run rust-bench-crate -- finstack-quant-valuations validator_cache
-
-# Select case IDs with a regular expression
+# Cases that match a regular expression
 mise run rust-bench-crate -- finstack-quant-valuations-fixed-income bond_pricing --filter '^bond_pv/5Y$'
 
-# Exercise selected cases in Criterion correctness/smoke mode
+# Run each selected case once, without recording timings
 mise run rust-bench-crate -- finstack-quant-valuations-fixed-income bond_pricing --filter '^bond_pv/' --test
 
-# Save and compare measurements for the same selected cases
-mise run rust-bench-crate -- finstack-quant-valuations-fixed-income bond_pricing --filter '^bond_pv/' --save-baseline before
-mise run rust-bench-crate -- finstack-quant-valuations-fixed-income bond_pricing --filter '^bond_pv/' --baseline before
-
-# Measure every registered benchmark across the workspace
-mise run rust-bench
+# Compare with a saved baseline
+mise run rust-bench-crate -- finstack-quant-valuations-fixed-income bond_pricing --save-baseline before
+mise run rust-bench-crate -- finstack-quant-valuations-fixed-income bond_pricing --baseline before
 ```
 
-`--filter` matches Criterion case IDs, including the group name; it does not
-select Cargo targets. `--test` checks execution and assertions without collecting
-a timing baseline. It cannot be combined with either baseline flag, and
-`--save-baseline` and `--baseline` are mutually exclusive. Save and compare with
-the same selection, fixtures, settings, and machine conditions. Criterion reports
-statistical changes; these tasks do not enforce a percentage regression gate.
-
-Both tasks pass these reduced timing defaults to Criterion:
+`--filter` matches case ids, which start with the group name. It does not select targets.
+`--test` cannot be combined with a baseline flag.
 
 | Environment variable | Default | Meaning |
 | --- | --- | --- |
@@ -59,116 +48,114 @@ FQ_BENCH_SAMPLE_SIZE=100 FQ_BENCH_WARM_UP_TIME=3 FQ_BENCH_MEASUREMENT_TIME=5 FQ_
   mise run rust-bench-crate -- finstack-quant-valuations-fixed-income bond_pricing --filter '^bond_pv/'
 ```
 
-The valuation targets inherit these task settings without group-level timing
-overrides. Other packages included by `rust-bench` may override Criterion
-defaults in their benchmark sources. Environment variables above are interpreted
-by the mise tasks, not directly by Criterion.
+The valuation targets use these settings for every group. The mise tasks read the
+variables, not Criterion.
 
-When running a copied or prebuilt Criterion 0.8 binary directly, pass `--bench`
-to collect timings. `cargo bench` supplies this flag automatically. Without it,
-the binary defaults to correctness/test mode even when timing or baseline
-options are present. Supply the timing arguments explicitly as well; a direct
-binary invocation does not interpret the `FQ_BENCH_*` task variables.
+To time a prebuilt binary directly, pass `--bench` and the timing arguments. Without
+`--bench` it only runs each case once.
 
 ## Suite
 
-This table inventories registered targets and their operations; it is not a
-claim that every fixture already passes validation. Model and fixture repairs
-are tracked separately from performance measurements.
+The crate column omits the prefix `finstack-quant-valuations-`.
 
-| Target | Crate (`finstack-quant-valuations*`) | Coverage and model |
+| Target | Crate | Cases | Measures and sizes |
+| --- | --- | ---: | --- |
+| `fourier_var_pricing` | umbrella | 3 | Taylor historical VaR of a bond: 250 and 1,000 single-tenor scenarios, and 1,000 three-tenor scenarios |
+| `cashflow_generation` | umbrella | 4 | Cashflows of a 5-year bond and swap, a fixed schedule, and a compensated sum of 50 flows |
+| `bucketed_risk` | umbrella | 33 | Parallel and 11-bucket DV01 of bonds and swaps, and CS01 of CDS, from 2 to 30 years; schedule reuse; one historical credit scenario with a cached and a fresh recalibration |
+| `composite_pricing` | umbrella | 23 | Composite value and exposures over 2, 8, 32 and 64 legs, and nested composites of depth 1 to 8 |
+| `fd_greeks` | umbrella | 5 | Greek packages of equity, barrier and Asian options (Asian: 200 paths, 12 fixings); equity vanna with 64 and 1,024 curves in the market |
+| `validator_cache` | umbrella | 2 | Schema validation of the bond example, with a new and a warm validator |
+| `cds_index_pricing` | credit | 13 | Index PV, par spread and risky PV01 from 1 to 10 years, and PV over 50 constituent curves |
+| `cds_option_pricing` | credit | 12 | CDS option PV, vega, theta and implied volatility, and an index option PV |
+| `cds_pricing` | credit | 11 | CDS PV and par spread from 1 to 10 years, and the reuse of a prepared contract |
+| `cds_tranche_pricing` | credit | 35 | Gaussian and Student-t copula tranche PV, par spread, DV01, correlation delta, jump to default and prepared reuse; pools of up to 125 names |
+| `equity_exotics_pricing` | equity | 2 | Autocallable and cliquet Monte Carlo prices |
+| `equity_pricing` | equity | 28 | Spot, total return swap, futures and future options; variance swaps of up to 1,000,000 option values, and the two requests that exceed the limit |
+| `option_pricing` | equity | 26 | Black-Scholes PV and Greeks from 3 to 24 months, Greek menus of American and European options, and a 4x5 vega ladder |
+| `private_markets_fund_pricing` | equity | 7 | Fund waterfall of 30 events, by terms and by European or American style, and full pricing |
+| `commodity_pricing` | exotics | 23 | Forwards, swaps, options, swaptions and spread options; arithmetic and geometric Asian options with 12 to 1,260 fixings |
+| `mc_exotics_pricing` | exotics | 15 | Asian and lookback Monte Carlo; barriers monitored continuously and quarterly under GBM, Heston and a PDE; barrier Greeks |
+| `rate_exotics_pricing` | exotics | 6 | Range accrual, quanto range accrual, callable range accrual, snowball and TARN |
+| `bond_pricing` | fixed-income | 42 | Bond PV, yield, duration, DV01 and spreads from 2 to 30 years; callable trees, OAS and daily call windows; stochastic-hazard LSMC with 64 paths |
+| `bond_rates_credit` | fixed-income | 5 | Callable bond PV and OAS under the joint rates-credit model, and bucketed DV01 of a quoted bond |
+| `bond_future_bench` | fixed-income | 6 | Conversion factor, model price, value and DV01 of a 10-year Treasury future |
+| `convertible_pricing` | fixed-income | 11 | Binomial convertible PV, contract features, Greeks, metrics and parity at 100 steps |
+| `fi_misc_pricing` | fixed-income | 27 | Term loans, revolvers, agency MBS and TBA, bond index total return swaps and dollar rolls; MBS OAS with 512 to 8,192 paths over 60 to 360 months |
+| `inflation_linked_bond_pricing` | fixed-income | 4 | TIPS PV, real yield, real duration and metrics |
+| `merton_mc_pricing` | fixed-income | 9 | Merton credit Monte Carlo with 10,000 paths: antithetic pairs, PIK terms and barrier types |
+| `metrics` | fixed-income | 7 | Bond metric packages of 3, 5 and 9 measures, three measures over five bonds, and yield risk of monthly bonds with 12, 60 and 360 coupons |
+| `fx_pricing` | fx | 14 | FX spot, forward, swap, NDF, and option PV and Greeks |
+| `fx_exotics_pricing` | fx | 31 | Barrier, touch, digital and quanto options; variance swaps of up to 493 expiries and 1,000,000 option values, and the request that exceeds the limit |
+| `cms_pricing` | rates | 4 | CMS caps and swaps under the Hagan convexity adjustment, and a cap by static replication |
+| `future_option_pricing` | rates | 7 | European and cash-settled closed forms; American lattice PV and delta at 201 and 401 steps |
+| `inflation_pricing` | rates | 3 | Inflation swap, cap and floor PV |
+| `linear_rates` | rates | 7 | Deposit, FRA, basis swap, cap and floor, repo and rate future |
+| `mc_pricing` | rates | 10 | Bermudan swaptions by LSMC with 5,000 to 50,000 paths, by a new and a prepared Hull-White tree, and by an LMM |
+| `swap_pricing` | rates | 39 | Term and overnight swap PV, DV01, par rate and metrics; overnight conventions; cross gamma; monthly swaps of up to 1,200 periods |
+| `swaption_pricing` | rates | 24 | Black and SABR swaption PV, Greeks, metric reuse, forward rate and annuity |
+| `xccy_pricing` | rates | 4 | Cross-currency swaps with each notional exchange |
+| `cmo_pricing` | structured-credit | 3 | Agency CMO waterfalls: sequential, and IO and PO |
+| `structured_credit_pricing` | structured-credit | 14 | Pool and waterfall value, cashflows and metrics of ABS, CLO, CMBS and RMBS deals of 50 and 100 assets |
+| `structured_credit_stochastic` | structured-credit | 5 | Deterministic waterfall, and Monte Carlo with 100 and 1,000 paths, with and without antithetic pairs |
+
+List the ids of a target with
+`cargo bench -p <package> --bench <target> -- --list`.
+
+## Inputs and checks
+
+Every input is built in code. A bench reads no file. `support/` holds what several
+crates share: the untimed first run (`mod.rs`), a ten-knot discount curve
+(`discount.rs`), the Monte Carlo market (`equity_mc.rs`) and the CPI history
+(`inflation.rs`). The `benches/support/` of a family crate holds the builders that its
+Criterion targets share with its `memory` target.
+
+Before timing, a case runs once and checks its shape: the currency, a finite value, the
+requested metrics, the number of rows. It does not check results. Those checks are in the
+crates' tests and in [`goldens/`](../../../goldens/README.md) (see
+[ADR 0051](../../../docs/decisions/project/0051-goldens-harness.md)).
+
+A name with `prepare` times the preparation alone, and `reuse` times pricing with a
+prepared model. Other cases prepare the model on every call. The cases named `reject`,
+`missing` or `one_sided` time how fast an invalid request fails.
+
+## Memory
+
+`memory` reports the peak heap bytes and the number of allocations of large cases. Each
+has the id and the input of the timed case. The rates and fixed-income crates hold the
+family's largest heaps, in their LSMC cases. The structured-credit target covers pool
+waterfalls, and the equity target long strips and path simulations.
+
+| Case | Crate | Measured call |
 | --- | --- | --- |
-| `bond_pricing` | `fixed-income` | Bond PV, yield, duration, DV01 and spreads; callable tree/OAS, call windows, and stochastic-hazard LSMC |
-| `bond_rates_credit` | `fixed-income` | Callable bond PV and OAS through explicit `RatesCredit` dispatch with nonzero rate volatility; joint rates-credit LSMC |
-| `bond_future_bench` | `fixed-income` | Conversion factor, model price, instrument value, DV01, bucketed DV01, and metric package |
-| `swap_pricing` | `rates` | IRS/OIS discounted cashflows, compensated summation stress, DV01, par rate, and standard metrics |
-| `option_pricing` | `equity` | Black-Scholes equity PV/Greeks and bucketed equity vega |
-| `cms_pricing` | `rates` | Default Black-76/Hagan CMS cap and swap pricing; an explicit static-replication cap uses smile quadrature |
-| `cds_pricing` | `credit` | Single-name CDS PV, prepared reuse, and par spread (calibrated CS01 lives in `calibration`'s `credit_cs01_pricing`) |
-| `cds_option_pricing` | `credit` | Single-name and index CDS option PV, Greeks, and implied volatility |
-| `cds_tranche_pricing` | `credit` | Gaussian and Student-t copula tranche pricing, heterogeneous baskets, correlation delta, jump-to-default, par spread, and prepared reuse (calibrated CS01 lives in `calibration`'s `credit_cs01_pricing`) |
-| `cds_index_pricing` | `credit` | Single-curve and constituent-curve index PV, par spread, and risky PV01 (calibrated CS01/metrics live in `calibration`'s `credit_cs01_pricing`) |
-| `structured_credit_pricing` | `structured-credit` | Deterministic pool/waterfall valuation, cashflows, tranche/pool metrics, and pool-size scaling |
-| `cmo_pricing` | `structured-credit` | Agency CMO sequential, PAC/support, and IO/PO waterfall allocation |
-| `swaption_pricing` | `rates` | Black-76 PV, SABR-implied volatility, Greeks, forward swap rate, and annuity |
-| `fourier_var_pricing` | umbrella | Taylor historical VaR for a bond with 250/1,000 single-tenor scenarios and 1,000 three-tenor scenarios with alternating rate grids and rotating factor order |
-| `cashflow_generation` | umbrella | Bond/swap cashflows, fixed schedule construction, and compensated summation |
-| `validator_cache` | umbrella | Compile and validate the published bond example on each call, then measure the warmed public lookup and validation on the same payload. Both cases render the schema and check the verdict outside the timing loop. |
-| `linear_rates` | `rates` | Deposit, FRA, basis swap, cap/floor PV and Greeks, repo, and interest-rate future |
-| `mc_pricing` | `rates` | Hull-White Bermudan swaption LSMC and tree pricing, with per-price preparation versus a prepared tree |
-| `mc_exotics_pricing` | `exotics` | Explicit GBM Asian MC, lookback MC, continuous/quarterly barriers with GBM/Heston/PDE, and analytical barrier FD Greeks |
-| `equity_exotics_pricing` | `equity` | Autocallable and cliquet Monte Carlo pricing |
-| `merton_mc_pricing` | `fixed-income` | Merton structural-credit MC: path count, tenor, antithetics, PIK, and terminal versus first-passage barriers |
-| `fi_misc_pricing` | `fixed-income` | Term loans and callable trees, deterministic/MC revolvers, agency MBS/TBA and OAS, fixed-income TRS, and dollar rolls |
-| `private_markets_fund_pricing` | `equity` | PE waterfall event/complexity scaling, European/American styles, and full pricing |
-| `equity_pricing` | `equity` | Spot, TRS, futures, variance swaps, volatility-index futures, and Black-76 future options |
-| `convertible_pricing` | `fixed-income` | Binomial convertible PV, contract features, Greeks, metric packages, parity, and step convergence |
-| `inflation_pricing` | `rates` | Inflation swaps and inflation cap/floor PV |
-| `inflation_linked_bond_pricing` | `fixed-income` | Inflation-linked bond (TIPS) PV, real yield/duration, and metrics |
-| `commodity_pricing` | `exotics` | Forwards/swaps, Black-76 options/swaptions, arithmetic moment-matching and geometric Asian pricing, and Kirk spread approximation |
-| `bucketed_risk` | umbrella | Bond/swap parallel and bucketed DV01, CDS parallel and bucketed CS01, historical credit quote replay (`10bp` cached/fresh), and combined metrics |
-| `metrics` | `fixed-income` | Bond metric packages, requested-metric scaling, and sequential metrics across five bonds |
-| `fx_pricing` | `fx` | FX spot, forward, swap, NDF, vanilla option PV, and option Greeks |
-| `fx_exotics_pricing` | `fx` | Analytical barriers/touch/digital/quanto options and variance-swap replication |
-| `composite_pricing` | umbrella | Flat value and primitive exposures over 2/8/32/64 legs, validation and detailed PV/delta for nine equities at depths 1/2/4/8, and direct value with a repeated equity at depths 2/5/8 |
-| `future_option_pricing` | `rates` | European Black-76 PV; American future-delivery lattice PV and cash delta at 201/401 steps; raw terms at 401 steps with an untimed 801-step convergence check; American cash-settled closed-form control |
-| `rate_exotics_pricing` | `exotics` | Analytical and quanto range accrual, explicit quanto GBM MC, Hull-White callable range-accrual LSMC, snowball, and TARN |
-| `xccy_pricing` | `rates` | Cross-currency swap tenor and notional-exchange variants |
-| `fd_greeks` | umbrella | Delta/gamma/vega/vanna/volga packages for equity and barrier options; Asian Greeks explicitly select `MonteCarloGBM` with 200 paths and 12 monthly fixings |
-| `structured_credit_stochastic` | `structured-credit` | Deterministic waterfall control and stochastic MC over 100/1,000 paths with antithetics on/off |
+| `mc_bermudan_lsmc/50000` | rates | `price_dyn`, Bermudan swaption, LSMC with 50,000 paths on the exercise dates |
+| `mc_bermudan_lsmc_axes/paths_50000/base_128` | rates | The same with 128 base time steps |
+| `structured_credit_cashflows/50assets` | structured-credit | `get_settlements`, CLO of 50 assets |
+| `structured_credit_scaling/100assets` | structured-credit | `value`, CLO of 100 assets |
+| `structured_credit_wal/Rmbs` | structured-credit | `price_with_metrics`, weighted average life of an RMBS deal of 20 assets |
+| `cmo_waterfall_pv/5t` | structured-credit | `value`, sequential CMO of five tranches over 360 months |
+| `agency_mbs_oas_scaling_10_knots/paths_8192_months_360` | fixed-income | `price_with_metrics`, MBS OAS with 8,192 paths over 360 months |
+| `bond_stochastic_hazard_lsmc_10_knots/fixed_daily_call_10Y_64paths` | fixed-income | `value`, 10-year bond with daily calls, LSMC with 64 paths |
+| `convertible_greeks_10_knots/100steps` | fixed-income | `calculate_convertible_greeks`, binomial tree |
+| `merton_mc_antithetic/antithetic_off` | fixed-income | `MertonMcEngine::price`, 10,000 paths |
+| `revolving_credit_mc/3Y_512_paths` | fixed-income | `value`, 3-year revolver with 512 paths |
+| `variance_swap_pv/cap_1000000` | equity | `value`, variance swap of 1,000,000 option values |
+| `pe_fund_waterfall_complexity/full_clawback` | equity | `run_waterfall`, fund of 30 events with a clawback |
+| `autocallable_mc_10_knots/2500` | equity | `value`, autocallable with 2,500 paths |
+| `cliquet_option_mc/12resets` | equity | `value`, cliquet with 12 resets |
 
-The table describes the current source configuration, not a runtime validation
-result. Smoke-check each case before saving a successful-pricing baseline and
-repair any failures first. Error timings are not pricing measurements.
-
-See each `benches/*.rs` file for case IDs, fixture sizes, requested metrics, and
-timing boundaries. In particular, preparing a model outside the timer and
-preparing it on every price are different operations.
-
-Calibration targets (`calibration`, `credit_calibration`, `credit_cs01_pricing`,
-`global_calibration`, `df_bootstrap`, `fwd_curve`, `sabr_slice`) belong to
-[`finstack-quant-calibration`](../../calibration/Cargo.toml). Fourier/COS model
-benchmarks belong to [`finstack-quant-models`](../../models/benches/README.md).
-Portfolio-scale risk benchmarks live in
-[`../../portfolio/benches/`](../../portfolio/benches/).
-
-## Variance swap controls
-
-Run both targets in smoke mode:
+To compare two revisions, save the output of each and compare the files:
 
 ```bash
-mise run rust-bench-crate -- finstack-quant-valuations-equity equity_pricing --filter '^variance_swap_pv/' --test
-mise run rust-bench-crate -- finstack-quant-valuations-fx fx_exotics_pricing --filter '^fx_variance_swap/tenor/' --test
+mise run rust-bench-memory -- finstack-quant-valuations-fixed-income > before.txt
+# change the code
+mise run rust-bench-memory -- finstack-quant-valuations-fixed-income > after.txt
+diff before.txt after.txt
 ```
 
-Each selected case emits one JSON line containing its ID and actual preflight
-result. Setup and assertions run outside the timing loop.
-
-The [USNY](support/usny-2025-h1.txt) and [EUR/USD](support/eurusd-2024-26.txt)
-lists were enumerated outside the pricing engine from weekdays and the
-Federal Reserve and TARGET holiday dates. With valuation on 2025-01-01,
-the short and delayed one-day returns open on January 2 and July 1. The
-six-month cases run January 2 through July 1. Good Friday, Easter Monday
-and May 1 reduce the joint grid from 125 to 122 dates. Do not compare these
-cases to a historical executable that failed fixture construction.
-
-The fixed USD references use independent normal-CDF (`erfc`) option premiums
-on the quoted strike grid split at the forward and refined around it (an
-eighth of an ATM standard deviation over ±8 standard deviations), with 64
-trapezoids per wing. Discount factors interpolate log-linearly
-on ACT/365F. Each projected second moment includes integrated variance and
-squared log drift, including any move from the last official fixing to spot.
-The flat equity override instead uses deterministic 28% volatility directly.
-Fixed cash uses the published squared log returns. The one-year signed DV01
-controls use central ±1 bp zero-rate shocks to the payment discount factor.
-
-The two SPX forward boundaries require at most 270 option calls and the
-six-month case at most 16,875 (each expiry prices at most its quoted strikes
-plus 130). Both families test exactly one million calls and
-reject 101 expiries of 9,901 calls before pricing. One-sided grids enter the
-first integral and fail before the first option price. The Models
-`variance_replication` tests also cover a Black premium failure at the
-last quoted strike and isolation across nested and concurrent requests.
+The peak includes the result of the call but not its input. The task runs on one
+thread, so an unchanged revision prints the same numbers again. The target's allocator
+is slow, so it measures no time.
 
 ## Output and execution
 
@@ -185,16 +172,11 @@ as `before/`; comparisons write under `change/`.
 
 Both mise tasks pass `--noplot`, which disables plots and HTML reports. A direct
 Criterion run with plotting enabled writes reports under
-`<criterion-root>/<group>/<case>/report/index.html`. Smoke mode does not produce
-fresh timing data; old files may still be present.
+`<criterion-root>/<group>/<case>/report/index.html`. A `--test` run writes no timings.
 
 - Cargo's built-in `bench` profile inherits the workspace `release` profile:
-  optimization level 3, fat LTO, and one codegen unit. Smoke runs through the same
-  benchmark build profile.
-- Rust lint/fix and normal test tasks omit benchmark targets. Use the scoped
-  benchmark task to compile and smoke-check or measure a changed target.
-- Benchmarks are not run by CI or `mise run all`. They are explicit local runs;
-  see [the workflow documentation](../../../.github/workflows/README.md).
-- Retain machine, revision, fixture/model, sample settings, and raw output when
-  reporting timings. Historical latency tables do not establish current
-  performance.
+  optimization level 3, fat LTO, and one codegen unit. A `--test` run uses it too.
+- `mise run all` does not run or lint the benches. After changing one, run it with
+  `--test`, and lint its crate with
+  `mise run rust-lint-crate -- <package> --benches`.
+- Report the machine, the revision and the sample settings with any timing.

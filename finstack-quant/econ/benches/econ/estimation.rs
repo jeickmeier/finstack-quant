@@ -2,12 +2,10 @@
 
 use crate::empirical::noise;
 use criterion::Criterion;
-use finstack_quant_econ::{
-    KalmanSpec, SampleReason, SampleRow, SampleSpec, VarSpec, kalman, sample, var,
-};
+use finstack_quant_econ::{KalmanSpec, SampleRow, SampleSpec, VarSpec, kalman, sample, var};
 use std::hint::black_box;
 
-pub(super) fn checks(c: &mut Criterion) {
+pub(super) fn studies(c: &mut Criterion) {
     for (names, lags) in [
         (vec!["prices", "output"], 3),
         (vec!["output", "prices", "policy"], 2),
@@ -25,7 +23,7 @@ pub(super) fn checks(c: &mut Criterion) {
                 horizon: 4,
             };
             c.bench_function(&format!("multiple_responses/var{k}/{periods}"), |b| {
-                b.iter(|| var(black_box(&x), black_box(&spec)).unwrap())
+                b.iter(|| var(black_box(&x), black_box(&spec)).expect("stationary system"))
             });
         }
     }
@@ -46,7 +44,7 @@ pub(super) fn checks(c: &mut Criterion) {
             .map(|i| (i % 4 != 3).then(|| noise(i)))
             .collect();
         c.bench_function(&format!("filter/kalman/{periods}"), |b| {
-            b.iter(|| kalman(black_box(&y), black_box(&spec)).unwrap())
+            b.iter(|| kalman(black_box(&y), black_box(&spec)).expect("valid filter"))
         });
     }
     // The later revision of period one is unavailable at the cutoff.
@@ -79,20 +77,7 @@ pub(super) fn checks(c: &mut Criterion) {
         lead: 1,
         rows,
     };
-    let selected = sample(&spec).unwrap();
-    assert_eq!(selected.source_rows, [0, 2, 3, 4]);
-    assert_eq!(selected.lags, [[None], [Some(3.)], [None], [None]]);
-    use SampleReason::{MissingPeriod, MissingValue};
-    assert_eq!(
-        selected.lag_reasons,
-        [
-            [Some(MissingPeriod)],
-            [None],
-            [Some(MissingValue)],
-            [Some(MissingPeriod)]
-        ]
-    );
     c.bench_function("exact_period/gap_null_revision", |b| {
-        b.iter(|| sample(black_box(&spec)).unwrap())
+        b.iter(|| sample(black_box(&spec)).expect("valid sample"))
     });
 }

@@ -1596,6 +1596,8 @@ fn fa6_t1_solvers_brent_and_lm_fd_and_analytical_jacobian() -> Res {
     let an = lm.solve_least_squares_with_jacobian(rf, jf, &[2.5, 0.5], 2)?;
     assert!(fd.stats.termination_reason == LmTerminationReason::ConvergedResidualNorm);
     assert!(an.stats.residual_evals < fd.stats.residual_evals);
+    // A supplied Jacobian leaves one residual at the start and one per trial step.
+    assert_eq!(an.stats.residual_evals, 1 + an.stats.iterations);
     near(an.params[0], std::f64::consts::SQRT_2, 1e-9);
     near(fd.params[1], std::f64::consts::SQRT_2, 1e-9);
     let ov_f = |p: &[f64], r: &mut [f64]| {
@@ -2087,6 +2089,8 @@ fn fa7_t1_vol_surface_and_scalar_time_series_operations() -> Res {
         tl.get_value_exact(d0)? == 100.0
             && tl.get_value(dt(2025, 2, 1))? == 110.0
             && ts.get_value(dm)? == 100.0
+            && ts.get_value(dt(2025, 1, 10))? == 100.0
+            && ts.get_value(d1)? == 110.0
     );
     near(tl.get_value(dm)?, 105.0, 1e-14);
     assert!(

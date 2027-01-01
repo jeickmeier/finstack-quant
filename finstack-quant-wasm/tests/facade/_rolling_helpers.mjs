@@ -4,7 +4,6 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 const data = new URL('../../../finstack-quant/analytics/tests/data/', import.meta.url);
-const support = new URL('../../../finstack-quant/analytics/benches/support/', import.meta.url);
 
 export const digest = (value) => createHash('sha256').update(value).digest('hex');
 
@@ -12,7 +11,7 @@ export const manifest = JSON.parse(readFileSync(new URL('risk_v2_manifest.json',
 assert.equal(manifest.version, 2);
 
 function sheet(name) {
-  const bytes = readFileSync(new URL(name, support));
+  const bytes = readFileSync(new URL(name, data));
   assert.equal(digest(bytes), manifest.seed_sha256[name], name);
   return bytes.toString('utf8').trimEnd().split('\n');
 }

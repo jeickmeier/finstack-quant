@@ -158,8 +158,28 @@ nonnegative-tail cases give NaN.
 
 ## Historical controls and approved reference changes
 
+### Seed 17 and transition worksheets
+
+`seed17_1.hex` and `seed17_2.hex` hold the 40,000 daily returns of seed 17 as
+binary64 words, one per line in 16 lowercase hex digits. The four
+`daily_w63_*.csv` files, read in numeric order, hold the 39,938 daily Sharpe and
+annualized volatility pairs of window 63. Daily labels start at 2020-03-04, and
+shorter histories use the same prefix. Python Decimal at 90 significant digits
+evaluated each window on its own from the exact inputs: arithmetic mean, sample
+deviation with divisor W−1 from a second pass, the geometric daily equivalent
+of the binary64 annual cash rate 0.02 and √252 annualization.
+
+`eviction.csv` holds 68 requests, with inputs, annual cash, opening date and
+both dated outputs in pipe-delimited arrays. Each row uses consecutive days and
+252 observations per year. The W4 and W63 paired cases start on 2023-12-31 with
+the return 1.1 on 2024-01-01. Other rows cover one-ULP spreads, a squared scale
+ratio below the binary64 range, cancellation, signs and constant risk. Python
+Decimal at 800 significant digits gave the values.
+
+### Differences
+
 The [original price and W60 files](../../../../finstack-quant-py/benchmarks/data)
-and [seed and transition files](../../benches/support) retain their
+and [seed files](seed17_1.hex) and [transition file](eviction.csv) retain their
 identities and assertions. [Price returns](price_returns.csv) give ASSET
 and BENCH consecutive price differences divided by the preceding price,
 each computed as a rational and rounded once. Their 9,999 big-endian

@@ -1545,6 +1545,46 @@ fn recipe_spreads(hazard: &HazardCurve) -> Vec<f64> {
         .collect()
 }
 
+/// A hierarchy target reaches the hazard curve below it and moves every par quote.
+#[test]
+fn hierarchy_par_cds_shock_moves_the_quotes_of_its_curve() {
+    use crate::hierarchy_json::HierarchyJson;
+    use finstack_quant_core::market_data::bumps::MarketDataTarget;
+    use finstack_quant_core::market_data::hierarchy::HierarchyTarget;
+    let (as_of, mut market) = par_cds_market();
+    market.set_hierarchy(
+        HierarchyJson::default()
+            .add_node("Credit/USD")
+            .targets([MarketDataTarget::HazardCurve("USD-CDS".into())])
+            .build()
+            .unwrap(),
+    );
+    let report = apply_par_cds(
+        &mut market,
+        as_of,
+        &regression_scenario(
+            "hierarchy",
+            vec![OperationSpec::HierarchyCurveParallelBp {
+                curve_kind: CurveKind::ParCDS,
+                target: HierarchyTarget {
+                    path: vec!["Credit".into(), "USD".into()],
+                    tag_filter: None,
+                },
+                bp: 10.0,
+                discount_curve_id: Some("USD-OIS".into()),
+            }],
+        ),
+    );
+    assert_eq!(report.user_operations, 1);
+    assert_eq!(report.expanded_operations, 1);
+    assert_eq!(report.operations_applied, 1);
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    assert_eq!(
+        recipe_spreads(&market.get_hazard("USD-CDS").unwrap()),
+        vec![70.0, 130.0]
+    );
+}
+
 /// S14: solve-to-par invariants in quote space on a 1Y/3Y/5Y calibrated
 /// curve at 60/90/120bp. A 0bp shock leaves the quotes 60/90/120; a +10bp
 /// Exact 3Y node moves only the 3Y quote, to 100bp; +10bp then -10bp parallel

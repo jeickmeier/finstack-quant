@@ -5,6 +5,8 @@ An independent Gaussian simulation refits the holder policy for each parallel
 shift and each replication. Its between-replication standard deviation measures
 the complete estimator's sampling uncertainty, including movement of the fitted
 exercise policy. The qualification preserves the original dollar error limits.
+The path count is large enough for three deviations of the DV01 to fit inside its
+limit: at 100,000 groups the limit was 1.5 deviations, so about one seed in ten failed.
 """
 
 from __future__ import annotations
@@ -27,8 +29,8 @@ from .short_rate import (
     build_hull_white_bermudan_swaption,
 )
 
-CAPTURED_ON = "2026-11-25"
-PATHS = 100_000
+CAPTURED_ON = "2026-12-31"
+PATHS = 400_000
 REPLICATIONS = 24
 DEVIATION_SEED = 42
 SWAP_END = date(2032, 4, 30)

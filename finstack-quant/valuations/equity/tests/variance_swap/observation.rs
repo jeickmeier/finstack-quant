@@ -76,6 +76,17 @@ fn test_realized_variance_rejects_missing_exact_observation() {
         .partial_realized_variance(&context, as_of)
         .expect_err("missing contractual observation must not be carried forward");
     assert!(error.to_string().contains(&dates[1].to_string()));
+    let error = swap
+        .realized_fraction_by_observations(&context, as_of)
+        .expect_err("a missing close is not an observation")
+        .to_string();
+    assert!(
+        error.contains(&format!(
+            "missing exact variance fixing 'SPX' on {}",
+            dates[1]
+        )),
+        "{error}"
+    );
 }
 
 // Annualization Factor Tests

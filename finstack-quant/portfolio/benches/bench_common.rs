@@ -1,13 +1,8 @@
-//! Shared fixtures for portfolio benchmarks.
+//! Market and mixed book shared by the portfolio benches.
 //!
-//! Include this file in each benchmark via:
-//! ```rust
-//! #[path = "bench_common.rs"]
-//! mod bench_common;
-//! ```
+//! Every bench that includes this file uses all of its public items.
 
-#![allow(dead_code, unused_imports, clippy::expect_used, clippy::unwrap_used)]
-
+use finstack_quant_cashflows::builder::FloatingLegCompounding;
 use finstack_quant_cashflows::builder::RateSpec;
 use finstack_quant_cashflows::builder::{CouponType, FixedCouponSpec};
 use finstack_quant_core::currency::Currency;
@@ -27,7 +22,7 @@ use finstack_quant_core::market_data::term_structures::{
 use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::math::stats::RealizedVarMethod;
 use finstack_quant_core::money::Money;
-use finstack_quant_core::money::fx::{FxConversionPolicy, FxMatrix, FxQuery, SimpleFxProvider};
+use finstack_quant_core::money::fx::{FxConversionPolicy, FxMatrix, SimpleFxProvider};
 use finstack_quant_core::types::Attributes;
 use finstack_quant_models::types::{ExerciseStyle, OptionType};
 use finstack_quant_portfolio::Portfolio;
@@ -35,7 +30,6 @@ use finstack_quant_portfolio::position::{Position, PositionUnit};
 use finstack_quant_portfolio::types::Entity;
 use finstack_quant_valuations::instruments::PayReceive;
 use finstack_quant_valuations::instruments::SettlementType;
-use finstack_quant_valuations::instruments::credit_derivatives::CreditParams;
 use finstack_quant_valuations::instruments::credit_derivatives::cds::CreditDefaultSwap;
 use finstack_quant_valuations::instruments::credit_derivatives::cds_option::CdsOption;
 use finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::CdsTranche;
@@ -66,62 +60,21 @@ use finstack_quant_valuations::instruments::pricing::variance_observations::{
 };
 use finstack_quant_valuations::instruments::rates::deposit::Deposit;
 use finstack_quant_valuations::instruments::rates::inflation_swap::InflationSwap;
+use finstack_quant_valuations::instruments::rates::irs::InterestRateSwap;
 use finstack_quant_valuations::instruments::rates::repo::{CollateralSpec, CollateralType, Repo};
 use finstack_quant_valuations::instruments::rates::swaption::{CashSettlementMethod, Swaption};
+use finstack_quant_valuations::instruments::rates::{FixedLegSpec, FloatLegSpec};
 use finstack_quant_valuations::market::conventions::{CdsConvention, CdsValuationConvention};
 use finstack_quant_valuations::results::structured_credit::TrancheSeniority;
 use rust_decimal_macros::dec;
 use std::sync::Arc;
 use time::{Month, macros::date};
 
-#[allow(clippy::expect_used, clippy::unwrap_used, dead_code, unused_imports)]
-mod rates_support {
-    include!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/benches/support/rates.rs"
-    ));
-}
-
-/// USD NAV of the 250-position trace. Independently assembled from the
-/// 17 class subtotals documented in support/trace.rs. The two daily variance
-/// swaps contribute USD 127.322364435796. The tranche quadrature and spread
-/// solves allow one cent on the aggregate.
-pub const TRACE_NAV_USD: f64 = 222_609_609.998_694_1;
-
-/// Independent 250-position DV01 rollup in USD per bp. Central ±1 bp
-/// continuous zero shifts, EUR 1.10 and GBP 1.25. Each variance swap's
-/// central DV01 is .019402652661206. The independent 501-return strip PVs are
-/// documented in support/trace.rs.
-pub const TRACE_DV01_USD: f64 = -79_699.773_516_696_5;
-
-/// Same 250-position reference by entity. FUND_1 and FUND_2 each hold one
-/// variance swap.
-pub const TRACE_ENTITY_DV01_USD: &[(&str, f64)] = &[
-    ("FUND_1", -3_665.420_725_596_496),
-    ("FUND_2", -35_388.022_895_260_9),
-    ("FUND_3", -19_848.353_254_902_3),
-    ("FUND_4", 1_530.868_574_305_8),
-    ("FUND_5", -22_328.845_215_242_6),
-];
-
-/// USD NAV of the 3,000-position book. The same derivative and exotic
-/// subtotals as the trace, with 150 lots per common class and 2,074 fillers.
-/// Independent large-book subtotals are USD 12,754,282,383.88889 deposits,
-/// 12,182,299,958.21918 bonds, -10,352,736.85003 swaps, 169,875,000 equities,
-/// 26,455,731.00777 options and matching long/short CDS pairs. The variance
-/// pair is the one in the trace NAV.
-pub const LARGE_NAV_USD: f64 = 25_158_007_410.670_15;
-
 // Date helpers
 
 /// Returns the shared valuation base date used by portfolio benchmarks.
 pub fn base_date() -> Date {
     Date::from_calendar_date(2025, Month::January, 1).unwrap()
-}
-
-/// Returns the first business-day fixture after the shared base date.
-pub fn t1_date() -> Date {
-    Date::from_calendar_date(2025, Month::January, 2).unwrap()
 }
 
 /// Returns the shared two-year maturity fixture for portfolio benchmarks.
@@ -141,15 +94,6 @@ pub fn create_market_context() -> MarketContext {
     build_market_context(base_date(), 0.0)
 }
 
-/// T1 synthetic market: forward rates +10bp, discount factors -0.001 and selected FX moves.
-///
-/// Used by attribution benchmarks to simulate a realistic day-over-day move.
-pub fn create_t1_market_context() -> MarketContext {
-    // Keep curve base dates at T0 so floating coupons observed on the
-    // attribution start date can be resolved when valuing at T1.
-    build_market_context(t1_date(), 0.001)
-}
-
 /// Construct a dated benchmark snapshot with Jan 1 discount and forward anchors.
 ///
 /// # Arguments
@@ -158,8 +102,8 @@ pub fn create_t1_market_context() -> MarketContext {
 /// * `rate_shift` - Decimal forward shift, either zero or 0.001.
 pub fn build_market_context(as_of: Date, rate_shift: f64) -> MarketContext {
     let base = base_date();
-    // Key-rate bumps check the full triangle through the last standard
-    // breakpoint, even when the instrument matures before that tenor.
+    // Key-rate bumps need the curve to reach the last standard tenor, even when
+    // the instrument matures earlier.
     let usd_disc = DiscountCurve::builder("USD-OIS")
         .base_date(base)
         .knots([
@@ -245,12 +189,13 @@ pub fn build_market_context(as_of: Date, rate_shift: f64) -> MarketContext {
         .build()
         .unwrap();
 
+    // Detachment points in percent.
     let corr_knots = [
-        (0.03, 0.20),
-        (0.07, 0.25),
-        (0.10, 0.30),
-        (0.15, 0.35),
-        (0.30, 0.40),
+        (3.0, 0.20),
+        (7.0, 0.25),
+        (10.0, 0.30),
+        (15.0, 0.35),
+        (30.0, 0.40),
     ];
 
     // Duplicate curves for CreditIndexData (CdsTranche pricing requires a credit index
@@ -351,12 +296,12 @@ pub fn build_market_context(as_of: Date, rate_shift: f64) -> MarketContext {
 
     let equity_vol = VolSurface::from_grid(
         "EQUITY-VOL",
-        &[1.0 / 365.0, 0.25, 0.5, 1., 2., 2.05],
+        &[0.25, 0.5, 1., 2., 2.05],
         &[
             50., 75., 100., 120., 140., 160., 180., 200., 240., 300., 400.,
         ],
-        &[0.25; 66],
-        vol_opts.clone(),
+        &[0.25; 55],
+        vol_opts,
         None,
     )
     .unwrap()
@@ -370,7 +315,7 @@ pub fn build_market_context(as_of: Date, rate_shift: f64) -> MarketContext {
         &[0.25, 0.5, 1.0, 2.0, 5.0],
         &[0.02, 0.03, 0.04, 0.05, 0.06],
         &[0.20; 25],
-        vol_opts.clone(),
+        vol_opts,
         None,
     )
     .unwrap();
@@ -380,7 +325,7 @@ pub fn build_market_context(as_of: Date, rate_shift: f64) -> MarketContext {
         &[0.25, 0.5, 1.0, 2.0],
         &[1.05, 1.10, 1.15, 1.20, 1.25],
         &[0.10; 20],
-        vol_opts.clone(),
+        vol_opts,
         None,
     )
     .unwrap();
@@ -393,7 +338,7 @@ pub fn build_market_context(as_of: Date, rate_shift: f64) -> MarketContext {
         &[0.25, 1.0, 2.0, 5.0, 10.0],
         &[0.5, 1.0, 1.5],
         &[0.02; 15],
-        vol_opts.clone(),
+        vol_opts,
         None,
     )
     .unwrap();
@@ -433,12 +378,6 @@ pub fn build_market_context(as_of: Date, rate_shift: f64) -> MarketContext {
             }
         }
     }
-    let query = |from, to| FxQuery::new(from, to, base, FxConversionPolicy::CashflowDate);
-    assert_eq!(
-        fx.rate(query(Currency::EUR, Currency::USD)).unwrap().rate,
-        eur
-    );
-    assert!(fx.rate(query(Currency::CAD, Currency::USD)).is_err());
     let aapl_history = ScalarTimeSeries::new(
         "AAPL",
         (-2_i64..=260)
@@ -542,49 +481,40 @@ pub fn build_market_context(as_of: Date, rate_shift: f64) -> MarketContext {
 
 // Portfolio fixture
 
-/// Build a diverse institutional portfolio with the given number of positions.
-///
-/// Instrument mix (approximately):
-/// - 30% common: deposits, bonds, IRS, equities, equity options, CDS
-/// - 20% derivatives: FX spot, repos, swaptions, FX options, CDS options, variance swaps
-/// - 50% complex: CDS tranches, ILBs, inflation swaps, CLOs, convertibles
-///
-/// Remaining slots are filled with deposits.
-pub fn create_institutional_portfolio(num_positions: usize) -> Portfolio {
-    // Jan 1 is a USNY holiday, so no close is observed by the base-date
-    // snapshot: the release in force at the valuation date is the base date.
-    institutional_portfolio(
-        num_positions,
-        base_date(),
-        maturity_2y(),
-        date!(2027 - 01 - 04),
-        base_date(),
-    )
+/// Terms of the mixed book that differ between benches.
+pub struct BookTerms {
+    /// First observation date of the variance swaps.
+    pub variance_start: Date,
+    /// Last observation date of the variance swaps.
+    pub variance_end: Date,
+    /// Payment date of the variance swaps.
+    pub variance_payment: Date,
+    /// Instrument id prefixes of the classes left out of the book.
+    pub excluded: &'static [&'static str],
 }
 
-/// Assemble a strict cash ladder using fixed unpaid variance settlements.
+impl Default for BookTerms {
+    fn default() -> Self {
+        Self {
+            variance_start: base_date(),
+            variance_end: maturity_2y(),
+            variance_payment: date!(2027 - 01 - 04),
+            excluded: &[],
+        }
+    }
+}
+
+/// Build a mixed institutional book over five entities.
+///
+/// About 30% of the positions are deposits, bonds, swaps, equities, equity options
+/// and CDS in equal numbers. Two or three positions of every other class follow.
+/// USD deposits fill the remaining slots.
 ///
 /// # Arguments
 ///
-/// * `num_positions` - Total book size including both USD variance positions.
-pub(crate) fn create_cashflow_portfolio(num_positions: usize) -> Portfolio {
-    // Both closes precede the Jan 1 snapshot. Cash is due the next banking day.
-    institutional_portfolio(
-        num_positions,
-        date!(2024 - 12 - 30),
-        date!(2024 - 12 - 31),
-        t1_date(),
-        base_date(),
-    )
-}
-
-fn institutional_portfolio(
-    num_positions: usize,
-    variance_start: Date,
-    variance_end: Date,
-    variance_payment: Date,
-    publication_date: Date,
-) -> Portfolio {
+/// * `num_positions` - Size of the book before any class is left out.
+/// * `terms` - Variance swap dates and the classes left out.
+pub fn create_portfolio(num_positions: usize, terms: &BookTerms) -> Portfolio {
     let base = base_date();
     let mut builder = Portfolio::builder("INSTITUTIONAL_PORTFOLIO")
         .name("Large Investment Organization")
@@ -627,9 +557,6 @@ fn institutional_portfolio(
             .day_count(DayCount::Act360)
             .discount_curve_id(discount_curve_id.into())
             .fixed_rate_opt(Some(dec!(0.04)))
-            .business_day_convention(
-                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-            )
             .build()
             .unwrap();
         let entity_id = format!("FUND_{}", (i % 5) + 1);
@@ -660,54 +587,34 @@ fn institutional_portfolio(
             "USD-OIS"
         };
         let bond_id = format!("BOND_{}", i);
-        let bond = {
-    let __issue = base;
-    let __maturity = maturity_5y();
-    let __rate: finstack_quant_core::types::Rate = finstack_quant_core::types::Rate::from_decimal(0.05).expect("valid rate fixture");
-    finstack_quant_core::decimal::f64_to_decimal(__rate.as_decimal()).and_then(|__dec_rate| {
-        let __schedule = finstack_quant_cashflows::builder::ScheduleParams::new(
-            finstack_quant_cashflows::builder::ScheduleParamsInput {
-                frequency: finstack_quant_core::dates::Tenor::semi_annual(),
-                day_count: finstack_quant_core::dates::DayCount::Thirty360,
-                business_day_convention: finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-                calendar_id: Some("usny".into()),
-                stub: finstack_quant_core::dates::StubKind::ShortFront,
-                grid: if finstack_quant_core::dates::DateExt::end_of_month(__issue) == __issue
-                    && finstack_quant_core::dates::DateExt::end_of_month(__maturity) == __maturity
-                {
-                    finstack_quant_core::dates::GridMode::EndOfMonth
-                } else {
-                    finstack_quant_core::dates::GridMode::Natural
-                },
-                payment_lag_days: 0,
-                adjust_accrual_dates: false,
-            },
-        )?;
-        finstack_quant_valuations::instruments::fixed_income::bond::Bond::builder()
-            .id((bond_id.clone()).into())
+        let bond = Bond::builder()
+            .id(bond_id.clone().into())
             .notional(Money::new(1_000_000.0, ccy).expect("valid money fixture"))
-            .issue_date(__issue)
-            .maturity(__maturity)
-            .cashflow_spec(finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec::Fixed(
-                finstack_quant_cashflows::builder::FixedCouponSpec {
-                    coupon_type: finstack_quant_cashflows::builder::CouponType::Cash,
-                    rate: __dec_rate,
-                    schedule: __schedule,
-                },
-            ))
+            .issue_date(base)
+            .maturity(maturity_5y())
+            .cashflow_spec(
+                finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec::fixed(
+                    0.05,
+                    Tenor::semi_annual(),
+                    DayCount::Thirty360,
+                )
+                .expect("valid fixed spec"),
+            )
             .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
-            .discount_curve_id((discount_curve_id).into())
-            .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
-                settlement_days: 1,
-                settlement_calendar_id: Some("usny".into()),
-                ex_coupon_days: 0,
-                ex_coupon_after_record: false,
-                ex_coupon_calendar_id: Some("usny".into()),
-            })
+            .discount_curve_id(discount_curve_id.into())
+            .settlement_convention(
+                finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
+                    settlement_days: if ccy == Currency::EUR { 2 } else { 1 },
+                    settlement_calendar_id: Some(
+                        if ccy == Currency::EUR { "target2" } else { "usny" }.into(),
+                    ),
+                    ..Default::default()
+                },
+            )
             .build()
-    })
-}
-        .expect("Bond::fixed should succeed with valid parameters");
+            .expect("Bond::builder should succeed with valid parameters")
+            .with_stub(finstack_quant_core::dates::StubKind::ShortFront)
+            .expect("valid stub");
         let entity_id = format!("FUND_{}", (i % 5) + 1);
         builder = builder.position(
             Position::new(
@@ -728,19 +635,12 @@ fn institutional_portfolio(
         let swap_id = format!("IRS_{}", i);
         let notional =
             Money::new(5_000_000.0 * (i + 1) as f64, Currency::USD).expect("valid money fixture");
-        let swap = rates_support::usd_irs_swap(
-            swap_id.clone(),
-            notional,
-            0.04,
-            base,
-            maturity_5y(),
-            if i % 2 == 0 {
-                PayReceive::Pay
-            } else {
-                PayReceive::Receive
-            },
-        )
-        .expect("Failed to create swap for benchmark");
+        let side = if i % 2 == 0 {
+            PayReceive::Pay
+        } else {
+            PayReceive::Receive
+        };
+        let swap = usd_swap(&swap_id, notional, side);
         let entity_id = format!("FUND_{}", (i % 5) + 1);
         builder = builder.position(
             Position::new(
@@ -820,7 +720,7 @@ fn institutional_portfolio(
         let convention = CdsConvention::IsdaNa;
         let cds_spec =
             finstack_quant_valuations::market::conventions::ConventionRegistry::try_global()
-                .expect("CDS registry")
+                .expect("global registry")
                 .resolve_cds(
                     &finstack_quant_valuations::market::conventions::ids::CdsConventionKey {
                         currency: Currency::USD,
@@ -895,8 +795,13 @@ fn institutional_portfolio(
             .id(fx_id.as_str().into())
             .base_currency(base_currency)
             .quote_currency(quote_currency)
+            .settlement_date(base + time::Duration::days(2))
             .notional(Money::from((1_i64, base_currency)))
-            .settlement_days(2)
+            .contract_rate(match i % 3 {
+                0 => 1.10,
+                1 => 1.25,
+                _ => 150.0,
+            })
             .base_calendar_id("weekends_only".into())
             .quote_calendar_id("weekends_only".into())
             .build()
@@ -927,7 +832,7 @@ fn institutional_portfolio(
         };
         let repo = Repo::term(
             finstack_quant_valuations::instruments::rates::repo::TermRepoParams {
-                id: (repo_id.clone()).into(),
+                id: repo_id.clone().into(),
                 cash_amount: Money::new(5_000_000.0, Currency::USD).expect("valid money fixture"),
                 collateral,
                 repo_rate: 0.03,
@@ -1110,15 +1015,15 @@ fn institutional_portfolio(
             .div_yield_id_opt(Some("AAPL-DIVYIELD".into()))
             .notional(Money::new(100_000.0, Currency::USD).expect("valid money fixture"))
             .strike_variance(0.0625)
-            .start_date(variance_start)
-            .maturity(variance_end)
-            .settlement_date(variance_payment)
+            .start_date(terms.variance_start)
+            .maturity(terms.variance_end)
+            .settlement_date(terms.variance_payment)
             .payment(VariancePayment::Unpaid)
-            .publication(VariancePublication::released(publication_date))
+            // Jan 1 is a USNY holiday, so the release in force is the base date.
+            .publication(VariancePublication::released(base))
             .observation_frequency(Tenor::daily())
             .observation_calendar_id("USNY".into())
             .realized_var_method(RealizedVarMethod::CloseToClose)
-            .trading_days_per_year(252.0)
             .side(finstack_quant_valuations::instruments::PayReceive::Receive)
             .discount_curve_id("USD-OIS".into())
             .day_count(DayCount::Act365F)
@@ -1300,8 +1205,7 @@ fn institutional_portfolio(
         let mut sc = StructuredCredit::new_standard(finstack_quant_valuations::instruments::fixed_income::structured_credit::DealType::Clo, finstack_quant_valuations::instruments::fixed_income::structured_credit::StandardDealParams { id: sc_id.clone().into(), pool, tranches, closing_date: base, maturity: maturity_5y(), discount_curve_id: "USD-OIS".into(), calendar_id: None })
         .expect("valid structured-credit dates")
         .with_calendar_id("nyse");
-        // Spread metrics require an external quote; using model dirty price
-        // as its own Z-spread target would force a circular zero spread.
+        // Spread metrics need a quoted price.
         sc.instrument_pricing_overrides
             .market_quotes
             .quoted_clean_price_pct = Some(98.5);
@@ -1409,9 +1313,6 @@ fn institutional_portfolio(
             .day_count(DayCount::Act360)
             .discount_curve_id("USD-OIS".into())
             .fixed_rate_opt(Some(dec!(0.04)))
-            .business_day_convention(
-                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-            )
             .build()
             .unwrap();
         let entity_id = format!("FUND_{}", (i % 5) + 1);
@@ -1429,60 +1330,53 @@ fn institutional_portfolio(
         position_id += 1;
     }
 
-    builder.build().unwrap()
+    let mut portfolio = builder.build().unwrap();
+    let mut positions = portfolio.positions().to_vec();
+    positions.retain(|position| {
+        let id = position.instrument_id.as_str();
+        !terms.excluded.iter().any(|prefix| id.starts_with(prefix))
+    });
+    portfolio.set_positions(positions).unwrap();
+    portfolio
 }
 
-/// Build a portfolio suited to generic P&L attribution benchmarks.
-///
-/// Credit instruments are covered by dedicated valuation and attribution tests.
-/// This generic benchmark uses a manually specified hazard curve, which is not a
-/// valid source for quote-space CS01, and its intermediate market states do not
-/// preserve credit-index aggregates. Excluding the credit family keeps this
-/// benchmark focused on portfolio attribution mechanics across instruments with
-/// complete benchmark market data.
-///
-/// Its two variance swaps start observing on 2 Jan 2026. A contract carries
-/// one dated publication release, and attribution or replay across a moving
-/// release is not supported, so the observation period begins after the last
-/// of the 250 replay snapshots and no close is published inside any window.
-///
-/// # Arguments
-///
-/// * `num_positions` - Requested book size before the attribution credit exclusions.
-pub fn create_attribution_portfolio(num_positions: usize) -> Portfolio {
-    let book = institutional_portfolio(
-        num_positions,
-        date!(2026 - 01 - 02),
-        maturity_2y(),
-        date!(2027 - 01 - 04),
-        base_date(),
-    );
-    attribution_book(book, num_positions)
-}
-
-fn attribution_book(portfolio: Portfolio, num_positions: usize) -> Portfolio {
-    let mut builder = Portfolio::builder(format!("ATTRIBUTION_{}", num_positions))
-        .name("Attribution Benchmark Portfolio")
-        .base_currency(portfolio.base_currency)
-        .as_of(portfolio.as_of);
-
-    for entity in portfolio.entities().values().cloned() {
-        builder = builder.entity(entity);
-    }
-
-    for position in portfolio
-        .positions()
-        .iter()
-        .filter(|position| {
-            let id = position.instrument_id.as_str();
-            !id.starts_with("CDS_")
-                && !id.starts_with("CDSOPTION_")
-                && !id.starts_with("CDSTRANCHE_")
+/// Five-year 4% swap against three-month SOFR.
+fn usd_swap(id: &str, notional: Money, side: PayReceive) -> InterestRateSwap {
+    InterestRateSwap::builder()
+        .id(id.into())
+        .notional(notional)
+        .side(side)
+        .fixed_leg(FixedLegSpec {
+            discount_curve_id: "USD-OIS".into(),
+            rate: dec!(0.04),
+            frequency: Tenor::semi_annual(),
+            day_count: DayCount::Thirty360,
+            business_day_convention: BusinessDayConvention::ModifiedFollowing,
+            calendar_id: Some("usny".into()),
+            stub: StubKind::None,
+            start: base_date(),
+            end: maturity_5y(),
+            payment_lag_days: 0,
+            end_of_month: false,
         })
-        .cloned()
-    {
-        builder = builder.position(position);
-    }
-
-    builder.build().unwrap()
+        .float_leg(FloatLegSpec {
+            discount_curve_id: "USD-OIS".into(),
+            index_id: "USD-SOFR-3M".into(),
+            forward_curve_id: "USD-SOFR-3M".into(),
+            spread_bp: rust_decimal::Decimal::ZERO,
+            frequency: Tenor::quarterly(),
+            day_count: DayCount::Act360,
+            business_day_convention: BusinessDayConvention::ModifiedFollowing,
+            calendar_id: Some("usny".into()),
+            stub: StubKind::None,
+            reset_lag_days: 0,
+            fixing_calendar_id: None,
+            start: base_date(),
+            end: maturity_5y(),
+            compounding: FloatingLegCompounding::Simple,
+            payment_lag_days: 0,
+            end_of_month: false,
+        })
+        .build()
+        .expect("USD swap")
 }

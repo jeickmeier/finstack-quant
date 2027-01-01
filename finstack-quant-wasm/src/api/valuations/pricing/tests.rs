@@ -779,14 +779,16 @@ fn return_floor_bond_instrument_json(return_floor: serde_json::Value) -> String 
         "quote_compounding": {"periodic": 1},
         "discount_curve_id": "USD-OIS",
         "settlement_days": 0,
+        "settlement_calendar_id": "weekends_only",
         "ex_coupon_days": 0,
+        "issue_price": "par",
         "attributes": {},
         // The rates tree needs explicit HW1F inputs; sigma = 0 selects
         // deterministic rates for this smoke test.
         // The par quote makes XIRR the return of a purchase at par.
         "instrument_pricing_overrides": {
             "market_quotes": { "quoted_clean_price_pct": 100.0 },
-            "model_config": { "hw1f_mean_reversion": 0.03, "hw1f_sigma": 0.0 }
+            "model_config": { "hw1f_mean_reversion": 0.03, "hw1f_sigma": 0.0, "tree_steps": 100 }
         },
         "call_put": {
             "calls": [

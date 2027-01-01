@@ -1,7 +1,7 @@
 # Linear states and steady prediction · 29 December 2026
 
 Quant 0.11.0 development, S10.1. D082, E072 and E086 in the
-[frozen inventory](../../../../docs/plans/todo/ECON-2026-12-13-COVERAGE.csv)
+[frozen inventory](../../../../docs/plans/complete/ECON-2026-12-13-COVERAGE.csv)
 have case-level evidence here. The comparison target is
 [MacroEconometricModels.jl v2.1.0](https://github.com/FriedmanJP/MacroEconometricModels.jl/tree/6df1a43128650bef96b84d5391a6262bd93b30b9).
 These checks concern the fixed-parameter system. The component estimator

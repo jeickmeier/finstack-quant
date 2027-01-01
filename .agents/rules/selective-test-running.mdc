@@ -24,6 +24,7 @@ Selecting fewer tests never changes how they run. Apply [ADR 0039](../../docs/de
 | `rust-test-integration` | `mise run rust-test-integration -- finstack-quant-valuations valuations` |
 | `rust-test-filter` | `mise run rust-test-filter -- finstack-quant-core test_bond_pricing` |
 | `rust-bench-crate` | `mise run rust-bench-crate -- finstack-quant-portfolio materialization` |
+| `rust-bench-memory` | `mise run rust-bench-memory -- finstack-quant-portfolio` |
 
 Add `--all-features` to `rust-lint-crate` / `rust-fix-crate` when touching feature-gated code. Add `--lib` to `rust-lint-crate` to skip integration-test binaries. Add `--slow` to test tasks for ignored tests.
 
@@ -40,7 +41,7 @@ Add `--all-features` to `rust-lint-crate` / `rust-fix-crate` when touching featu
 - `mise run rust-lint` — full-workspace fmt check + clippy on lib/bins/tests/examples (skips benches). Run before commit or when the user asks for full lint.
 - `mise run rust-complexity` — report-only list of library functions over the cognitive-complexity threshold (15, set in `clippy.toml`); tests excluded, not part of the gate.
 - `mise run rust-test` — all crates, all integration binaries.
-- `mise run rust-bench` — all Criterion targets.
+- `mise run rust-bench` — all Criterion targets, and the `memory` targets.
 - `mise run all` — the cross-language gate; it runs exactly what CI runs on a pull request.
 
 ## Slice gate (before each slice commit)

@@ -152,3 +152,7 @@ harness = false
 [[bench]]
 name = "canonical_and_contract"
 harness = false
+
+[[bench]]
+name = "memory"
+harness = false

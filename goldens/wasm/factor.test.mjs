@@ -6,8 +6,9 @@ import { load, wasmModule } from './goldens.mjs';
 
 await init({ module_or_path: wasmModule() });
 
-const { risk } = models.factor;
+const { credit, risk } = models.factor;
 const reference = load('models/risk_budget.json');
+const levels = load('models/credit_levels.json');
 const TARGETS = [0.5, 0.5];
 
 const near = (actual, expected, label) =>
@@ -60,3 +61,90 @@ test('risk budget of a two-position normal portfolio', () => {
     risk.evaluateRiskBudget(['A', 'B'], components, TARGETS, reference.portfolio_var, 1.2)
   );
 });
+
+const strategies = ['full_sample_repaired', 'ledoit_wolf'];
+for (const [expected, strategy] of levels.cases.flatMap((c) => strategies.map((s) => [c, s]))) {
+  test(`credit levels ${expected.id} with a ${strategy} covariance`, () => {
+    const bound = levels.meta.extra.tolerance.absolute;
+    const close = (actual, values, label) => {
+      assert.equal(actual.length, values.length, label);
+      values.forEach((value, i) =>
+        assert.ok(Math.abs(actual[i] - value) <= bound, `${label} ${i}: ${actual[i]} vs ${value}`)
+      );
+    };
+
+    const calibrator = new credit.CreditCalibrator({
+      ...expected.config,
+      covariance_strategy: strategy,
+    });
+    const handle = calibrator.calibrate(expected.inputs);
+    const model = JSON.parse(handle.toJson());
+    const { inputs } = expected;
+    const split = credit.decomposeLevels(
+      handle,
+      inputs.as_of_spreads,
+      inputs.generic_factor.values.at(-1),
+      inputs.as_of
+    );
+    const snapshot = JSON.parse(split.toJson());
+    split.free();
+    handle.free();
+    calibrator.free();
+
+    const { covariance } = model.config;
+    assert.deepEqual(
+      covariance.factor_ids,
+      expected.factors.map(({ id }) => id)
+    );
+    close(covariance.data, expected.covariance[strategy], 'covariance');
+    if (strategy === 'ledoit_wolf') {
+      const { shrinkage_intensity: intensity } = model.diagnostics.covariance;
+      close([intensity], [expected.shrinkage_intensity], 'shrinkage intensity');
+    }
+
+    const buckets = (byLevel) =>
+      byLevel.flatMap(({ values }) =>
+        Object.keys(values)
+          .sort()
+          .map((key) => values[key])
+      );
+    const anchors = expected.factors.map(({ anchor }) => anchor);
+    const { pc, by_level: byLevel } = model.anchor_state;
+    close([pc, ...buckets(byLevel)], anchors, 'anchor');
+    close([snapshot.generic, ...buckets(snapshot.by_level)], anchors, 'decomposed level');
+    for (const { id, history } of expected.factors) {
+      close(model.factor_histories.values[id], history, id);
+    }
+
+    assert.deepEqual(model.diagnostics.mode_counts, expected.diagnostics.mode_counts);
+    assert.deepEqual(
+      model.diagnostics.r_squared_histogram ?? null,
+      expected.diagnostics.r_squared_histogram
+    );
+
+    assert.equal(model.issuer_betas.length, expected.issuers.length);
+    for (const [i, issuer] of expected.issuers.entries()) {
+      const row = model.issuer_betas[i];
+      assert.equal(row.issuer_id, issuer.id);
+      close([row.betas.pc, ...row.betas.levels], issuer.betas, `${issuer.id} beta`);
+      close(
+        [row.adder_at_anchor, row.adder_vol_annualized],
+        [issuer.adder, issuer.volatility],
+        `${issuer.id} anchor adder and volatility`
+      );
+      const { betas, folded, tags, ...rest } = snapshot.issuers[issuer.id];
+      close([snapshot.adder[issuer.id]], [issuer.adder], `${issuer.id} adder`);
+      close([betas.pc, ...betas.levels], issuer.betas, `${issuer.id} snapshot beta`);
+      assert.deepEqual(folded, [false, false, false]);
+      assert.deepEqual(tags, inputs.issuer_tags.tags[issuer.id]);
+      assert.equal(rest.proxy_source ?? null, null);
+      assert.equal(rest.spread_duration ?? null, null);
+      const fits = [row.fit_quality, ...row.level_fit_quality].filter(Boolean);
+      close(
+        fits.flatMap((fit) => [fit.r_squared, fit.residual_std]),
+        issuer.quality.flatMap((fit) => [fit.r_squared, fit.residual_std]),
+        `${issuer.id} fit quality`
+      );
+    }
+  });
+}

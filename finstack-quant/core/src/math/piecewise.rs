@@ -268,6 +268,15 @@ mod tests {
     }
 
     #[test]
+    fn one_segment_matches_its_antiderivative_over_a_long_period() {
+        let curve = PiecewiseConstantCurve::constant(0.015).expect("constant volatility");
+        let integral = curve.integrate(0.05, 10.0, 0.0, 10.0).expect("integral");
+        // 0.015^2 (1 - exp(-1)) / 0.1 at 60 decimal digits. Here the exponent
+        // 2 * kappa * length reaches one, where the evaluation changes form.
+        assert!((integral - 0.0014222712573642546).abs() < 1e-17);
+    }
+
+    #[test]
     fn weighted_variance_retains_accuracy_near_zero_mean_reversion() {
         let curve =
             PiecewiseConstantCurve::new(vec![0.0, 1.0], vec![0.01, 0.025]).expect("schedule");
