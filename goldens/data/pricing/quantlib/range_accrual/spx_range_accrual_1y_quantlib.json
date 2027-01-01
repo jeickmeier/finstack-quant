@@ -1,7 +1,7 @@
 {
   "expected": {
-    "dv01": -0.4295309481192362,
-    "npv": 3893.117256508615
+    "dv01": -0.42969939541899294,
+    "npv": 3894.7128586651575
   },
   "instrument": {
     "instrument": {
@@ -32,14 +32,14 @@
         ],
         "past_observations_in_range": null,
         "payment_date": null,
+        "position": "long",
         "spot_id": "SPX-SPOT",
         "start_date": "2026-04-30",
+        "static_replication_bandwidth": 0.0001,
         "total_past_observations": null,
         "underlying_ticker": "SPX",
         "upper_bound": 110.0,
-        "vol_surface_id": "SPX-VOL-QL",
-        "position": "long",
-        "static_replication_bandwidth": 0.0001
+        "vol_surface_id": "SPX-VOL-QL"
       },
       "type": "range_accrual"
     },
@@ -152,7 +152,7 @@
     "review_interval_months": 6,
     "screenshots": [],
     "source": "quantlib",
-    "source_detail": "QuantLib 1.44.1 CashOrNothingPayoff with AnalyticEuropeanEngine under flat Act/365F continuous rate 0.04, dividend yield 0.02, and volatility 0.2. Each observation probability is undiscounted (dividing out DF(as_of, obs_date)) and the single accrual coupon is discounted once from the final observation date. 1 bp call-spread discretization gap in QuantLib: npv=7.408e-05, dv01=2.168e-09.",
+    "source_detail": "QuantLib 1.44.1 PlainVanillaPayoff super-replicating outer call spreads [L(1-b), L] and [U, U(1+b)] at b=0.0001 with AnalyticEuropeanEngine under flat Act/365F continuous rate 0.04, dividend yield 0.02, and volatility 0.2. Each observation probability is undiscounted (dividing out DF(as_of, obs_date)) and the single accrual coupon is discounted once from the final observation date. 1 bp call-spread discretization gap in QuantLib: npv=7.408e-05, dv01=2.168e-09.",
     "valuation_date": "2026-04-30"
   },
   "model": "static_replication",

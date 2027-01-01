@@ -60,8 +60,16 @@ def _bsm_engine(rate: float) -> tuple[ql.FlatForward, ql.AnalyticEuropeanEngine]
     return curve, ql.AnalyticEuropeanEngine(process)
 
 
-def _range_accrual_npv(rate: float, *, call_spread: bool = False) -> float:
-    """Price the quarterly range accrual in QuantLib with exact digitals or 1 bp call spreads."""
+def _range_accrual_npv(rate: float, *, mode: str = "outer_call_spread") -> float:
+    """Price the quarterly range accrual in QuantLib with exact digitals or call spreads.
+
+    ``mode`` selects:
+    - ``"outer_call_spread"``: super-replicating outer call spreads ``[L(1-b), L]`` and
+      ``[U, U(1+b)]`` at relative bandwidth ``b = DIGITAL_SPREAD_REL`` (matches Finstack
+      ``StaticReplication``).
+    - ``"centered_call_spread"``: centered 1 bp call spreads ``[K(1-b/2), K(1+b/2)]``.
+    - ``"exact_digital"``: analytical ``CashOrNothingPayoff`` step digitals.
+    """
     evaluation_date = ql_date(VALUATION_DATE)
     day_count = ql.Actual365Fixed()
     ql.Settings.instance().evaluationDate = evaluation_date
@@ -74,8 +82,13 @@ def _range_accrual_npv(rate: float, *, call_spread: bool = False) -> float:
         obs_df = curve.discount(obs_date)
         exercise = ql.EuropeanExercise(obs_date)
 
+        def call_undiscounted(strike: float, exercise: ql.EuropeanExercise = exercise, obs_df: float = obs_df) -> float:
+            opt = ql.VanillaOption(ql.PlainVanillaPayoff(ql.Option.Call, strike), exercise)
+            opt.setPricingEngine(engine)
+            return opt.NPV() / obs_df
+
         def prob_above(strike: float, exercise: ql.EuropeanExercise = exercise, obs_df: float = obs_df) -> float:
-            if not call_spread:
+            if mode == "exact_digital":
                 digital = ql.VanillaOption(ql.CashOrNothingPayoff(ql.Option.Call, strike, 1.0), exercise)
                 digital.setPricingEngine(engine)
                 return digital.NPV() / obs_df
@@ -86,7 +99,17 @@ def _range_accrual_npv(rate: float, *, call_spread: bool = False) -> float:
             high.setPricingEngine(engine)
             return ((low.NPV() - high.NPV()) / width) / obs_df
 
-        expected_in_range += prob_above(LOWER_BOUND) - prob_above(UPPER_BOUND)
+        if mode in {"exact_digital", "centered_call_spread"}:
+            expected_in_range += prob_above(LOWER_BOUND) - prob_above(UPPER_BOUND)
+        elif mode == "outer_call_spread":
+            k0, k1 = LOWER_BOUND * (1.0 - DIGITAL_SPREAD_REL), LOWER_BOUND
+            k2, k3 = UPPER_BOUND, UPPER_BOUND * (1.0 + DIGITAL_SPREAD_REL)
+            p_low = (call_undiscounted(k0) - call_undiscounted(k1)) / (k1 - k0)
+            p_high = (call_undiscounted(k2) - call_undiscounted(k3)) / (k3 - k2)
+            expected_in_range += p_low - p_high
+        else:
+            msg = f"Unknown mode {mode!r}"
+            raise ValueError(msg)
 
     accrual_yf = day_count.yearFraction(evaluation_date, payment_date)
     expected_fraction = expected_in_range / len(obs_dates)
@@ -95,13 +118,17 @@ def _range_accrual_npv(rate: float, *, call_spread: bool = False) -> float:
 
 def build_range_accrual() -> dict[str, Any]:
     """Build a one-year quarterly equity range accrual fixture against QuantLib."""
-    exact_npv = _range_accrual_npv(RATE, call_spread=False)
-    spread_npv = _range_accrual_npv(RATE, call_spread=True)
-    exact_dv01 = central_difference(lambda r: _range_accrual_npv(r, call_spread=False), RATE)
-    spread_dv01 = central_difference(lambda r: _range_accrual_npv(r, call_spread=True), RATE)
+    outer_npv = _range_accrual_npv(RATE, mode="outer_call_spread")
+    outer_dv01 = central_difference(lambda r: _range_accrual_npv(r, mode="outer_call_spread"), RATE)
 
-    npv_gap = abs(exact_npv - spread_npv)
-    dv01_gap = abs(exact_dv01 - spread_dv01)
+    # Preserve the existing tight tolerance band unchanged.
+    exact_npv = _range_accrual_npv(RATE, mode="exact_digital")
+    centered_npv = _range_accrual_npv(RATE, mode="centered_call_spread")
+    exact_dv01 = central_difference(lambda r: _range_accrual_npv(r, mode="exact_digital"), RATE)
+    centered_dv01 = central_difference(lambda r: _range_accrual_npv(r, mode="centered_call_spread"), RATE)
+
+    npv_gap = abs(exact_npv - centered_npv)
+    dv01_gap = abs(exact_dv01 - centered_dv01)
     npv_tol = max(1e-6, 4.0 * npv_gap)
     dv01_tol = max(1e-6, 4.0 * dv01_gap)
 
@@ -111,7 +138,8 @@ def build_range_accrual() -> dict[str, Any]:
         description="QuantLib native one-year quarterly absolute-bound equity range accrual (flat vol).",
         product="range_accrual",
         source_detail=(
-            f"QuantLib {ql.__version__} CashOrNothingPayoff with AnalyticEuropeanEngine under flat "
+            f"QuantLib {ql.__version__} PlainVanillaPayoff super-replicating outer call spreads "
+            f"[L(1-b), L] and [U, U(1+b)] at b={DIGITAL_SPREAD_REL:g} with AnalyticEuropeanEngine under flat "
             f"Act/365F continuous rate {RATE}, dividend yield {DIV_YIELD}, and volatility {VOL}. "
             "Each observation probability is undiscounted (dividing out DF(as_of, obs_date)) and the "
             "single accrual coupon is discounted once from the final observation date. "
@@ -168,7 +196,7 @@ def build_range_accrual() -> dict[str, Any]:
                 },
             },
         },
-        "expected": {"npv": exact_npv, "dv01": exact_dv01},
+        "expected": {"npv": outer_npv, "dv01": outer_dv01},
         "tolerances": {
             "npv": tolerance(
                 npv_tol,

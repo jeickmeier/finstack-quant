@@ -230,8 +230,10 @@ fn structured_credit_dv01_matches_declared_curve_repricing() {
     let combined = parallel(Dv01CalculatorConfig::parallel_combined())
         .calculate(&mut context)
         .unwrap();
-    // Rec 14 live recovery tail shifts discount DV01 from -3_082.608 to -3_087.066.
-    assert_close(discount, -3_087.065_784_500_912, 1e-6);
+    // Wave 7F account-exhaustion check sweeps $75k excess_spread_account at legal
+    // final 2034-01-01 instead of 2030-10-01, shifting discount DV01 from
+    // -3_087.066 to -3_100.210 (Decision #28A).
+    assert_close(discount, -3_100.209_967_149_422, 1e-6);
     assert_close(projection, 2_825.457_191_979_512_6, 1e-6);
     assert_close(combined, pin.expected["dv01"], 1e-6);
     assert_close(registry_result.get_measures()["dv01"], combined, 1e-8);

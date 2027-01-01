@@ -6,7 +6,7 @@
     "description": "Normal SABR calibration self-test regression pin for a USD 10 million 1Y into 5Y receiver with a 3.766225% strike.",
     "valuation_date": "2026-05-08",
     "source": "formula",
-    "source_detail": "MODELS-ANALYTIC-14 sections 14 and 25. The 1Y into 5Y forward of 5.30355696218% has no observed ATM quote. The prior interpolated variance imposed a synthetic 64.340689 bp ATM pin, missed the observed quotes by up to 1.42828 bp and implied an 81.74343 bp receiver wing. The free fit reproduces the 67, 60 and 67 bp observations and gives 85.25368242626 bp at the 3.766225% strike. Independent calculation on 2026-12-30 with QuantLib 1.44.1, NumPy 2.5.5 and the 80-digit Decimal Hagan beta-zero reference. ACT/360 annual coupons, one-day cutoff for the trade, linear USD-OIS discount factors, log-linear FRA projection and ACT/365F exercise time. Bachelier erfc checked against QuantLib. Vega per 0.01 absolute normal volatility and central +/-10 bp parallel rate quote DV01 per bp with fixed cube.",
+    "source_detail": "2027-01-01 (Decision #28A): Added explicit 0.5Y target expiry slice (clamped from 1Y SABR params during calibration) so exercise t = 362/365 = 0.99178082 is strictly in-bounds [0.5, 5.0027] without runtime vol-cube clamping (Wave 7A clamp:false); unclamped SABR evaluation at t = 0.99178082 shifts normal wing vol from 85.2537 bp to 85.2011 bp (npv = 5003.066133, vega = 32745.865256, dv01 = -156.800447; tolerances unchanged). MODELS-ANALYTIC-14 sections 14 and 25. The 1Y into 5Y forward of 5.30355696218% has no observed ATM quote. The prior interpolated variance imposed a synthetic 64.340689 bp ATM pin, missed the observed quotes by up to 1.42828 bp and implied an 81.74343 bp receiver wing. The free fit reproduces the 67, 60 and 67 bp observations. Independent calculation with QuantLib 1.44.1, NumPy 2.5.5 and the 80-digit Decimal Hagan beta-zero reference. ACT/360 annual coupons, one-day cutoff for the trade, linear USD-OIS discount factors, log-linear FRA projection and ACT/365F exercise time. Bachelier erfc checked against QuantLib. Vega per 0.01 absolute normal volatility and central +/-10 bp parallel rate quote DV01 per bp with fixed cube.",
     "captured_by": "codex",
     "captured_on": "2026-12-30",
     "last_reviewed_by": "codex",
@@ -132,6 +132,7 @@
             "vol_convention": "normal",
             "sabr_beta": 0.0,
             "target_expiries": [
+              0.5,
               1.0,
               2.0027397260273974,
               5.002739726027397
@@ -700,9 +701,9 @@
     }
   },
   "expected": {
-    "npv": 5020.2954649500325,
-    "vega": 32812.17030462127,
-    "dv01": -157.189222505708
+    "npv": 5003.066133090761,
+    "vega": 32745.865255605084,
+    "dv01": -156.800447021245
   },
   "tolerances": {
     "npv": {

@@ -1617,8 +1617,8 @@
           }
         },
         "settlement_calendar_id": "weekends_only",
-      "tree_grid_policy": "snapped_steps",
-      "settlement_days": 2,
+        "tree_grid_policy": "snapped_steps",
+        "settlement_days": 2,
         "ex_coupon_days": 0
       }
     }

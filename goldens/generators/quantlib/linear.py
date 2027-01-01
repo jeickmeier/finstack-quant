@@ -218,7 +218,11 @@ def build_commodity_swap() -> dict[str, Any]:
     """Build a three-month monthly-averaged natural gas swap fixture."""
     knots = [(0.0, 3.40), (0.25, 3.55), (0.5, 3.80), (5.0, 4.20)]
     quantity, fixed_price, rate = 10_000.0, 3.50, 0.04
-    boundaries = ["2026-06-01", "2026-07-01", "2026-08-01", "2026-09-01"]
+    calendar = ql.WeekendsOnly()
+    unadjusted_boundaries = ["2026-06-01", "2026-07-01", "2026-08-01", "2026-09-01"]
+    boundaries = [
+        ql_date_to_iso(calendar.adjust(ql_date(date), ql.ModifiedFollowing)) for date in unadjusted_boundaries
+    ]
 
     averages: list[float] = []
     for index, (start, end) in enumerate(pairwise(boundaries)):
@@ -239,11 +243,12 @@ def build_commodity_swap() -> dict[str, Any]:
         description="Pay-fixed natural gas swap with three monthly periods, each averaging weekday prices.",
         product="commodity_swap",
         source_detail=(
-            f"QuantLib {ql.__version__}: periods {' / '.join(boundaries)}; each floating price is the mean of the "
+            f"QuantLib {ql.__version__}: weekends_only ModifiedFollowing periods {' / '.join(boundaries)} "
+            "(2026-08-01 Saturday rolls to 2026-08-03 Monday); each floating price is the mean of the "
             "linear price curve over the weekdays from the period start up to, but not including, the period end "
             "(the last period includes its end date); each net payment of "
             f"{quantity:.0f} * (average - {fixed_price}) is discounted on a FlatForward curve "
-            f"(continuous Act/365F, {rate}) from the period end. Averages: {averages!r}."
+            f"(continuous Act/365F, {rate}) from the adjusted period end. Averages: {averages!r}."
         ),
         market=market_snapshot([flat_discount_curve("USD-OIS", rate), _price_curve("NG-FORWARD", knots)]),
         instrument_type="commodity_swap",

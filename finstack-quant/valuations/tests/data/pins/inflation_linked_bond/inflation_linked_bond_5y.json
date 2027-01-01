@@ -6,7 +6,7 @@
     "description": "Synthetic 5Y inflation-linked bond on deterministic real and CPI curves.",
     "valuation_date": "2026-04-30",
     "source": "formula",
-    "source_detail": "Finstack Quant canonical pricing calculation on deterministic synthetic market inputs Canonical typed market inputs are supplied directly; the pricing tolerance contract is preserved. Re-blessed 2026-11-24: Reference CPI lookups on ILB schedules now use contractual unadjusted coupon/maturity dates rather than BDC-adjusted payment dates per US TIPS / OATi / UKTI market convention (removing weekend-roll extra CPI days on BDC=Following periods, shifting expected NPV by -$2.370160 on $1M notional and DV01 by +5.223383e-4). Earlier notes (2026-10-11): explicit synthetic published monthly CPI follows the existing log-linear projection knots (300 before the base date), with assumed releases on the following month 15th; zero ratio-volatility surface; nominal USD-OIS discount curve.",
+    "source_detail": "Finstack Quant canonical pricing calculation on deterministic synthetic market inputs Canonical typed market inputs are supplied directly; the pricing tolerance contract is preserved. Re-blessed 2027-01-01 (Decision #28A): added explicit index_ratio_reference_date (2026-04-30, Rec 05 §5) applying 31 CFR 356 Appendix B TIPS legal rounding to published index_ratio (312.49179 / 300.0 -> 1.04164), and explicit comparable 4% par nominal_benchmark_bond (Rec 05 §4, matching schedule/notional/currency/maturity) giving breakeven_inflation = 0.030137613150414 (independently verified in 60-digit Python Decimal; npv, real_yield, real_duration, dv01 and all tolerances unchanged). Re-blessed 2026-11-24: Reference CPI lookups on ILB schedules now use contractual unadjusted coupon/maturity dates rather than BDC-adjusted payment dates per US TIPS / OATi / UKTI market convention (removing weekend-roll extra CPI days on BDC=Following periods, shifting expected NPV by -$2.370160 on $1M notional and DV01 by +5.223383e-4). Earlier notes (2026-10-11): explicit synthetic published monthly CPI follows the existing log-linear projection knots (300 before the base date), with assumed releases on the following month 15th; zero ratio-volatility surface; nominal USD-OIS discount curve.",
     "captured_by": "jeickmeier",
     "captured_on": "2026-05-01",
     "last_reviewed_by": "jeickmeier",
@@ -662,15 +662,60 @@
           }
         },
         "day_count": "act_365f",
-        "floor_vol_surface_id": "US-CPI-FLOOR-VOL"
+        "floor_vol_surface_id": "US-CPI-FLOOR-VOL",
+        "index_ratio_reference_date": "2026-04-30",
+        "nominal_benchmark_bond": {
+          "id": "USD-NOMINAL-BENCHMARK-5Y",
+          "notional": {
+            "amount": "1000000",
+            "currency": "USD"
+          },
+          "issue_date": "2024-01-15",
+          "maturity": "2031-04-30",
+          "cashflow_spec": {
+            "fixed": {
+              "coupon_type": "cash",
+              "rate": "0.04",
+              "schedule": {
+                "frequency": {
+                  "count": 6,
+                  "unit": "months"
+                },
+                "day_count": "act_365f",
+                "business_day_convention": "following",
+                "calendar_id": "nyse",
+                "stub": "short_back",
+                "grid": "natural",
+                "payment_lag_days": 0,
+                "adjust_accrual_dates": false
+              }
+            }
+          },
+          "quote_compounding": {
+            "periodic": 2
+          },
+          "discount_curve_id": "USD-OIS",
+          "settlement_calendar_id": "weekends_only",
+          "settlement_days": 0,
+          "ex_coupon_days": 0,
+          "instrument_pricing_overrides": {
+            "market_quotes": {
+              "quoted_clean_price_pct": 100.0
+            }
+          },
+          "attributes": {
+            "tags": ["golden", "benchmark"],
+            "meta": {}
+          }
+        }
       }
     }
   },
   "expected": {
     "npv": 1007816.0403275983,
     "real_yield": 0.009932285187926633,
-    "breakeven_inflation": 0.030557382160386393,
-    "index_ratio": 1.0416393040407212,
+    "breakeven_inflation": 0.030137613150414,
+    "index_ratio": 1.04164,
     "real_duration": 4.825167077651,
     "dv01": -488.192628447548
   },

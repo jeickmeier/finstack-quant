@@ -1,7 +1,7 @@
 {
   "expected": {
-    "dv01": -0.035742622693078374,
-    "npv": 997.9061121632599
+    "dv01": -0.035888524682889056,
+    "npv": 997.8471439138698
   },
   "instrument": {
     "instrument": {
@@ -14,6 +14,7 @@
           ]
         },
         "business_day_convention": "modified_following",
+        "calendar_id": "weekends_only",
         "commodity_type": "Energy",
         "currency": "USD",
         "discount_curve_id": "USD-OIS",
@@ -30,8 +31,7 @@
         "side": "pay",
         "start_date": "2026-06-01",
         "underlying_ticker": "NG",
-        "unit": "MMBTU",
-        "calendar_id": "weekends_only"
+        "unit": "MMBTU"
       },
       "type": "commodity_swap"
     },
@@ -114,7 +114,7 @@
     "review_interval_months": 6,
     "screenshots": [],
     "source": "quantlib",
-    "source_detail": "QuantLib 1.43: periods 2026-06-01 / 2026-07-01 / 2026-08-01 / 2026-09-01; each floating price is the mean of the linear price curve over the weekdays from the period start up to, but not including, the period end (the last period includes its end date); each net payment of 10000 * (average - 3.5) is discounted on a FlatForward curve (continuous Act/365F, 0.04) from the period end. Averages: [3.4755417185554167, 3.5271828469326976, 3.598505603985056].",
+    "source_detail": "QuantLib 1.44.1: weekends_only ModifiedFollowing periods 2026-06-01 / 2026-07-01 / 2026-08-03 / 2026-09-01 (2026-08-01 Saturday rolls to 2026-08-03 Monday); each floating price is the mean of the linear price curve over the weekdays from the period start up to, but not including, the period end (the last period includes its end date); each net payment of 10000 * (average - 3.5) is discounted on a FlatForward curve (continuous Act/365F, 0.04) from the adjusted period end. Averages: [3.4755417185554167, 3.5271828469326976, 3.598505603985056].",
     "valuation_date": "2026-04-30"
   },
   "model": "discounting",

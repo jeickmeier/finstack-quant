@@ -1,7 +1,7 @@
 {
   "expected": {
-    "dv01": -4421.208513554186,
-    "npv": 10008862.415164147
+    "dv01": -4421.208512701094,
+    "npv": 10008862.24192904
   },
   "instrument": {
     "instrument": {
@@ -494,7 +494,7 @@
     "review_interval_months": 6,
     "screenshots": [],
     "source": "quantlib",
-    "source_detail": "QuantLib 1.43 CPIBond (growthOnly false, base CPI 297.0, three-month lag, CPI.Linear interpolation, ActualActual ISMA coupons on unadjusted dates); cash flows after the valuation date discounted with CashFlows.npv on a flat Act/365F continuous nominal curve. The Finstack inflation curve knots are QuantLib's projected monthly index fixings. DV01 is a central one-basis-point difference in the nominal zero rate.",
+    "source_detail": "QuantLib 1.44.1 ZeroInflationIndex + CPI.laggedFixing (base CPI 297.0, three-month lag, CPI.Linear interpolation, ActualActual ISMA coupons on unadjusted dates); wholly-published reference CPI and index ratios (the 2026-05-18 coupon) apply 31 CFR 356 Appendix B TIPS legal rounding (truncate to 6 dp, round half-up to 5 dp), while projected coupons and redemption stay unrounded. Cash flows after the valuation date are discounted on a flat Act/365F continuous nominal curve. The Finstack inflation curve knots are QuantLib's projected monthly index fixings. DV01 is a central one-basis-point difference in the nominal zero rate.",
     "valuation_date": "2026-04-30"
   },
   "model": "discounting",

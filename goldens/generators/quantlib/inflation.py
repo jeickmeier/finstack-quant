@@ -19,6 +19,7 @@ Finstack.
 from __future__ import annotations
 
 from collections.abc import Callable
+from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
 from itertools import pairwise
 import math
 from typing import Any
@@ -536,6 +537,12 @@ def build_yoy_inflation_floor_normal() -> dict[str, Any]:
     )
 
 
+def _round_tips_appendix_b(value: float) -> float:
+    """Apply 31 CFR 356 Appendix B rounding: truncate to 6 dp, round half-up to 5 dp."""
+    truncated = Decimal(str(value)).quantize(Decimal("0.000001"), rounding=ROUND_DOWN)
+    return float(truncated.quantize(Decimal("0.00001"), rounding=ROUND_HALF_UP))
+
+
 def build_inflation_linked_bond() -> dict[str, Any]:
     """Build a native QuantLib seasoned capital-indexed bond fixture without a deflation floor."""
     issue, maturity = "2025-11-18", "2030-11-18"
@@ -551,24 +558,36 @@ def build_inflation_linked_bond() -> dict[str, Any]:
         ql.DateGeneration.Backward,
         False,
     )
+    published = {reference_month for reference_month, _, _ in OBSERVATIONS}
+    day_count = ql.ActualActual(ql.ActualActual.ISMA, schedule)
 
     def npv(rate_shift: float = 0.0) -> float:
-        bond = ql.CPIBond(
-            0,
-            NOTIONAL,
-            False,
-            base_cpi,
-            LAG,
-            _cpi_index(),
-            ql.CPI.Linear,
-            schedule,
-            [real_coupon],
-            ql.ActualActual(ql.ActualActual.ISMA, schedule),
-            ql.Unadjusted,
-            ql_date(issue),
-        )
         evaluation_date = _evaluation_date()
-        return ql.CashFlows.npv(bond.cashflows(), _discount_curve(rate_shift), False, evaluation_date, evaluation_date)
+        index = _cpi_index()
+        discount = _discount_curve(rate_shift)
+        dates = list(schedule)
+        total = 0.0
+        for start, end in pairwise(dates):
+            if end <= evaluation_date:
+                continue
+            raw_ref = _reference_cpi(index, end)
+            anchors = _anchor_months([end])
+            if all(ql_date_to_iso(month) in published for month in anchors):
+                rounded_ref = _round_tips_appendix_b(raw_ref)
+                ratio = _round_tips_appendix_b(rounded_ref / base_cpi)
+            else:
+                ratio = raw_ref / base_cpi
+            accrual = day_count.yearFraction(start, end, start, end)
+            total += NOTIONAL * real_coupon * accrual * ratio * discount.discount(end)
+        maturity_date = dates[-1]
+        maturity_ref = _reference_cpi(index, maturity_date)
+        maturity_anchors = _anchor_months([maturity_date])
+        if all(ql_date_to_iso(month) in published for month in maturity_anchors):
+            maturity_ratio = _round_tips_appendix_b(_round_tips_appendix_b(maturity_ref) / base_cpi)
+        else:
+            maturity_ratio = maturity_ref / base_cpi
+        total += NOTIONAL * maturity_ratio * discount.discount(maturity_date)
+        return total
 
     expected = {"dv01": central_difference(npv, 0.0, RATE_BUMP), "npv": npv()}
     reason = (
@@ -585,11 +604,14 @@ def build_inflation_linked_bond() -> dict[str, Any]:
                 description="QuantLib native seasoned five-year capital-indexed bond with no deflation floor.",
                 product="inflation_linked_bond",
                 source_detail=(
-                    f"QuantLib {ql.__version__} CPIBond (growthOnly false, base CPI {base_cpi}, three-month lag, "
-                    "CPI.Linear interpolation, ActualActual ISMA coupons on unadjusted dates); cash flows after "
-                    "the valuation date discounted with CashFlows.npv on a flat Act/365F continuous nominal "
-                    "curve. The Finstack inflation curve knots are QuantLib's projected monthly index fixings. "
-                    "DV01 is a central one-basis-point difference in the nominal zero rate."
+                    f"QuantLib {ql.__version__} ZeroInflationIndex + CPI.laggedFixing (base CPI {base_cpi}, "
+                    "three-month lag, CPI.Linear interpolation, ActualActual ISMA coupons on unadjusted dates); "
+                    "wholly-published reference CPI and index ratios (the 2026-05-18 coupon) apply 31 CFR 356 "
+                    "Appendix B TIPS legal rounding (truncate to 6 dp, round half-up to 5 dp), while projected "
+                    "coupons and redemption stay unrounded. Cash flows after the valuation date are discounted "
+                    "on a flat Act/365F continuous nominal curve. The Finstack inflation curve knots are "
+                    "QuantLib's projected monthly index fixings. DV01 is a central one-basis-point difference "
+                    "in the nominal zero rate."
                 ),
             )
         ),
