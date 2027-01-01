@@ -9576,7 +9576,7 @@ export interface ModelsVolatilityNamespace {
    *   [0.2, 0.2, 0.2, 0.15, 0.15, 0.15],
    *   { secondaryAxis: "strike", quoteType: "black_lognormal", interpolationMode: "vol" });
    * const local = models.volatility.calibrateLocalVol(market, 100, [100, 100], [0.98, 0.95], 1e-10);
-   * console.log(models.volatility.localVolValue(local, 0, 100)); // 0.2
+   * console.log(models.volatility.localVolValue(local, 0, 100, "flat")); // 0.2
    * ```
    */
   readonly calibrateLocalVol: typeof wasm.calibrateLocalVol;

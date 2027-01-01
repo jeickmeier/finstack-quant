@@ -24471,7 +24471,7 @@
           "description": "Rate-sensitive refinancing with feedback against baseline monthly speed.",
           "properties": {
             "base_cpr": {
-              "description": "Full-season annual CPR in [0,1].",
+              "description": "Full-season annual CPR in `[0, 1]`.",
               "format": "double",
               "type": "number"
             },
@@ -24487,12 +24487,12 @@
               "description": "Required for a nonzero stochastic burnout baseline. Bounds all\nGaussian integration work for one monthly baseline calculation."
             },
             "burnout_rate": {
-              "description": "Monthly feedback coefficient in [0,1].",
+              "description": "Monthly feedback coefficient in `[0, 1]`.",
               "format": "double",
               "type": "number"
             },
             "initial_burnout": {
-              "description": "Remaining prepayment propensity in [0,1] at the start of the first simulation month.",
+              "description": "Remaining prepayment propensity in `[0, 1]` at the start of the first simulation month.",
               "format": "double",
               "type": "number"
             },
@@ -24538,7 +24538,7 @@
           "description": "Low-origin two-state model with monthly transitions before each observation.",
           "properties": {
             "high_cpr": {
-              "description": "Upper annual CPR in [low_cpr,1].",
+              "description": "Upper annual CPR in `[low_cpr, 1]`.",
               "format": "double",
               "type": "number"
             },
@@ -24552,7 +24552,7 @@
               "type": "number"
             },
             "low_cpr": {
-              "description": "Lower annual CPR in [0,1].",
+              "description": "Lower annual CPR in `[0, 1]`.",
               "format": "double",
               "type": "number"
             },

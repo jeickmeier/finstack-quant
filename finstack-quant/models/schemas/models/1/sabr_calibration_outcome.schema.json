@@ -5,7 +5,7 @@
       "description": "One smile at fixed beta. All observations use the same annualization clock.",
       "properties": {
         "beta": {
-          "description": "Fixed CEV exponent in [0,1].",
+          "description": "Fixed CEV exponent in `[0, 1]`.",
           "format": "double",
           "type": "number"
         },

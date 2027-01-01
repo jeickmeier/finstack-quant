@@ -3365,7 +3365,7 @@ export interface SabrCalibrationOutcome {
  */
 export interface SabrCalibrationRequest {
   /**
-   * Fixed CEV exponent in [0,1].
+   * Fixed CEV exponent in `[0, 1]`.
    */
   beta: number;
   /**

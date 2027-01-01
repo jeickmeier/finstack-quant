@@ -1,4 +1,4 @@
-//! Rough Cheyette paths carry the raw state [x,y] and project the
+//! Rough Cheyette paths carry the raw state `[x, y]` and project the
 //! instantaneous short rate as x + phi(t). The frozen-amplitude scheme
 //! compensates squared volatility with the sampled variance of the RL
 //! driver. The supplied shift defines a scenario, without a bond fit or

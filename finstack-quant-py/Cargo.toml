@@ -69,6 +69,10 @@ bit-set = "0.8"
 bit-vec = "0.8"
 bitflags = { version = "2", features = ["std"] }
 
+[target.'cfg(unix)'.dependencies]
+# `test-utils` enables this feature in the workspace test build.
+libc = { version = "0.2", features = ["extra_traits"] }
+
 [build-dependencies]
 # Same alignment for the proc-macro side: serde_derive and thiserror are built
 # against syn 3, and the workspace build turns these features on through

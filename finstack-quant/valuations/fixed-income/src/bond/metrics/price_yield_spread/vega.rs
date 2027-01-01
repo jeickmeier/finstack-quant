@@ -198,6 +198,9 @@ mod tests {
             .with_quoted_oas(0.0)
             .with_hw1f_sigma(0.015)
             .with_hazard_sigma(0.005);
+        bond.instrument_pricing_overrides
+            .model_config
+            .rate_credit_correlation = Some(0.0);
 
         let market = MarketContext::new()
             .insert(

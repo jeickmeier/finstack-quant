@@ -902,7 +902,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/sabr_calibration_outcome.schema.json",
-      "bytes": 14717,
+      "bytes": 14720,
       "kind": "output",
       "path": "schemas/models/1/sabr_calibration_outcome.schema.json",
       "summary": "Calibrated SABR parameters and deterministic solver diagnostics.",
@@ -992,7 +992,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/stochastic_prepay_spec.schema.json",
-      "bytes": 11539,
+      "bytes": 11554,
       "kind": "input",
       "path": "schemas/models/1/stochastic_prepay_spec.schema.json",
       "summary": "Stochastic prepayment model specification.",

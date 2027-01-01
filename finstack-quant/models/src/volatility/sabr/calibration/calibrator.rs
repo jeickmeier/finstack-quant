@@ -57,7 +57,7 @@ pub struct SabrCalibrationRequest {
     pub market_vols: Vec<f64>,
     /// Positive model expiry in years.
     pub time_to_expiry: f64,
-    /// Fixed CEV exponent in [0,1].
+    /// Fixed CEV exponent in `[0, 1]`.
     pub beta: f64,
     /// Source annual volatility convention including any quote displacement.
     pub convention: VolatilityConvention,

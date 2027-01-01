@@ -30,7 +30,7 @@ pub struct MonthlyControls {
 /// Monthly probability with unrenormalized quadrature diagnostics.
 #[derive(Clone, Copy, Debug)]
 pub struct MonthlyEstimate {
-    /// Expected monthly probability in [0,1].
+    /// Expected monthly probability in `[0, 1]`.
     pub rate: f64,
     /// Normal probability outside the integration limits.
     pub omitted_mass: f64,

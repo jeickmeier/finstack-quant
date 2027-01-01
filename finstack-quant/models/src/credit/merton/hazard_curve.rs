@@ -48,7 +48,7 @@ impl MertonModel {
     /// * `id` - Identifier of the resulting market curve.
     /// * `base_date` - Source valuation date at time zero.
     /// * `tenors` - Strictly increasing positive finite source year fractions from the base date.
-    /// * `recovery` - Obligation recovery as a decimal fraction of par in [0,1].
+    /// * `recovery` - Obligation recovery as a decimal fraction of par in `[0, 1]`.
     /// * `day_count` - Source clock for mapping dates to the supplied tenor axis.
     /// * `terms` - Survival basis and calendar context required by the clock.
     pub fn to_hazard_curve(

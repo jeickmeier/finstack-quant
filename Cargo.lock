@@ -1354,6 +1354,7 @@ dependencies = [
  "finstack-quant-valuations",
  "getrandom 0.4.4",
  "indexmap",
+ "libc",
  "nalgebra",
  "numpy",
  "pyo3",
