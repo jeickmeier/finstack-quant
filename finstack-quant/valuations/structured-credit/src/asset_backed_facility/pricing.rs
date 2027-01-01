@@ -366,7 +366,10 @@ impl AssetBackedFacility {
         }
         let currency = self.commitment.currency();
         let mut fees = Vec::with_capacity(facility.accrual_periods.len());
+        let mut prev_payment_date: Option<Date> = None;
         for period in &facility.accrual_periods {
+            let prev_pay = prev_payment_date;
+            prev_payment_date = Some(period.payment_date);
             if period.start >= commitment_end {
                 continue;
             }
@@ -374,26 +377,29 @@ impl AssetBackedFacility {
             if effective_end <= period.start {
                 continue;
             }
-            // Collect mid-period balance deltas strictly inside (start, effective_end)
-            // from scheduled draws and detailed principal deltas.
+            // `apply_tranche_draws` runs before `record_accrual_periods` and
+            // already adds all scheduled draws with `prev_pay < date <=
+            // period.payment_date` into `period.opening_balance`. Subtract
+            // draws occurring strictly after `period.start` to recover the
+            // true pre-draw balance at `period.start`, then step up at each
+            // mid-period draw strictly inside `(period.start, effective_end)`.
+            let mut total_after_start = 0.0_f64;
             let mut mid_changes: std::collections::BTreeMap<Date, f64> =
                 std::collections::BTreeMap::new();
             for draw in &self.draws {
-                if draw.date > period.start && draw.date < effective_end {
-                    *mid_changes.entry(draw.date).or_insert(0.0) += draw.amount.amount();
-                }
-            }
-            for cf in &facility.detailed_flows {
-                if let (Some(delta), Some(bal_date)) =
-                    (cf.get_principal_delta(), cf.get_balance_date())
-                    && bal_date > period.start
-                    && bal_date < effective_end
+                if draw.date > period.start
+                    && draw.date <= period.payment_date
+                    && prev_pay.is_none_or(|p| draw.date > p)
                 {
-                    *mid_changes.entry(bal_date).or_insert(0.0) += delta.amount();
+                    let amt = draw.amount.amount();
+                    total_after_start += amt;
+                    if draw.date < effective_end {
+                        *mid_changes.entry(draw.date).or_insert(0.0) += amt;
+                    }
                 }
             }
             let mut sub_start = period.start;
-            let mut drawn_balance = period.opening_balance.amount().max(0.0);
+            let mut drawn_balance = (period.opening_balance.amount() - total_after_start).max(0.0);
             let mut total_fee = 0.0_f64;
             for (change_date, delta) in mid_changes {
                 let undrawn = (self.commitment.amount() - drawn_balance).max(0.0);

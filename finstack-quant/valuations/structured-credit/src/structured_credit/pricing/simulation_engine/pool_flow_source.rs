@@ -423,18 +423,40 @@ impl OasPathFlowSource {
                 "OAS scenario payment date cannot precede valuation date".into(),
             )
         })?;
-        let rate_shift = self
-            .rate_shift_path
-            .as_ref()
-            .and_then(|p| p.get(month).copied())
-            .unwrap_or(0.0);
+        let rate_shift = match &self.rate_shift_path {
+            Some(shifts) => *shifts.get(month).ok_or_else(|| {
+                finstack_quant_core::Error::Validation(format!(
+                    "OAS rate_shift_path horizon ({} months) does not cover payment month {month} ({})",
+                    shifts.len(),
+                    request.pay_date
+                ))
+            })?,
+            None => 0.0,
+        };
         let base = base_period_rates(request)?;
 
-        // Rate-dependent prepayment: higher rates slow prepayment.
-        let mut smm_mult = self.rate_path.as_ref().map_or(1.0, |rate_path| {
-            let r = rate_path.get(month).copied().unwrap_or(self.base_rate);
-            (-self.prepay_beta * (r - self.base_rate)).exp()
-        });
+        // Rate-dependent prepayment (Record 17 items 2-3): compare the scenario
+        // rate against its matching dated deterministic baseline (`rate_shift =
+        // r(t_m) - r_det(t_m)`) so zero volatility recovers deterministic
+        // projection identically on any curve shape.
+        let mut smm_mult = match &self.rate_path {
+            Some(rate_path) => {
+                if month >= rate_path.len() {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "OAS rate_path horizon ({} months) does not cover payment month {month} ({})",
+                        rate_path.len(),
+                        request.pay_date
+                    )));
+                }
+                let deviation = if self.rate_shift_path.is_some() {
+                    rate_shift
+                } else {
+                    rate_path[month] - self.base_rate
+                };
+                (-self.prepay_beta * deviation).exp()
+            }
+            None => 1.0,
+        };
         let mut mdr_mult = 1.0;
         // Systematic credit stress (canonical convention: low `z` is the stress
         // state). Mean-corrected lognormal multipliers act on integrated
@@ -1297,5 +1319,39 @@ mod recovery_tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn oas_path_flow_source_rejects_out_of_horizon_payment_month() {
+        use time::macros::date;
+
+        let deal = StructuredCredit::example().expect("CLO");
+        let as_of = deal.closing_date;
+        let mut state =
+            SimulationState::new(&deal.pool, &deal.tranches, deal.closing_date, as_of, 0)
+                .expect("opening state");
+        // Short 2-month rate path queried at month 6 must return Validation error (Rec 17 item 2).
+        let source = OasPathFlowSource::new(
+            as_of,
+            Some(vec![0.04, 0.04]),
+            Some(vec![0.0, 0.0]),
+            None,
+            7.0,
+            0.04,
+            0.3,
+        );
+        let err = source
+            .scenario_rates(&PoolFlowRequest {
+                state: &mut state,
+                instrument: &deal,
+                pay_date: date!(2024 - 07 - 01),
+                accrual_end: date!(2024 - 07 - 01),
+                prev_date: date!(2024 - 04 - 01),
+                seasoning: 3..6,
+                months_per_period: 3.0,
+                context: &MarketContext::new(),
+            })
+            .expect_err("out-of-horizon OAS payment month must error");
+        assert!(matches!(err, finstack_quant_core::Error::Validation(_)));
     }
 }

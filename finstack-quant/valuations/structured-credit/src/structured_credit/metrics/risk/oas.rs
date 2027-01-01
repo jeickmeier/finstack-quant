@@ -482,6 +482,14 @@ pub fn tranche_oas(
             None
         };
         let asset_correlation = resolved.revolver_asset_correlation()?;
+        let last_period_months = prepared
+            .periods
+            .last()
+            .filter(|p| p.get_payment_date() > as_of)
+            .map(|p| as_of.months_until(p.get_payment_date()))
+            .transpose()?
+            .unwrap_or(0) as usize;
+        let num_months = num_months.max(last_period_months + 2);
 
         // Prepare exact joint `(x(t), ∫x)` Hull-White transitions on an event-aligned
         // ACT/365F grid covering valuation, settlement, monthly observation nodes,

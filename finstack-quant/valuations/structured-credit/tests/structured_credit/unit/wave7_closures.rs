@@ -8,7 +8,7 @@ use finstack_quant_cashflows::builder::{
     DefaultModelSpec, PrepaymentModelSpec, RateSpec, RecoveryModelSpec,
 };
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DayCount};
+use finstack_quant_core::dates::{Date, DayCount, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::Compounding;
@@ -21,16 +21,19 @@ use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_core::results::structured_credit::{
     TranchePricingResult, TrancheSeniority,
 };
+use finstack_quant_valuations_fixed_income::loan_terms::DrawEvent;
 use finstack_quant_valuations_structured_credit::asset_backed_facility::{
     AmortizationEvent, AssetBackedFacility, TermOutSpec,
 };
 use finstack_quant_valuations_structured_credit::structured_credit::{
-    AssetPool, AssetType, BalloonSpec, BreakevenCdrConfig, BreakevenCdrOutcome, CardPortfolioSpec,
-    CccBucketRule, ControlledAccumulationSpec, CoverageRules, CoverageTestSpec, DealFees, DealType,
-    DelinquencyModel, EquityHistory, LiquidationSpec, ModificationSpec, NplResolutionAnchor,
-    OasConfig, PoolAsset, ShiftingInterestSpec, ShiftingInterestStep, StandardDealParams,
-    StepDownSpec, StepDownTrigger, StructuredCredit, Tranche, TrancheStructure, WaterfallRules,
-    calculate_pool_stats, effective_rate_sensitivities_stencil, tranche_breakeven_cdr, tranche_oas,
+    AdvanceRate, AssetPool, AssetType, BalloonSpec, BorrowingBaseRules, BreakevenCdrConfig,
+    BreakevenCdrOutcome, CardPortfolioSpec, CccBucketRule, ControlledAccumulationSpec,
+    CoverageRules, CoverageTestSpec, DealFees, DealType, DelinquencyModel, EligibilityRule,
+    EquityHistory, LiquidationSpec, ModificationSpec, NplResolutionAnchor, OasConfig, PoolAsset,
+    ReinvestmentAssumptions, ReinvestmentCriteria, ReinvestmentPeriod, ShiftingInterestSpec,
+    ShiftingInterestStep, StandardDealParams, StepDownSpec, StepDownTrigger, StructuredCredit,
+    Tranche, TrancheStructure, WaterfallRules, calculate_pool_stats,
+    effective_rate_sensitivities_stencil, tranche_breakeven_cdr, tranche_oas,
 };
 use time::macros::date;
 
@@ -937,5 +940,200 @@ fn rec04_delinquency_modification_creates_separate_modified_cohort() {
     assert!(
         int_mod < int_base,
         "modified cohort coupon reduction must reduce total interest: {int_mod} vs {int_base}"
+    );
+}
+
+/// Record 17 items 2–3: On a non-flat steep discount curve, zero-volatility
+/// stochastic-rate OAS (`stochastic_rates = true, hw1f_sigma = 0.0,
+/// prepay_beta = 7.0`) must recover the deterministic OAS identically because
+/// prepayment modulation compares against the matching dated deterministic
+/// baseline rate (`r(t_m) - r_det(t_m) == 0`).
+#[test]
+fn rec17_zero_vol_stochastic_oas_recovers_deterministic_on_steep_curve() {
+    let close = date!(2024 - 01 - 01);
+    let mat = date!(2029 - 01 - 01);
+    let mut pool = AssetPool::new("STEEP-P", DealType::Abs, Currency::USD);
+    pool.assets.push(PoolAsset::fixed_rate_bond(
+        "L1",
+        usd(10_000_000.0),
+        0.07,
+        mat,
+        DayCount::Thirty360,
+    ));
+    let tranches = TrancheStructure::new(vec![fixed_tranche(
+        "A",
+        0.0,
+        100.0,
+        TrancheSeniority::Senior,
+        10_000_000.0,
+        0.05,
+        mat,
+    )])
+    .expect("tranches");
+    let mut deal = StructuredCredit::new_standard(
+        DealType::Abs,
+        StandardDealParams {
+            id: "ABS-STEEP-OAS".into(),
+            pool,
+            tranches,
+            closing_date: close,
+            maturity: mat,
+            discount_curve_id: "USD-OIS".into(),
+            calendar_id: Some("nyse".into()),
+        },
+    )
+    .expect("deal");
+    deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.15).expect("cpr");
+    deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("cdr");
+
+    let steep_curve = DiscountCurve::from_zero_rates(
+        "USD-OIS",
+        close,
+        &[(0.0, 0.02), (1.0, 0.04), (3.0, 0.06), (5.0, 0.075)],
+        Compounding::Continuous,
+        DayCount::Act365F,
+        InterpStyle::MonotoneConvex,
+        ExtrapolationPolicy::Extend,
+    )
+    .expect("steep curve");
+    let market = MarketContext::new().insert(steep_curve).expect("market");
+
+    let det = tranche_oas(
+        &deal,
+        "A",
+        &market,
+        close,
+        100.0,
+        &OasConfig {
+            num_paths: 1,
+            stochastic_rates: false,
+            stochastic_credit: false,
+            ..OasConfig::default()
+        },
+    )
+    .expect("deterministic OAS");
+    let zero_vol = tranche_oas(
+        &deal,
+        "A",
+        &market,
+        close,
+        100.0,
+        &OasConfig {
+            num_paths: 4,
+            stochastic_rates: true,
+            stochastic_credit: false,
+            hw1f_sigma: 0.0,
+            prepay_beta: 7.0,
+            ..OasConfig::default()
+        },
+    )
+    .expect("zero-vol stochastic-rate OAS");
+
+    assert!(
+        (zero_vol.oas - det.oas).abs() < 1e-10,
+        "zero-vol OAS ({}) must match deterministic OAS ({}) on steep curve",
+        zero_vol.oas,
+        det.oas
+    );
+}
+
+/// Record 19: Weekend-rolled period-1 payment dates (`2024-02-03` Saturday ->
+/// `2024-02-05` Monday) must not double-count period-1 draws/amortizations on
+/// top of period-2's `opening_balance` when computing ABF commitment fees.
+#[test]
+fn rec19_abf_weekend_roll_commitment_fee_does_not_double_count_period1_events() {
+    let close = date!(2024 - 01 - 03);
+    let rev_end = date!(2025 - 01 - 03);
+    let mat = date!(2026 - 01 - 03);
+    let mut pool = AssetPool::new("ABF-WKND", DealType::Abs, Currency::USD);
+    pool.assets.push(PoolAsset::fixed_rate_bond(
+        "L1",
+        usd(100_000_000.0),
+        0.08,
+        mat,
+        DayCount::Act360,
+    ));
+
+    let facility = AssetBackedFacility::builder()
+        .id(finstack_quant_core::types::InstrumentId::new("ABF-WKND"))
+        .collateral(pool)
+        .borrowing_base_rules(BorrowingBaseRules {
+            advance_rates: vec![AdvanceRate {
+                asset_class: "*".into(),
+                rate: 0.90,
+                eligibility: EligibilityRule::default(),
+            }],
+            concentration_limits: Vec::new(),
+        })
+        .commitment(usd(100_000_000.0))
+        .drawn(usd(60_000_000.0))
+        .rate(RateSpec::Fixed {
+            rate: rust_decimal::Decimal::new(6, 2),
+        })
+        .day_count(DayCount::Act360)
+        .commitment_fee_bp(rust_decimal::Decimal::from(50))
+        .closing_date(close)
+        .revolving_end(rev_end)
+        .maturity(mat)
+        .frequency(Tenor::monthly())
+        .quote_compounding(Compounding::MONTHLY)
+        .calendar_id("nyse".into())
+        .discount_curve_id("USD-OIS".into())
+        .prepayment_spec(PrepaymentModelSpec::constant_cpr(0.0).expect("cpr"))
+        .default_spec(DefaultModelSpec::constant_cdr(0.0).expect("cdr"))
+        .recovery_spec(RecoveryModelSpec::constant(0.4, 0).expect("rec"))
+        .reinvestment(ReinvestmentPeriod {
+            end: rev_end,
+            is_active: true,
+            criteria: ReinvestmentCriteria::default(),
+            amortizing_tranches: Vec::new(),
+            assumptions: Some(ReinvestmentAssumptions {
+                spread_bp: 400.0,
+                price_pct: 100.0,
+                maturity_months: 24,
+                forward_curve_id: None,
+                reset_lag_days: None,
+                all_in_floor_bp: None,
+                day_count: DayCount::Act360,
+            }),
+        })
+        .draws(vec![DrawEvent {
+            date: date!(2024 - 02 - 05), // Monday roll of Saturday 2024-02-03!
+            amount: usd(10_000_000.0),
+        }])
+        .build()
+        .expect("ABF with weekend-rolled period-1 draw");
+
+    let proj = facility
+        .project(&flat_market(close, 0.04), close)
+        .expect("ABF projection");
+
+    // Offline 60-digit Python Decimal references (Act/360, 50 bp):
+    // Period 1 [2024-01-03, 2024-02-03) = 31d, undrawn 40M -> 17,222.2222222222
+    // Period 2 [2024-02-03, 2024-03-03) = 29d, opening drawn 70M (undrawn 30M) -> 12,083.3333333333
+    assert!(proj.commitment_fees.len() >= 2);
+    assert!(
+        (proj.commitment_fees[0].1.amount() - 17_222.22).abs() < 1e-2,
+        "period 1 fee: {}",
+        proj.commitment_fees[0].1
+    );
+    assert!(
+        (proj.commitment_fees[1].1.amount() - 12_083.33).abs() < 1e-2,
+        "period 2 fee must not double-count period-1 weekend-rolled draw: {}",
+        proj.commitment_fees[1].1
+    );
+
+    // Without reinvestment, the 10M draw proceeds immediately pay down 10M on
+    // Monday 2024-02-05, returning balance to 60M (undrawn 40M -> 16,111.11 in period 2),
+    // proving period-1 weekend-rolled amortizations are also not double-counted.
+    let mut no_reinv = facility;
+    no_reinv.reinvestment = None;
+    let proj_no_reinv = no_reinv
+        .project(&flat_market(close, 0.04), close)
+        .expect("ABF without reinvestment");
+    assert!(
+        (proj_no_reinv.commitment_fees[1].1.amount() - 16_111.11).abs() < 1e-2,
+        "period 2 fee without reinvestment must not double-count amortization: {}",
+        proj_no_reinv.commitment_fees[1].1
     );
 }

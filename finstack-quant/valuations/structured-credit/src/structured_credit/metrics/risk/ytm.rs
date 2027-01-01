@@ -348,13 +348,19 @@ mod tests {
         let cfg_q = YieldSolveConfig::new(4, DayCount::Thirty360, -0.99, 2.0, 1e-12, 100)
             .expect("quarterly config");
         let y_q = solve_yield(&flows, settlement, 95.0, &cfg_q).expect("quarterly yield");
-        // Exact analytical: 4 * ((100/91)^(1/6) - 1) = 0.06337095...
-        assert!((y_q - 0.063_370_95).abs() < 1e-5, "quarterly ytm={y_q}");
+        // Offline 60-digit analytical: 4 * ((100/91)^(1/6) - 1) = 0.06337052467895790
+        assert!(
+            (y_q - 0.063_370_524_678_957_9).abs() < 1e-12,
+            "quarterly ytm={y_q}"
+        );
 
         let cfg_a = YieldSolveConfig::new(1, DayCount::Thirty360, -0.99, 2.0, 1e-12, 100)
             .expect("annual config");
         let y_a = solve_yield(&flows, settlement, 95.0, &cfg_a).expect("annual yield");
-        // Exact analytical: (100/91)^(1/1.5) - 1 = 0.06489186...
-        assert!((y_a - 0.064_891_86).abs() < 1e-5, "annual ytm={y_a}");
+        // Offline 60-digit analytical: (100/91)^(2/3) - 1 = 0.06489242675093421
+        assert!(
+            (y_a - 0.064_892_426_750_934_2).abs() < 1e-12,
+            "annual ytm={y_a}"
+        );
     }
 }

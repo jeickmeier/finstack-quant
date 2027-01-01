@@ -361,6 +361,15 @@ pub(crate) fn apply_shifting_interest(
 /// (Record 13 item 3): if paying `x` consumes `c = min(x, cash_inside_base)`
 /// from `current_pool`, the post-action base is `B' = current_pool - c` and
 /// post-action notes are `N' = notes - x`, requiring `B' - N' >= target(B')`.
+///
+/// Closed-form two-branch solution for `target(B') = max(floor_amt, f · B')`:
+/// 1. Inside-cash branch (`x <= c_eff`): `B' - N' = B - N` is invariant. When
+///    `B - N >= floor_amt`, solving `f · (B - x) <= B - N` yields
+///    `x_inside = max(0, (N - (1 - f) · B) / f)` (or `0` when `f == 0`). If
+///    `x_inside <= c_eff`, that is the exact minimum paydown.
+/// 2. Outside-cash branch (`c = c_eff`): `B' = max(0, B - c_eff)` and
+///    `T' = spec.target(B', original_pool)`, yielding
+///    `x = clamp(N - max(0, B' - T'), 0, max(0, N))`.
 pub(crate) fn target_oc_required_paydown(
     spec: &super::super::types::TargetOcSpec,
     current_pool: f64,
@@ -368,32 +377,31 @@ pub(crate) fn target_oc_required_paydown(
     notes: f64,
     cash_inside_base: f64,
 ) -> f64 {
-    let base_from_outside = |pool_after: f64| -> f64 {
-        let target = spec.target(pool_after, original_pool);
-        (notes - (pool_after - target).max(0.0)).max(0.0)
-    };
-    if cash_inside_base <= 0.0 {
-        return base_from_outside(current_pool);
+    let b = current_pool.max(0.0);
+    let n = notes.max(0.0);
+    let c_eff = cash_inside_base.min(b).max(0.0);
+    if c_eff <= 0.0 {
+        let target = spec.target(b, original_pool);
+        return (n - (b - target).max(0.0)).max(0.0).min(n);
     }
-    // Spending cash already counted inside `current_pool` reduces BOTH pool
-    // and notes by `c`, so it cannot increase `pool - notes`, though it lowers
-    // `fraction_of_current * pool_after`. Only outside cash `(x - c)` widens
-    // `pool - notes`. Solve the fixed point by evaluating post-spend base:
-    let mut paydown = base_from_outside(current_pool);
-    for _ in 0..8 {
-        let consumed = paydown.min(cash_inside_base).max(0.0);
-        let pool_after = (current_pool - consumed).max(0.0);
-        let target = spec.target(pool_after, original_pool);
-        // Need (pool_after - (notes - paydown)) >= target
-        // => paydown >= target + notes - pool_after
-        let next = (target + notes - pool_after).max(0.0).min(notes.max(0.0));
-        if (next - paydown).abs() <= 1e-9 {
-            paydown = next;
-            break;
+
+    let floor_amt = (spec.floor_fraction_of_original * original_pool).max(0.0);
+    let f = spec.fraction_of_current.max(0.0);
+    let opening_oc = b - n;
+    if opening_oc >= floor_amt {
+        let x_inside = if f > 0.0 {
+            ((n - (1.0 - f) * b) / f).max(0.0)
+        } else {
+            0.0
+        };
+        if x_inside <= c_eff {
+            return x_inside.min(n);
         }
-        paydown = next;
     }
-    paydown
+
+    let pool_after = (b - c_eff).max(0.0);
+    let target = spec.target(pool_after, original_pool);
+    (n - (pool_after - target).max(0.0)).max(0.0).min(n)
 }
 
 /// Apply targeted-overcollateralization amortization to the principal tiers.
@@ -771,5 +779,32 @@ mod step_down_weight_tests {
         assert!((weight_of("A_prin") - 0.5).abs() < 1e-9);
         assert!((weight_of("B_prin_1") - 0.3).abs() < 1e-9);
         assert!((weight_of("C_prin") - 0.2).abs() < 1e-9);
+    }
+
+    #[test]
+    fn target_oc_required_paydown_exact_closed_form_branches() {
+        let linear = crate::structured_credit::types::TargetOcSpec {
+            fraction_of_current: 0.10,
+            floor_fraction_of_original: 0.0,
+        };
+        // Inside-cash branch: B=100, N=95, C=100, f=0.10 -> exact 50.0 (B'=50, N'=45, OC=5=10%*50).
+        let x1 = target_oc_required_paydown(&linear, 100.0, 100.0, 95.0, 100.0);
+        assert!((x1 - 50.0).abs() < 1e-12, "x1={x1}");
+
+        // Inside-cash branch: B=100, N=92, C=25, f=0.10 -> exact 20.0 (B'=80, N'=72, OC=8=10%*80).
+        let x2 = target_oc_required_paydown(&linear, 100.0, 100.0, 92.0, 25.0);
+        assert!((x2 - 20.0).abs() < 1e-12, "x2={x2}");
+
+        // Outside-cash branch: B=100, N=95, C=10, f=0.10 -> exact 14.0 (B'=90, T'=9, N'=81).
+        let x3 = target_oc_required_paydown(&linear, 100.0, 100.0, 95.0, 10.0);
+        assert!((x3 - 14.0).abs() < 1e-12, "x3={x3}");
+
+        // Floor binding on outside-cash branch: B=100, N=95, C=10, f=0.05, floor=8 -> B'=90, T'=8, x=13.0.
+        let floored = crate::structured_credit::types::TargetOcSpec {
+            fraction_of_current: 0.05,
+            floor_fraction_of_original: 0.08,
+        };
+        let x4 = target_oc_required_paydown(&floored, 100.0, 100.0, 95.0, 10.0);
+        assert!((x4 - 13.0).abs() < 1e-12, "x4={x4}");
     }
 }
