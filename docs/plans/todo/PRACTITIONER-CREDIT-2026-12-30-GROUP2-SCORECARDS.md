@@ -160,6 +160,9 @@ score `40.0`):
 
 ## G2.4 · Composable multi-stage DAG scorecard pipeline
 
+**Deferred** until a caller asks for it. The
+[delivery sequence](PRACTITIONER-CREDIT-2026-12-30.md#delivery-sequence) lists what starts first.
+
 ### Gap
 
 Financial-institution methodologies chain sovereign/macro profiles, factor-level
@@ -201,6 +204,9 @@ in `ScorecardReport::stage_results` with `to_stages_table()`.
 4. `weak_link_cap`: if any member `<= 25.0`, output clamped to `<= 35.0`.
 
 ## G2.5 · Opt-in non-corporate statement taxonomies (`banking`, `insurance`)
+
+**Deferred** until a caller asks for it. The
+[delivery sequence](PRACTITIONER-CREDIT-2026-12-30.md#delivery-sequence) lists what starts first.
 
 ### Specification
 

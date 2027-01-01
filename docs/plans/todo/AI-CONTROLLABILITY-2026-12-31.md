@@ -2,15 +2,15 @@
 
 31 December 2026 · **Proposed** · Rust, Python and WASM library surfaces ·
 [Master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md) ·
-Companion to [UI presentation contracts](UI-CONTRACT-LAYER-2026-12-31.md)
+Companion to [UI contract layer](UI-CONTRACT-LAYER-2026-12-31.md)
 
 This plan strengthens `finstack-quant` so AI agents can control the library
 reliably directly through its Rust, Python, and WASM APIs and JSON contracts.
-It targets seven library properties: token-efficient schema discovery,
+It targets six library properties: token-efficient schema discovery,
 machine-readable error self-correction, one-shot preflight and market-dependency
-audits, declarative JSON twins for callback-only entry points, deterministic
-execution budgets, compact result summaries with uniform provenance receipts,
-and generated `llms.txt` documentation.
+audits, deterministic execution budgets, compact result summaries with uniform
+provenance receipts, and generated `llms.txt` documentation. JSON twins for
+callback-only entry points (S4) are deferred.
 
 All new names, profiles, structs, and defaults below are proposals. Existing
 [accepted decisions](../../decisions/README.md) and
@@ -46,23 +46,25 @@ is approved and implemented.
 ## Delivery order and architectural rules
 
 In the [master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md),
-Wave 1 pairs S1 with [UI-U1b](UI-CONTRACT-LAYER-2026-12-31.md) after the
-schema ownership decision. S3 uses S2 and UI-U1a. Deliver S7a before the
-[skills evaluation](AI-SKILLS-2026-12-31.md) in Wave 2. Implement S4 on
-the retained Econ owners and S5 in Wave 2. Deliver S6 with stable results in
-Wave 3. Generate S7b after UI-U6 in Wave 5. Use the actual Core paths
-selected by the [pilot](CORE-CRATE-SPLIT-2026-12-31.md).
+start with S1, S2, S3 and S7a. Pair S1 with
+[UI-U1b](UI-CONTRACT-LAYER-2026-12-31.md). S3 uses S2 and UI-U1a. Deliver S7a
+before the [skills evaluation](AI-SKILLS-2026-12-31.md). S5, S6 and S7b follow
+when a caller needs them. S4 is deferred.
+
+Schema code stays in [`core/src/schema`](../../../finstack-quant/core/src/schema),
+because [core remains one crate](CORE-CRATE-SPLIT-2026-12-31.md). No slice
+waits for a layout decision.
 
 | Slice | Owning crates | Depends on | Primary deliverable |
 | --- | --- | --- | --- |
-| **S1** | `core`, umbrella (`finstack-quant`), bindings | Schema owner and UI-U1b codec checks | `schema.example`/`examples`, `"skeleton"` profile with `prune_tags`, `schema.search`, `envelope_marker`, union pointer narrowing |
+| **S1** | `core`, umbrella (`finstack-quant`), bindings | UI-U1b codec checks | `schema.example`/`examples`, `"skeleton"` profile with `prune_tags`, `schema.search`, `envelope_marker`, union pointer narrowing |
 | **S2** | `core`, `valuations`, bindings | — | Canonical `ErrorDetails` + structured `code`/`details` on Python & WASM errors + expanded fuzzy suggestions |
 | **S3** | `valuations/core`, `valuations`, `portfolio`, `scenarios`, bindings | S2, UI-U1a | `ParsedInstrument` metadata/deps, `DependencyAudit`, `Portfolio` deps, one-shot `preflight_*` entry points |
-| **S4** | `valuations`, `econ`, bindings | — | `RiskLadderSpec` / `risk_ladder_from_spec` and `NamedMetric` declarative variants for `metric_test` / `joint_metric_test` |
+| **S4** *(deferred)* | `valuations`, `econ`, bindings | A named JSON-only caller | `RiskLadderSpec` / `risk_ladder_from_spec` and `NamedMetric` declarative variants for `metric_test` / `joint_metric_test` |
 | **S5** | `core`, `models`, `valuations/core`, `valuations`, `calibration`, `portfolio`, `scenarios`, bindings | S2 | Serializable `ExecutionBudget` with preflight work checks and cooperative abort-only limits |
 | **S6** | `core`, `cashflows`, `valuations/core`, `calibration`, `statements`, `scenarios`, `portfolio`, bindings | S5 (optional receipt field) | Compact `.summary()` views and uniform `ExecutionReceipt` built on `content_hash` |
 | **S7a** | umbrella (`finstack-quant`) and bindings | S1, S3 | Live `schema.conventions()` and `schema.capabilities()` |
-| **S7b** | `docs-site` | S7a, UI-U6, ST-R5 | Generated `llms.txt` and per-domain reference pages |
+| **S7b** | `docs-site` | S7a, ST-R5 | Generated `llms.txt` and per-domain reference pages |
 
 Cross-cutting rules for every slice:
 
@@ -86,7 +88,8 @@ Cross-cutting rules for every slice:
 
 ## S1 · Low-token schema views, example extraction, search, envelope markers, and pointer narrowing
 
-**Depends on** the schema ownership decision and UI-U1b codec checks. Deliver the shared visitor once with U1b.
+**Depends on** the UI-U1b codec checks. Build the schema visitor here, once.
+U1b supplies the annotations it carries.
 
 **Owning files:**
 
@@ -112,29 +115,30 @@ Cross-cutting rules for every slice:
 | `render_profile(artifact, "skeleton")` / `render_skeleton(artifact, opts)` | `get(selector, profile="skeleton")` (or `skeleton(...)`; see Open Decisions) | `get(selector, "skeleton")` (or `skeleton(...)`) | Labelled authoring view stamped with `x-finstack-view: "skeleton-v1"` and `x-finstack-canonical-id` |
 | `search(query, domain, kind, limit)` | `search(query, domain=None, kind=None, limit=20)` | `search(query, opts?)` | Ranked subset of `SchemaIndex` rows matching title, summary, type name, path, or domain |
 
-1. **`"skeleton"` profile.** Built on the shared `core/schema` view pipeline
-   (`SchemaViewOptions`, `$defs` GC, and `clean_description` Rustdoc stripper)
-   shared with [UI presentation contracts](UI-CONTRACT-LAYER-2026-12-31.md) `U1`
-   (`"form"`) and
+1. **`"skeleton"` profile.** Built on one view pipeline in `core/src/schema`
+   (`SchemaViewOptions`, `$defs` GC, and `clean_description` Rustdoc stripper).
    [STATEMENTS-LLM-WORKFLOW](STATEMENTS-LLM-WORKFLOW-AND-ROLLFORWARD-2026-12-31.md)
-   `R5` (`omit_fields`):
+   `R5` later adds `omit_fields` to it:
    - Strip embedded `examples` arrays (callers retrieve them via `example()`).
    - Run `clean_description` and truncate `description` strings to concise hints
      (e.g., 120 Unicode scalars).
-   - **Preserve** canonical semantic annotations (`x-finstack-unit`,
-     `x-finstack-ref`, `x-finstack-widget` from
-     [UI presentation contracts](UI-CONTRACT-LAYER-2026-12-31.md) `U1`) so
-     agents see exact unit/scale and reference-category semantics in minimal
-     tokens; **strip** UI-only layout annotations (`x-finstack-group`,
-     `x-finstack-order`, `x-finstack-tier`) and generated `title`s.
+   - **Preserve** the semantic annotations `x-finstack-unit` and
+     `x-finstack-ref` from
+     [UI-U1b](UI-CONTRACT-LAYER-2026-12-31.md), so agents see the unit and the
+     referenced market kind of a field in few tokens. Strip titles.
    - Collapse allowlisted large shared `$defs` enums (`Currency`, `DayCount`,
      `CFKind`, `BusinessDayConvention`, `StubKind`, and similar closed leaf
-     enums) into compact semantic descriptors (type + short pattern/example list
-     - reference note) so `bond.schema.json` drops from ~244 KB to a few KB.
+     enums) into compact semantic descriptors (type, short pattern or example
+     list, and reference note).
    - Support optional `prune_tags: Option<&[&str]>` for tagged-union schemas
      (`InstrumentJson`, `portfolio_spec`, `attribution`), keeping only matching
-     `oneOf`/`anyOf` branches and garbage-collecting unreferenced `$defs`. This
-     shrinks 1.2–1.4 MB root schemas to ~3–8 KB.
+     `oneOf`/`anyOf` branches and garbage-collecting unreferenced `$defs`.
+   - **Set the size targets from a prototype.** Removing descriptions,
+     examples, titles and defaults takes compact `bond.schema.json` from about
+     181 KB to 47 KB, with 95 `$defs` left. Ten times smaller than the 244 KB
+     file means 24 KB. Collapsing enums has not been measured, so that target is
+     unproven. Measure the bond, equity and instrument schemas before fixing a
+     number.
    - Reuse the `x-finstack-view` / `x-finstack-canonical-id` rejection check in
      `compact::check_source` so `ValidatorCache` can never validate against a
      skeleton view.
@@ -175,8 +179,9 @@ Cross-cutting rules for every slice:
 
 - `schema.example("bond.schema.json")` returns the validated bond JSON (~780 B)
   and round-trips cleanly through `schema.validate`.
-- `skeleton` shrinks `bond.schema.json` and `equity.schema.json` by at least
-  10×, and `prune_tags: ["bond"]` shrinks `instrument.schema.json` below 16 KB.
+- `skeleton` of `bond.schema.json` and `equity.schema.json`, and
+  `instrument.schema.json` with `prune_tags: ["bond"]`, meet the sizes set from
+  the prototype. An agent builds a valid bond from the skeleton alone.
 - `ValidatorCache` rejects skeleton documents as validation roots.
 - Every `SchemaIndex` row carries accurate `envelope_marker` matching
   [CONTRACTS.md](../../CONTRACTS.md).
@@ -328,8 +333,7 @@ pub struct ErrorDetails {
    #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
    #[serde(deny_unknown_fields)]
    pub struct MissingDependency {
-       pub category: MarketFactorCategory, // shared core/base enum (hazard_curve, discount_curve, forward_curve, inflation_curve, price_curve, base_correlation, vol_surface, vol_cube, fx_surface, credit_index, scalar, series, fx_pair)
-       pub id: String,
+       pub target: MarketDataTarget, // kind and id, extended by UI-U1a
        #[serde(default, skip_serializing_if = "Vec::is_empty")]
        pub suggestions: Vec<String>,
        #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -344,10 +348,9 @@ pub struct ErrorDetails {
    }
    ```
 
-   Reuse `core/base::MarketFactorCategory` from
-   [UI presentation contracts](UI-CONTRACT-LAYER-2026-12-31.md) `U1a` and
-   pair this audit with `MarketContext::inventory()` for read-only listing
-   of loaded factors. Expose `check_market_dependencies(deps, market, as_of) -> DependencyAudit`
+   Reuse [`MarketDataTarget`](../../../finstack-quant/core/src/market_data/bumps.rs)
+   as [UI-U1a](UI-CONTRACT-LAYER-2026-12-31.md) extends it, and pair this audit
+   with `MarketContext::inventory()` for read-only listing of loaded factors. Expose `check_market_dependencies(deps, market, as_of) -> DependencyAudit`
    returning **every** missing dependency in deterministic order with category-
    scoped fuzzy suggestions from `MarketContext`.
 3. **`Portfolio` dependency surface.** Build on the existing
@@ -375,7 +378,7 @@ pub struct ErrorDetails {
   the first missing curve or bad metric.
 - FX dependency checks must respect `MarketContext` direct, reciprocal, and
   single-pivot rules from `INVARIANTS.md` §1.3 without mutating the context.
-- Keep `DependencyAudit` deterministic (sorted by `(category, id)` and
+- Keep `DependencyAudit` deterministic (sorted by kind, then id, and
   `position_ids`).
 
 ### Exit criteria
@@ -392,7 +395,10 @@ pub struct ErrorDetails {
 
 ## S4 · Declarative JSON twins for callback-only APIs
 
-**Depends on:** none.
+**Deferred on 1 January 2027.** Python and JavaScript callers can already pass
+a function to these entry points, and [this plan adds no server](#non-goals)
+that would need a JSON-only form. Resume when a named caller cannot pass one.
+The design below is kept for that case.
 
 **Owning files:**
 
@@ -588,10 +594,8 @@ interruptions are environment-dependent and cannot certify replay.
   wall-clock duration) so identical inputs produce identical receipts.
 - Respect `core::table` and result-return conventions (typed wrappers in
   Python, plain JS objects in WASM, `to_json`/`from_json` round-trip).
-- Reuse `core/base::QuantityUnit` from
-  [UI presentation contracts](UI-CONTRACT-LAYER-2026-12-31.md) `U1` for any
-  declared units on summary structs so summaries and `TableColumnPresentation`
-  never drift in unit vocabulary.
+- Use core's `QuantityUnit` from
+  [UI-U1a](UI-CONTRACT-LAYER-2026-12-31.md) for any unit declared on a summary.
 
 ### Exit criteria
 
@@ -605,9 +609,10 @@ interruptions are environment-dependent and cannot certify replay.
 ## S7 · Self-describing capability metadata and generated `llms.txt` docs
 
 **S7a** follows S1 and S3. Report only operations available in the built
-profile. **S7b** follows [UI-U6](UI-CONTRACT-LAYER-2026-12-31.md) and
-[ST-R5](STATEMENTS-LLM-WORKFLOW-AND-ROLLFORWARD-2026-12-31.md).
-The operation manifest consumes S7a and supplies S7b.
+package. **S7b** follows S7a and
+[ST-R5](STATEMENTS-LLM-WORKFLOW-AND-ROLLFORWARD-2026-12-31.md). It reads the
+schema index and the checked-in surface inventory. It needs no operation
+manifest.
 
 **Owning files:**
 
@@ -626,15 +631,13 @@ The operation manifest consumes S7a and supplies S7b.
    - Canonical wire conventions: ISO-8601 `YYYY-MM-DD` dates, exact string
      decimals, decimal rates vs bp vs percent indicators, snake_case tags,
      `deny_unknown_fields`, and the three envelope markers.
-   - Names of available discovery and preflight entry points (include
-     `schema.operations` only once U6 ships, along with `schema.search`,
-     `schema.example`, `schema.get(..., "skeleton")`,
+   - Names of available discovery and preflight entry points
+     (`schema.search`, `schema.example`, `schema.get(..., "skeleton")`,
      `MarketContext.inventory`, `listModelsGrouped`, `metricsForInstrument`,
      `metricMetadata`, `preflight_*`).
 2. **Generated `llms.txt` corpus in `docs-site`.** Reading strictly from
-   engine artifacts (`SchemaIndex`, `schema.operations()` from `U6`,
-   `QuantityUnit` and canonical `x-finstack-unit`/`x-finstack-ref` schema
-   annotations from `U1`, `facade-surface.json`, `docs/CONTRACTS.md`,
+   engine artifacts (`SchemaIndex`, the `x-finstack-unit` and
+   `x-finstack-ref` annotations from UI-U1b, `facade-surface.json`, `docs/CONTRACTS.md`,
    `docs/INSTRUMENT_METRICS.md`, `parity_contract.toml`) so `llms.txt` never
    duplicates hand-written unit or input-slot tables:
    - `docs-site/public/llms.txt`: concise master index covering architecture,

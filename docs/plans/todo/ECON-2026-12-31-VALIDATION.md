@@ -16,7 +16,7 @@ list of methods. This plan makes no Julia comparisons and does not count an
 existing one as evidence.
 
 [Master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md) ·
-[Econ crate split](ECON-CRATE-SPLIT-2026-12-31.md) ·
+[Econ crate plan](ECON-CRATE-SPLIT-2026-12-31.md) ·
 [Scope inventory](../complete/ECON-2026-12-13-COVERAGE.csv) ·
 [Evidence by inventory row](../../../finstack-quant/econ/tests/reference/INVENTORY.md) ·
 [Latest replay](../../../finstack-quant/econ/tests/reference/2026-12-30-replay.md) ·
@@ -60,15 +60,26 @@ closes that gap.
    [goldens rules](../../../goldens/README.md), and test them in Rust, Python and
    WASM. Write the dated record in `finstack-quant/econ/tests/reference/` with the
    [fields the parity plan lists](../complete/ECON-2026-12-13-PARITY.md#what-the-inventory-measures).
+8. **New methods validate themselves.** Any plan that adds a method to `econ`
+   names its R or Python reference before coding and ships its own comparison
+   and decision record. This plan does not pick up that work later.
+
+**Scope is fixed at one revision.** This plan covers the methods exported when
+slice 2 finishes. Write that commit here when slice 2 lands. Methods added
+after it follow rule 8 and do not keep this plan open.
 
 ## Slice 1 · Delete the Julia tooling
 
-[Wave order](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md) starts S1–S3
-in Wave 0 and mapping and comparisons in Wave 1. Keep S4–S6 active through
-each source move and update `coverage.json` in that change. Replay hosts
-in Wave 4 and reconcile the inventory in Wave 5. Dependent forecast and
-network work needs passing evidence for the methods it uses. A recorded
-exception alone cannot unlock that work.
+The [master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md) puts this
+plan first. S1–S3 run in Wave 0, mapping and comparisons (S4–S6) start in
+Wave 1, and host replays and the final count (S7–S8) follow in Wave 2. `econ`
+stays one crate, so no source moves between crates. If a file does move,
+update `coverage.json` in the same change. Dependent forecast and network work
+needs passing evidence for the methods it uses. A recorded exception alone
+cannot unlock that work.
+
+Slice 2 removes public functions. Build and store the wheel for the
+[AI skills baseline](AI-SKILLS-2026-12-31.md) before slice 2 lands.
 
 Before deletion, trace each retained reference to independent evidence.
 Preserve provenance and record gaps and discrepancies. Obtain approval for
@@ -249,8 +260,9 @@ distribution.
 Present the evidence by stage and obtain an explicit decision on each
 methodology choice individually. Keep unresolved choices visible.
 
-**Done when** every exported method has a record or a stated reason for none, the
-catalogue includes Econ, and each record is accepted or lists what blocks it.
+**Done when** every method exported at the fixed revision has a record or a
+stated reason for none, the catalogue includes Econ, and each record is accepted
+or lists what blocks it.
 
 ## Slice 5 · Methods with no package comparison yet
 

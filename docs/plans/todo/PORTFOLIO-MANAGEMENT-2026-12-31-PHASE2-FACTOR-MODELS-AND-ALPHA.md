@@ -48,8 +48,12 @@ the existing hierarchical credit calibrator in
 
 1. **Per-date WLS cross-sectional regression:**
    For each date $t = 1, \dots, T$, fit:
-   $$r_t = B_t f_t + \epsilon_t$$
-   with caller-supplied positive regression weights $w_t$ (typically
+   $$r_t = B_{t-1} f_t + \epsilon_t$$
+   where $r_t$ is the return from $t-1$ to $t$ and $B_{t-1}$ holds the
+   exposures known at $t-1$. Exposures dated $t$ already contain the return
+   they are meant to explain. Take the weights below from $t-1$ as well, and
+   reject a panel whose exposures are dated after the return period starts.
+   Fit with caller-supplied positive regression weights $w_t$ (typically
    $\sqrt{\text{market cap}}$, winsorized/capped if configured). Enforce exact
    weighted sum-to-zero identifiability constraints across each declared
    industry/country dummy block ($\sum_{j \in G} W_{G,j} f_{j,t} = 0$) when an
@@ -196,18 +200,28 @@ and [`econ/src/forecast/combination.rs`](../../../finstack-quant/econ/src/foreca
    - Solves for the maximum sustainable gross leverage $L^*$ balancing a target
      annual return floor against a maximum drawdown ceiling $D_{\max}$ at
      allowable breach probability $p_{\max}$.
-   - Supports both exact Brownian hitting-time probability
-     $$P(\text{DD} \ge D) = \exp\!\left(-\frac{2 \cdot SR \cdot D}{\sigma}\right)$$
-     and Cornish–Fisher / seeded empirical block-bootstrap drawdown quantiles.
+   - $D_{\max}$ limits the fall from the running peak over a stated horizon
+     $T$. Use the maximum-drawdown distribution of Brownian motion with
+     drift over $T$ (Magdon-Ismail et al., 2004) or seeded empirical
+     block-bootstrap quantiles. Require $T$ as an input, because the
+     probability of any drawdown tends to one as the horizon grows.
+   - Report separately the probability of ever falling $D$ below the
+     starting value. For Brownian motion with positive drift it is
+     $$P\!\left(\inf_t X_t \le -D\right) = \exp\!\left(-\frac{2 \cdot SR \cdot D}{\sigma}\right).$$
+     This has no horizon and does not measure a fall from a later peak, so
+     it must not be used as the drawdown limit.
 
 ### Worked reference pins
 
 - **Idiosyncratic variance sizing (gross-1 normalized):**
   $\alpha = [0.02, 0.02]$, $\sigma_{\text{idio}} = [0.10, 0.20]$:
   raw ratios $[2.0, 0.5]$ $\Rightarrow$ weights $[0.800000, 0.200000]$.
-- **Brownian drawdown probability:**
+- **Probability of ever losing $D$ from the start:**
   $SR = 1.0$, $D = 0.10$, $\sigma = 0.05$
-  $\Rightarrow P(\text{DD} \ge 0.10) = e^{-4} = 0.0183156389$.
+  $\Rightarrow P(\inf_t X_t \le -0.10) = e^{-4} = 0.0183156389$.
+- **Maximum drawdown over a horizon:** freeze an independent value for the
+  same inputs at a stated $T$ before implementation. Prepare it outside the
+  test run from the published distribution and a separate simulation.
 
 ## Binding, schema and verification checklist
 

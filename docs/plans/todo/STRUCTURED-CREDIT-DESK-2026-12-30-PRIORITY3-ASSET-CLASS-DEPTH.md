@@ -19,6 +19,8 @@ hedging using instruments already built in `valuations/rates`.
 | Generalized deal hedges | `DealHedge::{Swap, CapFloor, XccySwap}` | `DealHedge` | `DealHedge` |
 | Multi-currency FX policy | `PoolFxPolicy` | `PoolFxPolicy` | `PoolFxPolicy` |
 | CLO CQTs & post-reinvest | `CollateralQualityTests`, `PostReinvestmentPolicy` | Matching snake_case structs | Matching camelCase / schema types |
+| Caller-table industry diversity | `AssetPool::industry_diversity_score` | `AssetPool.industry_diversity_score` | `structured_credit.industryDiversityScore` |
+| Industry diversity lookup table | `IndustryDiversityTable` | `IndustryDiversityTable` | `IndustryDiversityTable` |
 | Refi / reset / endogenous call | `RefiResetSpec`, `EndogenousCallSpec` | `RefiResetSpec`, `EndogenousCallSpec` | `RefiResetSpec`, `EndogenousCallSpec` |
 | CLO collateral haircut rules | `LongDatedObligationRule`, `CurrentPayRule`, `DeferringObligationRule` | Matching snake_case structs | Matching camelCase / schema types |
 | CMBS property balloon / splits / defeasance | `PropertyBalloonModel`, `SplitLoanSpec`, `PrepaymentPenalty::Defeasance` | Matching snake_case structs | Matching camelCase / schema types |
@@ -94,13 +96,14 @@ Interest-rate cap on `USD 100M` notional, strike `4.50%`, SOFR fixing `5.25%`,
 
 1. **Collateral Quality Tests (`CollateralQualityTests`):**
    - `max_warf`, `min_was_bp`, `wal_step_down_schedule: TriggerThreshold`,
-     `min_diversity_score` (using caller-configured `IndustryDiversityTable`
-     from `S0.3`), `min_warr`, `max_fixed_rate_pct`, `max_second_lien_pct`,
-     `maintain_or_improve: bool`.
+     `min_diversity_score` (using the caller-configured
+     `IndustryDiversityTable` in item 6), `min_warr`, `max_fixed_rate_pct`,
+     `max_second_lien_pct`, `maintain_or_improve: bool`.
    - Checked before booking replacement collateral; failures either block the
      purchase (leaving cash in principal proceeds) or admit only under
      `maintain_or_improve`.
-2. **Post-reinvestment trading (`PostReinvestmentPolicy`):**
+2. **Post-reinvestment trading (`PostReinvestmentPolicy`):** needs its own new
+   decision, because no accepted record covers buying after the window ends.
    - Permits reinvesting `unscheduled_prepayments` and `credit_risk_sale_proceeds`
      after `reinvestment_period.end` subject to maturity-no-later-than and
      rating/WAL preservation tests.
@@ -122,9 +125,56 @@ Interest-rate cap on `USD 100M` notional, strike `4.50%`, SOFR fixing `5.25%`,
 5. **Unified `InstrumentCollateral`:**
    - Preserve rating, industry, obligor, market price, purchase price and CMBS
      metadata through `InstrumentCollateral::materialize`.
-   - Allow reinvestment purchases and warehouse draws on instrument-backed
-     pools by appending replacement `PoolAsset` cohorts or cloned template
-     `TermLoan`/`Bond` instruments.
+   - **Blocked by accepted decisions.** Reinvestment purchases and warehouse
+     draws on instrument-backed pools conflict with
+     [record 10](../../decisions/financial/valuations-structured-credit/10-reinvestment-reserves-and-hedges.md)
+     item #2, which keeps the restriction on generic reinvestment, and
+     [record 08](../../decisions/financial/valuations-structured-credit/08-instrument-collateral.md)
+     item #7. Do not build this part unless the owner first approves a decision
+     that replaces both. The metadata work above does not depend on it.
+6. **Industry diversity:** add `IndustryDiversityTable`: a strictly
+   caller-supplied monotone concave piecewise-linear table of `(equivalent_units, score)` knots (validated:
+   starts at `(0.0, 0.0)`, strictly ascending `equivalent_units`, non-decreasing
+   `score`, non-increasing slopes for concavity). **Zero proprietary agency
+   tables are bundled.**
+7. Add
+   `AssetPool::industry_diversity_score(&self, table: &IndustryDiversityTable, missing_policy: MissingMetadataPolicy) -> Result<Option<IndustryDiversityReport>>`:
+   - Over positive performing assets with both `obligor_id` and `industry`,
+     aggregate obligor balances `B_o`, total identified par `P`, obligor count
+     `N_o` and average obligor par `B_bar = P / N_o`.
+   - Compute each obligor's equivalent unit score `EU_o = min(1.0, B_o / B_bar)`.
+   - Sum `EU_s = sum_{o in s} EU_o` per industry `s` in `BTreeMap` key order.
+   - Linearly interpolate each `EU_s` on `table` (holding the final knot score
+     above the maximum knot) and sum across industries.
+   - Return `{ score, industry_scores, equivalent_units_by_industry,
+     identified_par_fraction, unclassified_par_fraction }`.
+   - `MissingMetadataPolicy::{ExcludeAndReport, Error}` controls assets missing
+     `obligor_id` or `industry`.
+8. Keep this measure separate from
+   [`S0.3`](STRUCTURED-CREDIT-DESK-2026-12-30-IMMEDIATE-FIXES.md)'s
+   `effective_obligor_count` and from
+   [`G4.1`](PRACTITIONER-CREDIT-2026-12-30-GROUP4-STRUCTURED-CMBS.md)'s
+   PD-weighted `risk_weighted_diversity`.
+
+### Worked reference pins for industry diversity
+
+Synthetic illustrative caller table: `[(0.0, 0.0), (1.0, 1.0), (2.0, 1.5),
+(3.0, 2.0)]`.
+
+1. **Equal balances, concentrated industries:** 4 obligors of `25` par each
+   (`B_bar = 25`, each `EU = 1.0`): Industry A has 3 obligors (`EU = 3.0`,
+   score `2.0`), Industry B has 1 obligor (`EU = 1.0`, score `1.0`).
+   - `industry_diversity_score = 3.000000` (versus `effective_obligor_count = 4.000000`).
+2. **Unequal balances:** Industry A has `O1 = 40`, `O2 = 20`; Industry B has
+   `O3 = 20`, `O4 = 20` (total `100`, `B_bar = 25`).
+   - `EU(O1) = min(1, 40/25) = 1.0`, `EU(O2) = 0.8` → Industry A `EU = 1.8`,
+     interpolated score `1.0 + 0.8 × 0.5 = 1.400000`.
+   - `EU(O3) = 0.8`, `EU(O4) = 0.8` → Industry B `EU = 1.6`, interpolated score
+     `1.0 + 0.6 × 0.5 = 1.300000`.
+   - Total `industry_diversity_score = 2.700000`.
+
+Also cover a missing industry, partial identification, one obligor with two
+industries and an empty eligible population.
 
 ## S3.3 · CMBS property-linked balloons, A/B splits, rake bonds & defeasance
 

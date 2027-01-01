@@ -35,14 +35,13 @@ plans.
 
 ## Relationship to existing roadmaps
 
-The [master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md) places
-`PM1.1` and `PM1.2` in Wave 2. Agree on cost units, execution timing and
-financing with `BT0`. Release the constrained solver before its consumers
-`PM1.2–PM1.4`, `PM3.1`, `PM4.4`, boxed `PM4.6`, `BT2` and `PC-G5.5`.
-Wave 3 covers `PM1.3–PM1.4` and Phase 2. Require `PC-G5.1` and `PM2.1`
-before `PM2.2`. Use the current owner wherever a crate move stops.
-Wave 4 covers Phase 3 and Phase 4. Deliver simulation before capacity and
-attribution, and pacing before liquidity stress and dynamic rebalancing.
+The [master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md) puts `PM1.1`
+and `PM1.2` in Wave 2. Agree on cost units, execution timing and financing
+with `BT0`. Release the constrained solver before its consumers
+`PM1.2–PM1.4`, `PM3.1`, `PM4.4`, boxed `PM4.6`, `BT2` and `PC-G5.5`. Wave 3
+covers `PM1.3–PM1.4` and Phase 2, with `PC-G5.1` and `PM2.1` before `PM2.2`
+and M3.6 before `PM2.5`. Wave 4 covers Phases 3 and 4. Deliver simulation before capacity, attribution and dynamic rebalancing, and
+pacing before liquidity stress and dynamic rebalancing.
 
 These four phases complement — and do not duplicate — the
 [practitioner credit roadmap (Group 5)](PRACTITIONER-CREDIT-2026-12-30-GROUP5-PORTFOLIO-QUANT-TAIL.md)
@@ -55,7 +54,7 @@ extension points align as follows:
 | [`PRACTITIONER-CREDIT-2026-12-30-GROUP5-PORTFOLIO-QUANT-TAIL.md`](PRACTITIONER-CREDIT-2026-12-30-GROUP5-PORTFOLIO-QUANT-TAIL.md) (`G5.1`) | `PM2.2` | `G5.1` adds Marcenko–Pastur `denoise_covariance` / `detone_covariance` and `HRP`/`HERC`. `PM2.2` reuses MP denoising for statistical PCA factor-count selection and covariance cleaning. |
 | [`PRACTITIONER-CREDIT-2026-12-30-GROUP5-PORTFOLIO-QUANT-TAIL.md`](PRACTITIONER-CREDIT-2026-12-30-GROUP5-PORTFOLIO-QUANT-TAIL.md) (`G5.3`) | `PM1.1`, `PM2.3` | `G5.3` adds `fundamental_law_diagnostics` (TC, Effective Breadth, implied alphas, Active Share), `black_litterman` and `entropy_pooling`. `PM1.1` provides the factor-model QP/SOCP engine that consumes BL/EP expected returns; `PM2.3` adds score-to-alpha conversion and multi-horizon IC decay. |
 | [`PRACTITIONER-CREDIT-2026-12-30-GROUP5-PORTFOLIO-QUANT-TAIL.md`](PRACTITIONER-CREDIT-2026-12-30-GROUP5-PORTFOLIO-QUANT-TAIL.md) (`G5.4`) | `PM4.4`, `PM4.7` | `G5.4` adds `cma_expected_returns` and `macro_quadrant_attribution`. `PM4.4` and `PM4.7` consume CMA inputs for surplus/TPA optimization and macro-factor rebalancing analysis. |
-| [`PRACTITIONER-CREDIT-2026-12-30-GROUP5-PORTFOLIO-QUANT-TAIL.md`](PRACTITIONER-CREDIT-2026-12-30-GROUP5-PORTFOLIO-QUANT-TAIL.md) (`G5.5`) | `PM1.1` | `G5.5` adds `AllocationScheme::FractionalKelly`; its box/leverage-constrained QP projection reuses the `clarabel` solver kernel introduced in `PM1.1`. |
+| [`PRACTITIONER-CREDIT-2026-12-30-GROUP5-PORTFOLIO-QUANT-TAIL.md`](PRACTITIONER-CREDIT-2026-12-30-GROUP5-PORTFOLIO-QUANT-TAIL.md) (`G5.5`) | `PM1.1` | `G5.5` adds `portfolio::fractional_kelly` as its own entry point, because its weights need not sum to one. Its box- and leverage-constrained QP reuses the `clarabel` solver kernel introduced in `PM1.1`. |
 | [`MAUBOUSSIN-2026-12-30-PHASE3-ECON.md`](MAUBOUSSIN-2026-12-30-PHASE3-ECON.md) (`M3.6`) | `PM2.5` | `M3.6` adds historical panel `drawdown_base_rates`; `PM2.5` adds stop-loss/de-risking ladder policy evaluation and sustainable leverage sizing under drawdown ceilings. |
 | [Backtesting](BACKTESTING-ENGINE-2026-12-31.md) (`BT0–BT3`) | `PM1.1–PM1.2`, `PM3.1–PM3.3` | BT0 defines eligible events and shared execution assumptions. BT2 reuses the optimizers. PM3.1 uses return panels. PM3.2 needs replay and liquidity inputs, and PM3.3 needs holdings, factor histories and counterfactual weights. |
 
@@ -212,7 +211,7 @@ financial ADR before implementing each slice.
 | PM2.2 | Statistical PCA risk model & crowding diagnostics (`estimate_statistical_model`, `crowding_diagnostics`) | PM2.1, `G5.1` | `factor` | Rank-1 exact synthetic panel pin ($\lambda_1 = 14.0$, $D = 0$) |
 | PM2.3 | Score-to-alpha conversion & IC decay breadth (`scores_to_alphas`, `signal_decay_study`) | Review gate 3 | `features`, `econ` | $\alpha = \text{vol} \cdot IC \cdot z$ pin and AR(1) effective-breadth pin |
 | PM2.4 | Multivariate signal combining (`pls_regression`, `cca`, `combine_alpha_signals`) | Review gate 3 | `econ` | Recover synthetic latent component and MV-optimal signal weights |
-| PM2.5 | Paleologo sizing, stop-loss analysis & sustainable leverage | Review gate 3, M3.6 | `portfolio` | Idiosyncratic sizing pin and Brownian drawdown probability pin |
+| PM2.5 | Paleologo sizing, stop-loss analysis & sustainable leverage | Review gate 3, M3.6 | `portfolio` | Idiosyncratic sizing pin, probability of loss from the start, and a separate maximum-drawdown pin over a stated horizon |
 | PM3.1 | Dynamic multi-period strategy simulator (`simulate_strategy`) | PM1.1, PM1.2, Review gate 4 | `portfolio` | 1-period net-of-cost TWRR and implementation shortfall closure pin |
 | PM3.2 | Strategy capacity curve sweep (`capacity_curve`) | PM3.1 | `portfolio` | Square-root impact half-Sharpe and breakeven AUM pins |
 | PM3.3 | PM skill attribution & Effective Number of Bets (`attribute_pm_skill`, `effective_number_of_bets`) | PM3.1, Review gate 4 | `portfolio` | Zero-residual selection/sizing/timing closure, hit/slugging and ENB pins |
@@ -222,4 +221,4 @@ financial ADR before implementing each slice.
 | PM4.4 | Surplus/ALM optimization & TPA capital competition (`surplus_optimize`, `tpa_evaluate_allocation`) | PM1.1, Review gate 5 | `portfolio` | Surplus variance/vol pin and reference-portfolio active-risk decomposition |
 | PM4.5 | Whole-balance-sheet liquidity & collateral stress (`balance_sheet_liquidity`) | PM4.2, Review gate 5 | `portfolio` | Stressed LCR and surplus-headroom pin integrating `margin` + haircuts |
 | PM4.6 | FX overlay & optimal currency hedge ratio (`fx_hedge_ratio`) | PM1.1 (boxed mode), Review gate 5 | `portfolio` | Single-currency MV hedge ratio pin ($h_{\text{MV}}^* = 0.550000$) |
-| PM4.7 | Dynamic rebalancing engine & denominator effect (`simulate_rebalancing`) | PM4.2, PM4.4, Review gate 5 | `portfolio` | Corridor trigger, illiquid lockup drift and bonus-vs-cost attribution |
+| PM4.7 | Dynamic rebalancing engine & denominator effect (`simulate_rebalancing`) | PM3.1, PM4.2, PM4.4, Review gate 5 | `portfolio` | Corridor trigger, illiquid lockup drift and bonus-vs-cost attribution |

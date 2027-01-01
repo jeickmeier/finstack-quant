@@ -35,6 +35,9 @@ All names above are proposals. Every inbound wire struct uses
 
 ## G3.1 · Joint Default Analysis (JDA) probabilistic support engine
 
+**Deferred** until a caller asks for it. The
+[delivery sequence](PRACTITIONER-CREDIT-2026-12-30.md#delivery-sequence) lists what starts first.
+
 ### Specification
 
 Add `finstack-quant/models/src/credit/jda.rs` implementing closed-form JDA
@@ -82,6 +85,9 @@ audit rows in `JdaSupportReport::to_table()`.
 
 ## G3.2 · Generic Liability-Waterfall / Loss-Given-Failure (LGF) and hybrid notching
 
+**Deferred** until a caller asks for it. The
+[delivery sequence](PRACTITIONER-CREDIT-2026-12-30.md#delivery-sequence) lists what starts first.
+
 ### Specification
 
 Add `finstack-quant/models/src/credit/lgf.rs` computing resolution-perimeter
@@ -124,9 +130,10 @@ Add `scorecard_instrument_notching(report, recovery, spec)` bridging
 (per-tranche `recovery_fraction`, `rank` and structural subordination) via a
 caller-supplied:
 
-- Ordered recovery-fraction bands mapped to integer notch offsets (e.g.
-  `[0.90, 1.00] -> +2`, `[0.70, 0.90) -> +1`, `[0.30, 0.70) -> 0`,
-  `[0.10, 0.30) -> -1`, `[0.00, 0.10) -> -2`);
+- Ordered recovery-fraction bands mapped to integer notch offsets. The
+  caller supplies them, and there is no default table. Documentation and tests
+  use bands that are clearly made up, such as `[0.50, 1.00] -> +1` and
+  `[0.00, 0.50) -> -1`, so nobody mistakes them for an agency's scale;
 - Optional max up/down notch cap and scale endpoint clamping.
 
 Return an `InstrumentNotchingReport` with `to_table()` listing tranche id,

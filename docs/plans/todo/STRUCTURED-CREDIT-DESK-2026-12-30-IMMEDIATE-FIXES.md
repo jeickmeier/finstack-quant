@@ -8,7 +8,7 @@
 
 ## Objective
 
-Reconcile three concrete economic discrepancies already present in
+Reconcile four concrete economic discrepancies already present in
 `valuations/structured-credit` against accepted financial records
 [VALUATIONS-STRUCTURED-CREDIT-19](../../decisions/financial/valuations-structured-credit/19-borrowing-base-facility.md),
 [VALUATIONS-STRUCTURED-CREDIT-12](../../decisions/financial/valuations-structured-credit/12-coverage-and-cures.md)
@@ -20,10 +20,11 @@ before layering new structuring and trading features on top.
 
 Reproduce each discrepancy on the production path before changing it.
 Record independent expected values and tolerances before running regressions.
-Separate existing accepted rules from proposed fee priority, missing-data
-and diversity elections. Confirm each open election with the owner.
+Separate existing accepted rules from proposed elections on draws above
+capacity, fee priority and missing data. Confirm each open election with the owner.
 Require all three hosts to agree on cash, coverage and missing-data status.
-Keep unrelated S1–S4 features out of these corrections.
+Keep unrelated S1–S4 features out of these corrections. Ship `S0.0` first and
+on its own, because it lets a facility lend more than its borrowing base.
 
 ## Proposed public surface
 
@@ -33,12 +34,53 @@ Keep unrelated S1–S4 features out of these corrections.
 | Commitment-fee payer policy | `CommitmentFeePayer` | `CommitmentFeePayer` | `"waterfall_senior"` / `"waterfall_pari_passu_with_interest"` / `"external"` |
 | CCC missing-price policy | `CccBucketRule::missing_price_policy` | `CccBucketRule(..., missing_price_policy=...)` | `missing_price_policy` |
 | Effective obligor count | `AssetPool::effective_obligor_count` | `AssetPool.effective_obligor_count` | `structured_credit.effectiveObligorCount` |
-| Caller-table industry diversity | `AssetPool::industry_diversity_score` | `AssetPool.industry_diversity_score` | `structured_credit.industryDiversityScore` |
-| Industry diversity lookup table | `IndustryDiversityTable` | `IndustryDiversityTable` | `IndustryDiversityTable` |
 
 All names above are proposals. Inbound wire structs carry
 `#[serde(deny_unknown_fields)]` and `schemars::JsonSchema`. Existing obsolete
 paths are replaced in place with no compatibility aliases.
+
+## S0.0 · Facility draws above the borrowing base
+
+### Gap
+
+In one period
+[`apply_tranche_draws`](../../../finstack-quant/valuations/structured-credit/src/structured_credit/pricing/simulation_engine/simulate_period/step.rs)
+queues the scheduled draws and then sizes the re-advance from the tranche
+balance **before** those draws are added:
+
+`headroom = min(commitment, borrowing base) − balance`
+
+Both are then funded, so the same capacity is used twice. Scheduled draws also
+have no cap of their own.
+[`AssetBackedFacility::validate`](../../../finstack-quant/valuations/structured-credit/src/asset_backed_facility/types.rs)
+does not check them against the commitment. This conflicts with
+[VALUATIONS-STRUCTURED-CREDIT-19](../../decisions/financial/valuations-structured-credit/19-borrowing-base-facility.md)
+item #4, which limits capacity to `max(0, min(B, C) − D)` and requires it to be
+recalculated before each further draw.
+
+### Specification
+
+1. Fund draws one at a time in a fixed order: scheduled draws by date, then the
+   re-advance. Recalculate capacity from the updated balance before each one.
+2. Never fund a draw above capacity. Proposed for review: fund up to capacity
+   and report the unfunded amount with its reason. The alternative is to
+   reject the facility.
+3. Reject at construction any single scheduled draw larger than the
+   commitment. Every other case depends on repayments or the base, so the
+   simulation decides it.
+4. Report requested, funded and unfunded amounts per draw in
+   `FacilityProjection`.
+
+### Worked reference pins
+
+| Case | Drawn | Base | Commitment | Scheduled draw | Today | Required |
+| --- | ---: | ---: | ---: | ---: | --- | --- |
+| Shared capacity | 65 | 85 | 90 | 10 | 95 drawn (10 + re-advance 20) | 85 drawn (10 + re-advance 10) |
+| Above commitment | 65 | 85 | 70 | 30 | 100 drawn (30 + re-advance 5) | 70 drawn, 25 reported as unfunded |
+
+Both cases are inside the revolving period. The "Today" column comes from
+reading the code. Reproduce both cases on the
+production path before changing anything.
 
 ## S0.1 · Asset-backed facility commitment fees inside the waterfall
 
@@ -89,6 +131,9 @@ items #1, #4 and #6:
    draw, re-advance or repayment date) so undrawn capacity
    `max(0, commitment - drawn(t))` is piecewise constant on `[start, end)`.
    Stop accrual at `min(effective_revolving_end, early_amortization_date)`.
+   This needs each scheduled draw to post on its own date. The engine now posts
+   every draw in a period on the payment date, so pin 2 below cannot pass until
+   that changes. Accrue interest on the drawn balance from the same dates.
 4. Record `commitment_fee_due`, `commitment_fee_paid` and
    `commitment_fee_shortfall` in `WaterfallDistribution` and
    `FacilityProjection`. Ensure `assert_cash_conserved`
@@ -189,7 +234,7 @@ Matches
    - `CCC-1` excess slice carries at `min(0.95, 0.45, 0.50) = 0.45` (`45.00`).
    - Collateral value = `750 + 45.00 + 138.75 = 933.75`.
 
-## S0.3 · Effective obligor count and caller-configured industry diversity
+## S0.3 · Effective obligor count
 
 ### Gap
 
@@ -201,6 +246,11 @@ and omits the identified-par coverage fraction required by
 [VALUATIONS-STRUCTURED-CREDIT-02](../../decisions/financial/valuations-structured-credit/02-pool-normalization-and-statistics.md)
 item #5.
 
+This slice corrects the label and adds the coverage fraction. Industry
+diversity is a new measure, and only the collateral quality tests use it, so
+it is specified in
+[`S3.2`](STRUCTURED-CREDIT-DESK-2026-12-30-PRIORITY3-ASSET-CLASS-DEPTH.md).
+
 ### Specification
 
 1. Replace the mislabeled pure inverse-HHI helper in place with
@@ -211,56 +261,33 @@ item #5.
    - `identified_par_fraction: f64` (identified par divided by total
      outstanding par).
    - Update `PoolStats` and `pool_report` in lockstep (no alias retained).
-2. Add `IndustryDiversityTable`: a strictly caller-supplied monotone concave
-   piecewise-linear table of `(equivalent_units, score)` knots (validated:
-   starts at `(0.0, 0.0)`, strictly ascending `equivalent_units`, non-decreasing
-   `score`, non-increasing slopes for concavity). **Zero proprietary agency
-   tables are bundled.**
-3. Add
-   `AssetPool::industry_diversity_score(&self, table: &IndustryDiversityTable, missing_policy: MissingMetadataPolicy) -> Result<Option<IndustryDiversityReport>>`:
-   - Over positive performing assets with both `obligor_id` and `industry`,
-     aggregate obligor balances `B_o`, total identified par `P`, obligor count
-     `N_o` and average obligor par `B_bar = P / N_o`.
-   - Compute each obligor's equivalent unit score `EU_o = min(1.0, B_o / B_bar)`.
-   - Sum `EU_s = sum_{o in s} EU_o` per industry `s` in `BTreeMap` key order.
-   - Linearly interpolate each `EU_s` on `table` (holding the final knot score
-     above the maximum knot) and sum across industries.
-   - Return `{ score, industry_scores, equivalent_units_by_industry,
-     identified_par_fraction, unclassified_par_fraction }`.
-   - `MissingMetadataPolicy::{ExcludeAndReport, Error}` controls assets missing
-     `obligor_id` or `industry`.
-4. Keep `G4.1`
+2. Keep `G4.1`
    ([`risk_weighted_diversity`](PRACTITIONER-CREDIT-2026-12-30-GROUP4-STRUCTURED-CMBS.md))
    separate as the PD-weighted two-tier log-HHI measure.
 
 ### Worked reference pins
 
-Synthetic illustrative caller table: `[(0.0, 0.0), (1.0, 1.0), (2.0, 1.5),
-(3.0, 2.0)]`.
-
-1. **Equal balances, concentrated industries:** 4 obligors of `25` par each
-   (`B_bar = 25`, each `EU = 1.0`): Industry A has 3 obligors (`EU = 3.0`,
-   score `2.0`), Industry B has 1 obligor (`EU = 1.0`, score `1.0`).
-   - `industry_diversity_score = 3.000000` (versus `effective_obligor_count = 4.000000`).
-2. **Unequal balances:** Industry A has `O1 = 40`, `O2 = 20`; Industry B has
-   `O3 = 20`, `O4 = 20` (total `100`, `B_bar = 25`).
-   - `EU(O1) = min(1, 40/25) = 1.0`, `EU(O2) = 0.8` → Industry A `EU = 1.8`,
-     interpolated score `1.0 + 0.8 × 0.5 = 1.400000`.
-   - `EU(O3) = 0.8`, `EU(O4) = 0.8` → Industry B `EU = 1.6`, interpolated score
-     `1.0 + 0.6 × 0.5 = 1.300000`.
-   - Total `industry_diversity_score = 2.700000`.
+1. **Equal balances:** 4 obligors of `25` par each gives an effective count of
+   `4.000000` and an identified fraction of `1.0`.
+2. **Unequal balances:** obligors of `40`, `20`, `20` and `20` give
+   `1 / (0.16 + 3 × 0.04) = 3.571429`.
+3. **Partial identification:** the same pool with one `20` asset lacking an
+   obligor gives `1 / (0.25 + 2 × 0.0625) = 2.666667` over the identified par,
+   with an identified fraction of `0.80`.
 
 ### Boundary cases
 
+- S0.0 covers capacity of exactly zero, several scheduled draws in one
+  period, a base that falls below the drawn amount, and a draw in the same
+  period as a repayment.
 - S0.1 covers a live undrawn facility, a mid-period draw, shortfall,
   outside payment and a positive sub-unit draw. Report paid cash and
   unpaid claims separately and verify the production conservation report.
 - S0.2 covers overlapping discounts, tied prices, missing versus explicit
   NR, a missing required price and a fractional last bucket. A missing
   price cannot imply par without an approved contractual treatment.
-- S0.3 covers missing industry, partial identification, conflicting
-  industries for one obligor and an empty eligible population. Record the
-  denominator and the approved failure behavior.
+- S0.3 covers partial identification and an empty eligible population. Record
+  the denominator and the approved failure behavior.
 
 ## Binding, schema and verification checklist
 

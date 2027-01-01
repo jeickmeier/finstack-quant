@@ -36,6 +36,25 @@ retention (sBG / BG-NBD) and panel drawdown recovery base rates.
 All names above are proposals. Every inbound spec uses
 `#[serde(deny_unknown_fields)]` and registers its JSON Schema.
 
+### Reference for each slice
+
+Each new `econ` method needs an R or Python comparison and its own record
+under the [econ validation rules](ECON-2026-12-31-VALIDATION.md#rules) before
+release. A hand-derived pin below does not replace it. The packages are
+candidates. Confirm the version, options and estimand before coding.
+
+| Slice | Compare in R | Compare in Python |
+| --- | --- | --- |
+| M3.1 · Base rates | `survival` for survival rates, `stats::quantile` type 7 | `numpy` quantiles |
+| M3.1 · Transitions and fade | `fixest` or `sandwich` for two-way clustered errors | `giddy` for the matrix and Shorrocks index |
+| M3.2 · Updating and shrinkage | `lme4` and `performance` for variance shares | `scipy.stats` for conjugate posteriors. No package named yet for James–Stein. |
+| M3.3 · Calibration | `verification` for the Brier parts, `BINtools` for BIN | None confirmed. Diversity needs a published example. |
+| M3.4 · Tails and concentration | `poweRlaw`, `DescTools` or `ineq` | `powerlaw` |
+| M3.5 · Retention | `foretell` for sBG, `CLVTools` for BG/NBD | `pymc-marketing`, `lifetimes` |
+
+If neither language has a package, use a published table or worked example and
+say so in the record.
+
 ## M3.1 · Cross-sectional base rates and quantile transitions
 
 ### `econ::base_rates(&BaseRatesSpec)`
@@ -306,6 +325,8 @@ does not duplicate `DrawdownEpisode` extraction.
 
 - Every worked reference pin above matches in Rust, Python and WASM within
   declared tolerances.
+- Each `econ` method has a passing R or Python comparison, or a published
+  example where no package exists, and a validation record.
 - Transition matrix rows sum to 1 under compensated summation, Murphy Brier
   and Page diversity residuals are zero to machine tolerance, and seeded
   `power_law` KS bootstraps are reproducible across native and WASM.

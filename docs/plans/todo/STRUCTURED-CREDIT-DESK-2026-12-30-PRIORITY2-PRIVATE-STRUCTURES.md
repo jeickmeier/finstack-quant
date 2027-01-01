@@ -103,6 +103,23 @@ escape concentration limits silently, blocks draws/reinvestment on
 `InstrumentCollateral`, lacks ramp/takeout links, and is skipped by
 [`scenarios/src/adapters/structured_credit.rs`](../../../finstack-quant/scenarios/src/adapters/structured_credit.rs).
 
+### Decision needed first
+
+Items 1 to 3 change
+[VALUATIONS-STRUCTURED-CREDIT-19](../../decisions/financial/valuations-structured-credit/19-borrowing-base-facility.md),
+which the owner accepted on 15 November 2026. Do not start them until a
+decision that amends the record is approved.
+
+| Accepted in record 19 | Proposed here |
+| --- | --- |
+| Item #1: one senior lender claim and a residual | Several lender tranches |
+| Item #2: exact asset-class advance rule, then an authored wildcard | Advance rules chosen by rating, leverage, lien and other attributes |
+| Item #3: reduce each group cap proportionally, in the authored order. Other methods need a qualified calculation and contract terms. | Exclude assets by lowest or highest advance rate |
+
+First reconcile the current code with record 19 as it stands, starting with
+`S0.0` and `S0.1`. Item 5 (scenarios) needs no new decision. Item 4's ramp on
+instrument collateral is also blocked by records 08 and 10, as `S3.2` explains.
+
 ### Specification
 
 1. **Multi-tranche (A/B) & syndicated facility stack:**

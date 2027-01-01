@@ -166,9 +166,18 @@ releases growth capex or floors it at zero.
 - Reads an evaluated `StatementResult` plus explicit node mappings (defaulting
   to `corporate` taxonomy IDs) and an optional `wacc` (scalar or node).
 - Emits per-period and cumulative sources (`cfo`, debt issuance,
-  `equity_issuance`, asset sales) and uses (`capex`, working-capital build,
-  elected R&D, `acquisitions`, `dividends`, gross and net `share_repurchases`,
-  debt repayment) in exact `Money` with share-of-total fractions.
+  `equity_issuance`, asset sales) and uses (`capex`, `acquisitions`,
+  `dividends`, gross `share_repurchases`, debt repayment) in exact `Money`
+  with share-of-total fractions.
+- `cfo` is reported cash from operations. Working-capital changes and
+  expensed R&D are already deducted from it, so neither is a use by default.
+  If the caller asks to show one as a use, add the same amount back to `cfo`
+  and label the source as grossed up.
+- Report the change in cash as its own line: sources minus uses equals
+  `net_change_in_cash`. Report any remaining difference, such as FX on cash
+  or an unmapped row, as unexplained. Never add it to another line.
+- Show net share repurchases as a memo line. `equity_issuance` is already a
+  source, so net repurchases must not also count as a use.
 - Computes multi-horizon ROIIC (`diff(nopat_sum, h) / net_investment_sum`) for
   caller-supplied horizons `h` and **Economic Profit (EVA)**
   `EVA_t = NOPAT_t - WACC * AvgIC_t = AvgIC_t * (ROIC_t - WACC)`.
@@ -294,7 +303,9 @@ Start: `P_0 = 50`, `S_0 = 10`, `E_0 = 500`, `NetDebt_0 = 100`, `EV_0 = 600`,
 - `IntangibleFcfInvarianceCheck` reports zero discrepancy under
   `CashTaxUnchanged` on the 3-year straight-line pin and on multi-stream
   R&D + SG&A fixtures.
-- `capital_allocation_report` reconciles sources to uses in exact `Money`.
+- `capital_allocation_report` reconciles sources less uses to the change in
+  cash in exact `Money`. Turning on the working-capital or R&D view changes
+  both sides by the same amount and leaves the change in cash unchanged.
 - `buyback_wealth_transfer`, `ma_svar` and `tsr_attribution` match every pin
   above in Rust, Python and WASM.
 - `mise run rust-lint-crate` and `mise run rust-test-crate` pass for

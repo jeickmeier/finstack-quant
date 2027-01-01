@@ -190,9 +190,13 @@ Computes optimal currency hedge ratios for foreign-currency sleeves
   (using convention $r_{\text{unhedged}} \approx r_{\text{local}} + e$, where
   $h = 1$ is fully hedged and $h = 0$ is unhedged).
 - **Multi-currency GLS / mean-variance:** jointly solves
-  $h^* = \Sigma_{ee}^{-1}(\Sigma_{e,r_{\text{unhedged}}} - \frac{1}{\lambda} c_{\text{fwd}})$
-  incorporating asset–FX covariances and forward carry / cross-currency basis,
-  with optional `[0, 1]` or box constraints via `PM1.1`'s QP engine.
+  $n^* = \Sigma_{ee}^{-1}(\Sigma_{e,r_{\text{unhedged}}} - \frac{1}{\lambda} c_{\text{fwd}})$
+  incorporating asset–FX covariances and forward carry / cross-currency basis.
+  $n_k^*$ is the notional of currency $k$ sold forward, as a share of
+  portfolio value. The hedge ratio is $h_k^* = n_k^* / x_k$, where $x_k$ is
+  the portfolio's exposure to currency $k$ on the same base. Report both, and
+  return no ratio when $x_k = 0$. Apply optional `[0, 1]` or box limits to
+  $h_k$, converted to bounds on $n_k$, via `PM1.1`'s QP engine.
 
 ### Worked reference pin
 
@@ -207,8 +211,12 @@ Computes optimal currency hedge ratios for foreign-currency sleeves
 
 Evaluates policy-portfolio rebalancing mechanics (Swensen Ch. 6, Lee & Elkamhi):
 
-- **Policies:** `Calendar { interval }`, `Corridor { rel_band, abs_band }`, and
-  `TrackingErrorTrigger { max_te }`.
+- **Simulator:** run on the `PM3.1` simulator. This slice adds rebalancing
+  triggers and illiquid sleeves to it. It does not add a second NAV, cost or
+  financing loop.
+- **Policies:** `PM3.1`'s `PeriodicWeights` already covers calendar
+  rebalancing. Add `Corridor { rel_band, abs_band }` and
+  `TrackingErrorTrigger { max_te }` as further rebalancing policies.
 - **Illiquid-sleeve lockups (denominator effect):** sleeves marked illiquid
   drift passively with market returns (and optional `PM4.2` calls/distributions);
   only liquid sleeves trade to absorb drift and stay inside mandate bounds.

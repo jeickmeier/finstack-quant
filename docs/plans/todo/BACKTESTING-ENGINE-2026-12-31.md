@@ -13,7 +13,6 @@ Cross-references:
 
 - Workspace crate map and dependency direction: [`ARCHITECTURE.md`](../../../ARCHITECTURE.md)
 - Master execution order: [`MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md`](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md)
-- Assembly-boundary feature gating: [`FEATURE-FLAGS-2026-12-31.md`](FEATURE-FLAGS-2026-12-31.md)
 - Monetary, FX, rounding, and determinism contracts: [`INVARIANTS.md`](../../../INVARIANTS.md)
 - Companion return-panel simulator & PM attribution plan:
   [`PORTFOLIO-MANAGEMENT-2026-12-31-PHASE3-DYNAMIC-SIMULATION-AND-ATTRIBUTION.md`](PORTFOLIO-MANAGEMENT-2026-12-31-PHASE3-DYNAMIC-SIMULATION-AND-ATTRIBUTION.md)
@@ -60,10 +59,12 @@ a user should graduate to NautilusTrader (see
 
 ## Crate placement and reuse map
 
-The [master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md) puts
-`BT0` in Wave 2. Deliver `BT1` in Wave 3 for the approved subset after
-assembly rules are settled. Wave 4 adds `BT2` then `BT3`, requiring
-`PM1.1` and `PM1.2` for optimizer sizing.
+**Engine decided on 1 January 2027.** This engine replaces the earlier proposal
+to run NautilusTrader itself as the backtest engine. That proposal is closed.
+
+The [master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md) puts `BT0` in
+Wave 2, `BT1` for the approved subset in Wave 3, and `BT2` then `BT3` in Wave 4.
+Optimizer sizing in `BT2` requires `PM1.1` and `PM1.2`.
 
 Propose a new top-level crate **`finstack-quant/backtest`** (package
 `finstack-quant-backtest`), re-exported as `finstack_quant::backtest`, Python
@@ -73,7 +74,8 @@ It sits at the top of the workspace DAG and depends on `portfolio`,
 `scenarios`, `valuations`, `analytics`, `margin`, `models`, `features`,
 `cashflows`, and `core`. Placing it outside `portfolio` avoids inflating
 `portfolio` further and keeps `portfolio` free of dependencies on `analytics`
-and `features`. No dependency cycles are introduced.
+and `features`. No dependency cycles are introduced. The owner decides the
+placement in step 1 of the [review order](#methodology-review-order-record-in-financial-adr-before-coding).
 
 All financial logic delegates to existing canonical owners:
 
@@ -116,7 +118,9 @@ are complementary layers with a strict non-overlapping boundary:
   and margin. Review fully invested sizing including costs. Freeze common
   trade and financing examples and reconcile estimates, fills and ledger.
 - **Compatible results.** Share dated NAV, external flows, fills, returns
-  and `TableEnvelope` views for performance. `PM3.2` additionally requires
+  and `TableEnvelope` views for performance. Define `NavStep` and
+  `FillRecord` in `portfolio`, where `PM3.1` can also use them, and import
+  them here. `PM3.2` additionally requires
   replayable inputs or a fixed trade schedule plus liquidity and costs.
   `PM3.3` requires holdings, returns, factor histories and counterfactual
   weights. Reject insufficient data for the requested analysis.
@@ -180,8 +184,11 @@ result = session.finish()                                   // once after the lo
      liquidity inputs and distinct timestamped opening inputs for
      `NextOpen`. Supply opening marks, FX and execution quotes as required
      by the order. No decision at the open may read a closing value.
-   - The `ReplayTimeline` adapter requires supplied opening inputs for
-     `NextOpen`. Reject missing data and never infer an open from a close.
+   - `ReplayTimeline` holds one closing market per date and has no opening
+     prices. The adapter therefore requires opening inputs from another
+     source for `NextOpen`. Reject missing data and never infer an open from
+     a close. `BT0` decides who supplies opening prices for each eligible
+     instrument. An instrument without a source cannot use the default.
    - Strict invariant: dates must be strictly ascending (duplicate or
      out-of-order dates return `Error::InvalidInput`).
 
@@ -236,8 +243,9 @@ result = session.finish()                                   // once after the lo
      - `HedgeMetric { client_order_id, metric: MetricId, target_value, hedge_instrument_spec: InstrumentJson }`
      - `FxConvert { client_order_id, from_currency, to_currency, amount }`
    - All inbound/outbound wire structs carry `#[serde(deny_unknown_fields)]` and
-     `schemars::JsonSchema`: `FillRecord`, `CashEvent`, `LifecycleEvent`,
-     `StressSnapshot`, `StepRecord`, and `BacktestResult`.
+     `schemars::JsonSchema`: `CashEvent`, `LifecycleEvent`, `StressSnapshot`,
+     `StepRecord`, and `BacktestResult` here, and the shared `FillRecord` and
+     `NavStep` in `portfolio`.
 
 ---
 
@@ -325,8 +333,8 @@ NautilusTrader without rewriting domain logic:
 
 | Phase | Scope | Key deliverables |
 | --- | --- | --- |
-| **`BT0` · Eligibility** | Approve the first instrument and event matrix | Dated event sources, ownership, settlement and failure rules, fixed examples and shared PM cost conventions |
-| **`BT1` · Core kernel & ledger** | Fixed cash bonds and event-free spot equity | `finstack-quant/backtest` crate; `MarketFeed` + `ReplayTimeline` adapter; `Decimal` `CashLedger` + `FxSweepPolicy`; cashflow/maturity settlement; `ExecutionTiming` (`NextOpen` / `SameClose`); `FillModel` (`Mid`, `FixedBps`); `BacktestSession` (`advance`, `evaluate_stress`, `execute`, `finish`); `BacktestResult` with NAV/TWRR, `FillRecord`, `CashEvent`, `TableEnvelope`; Rust/Python/WASM bindings |
+| **`BT0` · Eligibility** | Approve the first instrument and event matrix and the source of opening prices | Dated event sources, ownership, settlement and failure rules, fixed examples and shared PM cost conventions |
+| **`BT1` · Core kernel & ledger** | Fixed cash bonds and event-free spot equity | `finstack-quant/backtest` crate; `MarketFeed` + `ReplayTimeline` adapter; `Decimal` `CashLedger` + `FxSweepPolicy`; cashflow/maturity settlement; `ExecutionTiming` (`NextOpen` / `SameClose`); `FillModel` (`Mid`, `FixedBps`); `BacktestSession` (`advance`, `evaluate_stress`, `execute`, `finish`); `FillRecord` and `NavStep` in `portfolio`; `BacktestResult` with NAV/TWRR, fills, `CashEvent`, `TableEnvelope`; Rust/Python/WASM bindings |
 | **`BT2` · `bt`-style pipeline & stress gates** | Declarative strategy execution & risk gating | `BacktestSpec`, `run_backtest`, `Step` stack (`Trigger`, `Select`, `Size`, `Rebalance`); `StressGate` (with `ScaleDown` / `RejectRiskIncreasing` / `TriggerHedgeOverlay`) + cadenced stress monitoring; `MarginGate`; `MetricLimit`; JSON schemas & full binding parity |
 | **`BT3` · Rolling, impact, books & Nautilus bridge** | Production multi-asset ergonomics | `InstrumentRollRule` parametric templates (bonds, par swaps, IMM CDS/CDX, constant-maturity options); `QuoteSpread` & `AlmgrenChriss` fill models; cash yield / short-borrow / VM accrual; multi-book strategy-of-strategies allocation; Python cookbook showing `OrderIntent` → NautilusTrader `Strategy` adapter |
 
@@ -343,7 +351,7 @@ WASM) and single params struct rule (`too_many_arguments` limit is 7).
 | Steppable session | `backtest::BacktestSession` | `backtest.BacktestSession` | `backtest.BacktestSession` |
 | Backtest specification | `backtest::BacktestSpec` | `backtest.BacktestSpec` | `BacktestSpec` (TS type) |
 | Order intent wire type | `backtest::OrderIntent` | `backtest.OrderIntent` | `OrderIntent` (TS type) |
-| Fill record wire type | `backtest::FillRecord` | `backtest.FillRecord` | `FillRecord` (TS type) |
+| Fill record wire type | `portfolio::FillRecord` | `portfolio.FillRecord` | `FillRecord` (TS type) |
 | Backtest result | `backtest::BacktestResult` | `backtest.BacktestResult` | `backtest.BacktestResult` |
 | Market snapshot feed | `backtest::MarketFeed` / `MarketSnapshot` | `backtest.MarketSnapshot` | `MarketSnapshot` (TS type) |
 | Result table exits | `to_table()` | `to_table()`, `to_arrow()`, `to_pandas()`, `to_polars()` | `toTable()` |
@@ -437,8 +445,11 @@ explicit inputs, production code only, exact independently derived outputs.
    `FxSweepPolicy` behavior (`INVARIANTS.md` §1.1 & §1.3).
 3. Confirm cashflow window semantics `(prev_date, date]`, same-day maturity
    ordering, and non-cash lifecycle event treatment.
-4. Confirm `ExecutionTiming::NextOpen` default, `FillModel` cost-deduction
-   timing, and `StressGate` nonlinear re-evaluation rule.
+4. Choose the source of opening prices for each eligible instrument, then
+   confirm the `ExecutionTiming::NextOpen` default. If no source covers the
+   first instruments, decide whether `SameClose` is acceptable as a labelled
+   assumption for `BT1`. Confirm `FillModel` cost-deduction timing and the
+   `StressGate` nonlinear re-evaluation rule.
 5. Confirm `OrderIntent` / `FillRecord` wire schema stability for the
    NautilusTrader adapter seam and shared table alignment with `PM3.1`–`PM3.3`.
 
@@ -446,11 +457,11 @@ explicit inputs, production code only, exact independently derived outputs.
 
 - Add `finstack-quant/backtest` to root `Cargo.toml` (`members` and
   `default-members`), umbrella `finstack-quant/Cargo.toml` / `src/lib.rs`, and
-  `ARCHITECTURE.md`, gated under the assembly-boundary Cargo features from
-  [`FEATURE-FLAGS-2026-12-31.md`](FEATURE-FLAGS-2026-12-31.md) without adding
-  features to leaf domain crates.
-- Register all new wire structs in `finstack-quant/backtest/src/bin/gen_schemas.rs`;
-  run `mise run gen-write && mise run gen-check`.
+  `ARCHITECTURE.md`. Add no Cargo feature for it. The
+  [feature-flag plan](FEATURE-FLAGS-2026-12-31.md) is parked.
+- Register the backtest wire structs in
+  `finstack-quant/backtest/src/bin/gen_schemas.rs`, and `FillRecord` and
+  `NavStep` in the `portfolio` generator. Then run `mise run gen-write && mise run gen-check`.
 - Update [`finstack-quant-py/parity_contract.toml`](../../../finstack-quant-py/parity_contract.toml),
   PyO3 wrappers / `.pyi` stubs, and WASM exports / JS facade in the same slice.
 - Scoped verification during implementation:

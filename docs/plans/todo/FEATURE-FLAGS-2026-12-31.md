@@ -1,19 +1,42 @@
 # Minimal feature flags by finance practitioner workflow
 
-**Status:** Proposed. Written on 31 December 2026 against `master` at
-`dbe32867c3`.
+**Status:** Parked on 1 January 2027. No slice is scheduled. Written on
+31 December 2026 against `master` at `dbe32867c3`.
 
-This plan proposes a minimal, assembly-boundary Cargo feature structure aligned
-with how finance practitioners use Finstack Quant. It does not change engine
-code. Implementation happens in the four slices below, starting with the
-umbrella crate and keeping leaf domain crates feature-free.
+This plan describes optional Cargo features on the assembly crates, so that a
+caller can build part of Finstack Quant. Nobody has asked for a partial build
+yet, and most of the proposed profiles would save little.
 
 [Master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md) ·
-[Core crate split plan](CORE-CRATE-SPLIT-2026-12-31.md) ·
-[Econ crate split plan](ECON-CRATE-SPLIT-2026-12-31.md) ·
+[Core crate plan](CORE-CRATE-SPLIT-2026-12-31.md) ·
+[Econ crate plan](ECON-CRATE-SPLIT-2026-12-31.md) ·
 [Architecture](../../../ARCHITECTURE.md) ·
 [Code standards](../../../.agents/rules/rust/code-standards.md) ·
 [Build feature alignment test](../../../scripts/tests/test_build_feature_alignment.py)
+
+## Resume condition and first scope
+
+Resume when a named Rust or WASM consumer needs a smaller build and states the
+size or build time it must reach. Until then, callers who want one domain can
+depend on its crate directly.
+
+These are the crates and lines each profile pulls in once its dependencies are
+counted:
+
+| Profile | Crates | Lines | Share of `full` |
+| --- | ---: | ---: | ---: |
+| `analytics` | 5 | 160k | 14% |
+| `econ` | 2 | 288k | 25% |
+| `pricing` | 15 | 718k | 62% |
+| `corporate` | 17 | 785k | 68% |
+| `portfolio` | 22 | 947k | 82% |
+| `full` | 26 | 1,150k | 100% |
+
+Only `analytics` and `econ` are much smaller than `full`. On resuming, build
+those two and `full`, measure them for the named consumer, and stop if they
+miss its target. Everything else below is reference material: the `pricing`,
+`corporate` and `portfolio` profiles, the valuations families in Slice 2 and
+the `arrow` feature each need their own consumer.
 
 ## Summary and motivation
 
@@ -24,12 +47,14 @@ prevents `#[cfg]` sprawl and feature-matrix drift, so feature flags should be
 introduced only where coarse-grained assembly points force consumers to compile
 or ship large subtrees they never use.
 
-Four concrete drivers justify targeted features now:
+Four possible benefits, to be checked against a real consumer:
 
 1. **WASM bundle size and cold start.** `finstack-quant-wasm` links all 17
-   domain crates plus the full JSON Schema corpus (the dev `.wasm` artifact is
-   ~234 MB). Even under `release-size` (`opt-level = "z"`) and `wasm-opt -Oz`,
-   `#[wasm_bindgen]` exports, `STANDARD`, and
+   domain crates plus the full JSON Schema corpus. The
+   [0.9.0 release](../../../changelog/0.9.0.md) measured the optimized package
+   at 36.8 MB, or 6.07 MB with Brotli. The ~234 MB `.wasm` file is a
+   development build that nobody ships. `#[wasm_bindgen]` exports, `STANDARD`
+   and
    [`finstack-quant/src/schema.rs`](../../../finstack-quant/src/schema.rs)
    retain symbols across every domain.
 2. **Rust umbrella compile time.** Depending on `finstack-quant` unconditionally
@@ -64,14 +89,13 @@ Non-test Rust LOC under `finstack-quant/` (excluding `tests/` and `benches/`):
 
 ## Relationship to sibling plans
 
-In [Wave 2](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md) use the
-[Core pilot](CORE-CRATE-SPLIT-2026-12-31.md#measurement-and-stop-rule)
-and [Econ pilot](ECON-CRATE-SPLIT-2026-12-31.md) results to choose boundaries.
-Full remains the reference build. Enable optional family profiles only
-when timed builds and packaged sizes justify their maintenance cost.
-Register [backtest](BACKTESTING-ENGINE-2026-12-31.md) with the portfolio
-and full profiles when BT1 lands. Recheck pricing and credit profile
-closure when [SC-S1.3](STRUCTURED-CREDIT-DESK-2026-12-30.md) adds covenants.
+[Core](CORE-CRATE-SPLIT-2026-12-31.md) and
+[Econ](ECON-CRATE-SPLIT-2026-12-31.md) stay whole, so features would gate
+today's crates. `full` remains the reference build. No other plan depends on
+this one. If the work resumes, register
+[backtest](BACKTESTING-ENGINE-2026-12-31.md) with the portfolio and full
+profiles once BT1 lands, and recheck the pricing and credit profiles once
+[SC-S1.3](STRUCTURED-CREDIT-DESK-2026-12-30.md) adds covenants.
 
 ## Design rules and explicit non-goals
 
@@ -158,6 +182,9 @@ consumers can build size-budgeted bundles (for example,
 `index.d.ts`, and `mise run wasm-test` anchored on `full`.
 
 ## Delivery slices
+
+None is scheduled. On resuming, run Slice 1 and Slice 3 for `analytics`, `econ`
+and `full` only, then the matching checks in Slice 4.
 
 ### Slice 1 · Umbrella crate practitioner profiles and schema gating
 

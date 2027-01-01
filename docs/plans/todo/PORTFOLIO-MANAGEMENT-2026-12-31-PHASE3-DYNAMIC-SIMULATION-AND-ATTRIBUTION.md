@@ -54,6 +54,9 @@ complementary layers with a strict non-overlapping boundary:
   annual decimal financing rates, accrual bases and rounding. Compare a
   common fixed trade and financing example across engines.
 - **Results.** Share dated NAV, flows, returns and fills for performance.
+  Define the shared row types (`NavStep`, `FillRecord`) in `portfolio`. The
+  backtest crate sits above `portfolio` and imports them. `PM3.1` cannot
+  import them from there.
   `PM3.2` also requires replayable decisions or a frozen trade schedule,
   liquidity inputs and cost assumptions. `PM3.3` needs dated holdings,
   returns, factor exposures, factor returns and counterfactual baselines.

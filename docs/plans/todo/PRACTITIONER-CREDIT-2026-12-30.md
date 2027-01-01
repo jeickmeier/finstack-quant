@@ -33,21 +33,23 @@ as follows:
 | `M3.4` `power_law` (CSN tail fitting) | `G5.5` `pot_gpd_fit` | Pairs continuous Pareto power-law MLE with Peaks-Over-Threshold GPD EVT |
 
 The [master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md#practitioner-credit-batches)
-keeps Groups 1–6 together with independent release batches. Review C1.2
-first for Wave 2. Land G1, G2, G5.1 and C1.1/C1.3 in Wave 3. Schedule
-remaining work in Wave 4 after its prerequisites. Gate numbers identify
-the owning decisions. Review them in delivery order.
+puts C1.2 in Wave 1, then G5.1, C1.3 with G1.5, and G2.1–G2.2 in Wave 2. The
+rest follow in Waves 3 and 4. G2.4, G2.5, G3.1, G3.2, G4.3, G5.2 and C5.4 are
+deferred until a caller asks. Gate numbers identify the owning decisions.
+Review them in delivery order.
 
 - [STRUCTURED-CREDIT-DESK-2026-12-30.md](STRUCTURED-CREDIT-DESK-2026-12-30.md):
-  coordinate `G4.1` with `S0.3` (`pool/analytics.rs`), `G4.2` with `S4.2`
+  coordinate `G4.1` with `S0.3` and `S3.2` (`pool/analytics.rs`), `G4.2` with `S4.2`
   (`metrics/scenario.rs`), `G4.3` as an optional input to `S3.2`/`S4.1`, and
   `G4.4`–`G4.5` with `S3.3` (CMBS and shared `RealEstatePropertyType`).
 - [PORTFOLIO-MANAGEMENT-2026-12-31.md](PORTFOLIO-MANAGEMENT-2026-12-31.md):
-  `G5.1` unblocks `PM2.2`, while `PM1.1` unblocks `G5.5` (`FractionalKelly`).
-- [CORE-CRATE-SPLIT-2026-12-31.md](CORE-CRATE-SPLIT-2026-12-31.md) and
-  [ECON-CRATE-SPLIT-2026-12-31.md](ECON-CRATE-SPLIT-2026-12-31.md): `G5.1`
-  uses Core math. G5.2, G5.4, G5.5 and C5 use the Econ modules retained
-  after the pilot. No feature depends on a specific number of crates.
+  `G5.1` unblocks `PM2.2`, while `PM1.1` unblocks `G5.5` (`fractional_kelly`).
+- `core` and `econ` each stay [one](CORE-CRATE-SPLIT-2026-12-31.md)
+  [crate](ECON-CRATE-SPLIT-2026-12-31.md). `G5.1` extends Core math. `G5.2`,
+  `G5.4`, `G5.5` and `C5` extend `econ`.
+- [ECON-2026-12-31-VALIDATION.md](ECON-2026-12-31-VALIDATION.md): every new
+  `econ` method names an R or Python reference before coding and ships its own
+  comparison and decision record.
 
 ## Strict non-proprietary methodology policy
 
@@ -151,6 +153,8 @@ cross-layer shortcuts.
   [`filters.rs`](../../../finstack-quant/econ/src/filters.rs),
   two-state regime switching in
   [`switching/regime.rs`](../../../finstack-quant/econ/src/switching/regime.rs),
+  $K$-state Markov switching in
+  [`markov/mod.rs`](../../../finstack-quant/econ/src/markov/mod.rs),
   and regime models in [`regimes/mod.rs`](../../../finstack-quant/econ/src/regimes/mod.rs).
 - `features` owns cross-sectional and time-series labeling/transform pipelines
   in [`features/src/lib.rs`](../../../finstack-quant/features/src/lib.rs).
@@ -196,8 +200,8 @@ financial ADR before implementing each slice.
    stacking, liquidation line hierarchy / DIP roll-up deduplication / § 506(b)
    collateral-cushion cap / ACT/365F XIRR, pro-forma EBITDA/synergy caps and
    minimum-cash breach semantics, and fractional/ZOIB convergence,
-   Harding–Pagan phase defaults, $K$-state `train_rows` cutoffs and
-   Frye–Jacobs vs. empirical PD–LGD modes.
+   Harding–Pagan phase defaults, the basket draw order, who pays accrued
+   interest in a refinancing, and the Frye–Jacobs correlation input.
 7. **Cross-language wire contracts and parity.** Approve exact Rust / Python /
    WASM triplets, single-struct parameter shapes, JSON schemas, table columns
    and [`parity_contract.toml`](../../../finstack-quant-py/parity_contract.toml)
@@ -238,6 +242,11 @@ financial ADR before implementing each slice.
 
 ## Delivery sequence
 
+Start with these, in order: `C1.2`, `G5.1`, `C1.3` with `G1.5`, then `G2.1` and
+`G2.2`. Rows marked *(deferred)* wait until a caller asks for them. They keep
+their specifications but should not be reviewed or built yet. The other rows
+follow in the [roadmap's order](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md#practitioner-credit-batches).
+
 | Slice | Scope | Depends on | Owning crate(s) | Release evidence |
 | --- | --- | --- | --- | --- |
 | G1.1 | `unlever_beta`, `relever_beta`, `synthetic_cost_of_debt`, `implied_erp`, `country_risk_premium` | Review gate 1 | `statements-analytics` | Hamada, CRP and Gordon implied-ERP pins |
@@ -248,28 +257,28 @@ financial ADR before implementing each slice.
 | G2.1 | `BandMode::LinearInterpolated`, open-ended outer bounds and extreme clamps on `FactorScoring::Metric` | Review gate 2 | `statements-analytics` | Exact midpoint/boundary/clamp interpolation pins |
 | G2.2 | `FactorOverride` conditional/sign-flip rules and `MissingWeightPolicy::{WithinGroup, Global}` | G2.1 | `statements-analytics` | Raw `value` preservation and within-group vs. global pins |
 | G2.3 | Template `variants`, `RatingConstraint::{Ceiling, Floor}`, indicative ranges, `execute_periods`, `scorecard_stress_delta` | G2.2 | `statements-analytics` | Variant routing, ceiling cap and stress-delta notch pins |
-| G2.4 | Composable multi-stage DAG `ScorecardPipeline` (exposure-weighted, matrix, asymmetric overlay, weak-link cap) | G2.3 | `statements-analytics` | Topological multi-stage bank/insurer synthetic DAG pin |
-| G2.5 | Opt-in `banking.json` and `insurance.json` statement taxonomies | G2.4 | `statements` | Schema/identity checks and non-overlap with `corporate.json` |
-| G3.1 | `models::credit::jda` probabilistic support uplift and sequential chaining | Review gate 3 | `models` | Exact `P(L∩H)`, `supported_pd` and geometric-mean notch pins |
-| G3.2 | `models::credit::lgf` liability-waterfall notching, regime blends and hybrid triggers | G3.1 | `models` | Runoff perimeter, 2D table and `de jure`/`de facto` blend pins |
+| G2.4 *(deferred)* | Composable multi-stage DAG `ScorecardPipeline` (exposure-weighted, matrix, asymmetric overlay, weak-link cap) | G2.3 | `statements-analytics` | Topological multi-stage bank/insurer synthetic DAG pin |
+| G2.5 *(deferred)* | Opt-in `banking.json` and `insurance.json` statement taxonomies | G2.4 | `statements` | Schema/identity checks and non-overlap with `corporate.json` |
+| G3.1 *(deferred)* | `models::credit::jda` probabilistic support uplift and sequential chaining | Review gate 3 | `models` | Exact `P(L∩H)`, `supported_pd` and geometric-mean notch pins |
+| G3.2 *(deferred)* | `models::credit::lgf` liability-waterfall notching, regime blends and hybrid triggers | G3.1 | `models` | Runoff perimeter, 2D table and `de jure`/`de facto` blend pins |
 | G3.3 | `scorecard_instrument_notching` bridge from `ScorecardReport` and `RecoveryWaterfallReport` | G2.3 | `statements-analytics` | Tranche recovery-band offset and cap pins |
 | G3.4 | `reorg_plan` (post-reorg equity, rights offering, backstop, MIP) and `recovery_waterfall_with_lme` | Review gate 3 | `statements-analytics`, `models` | Exact dilution ownership shares and post-LME delta pins |
 | G3.5 | `credit_cycle_diagnostics` (distressed ratio, OAS decomposition) and `aggregate_exceedance_curve` | Review gate 3 | `models`, `statements-analytics` | Exact EDL/LRP split and discrete AEP convolution pins |
 | G4.1 | `risk_weighted_diversity` (log-HHI `pDiv`/`sDiv`, effective tenor, rating multipliers) | Review gate 4 (coordinate with `S0.3`, `M3.4`) | `valuations/structured-credit` | Exact log-HHI, tenor and multiplier haircut pins |
 | G4.2 | `tranche_rating_scenario_grid` (timing × rate vectors, EL vs. TL, EL cushion) | G4.1 and `SC-S4.2` | `valuations/structured-credit` | Exact mean/worst EL, WAL-interpolated TL and passing grade |
-| G4.3 | `synthesize_stress_pool` deterministic covenant-compliant worst-case pool builder | G4.1 | `valuations/structured-credit` | All covenant constraints satisfied and reproducible output |
+| G4.3 *(deferred)* | `synthesize_stress_pool` deterministic covenant-compliant worst-case pool builder | G4.1 | `valuations/structured-credit` | All covenant constraints satisfied and reproducible output |
 | G4.4 | `add_cre_underwriting_metrics` / `cre_underwriting_summary` (UW NCF, value, LTV, DY, Term/Maturity DSCR) | Review gate 4, ST-R1 for templates | `statements-analytics` | Exact direct-cap, floating-cap Term DSCR and balloon DSCR |
 | G4.5 | `cmbs_proceeds_sizing` (LTV grid, adjustments, DSCR curtailment, pooling CE credit) | G4.4 (coordinate with `S3.3`) | `valuations/structured-credit` | SASB adjustment stack and 2-loan pooling CE pins |
 | G5.1 | `denoise_covariance`, `detone_covariance` and `AllocationScheme::{HierarchicalRiskParity, HierarchicalEqualRiskContribution}` | Review gate 5 | `core`, `portfolio` | MP upper-edge pin, trace preservation and 3-asset HRP pin |
-| G5.2 | `cpcv_folds`, `probability_of_backtest_overfitting`, `triple_barrier_labels`, `meta_label` | Review gate 5 | `econ`, `features` | `C(6,2)=15` splits / 5 paths, PBO logit and barrier tie pins |
+| G5.2 *(deferred)* | `cpcv_folds`, `probability_of_backtest_overfitting`, `triple_barrier_labels`, `meta_label` | Review gate 5 | `econ`, `features` | `C(6,2)=15` splits / 5 paths, PBO logit and barrier tie pins |
 | G5.3 | `fundamental_law_diagnostics`, `black_litterman`, `entropy_pooling` | Review gate 5 | `portfolio` | Active Share, 1D closed-form BL and 2-state EP pins |
 | G5.4 | `cma_expected_returns` and `macro_quadrant_attribution` | Review gate 5 | `portfolio`, `econ` | Exact equity/credit/rates component sums and quadrant stats |
-| G5.5 | `AllocationScheme::FractionalKelly`, `pot_gpd_fit`, `evt_tail_risk` | Review gate 5, `M3.4`, `PM1.1` | `portfolio`, `econ`, `analytics` | Diagonal 2-asset Kelly and closed-form GPD VaR/ES pins |
+| G5.5 | `fractional_kelly`, `pot_gpd_fit`, `evt_tail_risk` | Review gate 5, `M3.4`, `PM1.1` | `portfolio`, `econ`, `analytics` | Diagonal 2-asset Kelly and closed-form GPD VaR/ES pins |
 | G5.6 | `delta_hedge_pnl_sim` and `variance_risk_premium` | Review gate 5 | `valuations/equity`, `analytics` | Seeded hedge-slippage summary and exact IV² − RV² VRP pins |
 | C1.1 | `StatementBorrowingBaseSpec` + `cs.borrowing_base` / `cs.excess_availability` | Review gate 6 | `statements` | ABL pin (`USD 76.20` base, `USD 3.80` overadvance cure) |
-| C1.2 | `RefinancingGroupSpec` many-to-many refinancing | Review gate 6 | `statements` | Refi pin (`USD 151.00` uses, `USD 33.40` residual 2L) |
+| C1.2 | `RefinancingGroupSpec` many-to-many refinancing | Review gate 6 | `statements` | Refi pin (`USD 151.00` uses, `USD 33.40` residual 2L), with accrued interest and `new_money` cases |
 | C1.3 | `corporate.json` + `fin_credit.json` credit items & metrics | Review gate 6, `M2.1` | `statements` | Alias uniqueness and `fin.cfads` / `ebitdar` pins |
-| C2.1 | `covenant_capacity` (grower, ratio debt, builder, leakage DAG) | Review gate 6 | `statements-analytics` | `USD 220.00` 1L capacity and `USD 80.00` leakage pins |
+| C2.1 | `covenant_capacity` (grower, ratio debt, builder, leakage DAG) | Review gate 6 | `statements-analytics` | `USD 220.00` (ratio first) and `USD 120.00` (free-and-clear first) 1L capacity and `USD 80.00` leakage pins |
 | C2.2 | `test_incurrence_action` pro-forma tester | `C2.1` | `statements-analytics` | Basket draw order, pass/fail and headroom pins |
 | C3.1 | `liquidation_valuation` + `ValuationInput::Liquidation` | Review gate 6 | `statements-analytics` | Liquidation pin (`USD 123.00` gross, `USD 110.00` net) |
 | C3.2 | `distressed_return_analysis` (DIP, § 506(b), `G3.4` exit XIRR) | `C3.1`, `G3.4` | `statements-analytics` | MOIC `1.40x`, ACT/365F IRR `25.17%` (547d) pin |
@@ -278,8 +287,8 @@ financial ADR before implementing each slice.
 | C4.3 | `liquidity_runway` cash/revolver burn bridge | Review gate 6, `C1.1` (optional) | `statements-analytics` | Q3 min-cash breach, Q4 zero-liquidity pin |
 | C5.1 | `fractional_response` and `beta_regression` / ZOIB | Review gate 6 | `econ` | Constant-only `beta_0 = 0.0` and ZOIB `E[y] = 0.55` pins |
 | C5.2 | `cycle_dating` (BBQ/BB turning points & concordance) | Review gate 6 | `econ` | Triangular wave peaks/troughs and concordance pins |
-| C5.3 | `markov_switching` ($K$-state Gaussian + `train_rows`) | Review gate 6 | `econ` | 3-state expected durations `[10.0, 5.0, 4.0]` pin |
-| C5.4 | `pd_lgd_cycle` (Frye–Jacobs & empirical probit) | Review gate 6 | `econ` | Frye–Jacobs `cLGD = 0.5553291335` at `cDR = 0.10` pin |
+| C5.3 | AIC and BIC on the existing `markov_switching` | Review gate 6 | `econ` | Match `statsmodels` or `MSwM` on a fixed series |
+| C5.4 *(deferred)* | `frye_jacobs_lgd` and the `pd_lgd_cycle` probit regression | Review gate 6 | `models`, `econ` | `cLGD` at `cDR = 0.10` for `rho = 0` and `0.15`, checked against the paper |
 
 ## Common acceptance criteria for every public slice
 

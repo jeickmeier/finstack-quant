@@ -33,7 +33,7 @@ Apache-2.0, and natively supports zero, nonnegative, second-order and 3D power
 cones.
 
 This solver kernel is also the natural backend for box- and leverage-constrained
-`AllocationScheme::FractionalKelly` in
+`portfolio::fractional_kelly` in
 [`PRACTITIONER-CREDIT-2026-12-30-GROUP5-PORTFOLIO-QUANT-TAIL.md`](PRACTITIONER-CREDIT-2026-12-30-GROUP5-PORTFOLIO-QUANT-TAIL.md)
 (`G5.5`) and `surplus_optimize` in [Phase 4](PORTFOLIO-MANAGEMENT-2026-12-31-PHASE4-TPA-AND-ENDOWMENT.md)
 (`PM4.4`).

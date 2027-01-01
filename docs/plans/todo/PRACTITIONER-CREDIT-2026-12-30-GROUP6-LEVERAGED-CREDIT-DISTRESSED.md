@@ -9,8 +9,8 @@
 
 ## Objective
 
-Extend `statements`, `statements-analytics`, and the selected `econ`
-crates with the remaining quantitative gaps from Michael A. Gatto, *The Credit
+Extend `statements`, `statements-analytics`, `econ` and `models` with the
+remaining quantitative gaps from Michael A. Gatto, *The Credit
 Investor's Handbook: Leveraged Loans, High Yield Bonds, and Distressed Debt*
 (Wiley Finance, 2023): dynamic ABL borrowing bases and many-to-many refinancing
 (`C1`), incurrence covenants and leakage DAGs (`C2`), liquidation floors,
@@ -33,9 +33,11 @@ Cross-references:
   regression and PD–LGD cycle coupling.
 - **C1.2** supplies the only refinancing contract to
   [statement roll-forward](STATEMENTS-LLM-WORKFLOW-AND-ROLLFORWARD-2026-12-31.md)
-  R3. Land it in Wave 2. C1.1 and C1.3 follow in Wave 3. C2–C5 run in
-  Wave 4 under the [master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md).
-  Use the selected [Econ owner](ECON-CRATE-SPLIT-2026-12-31.md) for C5.
+  R3, so it runs first, in Wave 1 of the
+  [master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md). C1.3 follows in
+  Wave 2, C1.1 in Wave 3 and C2–C5 in Wave 4. C5 goes into the existing
+  [`econ` crate](ECON-CRATE-SPLIT-2026-12-31.md), except the Frye–Jacobs
+  formula in C5.4.
 
 ## Proposed public surface
 
@@ -53,8 +55,9 @@ Cross-references:
 | Fractional-response QMLE | `econ::fractional_response` | `econ.fractional_response` | `econ.fractionalResponse` |
 | Beta / ZOIB regression | `econ::beta_regression` | `econ.beta_regression` | `econ.betaRegression` |
 | Turning-point cycle dating | `econ::cycle_dating` | `econ.cycle_dating` | `econ.cycleDating` |
-| $K$-state Markov switching | `econ::markov_switching` | `econ.markov_switching` | `econ.markovSwitching` |
-| PD–LGD cycle coupling | `econ::pd_lgd_cycle` | `econ.pd_lgd_cycle` | `econ.pdLgdCycle` |
+| AIC and BIC on $K$-state Markov switching | fields on the existing `econ::markov_switching` result | same | same |
+| Frye–Jacobs LGD *(deferred)* | `models::credit::lgd::frye_jacobs_lgd` | `models.credit.lgd.frye_jacobs_lgd` | `models.credit.lgd.fryeJacobsLgd` |
+| PD–LGD probit regression *(deferred)* | `econ::pd_lgd_cycle` | `econ.pd_lgd_cycle` | `econ.pdLgdCycle` |
 
 All names above are proposals. Every inbound wire struct carries
 `#[serde(deny_unknown_fields)]` and `schemars::JsonSchema`.
@@ -126,8 +129,14 @@ layers:
   or non-execution. R3 must consume that result atomically. A forecast
   crossing the cutoff alone gives no evidence that the group executed.
 - `retires`: non-empty list of unique existing facility/bond IDs retired on the
-  refinancing date (principal + contractual call/make-whole premium + accrued
-  interest).
+  refinancing date. The new debt pays their principal and contractual
+  call/make-whole premium.
+- Keep today's rule for accrued interest: the company pays it from its own
+  cash. It is not part of the amount refinanced, so it does not change the size
+  of a residual tranche. Report it per retired tranche.
+- Keep the existing `new_money`: an optional amount raised above principal and
+  premium that joins the period's cash pool. Add it to the uses when sizing the
+  residual tranche.
 - `replacements`: ordered list of `RefinancingAllocationSpec` entries, each
   naming a replacement instrument ID, OID/issue price fraction, upfront fee
   fraction, and sizing mode (`Fixed { amount }` or `Residual { max_amount }`).
@@ -150,6 +159,10 @@ layers:
   `USD 40.00` max at par with zero fees:
   - New 2L issued = `151.00 - 117.60 = USD 33.40`
   - `uncovered = USD 0.00`
+- With accrued interest of `USD 2.00` on the TLB, the New 2L is still
+  `USD 33.40`, and the company pays the `USD 2.00` from its own cash.
+- With `new_money = USD 5.00`, uses are `USD 156.00`, the New 2L is
+  `USD 38.40` and `USD 5.00` joins the cash pool.
 
 ### C1.3 · Credit taxonomy and `fin.*` metrics
 
@@ -226,8 +239,13 @@ Add a new module under `statements-analytics/src/analysis/credit/`:
   = `USD 20.00` (net basis → net 1L debt = `USD 330.00`):
   - Free-and-clear grower `max(USD 75.00, 1.0 * USD 100.00)` = `USD 100.00`.
   - Ratio 1L net leverage cap `4.5x`: `4.5 * 100.00 - 330.00 = USD 120.00`.
-  - Stacked incremental 1L capacity (free-and-clear tested independently of
-    ratio prong) = `USD 220.00`.
+  - Stacked incremental 1L capacity depends on the draw order:
+    - Ratio basket first, then free-and-clear: `120.00 + 100.00 = USD 220.00`.
+      The ratio test runs before the free-and-clear debt exists.
+    - Free-and-clear first: net 1L debt becomes `USD 430.00`, which leaves
+      `4.5 * 100.00 - 430.00 = USD 20.00` of ratio capacity, so the total is
+      `USD 120.00`.
+  - The caller states the order, and the report shows it beside the result.
 - Builder basket: `starter = USD 25.00`, `cni_fraction = 0.50`, positive CNI
   sum `USD 40.00 + USD 30.00 = USD 70.00` (contribution `USD 35.00`), prior
   usage `USD 10.00` → remaining builder capacity = `USD 50.00`.
@@ -238,8 +256,9 @@ Add a new module under `statements-analytics/src/analysis/credit/`:
 
 - Accepts `IncurrenceAction` (`IssueDebt`, `RestrictedPayment`, or
   `AssetTransfer`) with currency-checked amount, target scope, and explicit
-  basket draw order (optional auto-order: free-and-clear before ratio, or
-  caller-specified order).
+  basket draw order. Require the order, with no automatic default, because it
+  changes the answer. Use the same order as the `C2.1` report it is compared
+  with.
 - Returns `IncurrenceTestResult` with `passed: bool`, pro-forma leverage/FCCR,
   exact per-basket draw breakdown, remaining headroom, and reason when
   indeterminate or rejected.
@@ -429,43 +448,56 @@ Part Three (distressed recovery distributions) inside `finstack-quant-econ`.
   contraction duration `4`, self-concordance `1.000000`, negated-series
   concordance `0.000000`.
 
-### C5.3 · `markov_switching(y, spec)`
+### C5.3 · AIC and BIC for `markov_switching`
 
-- General $K$-state ($K \ge 2$) Gaussian Markov-switching model extending
-  two-state [`switching::regime`](../../../finstack-quant/econ/src/switching/regime.rs)
-  with state-specific means/variances and optional switching AR terms.
-- EM estimation via Hamilton filter and Kim smoother; canonical state ordering
-  (sorted ascending by state mean to avoid label switching); explicit
-  `train_rows` cutoff keeping filtered probabilities strictly real-time.
-- Report transition matrix `P`, implied expected phase durations
-  `1 / (1 - P_kk)`, filtered and smoothed state probabilities, log-likelihood,
-  and AIC/BIC.
+- The model already exists.
+  [`econ::markov_switching`](../../../finstack-quant/econ/src/markov/mod.rs)
+  has $K$ states, switching variances and AR terms, a `train_rows` cutoff,
+  states sorted by mean, expected durations, filtered and smoothed
+  probabilities and the log-likelihood, in Rust, Python and WASM. Do not build
+  a second one.
+- Add AIC and BIC to its result, so that a caller can choose the number of
+  states. State the parameter count, including transition probabilities, and
+  the number of observations used.
+- Warn in the documentation that the usual likelihood-ratio test between
+  different numbers of states does not apply.
 
-**Worked reference pin:**
+**Reference.** Compare with `statsmodels` `MarkovRegression` or R `MSwM` on a
+fixed series, after matching their parameter counts.
 
-- 3-state transition diagonal `P_kk = [0.90, 0.80, 0.75]` → expected durations
-  `[10.0, 5.0, 4.0]` periods.
+### C5.4 · PD–LGD coupling
 
-### C5.4 · `pd_lgd_cycle(spec)`
+**Deferred** until a caller asks for it.
 
-- Supports two explicit modes:
-  - **Frye–Jacobs (2012) analytical:** calibrate `k = Phi^-1(PD_base) - Phi^-1(PD_base * ELGD_base)`
-    and map any stressed conditional default rate `cDR` in `(0, 1)` to
-    `cLGD(cDR) = Phi(Phi^-1(cDR) - k) / cDR`.
-  - **Empirical probit regression:** regress probit-transformed period-average
+- Two separate functions, because one is a closed-form credit formula and the
+  other is an estimator:
+  - **Frye–Jacobs (2012) in `models`:** add it beside the other methods in
+    [`downturn.rs`](../../../finstack-quant/models/src/credit/lgd/downturn.rs),
+    whose documentation says the model is not implemented. Take the asset
+    correlation `rho` as a required input and calibrate
+    `k = (Phi^-1(PD_base) - Phi^-1(PD_base * ELGD_base)) / sqrt(1 - rho)`.
+    Map any stressed conditional default rate `cDR` in `(0, 1)` to
+    `cLGD(cDR) = Phi(Phi^-1(cDR) - k) / cDR`. The `sqrt(1 - rho)` term was
+    derived for this plan. Check it against the paper before coding.
+  - **Probit regression in `econ` (`pd_lgd_cycle`):** regress probit-transformed period-average
     `LGD_t` on probit `DR_t` and optional macro cycle factors using Core OLS,
     returning estimated correlation/sensitivity and stress-grid predictions.
 - Reject non-positive/unit PDs or LGDs outside `(0, 1)` in probit transforms.
 
 **Worked reference pin (Frye–Jacobs):**
 
-- `PD_base = 0.02`, `ELGD_base = 0.45`:
+- `PD_base = 0.02`, `ELGD_base = 0.45`, stressed `cDR = 0.10`:
   - `Phi^-1(0.02) = -2.0537489106`
   - `Phi^-1(0.009) = -2.3656181269`
-  - `k = 0.3118692162`
-- At stressed `cDR = 0.10` (`Phi^-1(0.10) = -1.2815515655`):
-  - `Phi(-1.5934207818) = 0.0555329133`
-  - `cLGD = 0.5553291335` (`55.53%`)
+  - `Phi^-1(0.10) = -1.2815515655`
+
+| `rho` | `k` | `cLGD` at `cDR = 0.10` |
+| ---: | ---: | ---: |
+| 0.00 | 0.3118692162 | 0.5553291335 |
+| 0.15 | 0.3382696593 | 0.5263534277 |
+
+The `rho = 0.15` row depends on the formula above. Replace both rows with
+published values if the paper gives any.
 
 ## Binding, schema and verification checklist
 
@@ -474,7 +506,7 @@ Review order (Gate 6), shared cross-cutting contracts, delivery sequence
 [PRACTITIONER-CREDIT-2026-12-30.md](PRACTITIONER-CREDIT-2026-12-30.md).
 
 - Register every new wire type in the owning crate's schema registry
-  (`statements`, `statements-analytics`, and the selected Econ package), run
+  (`statements`, `statements-analytics`, `econ` and `models`), run
   `mise run gen-write && mise run gen-check`, and update
   [`parity_contract.toml`](../../../finstack-quant-py/parity_contract.toml), PyO3
   wrappers / `.pyi` stubs and WASM exports / JS facades in the same slice.

@@ -123,11 +123,12 @@ implementing each affected slice.
 ## Delivery sequence
 
 > **Cross-roadmap sequencing** ([master roadmap](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md)):
-> Wave 2 delivers M2.1 before PC-C1.3 and PC-G1.3–G1.5, M1.1 → M1.2,
-> M3.4 before PC-G5.5 and M3.6 before PM2.5. Align HHI with PC-G4.1/G4.5.
-> Wave 3 completes M1 and M2 after the accounting and valuation decisions.
-> In Wave 4 place M3.1–M3.3 and M3.5 in the Econ owners selected by the
-> [pilot](ECON-CRATE-SPLIT-2026-12-31.md). ST-R1 precedes new templates.
+> Wave 1 delivers M2.1 with ST-R1, because both edit `corporate.json` and
+> PC-C1.3 and PC-G1.5 need its accounts. Wave 3 delivers M1.1 → M1.2 → M1.3 and
+> M1.4, M2.2–M2.4 (M1.4 before M2.4), M3.4 before PC-G5.5, and M3.6 before
+> PM2.5. Wave 4 delivers M3.1–M3.3 and M3.5. ST-R1 precedes new templates. Align
+> HHI with PC-G4.1 and PC-G4.5. All of Phase 3 that belongs in `econ` goes into the existing
+> [`econ` crate](ECON-CRATE-SPLIT-2026-12-31.md).
 
 | Slice | Scope | Depends on | Owning crate(s) | Release evidence |
 | --- | --- | --- | --- | --- |

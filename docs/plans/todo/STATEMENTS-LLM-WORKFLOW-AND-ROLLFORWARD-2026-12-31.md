@@ -76,10 +76,10 @@ profile (omitting optional `capital_structure`).
 
 ## Delivery order and architectural rules
 
-In [Wave 2](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md), coordinate
-R1 taxonomy work with M2.1 and deliver R2 after AI-S2. In Wave 3,
+In [Wave 1](MASTER-IMPLEMENTATION-ROADMAP-2026-12-31.md), coordinate
+R1 taxonomy work with M2.1 and deliver R2 after AI-S2. In Wave 2,
 R3 requires [PC-C1.2](PRACTITIONER-CREDIT-2026-12-30-GROUP6-LEVERAGED-CREDIT-DISTRESSED.md)
-and precedes R4. Land R5 in Wave 4 before AI-S7b.
+and precedes R4. R5 follows R4, before AI-S7b.
 
 | Slice | Owning crates | Depends on | Primary deliverable |
 | --- | --- | --- | --- |
@@ -113,7 +113,7 @@ Cross-cutting rules for every slice:
 
 ## R1 · Timeline evolution, taxonomy persistence, and forecast-overlay templates
 
-R1 can start independently in Wave 2. Coordinate taxonomy changes with M2.1.
+R1 can start independently in Wave 1. Coordinate taxonomy changes with M2.1.
 
 **Owning files:**
 
@@ -379,9 +379,9 @@ pub enum YtdPolicy {
     /// Keep YTD figures on sibling `.ytd` nodes only (current behavior).
     #[default]
     KeepSeparate,
-    /// For flow rows reported only on `.ytd`, derive discrete period figures
-    /// within the same calendar/fiscal year when prior YTD or prior discrete
-    /// periods are complete. Record `meta["source"]["derived_from_ytd"] = true`.
+    /// For each period of a flow row that has a `.ytd` figure and no discrete
+    /// figure, derive the discrete figure within the same calendar/fiscal year
+    /// when prior YTD or prior discrete periods are complete. Record `meta["source"]["derived_from_ytd"] = true`.
     DeriveDiscrete,
 }
 
@@ -405,8 +405,6 @@ pub enum RefinancingRollPolicy {
     Reject,
     /// Remove only confirmed unexecuted groups, recording their IDs.
     DropUnexecutedWithWarning,
-    /// (caller must record executed debt on `debt_instruments` explicitly).
-    DropPastWithWarning,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -460,13 +458,19 @@ Key behavioral contracts:
    point-in-time replay), custom user formulas, attached `ForecastSpec`s,
    `where` clauses, and `CapitalStructureSpec`. Merge only new-period
    observations and policy-approved restatements; stamp new/restated cells
-   Keep immutable prior model and mapping snapshots addressable by their
-   source IDs. AcceptLatest creates a new vintage. Record effective period,
-   prior and new availability dates, plus both source IDs for changed
-   cells. A replay before publication selects the earlier vintage.
-   Derived quarterly data becomes available only when all inputs are
-   available. Reject incompatible fiscal windows or restatement bases.
-   with the new filing's `available_on`.
+   with the new filing's `available_on`. Derived quarterly data becomes
+   available only when all its inputs are available. Reject incompatible
+   fiscal windows or restatement bases.
+
+   **Old vintages.** A node holds
+   [one value and one availability date per period](../../../finstack-quant/statements/src/types/node.rs),
+   so `AcceptLatest` replaces the earlier figure in the new model. The earlier
+   figure lives on in the prior model and mapping, which the roll-forward
+   never changes. The caller keeps those two JSON documents, named by their
+   source IDs. The engine stores nothing. `RestatementReport` records the
+   effective period, both availability dates and both source IDs for each
+   changed cell, which tells the caller which model to open. To replay a date
+   before the restatement was published, evaluate the prior model.
 2. **Row continuity across filing epochs (solves the missing-cell sum trap).**
    Today, if multiple `src.*` rows sum into one item (`cogs = -src.a - src.b`),
    a missing cell in *either* row makes the entire item unavailable for that
@@ -483,8 +487,11 @@ Key behavioral contracts:
      genuinely missing cells as zero. Handled via epoch-scoped expressions
      (see Open Design Decisions for `period_ge` vs. epoch-aware evaluation).
 3. **YTD-to-discrete quarterly de-cumulation (`YtdPolicy::DeriveDiscrete`).**
-   For flow rows reported only in `.ytd` columns within the model's
-   `PeriodCalendar`:
+   Decide period by period, not row by row. Many filers report discrete
+   quarters in their first three reports and only the full year in the annual
+   report, so one row can need this for the fourth quarter alone. Within the
+   model's `PeriodCalendar`, for each flow period that has a `.ytd` figure and
+   no discrete figure:
    - First period of the fiscal year: `discrete[P1] = ytd[P1]`.
    - Later period `Pk` of the same fiscal year:
      `discrete[Pk] = ytd[Pk] - ytd[P{k-1}]` (or
@@ -537,11 +544,15 @@ Key behavioral contracts:
 - A 9M YTD-only cash flow column derives `2025Q3` discrete `cfo` and `capex`
   under `DeriveDiscrete` and leaves `2025Q3` empty with a warning when `2025Q2`
   YTD/discrete is absent.
+- Revenue with reported discrete figures for `2025Q1..Q3` and only a full-year
+  figure for 2025 derives `2025Q4` and leaves the three reported quarters
+  unchanged. Its availability date is that of the annual report.
 - Cover pinned starts and curve shifts, plus a two-retirement, two-issue
   group immediately before, on and after the new forecast start. Verify
   an executed group cannot fund twice, and an unresolved group leaves the
-  prior snapshot intact. Replay both sides of a restatement publication
-  and verify unchanged pre-publication values and missingness.
+  prior snapshot intact. Replay both sides of a restatement publication,
+  using the kept prior model before it and the rolled model after it. Verify
+  unchanged pre-publication values and missingness.
 
 ---
 
@@ -651,20 +662,18 @@ pub struct RollForwardVarianceSpec {
 - [finstack-quant/statements/src/source/table.rs](../../../finstack-quant/statements/src/source/table.rs)
 - [finstack-quant/statements/src/source/markdown.rs](../../../finstack-quant/statements/src/source/markdown.rs)
 - New notebook under `finstack-quant-py/examples/notebooks/04_statement_modeling/`
-- [AI-SKILLS-2026-12-31.md](AI-SKILLS-2026-12-31.md) (`T11`–`T12` task additions when Wave 4–5 runs)
+- [AI-SKILLS-2026-12-31.md](AI-SKILLS-2026-12-31.md) (`T11`–`T12` task additions when R5 runs)
 
 ### Proposed API and contract
 
 1. **Optional-property pruning (`omit_fields`) on `"skeleton"`.** Plug
-   `omit_fields: Option<&[&str]>` into the shared `core/schema`
-   `SchemaViewOptions` pipeline built in Wave 1 with UI-U1b
-   ([AI-CONTROLLABILITY](AI-CONTROLLABILITY-2026-12-31.md) `S1` +
-   [UI presentation contracts](UI-CONTRACT-LAYER-2026-12-31.md) `U1`, reusing
-   its `$defs` GC and tree walker — no duplicate pruner) so callers using Path B
+   `omit_fields: Option<&[&str]>` into the `SchemaViewOptions` pipeline that
+   [AI-CONTROLLABILITY](AI-CONTROLLABILITY-2026-12-31.md) `S1` builds in
+   `core/src/schema`, reusing its `$defs` GC and tree walker, so callers using Path B
    (direct `FinancialModelSpec` authoring without debt schedules) can request
    `schema.get("financial_model_spec.schema.json", profile="skeleton", omit_fields=["capital_structure"])`
-   and drop the schema from **504 KB** (249 `$defs`) to **<20 KB**,
-   complementing `U3`'s `x-finstack-subform` on `capital_structure`.
+   and drop the debt definitions from a **504 KB** schema (249 `$defs`). Set the
+   target size from the S1 prototype.
 2. **Parser caption & page metadata on `SourceSection`.** Add optional,
    informational-only fields on
    [`SourceSection`](../../../finstack-quant/statements/src/source/table.rs):
@@ -702,8 +711,8 @@ pub struct RollForwardVarianceSpec {
 ### Exit criteria
 
 - `financial_model_spec.schema.json` rendered with `profile = "skeleton"` and
-  `omit_fields = ["capital_structure"]` is under 20 KB and rejected by
-  `ValidatorCache` as a validation root.
+  `omit_fields = ["capital_structure"]` meets the size set from the AI-S1
+  prototype and is rejected by `ValidatorCache` as a validation root.
 - `SourceTable::from_markdown` captures `($ in thousands)` on `caption` in
   [source_to_standard.ipynb](../../../finstack-quant-py/examples/notebooks/04_statement_modeling/source_to_standard.ipynb)'s
   fixture without altering any parsed cell or mapping behavior.

@@ -1,35 +1,56 @@
 # Master implementation roadmap and parallelization plan
 
-**Proposed · Revised 1 January 2027.** The 16 initiatives cover 36 supporting
-plans plus this roadmap. Waves give the earliest delivery window. Start each
-slice when its own prerequisites and decisions are ready. Independent work
-can proceed when a slice is blocked.
+**Proposed · Revised 1 January 2027.** The 17 initiatives cover 37 supporting
+plans plus this roadmap. Five waves set the order of work. A short
+[waiting list](#waiting-list) holds research, blocked and on-hold items.
+
+## How work is chosen
+
+1. **Keep at most four slices in progress,** and three where possible. Every
+   slice needs the owner to review a financial choice, a public contract or
+   both, and that review is the bottleneck. Starting more work only makes a
+   longer queue.
+2. **Finish what is accepted before extending it.** Many accepted financial
+   records are not yet reconciled with the code. Before a slice extends an
+   area, close or explicitly postpone that area's open items in the
+   [methodology follow-ups](../../decisions/financial/FOLLOW_UPS.md).
+3. **Use cases are confirmed.** On 1 January 2027 the owner confirmed use cases
+   for portfolio management, backtesting and the other feature plans, so they
+   have waves below. A slice still starts only when its dependencies are
+   finished, its area meets rule 2 and a place is free under rule 1. An item on
+   the waiting list also needs the condition shown there.
+4. **Crate splits are minimal unless justified.** `core` and `econ` each stay one
+   crate. Each crate plan says what would justify an extraction.
+
+Waves give the order of starting. Within a wave, work that shares no files can
+run at the same time, and a blocked slice does not hold up the others.
 
 ## Complete plan index
 
-Use the prefix and local ID in cross-plan references. For example, `SC-S1.3`
-is a trigger, `PC-C1.2` is refinancing and `SHAP-C1` is a statement bridge.
-Keep already unique IDs such as `PM1.1`, `BT1` and `M2.1`. Each owning
+Use the prefix and local ID in every cross-plan reference. For example,
+`SC-S1.3` is a trigger, `PC-C1.2` is refinancing and `SHAP-C1` is a statement
+bridge. Keep already unique IDs such as `PM1.1`, `BT1` and `M2.1`. Each owning
 plan defines its local IDs, scope and acceptance evidence.
 
-| Prefix | Initiative | Waves | Plans |
+| Prefix | Initiative | When | Plans |
 | --- | --- | --- | --- |
-| `CORE` | **Core crate split** | 0–2 | [CORE-CRATE-SPLIT-2026-12-31.md](CORE-CRATE-SPLIT-2026-12-31.md) |
-| `EV` | **Econ validation & de-bloat** | 0–5 | [ECON-2026-12-31-VALIDATION.md](ECON-2026-12-31-VALIDATION.md) |
-| `ECON` | **Econ crate split** | 1–2 | [ECON-CRATE-SPLIT-2026-12-31.md](ECON-CRATE-SPLIT-2026-12-31.md) |
-| `FLAGS` | **Feature flags** | 2 | [FEATURE-FLAGS-2026-12-31.md](FEATURE-FLAGS-2026-12-31.md) |
-| `AI` | **AI controllability** | 1–5 | [AI-CONTROLLABILITY-2026-12-31.md](AI-CONTROLLABILITY-2026-12-31.md) |
-| `SKILL` | **AI skills & evals** | 0, 2 | [AI-SKILLS-2026-12-31.md](AI-SKILLS-2026-12-31.md) |
-| `ST` | **Statements LLM workflow & roll-forward** | 2–4 | [STATEMENTS-LLM-WORKFLOW-AND-ROLLFORWARD-2026-12-31.md](STATEMENTS-LLM-WORKFLOW-AND-ROLLFORWARD-2026-12-31.md) |
-| `BT` | **Backtesting engine** | 2–4 | [BACKTESTING-ENGINE-2026-12-31.md](BACKTESTING-ENGINE-2026-12-31.md) |
-| `PM` | **Portfolio management** | 2–4 | [PORTFOLIO-MANAGEMENT-2026-12-31.md](PORTFOLIO-MANAGEMENT-2026-12-31.md) · [Phase 1: Convex opt](PORTFOLIO-MANAGEMENT-2026-12-31-PHASE1-CONVEX-OPTIMIZATION.md) · [Phase 2: Factor & alpha](PORTFOLIO-MANAGEMENT-2026-12-31-PHASE2-FACTOR-MODELS-AND-ALPHA.md) · [Phase 3: Sim & attribution](PORTFOLIO-MANAGEMENT-2026-12-31-PHASE3-DYNAMIC-SIMULATION-AND-ATTRIBUTION.md) · [Phase 4: TPA & endowment](PORTFOLIO-MANAGEMENT-2026-12-31-PHASE4-TPA-AND-ENDOWMENT.md) |
-| `SC` | **Structured credit desk** | 0, 2–4 | [STRUCTURED-CREDIT-DESK-2026-12-30.md](STRUCTURED-CREDIT-DESK-2026-12-30.md) · [S0: Immediate fixes](STRUCTURED-CREDIT-DESK-2026-12-30-IMMEDIATE-FIXES.md) · [S1: Custom waterfalls](STRUCTURED-CREDIT-DESK-2026-12-30-PRIORITY1-CUSTOM-WATERFALLS.md) · [S2: Private structures](STRUCTURED-CREDIT-DESK-2026-12-30-PRIORITY2-PRIVATE-STRUCTURES.md) · [S3: Asset-class depth](STRUCTURED-CREDIT-DESK-2026-12-30-PRIORITY3-ASSET-CLASS-DEPTH.md) · [S4: Desk workflows](STRUCTURED-CREDIT-DESK-2026-12-30-PRIORITY4-DESK-WORKFLOWS.md) |
-| `PC` | **Practitioner & leveraged credit** | 2–4 | [PRACTITIONER-CREDIT-2026-12-30.md](PRACTITIONER-CREDIT-2026-12-30.md) · [Group 1: Valuation & forensic](PRACTITIONER-CREDIT-2026-12-30-GROUP1-VALUATION-FORENSIC.md) · [Group 2: Scorecards](PRACTITIONER-CREDIT-2026-12-30-GROUP2-SCORECARDS.md) · [Group 3: Notching & distressed](PRACTITIONER-CREDIT-2026-12-30-GROUP3-CREDIT-NOTCHING-DISTRESSED.md) · [Group 4: Structured & CMBS](PRACTITIONER-CREDIT-2026-12-30-GROUP4-STRUCTURED-CMBS.md) · [Group 5: Portfolio, quant & tail](PRACTITIONER-CREDIT-2026-12-30-GROUP5-PORTFOLIO-QUANT-TAIL.md) · [Group 6: Leveraged credit & distressed](PRACTITIONER-CREDIT-2026-12-30-GROUP6-LEVERAGED-CREDIT-DISTRESSED.md) |
-| `M` | **Mauboussin** | 2–4 | [MAUBOUSSIN-2026-12-30.md](MAUBOUSSIN-2026-12-30.md) · [Phase 1: Valuation](MAUBOUSSIN-2026-12-30-PHASE1-VALUATION.md) · [Phase 2: Accounting](MAUBOUSSIN-2026-12-30-PHASE2-ACCOUNTING.md) · [Phase 3: Econ](MAUBOUSSIN-2026-12-30-PHASE3-ECON.md) |
-| `SHAP` | **Shapley & SHAP** | 3–5 | [SHAPLEY-2026-12-30.md](SHAPLEY-2026-12-30.md) · [Predictions (P1–P7)](SHAPLEY-2026-12-30-PREDICTIONS.md) · [Changes (C1–C7)](SHAPLEY-2026-12-30-CHANGES.md) |
-| `NET` | **Financial networks & early warning** | 5 | [ECON-2026-12-29-FINANCIAL-NETWORKS-AND-EARLY-WARNING.md](ECON-2026-12-29-FINANCIAL-NETWORKS-AND-EARLY-WARNING.md) |
-| `PAIR` | **Pairs & baskets** | 4–5 | [ECON-2026-12-29-PAIRS-AND-BASKETS.md](ECON-2026-12-29-PAIRS-AND-BASKETS.md) |
-| `UI` | **UI contract layer** | 1–5 | [UI-CONTRACT-LAYER-2026-12-31.md](UI-CONTRACT-LAYER-2026-12-31.md) |
+| `SC` | **Structured credit desk** | S0 in Wave 0. S1, S2.5 and S4.2 in Wave 3. Rest in Wave 4. | [STRUCTURED-CREDIT-DESK-2026-12-30.md](STRUCTURED-CREDIT-DESK-2026-12-30.md) · [S0: Immediate fixes](STRUCTURED-CREDIT-DESK-2026-12-30-IMMEDIATE-FIXES.md) · [S1: Custom waterfalls](STRUCTURED-CREDIT-DESK-2026-12-30-PRIORITY1-CUSTOM-WATERFALLS.md) · [S2: Private structures](STRUCTURED-CREDIT-DESK-2026-12-30-PRIORITY2-PRIVATE-STRUCTURES.md) · [S3: Asset-class depth](STRUCTURED-CREDIT-DESK-2026-12-30-PRIORITY3-ASSET-CLASS-DEPTH.md) · [S4: Desk workflows](STRUCTURED-CREDIT-DESK-2026-12-30-PRIORITY4-DESK-WORKFLOWS.md) |
+| `EV` | **Econ validation & de-bloat** | Waves 0–2 | [ECON-2026-12-31-VALIDATION.md](ECON-2026-12-31-VALIDATION.md) |
+| `SKILL` | **AI skills & evals** | E0/E1 in Wave 0. Rest in Wave 2. | [AI-SKILLS-2026-12-31.md](AI-SKILLS-2026-12-31.md) |
+| `UI` | **UI contract layer** | U1a and U1b in Wave 1. Rest on hold. | [UI-CONTRACT-LAYER-2026-12-31.md](UI-CONTRACT-LAYER-2026-12-31.md) |
+| `AI` | **AI controllability** | S1–S3 and S7a in Wave 1. Rest waiting. | [AI-CONTROLLABILITY-2026-12-31.md](AI-CONTROLLABILITY-2026-12-31.md) |
+| `PC` | **Practitioner & leveraged credit** | C1.2 in Wave 1, first group in Wave 2. Rest in Waves 3–4. | [PRACTITIONER-CREDIT-2026-12-30.md](PRACTITIONER-CREDIT-2026-12-30.md) · [Group 1: Valuation & forensic](PRACTITIONER-CREDIT-2026-12-30-GROUP1-VALUATION-FORENSIC.md) · [Group 2: Scorecards](PRACTITIONER-CREDIT-2026-12-30-GROUP2-SCORECARDS.md) · [Group 3: Notching & distressed](PRACTITIONER-CREDIT-2026-12-30-GROUP3-CREDIT-NOTCHING-DISTRESSED.md) · [Group 4: Structured & CMBS](PRACTITIONER-CREDIT-2026-12-30-GROUP4-STRUCTURED-CMBS.md) · [Group 5: Portfolio, quant & tail](PRACTITIONER-CREDIT-2026-12-30-GROUP5-PORTFOLIO-QUANT-TAIL.md) · [Group 6: Leveraged credit & distressed](PRACTITIONER-CREDIT-2026-12-30-GROUP6-LEVERAGED-CREDIT-DISTRESSED.md) |
+| `ST` | **Statements LLM workflow & roll-forward** | Waves 1–2 | [STATEMENTS-LLM-WORKFLOW-AND-ROLLFORWARD-2026-12-31.md](STATEMENTS-LLM-WORKFLOW-AND-ROLLFORWARD-2026-12-31.md) |
+| `M` | **Mauboussin** | M2.1 in Wave 1. Rest in Waves 3–4. | [MAUBOUSSIN-2026-12-30.md](MAUBOUSSIN-2026-12-30.md) · [Phase 1: Valuation](MAUBOUSSIN-2026-12-30-PHASE1-VALUATION.md) · [Phase 2: Accounting](MAUBOUSSIN-2026-12-30-PHASE2-ACCOUNTING.md) · [Phase 3: Econ](MAUBOUSSIN-2026-12-30-PHASE3-ECON.md) |
+| `PM` | **Portfolio management** | Waves 2–4 | [PORTFOLIO-MANAGEMENT-2026-12-31.md](PORTFOLIO-MANAGEMENT-2026-12-31.md) · [Phase 1: Convex opt](PORTFOLIO-MANAGEMENT-2026-12-31-PHASE1-CONVEX-OPTIMIZATION.md) · [Phase 2: Factor & alpha](PORTFOLIO-MANAGEMENT-2026-12-31-PHASE2-FACTOR-MODELS-AND-ALPHA.md) · [Phase 3: Sim & attribution](PORTFOLIO-MANAGEMENT-2026-12-31-PHASE3-DYNAMIC-SIMULATION-AND-ATTRIBUTION.md) · [Phase 4: TPA & endowment](PORTFOLIO-MANAGEMENT-2026-12-31-PHASE4-TPA-AND-ENDOWMENT.md) |
+| `BT` | **Backtesting engine** | Waves 2–4 | [BACKTESTING-ENGINE-2026-12-31.md](BACKTESTING-ENGINE-2026-12-31.md) |
+| `SHAP` | **Shapley & SHAP** | Waves 3–4 | [SHAPLEY-2026-12-30.md](SHAPLEY-2026-12-30.md) · [Predictions (SHAP-P1–P7)](SHAPLEY-2026-12-30-PREDICTIONS.md) · [Changes (SHAP-C1–C7)](SHAPLEY-2026-12-30-CHANGES.md) |
+| `NET` | **Financial networks & early warning** | Research, no date | [ECON-2026-12-29-FINANCIAL-NETWORKS-AND-EARLY-WARNING.md](ECON-2026-12-29-FINANCIAL-NETWORKS-AND-EARLY-WARNING.md) |
+| `PAIR` | **Pairs & baskets** | Research, no date | [ECON-2026-12-29-PAIRS-AND-BASKETS.md](ECON-2026-12-29-PAIRS-AND-BASKETS.md) |
+| `VENDOR` | **Vendor reconciliation** | Blocked on vendor evidence | [VENDOR-RECONCILIATION-REMAINDER.md](VENDOR-RECONCILIATION-REMAINDER.md) |
+| `CORE` | **Core crate plan** | No split planned | [CORE-CRATE-SPLIT-2026-12-31.md](CORE-CRATE-SPLIT-2026-12-31.md) |
+| `ECON` | **Econ crate plan** | No split planned | [ECON-CRATE-SPLIT-2026-12-31.md](ECON-CRATE-SPLIT-2026-12-31.md) |
+| `FLAGS` | **Feature flags** | Parked | [FEATURE-FLAGS-2026-12-31.md](FEATURE-FLAGS-2026-12-31.md) |
 
 ## Approval and evidence
 
@@ -47,117 +68,127 @@ cases supported by independent evidence. Record parity separately.
 
 ## Wave 0 · Correctness and baselines
 
-- **`SC-S0.1–S0.3`.** Reconcile commitment fees, excess-CCC carrying values
-  and obligor reporting against records 19, 12 and 02. Review Gate 1 choices
-  individually and start with production regressions for the known gaps.
-- **`EV-S1–S3`.** Preserve independent evidence before removing Julia tooling,
-  retire the approved non-estimator surface and pin both manual runners.
-  Inventory surviving methods and retain both Stage 9 discrepancies.
-- **Core and Econ.** Collect [build baselines](CORE-CRATE-SPLIT-2026-12-31.md#measurement-and-stop-rule)
-  before each pilot. Rebaseline after deletions to isolate extraction savings.
-- **`SKILL-E0/E1`.** Pilot isolation and cost, obtain a run budget and freeze
-  the unmodified wheel and tasks before AI changes.
+1. **`SC-S0.0`, before anything else.** A facility can now lend more than its
+   borrowing base or commitment, because a scheduled draw and a re-advance can
+   use the same capacity.
+2. **`SC-S0.1–S0.3`.** Reconcile commitment fees, excess-CCC carrying values
+   and obligor reporting against structured-credit records 19, 12 and 02.
+   Review the Gate 1 choices individually and start with production regressions
+   for the known gaps.
+3. **`SKILL-E0/E1`.** Pilot isolation and cost and obtain a run budget. Build
+   and store the unmodified wheel **before `EV-S2` deletes public functions**,
+   then run the baseline tasks on it.
+4. **`EV-S1–S3`.** Preserve independent evidence before removing Julia tooling,
+   delete the approved non-estimator functions and pin both manual runners.
+   Keep both stage 9 discrepancies on record.
 
-## Wave 1 · Foundations
+## Wave 1 · Shared contracts
 
-1. Pilot `CORE-S1` (base and math) and `ECON-S1` (IO after `EV-S2`).
-   Measure them separately. Further splits depend on measured results.
-2. Settle schema ownership first. Deliver `UI-U1a` units, table metadata
-   and inventory. Then deliver `UI-U1b` codec and views with `AI-S1`.
-   `AI-S2` diagnostics and U1a precede `AI-S3` preflight.
-3. Ship `AI-S7a` discovery against the live registry and prove `UI-U1c`
-   with one complete chart workflow.
-4. Run `EV-S4` mapping and begin `EV-S5/S6` comparisons. Keep method IDs
-   stable through source moves. Repeat affected comparisons in every wave.
+1. **`PC-C1.2` grouped refinancing,** after its Gate 6 decision. `ST-R3` needs
+   it.
+2. **`UI-U1a` units, references and inventory.** Then `AI-S1` with `UI-U1b`.
+   `AI-S2` can start at once. `AI-S3` needs `AI-S2` and `UI-U1a`. `AI-S7a`
+   follows `AI-S1` and `AI-S3`.
+3. **`ST-R1` with `M2.1`,** because both edit `corporate.json`. Settle the
+   aliases and accounting identities in Mauboussin Gate 2 first. `ST-R2`
+   follows `AI-S2`.
+4. **`EV-S4` mapping,** then start the `EV-S5/S6` comparisons. Repeat a
+   comparison whenever its method changes.
 
-## Wave 2 · Shared contracts
+## Wave 2 · First usable workflows
 
-| Work | Order and release conditions |
-| --- | --- |
-| Builds and packaging | Apply justified `CORE-S2–S5` and `ECON-S2–S5` moves in dependency order. Complete `FLAGS-S1–S4` against the chosen layout. Prove reduced packages through the public facade. |
-| Optimization | Review PM Gate 1. Deliver `PM1.1` constrained optimization, then `PM1.2` cost and horizon conventions. Agree on execution lag, financing and result columns with the backtest owner. |
-| Statements and credit | Resolve `M2.1` aliases and accounting identities before corporate metrics. Coordinate `ST-R1` with `M2.1` and deliver `ST-R2` after `AI-S2`. Deliver `PC-C1.2` after its Gate 6 decision, before `ST-R3`. |
-| Equity and statistics | Review Mauboussin Gates 1, 2 and 5. Deliver `M1.1` → `M1.2`, plus `M3.4` and `M3.6`. |
-| Structured credit | After `SC-S0` and Gate 5 review, deliver `SC-S4.2` scenario execution. Qualify `SC-S2.5` separately in margin after Gate 3 regulatory review. |
-| Backtest | Close `BT0` instrument eligibility, timing and settlement decisions before the ledger API. |
-| AI | Run `SKILL-E2` against the frozen tasks, then `SKILL-K1/K2` under the keep rule. Deliver `AI-S4` at the selected Econ owner and `AI-S5` work limits for simulations. |
+1. **Statements.** `ST-R3` → `ST-R4` → `ST-R5`. Test grouped refinancing across
+   the cutoff and replay earlier vintages.
+2. **Practitioner credit, first group.** `PC-G5.1`, then `PC-C1.3` with
+   `PC-G1.5`, then `PC-G2.1` → `PC-G2.2`.
+3. **Skills.** `SKILL-E2` on the same frozen tasks, then `SKILL-K1` → `SKILL-K2`
+   under the keep rule.
+4. **Econ.** Finish `EV-S5/S6`, then `EV-S7` host and release replays. Close
+   `EV-S8` by reconciling all 338 inventory rows.
+5. **Trading groundwork.** Start these early in the wave, because the trading work
+   in Waves 3 and 4 depends on them.
+   - `BT0`: eligible instruments and events, the source of opening prices,
+     settlement and failure rules.
+   - PM1.1, the constrained optimizer, after PM Gate 1. Then PM1.2. Agree on
+     cost units, execution lag, financing and result columns with `BT0`.
 
-## Wave 3 · First usable workflows
+## Wave 3 · Trading, valuation and deal foundations
 
-- **Trading.** Deliver `BT1` on eligible instruments. Run `PM1.3` and `PM1.4`
-  after the optimizer, then `PM2.1–PM2.5` under Gates 2–3. `PC-G5.1` and
-  `PM2.1` precede `PM2.2`.
-- **Statements.** Deliver `ST-R3` → `ST-R4` after `ST-R1/R2` and `PC-C1.2`.
-  Test grouped refinancing across the cutoff and replay prior vintages.
-  Coordinate `AI-S6` receipts with the settled results.
-- **Corporate analysis.** Finish `M1.3/M1.4` and `M2.2–M2.4` after the
-  relevant decisions. Land `M1.4` before `M2.4`. Deliver the credit
-  foundations and scorecard batches below.
-- **Structured credit.** Deliver `SC-S1.1–S1.6` after Gate 2, serializing
-  waterfall edits. Complete conditions, schedules, accounts and split
-  interest before dependent deals.
-- **Explanations.** Release `SHAP-A1` with `SHAP-P1` after population and
-  eligibility review. Measure latency, memory and prediction overhead
-  on the borrower workflow before generalizing.
+1. **Trading.** `BT1` on the instruments approved in `BT0`. PM1.3 and PM1.4.
+   M3.6, then PM2.1–PM2.5 under PM Gates 2 and 3. PM2.2 needs `PC-G5.1` and
+   PM2.1, and PM2.5 needs M3.6.
+2. **Valuation and accounting.** M1.1 → M1.2 → M1.3 and M1.4. M2.2 and M2.3,
+   then M2.4 after M1.4. M3.4. Practitioner credit `PC-G1.1–G1.4`, `PC-G2.3`
+   and `PC-C1.1`.
+3. **Structured credit.** `SC-S4.2` scenario execution after Gate 5, then
+   `SC-S1.1–S1.6` after Gate 2. Serialize waterfall edits. `SC-S2.5` is
+   independent and has its own regulatory review.
+4. **Explanations.** `SHAP-A1` with `SHAP-P1`, after the population and
+   eligibility review. Measure latency and memory before generalizing.
 
 ## Wave 4 · Advanced analytics
 
-- **Portfolio.** After Gates 4–5 and qualified optimization, deliver
-  `PM3.1` → `PM3.2`, `PM3.3` and Phase 4. Pacing precedes liquidity
-  stress. Pacing and surplus optimization precede rebalancing. Deliver
-  `BT2` → `BT3` with explicit cost and timing reconciliation.
-- **Credit.** Complete the remaining credit batches, `SC-S2.1–S2.4`,
-  `SC-S3` and `SC-S4.1/S4.3–S4.5` under Gates 3–5.
-- **Econometrics.** Deliver `M3.1–M3.3` and `M3.5`. `PAIR-1` precedes
-  `PAIR-2` after `PC-G5.1/G5.5`. `PAIR-3` has its own stopping-policy
-  decision. All three end at targets and diagnostics.
-- **Explanations.** Extend qualified adapters to `SHAP-P2–P6`. Deliver
-  `SHAP-A2` with `SHAP-P4` before A3 sampling. Require P3 for credit
-  probabilities and applicable Econ evidence for P6. For changes, A2 → C1
-  → C2–C6, with C3 before C4. Resolve dated cash, carry and FX first.
-- **Reporting.** Deliver `ST-R5` and start `UI-U2–U5` for stabilized
-  domains after the chart pilot. Run `EV-S7` browser and release replays
-  against a named revision and repeat after material changes.
+1. **Portfolio and backtesting.** PM3.1 → PM3.2 and PM3.3. PM4.1–PM4.6, with
+   PM4.2 before PM4.5. PM4.7 needs PM3.1, PM4.2 and PM4.4. `BT2` → `BT3`, where
+   `BT2` needs PM1.1 and PM1.2.
+2. **Structured credit.** `SC-S2.1–S2.4`, `SC-S3`, `SC-S4.1` and
+   `SC-S4.3–S4.5`. `SC-S2.2` needs a decision that amends record 19.
+   `SC-S3.2` needs a new decision for buying after the reinvestment window.
+3. **Practitioner credit.** The Wave 4 [batches](#practitioner-credit-batches).
+4. **Statistics.** M3.1–M3.3 and M3.5. Name the R or Python reference for each
+   new `econ` method first.
+5. **Explanations.** `SHAP-P2–P6`. `SHAP-A2` with `SHAP-P4`, before `SHAP-A3`.
+   `SHAP-P3` for credit probabilities. Then `SHAP-A2` → `SHAP-C1` →
+   `SHAP-C2–C6`, with C3 before C4. `SHAP-C7` is last and needs A3, C3, C4 and
+   the relevant structured-credit engines.
 
-## Wave 5 · Research and convergence
+## Waiting list
 
-1. Freeze `NET-9.15` events and baseline forecasts after the relevant Econ
-   evidence passes. Run 9.10 → 9.11, 9.12, 9.13 and 9.14 independently,
-   then evaluate incremental value on the frozen holdout. Keep new research
-   outside the 338-row inventory. Review optional `PAIR-4–6` separately.
-2. Admit `SHAP-C7` only after C3, C4, A3 and the relevant structured-credit
-   engines qualify. Require demonstrated demand and independent evidence
-   before `SHAP-P7` research extensions.
-3. Finish `UI-U2–U5` on the live domain set. Build `UI-U6` from the registry
-   after `AI-S7a`, then generate `AI-S7b` documentation from the manifest.
-4. Close `EV-S8` by reconciling all 338 inventory rows. Publish comparison,
-   exception, removal and outstanding qualification counts separately.
+These items keep their specifications and have no date, for the reason shown.
+
+| Initiative | Waiting slices | Starts when |
+| --- | --- | --- |
+| `AI` | S5, S6, S7b | A caller needs them. S7b also needs `AI-S7a` and `ST-R5`. |
+| `SHAP` | P7 | Demand and independent evidence are shown for that extension. |
+| `UI` | U1c, U2–U6 | The React application needs one. |
+| `NET` | 9.10–9.15 | Research. Its API signatures are written and its R or Python reference is named. The 9.15 baseline comes first. |
+| `PAIR` | PAIR-1 to PAIR-6 | Research. The same two conditions as `NET`. PAIR-1 before PAIR-2, which also needs `PC-G5.1` and `PC-G5.5`. PAIR-3 has its own decision. |
+| `VENDOR` | B1, B2, C1, S1 | The vendor evidence for it arrives. Record new baselines first. |
+| `CORE`, `ECON` | One candidate each | The gain in its plan is measured and the owner approves. |
+| `FLAGS` | All | A named consumer needs a smaller build. |
+
+**Deferred until a caller asks:** `AI-S4`, `PC-G2.4`, `PC-G2.5`, `PC-G3.1`,
+`PC-G3.2`, `PC-G4.3`, `PC-G5.2` and `PC-C5.4`. Do not review or build these.
 
 ## Practitioner credit batches
 
-Keep one initiative and all 40 slices. Apply the dependencies and individual
-review gates in the [credit plan](PRACTITIONER-CREDIT-2026-12-30.md#delivery-sequence).
+Apply the dependencies and individual review gates in the
+[credit plan](PRACTITIONER-CREDIT-2026-12-30.md#delivery-sequence).
 
-| Wave | Batch | Order within practitioner credit |
+| Status | Batch | Order within practitioner credit |
 | --- | --- | --- |
-| 2 | Refinancing | C1.2 before statement roll-forward |
-| 3 | Foundations | G5.1 first for Factor. G1.1 → G1.2 after M1.1. G1.3–G1.5 and C1.3 after M2.1. C1.1 before the optional C4.3 hook. |
-| 3 | Scorecards | G2.1 → G2.2 → G2.3 → G2.4 → G2.5 |
-| 4 | Support and distress | G3.1 → G3.2, G2.3 → G3.3, G3.4 and C3.1 → C3.2, plus G3.5 |
-| 4 | Structured and CRE | G4.1 → G4.2 and G4.3, G4.4 → G4.5 |
-| 4 | Allocation and tails | G5.2–G5.6, with M3.4 and PM1.1 before G5.5 |
-| 4 | Leveraged credit | C2.1 → C2.2, C4.1–C4.3 and C5.1–C5.4 |
+| Wave 1 | Refinancing | `PC-C1.2` before statement roll-forward |
+| Wave 2 | First group | `PC-G5.1`. Then `PC-C1.3` with `PC-G1.5`, after M2.1. Then `PC-G2.1` → `PC-G2.2`. |
+| Wave 3 | Valuation and accounting | `PC-G1.1` → `PC-G1.2` after M1.1. `PC-G1.3` and `PC-G1.4` after M2.1. |
+| Wave 3 | Scorecards and borrowing base | `PC-G2.3`. `PC-C1.1` before the optional `PC-C4.3` hook. |
+| Wave 4 | Notching | `PC-G3.3` after `PC-G2.3` |
+| Wave 4 | Distress | `PC-G3.4` and `PC-C3.1` → `PC-C3.2`. `PC-G3.5` is independent. |
+| Wave 4 | Structured and CRE | `PC-G4.1` → `PC-G4.2` after `SC-S4.2`. `PC-G4.4` → `PC-G4.5`. |
+| Wave 4 | Allocation and tails | `PC-G5.3`, `PC-G5.4`, `PC-G5.6`. `PC-G5.5` after M3.4 and PM1.1. |
+| Wave 4 | Leveraged credit | `PC-C2.1` → `PC-C2.2`. `PC-C4.1–C4.3` and `PC-C5.1–C5.3`. |
+| Deferred | Seven slices | Listed above |
 
 ## Shared ownership and integration
 
 | Owner | Boundary and required order |
 | --- | --- |
 | Core math | Own covariance, PCA and conditioning primitives. Keep estimation with Factor and allocation with Portfolio. Reuse solver libraries without a valuations → portfolio dependency. |
-| Models liquidity | Own cost units and impact calculations for PM1.2, PM3 and BT. Keep strategy decisions and cash postings with their callers. |
+| Models liquidity | Own cost units and impact calculations for PM1.2, PM3.1 and `BT`. Keep strategy decisions and cash postings with their callers. |
 | Statements | Serialize `corporate.json` and `fin_*.json` edits after M2.1. `ST-R1` precedes M2.2, M3.5 and `PC-G4.4` template work. |
-| Structured credit | `SC-S4.2` supplies scenario execution to `PC-G4.2` and precedes S3.2, S4.1 and S4.3. S1.3 precedes S2.4, S3.2 and S3.4. Coordinate optional `PC-G4.3` stress pools with S3.2/S4.1 and `PC-G4.4/G4.5` with S3.3 property inputs. |
-| Portfolio | Serialize `PC-G5.1/G5.5` allocation edits. Group shared-deal pricing in `SC-S4.4`. Valuations Core owns the curve-pair metric identifier. |
-| Schema and hosts | Serialize registry, codec and generated files. Keep approved semantic annotations in canonical schemas. Authoring views never validate caller payloads. |
+| Structured credit | `SC-S4.2` supplies scenario execution to `PC-G4.2` and precedes `SC-S3.2`, `SC-S4.1` and `SC-S4.3`. `SC-S1.3` precedes `SC-S2.4`, `SC-S3.2` and `SC-S3.4`. Coordinate `PC-G4.4` and `PC-G4.5` with the property inputs in `SC-S3.3`. |
+| Portfolio | Own the dated NAV and fill row types that PM3.1 and `BT` share. Serialize edits to `allocation/`. `PC-G5.5` Kelly sizing is a separate entry point. Group shared-deal pricing in `SC-S4.4`. Valuations Core owns the curve-pair metric identifier. |
+| Econ | Every method added after `EV-S2` names an R or Python reference before coding and ships its own comparison and decision record. |
+| Schema and hosts | Keep the schema code in `core`. Serialize registry, codec and generated files. Keep approved semantic annotations in canonical schemas. Authoring views never validate caller payloads. |
 | Information cutoffs | Each domain records observation time, first availability, vintage and decision cutoff. Appending later data must leave archived decisions unchanged. |
 
 ## Verification per slice
