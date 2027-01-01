@@ -196,18 +196,32 @@ def call_bond_builder_with_typed_accrual_in_a_schedule() -> None:
     accrual = CashFlowAccrual("2025-01-01", "2025-04-01", DayCount.ACT_360, DayCountContext())
     builder = Bond.builder()
     assert (
-        builder.custom_cashflows({
-            "flows": [
-                {
-                    "date": "2025-04-01",
-                    "amount": Money(25, "USD"),
-                    "kind": "fixed",
-                    "accrual_factor": 0.25,
-                    "accrual": accrual,
-                }
-            ],
-            "meta": CashFlowMeta(representation="contractual"),
-            "opening": None,
+        builder.cashflow_spec({
+            "custom": {
+                "schedule": {
+                    "flows": [
+                        {
+                            "date": "2025-04-01",
+                            "amount": Money(25, "USD"),
+                            "kind": "fixed",
+                            "accrual_factor": 0.25,
+                            "accrual": accrual,
+                        }
+                    ],
+                    "meta": CashFlowMeta(representation="contractual"),
+                    "opening": None,
+                },
+                "conventions": {
+                    "frequency": {"count": 3, "unit": "months"},
+                    "day_count": DayCount.ACT_360,
+                    "business_day_convention": "following",
+                    "calendar_id": "weekends_only",
+                    "stub": "none",
+                    "grid": "natural",
+                    "payment_lag_days": 0,
+                    "adjust_accrual_dates": False,
+                },
+            }
         })
         is builder
     )
@@ -591,7 +605,27 @@ def call_attribute_portfolio_pnl_with_a_config_and_its_dict() -> None:
 
 
 def call_bermudan_calibration_with_each_date_form() -> None:
-    swaption = BermudanSwaption.example()
+    swaption = (
+        BermudanSwaption
+        .example()
+        .to_builder()
+        .instrument_pricing_overrides({
+            "model_config": {
+                "lmm_bermudan": {
+                    "displacement": 0.0,
+                    "loading_profile": "linear_two_factor_v1",
+                    "train_groups": 64,
+                    "price_groups": 64,
+                    "seed": "42",
+                    "antithetic": True,
+                    "min_steps_between_events": 2,
+                    "basis_degree": 2,
+                    "oos_lsmc": True,
+                }
+            }
+        })
+        .build()
+    )
     for as_of in ("2025-01-01", datetime.date(2025, 1, 1)):
         # The empty market has no curve, which is found out only after `as_of` has been read.
         with contextlib.suppress(KeyError):

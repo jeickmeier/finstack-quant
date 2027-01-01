@@ -96,18 +96,19 @@ test('metrics attribution reports gross carry and a separate funding overlay', (
       }),
     (error) => error.kind === 'validation' && /unknown variant/.test(error.message)
   );
-  // USD 1,018,250.696060391 dirty DCF. Ten remaining semiannual
-  // coupons, 5% OIS, 3% repo. Under Rec 02, settlement carry uses the 3% repo
-  // curve from June 17 to June 18 (5.07121740151% yield).
-  // The payment dates follow USNY. No intervening cash. Allow a cent.
+  // USD 1,018,250.696060391 dirty DCF. Ten remaining semiannual coupons,
+  // 5% OIS, 3% repo. Under Rec 02 & Wave 13A #26 (`horizon_constant_yield_value`),
+  // settlement on USNY skips Juneteenth (2025-06-19 -> 2025-06-20), splitting
+  // the unchanged USD 139.50 gross carry into constant-yield pull_to_par and
+  // roll_down. Allow a cent.
   const detail = result.carry_detail;
   for (const [money, expected] of [
     [result.total_pnl, 139.495951019655],
     [result.carry, 139.495951019655],
     [detail.total, 139.495951019655],
     [detail.coupon_income.total, 0],
-    [detail.pull_to_par, 141.65957970160093],
-    [detail.roll_down.total, -2.163628681907767],
+    [detail.pull_to_par, 199.6271812543273],
+    [detail.roll_down.total, -60.1312302346723],
     [detail.funding_cost, 83.6952775171968],
     [result.residual, 0],
   ]) {

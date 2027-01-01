@@ -219,6 +219,10 @@ crate::bindings::macros::wire_methods!(
 crate::bindings::macros::py_getters!(PyPathStatistics("PathStatistics", module = "finstack_quant.valuations.instruments._merton_mc") |s| {
     default_rate -> f64 = s.inner.default_rate;
 
+    defaulted_paths -> usize = s.inner.defaulted_paths;
+
+    surviving_paths -> usize = s.inner.surviving_paths;
+
     avg_default_time -> Option<f64> = s.inner.avg_default_time;
 
     avg_terminal_notional -> Option<f64> = s.inner.avg_terminal_notional;
@@ -226,6 +230,10 @@ crate::bindings::macros::py_getters!(PyPathStatistics("PathStatistics", module =
     avg_recovery_rate -> Option<f64> = s.inner.avg_recovery_rate;
 
     pik_exercise_rate -> f64 = s.inner.pik_exercise_rate;
+
+    pik_event_count -> usize = s.inner.pik_event_count;
+
+    eligible_coupon_event_count -> usize = s.inner.eligible_coupon_event_count;
 });
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._merton_mc", "MertonMcResult")]
@@ -274,7 +282,7 @@ impl PyMertonMcResult {
 }
 
 crate::bindings::macros::py_getters!(PyMertonMcResult("MertonMcResult", module = "finstack_quant.valuations.instruments._merton_mc") |s| {
-    clean_price_pct -> f64 = s.inner.clean_price_pct;
+    clean_price_pct -> Option<f64> = s.inner.clean_price_pct;
 
     dirty_price_pct -> f64 = s.inner.dirty_price_pct;
 
@@ -387,10 +395,15 @@ pub(crate) struct PyMertonMcConfig {
 impl PyMertonMcConfig {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._merton_mc", "MertonMcConfig.__init__")]
     #[new]
-    #[pyo3(text_signature = "(merton, recovery_rate)")]
-    fn new(merton: PyRef<'_, PyMertonModel>, recovery_rate: f64) -> PyResult<Self> {
+    #[pyo3(text_signature = "(merton, recovery_rate, steps_per_year)")]
+    fn new(
+        merton: PyRef<'_, PyMertonModel>,
+        recovery_rate: f64,
+        steps_per_year: usize,
+    ) -> PyResult<Self> {
         Ok(Self {
-            inner: MertonMcConfig::new(merton.inner.clone(), recovery_rate).map_err(core_to_py)?,
+            inner: MertonMcConfig::new(merton.inner.clone(), recovery_rate, steps_per_year)
+                .map_err(core_to_py)?,
         })
     }
 
@@ -468,6 +481,30 @@ impl PyMertonMcConfig {
         Self {
             inner: self.inner.clone().calibration(spec.inner.clone()),
         }
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._merton_mc", "MertonMcConfig.calibration_validation_tolerance_pv")]
+    #[pyo3(text_signature = "($self, tolerance_pv)")]
+    fn calibration_validation_tolerance_pv(&self, tolerance_pv: f64) -> PyResult<Self> {
+        Ok(Self {
+            inner: self
+                .inner
+                .clone()
+                .calibration_validation_tolerance_pv(tolerance_pv)
+                .map_err(core_to_py)?,
+        })
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._merton_mc", "MertonMcConfig.effective_spread_bracket")]
+    #[pyo3(text_signature = "($self, lo, hi)")]
+    fn effective_spread_bracket(&self, lo: f64, hi: f64) -> PyResult<Self> {
+        Ok(Self {
+            inner: self
+                .inner
+                .clone()
+                .effective_spread_bracket(lo, hi)
+                .map_err(core_to_py)?,
+        })
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._merton_mc", "MertonMcConfig.cashflow_dfs")]

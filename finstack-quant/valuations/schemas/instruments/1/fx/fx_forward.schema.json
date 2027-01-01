@@ -1136,6 +1136,17 @@
           "default": "long",
           "description": "Holder position direction (`long` receives base / pays quote; `short` pays base / receives quote)."
         },
+        "quote_amount": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional explicitly rounded booked quote-currency leg magnitude (positive, in `quote_currency`).\n\nWhen omitted, the quote leg magnitude is materialized from `notional * contract_rate`."
+        },
         "quote_calendar_id": {
           "anyOf": [
             {

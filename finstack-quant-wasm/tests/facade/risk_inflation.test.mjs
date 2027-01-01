@@ -309,7 +309,11 @@ test('Linker breakeven_inflation rejects missing nominal_benchmark_bond and matc
     })
     .quoteCompounding({ periodic: 2 })
     .discountCurveId('USD-OIS')
-    .settlementConvention({ settlement_days: 0, ex_coupon_days: 0 })
+    .settlementConvention({
+      settlement_days: 0,
+      settlement_calendar_id: 'weekends_only',
+      ex_coupon_days: 0,
+    })
     .build();
   try {
     const bei = bond.breakevenInflationVsBond(nominal, 100.0, marketJson, '2025-01-01');

@@ -62,7 +62,22 @@
           "payment_lag_days": 0,
           "end_of_month": false
         },
-        "attributes": {}
+        "attributes": {},
+        "instrument_pricing_overrides": {
+          "model_config": {
+            "lmm_bermudan": {
+              "displacement": 0.0,
+              "loading_profile": "linear_two_factor_v1",
+              "train_groups": 64,
+              "price_groups": 64,
+              "seed": "42",
+              "antithetic": true,
+              "min_steps_between_events": 2,
+              "basis_degree": 2,
+              "oos_lsmc": true
+            }
+          }
+        }
       }
     }
   },

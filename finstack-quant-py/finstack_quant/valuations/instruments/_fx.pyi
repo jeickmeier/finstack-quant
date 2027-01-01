@@ -532,6 +532,22 @@ class FxForward(_FactoryOnly):
         """
         ...
     @property
+    def quote_amount(self) -> Money | None:
+        """
+        Explicitly rounded booked quote-currency leg magnitude, when specified.
+
+        Returns
+        -------
+        Money | None
+            Positive booked amount in ``quote_currency``, or ``None`` when the
+            quote leg is materialized from ``notional * contract_rate``.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+    @property
     def domestic_discount_curve_id(self) -> str:
         """
         Domestic (quote-currency) discount curve identifier.
@@ -838,6 +854,27 @@ class FxForwardBuilder(_FactoryOnly):
         ----------
         value : float
             Contract forward rate; when never set the forward is valued at-market (zero PV at inception).
+
+        Returns
+        -------
+        FxForwardBuilder
+            ``self``, for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the builder was already consumed by ``build()``.
+        """
+        ...
+    def quote_amount(self, value: Money | None) -> FxForwardBuilder:
+        """
+        Set the explicitly rounded booked quote-currency leg magnitude.
+
+        Parameters
+        ----------
+        value : Money | None
+            Strictly positive booked amount denominated in ``quote_currency``,
+            or ``None`` to materialize the quote leg from ``notional * contract_rate``.
 
         Returns
         -------

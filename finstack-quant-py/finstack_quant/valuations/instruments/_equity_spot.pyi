@@ -327,13 +327,14 @@ class Equity(_FactoryOnly):
         ...
 
     @property
-    def quantity(self) -> float | None:
+    def quantity(self) -> float:
         """Read the holding's quantity.
 
         Returns
         -------
-        float | None
-            Signed number of shares held. Omit for one share.
+        float
+            Finite signed number of shares held (fractional shares and ``0.0``
+            are permitted; negative for a short position).
 
         Notes
         -----
@@ -537,13 +538,14 @@ class EquityBuilder(_FactoryOnly):
         """
         ...
 
-    def quantity(self, value: float | None) -> EquityBuilder:
+    def quantity(self, value: float) -> EquityBuilder:
         """Set the holding's quantity.
 
         Parameters
         ----------
-        value : float | None
-            Signed number of shares held. Omit for one share. Pass None to clear it.
+        value : float
+            Finite signed number of shares held (fractional shares and ``0.0``
+            are permitted; negative for a short position).
 
         Returns
         -------

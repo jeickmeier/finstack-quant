@@ -24,7 +24,7 @@ py_getters!(PyEquity("Equity", module = "finstack_quant.valuations.instruments._
 
     currency -> String = s.inner.currency.to_string();
 
-    quantity -> Option<f64> = s.inner.quantity;
+    quantity -> f64 = s.inner.quantity;
 
     quoted_spot -> Option<f64> = s.inner.quoted_spot;
 
@@ -45,7 +45,7 @@ py_builder_setters!(PyEquityBuilder("EquityBuilder", module = "finstack_quant.va
     currency(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::core::currency::extract_currency(value)?;
     } => |b| b.currency(value);
-    quantity(value: Option<f64>) => |b| b.quantity_opt(value);
+    quantity(value: f64) => |b| b.quantity(value);
     quoted_spot(value: Option<f64>) => |b| b.quoted_spot_opt(value);
     spot_id(value: Option<&str>) {
         let value = value.map(Into::into);

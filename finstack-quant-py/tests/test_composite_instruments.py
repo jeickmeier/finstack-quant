@@ -142,8 +142,8 @@ def test_fixed_composite_history_reconciles_flat_market() -> None:
     market_state = json.loads(market.to_json())
     observations = [
         {"date": "2025-01-01", "state": market_state},
-        {"date": "2025-01-02", "state": market_state},
-        {"date": "2025-01-03", "state": market_state},
+        {"date": "2025-01-02", "state": market_state, "settled_cashflows": {"A": [], "B": []}},
+        {"date": "2025-01-03", "state": market_state, "settled_cashflows": {"A": [], "B": []}},
     ]
     result = history_from_spec(fixed_spec(), observations)
     rows = json.loads(result.to_json())
@@ -262,7 +262,13 @@ def test_open_ended_calendar_rule_rebalances_on_cadence_in_history() -> None:
     )
     flat = json.loads(MarketContext().to_json())
     dates = ["2024-01-02", "2024-01-20", "2024-02-02", "2024-02-15"]
-    result = history_from_spec(spec, [{"date": date, "state": flat} for date in dates])
+    result = history_from_spec(
+        spec,
+        [
+            {"date": date, "state": flat, **({"settled_cashflows": {"A": [], "B": []}} if idx > 0 else {})}
+            for idx, date in enumerate(dates)
+        ],
+    )
     rows = json.loads(result.to_json())
     rebalanced = [row["date"] for row in rows if row["next_state_effective_date"] is not None]
     assert rebalanced == ["2024-02-02"]

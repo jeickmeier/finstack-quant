@@ -33,6 +33,7 @@ from finstack_quant.calibration import (
     XccyQuote,
     calibrate,
     calibrate_bermudan_lmm_base_vol,
+    calibrate_bermudan_lmm_base_vol_with_config,
     dry_run,
     validate_calibration,
 )
@@ -51,12 +52,33 @@ if TYPE_CHECKING:
 
 def test_bermudan_lmm_accepts_typed_and_envelope_inputs() -> None:
     """Both inputs reach the same Rust market lookup."""
-    swaption = BermudanSwaption.example()
+    lmm_cfg = {
+        "displacement": 0.0,
+        "loading_profile": "linear_two_factor_v1",
+        "train_groups": 64,
+        "price_groups": 64,
+        "seed": "42",
+        "antithetic": True,
+        "min_steps_between_events": 2,
+        "basis_degree": 2,
+        "oos_lsmc": True,
+    }
+    swaption = (
+        BermudanSwaption
+        .example()
+        .to_builder()
+        .instrument_pricing_overrides({"model_config": {"lmm_bermudan": lmm_cfg}})
+        .build()
+    )
     market = MarketContext()
     as_of = "2025-01-01"
+    with pytest.raises(ValueError, match="lmm_bermudan"):
+        calibrate_bermudan_lmm_base_vol(BermudanSwaption.example(), market, as_of)
     for instrument in (swaption, json.loads(swaption.to_json())):
         with pytest.raises(KeyError, match="USD-OIS"):
             calibrate_bermudan_lmm_base_vol(instrument, market, as_of)
+        with pytest.raises(KeyError, match="USD-OIS"):
+            calibrate_bermudan_lmm_base_vol_with_config(instrument, market, as_of, 0.0, "linear_two_factor_v1")
 
     with pytest.raises(ValueError, match="bermudan_swaption"):
         calibrate_bermudan_lmm_base_vol(FxOption.example(), market, as_of)  # type: ignore[invalid-argument-type]
@@ -787,5 +809,20 @@ def test_lmm_replays_annual_black_vol_on_the_delivered_surface_clock() -> None:
     # Each clock supplies the same Black total variance. Allow binary roundoff.
     assert evaluate(DayCount.ACT_365F, 0.2, 15.0) == pytest.approx(0.24546128242156118, abs=1e-12)
     assert evaluate(DayCount.ACT_360, 0.1986254132645683, 15.0) == pytest.approx(0.24546128242156118, abs=1e-12)
+    # Direct config entry point matches the identical zero-displacement Rebonato solution.
+    surface = VolSurface(
+        "USD-SWPNVOL",
+        [0.001, 15.0],
+        [0.001, 0.20],
+        [[0.2, 0.2], [0.2, 0.2]],
+        secondary_axis="strike",
+        quote_type="black_lognormal",
+        interpolation_mode="vol",
+        expiry_clock=VolatilityClock(as_of, DayCount.ACT_365F, DayCountContext()),
+    )
+    market = MarketContext().insert(DiscountCurve.flat("D", as_of, 0.03, "act_365f")).insert(surface)
+    assert calibrate_bermudan_lmm_base_vol_with_config(
+        trade, market, as_of, 0.0, "linear_two_factor_v1"
+    ) == pytest.approx(0.24546128242156118, abs=1e-12)
     with pytest.raises(ValueError, match="out of bounds"):
         evaluate(DayCount.ACT_365F, 0.2, 3.0)

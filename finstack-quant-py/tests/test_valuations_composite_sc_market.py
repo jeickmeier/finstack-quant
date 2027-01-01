@@ -119,7 +119,10 @@ def test_rebalance_rule_accepts_date_objects_and_strings() -> None:
 
 def test_history_engine_accepts_observation_lists() -> None:
     state = json.loads(MarketContext().to_json())
-    observations = [{"date": "2025-01-01", "state": state}, {"date": "2025-01-02", "state": state}]
+    observations = [
+        {"date": "2025-01-01", "state": state},
+        {"date": "2025-01-02", "state": state, "settled_cashflows": {"A": [], "B": []}},
+    ]
     via_list = history_from_spec(_fixed_spec(), observations)
     via_json = history_from_spec(_fixed_spec(), json.loads(json.dumps(observations)))
     assert via_list.to_json() == via_json.to_json()

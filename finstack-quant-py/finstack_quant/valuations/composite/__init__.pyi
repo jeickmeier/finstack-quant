@@ -1971,7 +1971,7 @@ class CompositeHistoryResult(_FactoryOnly):
     ...     _spec,
     ...     [
     ...         {"date": "2025-01-01", "state": _state},
-    ...         {"date": "2025-01-02", "state": _state},
+    ...         {"date": "2025-01-02", "state": _state, "settled_cashflows": {"A": [], "B": []}},
     ...     ],
     ... )
     >>> (len(_history), _history.row(0)["return_index"])
@@ -2118,7 +2118,7 @@ class CompositeHistoryResult(_FactoryOnly):
         ...     _spec,
         ...     [
         ...         {"date": "2025-01-01", "state": _state},
-        ...         {"date": "2025-01-02", "state": _state},
+        ...         {"date": "2025-01-02", "state": _state, "settled_cashflows": {"A": [], "B": []}},
         ...     ],
         ... )
         >>> list(_history.to_pandas()["return_index"])
@@ -2296,7 +2296,10 @@ def history_from_spec(
     >>> json.loads(
     ...     history_from_spec(
     ...         _spec,
-    ...         [{"date": "2025-01-01", "state": _state}, {"date": "2025-01-02", "state": _state}],
+    ...         [
+    ...             {"date": "2025-01-01", "state": _state},
+    ...             {"date": "2025-01-02", "state": _state, "settled_cashflows": {"A": [], "B": []}},
+    ...         ],
     ...     ).to_json()
     ... )[0]["return_index"]
     100.0
@@ -2370,7 +2373,10 @@ def history(
     >>> len(
     ...     history(
     ...         _instrument,
-    ...         [{"date": "2025-01-01", "state": _state}, {"date": "2025-01-02", "state": _state}],
+    ...         [
+    ...             {"date": "2025-01-01", "state": _state},
+    ...             {"date": "2025-01-02", "state": _state, "settled_cashflows": {"A": [], "B": []}},
+    ...         ],
     ...     )
     ... )
     2

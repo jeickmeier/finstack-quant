@@ -89,6 +89,7 @@ const artifact: portfolio.InstrumentArtifact = {
         id: 'EQ',
         ticker: 'EQ',
         currency: 'USD',
+        quantity: 1,
         attributes: {},
         discount_curve_id: 'USD-OIS',
       },

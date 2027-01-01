@@ -510,11 +510,26 @@ def price_from_asw_par(
     Examples
     --------
     >>> import datetime
-    >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
+    >>> from finstack_quant.core.market_data import DiscountCurve, ForwardCurve, MarketContext
     >>> from finstack_quant.valuations.instruments import Bond, price_from_asw_par
-    >>> bond = Bond.example()
+    >>> bond = (
+    ...     Bond
+    ...     .example()
+    ...     .to_builder()
+    ...     .instrument_pricing_overrides({
+    ...         "model_config": {
+    ...             "asw_forward_curve_id": "USD-SOFR-3M",
+    ...             "asw_index_id": "USD-SOFR-3M",
+    ...         }
+    ...     })
+    ...     .build()
+    ... )
     >>> as_of = datetime.date(2025, 1, 15)
-    >>> market = MarketContext().insert(DiscountCurve.flat("USD-TREASURY", as_of, 0.04, "act_365f"))
+    >>> market = (
+    ...     MarketContext()
+    ...     .insert(DiscountCurve.flat("USD-TREASURY", as_of, 0.04, "act_365f"))
+    ...     .insert(ForwardCurve.flat("USD-SOFR-3M", as_of, 0.04, "act_365f"))
+    ... )
     >>> price_from_asw_par(bond, market, as_of, 0.0) > 0.0
     True
     """

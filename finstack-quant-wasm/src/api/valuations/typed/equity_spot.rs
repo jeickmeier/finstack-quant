@@ -76,8 +76,8 @@ getters!(JsEquity, "Equity", |i| {
     /// @returns ISO currency of the quoted price per share.
     currency as currency: "string" => text(i.currency),
     /// Market or holding input for quantity.
-    /// @returns Signed number of shares held. Omit for one share.
-    quantity as quantity: "number | null" => json(i.quantity),
+    /// @returns Finite signed number of shares held (fractional shares and 0 are permitted; negative for short positions).
+    quantity as quantity: "number" => json(i.quantity),
     /// Market or holding input for quoted spot.
     /// @returns Nonnegative price per share in the quote currency. This price takes precedence over the spot quote identifier.
     quoted_spot as quotedSpot: "number | null" => json(i.quoted_spot),
@@ -142,10 +142,10 @@ setters!(JsEquityBuilder, "EquityBuilder", {
     /// @throws FinstackError if the input cannot be converted or the builder has been consumed.
     currency as currency: "string" => js_currency,
     /// Set the equity holding's quantity.
-    /// @param value - Signed number of shares held. Omit for one share.
+    /// @param value - Finite signed number of shares held (fractional shares and 0 are permitted; negative for short positions).
     /// @returns The active builder.
     /// @throws FinstackError if the input cannot be converted or the builder has been consumed.
-    quantity as quantity: "number | null" => opt_f64 via quantity_opt,
+    quantity as quantity: "number" => js_f64,
     /// Set the equity holding's quoted spot.
     /// @param value - Nonnegative price per share in the quote currency. This price takes precedence over the spot quote identifier.
     /// @returns The active builder.

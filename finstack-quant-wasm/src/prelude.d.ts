@@ -2897,3 +2897,43 @@ export type FxFutureMarkSource = 'observed_mark' | 'cip_proxy';
 
 /** Policy governing Carr-Madan strike-strip tails in FX variance swaps. */
 export type VarianceWingPolicy = 'finite_strip' | 'flat_black';
+
+/** Explicit multi-curve swap discount curve and floating-leg schedule terms for asset swap spreads. */
+export interface AswSwapLegSpec {
+  /** Distinct swap/collateral discount curve identifier (defaults to `bond.discount_curve_id`). */
+  swap_discount_curve_id?: string | null;
+  /** Explicit floating-leg forward projection curve identifier. */
+  float_forward_curve_id?: string | null;
+  /** Explicit floating-leg rate index identifier (for term/overnight conventions and fixings). */
+  float_index_id?: string | null;
+  /** Contractual floating-leg spread in basis points added to projected rates. */
+  float_spread_bp?: number;
+  /** Explicit floating-leg reset/payment frequency. */
+  float_frequency?: generated.core.Tenor | null;
+  /** Explicit floating-leg accrual day count. */
+  float_day_count?: generated.core.DayCount | null;
+  /** Explicit floating-leg stub rule (defaults to `short_back`). */
+  float_stub?: generated.core.StubKind | null;
+  /** Explicit floating-leg holiday calendar identifier. */
+  float_calendar_id?: string | null;
+  /** Explicit floating-leg business-day convention. */
+  float_business_day_convention?: generated.core.BusinessDayConvention | null;
+  /** Optional ISO-8601 swap effective date preceding settlement for a seasoned ASW. */
+  seasoned_start?: string | null;
+}
+
+/** Complete quoted-yield risk bundle on an explicitly elected compounding basis. */
+export interface BondYieldRisk {
+  /** Quoted yield solving the settlement dirty price under the elected law (decimal). */
+  yield_rate: number;
+  /** Repriced settlement dirty price at `yield_rate` (whole-position native currency). */
+  price: number;
+  /** Macaulay duration in quote years. */
+  duration_mac: number;
+  /** Modified duration (`-(1/P) dP/dy`) in years. */
+  duration_mod: number;
+  /** Unscaled convexity (`(1/P) d^2P/dy^2`) in years^2. */
+  convexity: number;
+  /** Signed yield DV01 (`1e-4 * dP/dy`) in whole-position native currency per +1 bp yield move. */
+  yield_dv01: number;
+}

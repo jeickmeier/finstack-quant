@@ -2005,9 +2005,12 @@ export interface CalibrationNamespace {
   /**
    * Calibrate the explicit Bermudan LMM loading scale from the market surface.
    *
-   * Callers must place the returned value in `modelConfig.lmmBaseVol` before
-   * pricing; the Bermudan pricer never reads or fits the surface itself.
-   * @param instrumentJson - Canonical Bermudan swaption instrument envelope, as a plain object or its JSON string.
+   * Requires `instrument_pricing_overrides.model_config.lmm_bermudan` on the
+   * swaption to supply the authored displacement and loading profile explicitly
+   * (or call `calibrateBermudanLmmBaseVolWithConfig` directly). Callers must
+   * place the returned value in `modelConfig.lmmBaseVol` before pricing; the
+   * Bermudan pricer never reads or fits the surface itself.
+   * @param instrumentJson - Canonical Bermudan swaption instrument envelope (with explicit `model_config.lmm_bermudan`), as a plain object or its JSON string.
    * @param market - Reusable market carrying the discount curve and dated Black swaption surface. Its clock must start on asOf and the target expiry and ATM strike must lie within the observed grid.
    * @param asOf - ISO-8601 valuation date.
    * @returns Positive finite LMM base volatility.
@@ -2017,10 +2020,26 @@ export interface CalibrationNamespace {
    * The JavaScript facade rejects object inputs containing non-finite numbers
    * with `TypeError` before serialization. Explicit JSON strings are parsed in Rust.
    *
-   * Throws if the envelope is not a Bermudan swaption, the date or market
-   * inputs are invalid, or the Rebonato calibration cannot be completed.
+   * Throws if `model_config.lmm_bermudan` is omitted, the envelope is not a
+   * Bermudan swaption, the date or market inputs are invalid, or the Rebonato
+   * calibration cannot be completed.
    */
   readonly calibrateBermudanLmmBaseVol: typeof wasm.calibrateBermudanLmmBaseVol;
+  /**
+   * Calibrate the explicit Bermudan LMM loading scale using an authored displacement and loading profile.
+   *
+   * Mirrors Rust `calibrate_bermudan_lmm_base_vol_with_config`: avoids reading
+   * `model_config.lmm_bermudan` from the swaption by accepting `displacement`
+   * and `loadingProfile` explicitly.
+   * @param instrumentJson - Canonical Bermudan swaption instrument envelope, as a plain object or its JSON string.
+   * @param market - Reusable market carrying the discount curve and dated Black swaption surface. Its clock must start on asOf and the target expiry and ATM strike must lie within the observed grid.
+   * @param asOf - ISO-8601 valuation date.
+   * @param displacement - Authored shifted-lognormal displacement `d` (finite decimal rate).
+   * @param loadingProfile - Authored two-factor loading profile wire value (e.g. `"linear_two_factor_v1"`).
+   * @returns Positive finite LMM base volatility.
+   * @throws Error - Throws with kind `validation` if the envelope is not a Bermudan swaption, an input is malformed, or the Rebonato calibration cannot be completed, and kind `invalid_type` for a wrong argument type.
+   */
+  readonly calibrateBermudanLmmBaseVolWithConfig: typeof wasm.calibrateBermudanLmmBaseVolWithConfig;
   /**
    * The quote coordinates a calibrated curve recorded, in quote order.
    *
@@ -12521,6 +12540,129 @@ export interface ValuationsInstrumentsNamespace {
    * @throws Error - Throws with kind `validation` if the bond has floating coupons, custom cashflows, PIK, or exercise rights, or an input is malformed, and kind `not_found` if a required curve is missing.
    */
   readonly priceFromAswPar: typeof wasm.priceFromAswPar;
+  /**
+   * Compute buyer-side Par ASW using an explicit multi-curve `AswSwapLegSpec` at `dirtyPriceCurrency` (mirrors Rust `asw_par_with_spec`).
+   * @param bond - Borrowed `Bond` handle whose entitled fixed coupons and principal repayments define the asset swap.
+   * @param marketJson - Canonical market-context JSON containing the swap discount curve and any configured forward projection curve or historical fixings.
+   * @param asOf - ISO-8601 valuation date used to derive settlement and select entitled cashflows.
+   * @param dirtyPriceCurrency - Whole-position dirty settlement price in bond currency; must be finite and strictly positive.
+   * @param spec - Explicit `AswSwapLegSpec` swap discount curve and floating-leg schedule terms, as a plain object or JSON string.
+   * @returns Buyer-side Par ASW spread as a decimal (`0.01` = 100 bp).
+   * @throws Error - Throws with kind `validation` for PIK bonds, non-positive prices or face, or invalid floating schedules, kind `not_found` for missing market curves, and kind `invalid_type` for wrong argument types.
+   */
+  readonly aswParWithSpec: typeof wasm.aswParWithSpec;
+  /**
+   * Compute buyer-side Market (Proceeds) ASW using an explicit multi-curve `AswSwapLegSpec` at `dirtyPriceCurrency` (mirrors Rust `asw_market_with_spec`).
+   * @param bond - Borrowed `Bond` handle whose entitled fixed coupons and principal repayments define the asset swap.
+   * @param marketJson - Canonical market-context JSON containing the swap discount curve and any configured forward projection curve or historical fixings.
+   * @param asOf - ISO-8601 valuation date used to derive settlement and select entitled cashflows.
+   * @param dirtyPriceCurrency - Whole-position dirty settlement price in bond currency; must be finite and strictly positive.
+   * @param spec - Explicit `AswSwapLegSpec` swap discount curve and floating-leg schedule terms, as a plain object or JSON string.
+   * @returns Buyer-side Market (Proceeds) ASW spread as a decimal (`0.01` = 100 bp).
+   * @throws Error - Throws with kind `validation` for PIK bonds, non-positive prices or face, or invalid floating schedules, kind `not_found` for missing market curves, and kind `invalid_type` for wrong argument types.
+   */
+  readonly aswMarketWithSpec: typeof wasm.aswMarketWithSpec;
+  /**
+   * Compute buyer-side Par ASW at an explicit whole-position dirty settlement price using an explicit forward curve (mirrors Rust `asw_par_at_price_with_forward`).
+   * @param bond - Borrowed `Bond` handle whose entitled fixed coupons and principal repayments define the asset swap.
+   * @param marketJson - Canonical market-context JSON providing the bond's discount curve and the named forward curve.
+   * @param asOf - ISO-8601 valuation date used to derive settlement and select entitled cashflows.
+   * @param forwardCurveId - Market-context identifier of the floating-leg forward curve.
+   * @param floatSpreadBp - Floating-leg contractual spread in basis points added to projected forward coupons.
+   * @param dirtyPriceCurrency - Whole-position dirty settlement price in bond currency; must be finite and strictly positive.
+   * @returns Buyer-side Par ASW spread as a decimal (`0.01` = 100 bp).
+   * @throws Error - Throws with kind `validation` for PIK bonds, non-positive dirty price, or schedule checks, kind `not_found` for missing curves, and kind `invalid_type` for wrong argument types.
+   */
+  readonly aswParAtPriceWithForward: typeof wasm.aswParAtPriceWithForward;
+  /**
+   * Compute buyer-side Par ASW using an explicit forward curve and whole-position dirty settlement price (mirrors Rust `asw_par_with_forward`).
+   * @param bond - Borrowed `Bond` handle whose entitled fixed coupons and principal repayments define the asset swap.
+   * @param marketJson - Canonical market-context JSON providing the bond's discount curve and the named forward curve.
+   * @param asOf - ISO-8601 valuation date used to derive settlement and select entitled cashflows.
+   * @param forwardCurveId - Market-context identifier of the floating-leg forward curve.
+   * @param floatSpreadBp - Floating-leg contractual spread in basis points added to projected forward coupons.
+   * @param dirtyPriceCurrency - Whole-position dirty settlement price in bond currency; must be finite and strictly positive.
+   * @param fixedLegDayCount - Optional fixed-leg day-count label retained for signature compatibility.
+   * @returns Buyer-side Par ASW spread as a decimal (`0.01` = 100 bp).
+   * @throws Error - Throws with kind `validation` for PIK bonds, non-positive dirty price, or invalid inputs, kind `not_found` for missing curves, and kind `invalid_type` for wrong argument types.
+   */
+  readonly aswParWithForward: typeof wasm.aswParWithForward;
+  /**
+   * Compute quoted-yield duration, convexity, and yield DV01 under an explicitly elected `YieldCompounding` law (mirrors Rust `bond_yield_risk`).
+   * @param bond - Borrowed `Bond` handle (with optional market quotes for target dirty price).
+   * @param marketJson - Canonical market-context JSON used to project cashflows and derive settlement dirty price.
+   * @param asOf - ISO-8601 trade/valuation date from which settlement is resolved.
+   * @param compounding - Elected `YieldCompounding` law (`"street"`, `"moosmuller"`, or `{"rate": ...}`).
+   * @returns `BondYieldRisk` plain object with `yield_rate`, `price`, `duration_mac`, `duration_mod`, `convexity`, and `yield_dv01`.
+   * @throws Error - Throws with kind `validation` when Moosmüller is requested on an ineligible schedule or option-bearing bond, or yield solving fails, kind `not_found` for missing market curves, and kind `invalid_type` for wrong argument types.
+   */
+  readonly bondYieldRisk: typeof wasm.bondYieldRisk;
+  /**
+   * Reprice a bond at a future horizon date holding the opening yield constant under the elected `YieldCompounding` law (mirrors Rust `horizon_constant_yield_value`).
+   * @param bond - Borrowed `Bond` handle whose contractual schedule and settlement conventions govern horizon repricing.
+   * @param marketJson - Canonical market-context JSON supplying curves and any required fixings.
+   * @param rolledDate - Closing horizon ISO-8601 valuation date.
+   * @param ytm - Held annual opening yield as a decimal rate (`0.05` = 5%).
+   * @param compounding - Elected `YieldCompounding` convention (`"street"`, `"moosmuller"`, or `{"rate": ...}`).
+   * @returns Horizon dirty value at `rolledDate` in native bond currency (`0.0` at a proved extinguished terminal cut).
+   * @throws Error - Throws with kind `validation` when schedule generation, settlement carry, or yield discounting fails, kind `not_found` for missing curves, and kind `invalid_type` for wrong argument types.
+   */
+  readonly horizonConstantYieldValue: typeof wasm.horizonConstantYieldValue;
+  /**
+   * Compute held-to-maturity MOIC with an explicit issue investment binding and optional frozen settled receipt ledger (mirrors Rust `moic_with_issue_basis`).
+   * @param bond - Borrowed `Bond` handle whose contractual schedule supplies future holder flows.
+   * @param marketJson - Canonical market-context JSON for future floating projections.
+   * @param asOf - ISO-8601 valuation date separating frozen settled history (`<= asOf`) from projected future cashflows (`> asOf`).
+   * @param issuePrice - Explicit original issue investment binding (`"par"`, `{"pct_of_par": ...}`, or `{"amount": ...}`).
+   * @param settledHistory - Optional authoritative `[isoDate, Money]` settled receipts on or before `asOf`, or `null`.
+   * @returns Held-to-maturity money multiple (dimensionless ratio).
+   * @throws Error - Throws with kind `validation` on invalid or conflicting issue price, currency mismatch, or schedule failure, and kind `invalid_type` for wrong argument types.
+   */
+  readonly moicWithIssueBasis: typeof wasm.moicWithIssueBasis;
+  /**
+   * Compute issuer-controlled worst-exit MOIC with an explicit issue investment binding and optional frozen settled receipt ledger (mirrors Rust `moic_to_worst_with_issue_basis`).
+   * @param bond - Borrowed `Bond` handle whose contractual schedule and issuer calls define exits.
+   * @param marketJson - Canonical market-context JSON for projections and make-whole references.
+   * @param asOf - ISO-8601 valuation date separating frozen settled history (`<= asOf`) from future cashflows (`> asOf`).
+   * @param issuePrice - Explicit original issue investment binding (`"par"`, `{"pct_of_par": ...}`, or `{"amount": ...}`).
+   * @param settledHistory - Optional authoritative `[isoDate, Money]` settled receipts on or before `asOf`, or `null`.
+   * @returns Worst-exit money multiple across issuer calls and maturity (dimensionless ratio).
+   * @throws Error - Throws with kind `validation` on invalid or conflicting issue price, currency mismatch, or schedule/exit failure, and kind `invalid_type` for wrong argument types.
+   */
+  readonly moicToWorstWithIssueBasis: typeof wasm.moicToWorstWithIssueBasis;
+  /**
+   * Price a bond from a Moosmüller yield anchored to the bond's contractual next-coupon slot (mirrors Rust `price_from_moosmuller_ytm`).
+   * @param bond - Borrowed `Bond` handle supplying the regular contractual coupon grid and day count.
+   * @param flows - Dated signed `[isoDate, Money]` bond cashflows to discount; flows on or before `asOf` are excluded.
+   * @param asOf - ISO-8601 yield settlement date from which cashflows discount.
+   * @param ytm - Annual Moosmüller yield as a decimal (`0.05` = 5%).
+   * @returns Whole-position dirty settlement price in native bond currency.
+   * @throws Error - Throws with kind `validation` if the schedule is ineligible for Moosmüller discounting or discounting fails, and kind `invalid_type` for wrong argument types.
+   */
+  readonly priceFromMoosmullerYtm: typeof wasm.priceFromMoosmullerYtm;
+  /**
+   * Convert an I-spread quote on an explicitly identified fixed workout path into settlement dirty price with forward reproduction check (mirrors Rust `price_from_i_spread_on_path`).
+   * @param bond - Borrowed `Bond` handle supplying schedule conventions, day count, and discount curve id.
+   * @param marketJson - Canonical market-context JSON supplying the discount curve and any forward curve.
+   * @param quoteDate - ISO-8601 settlement date where the quote and swap benchmark begin.
+   * @param pathFlows - Entitled dated `[isoDate, Money]` cashflows of the explicitly selected fixed exit path.
+   * @param horizon - ISO-8601 terminal redemption date of the selected path.
+   * @param iSpread - I-spread as a decimal (`0.015` = 150 bp).
+   * @returns Whole-position dirty settlement price in native bond currency.
+   * @throws Error - Throws with kind `validation` when `iSpread` is non-finite, the swap benchmark is unavailable, the resulting dirty price is non-positive, or forward reproduction fails, kind `not_found` for missing curves, and kind `invalid_type` for wrong argument types.
+   */
+  readonly priceFromISpreadOnPath: typeof wasm.priceFromISpreadOnPath;
+  /**
+   * Resolve a bond settlement date strictly without silent payment-calendar substitution or silent clamping to `issueDate` (mirrors Rust `resolve_settlement_date_strict`).
+   * @param settlementDays - Non-negative settlement lag in business days (`0` applies business-day adjustment directly).
+   * @param calendarId - Registered settlement holiday calendar identifier (unknown calendars throw).
+   * @param businessDayConvention - Business-day adjustment convention (`"following"`, `"modified_following"`, etc.) applied after advancing.
+   * @param issueDate - ISO-8601 bond issue date; resolved settlements strictly earlier than `issueDate` throw.
+   * @param asOf - ISO-8601 trade/valuation date from which settlement is advanced.
+   * @returns Resolved ISO-8601 settlement date.
+   * @throws Error - Throws with kind `not_found` when `calendarId` is unknown, kind `validation` when `settlementDays` overflows or the adjusted settlement precedes `issueDate`, and kind `invalid_type` for wrong argument types.
+   */
+  readonly resolveSettlementDateStrict: typeof wasm.resolveSettlementDateStrict;
   /**
    * The quote set of a bond as a one-row table (mirrors Rust `BondQuoteSet::to_table`).
    *

@@ -17,8 +17,17 @@ MARKET = (
     MarketContext()
     .insert(DiscountCurve.flat("USD-OIS", AS_OF, 0.04, "act_365f"))
     .insert(DiscountCurve.flat("USD-TREASURY", AS_OF, 0.04, "act_365f"))
+    .insert(ForwardCurve.flat("USD-SOFR-3M", AS_OF, 0.04, "act_365f"))
 )
 QUOTE_METRICS = ("ytm", "ytw", "z_spread", "oas", "asw_par", "asw_market", "i_spread")
+
+
+def _plain() -> Bond:
+    spec = json.loads(Bond.example().to_json())
+    spec["instrument"]["spec"]["instrument_pricing_overrides"] = {
+        "model_config": {"asw_forward_curve_id": "USD-SOFR-3M", "asw_index_id": "USD-SOFR-3M"}
+    }
+    return Bond.from_json(json.dumps(spec))
 
 
 def _quoted_json(bond: Bond, clean_price_pct: float) -> dict:
@@ -32,12 +41,19 @@ def _quoted_json(bond: Bond, clean_price_pct: float) -> dict:
 def _callable() -> Bond:
     spec = json.loads(Bond.example_callable().to_json())
     spec["instrument"]["spec"]["instrument_pricing_overrides"] = {
-        "model_config": {"tree_model": "hull_white", "hw1f_mean_reversion": 0.03, "hw1f_sigma": 0.01}
+        "model_config": {
+            "tree_model": "hull_white",
+            "hw1f_mean_reversion": 0.03,
+            "hw1f_sigma": 0.01,
+            "tree_steps": 100,
+            "asw_forward_curve_id": "USD-SOFR-3M",
+            "asw_index_id": "USD-SOFR-3M",
+        }
     }
     return Bond.from_json(json.dumps(spec))
 
 
-@pytest.mark.parametrize(("bond", "clean"), [(Bond.example(), 98.5), (_callable(), 108.0)])
+@pytest.mark.parametrize(("bond", "clean"), [(_plain(), 98.5), (_callable(), 108.0)])
 def test_each_field_is_the_priced_metric(bond: Bond, clean: float) -> None:
     quotes = compute_quotes(bond, MARKET, AS_OF, {"clean_price_pct": clean})
     assert quotes.clean_price_pct == clean

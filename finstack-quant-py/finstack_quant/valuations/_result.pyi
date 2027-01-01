@@ -69,6 +69,7 @@ class ValuationResult(_FactoryOnly):
     ...     .cashflow_spec(spec)
     ...     .quote_compounding("semi_annual")
     ...     .discount_curve_id("USD-OIS")
+    ...     .settlement_convention({"settlement_days": 0, "settlement_calendar_id": "weekends_only"})
     ...     .build()
     ... )
     >>> market = MarketContext().insert(DiscountCurve.flat("USD-OIS", as_of, 0.04, "act_365f"))

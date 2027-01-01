@@ -718,6 +718,7 @@ public = [
     "XccyQuote",
     "calibrate",
     "calibrate_bermudan_lmm_base_vol",
+    "calibrate_bermudan_lmm_base_vol_with_config",
     "dry_run",
     "quote_coordinates",
     "validate_calibration",
@@ -935,6 +936,7 @@ public = [
     "AssetBackedFacility",
     "AssetBackedFacilityBuilder",
     "AssetPool",
+    "AswSwapLegSpec",
     "Autocallable",
     "AutocallableBuilder",
     "BalloonSpec",
@@ -958,6 +960,7 @@ public = [
     "BondQuoteSet",
     "BondWorkoutLadder",
     "BondWorkoutRow",
+    "BondYieldRisk",
     "BorrowingBaseRules",
     "CallAssumption",
     "CallPutSchedule",
@@ -1145,15 +1148,21 @@ public = [
     "XccySwapBuilder",
     "YoYInflationSwap",
     "YoYInflationSwapBuilder",
+    "asw_market_with_spec",
+    "asw_par_at_price_with_forward",
+    "asw_par_with_forward",
+    "asw_par_with_spec",
     "bond_breakeven_ladder",
     "bond_future_basis",
     "bond_quote_set_field_units",
     "bond_workout_ladder",
+    "bond_yield_risk",
     "calculate_pool_stats",
     "compute_quotes",
     "convertible_spot_ladder",
     "equity_metrics_field_units",
     "expected_pool_loss",
+    "horizon_constant_yield_value",
     "instrument_cashflows",
     "instrument_envelope_from_spec",
     "list_models",
@@ -1162,12 +1171,17 @@ public = [
     "list_standard_metrics_grouped",
     "metric_metadata",
     "metrics_for_instrument",
+    "moic_to_worst_with_issue_basis",
+    "moic_with_issue_basis",
     "pool_loss_distribution",
     "pool_report",
     "pool_report_field_units",
     "price_driver_fields",
     "price_from_asw_par",
+    "price_from_i_spread_on_path",
+    "price_from_moosmuller_ytm",
     "price_instrument",
+    "resolve_settlement_date_strict",
     "risk_ladder",
     "scenario_table_field_units",
     "simulation_field_units",
@@ -3295,8 +3309,8 @@ types = { CompositeExposureReport = "CompositeExposureReport", CompositeHistoryR
 # MarketHistory uses all supplied scenarios. Both hosts expose the same wire fields.
 js = "valuations.instruments"
 constructors = { CdsTrancheParams = "valuations.instruments.cdsTrancheParams", FutureOptionTerms = "valuations.instruments.futureOptionTerms", ListedFutureTerms = "valuations.instruments.listedFutureTerms" }
-literal_constructors = { MarketScenario = "Pairs the supplied date with its risk-factor shifts in the wire record.", RiskFactorShift = "Pairs the supplied risk factor with its move in the wire record." }
-types = { MarketScenario = "MarketScenario", RiskFactorShift = "RiskFactorShift", RiskFactorType = "RiskFactorType", FutureOptionTerms = "FutureOptionTerms", BondBreakevenLadder = "BondBreakevenLadder", PoolLossDistribution = "PoolLossDistribution", BondBreakevenRow = "BondBreakevenRow", BondFutureBasis = "BondFutureBasis", BondFutureBasisRow = "BondFutureBasisRow", ListedFutureTerms = "ListedFutureTerms", AdvanceRate = "AdvanceRate", AmortizationEvent = "AmortizationEvent", AssetPool = "AssetPool", BalloonSpec = "BalloonSpec", BarrierCrossing = "BarrierCrossing", BorrowingBaseRules = "BorrowingBaseRules", BondQuoteSet = "BondQuoteSet", BondWorkoutLadder = "BondWorkoutLadder", RiskLadder = "RiskLadder", BondWorkoutRow = "BondWorkoutRow", CallAssumption = "CallAssumption", CallPutSchedule = "CallPutSchedule", CdsIndexConstituent = "CdsIndexConstituent", CdsIndexParams = "CdsIndexParams", CdsTrancheParams = "CdsTrancheParams", ConcentrationLimit = "ConcentrationLimit", ConversionSpec = "ConversionSpec", ConvertibleSpotLadder = "ConvertibleSpotLadder", ConvertibleSpotRow = "ConvertibleSpotRow", CoverageRules = "CoverageRules", EligibilityRule = "EligibilityRule", EquityMetrics = "EquityMetrics", FacilityProjection = "FacilityProjection", FixedLegSpec = "FixedLegSpec", FloatLegSpec = "FloatLegSpec", HedgeSwap = "HedgeSwap", InstrumentCashflowEnvelope = "InstrumentCashflowEnvelope", LiquidationSpec = "LiquidationSpec", MarketHistory = "MarketHistory", MertonMcCalibrationSpec = "MertonMcCalibrationSpec", MertonMcResult = "MertonMcResult", MetricPricingOverrides = "MetricPricingOverrides", PriceExtras = "PriceExtras", OasResult = "OasResult", PathStatistics = "PathStatistics", PikMode = "PikMode", PikSchedule = "PikSchedule", PoolAsset = "PoolAsset", PoolConcentrationEntry = "PoolConcentrationEntry", PoolReport = "PoolReport", PoolStats = "PoolStats", PremiumLegSpec = "PremiumLegSpec", PrepaymentPenalty = "PrepaymentPenalty", ProtectionLegSpec = "ProtectionLegSpec", RepLine = "RepLine", ScenarioTable = "ScenarioTable", SimulationDiagnostics = "SimulationDiagnostics", SimulationRun = "SimulationRun", StandardDealParams = "StandardDealParams", SpecialServicingSpec = "SpecialServicingSpec", StochasticPricingResult = "StochasticPricingResult", TermOutSpec = "TermOutSpec", Tranche = "Tranche", TrancheCashflows = "TrancheCashflows", TrancheMetrics = "TrancheMetrics", TrancheStructure = "TrancheStructure", Waterfall = "Waterfall" }
+literal_constructors = { AswSwapLegSpec = "Constructs an AswSwapLegSpec data record with optional swap leg conventions.", MarketScenario = "Pairs the supplied date with its risk-factor shifts in the wire record.", RiskFactorShift = "Pairs the supplied risk factor with its move in the wire record." }
+types = { AswSwapLegSpec = "AswSwapLegSpec", BondYieldRisk = "BondYieldRisk", MarketScenario = "MarketScenario", RiskFactorShift = "RiskFactorShift", RiskFactorType = "RiskFactorType", FutureOptionTerms = "FutureOptionTerms", BondBreakevenLadder = "BondBreakevenLadder", PoolLossDistribution = "PoolLossDistribution", BondBreakevenRow = "BondBreakevenRow", BondFutureBasis = "BondFutureBasis", BondFutureBasisRow = "BondFutureBasisRow", ListedFutureTerms = "ListedFutureTerms", AdvanceRate = "AdvanceRate", AmortizationEvent = "AmortizationEvent", AssetPool = "AssetPool", BalloonSpec = "BalloonSpec", BarrierCrossing = "BarrierCrossing", BorrowingBaseRules = "BorrowingBaseRules", BondQuoteSet = "BondQuoteSet", BondWorkoutLadder = "BondWorkoutLadder", RiskLadder = "RiskLadder", BondWorkoutRow = "BondWorkoutRow", CallAssumption = "CallAssumption", CallPutSchedule = "CallPutSchedule", CdsIndexConstituent = "CdsIndexConstituent", CdsIndexParams = "CdsIndexParams", CdsTrancheParams = "CdsTrancheParams", ConcentrationLimit = "ConcentrationLimit", ConversionSpec = "ConversionSpec", ConvertibleSpotLadder = "ConvertibleSpotLadder", ConvertibleSpotRow = "ConvertibleSpotRow", CoverageRules = "CoverageRules", EligibilityRule = "EligibilityRule", EquityMetrics = "EquityMetrics", FacilityProjection = "FacilityProjection", FixedLegSpec = "FixedLegSpec", FloatLegSpec = "FloatLegSpec", HedgeSwap = "HedgeSwap", InstrumentCashflowEnvelope = "InstrumentCashflowEnvelope", LiquidationSpec = "LiquidationSpec", MarketHistory = "MarketHistory", MertonMcCalibrationSpec = "MertonMcCalibrationSpec", MertonMcResult = "MertonMcResult", MetricPricingOverrides = "MetricPricingOverrides", PriceExtras = "PriceExtras", OasResult = "OasResult", PathStatistics = "PathStatistics", PikMode = "PikMode", PikSchedule = "PikSchedule", PoolAsset = "PoolAsset", PoolConcentrationEntry = "PoolConcentrationEntry", PoolReport = "PoolReport", PoolStats = "PoolStats", PremiumLegSpec = "PremiumLegSpec", PrepaymentPenalty = "PrepaymentPenalty", ProtectionLegSpec = "ProtectionLegSpec", RepLine = "RepLine", ScenarioTable = "ScenarioTable", SimulationDiagnostics = "SimulationDiagnostics", SimulationRun = "SimulationRun", StandardDealParams = "StandardDealParams", SpecialServicingSpec = "SpecialServicingSpec", StochasticPricingResult = "StochasticPricingResult", TermOutSpec = "TermOutSpec", Tranche = "Tranche", TrancheCashflows = "TrancheCashflows", TrancheMetrics = "TrancheMetrics", TrancheStructure = "TrancheStructure", Waterfall = "Waterfall" }
 
 [parity.modules."finstack_quant.valuations.market"]
 js = "valuations.market"

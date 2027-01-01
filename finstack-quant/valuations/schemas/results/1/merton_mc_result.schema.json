@@ -2683,19 +2683,47 @@
           ]
         },
         "default_rate": {
-          "description": "Fraction of paths that defaulted.",
+          "description": "Fraction of physical paths that defaulted.",
           "format": "double",
           "type": "number"
         },
+        "defaulted_paths": {
+          "description": "Number of physical paths that defaulted (denominator of `avg_default_time` and `avg_recovery_rate`).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "eligible_coupon_event_count": {
+          "description": "Total eligible coupon-parent events reached prior to default across all physical paths.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "pik_event_count": {
+          "description": "Number of eligible coupon-parent events with positive PIK capitalization.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
         "pik_exercise_rate": {
-          "description": "Fraction of coupon dates where PIK was elected.",
+          "description": "Fraction of eligible coupon-parent events where positive PIK capitalization occurred.",
           "format": "double",
           "type": "number"
+        },
+        "surviving_paths": {
+          "description": "Number of physical paths that survived to maturity (denominator of `avg_terminal_notional`).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
         }
       },
       "required": [
         "default_rate",
-        "pik_exercise_rate"
+        "defaulted_paths",
+        "surviving_paths",
+        "pik_exercise_rate",
+        "pik_event_count",
+        "eligible_coupon_event_count"
       ],
       "type": "object"
     },
@@ -3643,7 +3671,11 @@
         "avg_recovery_rate": 0.42,
         "avg_terminal_notional": 108.5,
         "default_rate": 0.058,
-        "pik_exercise_rate": 0.22
+        "defaulted_paths": 580,
+        "eligible_coupon_event_count": 100000,
+        "pik_event_count": 22000,
+        "pik_exercise_rate": 0.22,
+        "surviving_paths": 9420
       },
       "standard_error": 0.12
     }
@@ -3666,9 +3698,12 @@
       "description": "Requested physical-path diagnostics. PVs are dirty amounts in bond currency."
     },
     "clean_price_pct": {
-      "description": "Clean price as percentage of par: `dirty_price_pct` minus the accrued\ninterest at the valuation date.",
+      "description": "Clean price as percentage of par when a qualified same-day\nsettlement quote bridge applies (`settlement_date == as_of`), or\n`None` when valuing a holder claim without a qualified settlement\nclean/accrued bridge (VALUATIONS-BONDS-08 §8).",
       "format": "double",
-      "type": "number"
+      "type": [
+        "number",
+        "null"
+      ]
     },
     "dirty_price_pct": {
       "description": "Dirty price as percentage of par: the mean simulated present value at\nthe valuation date, including the full next coupon.",
@@ -3721,13 +3756,12 @@
       "description": "Path-level statistics."
     },
     "standard_error": {
-      "description": "Standard error of the clean price estimate (percentage of par).",
+      "description": "Standard error of the dirty price estimate (percentage of par).",
       "format": "double",
       "type": "number"
     }
   },
   "required": [
-    "clean_price_pct",
     "dirty_price_pct",
     "path_pv_dispersion_fraction",
     "average_pik_fraction",

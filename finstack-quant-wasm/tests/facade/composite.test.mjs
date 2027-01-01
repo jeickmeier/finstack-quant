@@ -140,9 +140,10 @@ test('composite facade initializes, decomposes, and reports flat history', () =>
     ]
   );
 
-  const observations = ['2025-01-01', '2025-01-02', '2025-01-03'].map((date) => ({
+  const observations = ['2025-01-01', '2025-01-02', '2025-01-03'].map((date, idx) => ({
     date,
     state: market,
+    ...(idx > 0 ? { settled_cashflows: { A: [], B: [] } } : {}),
   }));
   const history = facade.valuations.composite.historyFromSpec(spec, observations);
   assert.deepEqual(
@@ -218,7 +219,11 @@ test('composite optional history, previous state, and warmup accept null like Py
     composite.executionTrades(initialized.instrument, null),
     composite.executionTrades(initialized.instrument)
   );
-  const observations = ['2025-01-01', '2025-01-02'].map((date) => ({ date, state: market }));
+  const observations = ['2025-01-01', '2025-01-02'].map((date, idx) => ({
+    date,
+    state: market,
+    ...(idx > 0 ? { settled_cashflows: { A: [], B: [] } } : {}),
+  }));
   assert.equal(composite.historyFromSpec(spec, observations, null).length, 2);
 });
 
@@ -314,10 +319,13 @@ test('open-ended and partial-period calendar rules validate and rebalance on cad
     },
     rebalance_rule: calendarRule(undefined),
   };
-  const observations = ['2024-01-02', '2024-01-20', '2024-02-02', '2024-02-15'].map((date) => ({
-    date,
-    state: market,
-  }));
+  const observations = ['2024-01-02', '2024-01-20', '2024-02-02', '2024-02-15'].map(
+    (date, idx) => ({
+      date,
+      state: market,
+      ...(idx > 0 ? { settled_cashflows: { A: [], B: [] } } : {}),
+    })
+  );
   const rows = composite.historyFromSpec(openEnded, observations);
   assert.deepEqual(
     rows.filter((row) => row.next_state_effective_date !== null).map((row) => row.date),

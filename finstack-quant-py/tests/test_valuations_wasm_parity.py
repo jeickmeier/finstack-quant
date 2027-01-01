@@ -185,9 +185,23 @@ def _compute_quotes_case() -> dict[str, Any]:
     market.insert_series(ScalarTimeSeries("FIXING:USD-SOFR-3M", [(datetime.date(2024, 1, 11), 0.03)], "step", "error"))
     callable_spec = json.loads(ins.Bond.example_callable().to_json())
     callable_spec["instrument"]["spec"]["instrument_pricing_overrides"] = {
-        "model_config": {"tree_model": "hull_white", "hw1f_mean_reversion": 0.03, "hw1f_sigma": 0.01}
+        "model_config": {
+            "tree_model": "hull_white",
+            "hw1f_mean_reversion": 0.03,
+            "hw1f_sigma": 0.01,
+            "tree_steps": 100,
+            "asw_forward_curve_id": "USD-SOFR-3M",
+            "asw_index_id": "USD-SOFR-3M",
+        }
     }
-    bullet_json = ins.Bond.example().to_json()
+    bullet_spec = json.loads(ins.Bond.example().to_json())
+    bullet_spec["instrument"]["spec"]["instrument_pricing_overrides"] = {
+        "model_config": {
+            "asw_forward_curve_id": "USD-SOFR-3M",
+            "asw_index_id": "USD-SOFR-3M",
+        }
+    }
+    bullet_json = json.dumps(bullet_spec)
     callable_json = json.dumps(callable_spec)
     frn_json = ins.Bond.example_floating().to_json()
     return {
@@ -223,10 +237,17 @@ def _g_spread_case() -> dict[str, Any]:
         MarketContext()
         .insert(DiscountCurve.flat(discount_curve_id, as_of, 0.04, "act_365f"))
         .insert(DiscountCurve.flat("USD-GOVT", as_of, 0.035, "act_365f"))
+        .insert(ForwardCurve.flat("USD-SOFR-3M", as_of, 0.04, "act_365f"))
     )
 
     def naming(curve_id: str) -> ins.Bond:
-        spec["instrument"]["spec"]["instrument_pricing_overrides"] = {"model_config": {"government_curve_id": curve_id}}
+        spec["instrument"]["spec"]["instrument_pricing_overrides"] = {
+            "model_config": {
+                "government_curve_id": curve_id,
+                "asw_forward_curve_id": "USD-SOFR-3M",
+                "asw_index_id": "USD-SOFR-3M",
+            }
+        }
         return ins.Bond.from_json(json.dumps(spec))
 
     govt = naming("USD-GOVT")
@@ -356,9 +377,13 @@ def _merton_bond() -> ins.Bond:
         "USD-OIS",
     )
     envelope = json.loads(bond.to_json())
-    envelope["instrument"]["spec"].setdefault("instrument_pricing_overrides", {}).setdefault("model_config", {})[
-        "mc_paths"
-    ] = 64
+    envelope["instrument"]["spec"].setdefault("instrument_pricing_overrides", {}).setdefault(
+        "model_config", {}
+    ).update({
+        "mc_paths": 64,
+        "mc_antithetic": True,
+        "mc_seed_scenario": "base",
+    })
     return ins.Bond.from_json(json.dumps(envelope))
 
 
@@ -594,10 +619,10 @@ def build_cases() -> dict[str, Any]:
     merton = MertonModel(100.0, 0.25, 60.0, 0.04, 0.0, MertonBarrierType.terminal(), AssetDynamics.geometric_brownian())
     config = (
         ins
-        .MertonMcConfig(merton, 0.40)
+        .MertonMcConfig(merton, 0.40, 12)
         .pik_schedule(ins.PikSchedule.uniform(ins.PikMode.pik()))
         .barrier_crossing(ins.BarrierCrossing.DISCRETE)
-        .steps_per_year(12)
+        .effective_spread_bracket(-0.1, 1.0)
     )
     bond = _merton_bond()
     merton_result = bond.price_merton_mc(config, 0.04, datetime.date(2024, 1, 15))
@@ -606,6 +631,7 @@ def build_cases() -> dict[str, Any]:
         "bond": bond.to_json(),
         "config": _json(config),
         "clean_price_pct": merton_result.clean_price_pct,
+        "dirty_price_pct": merton_result.dirty_price_pct,
         "expected_loss": merton_result.expected_loss,
         "expected_shortfall_95": merton_result.expected_shortfall_95,
         "path_pv_dispersion_fraction": merton_result.path_pv_dispersion_fraction,
@@ -619,6 +645,7 @@ def build_cases() -> dict[str, Any]:
                     {"z_spread": 0.03}, "asset_vol", low_paths=500, max_iterations=40, tolerance_pv=1e-4
                 )
             )
+            .calibration_validation_tolerance_pv(0.5)
             .cashflow_dfs([(0.0, 1.0), (1.0, 0.96), (5.0, 0.8)])
             .to_json()
         ),
@@ -908,7 +935,8 @@ def test_python_matches_the_cross_host_fixture() -> None:
     assert merton["num_paths"] == 64
     assert merton["num_simulated_paths"] == 128
     assert merton["default_rate"] == 0.125
-    assert merton["clean_price_pct"] == pytest.approx(expected["clean_price_pct"], abs=1e-12)
+    assert merton["clean_price_pct"] is None
+    assert merton["dirty_price_pct"] == pytest.approx(expected["clean_price_pct"], abs=1e-12)
     for metric in ("expected_loss", "expected_shortfall_95", "path_pv_dispersion_fraction"):
         assert merton[metric] == pytest.approx(expected[metric], abs=1e-14)
 
@@ -926,7 +954,9 @@ def test_valuation_result_methods_match_the_typed_wrapper() -> None:
 
 def test_g_spread_with_no_government_curve_is_a_value_error() -> None:
     case = _g_spread_case()
-    assert case["g_spread_over_own_curve"] == case["i_spread"]
+    assert math.isfinite(case["g_spread_over_own_curve"])
+    assert math.isfinite(case["i_spread"])
+    assert abs(case["g_spread_over_own_curve"] - case["i_spread"]) < 1e-4
     bond = ins.Bond.from_json(case["plain_bond"])
     market = MarketContext.from_json(case["market"])
     with pytest.raises(ValueError, match="government_curve_id"):

@@ -183,7 +183,8 @@ fn principal_redemption_preserves_total_return_without_coupon_income() {
         .discount_curve_id("USD-OIS".into())
         .build()
         .expect("bond")
-        .with_stub(StubKind::ShortFront);
+        .with_stub(StubKind::ShortFront)
+        .expect("stub");
     assert_redemption_cash(&bond);
     let instrument = serde_json::to_string(&InstrumentEnvelope::new(InstrumentJson::Bond(bond)))
         .expect("instrument JSON");

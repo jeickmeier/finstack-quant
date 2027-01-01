@@ -1,7 +1,166 @@
 // Generated from the finstack-quant crates' shared JSON schemas by scripts/generate-contract-types.mjs. Do not edit.
-import type { AfcSpec, AgencyMbsPassthrough, AgencyProgram, AllocationMode, AmountOrScalar, AntiDilutionPolicy, AssetPool, AtHitPayment, Attributes, AttributionMethod, AveragingMethod, BarrierDirection, BarrierType, BasketExpense, Bond, BorrowingBaseRules, BoundKind, BoundsType, BuiltinCheckSpec, BusinessDayConvention, CFKind, CallPutSchedule, CallScope, CapFloorHullWhiteVolatility, CapFloorVolType, CapitalFxPolicy, CardPortfolioSpec, CashFlowSchedule, CashSettlementMethod, CashTrapTrigger, CashflowSpec, CatchUpMode, CdsConvention, CdsDateRegime, CdsDocClause, CdsOptionOutcome, CdsOptionSpreadModel, CdsOptionStrike, CdsValuationConvention, CheckCategory, CheckOutcome, CheckSeverity, ClearingStatus, CliquetPayoffType, ClosedUnitIntervalF64Wire, CollateralAssetClass, CollateralType, CommodityConvention, CommodityFutureFixing, CommodityFutureMarkBasis, CommoditySwaptionSettlement, Compounding, ConsequenceApplicationOutcome, ConstituentReference, ConstituentSizing, ConversionPolicy, CorrelationStructure, CorrelationWire, CovenantConsequence, CovenantScope, CovenantStatementUnit, CovenantType, CovenantValue, CoveragePlacement, CoverageTestAction, CoverageTestType, CreditRating, CureBasis, CureRule, Currency, DateWire, DayCount, DayCountContextState, DealType, DecimalWire, DefaultModelSpec, DefaultedValuation, DeflationProtection, DelinquencyModel, DigitalPayoutType, DividendAdjustment, EcfTerm, ExecutionPolicy, ExerciseStyle, ExprNode, FacilitySelection, FinalPayoffType, FinancialStatementInstrument, FixedCompoundingBasis, FlatCarryPolicy, FloatingLegCompounding, ForecastBootstrapMode, ForecastTiming, FormulaCheckMode, FundEventKind, FundingLeg, FundingSource, FutureOptionModel, FutureOptionPremiumStyle, FutureOptionSettlement, FxBarrierObservation, FxConversionPolicy, FxFutureMarkSource, FxOptionDelivery, FxSpotBasis, GenericPoolAssumptions, Id, ImMethodology, IndeterminatePolicy, IndeterminateReason, IndexEventCash, IndexPricing, IndexationMethod, InflationLag, InflationVolatilityExpiry, InstrumentJson, InstrumentPricingOverrides, IssuerCallState, ListedFutureSettlement, LoanPricingSource, LookbackType, LossAllocationPolicy, LossRecognition, MarginTenor, MaturityConflictRule, MetricPricingOverrides, MissingMetric, Money, Monitoring, NdfFixingSource, NdfQuoteConvention, NodeSelection, NotionalExchange, OptionType, OvernightSpreadCompounding, PathMode, PayReceive, PaymentCalculation, PaymentDisposition, PaymentPriority, PaymentType, PayoutTiming, PeFundWaterfallTranche, PeriodScope, Position, PositiveF64Wire, PrepaymentModelSpec, PrepaymentPrice, ProceedsSweepRule, ProtectionSettlement, ProtectionStartConvention, RateConflictRule, RateOptionType, RateSpec, RealEstateFinancing, RealEstatePropertyType, RealEstateValuationMethod, RealYieldConvention, RealizedVarMethod, RebalanceRule, RecipientType, RecoveryModelSpec, RecoverySourceKind, RecoverySpec, RefinancingLimit, RefinancingStatus, RepoDayCountWire, ReserveTarget, ReserveTargetSpec, RoundingContext, RoundingMode, SabrParameters, ScenarioPricingOverrides, ScheduleParams, SeedWire, SeriesAuthority, SeriesInterpolation, SettlementType, ShiftMode, SifmaSettlementClass, SignConventionPolicy, SimmCreditClassification, SnowballState, SnowballVariant, StepDownTrigger, StochasticDefaultSpec, StochasticPrepaySpec, StubKind, SwapNotional, SwapPriority, SweepConflictRule, TarnState, TbaDeliveryState, TbaTerm, Tenor, TerminalValueSpec, ThresholdSchedule, ThresholdSource, ThresholdTest, TouchType, TrancheClaimKind, TrancheClaims, TrancheCopula, TranchePayment, TrancheQuoteBasis, TrancheSchedule, TrancheSeniority, TriggerConsequence, TrsDividendSettlement, VariancePayment, VariancePhase, VarianceWingPolicy, VolatilityModel, WaterfallStyle, WeightingMethod } from './part-0.js';
-import type { ValuationResult } from './part-2.js';
+import type { AdvancingPolicy, AfcSpec, AgencyMbsPassthrough, AgencyProgram, AllocationMode, AmountOrScalar, AntiDilutionPolicy, AssetPool, AssetType, AtHitPayment, Attributes, AttributionMethod, AveragingMethod, BarrierDirection, BarrierType, BasketExpense, Bond, BorrowingBaseRules, BoundKind, BoundsType, BuiltinCheckSpec, BusinessDayConvention, CFKind, CallPutSchedule, CallScope, CapFloorHullWhiteVolatility, CapFloorVolType, CapitalFxPolicy, CardPortfolioSpec, CashFlowSchedule, CashSettlementMethod, CashTrapTrigger, CashflowSpec, CatchUpMode, CdsConvention, CdsDateRegime, CdsDocClause, CdsOptionOutcome, CdsOptionSpreadModel, CdsOptionStrike, CdsValuationConvention, CheckCategory, CheckOutcome, CheckSeverity, ClearingStatus, CliquetPayoffType, ClosedUnitIntervalF64Wire, CollateralAssetClass, CollateralType, CommodityConvention, CommodityFutureFixing, CommodityFutureMarkBasis, CommoditySwaptionSettlement, Compounding, ConsequenceApplicationOutcome, ConstituentReference, ConstituentSizing, ConversionPolicy, CorrelationStructure, CorrelationWire, CovenantConsequence, CovenantScope, CovenantStatementUnit, CovenantType, CovenantValue, CoveragePlacement, CoverageTestAction, CoverageTestType, CreditRating, CureBasis, CureRule, Currency, DateWire, DayCount, DayCountContextState, DealType, DecimalWire, DefaultModelSpec, DefaultedValuation, DeflationProtection, DigitalPayoutType, DividendAdjustment, EcfTerm, ExecutionPolicy, ExerciseStyle, ExprNode, FacilitySelection, FinalPayoffType, FinancialStatementInstrument, FixedCompoundingBasis, FlatCarryPolicy, FloatingLegCompounding, ForecastBootstrapMode, ForecastTiming, FormulaCheckMode, FundEventKind, FundingLeg, FundingSource, FutureOptionModel, FutureOptionPremiumStyle, FutureOptionSettlement, FxBarrierObservation, FxConversionPolicy, FxFutureMarkSource, FxOptionDelivery, FxSpotBasis, GenericPoolAssumptions, Id, ImMethodology, IndeterminatePolicy, IndeterminateReason, IndexEventCash, IndexPricing, IndexationMethod, InflationLag, InflationVolatilityExpiry, InstrumentJson, InstrumentPricingOverrides, IssuerCallState, ListedFutureSettlement, LoanPricingSource, LookbackType, LossAllocationPolicy, LossRecognition, MarginTenor, MaturityConflictRule, MetricPricingOverrides, MissingMetric, Money, Monitoring, NdfFixingSource, NdfQuoteConvention, NodeSelection, NotionalExchange, OptionType, OvernightSpreadCompounding, PathMode, PayReceive, PaymentCalculation, PaymentDisposition, PaymentPriority, PaymentType, PayoutTiming, PeFundWaterfallTranche, PeriodScope, Position, PositiveF64Wire, PrepaymentModelSpec, PrepaymentPrice, ProceedsSweepRule, ProtectionSettlement, ProtectionStartConvention, RateConflictRule, RateOptionType, RateSpec, RealEstateFinancing, RealEstatePropertyType, RealEstateValuationMethod, RealYieldConvention, RealizedVarMethod, RebalanceRule, RecipientType, RecoveryModelSpec, RecoverySourceKind, RecoverySpec, RefinancingLimit, RefinancingStatus, RepoDayCountWire, ReserveTarget, ReserveTargetSpec, RoundingContext, RoundingMode, SabrParameters, ScenarioPricingOverrides, ScheduleParams, SeedWire, SeriesAuthority, SeriesInterpolation, SettlementType, ShiftMode, SifmaSettlementClass, SignConventionPolicy, SimmCreditClassification, SnowballState, SnowballVariant, StepDownTrigger, StochasticDefaultSpec, StochasticPrepaySpec, StubKind, SwapNotional, SwapPriority, SweepConflictRule, TarnState, TbaDeliveryState, TbaTerm, Tenor, TerminalValueSpec, ThresholdSchedule, ThresholdSource, ThresholdTest, TouchType, TrancheClaimKind, TrancheClaims, TrancheCopula, TranchePayment, TrancheQuoteBasis, TrancheSchedule, TrancheSeniority, TriggerConsequence, TrsDividendSettlement, VariancePayment, VariancePhase, VarianceWingPolicy, VolatilityModel, WaterfallStyle, WeightingMethod } from './part-0.js';
+import type { PrimitiveAggregate, PrimitiveExposure } from './part-2.js';
 
+/**
+ * Criteria for reinvestment during revolving period
+ */
+export interface ReinvestmentCriteria {
+  /**
+   * Maximum purchase price in percent of par (`100.0` = par).
+   */
+  max_price_pct: number;
+  /**
+   * Minimum annual decimal current yield: replacement coupon divided by
+   * purchase-price fraction. Surviving assets below it are skipped when
+   * the pool is replicated pro rata; a synthetic purchase below it is not
+   * made.
+   */
+  min_yield: number;
+}
+/**
+ * Representative line for aggregated pool modeling
+ */
+export interface RepLine {
+  /**
+   * Amortization schedule length in months from origination (see
+   * `PoolAsset::amortization_term_months`); with `seasoning_months` the
+   * line amortizes over `term − seasoning`.
+   */
+  amortization_term_months?: number | null;
+  /**
+   * Contractual asset classification; determines level-pay amortization.
+   */
+  asset_type: AssetType;
+  /**
+   * Aggregated balance
+   */
+  balance: Money;
+  /**
+   * Optional CDR override for this line
+   */
+  cdr?: number | null;
+  /**
+   * Contractual periodic payment for level-pay lines (see
+   * `PoolAsset::contractual_payment`).
+   */
+  contractual_payment?: Money | null;
+  /**
+   * Optional CPR override for this line
+   */
+  cpr?: number | null;
+  /**
+   * Day count convention
+   */
+  day_count: DayCount;
+  /**
+   * Rates forward-curve identifier (if floating)
+   */
+  forward_curve_id?: string | null;
+  /**
+   * Unique identifier for the rep line
+   */
+  id: string;
+  /**
+   * Floor on the floating index in basis points (100 = 1%), applied before
+   * `spread_bp`; `None` for no floor.
+   */
+  index_floor_bp?: number | null;
+  /**
+   * Interest-only months from origination (see `PoolAsset::io_months`).
+   */
+  io_months?: number | null;
+  /**
+   * Weighted average maturity date
+   */
+  maturity: DateWire;
+  /**
+   * Weighted average coupon
+   */
+  rate: number;
+  /**
+   * Optional recovery rate override
+   */
+  recovery_rate?: number | null;
+  /**
+   * Business-day fixing lag before each coupon period start (see
+   * `PoolAsset::reset_lag_days`); required when `forward_curve_id` is set.
+   */
+  reset_lag_days?: number | null;
+  /**
+   * Weighted average seasoning in months
+   */
+  seasoning_months: number;
+  /**
+   * Weighted average spread (for floating rate)
+   */
+  spread_bp?: number | null;
+}
+/**
+ * Roll-rate delinquency model with optional servicer advancing and loan
+ * modification.
+ *
+ * `roll_rates[b]` and `cure_rates[b]` are monthly transition probabilities
+ * for the balance in bucket `b` (bucket 0 = 30 days past due). The balance
+ * that neither rolls nor cures stays in its bucket. The roll out of the last
+ * bucket is the charge-off, so a 30/60/90 model with charge-off at 120 days
+ * has three entries.
+ */
+export interface DelinquencyModel {
+  /**
+   * Servicer advancing of the interest and scheduled principal that
+   * delinquent balances miss. Defaults to no advancing.
+   */
+  advancing?: AdvancingPolicy;
+  /**
+   * Monthly probability, per bucket, that the bucket's balance returns to
+   * current. Decimals in `[0, 1]`, same length as `roll_rates`, with
+   * `roll + cure ≤ 1` for every bucket.
+   */
+  cure_rates: number[];
+  /**
+   * Explicit monthly probability that a current loan enters the first
+   * delinquency bucket, separate from the deal's default model (Record 04
+   * item 1). When `None`, the conditional monthly default rate drives
+   * bucket entry.
+   */
+  entry_rate?: number | null;
+  /**
+   * Loan modification program applied to delinquent balances every
+   * month; `None` for no modifications.
+   */
+  modification?: ModificationSpec | null;
+  /**
+   * Monthly probability, per bucket, that the bucket's balance rolls to
+   * the next bucket; the last entry rolls to charge-off. Decimals in
+   * `[0, 1]`; the length is the number of buckets.
+   */
+  roll_rates: number[];
+}
+/**
+ * Loan modification program: every month a share of each delinquency
+ * bucket is modified back to current with a lower coupon and, for
+ * level-pay collateral, a recast payment over an extended term.
+ *
+ * On a rep line the modified share blends into the line's coupon and level
+ * payment; the line's maturity is unchanged, so principal the extended term
+ * pushes past it is paid as a balloon on that date.
+ */
+export interface ModificationSpec {
+  /**
+   * Coupon reduction granted to modified balances, in basis points.
+   */
+  rate_reduction_bp: number;
+  /**
+   * Share of each bucket's balance modified per month, as a decimal in
+   * `[0, 1]`.
+   */
+  share_of_delinquent: number;
+  /**
+   * Term extension granted to modified level-pay balances, in months.
+   */
+  term_extension_months: number;
+}
 /**
  * Fee structure for structured credit deals
  */
@@ -4220,9 +4379,10 @@ export interface Equity {
    */
   metric_pricing_overrides?: MetricPricingOverrides;
   /**
-   * Optional number of shares held (defaults to 1 if not specified).
+   * Signed number of shares held (finite; fractional shares and `0.0` are
+   * permitted, negative for a short position).
    */
-  quantity?: number | null;
+  quantity: number;
   /**
    * Optional quoted spot price per share in `currency`. When set it wins
    * over the `spot_id` market lookup.
@@ -4956,6 +5116,13 @@ export interface FxSwap {
    */
   far_payment_status?: PaymentDisposition | null;
   /**
+   * Optional explicitly rounded booked quote-currency leg magnitude on the far leg
+   * (positive, in `quote_currency`).
+   *
+   * When omitted, the far quote leg magnitude is materialized from `notional * far_rate`.
+   */
+  far_quote_amount?: Money | null;
+  /**
    * Booked far leg FX rate (quote per base, strictly positive finite).
    */
   far_rate: number;
@@ -4983,6 +5150,13 @@ export interface FxSwap {
    * Explicit settlement disposition on or after `near_date`.
    */
   near_payment_status?: PaymentDisposition | null;
+  /**
+   * Optional explicitly rounded booked quote-currency leg magnitude on the near leg
+   * (positive, in `quote_currency`).
+   *
+   * When omitted, the near quote leg magnitude is materialized from `notional * near_rate`.
+   */
+  near_quote_amount?: Money | null;
   /**
    * Booked near leg FX rate (quote per base, strictly positive finite).
    */
@@ -5088,6 +5262,12 @@ export interface FxForward {
    * Holder position direction (`long` receives base / pays quote; `short` pays base / receives quote).
    */
   position?: Position;
+  /**
+   * Optional explicitly rounded booked quote-currency leg magnitude (positive, in `quote_currency`).
+   *
+   * When omitted, the quote leg magnitude is materialized from `notional * contract_rate`.
+   */
+  quote_amount?: Money | null;
   /**
    * Optional quote currency calendar for business day adjustment.
    */
@@ -13307,101 +13487,4 @@ export interface CompositeExposureReport {
    * Composite reporting currency.
    */
   reporting_currency: Currency;
-}
-/**
- * Net and gross exposure aggregated by primitive instrument identifier.
- */
-export interface PrimitiveAggregate {
-  /**
-   * Sum of absolute path risk by metric.
-   */
-  gross_measures: {
-    [k: string]: number;
-  };
-  /**
-   * Sum of absolute path quantities.
-   */
-  gross_quantity: number;
-  /**
-   * Sum of absolute reporting-currency path values.
-   */
-  gross_value: Money;
-  /**
-   * Primitive instrument identifier.
-   */
-  instrument_id: Id;
-  /**
-   * Canonical primitive instrument type discriminator.
-   */
-  instrument_type: string;
-  /**
-   * Algebraic additive risk by metric.
-   */
-  net_measures: {
-    [k: string]: number;
-  };
-  /**
-   * Algebraic sum of path quantities.
-   */
-  net_quantity: number;
-  /**
-   * Algebraic reporting-currency value.
-   */
-  net_value: Money;
-}
-/**
- * Path-level primitive exposure in a resolved composite tree.
- */
-export interface PrimitiveExposure {
-  /**
-   * Primitive instrument identifier.
-   */
-  instrument_id: Id;
-  /**
-   * Canonical primitive instrument type discriminator.
-   */
-  instrument_type: string;
-  /**
-   * Reporting-currency additive risk measures for this path.
-   */
-  measures: {
-    [k: string]: number;
-  };
-  /**
-   * Composite and leg identifiers from the root to the primitive.
-   */
-  path: string[];
-  /**
-   * Signed primitive quantity after multiplying every nested state quantity.
-   */
-  quantity: number;
-  /**
-   * Reporting-currency signed value for this path.
-   */
-  value: Money;
-}
-/**
- * One top-level leg result retained in composite valuation details.
- */
-export interface CompositeLegValuation {
-  /**
-   * Identifier of the top-level leg specification.
-   */
-  instrument_id: Id;
-  /**
-   * Quantity-scaled value in the underlying instrument's native currency.
-   */
-  native_value: Money;
-  /**
-   * Signed frozen leg quantity applied to the unit valuation.
-   */
-  quantity: number;
-  /**
-   * Quantity-scaled value converted to the composite reporting currency.
-   */
-  reporting_value: Money;
-  /**
-   * Complete unit-instrument valuation, including nested details where applicable.
-   */
-  valuation: ValuationResult;
 }

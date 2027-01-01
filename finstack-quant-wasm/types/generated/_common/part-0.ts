@@ -1,5 +1,5 @@
 // Generated from the finstack-quant crates' shared JSON schemas by scripts/generate-contract-types.mjs. Do not edit.
-import type { Autocallable, BalanceSheetArticulation, BarrierOption, BasisSwap, Basket, BermudanSwaption, BondFuture, BootstrapParams, BoundsParams, CalibrationOutcome, CallableRangeAccrual, CapFloor, CashReconciliation, CdsIndex, CdsOption, CdsTranche, CirParams, CliquetOption, CmsOption, CmsSpreadOption, CmsSwap, CommodityAsianOption, CommodityForward, CommodityFuture, CommodityFutureOption, CommoditySpotOption, CommoditySpreadOption, CommoditySwap, CommoditySwaption, CompositeInstrument, ConvertibleBond, CreditDefaultSwap, DealFees, Deposit, DiscountedCashFlow, DollarRoll, Equity, EquityFuture, EquityFutureOption, EquityOption, EquityTotalReturnFuture, EquityTotalReturnSwap, Expr, FiIndexTotalReturnSwap, ForwardRateAgreement, FundingPeriod, FxBarrierOption, FxDigitalOption, FxForward, FxFuture, FxFutureOption, FxOption, FxSpot, FxSwap, FxTouchOption, FxVarianceSwap, InflationCapFloor, InflationLinkedBond, InflationSeries, InflationSwap, InterestRateFuture, InterestRateFutureOption, InterestRateSwap, LeveredRealEstateEquity, LookbackOption, MissingValueCheck, MonthlyControls, Ndf, NonFiniteCheck, ObservedCouponFixing, PendingNoteCoupon, PriceTrigger, PrivateMarketsFund, QuantoOption, RangeAccrual, RealEstateAsset, Repo, RetainedEarningsReconciliation, SabrParameterData, SignConventionCheck, Snowball, StructuredCredit, StructuredCreditTranche, Swaption, Tarn, TaylorAttributionConfig, TermOutSpec, TrancheClaim, TrancheSlice, VarianceSwap, VolatilityIndexFuture, VolatilityIndexFutureOption, XccySwap, YoYInflationSwap } from './part-1.js';
+import type { Autocallable, BalanceSheetArticulation, BarrierOption, BasisSwap, Basket, BermudanSwaption, BondFuture, BootstrapParams, BoundsParams, CalibrationOutcome, CallableRangeAccrual, CapFloor, CashReconciliation, CdsIndex, CdsOption, CdsTranche, CirParams, CliquetOption, CmsOption, CmsSpreadOption, CmsSwap, CommodityAsianOption, CommodityForward, CommodityFuture, CommodityFutureOption, CommoditySpotOption, CommoditySpreadOption, CommoditySwap, CommoditySwaption, CompositeInstrument, ConvertibleBond, CreditDefaultSwap, DealFees, DelinquencyModel, Deposit, DiscountedCashFlow, DollarRoll, Equity, EquityFuture, EquityFutureOption, EquityOption, EquityTotalReturnFuture, EquityTotalReturnSwap, Expr, FiIndexTotalReturnSwap, ForwardRateAgreement, FundingPeriod, FxBarrierOption, FxDigitalOption, FxForward, FxFuture, FxFutureOption, FxOption, FxSpot, FxSwap, FxTouchOption, FxVarianceSwap, InflationCapFloor, InflationLinkedBond, InflationSeries, InflationSwap, InterestRateFuture, InterestRateFutureOption, InterestRateSwap, LeveredRealEstateEquity, LookbackOption, MissingValueCheck, MonthlyControls, Ndf, NonFiniteCheck, ObservedCouponFixing, PendingNoteCoupon, PriceTrigger, PrivateMarketsFund, QuantoOption, RangeAccrual, RealEstateAsset, ReinvestmentCriteria, RepLine, Repo, RetainedEarningsReconciliation, SabrParameterData, SignConventionCheck, Snowball, StructuredCredit, StructuredCreditTranche, Swaption, Tarn, TaylorAttributionConfig, TermOutSpec, TrancheClaim, TrancheSlice, VarianceSwap, VolatilityIndexFuture, VolatilityIndexFutureOption, XccySwap, YoYInflationSwap } from './part-1.js';
 import type { CompositeValuationDetails, CreditCalibrationConfig, CreditCalibrationInputs, CreditDerivativeValuationDetails, CreditHierarchicalConfig, CreditMemberState, CurvePctParams, DiscountCurveTransform, DistributionParams, FadeToTargetParams, FiscalConfig, ForwardCurveTransform, ForwardVarianceCurve, FxDeltaVolSurface, FxValuationDetails, GbmParams, GrowthPctParams, HazardCalibrationRecipe, HazardConditionSource, HierarchicalConfig, HullWhite1FParams, HurstExponent, LocalVolSurface, MappingRule, MeanRevertingParams, MonteCarloValuationDetails, OverrideParams, PiecewiseLinearAdjustment, RateCalibrationExecution, RateCalibrationRecipe, RevolvingCreditValuationDetails, SeasonalParams, ShortRateQuotes, SobolProfile, StochasticPricingResult, TimeSeriesParams, VolCube } from './part-2.js';
 
 /**
@@ -1822,10 +1822,9 @@ export type DealType = "clo" | "cbo" | "abs" | "rmbs" | "cmbs" | "auto" | "card"
 /**
  * Thin facade over canonical builder coupon specs for bond cashflows.
  *
- * Wraps `FixedCouponSpec` and `FloatingCouponSpec` from the cashflow builder,
- * providing convenience constructors with sensible defaults for common bond use cases.
- * This ensures parity with all builder features (floors/caps, BDC, calendars, PIK, etc.)
- * while keeping the bond API simple.
+ * Wraps `FixedCouponSpec`, `FloatingCouponSpec`, `StepUpCouponSpec`,
+ * amortizing structures, genuine couponless (`ZeroCoupon`), and supplied
+ * schedules (`Custom`) as one single tagged election on [`crate::bond::Bond`].
  */
 export type CashflowSpec =
   | {
@@ -1849,6 +1848,12 @@ export type CashflowSpec =
         schedule: AmortizationSpec;
         [k: string]: unknown;
       };
+    }
+  | {
+      zero_coupon: ZeroCouponSpec;
+    }
+  | {
+      custom: CustomCashflowSpec;
     };
 /**
  * Coupon cashflow type for fixed/floating coupons.
@@ -2069,6 +2074,20 @@ export type SeriesExtrapolation = "flat" | "error";
  * Interpolation strategy for [`ScalarTimeSeries`].
  */
 export type SeriesInterpolation = "step" | "linear";
+/**
+ * Issue price = invested capital `V0` (amount funded at issue; IRR initial outflow
+ * and MOIC denominator).
+ *
+ * Defaults to [`IssuePrice::Par`] when not specified.
+ */
+export type IssuePrice =
+  | "par"
+  | {
+      amount: Money;
+    }
+  | {
+      pct_of_par: number;
+    };
 /**
  * Barrier-crossing detection policy for first-passage default simulation.
  *
@@ -2313,20 +2332,6 @@ export type ThresholdDirection = "above" | "below";
  */
 export type CreditStateVariable = "hazard_rate" | "distance_to_default" | "leverage";
 /**
- * Issue price = invested capital `V0` (amount funded at issue; IRR initial outflow
- * and MOIC denominator).
- *
- * Defaults to [`IssuePrice::Par`] when not specified.
- */
-export type IssuePrice =
-  | "par"
-  | {
-      amount: Money;
-    }
-  | {
-      pct_of_par: number;
-    };
-/**
  * Which return metric is guaranteed by the floor, and its target.
  *
  * Use [`ReturnFloorKind::Moic`] for money-multiple protection (common in
@@ -2367,6 +2372,42 @@ export type ProtectionWindow =
         [k: string]: unknown;
       };
     };
+/**
+ * Lattice time-grid admission policy for rates-only bond trees
+ * (VALUATIONS-BONDS-04 §4 & Owner Decision #29).
+ *
+ * - [`Self::ExactNodes`] (default): enforces exact integer uniform-grid
+ *   event placement `N * d = j * D` on BDT/BK lattices and rejects off-grid
+ *   cashflow or exercise nodes with no snapping, splitting, or compensating
+ *   discount adjustments.
+ * - [`Self::SnappedSteps`]: explicit opt-in exclusively for legacy fixed-step
+ *   vendor screens (such as 200-step Bloomberg BDT OAS displays) whose
+ *   contractual dates do not divide the uniform horizon evenly.
+ */
+export type TreeGridPolicy = "exact_nodes" | "snapped_steps";
+/**
+ * Yield Compounding enumeration.
+ *
+ * Defines how yield-to-maturity is compounded when calculating present values.
+ * Plain rate bases reuse the canonical core [`Compounding`]; the remaining
+ * variants are schedule-aware bond conventions core cannot express.
+ *
+ * # Market Standard Conventions
+ *
+ * | Convention | Use Case | Formula |
+ * |------------|----------|---------|
+ * | `Street` | Most secondary market trading | `(1 + y/f)^(-f*t)` |
+ * | `Rate(Simple)` | Money market instruments | `1/(1 + y*t)` |
+ * | `Rate(Annual)` | Annual bond yields | `(1 + y)^(-t)` |
+ * | `Rate(Periodic(m))` | Explicit periods per year | `(1 + y/m)^(-m*t)` |
+ * | `Rate(Continuous)` | Theoretical/academic | `exp(-y*t)` |
+ */
+export type YieldCompounding =
+  | {
+      rate: Compounding;
+    }
+  | "street"
+  | "moosmuller";
 /**
  * Rule the pool engine applies to issuer call options on the collateral.
  *
@@ -11313,14 +11354,21 @@ export interface Bond {
    */
   credit_curve_id?: Id | null;
   /**
-   * Optional pre-built cashflow schedule. If provided, this will be used instead of
-   * generating cashflows from the cashflow_spec.
-   */
-  custom_cashflows?: CashFlowSchedule | null;
-  /**
    * Discount curve identifier for pricing.
    */
   discount_curve_id: Id;
+  /**
+   * Optional explicit `(down_shock_bp, up_shock_bp)` asymmetric rate-bump
+   * widths in basis points for `EffectiveDuration` and `EffectiveConvexity`
+   * three-node unequal-grid stencils (VALUATIONS-BONDS-15 §6).
+   *
+   * Both widths must be finite and strictly positive. When `None`, symmetric
+   * bumps from `BumpConfig.rate_bump_bp` are used.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  effective_shocks_bp?: [number, number] | null;
   /**
    * Whether the offset denotes the last settlement carrying the coupon. For gilts,
    * settlement goes ex on the next eligible business day after this record date.
@@ -11346,6 +11394,11 @@ export interface Bond {
    * Issue date of the bond.
    */
   issue_date: DateWire;
+  /**
+   * Explicit original issue investment binding for issue-to-exit return
+   * metrics (`MetricId::Moic`, `MetricId::MoicToWorst`; VALUATIONS-BONDS-20 §1).
+   */
+  issue_price?: IssuePrice | null;
   /**
    * Maturity date of the bond.
    */
@@ -11389,6 +11442,12 @@ export interface Bond {
    */
   scenario_pricing_overrides?: ScenarioPricingOverrides;
   /**
+   * Authoritative frozen ledger of covered settled cash receipts through
+   * `through_date` for seasoned return-floor lowering and lifetime MOIC
+   * metrics (VALUATIONS-BONDS-05 §4 & VALUATIONS-BONDS-20 §2).
+   */
+  settled_history?: SettledCashHistory | null;
+  /**
    * Calendar for counting the regular-way secondary-market settlement lag.
    * When omitted, settlement uses the coupon schedule's calendar.
    */
@@ -11397,6 +11456,25 @@ export interface Bond {
    * Number of settlement days after trade date (e.g., 2 for T+2).
    */
   settlement_days?: number;
+  /**
+   * Optional rates-only lattice grid admission policy (VALUATIONS-BONDS-04 §4
+   * & Owner Decision #29).
+   *
+   * Defaults to [`TreeGridPolicy::ExactNodes`] (strict `N * d = j * D` on
+   * uniform BDT/BK grids, no snapping or cash splitting). Set
+   * [`TreeGridPolicy::SnappedSteps`] explicitly only for legacy fixed-step
+   * vendor screens.
+   */
+  tree_grid_policy?: TreeGridPolicy | null;
+  /**
+   * Optional explicit quoted-yield compounding basis elected for registered
+   * yield-risk metrics (`DurationMac`, `DurationMod`, `Convexity`, `YieldDv01`)
+   * and constant-yield carry repricing (VALUATIONS-BONDS-14 & -19).
+   *
+   * When `None`, registered yield-risk metrics use the bond's canonical
+   * Street basis (`YieldCompounding::Street`).
+   */
+  yield_risk_compounding?: YieldCompounding | null;
 }
 /**
  * Schedule of call and put options for a bond.
@@ -11692,6 +11770,47 @@ export interface StepUpCouponSpec {
    * applied here. An off-cycle change waits for the next raw period start.
    */
   step_schedule: [DateWire, DecimalWire][];
+}
+/**
+ * Couponless (zero-coupon) principal-only bond specification
+ * (VALUATIONS-BONDS-01 §1–§2).
+ *
+ * Compiles only the contractual principal exchange (initial draw and literal
+ * maturity redemption) without synthesizing a `0.0` fixed coupon schedule.
+ */
+export interface ZeroCouponSpec {
+  /**
+   * Business-day convention for settlement / exercise date adjustments.
+   */
+  business_day_convention: BusinessDayConvention;
+  /**
+   * Optional holiday calendar identifier for business-day adjustments.
+   */
+  calendar_id?: Id | null;
+  /**
+   * Day count convention used for yield and quote-time measurement.
+   */
+  day_count: DayCount;
+  /**
+   * Nominal yield compounding reference frequency (e.g., `Tenor::annual()`).
+   */
+  frequency: Tenor;
+}
+/**
+ * Supplied validated cashflow schedule (single tagged election replacing the
+ * competing `Bond::custom_cashflows` override per VALUATIONS-BONDS-01 §1, §3).
+ */
+export interface CustomCashflowSpec {
+  /**
+   * Optional explicit schedule conventions (day count, nominal frequency,
+   * BDC, calendar) for downstream quote/yield/settlement consumers. Never
+   * inferred from modal payment gaps.
+   */
+  conventions?: ScheduleParams | null;
+  /**
+   * Pre-built validated contractual cashflow schedule.
+   */
+  schedule: CashFlowSchedule;
 }
 /**
  * Immutable classified events, their source context and optional principal history.
@@ -12282,6 +12401,16 @@ export interface MertonMcConfig {
    */
   calibration?: MertonMcCalibrationSpec | null;
   /**
+   * Optional explicit absolute PV tolerance (in native currency at `as_of`)
+   * for the independent out-of-sample cash-validation stage after
+   * calibration (VALUATIONS-BONDS-09 §7).
+   *
+   * Required whenever [`Self::calibration`] is `Some`: `|J_val(θ) − F·Q| <=
+   * calibration_validation_tolerance_pv` is enforced directly. Must be
+   * finite and strictly positive when supplied.
+   */
+  calibration_validation_tolerance_pv?: number | null;
+  /**
    * Pre-computed discount factors for term-structure cashflow discounting.
    *
    * Each entry is `(year_fraction, discount_factor)`, sorted by time.
@@ -12298,6 +12427,18 @@ export interface MertonMcConfig {
    * base plateau and contractual floor. A failed evaluation rejects pricing.
    */
   dynamic_recovery?: DynamicRecoverySpec | null;
+  /**
+   * Optional explicit decimal spread bracket `(lo, hi)` with `lo < hi`
+   * required to solve `MertonMcResult::effective_spread_bp`
+   * (VALUATIONS-BONDS-08 §10).
+   *
+   * When `None`, `effective_spread_bp` is reported as `None` without
+   * auto-expanding a synthetic bracket.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  effective_spread_bracket?: [number, number] | null;
   /**
    * Explicit annual leverage-intensity map required by a hazard toggle.
    * This map does not drive structural default.
@@ -12587,16 +12728,15 @@ export interface EquityComparison {
  *   including term-reset and overnight floating coupons.
  * - Contractual make-whole calls compose with the floor: every issuer exercise
  *   amount is the greater of the return floor and that call's effective amount.
- * - **`min_moic` / `min_xirr` shortcuts** set
- *   [`ProtectionWindow::Full`] (prepayable across the bond's entire life).
- *   Narrow the window via [`ReturnFloorSpec::window`] if a no-call period
- *   applies.
+ * - Call-protection window and issue price must be supplied explicitly on
+ *   every [`ReturnFloorSpec`] (no implicit par or full-window defaults per
+ *   VALUATIONS-BONDS-05 §1–§2).
  *
  * # Invariants
  *
  * - MOIC multiple must be positive (`> 0`).
  * - XIRR rate must be finite and greater than `-1` (i.e., `-100%`).
- * - A [`ProtectionWindow::Between`] window must have `start < end`.
+ * - A [`ProtectionWindow::Between`] window must have `start <= end`.
  *
  * # References
  *
@@ -12615,7 +12755,7 @@ export interface EquityComparison {
  */
 export interface ReturnFloorSpec {
   /**
-   * Issue price = invested capital `V0` (amount funded at issue; required on wire per VALUATIONS-BONDS-05 §2).
+   * Issue price = invested capital `V0` (amount funded at issue; required per VALUATIONS-BONDS-05 §2).
    */
   issue_price: IssuePrice;
   /**
@@ -12623,9 +12763,39 @@ export interface ReturnFloorSpec {
    */
   kind: ReturnFloorKind;
   /**
-   * Protection window (required on wire per VALUATIONS-BONDS-05 §1).
+   * Protection window (required per VALUATIONS-BONDS-05 §1).
    */
   window: ProtectionWindow;
+}
+/**
+ * Authoritative frozen ledger of settled cash receipts through `through_date`
+ * (VALUATIONS-BONDS-05 §4 & VALUATIONS-BONDS-20 §2).
+ *
+ * Empty `flows` with a valid `through_date >= as_of` explicitly documents
+ * zero settled receipts through the valuation cut.
+ */
+export interface SettledCashHistory {
+  /**
+   * Authoritative dated settled cash receipts on or before `through_date`.
+   */
+  flows?: SettledCashflow[];
+  /**
+   * Inclusive date through which settled cash receipts are covered.
+   */
+  through_date: DateWire;
+}
+/**
+ * One dated settled cash receipt in a [`SettledCashHistory`] ledger.
+ */
+export interface SettledCashflow {
+  /**
+   * Signed settled cash amount in the bond's native currency.
+   */
+  amount: Money;
+  /**
+   * Actual cash settlement date of the receipt.
+   */
+  date: DateWire;
 }
 /**
  * Per-instrument override of the deal-level exercise policies.
@@ -13777,163 +13947,4 @@ export interface ReinvestmentAssumptions {
    * points when `forward_curve_id` is `None`).
    */
   spread_bp: number;
-}
-/**
- * Criteria for reinvestment during revolving period
- */
-export interface ReinvestmentCriteria {
-  /**
-   * Maximum purchase price in percent of par (`100.0` = par).
-   */
-  max_price_pct: number;
-  /**
-   * Minimum annual decimal current yield: replacement coupon divided by
-   * purchase-price fraction. Surviving assets below it are skipped when
-   * the pool is replicated pro rata; a synthetic purchase below it is not
-   * made.
-   */
-  min_yield: number;
-}
-/**
- * Representative line for aggregated pool modeling
- */
-export interface RepLine {
-  /**
-   * Amortization schedule length in months from origination (see
-   * `PoolAsset::amortization_term_months`); with `seasoning_months` the
-   * line amortizes over `term − seasoning`.
-   */
-  amortization_term_months?: number | null;
-  /**
-   * Contractual asset classification; determines level-pay amortization.
-   */
-  asset_type: AssetType;
-  /**
-   * Aggregated balance
-   */
-  balance: Money;
-  /**
-   * Optional CDR override for this line
-   */
-  cdr?: number | null;
-  /**
-   * Contractual periodic payment for level-pay lines (see
-   * `PoolAsset::contractual_payment`).
-   */
-  contractual_payment?: Money | null;
-  /**
-   * Optional CPR override for this line
-   */
-  cpr?: number | null;
-  /**
-   * Day count convention
-   */
-  day_count: DayCount;
-  /**
-   * Rates forward-curve identifier (if floating)
-   */
-  forward_curve_id?: string | null;
-  /**
-   * Unique identifier for the rep line
-   */
-  id: string;
-  /**
-   * Floor on the floating index in basis points (100 = 1%), applied before
-   * `spread_bp`; `None` for no floor.
-   */
-  index_floor_bp?: number | null;
-  /**
-   * Interest-only months from origination (see `PoolAsset::io_months`).
-   */
-  io_months?: number | null;
-  /**
-   * Weighted average maturity date
-   */
-  maturity: DateWire;
-  /**
-   * Weighted average coupon
-   */
-  rate: number;
-  /**
-   * Optional recovery rate override
-   */
-  recovery_rate?: number | null;
-  /**
-   * Business-day fixing lag before each coupon period start (see
-   * `PoolAsset::reset_lag_days`); required when `forward_curve_id` is set.
-   */
-  reset_lag_days?: number | null;
-  /**
-   * Weighted average seasoning in months
-   */
-  seasoning_months: number;
-  /**
-   * Weighted average spread (for floating rate)
-   */
-  spread_bp?: number | null;
-}
-/**
- * Roll-rate delinquency model with optional servicer advancing and loan
- * modification.
- *
- * `roll_rates[b]` and `cure_rates[b]` are monthly transition probabilities
- * for the balance in bucket `b` (bucket 0 = 30 days past due). The balance
- * that neither rolls nor cures stays in its bucket. The roll out of the last
- * bucket is the charge-off, so a 30/60/90 model with charge-off at 120 days
- * has three entries.
- */
-export interface DelinquencyModel {
-  /**
-   * Servicer advancing of the interest and scheduled principal that
-   * delinquent balances miss. Defaults to no advancing.
-   */
-  advancing?: AdvancingPolicy;
-  /**
-   * Monthly probability, per bucket, that the bucket's balance returns to
-   * current. Decimals in `[0, 1]`, same length as `roll_rates`, with
-   * `roll + cure ≤ 1` for every bucket.
-   */
-  cure_rates: number[];
-  /**
-   * Explicit monthly probability that a current loan enters the first
-   * delinquency bucket, separate from the deal's default model (Record 04
-   * item 1). When `None`, the conditional monthly default rate drives
-   * bucket entry.
-   */
-  entry_rate?: number | null;
-  /**
-   * Loan modification program applied to delinquent balances every
-   * month; `None` for no modifications.
-   */
-  modification?: ModificationSpec | null;
-  /**
-   * Monthly probability, per bucket, that the bucket's balance rolls to
-   * the next bucket; the last entry rolls to charge-off. Decimals in
-   * `[0, 1]`; the length is the number of buckets.
-   */
-  roll_rates: number[];
-}
-/**
- * Loan modification program: every month a share of each delinquency
- * bucket is modified back to current with a lower coupon and, for
- * level-pay collateral, a recast payment over an extended term.
- *
- * On a rep line the modified share blends into the line's coupon and level
- * payment; the line's maturity is unchanged, so principal the extended term
- * pushes past it is paid as a balloon on that date.
- */
-export interface ModificationSpec {
-  /**
-   * Coupon reduction granted to modified balances, in basis points.
-   */
-  rate_reduction_bp: number;
-  /**
-   * Share of each bucket's balance modified per month, as a decimal in
-   * `[0, 1]`.
-   */
-  share_of_delinquent: number;
-  /**
-   * Term extension granted to modified level-pay balances, in months.
-   */
-  term_extension_months: number;
 }

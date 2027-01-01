@@ -7,7 +7,7 @@ from typing import Any
 from finstack_quant.core import FinstackError
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant._wire.calibration import CalibrationEnvelope as CalibrationEnvelopeInput
-from finstack_quant._wire.valuations import InstrumentEnvelope
+from finstack_quant._wire.valuations import InstrumentEnvelope, LmmLoadingProfile
 from finstack_quant._wire.portfolio import CalibrationQuoteCoordinate
 from finstack_quant.calibration._envelope import CalibrationEnvelope
 from finstack_quant.calibration._report import CalibrationValidationReport
@@ -151,15 +151,75 @@ def calibrate_bermudan_lmm_base_vol(
 ) -> float:
     """Calibrate the explicit Bermudan LMM loading scale from the market surface.
 
+    Requires ``instrument_pricing_overrides.model_config.lmm_bermudan`` on the
+    swaption to supply the authored displacement and loading profile explicitly
+    (or call :func:`calibrate_bermudan_lmm_base_vol_with_config`).
+
+    Parameters
+    ----------
+    instrument : BermudanSwaption | InstrumentEnvelope
+        Typed Bermudan swaption instrument (with explicit
+        ``model_config.lmm_bermudan``) or its canonical instrument envelope dict.
+    market : MarketContext
+        Market carrying the discount curve and a dated Black swaption surface. Its expiry clock must start at ``as_of``; expiry and ATM strike must lie inside the observed grid.
+    as_of : datetime.date | datetime.datetime | pandas.Timestamp | str
+        Valuation date used for tenor and expiry construction.
+
+    Returns
+    -------
+    float
+        Positive finite LMM base volatility, annualized decimal, to place in
+        ``model_config.lmm_base_vol``.
+
+    Raises
+    ------
+    ValueError
+        If ``model_config.lmm_bermudan`` is omitted, the instrument is not a
+        Bermudan swaption, or inputs are invalid.
+    KeyError
+        If a referenced curve or surface is missing from ``market``.
+    RuntimeError
+        If the Rebonato calibration fails.
+
+    Examples:
+    --------
+    >>> from finstack_quant.calibration import calibrate_bermudan_lmm_base_vol
+    >>> from finstack_quant.core.market_data import MarketContext
+    >>> calibrate_bermudan_lmm_base_vol({}, MarketContext(), "2025-01-01")
+    Traceback (most recent call last):
+    ValueError: ...
+
+    """
+
+def calibrate_bermudan_lmm_base_vol_with_config(
+    instrument: BermudanSwaption | InstrumentEnvelope,
+    market: MarketContext,
+    as_of: datetime.date | str,
+    displacement: float,
+    loading_profile: LmmLoadingProfile,
+) -> float:
+    """Calibrate the explicit Bermudan LMM loading scale with an authored displacement and loading profile.
+
+    Mirrors Rust ``calibrate_bermudan_lmm_base_vol_with_config``: supplies
+    ``displacement`` and ``loading_profile`` directly instead of reading
+    ``model_config.lmm_bermudan`` from ``instrument``.
+
     Parameters
     ----------
     instrument : BermudanSwaption | InstrumentEnvelope
         Typed Bermudan swaption instrument or its canonical instrument
         envelope dict.
     market : MarketContext
-        Market carrying the discount curve and a dated Black swaption surface. Its expiry clock must start at ``as_of``; expiry and ATM strike must lie inside the observed grid.
+        Market carrying the discount curve and a dated Black swaption surface.
+        Its expiry clock must start at ``as_of``; expiry and ATM strike must
+        lie inside the observed grid.
     as_of : datetime.date | datetime.datetime | pandas.Timestamp | str
         Valuation date used for tenor and expiry construction.
+    displacement : float
+        Authored shifted-lognormal displacement ``d`` as a finite decimal rate.
+    loading_profile : LmmLoadingProfile
+        Authored two-factor loading profile label (for example
+        ``"linear_two_factor_v1"``).
 
     Returns
     -------
@@ -178,9 +238,9 @@ def calibrate_bermudan_lmm_base_vol(
 
     Examples:
     --------
-    >>> from finstack_quant.calibration import calibrate_bermudan_lmm_base_vol
+    >>> from finstack_quant.calibration import calibrate_bermudan_lmm_base_vol_with_config
     >>> from finstack_quant.core.market_data import MarketContext
-    >>> calibrate_bermudan_lmm_base_vol({}, MarketContext(), "2025-01-01")
+    >>> calibrate_bermudan_lmm_base_vol_with_config({}, MarketContext(), "2025-01-01", 0.01, "linear_two_factor_v1")
     Traceback (most recent call last):
     ValueError: ...
 

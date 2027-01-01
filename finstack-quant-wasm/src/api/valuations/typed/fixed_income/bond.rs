@@ -2,7 +2,6 @@
 
 use super::super::data::JsMertonMcConfig;
 use crate::api::core::money::JsMoney;
-use crate::api::core::types::JsRate;
 use crate::utils::input::{from_js_json, js_f64, js_string};
 use crate::utils::to_js_err;
 use crate::utils::wire::js_date;
@@ -46,12 +45,12 @@ impl JsBond {
         stub: JsValue,
     ) -> Result<JsBond, JsValue> {
         let stub: &str = &js_string(&stub, "stub")?;
-        Ok(JsBond {
-            inner: self
-                .inner
-                .clone()
-                .with_stub(stub.parse::<StubKind>().map_err(to_js_err)?),
-        })
+        let inner = self
+            .inner
+            .clone()
+            .with_stub(stub.parse::<StubKind>().map_err(to_js_err)?)
+            .map_err(to_js_err)?;
+        Ok(JsBond { inner })
     }
 
     /// Create a floating-rate bond (FRN) from a named market convention preset.
@@ -129,35 +128,6 @@ impl JsBond {
         .map_err(to_js_err)?;
         Ok(JsBond { inner })
     }
-
-    /// Return a copy of this bond with a minimum-MOIC return floor.
-    ///
-    /// Mirrors Rust `Bond::min_moic`; the receiver is not modified.
-    /// @param multiple - Minimum multiple of invested capital the holder
-    /// receives (e.g. `1.3` for 1.3x), validated by the bond on use.
-    /// @returns A new bond carrying the return floor.
-    /// @throws Error - Throws with kind `invalid_type` if `multiple` is not a number.
-    #[wasm_bindgen(js_name = minMoic)]
-    pub fn min_moic(
-        &self,
-        #[wasm_bindgen(unchecked_param_type = "number")] multiple: JsValue,
-    ) -> Result<JsBond, JsValue> {
-        Ok(JsBond {
-            inner: self.inner.clone().min_moic(js_f64(&multiple, "multiple")?),
-        })
-    }
-
-    /// Return a copy of this bond with a minimum-IRR (XIRR) return floor.
-    ///
-    /// Mirrors Rust `Bond::min_xirr`; the receiver is not modified.
-    /// @param rate - Target annualized IRR (e.g. `Rate.fromPercent(12)`).
-    /// @returns A new bond carrying the return floor.
-    #[wasm_bindgen(js_name = minXirr)]
-    pub fn min_xirr(&self, rate: &JsRate) -> JsBond {
-        JsBond {
-            inner: self.inner.clone().min_xirr(rate.inner),
-        }
-    }
 }
 
 factories!(JsBond, "Bond", finstack_quant_valuations::instruments::fixed_income::bond::Bond, {
@@ -196,7 +166,7 @@ getters!(JsBond, "Bond", |i| {
         /// @returns The contractual maturity date.
         maturity as maturity: "string" => date(i.maturity),
         /// Coupon/cashflow specification in serde form.
-        /// @returns One-key plain object: `{"fixed": {...}}`, `{"floating": {...}}`, `{"step_up": {...}}` or `{"amortizing": {...}}`.
+        /// @returns One-key plain object: `{"fixed": {...}}`, `{"floating": {...}}`, `{"step_up": {...}}`, `{"amortizing": {...}}`, `{"zero_coupon": {...}}`, or `{"custom": {...}}`.
         cashflow_spec as cashflowSpec: "generated.valuations.Bond['cashflow_spec']" => json(i.cashflow_spec),
         /// Quote compounding of the z-spread and OAS (spread pricing, quote inversion and CS01), stated independently of the coupon frequency.
         /// @returns The `Compounding` wire value.
@@ -216,9 +186,18 @@ getters!(JsBond, "Bond", |i| {
         /// Return-floor specification (minimum MOIC / XIRR) in serde form.
         /// @returns The spec plain object, or `null`.
         return_floor as returnFloor: "NonNullable<generated.valuations.Bond['return_floor']> | null" => json(i.return_floor),
-        /// Explicit cashflow schedule overriding generated coupons, in serde form.
-        /// @returns The schedule plain object, or `null`.
-        custom_cashflows as customCashflows: "NonNullable<generated.valuations.Bond['custom_cashflows']> | null" => json(i.custom_cashflows),
+        /// Explicit original issue investment binding for issue-to-exit return metrics (`moic`, `moic_to_worst`).
+        /// @returns The `IssuePrice` wire value, or `null`.
+        issue_price as issuePrice: "NonNullable<generated.valuations.Bond['issue_price']> | null" => json(i.issue_price),
+        /// Authoritative frozen ledger of covered settled cash receipts through `through_date`.
+        /// @returns The `SettledCashHistory` plain object, or `null`.
+        settled_history as settledHistory: "NonNullable<generated.valuations.Bond['settled_history']> | null" => json(i.settled_history),
+        /// Optional explicit quoted-yield compounding basis elected for registered yield-risk metrics and constant-yield carry.
+        /// @returns The `YieldCompounding` wire value, or `null` when using the canonical Street basis.
+        yield_risk_compounding as yieldRiskCompounding: "NonNullable<generated.valuations.Bond['yield_risk_compounding']> | null" => json(i.yield_risk_compounding),
+        /// Optional rates-only lattice grid admission policy (`"exact_nodes"` or `"snapped_steps"`).
+        /// @returns The `TreeGridPolicy` string, or `null` (defaults to `"exact_nodes"`).
+        tree_grid_policy as treeGridPolicy: "NonNullable<generated.valuations.Bond['tree_grid_policy']> | null" => json(i.tree_grid_policy),
         /// Regular-way settlement and ex-coupon conventions in serde form.
         /// @returns The business-day lag, ex-coupon days, optional calendar IDs and the record-date convention, or `null` when unset. An omitted settlement calendar uses the payment calendar.
         settlement_convention as settlementConvention: "Pick< generated.valuations.Bond, 'settlement_days' | 'settlement_calendar_id' | 'ex_coupon_days' | 'ex_coupon_calendar_id' | 'ex_coupon_after_record' > | null" => json(i.settlement_convention),
@@ -323,15 +302,30 @@ setters!(JsBondBuilder, "BondBuilder", {
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         call_put as callPut: "NonNullable<generated.valuations.Bond['call_put']>" => from_js_json,
         /// Set the return-floor specification (minimum MOIC / XIRR on early redemption).
-        /// @param value - Rust `ReturnFloorSpec` in serde form (plain object or JSON string), e.g. `Bond.example().minMoic(1.25).returnFloor`.
+        /// @param value - Rust `ReturnFloorSpec` in serde form (plain object or JSON string) with explicit `kind`, `issue_price`, and `window`.
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         return_floor as returnFloor: "NonNullable<generated.valuations.Bond['return_floor']>" => from_js_json,
-        /// Set the explicit cashflow schedule that overrides generated coupons.
-        /// @param value - Rust `CashFlowSchedule` in serde form (plain object or JSON string), e.g. the `custom_cashflows` value of a bond built from cashflows.
+        /// Set the explicit original issue investment binding for issue-to-exit return metrics.
+        /// @param value - Rust `IssuePrice` in serde form (`"par"`, `{"pct_of_par": 98.0}`, or `{"amount": {...}}`), or `null` to clear.
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
-        custom_cashflows as customCashflows: "NonNullable<generated.valuations.Bond['custom_cashflows']>" => from_js_json,
+        issue_price as issuePrice: "NonNullable<generated.valuations.Bond['issue_price']> | null" => opt_wire via issue_price_opt,
+        /// Set the authoritative frozen ledger of covered settled cash receipts.
+        /// @param value - Rust `SettledCashHistory` in serde form (`{"through_date": "YYYY-MM-DD", "flows": [...]}`), or `null` to clear.
+        /// @returns The builder, for chaining.
+        /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
+        settled_history as settledHistory: "NonNullable<generated.valuations.Bond['settled_history']> | null" => opt_wire via settled_history_opt,
+        /// Set the explicit quoted-yield compounding basis for registered yield-risk metrics and constant-yield carry.
+        /// @param value - Rust `YieldCompounding` in serde form (`"street"`, `"moosmuller"`, or `{"rate": ...}`), or `null` to clear.
+        /// @returns The builder, for chaining.
+        /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
+        yield_risk_compounding as yieldRiskCompounding: "NonNullable<generated.valuations.Bond['yield_risk_compounding']> | null" => opt_wire via yield_risk_compounding_opt,
+        /// Set the rates-only lattice time-grid admission policy.
+        /// @param value - Rust `TreeGridPolicy` (`"exact_nodes"` or `"snapped_steps"`), or `null` to clear.
+        /// @returns The builder, for chaining.
+        /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
+        tree_grid_policy as treeGridPolicy: "NonNullable<generated.valuations.Bond['tree_grid_policy']> | null" => opt_wire via tree_grid_policy_opt,
         /// Set the settlement convention (settlement lag and ex-coupon period).
         /// @param value - Rust `BondSettlementConvention` in serde form. For U.S. Treasury secondary settlement use `{"settlement_days": 1, "settlement_calendar_id": "ficc_gsd"}`. An omitted settlement calendar uses the payment calendar. Set `ex_coupon_after_record` when settlement on the record date retains the coupon.
         /// @returns The builder, for chaining.
@@ -356,9 +350,8 @@ impl JsBond {
     /// Mirrors Rust `Bond::price_merton_mc`: simulates the issuer's asset
     /// value, defaults on a barrier crossing, and prices cash, PIK and toggle
     /// coupons path by path. The estimator count, antithetic flag and seed
-    /// label come from `instrument_pricing_overrides.model_config`
-    /// (`mc_paths`, `mc_antithetic`, `mc_seed_scenario`), defaulting to 5,000
-    /// antithetic estimators seeded from the bond id.
+    /// label must be supplied explicitly in `instrument_pricing_overrides.model_config`
+    /// (`mc_paths`, `mc_antithetic`, `mc_seed_scenario`).
     /// @param config - Merton Monte Carlo configuration built with `MertonMcConfig`.
     /// @param discountRate - Flat continuously compounded risk-free rate as a decimal (`0.04` = 4%).
     /// @param asOf - ISO-8601 valuation date.

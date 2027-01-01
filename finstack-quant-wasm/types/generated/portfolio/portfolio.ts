@@ -182,6 +182,7 @@ export type {
   CurrencyPair,
   CurveKind,
   CurveType,
+  CustomCashflowSpec,
   DateWire,
   DayCount,
   DayCountContextState,
@@ -536,6 +537,8 @@ export type {
   SeriesAuthority,
   SeriesExtrapolation,
   SeriesInterpolation,
+  SettledCashHistory,
+  SettledCashflow,
   SettlementSource,
   SettlementType,
   Severity,
@@ -621,6 +624,7 @@ export type {
   TrancheStructure,
   TreeDataset,
   TreeEdge,
+  TreeGridPolicy,
   TreeNode,
   TriggerConsequence,
   TrsDividendSettlement,
@@ -667,7 +671,9 @@ export type {
   XccySwap,
   XccySwapLeg,
   YieldBasis,
+  YieldCompounding,
   YoYInflationSwap,
+  ZeroCouponSpec,
 } from '../_common.js';
 
 /**

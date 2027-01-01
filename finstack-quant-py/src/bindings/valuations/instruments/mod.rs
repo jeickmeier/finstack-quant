@@ -11,6 +11,7 @@ pub(crate) mod basis_swap;
 pub(crate) mod basket;
 pub(crate) mod bermudan_swaption;
 pub(crate) mod bond;
+mod bond_analytics;
 mod bond_breakeven;
 pub(crate) mod bond_future;
 mod bond_future_basis;
@@ -108,6 +109,7 @@ pub(super) fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult
     m.add_class::<term_loan::PyOidSchedule>()?;
     merton_mc::register(py, &m)?;
     bond_quotes::register(&m)?;
+    bond_analytics::register(&m)?;
     bond_breakeven::register(&m)?;
     bond_workout::register(&m)?;
     bond_future_basis::register(&m)?;
@@ -129,6 +131,7 @@ pub(super) fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult
     ];
     exports.extend_from_slice(merton_mc::EXPORTS);
     exports.extend_from_slice(bond_quotes::EXPORTS);
+    exports.extend_from_slice(bond_analytics::EXPORTS);
     exports.extend_from_slice(bond_breakeven::EXPORTS);
     exports.extend_from_slice(bond_workout::EXPORTS);
     exports.extend_from_slice(bond_future_basis::EXPORTS);

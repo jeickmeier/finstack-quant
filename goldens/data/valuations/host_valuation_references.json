@@ -81,9 +81,9 @@
     "pv_40": 3098.112965071095
   },
   "clo": {
-    "source": "50-digit Decimal projection of CLO-TYPED. Quarterly 2% annual CDR then 10% annual CPR. OC includes 40% pending recovery claims, uses opening A debt and has a 1.2 trigger. Recoveries with a four-quarter lag and prepayments retire A at par. Interest uses ACT/360, mid-period defaults on 8% collateral, and 5% and 7% senior coupons. At the 2028 call, realize 99% of remaining par plus pending claims and cash, repay notes at par and distribute excess to USD 10m equity. Cash yields and coverage cushions are decimal fractions. Use QuantLib NYSE Following dates and 4% continuous ACT/365F for PV. WAL in ACT/365F years includes final excess interest distributed as equity redemption.",
-    "npv": 107854191.89011748,
-    "wal": 3.271265911235613,
+    "source": "50-digit Decimal projection of CLO-TYPED. Quarterly 2% annual CDR then 10% annual CPR. OC includes 40% pending recovery claims, uses opening A debt and has a 1.2 trigger. Recoveries with a 12-month lag from each adjusted payment date and prepayments retire A at par. Interest uses ACT/360, mid-period defaults on 8% collateral, and 5% and 7% senior coupons. At the 2028 call, realize 99% of remaining par and cash, repay notes at par and distribute excess to USD 10m equity; pending recovery claims settle on their contractual lagged dates (adjusted NYSE Following) rather than accelerating at call. Cash yields and coverage cushions are decimal fractions. Use QuantLib NYSE Following dates and 4% continuous ACT/365F for PV. WAL in ACT/365F years includes final excess interest and lagged recovery releases distributed to equity.",
+    "npv": 107843280.66686581,
+    "wal": 3.274653681753041,
     "pool_factor": [
       0.9690967704774955,
       0.9391485505499116,
@@ -174,18 +174,23 @@
       0.04402814898169209,
       0.04268146017883746,
       0.04135178054027663,
-      0.5928892086727613
+      0.5258260423845672,
+      0.014267632102102539,
+      0.01382671619250861,
+      0.013399426008468988,
+      0.012985340471059455,
+      0.012584051514054439
     ]
   },
   "term_loan_outcomes": {
-    "source": "Decimal program that follows the loan day by day over 356 days from settlement: a 0.02 hazard rate, a 0.22 yearly chance of a par call and, in the last 730 days, a further 0.9 yearly chance. Chances and the spread are decimals. Times are years of 365 days from trade, 9 days before settlement. The option-adjusted spread is continuously compounded over a flat 5% and reproduces the quote from the promised cash and the calls, with no default. Figures are rounded to 1e-12.",
+    "source": "Decimal program that follows the holder loan day by day over 365 days from trade date: a 0.02 hazard rate, a 0.22 yearly chance of a par call and, in the last 730 days, a further 0.9 yearly chance. Chances and the spread are decimals. Times are years of 365 days from trade, 9 days before settlement. The option-adjusted spread is continuously compounded from trade origin over a flat 5% and reproduces the settlement-financed dirty quote from the buyer claim's promised cash and calls, with no default. Figures are rounded to 1e-12.",
     "measures": {
-      "oas": 0.068904694315,
-      "call_probability": 0.91142029413,
-      "default_probability": 0.007120325745,
-      "maturity_probability": 0.081459380126,
-      "expected_call_time": 0.325739200965,
-      "expected_life": 0.380673821479
+      "oas": 0.064360874945,
+      "call_probability": 0.916385388727,
+      "default_probability": 0.007159114755,
+      "maturity_probability": 0.076455496518,
+      "expected_call_time": 0.304793578691,
+      "expected_life": 0.357955737732
     }
   }
 }

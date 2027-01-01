@@ -171,6 +171,8 @@ test('bare string returns are named or allowlisted', () => {
     'Swaption#getUnderlyingMaturity',
     // ISO-8601 valuation date after a scenario's time roll.
     'applicationReportEffectiveAsOf',
+    // ISO-8601 settlement date returned by strict bond settlement resolution.
+    'resolveSettlementDateStrict',
     // Canonical model label and the identifier values returned by Rust.
     'compositeDefaultModel',
     'covenantTypeId',

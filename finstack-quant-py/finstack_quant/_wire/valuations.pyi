@@ -214,6 +214,7 @@ from finstack_quant._wire._common import (
     CreditStateVariable as CreditStateVariable,
     CsaSpec as CsaSpec,
     Currency as Currency,
+    CustomCashflowSpec as CustomCashflowSpec,
     DateWire as DateWire,
     DayCount as DayCount,
     DayCountContextState as DayCountContextState,
@@ -526,6 +527,8 @@ from finstack_quant._wire._common import (
     SeriesAuthority as SeriesAuthority,
     SeriesExtrapolation as SeriesExtrapolation,
     SeriesInterpolation as SeriesInterpolation,
+    SettledCashHistory as SettledCashHistory,
+    SettledCashflow as SettledCashflow,
     SettlementSource as SettlementSource,
     SettlementType as SettlementType,
     Severity as Severity,
@@ -602,6 +605,7 @@ from finstack_quant._wire._common import (
     TrancheStructure as TrancheStructure,
     TreeDataset as TreeDataset,
     TreeEdge as TreeEdge,
+    TreeGridPolicy as TreeGridPolicy,
     TreeNode as TreeNode,
     TreeWindow as TreeWindow,
     TriggerConsequence as TriggerConsequence,
@@ -636,7 +640,9 @@ from finstack_quant._wire._common import (
     XccySwap as XccySwap,
     XccySwapLeg as XccySwapLeg,
     YieldBasis as YieldBasis,
+    YieldCompounding as YieldCompounding,
     YoYInflationSwap as YoYInflationSwap,
+    ZeroCouponSpec as ZeroCouponSpec,
 )
 
 from typing import Any, Literal, NotRequired, TypedDict
@@ -2563,11 +2569,27 @@ class PathStatisticsDict(TypedDict):
     """
     default_rate: float
     """
-    Fraction of paths that defaulted.
+    Fraction of physical paths that defaulted.
+    """
+    defaulted_paths: int
+    """
+    Number of physical paths that defaulted (denominator of `avg_default_time` and `avg_recovery_rate`).
+    """
+    eligible_coupon_event_count: int
+    """
+    Total eligible coupon-parent events reached prior to default across all physical paths.
+    """
+    pik_event_count: int
+    """
+    Number of eligible coupon-parent events with positive PIK capitalization.
     """
     pik_exercise_rate: float
     """
-    Fraction of coupon dates where PIK was elected.
+    Fraction of eligible coupon-parent events where positive PIK capitalization occurred.
+    """
+    surviving_paths: int
+    """
+    Number of physical paths that survived to maturity (denominator of `avg_terminal_notional`).
     """
 
 class PaymentRecord(TypedDict):
@@ -4191,10 +4213,12 @@ class MertonMcResultDict(TypedDict):
     """
     Requested physical-path diagnostics. PVs are dirty amounts in bond currency.
     """
-    clean_price_pct: float
+    clean_price_pct: NotRequired[float | None]
     """
-    Clean price as percentage of par: `dirty_price_pct` minus the accrued
-    interest at the valuation date.
+    Clean price as percentage of par when a qualified same-day
+    settlement quote bridge applies (`settlement_date == as_of`), or
+    `None` when valuing a holder claim without a qualified settlement
+    clean/accrued bridge (VALUATIONS-BONDS-08 §8).
     """
     dirty_price_pct: float
     """
@@ -4236,7 +4260,7 @@ class MertonMcResultDict(TypedDict):
     """
     standard_error: float
     """
-    Standard error of the clean price estimate (percentage of par).
+    Standard error of the dirty price estimate (percentage of par).
     """
 
 class NonWaterfallPayment(TypedDict):
@@ -5146,6 +5170,7 @@ __all__ = [
     "CsaSpec",
     "Currency",
     "CurrencyLadder",
+    "CustomCashflowSpec",
     "DateWire",
     "DayCount",
     "DayCountContextState",
@@ -5514,6 +5539,8 @@ __all__ = [
     "SeriesAuthority",
     "SeriesExtrapolation",
     "SeriesInterpolation",
+    "SettledCashHistory",
+    "SettledCashflow",
     "SettlementSource",
     "SettlementType",
     "Severity",
@@ -5602,6 +5629,7 @@ __all__ = [
     "TrancheStructure",
     "TreeDataset",
     "TreeEdge",
+    "TreeGridPolicy",
     "TreeNode",
     "TreeWindow",
     "TriggerConsequence",
@@ -5643,5 +5671,7 @@ __all__ = [
     "XccySwap",
     "XccySwapLeg",
     "YieldBasis",
+    "YieldCompounding",
     "YoYInflationSwap",
+    "ZeroCouponSpec",
 ]

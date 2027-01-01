@@ -60,6 +60,8 @@ def _bond_json() -> dict:
                 },
                 "quote_compounding": {"periodic": 2},
                 "discount_curve_id": "USD-OIS",
+                "settlement_days": 0,
+                "settlement_calendar_id": "weekends_only",
                 "call_put": None,
                 "attributes": {"tags": [], "meta": {}},
             },

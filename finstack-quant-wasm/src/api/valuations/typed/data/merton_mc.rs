@@ -21,7 +21,7 @@ use wasm_bindgen::prelude::*;
 /// import init, { models, valuations } from "finstack-quant-wasm";
 /// await init();
 /// const merton = new models.credit.MertonModel(100, 0.2, 80, 0.03, 0, 'terminal', 'geometric_brownian');
-/// const config = new valuations.instruments.MertonMcConfig(merton.toJson(), 0.4).stepsPerYear(24);
+/// const config = new valuations.instruments.MertonMcConfig(merton.toJson(), 0.4, 24);
 /// console.log(JSON.parse(config.toJson()).steps_per_year); // 24
 /// config.free();
 /// ```
@@ -33,20 +33,24 @@ pub struct JsMertonMcConfig {
 
 #[wasm_bindgen(js_class = MertonMcConfig)]
 impl JsMertonMcConfig {
-    /// Create a configuration with the Rust defaults (cash coupons, discrete barrier monitoring).
+    /// Create a configuration with explicit structural, recovery, and time-grid controls.
     /// @param merton - `MertonModel` plain object or JSON string: asset value, asset volatility, debt barrier and risk-free rate.
     /// @param recoveryRate - Recovery on default as a decimal fraction of the accreted notional, in `[0, 1]`.
-    /// @returns The configuration with Rust defaults for every other field.
-    /// @throws Error - Throws with kind `validation` if `merton` does not match the `MertonModel` schema or `recoveryRate` is outside `[0, 1]`, and kind `invalid_type` for a wrong argument type.
+    /// @param stepsPerYear - Strictly positive simulation grid density (time steps per ACT/365F year).
+    /// @returns The validated configuration (cash coupons; barrier crossing inferred from the Merton barrier type).
+    /// @throws Error - Throws with kind `validation` if `merton` does not match the `MertonModel` schema, `recoveryRate` is outside `[0, 1]`, or `stepsPerYear` is zero, and kind `invalid_type` for a wrong argument type.
     #[wasm_bindgen(constructor)]
     pub fn new(
         #[wasm_bindgen(unchecked_param_type = "generated.valuations.MertonModel | string")] merton: JsValue,
         #[wasm_bindgen(js_name = "recoveryRate", unchecked_param_type = "number")]
         recovery_rate: JsValue,
+        #[wasm_bindgen(js_name = "stepsPerYear", unchecked_param_type = "number")]
+        steps_per_year: JsValue,
     ) -> Result<JsMertonMcConfig, JsValue> {
         MertonMcConfig::new(
             from_js_json(&merton, "merton")?,
             js_f64(&recovery_rate, "recoveryRate")?,
+            js_uint(&steps_per_year, "stepsPerYear")?,
         )
         .map(|inner| Self { inner })
         .map_err(to_js_err)
@@ -203,6 +207,41 @@ impl JsMertonMcConfig {
         Ok(Self {
             inner: self.inner.clone().calibration(spec),
         })
+    }
+
+    /// Return a copy with the explicit absolute PV tolerance for the out-of-sample cash-validation stage after calibration.
+    /// @param tolerancePv - Finite strictly positive absolute PV tolerance in native bond currency.
+    /// @returns A new configuration; the receiver is not modified.
+    /// @throws Error - Throws with kind `validation` if `tolerancePv` is non-finite or non-positive, and kind `invalid_type` if it is not a number.
+    #[wasm_bindgen(js_name = calibrationValidationTolerancePv)]
+    pub fn calibration_validation_tolerance_pv(
+        &self,
+        #[wasm_bindgen(js_name = "tolerancePv", unchecked_param_type = "number")]
+        tolerance_pv: JsValue,
+    ) -> Result<JsMertonMcConfig, JsValue> {
+        self.inner
+            .clone()
+            .calibration_validation_tolerance_pv(js_f64(&tolerance_pv, "tolerancePv")?)
+            .map(|inner| Self { inner })
+            .map_err(to_js_err)
+    }
+
+    /// Return a copy with the explicit decimal spread bracket `(lo, hi)` required to solve `effective_spread_bp`.
+    /// @param lo - Finite lower decimal spread bound (for example `-0.10` for `-1000 bp`).
+    /// @param hi - Finite upper decimal spread bound strictly greater than `lo` (for example `1.00` for `+10000 bp`).
+    /// @returns A new configuration; the receiver is not modified.
+    /// @throws Error - Throws with kind `validation` if either bound is non-finite or `lo >= hi`, and kind `invalid_type` for non-numbers.
+    #[wasm_bindgen(js_name = effectiveSpreadBracket)]
+    pub fn effective_spread_bracket(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "number")] lo: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "number")] hi: JsValue,
+    ) -> Result<JsMertonMcConfig, JsValue> {
+        self.inner
+            .clone()
+            .effective_spread_bracket(js_f64(&lo, "lo")?, js_f64(&hi, "hi")?)
+            .map(|inner| Self { inner })
+            .map_err(to_js_err)
     }
 
     /// Return a copy with term-structure discount factors for cashflow discounting.

@@ -156,7 +156,12 @@ def test_callable_bond_separates_redemption_from_node_value_including_coupon() -
         extras={
             "capture": {"tree": {"levels": 25}},
             "instrument_pricing_overrides": {
-                "model_config": {"tree_model": "hull_white", "hw1f_mean_reversion": 0.03, "hw1f_sigma": 0.01}
+                "model_config": {
+                    "tree_model": "hull_white",
+                    "hw1f_mean_reversion": 0.03,
+                    "hw1f_sigma": 0.01,
+                    "tree_steps": 100,
+                }
             },
         },
     )

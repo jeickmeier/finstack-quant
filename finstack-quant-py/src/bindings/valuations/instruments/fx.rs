@@ -93,6 +93,8 @@ py_getters!(PyFxForward("FxForward", module = "finstack_quant.valuations.instrum
 
     contract_rate -> f64 = s.inner.contract_rate;
 
+    quote_amount -> Option<PyMoney> = s.inner.quote_amount.map(PyMoney::from_inner);
+
     domestic_discount_curve_id -> String = s.inner.domestic_discount_curve_id.to_string();
 
     foreign_discount_curve_id -> String = s.inner.foreign_discount_curve_id.to_string();
@@ -193,6 +195,9 @@ py_builder_setters!(PyFxForwardBuilder("FxForwardBuilder", module = "finstack_qu
     } => |b| b.maturity(maturity);
     notional(value: &PyMoney) => |b| b.notional(value.inner);
     contract_rate(value: f64) => |b| b.contract_rate(value);
+    quote_amount(value: Option<&PyMoney>) {
+        let value = value.map(|m| m.inner);
+    } => |b| b.quote_amount_opt(value);
     domestic_discount_curve_id(value: &str) => |b| b.domestic_discount_curve_id(CurveId::new(value.to_string()));
     foreign_discount_curve_id(value: &str) => |b| b.foreign_discount_curve_id(CurveId::new(value.to_string()));
     quoted_spot(value: f64) => |b| b.quoted_spot(value);

@@ -96,6 +96,12 @@ getters!(JsFxSwap, "FxSwap", |i| {
     /// Read the contract's far rate.
     /// @returns Booked far leg FX rate (quote per base, strictly positive finite).
     far_rate as farRate: "number" => json(i.far_rate),
+    /// Read the explicitly rounded booked quote-currency leg magnitude on the near leg.
+    /// @returns Optional positive booked near quote-currency leg magnitude, or null.
+    near_quote_amount as nearQuoteAmount: "generated.core.Money | null" => json(i.near_quote_amount),
+    /// Read the explicitly rounded booked quote-currency leg magnitude on the far leg.
+    /// @returns Optional positive booked far quote-currency leg magnitude, or null.
+    far_quote_amount as farQuoteAmount: "generated.core.Money | null" => json(i.far_quote_amount),
     /// Read the contract's position direction.
     /// @returns Holder side (`long` receives base on near / pays base on far).
     position as position: "generated.valuations.Position" => json(i.position),
@@ -182,6 +188,16 @@ setters!(JsFxSwapBuilder, "FxSwapBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     far_rate as farRate: "number" => js_f64,
+    /// Set the explicitly rounded booked quote-currency leg magnitude on the near leg.
+    /// @param value - Positive `Money` wire object in `quote_currency`, or null to clear.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    near_quote_amount as nearQuoteAmount: "generated.core.Money | null" => opt_wire via near_quote_amount_opt,
+    /// Set the explicitly rounded booked quote-currency leg magnitude on the far leg.
+    /// @param value - Positive `Money` wire object in `quote_currency`, or null to clear.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    far_quote_amount as farQuoteAmount: "generated.core.Money | null" => opt_wire via far_quote_amount_opt,
     /// Set the contract's position direction.
     /// @param value - Holder side (`long` or `short`).
     /// @returns The active builder.

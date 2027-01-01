@@ -166,6 +166,7 @@ export type {
   CreditStateVariable,
   CsaSpec,
   Currency,
+  CustomCashflowSpec,
   DateWire,
   DayCount,
   DayCountContextState,
@@ -478,6 +479,8 @@ export type {
   SeriesAuthority,
   SeriesExtrapolation,
   SeriesInterpolation,
+  SettledCashHistory,
+  SettledCashflow,
   SettlementSource,
   SettlementType,
   Severity,
@@ -554,6 +557,7 @@ export type {
   TrancheStructure,
   TreeDataset,
   TreeEdge,
+  TreeGridPolicy,
   TreeNode,
   TreeWindow,
   TriggerConsequence,
@@ -588,7 +592,9 @@ export type {
   XccySwap,
   XccySwapLeg,
   YieldBasis,
+  YieldCompounding,
   YoYInflationSwap,
+  ZeroCouponSpec,
 } from '../_common.js';
 
 /**
@@ -3299,10 +3305,12 @@ export interface MertonMcResult {
    */
   capture?: _common.PricingCapture | null;
   /**
-   * Clean price as percentage of par: `dirty_price_pct` minus the accrued
-   * interest at the valuation date.
+   * Clean price as percentage of par when a qualified same-day
+   * settlement quote bridge applies (`settlement_date == as_of`), or
+   * `None` when valuing a holder claim without a qualified settlement
+   * clean/accrued bridge (VALUATIONS-BONDS-08 §8).
    */
-  clean_price_pct: number;
+  clean_price_pct?: number | null;
   /**
    * Dirty price as percentage of par: the mean simulated present value at
    * the valuation date, including the full next coupon.
@@ -3342,7 +3350,7 @@ export interface MertonMcResult {
    */
   path_statistics: PathStatistics;
   /**
-   * Standard error of the clean price estimate (percentage of par).
+   * Standard error of the dirty price estimate (percentage of par).
    */
   standard_error: number;
 }
@@ -3363,13 +3371,29 @@ export interface PathStatistics {
    */
   avg_terminal_notional?: number | null;
   /**
-   * Fraction of paths that defaulted.
+   * Fraction of physical paths that defaulted.
    */
   default_rate: number;
   /**
-   * Fraction of coupon dates where PIK was elected.
+   * Number of physical paths that defaulted (denominator of `avg_default_time` and `avg_recovery_rate`).
+   */
+  defaulted_paths: number;
+  /**
+   * Total eligible coupon-parent events reached prior to default across all physical paths.
+   */
+  eligible_coupon_event_count: number;
+  /**
+   * Number of eligible coupon-parent events with positive PIK capitalization.
+   */
+  pik_event_count: number;
+  /**
+   * Fraction of eligible coupon-parent events where positive PIK capitalization occurred.
    */
   pik_exercise_rate: number;
+  /**
+   * Number of physical paths that survived to maturity (denominator of `avg_terminal_notional`).
+   */
+  surviving_paths: number;
 }
 /**
  * Where one coordinate label sits on its axis.

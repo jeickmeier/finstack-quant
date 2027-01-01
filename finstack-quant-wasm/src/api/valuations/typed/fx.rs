@@ -259,6 +259,9 @@ getters!(JsFxForward, "FxForward", |i| {
         /// Contract forward rate (quote per base).
         /// @returns The rate, or `null` when at-market.
         contract_rate as contractRate: "NonNullable<generated.valuations.FxForward['contract_rate']> | null" => json(i.contract_rate),
+        /// Optional explicitly rounded booked quote-currency leg magnitude (positive, in `quote_currency`).
+        /// @returns Booked quote-currency leg magnitude, or `null` when materialized from `notional * contract_rate`.
+        quote_amount as quoteAmount: "generated.core.Money | null" => json(i.quote_amount),
         /// Domestic (quote-currency) discount curve identifier.
         /// @returns The curve id.
         domestic_discount_curve_id as domesticDiscountCurveId: "string" => text(i.domestic_discount_curve_id),
@@ -329,6 +332,11 @@ setters!(JsFxForwardBuilder, "FxForwardBuilder", {
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         contract_rate as contractRate: "number" => js_f64,
+        /// Set the explicitly rounded booked quote-currency leg magnitude.
+        /// @param value - Positive `Money` wire object in `quote_currency`, or `null` to clear.
+        /// @returns The builder, for chaining.
+        /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
+        quote_amount as quoteAmount: "generated.core.Money | null" => opt_wire via quote_amount_opt,
         /// Set the domestic (quote currency) discount curve identifier.
         /// @param value - Domestic (quote currency) discount curve identifier.
         /// @returns The builder, for chaining.

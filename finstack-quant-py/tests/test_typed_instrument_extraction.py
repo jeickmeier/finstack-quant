@@ -22,7 +22,7 @@ from finstack_quant import statements
 from finstack_quant.attribution import AttributionInputs, attribute_pnl, attribute_pnl_many
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import DayCount, StubKind, Tenor
-from finstack_quant.core.market_data import DiscountCurve, MarketContext
+from finstack_quant.core.market_data import DiscountCurve, MarketContext, ScalarTimeSeries
 from finstack_quant.core.money import Money
 from finstack_quant.core.types import Rate
 from finstack_quant.portfolio import CandidatePosition, Portfolio, Position
@@ -90,6 +90,9 @@ def _market(as_of: datetime.date = AS_OF, df_5y: float = 0.82) -> MarketContext:
             )
         )
         .insert(projection_curve("USD-SOFR-3M", as_of, [(0.0, 0.04), (5.0, 0.042), (10.0, 0.045)]))
+        .insert_fixing(
+            "USD-SOFR-3M", ScalarTimeSeries("FIXING:USD-SOFR-3M", [(datetime.date(2024, 1, 11), 0.04)], "step", "error")
+        )
     )
 
 
@@ -112,7 +115,7 @@ def _frn() -> Bond:
             "notional": Money(1_000_000.0, Currency("USD")),
             "forward_curve_id": "USD-SOFR-3M",
             "spread_bp": "150",
-            "issue_date": datetime.date(2024, 3, 15),
+            "issue_date": AS_OF,
             "maturity": datetime.date(2029, 1, 15),
             "frequency": Tenor.quarterly(),
             "day_count": DayCount.ACT_360,
@@ -175,7 +178,12 @@ def test_price_and_cashflows_typed_equal_envelope(cls: type) -> None:
     _assert_same(
         lambda: instrument_cashflows(instrument, market, day, "discounting"),
         lambda: instrument_cashflows(envelope, market, day, "discounting"),
-        error="not priced under model 'discounting' in instrument_cashflows" if cls in unsupported else None,
+        error=(
+            r"not priced under model 'discounting' in instrument_cashflows"
+            r"|supports cashflow export only for Black76, Normal, or HullWhite1F, got discounting"
+        )
+        if cls in unsupported
+        else None,
     )
     _assert_text_refused(lambda: price_instrument(instrument.to_json(), market, day, model))
     _assert_text_refused(lambda: instrument_cashflows(instrument.to_json(), market, day, "discounting"))

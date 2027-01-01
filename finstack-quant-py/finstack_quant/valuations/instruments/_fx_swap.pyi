@@ -519,6 +519,38 @@ class FxSwap(_FactoryOnly):
         ...
 
     @property
+    def near_quote_amount(self) -> Money | None:
+        """Read the explicitly rounded booked quote-currency leg magnitude on the near leg.
+
+        Returns
+        -------
+        Money | None
+            Positive booked amount in ``quote_currency`` for the near leg, or
+            ``None`` when materialized from ``notional * near_rate``.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def far_quote_amount(self) -> Money | None:
+        """Read the explicitly rounded booked quote-currency leg magnitude on the far leg.
+
+        Returns
+        -------
+        Money | None
+            Positive booked amount in ``quote_currency`` for the far leg, or
+            ``None`` when materialized from ``notional * far_rate``.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
     def base_calendar_id(self) -> str | None:
         """Read the contract's base calendar id.
 
@@ -839,6 +871,48 @@ class FxSwapBuilder(_FactoryOnly):
         ------
         ValueError
             If the value cannot be converted or the builder has been consumed.
+        """
+        ...
+
+    def near_quote_amount(self, value: Money | None) -> FxSwapBuilder:
+        """Set the explicitly rounded booked quote-currency leg magnitude on the near leg.
+
+        Parameters
+        ----------
+        value : Money | None
+            Strictly positive booked amount denominated in ``quote_currency``
+            for the near leg, or ``None`` to clear.
+
+        Returns
+        -------
+        FxSwapBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the builder has been consumed.
+        """
+        ...
+
+    def far_quote_amount(self, value: Money | None) -> FxSwapBuilder:
+        """Set the explicitly rounded booked quote-currency leg magnitude on the far leg.
+
+        Parameters
+        ----------
+        value : Money | None
+            Strictly positive booked amount denominated in ``quote_currency``
+            for the far leg, or ``None`` to clear.
+
+        Returns
+        -------
+        FxSwapBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the builder has been consumed.
         """
         ...
 

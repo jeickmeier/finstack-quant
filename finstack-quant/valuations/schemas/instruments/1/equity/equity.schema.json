@@ -1137,12 +1137,9 @@
           "description": "Metric-time pricing configuration."
         },
         "quantity": {
-          "description": "Optional number of shares held (defaults to 1 if not specified).",
+          "description": "Signed number of shares held (finite; fractional shares and `0.0` are\npermitted, negative for a short position).",
           "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
+          "type": "number"
         },
         "quoted_spot": {
           "description": "Optional quoted spot price per share in `currency`. When set it wins\nover the `spot_id` market lookup.",
@@ -1176,6 +1173,7 @@
         "id",
         "ticker",
         "currency",
+        "quantity",
         "discount_curve_id"
       ],
       "type": "object"
