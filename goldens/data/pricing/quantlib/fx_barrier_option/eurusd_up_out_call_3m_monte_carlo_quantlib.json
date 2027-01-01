@@ -22,7 +22,8 @@
         "id": "EURUSD-UP-OUT-CALL-3M-MONTE-CARLO-QUANTLIB",
         "instrument_pricing_overrides": {
           "model_config": {
-            "mc_paths": 100000
+            "mc_paths": 100000,
+            "vol_surface_extrapolation": "clamp"
           }
         },
         "monitoring": {
@@ -37,7 +38,12 @@
         "quote_currency": "USD",
         "rebate": null,
         "strike": 1.1,
-        "vol_surface_id": "EURUSD-BARRIER-VOL-QL"
+        "vol_surface_id": "EURUSD-BARRIER-VOL-QL",
+        "position": "long",
+        "spot_basis": {
+          "type": "cash"
+        },
+        "payment_date": "2026-07-30"
       },
       "type": "fx_barrier_option"
     },

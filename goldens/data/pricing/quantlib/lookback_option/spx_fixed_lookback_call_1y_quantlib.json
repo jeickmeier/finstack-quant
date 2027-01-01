@@ -29,7 +29,13 @@
         "spot_id": "SPX-SPOT",
         "strike": 105.0,
         "underlying_ticker": "SPX",
-        "vol_surface_id": "SPX-LOOKBACK-VOL-QL"
+        "vol_surface_id": "SPX-LOOKBACK-VOL-QL",
+        "position": "long",
+        "fixing_authority": {
+          "source": "official",
+          "version": "final",
+          "basis": "close"
+        }
       },
       "type": "lookback_option"
     },

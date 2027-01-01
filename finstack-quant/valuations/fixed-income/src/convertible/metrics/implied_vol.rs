@@ -33,7 +33,11 @@ use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 /// `max_i |b_i| / sqrt(h_i)` (see [`crr_domain_lower_bound`]), together with
 /// explicit solver work limits and a positive native-currency dirty-price
 /// residual tolerance.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "ConvertibleIvControls")]
 pub struct IvControls {
     /// Explicit lower volatility bound (annual ACT/365F decimal), strictly above
     /// `max_i |b_i| / sqrt(h_i)`.

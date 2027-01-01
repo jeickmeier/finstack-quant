@@ -196,6 +196,9 @@ getters!(JsStructuredCredit, "StructuredCredit", |i| {
         /// Default correlation structure as its serde plain object.
         /// @returns `null` until set.
         correlation_structure as correlationStructure: "NonNullable< generated.valuations.StructuredCredit['correlation_structure'] > | null" => json(i.credit_model.correlation_structure),
+        /// Optional systematic-factor mean reversion speed for dynamic stochastic models.
+        /// @returns Annual mean-reversion rate, or `null` when unset.
+        factor_mean_reversion as factorMeanReversion: "number | null" => json(i.credit_model.factor_mean_reversion),
         /// Delinquency model as its `DelinquencyModel` serde plain object.
         /// @returns `null` when no roll-rate model is set.
         delinquency as delinquency: "NonNullable<generated.valuations.StructuredCredit['delinquency']> | null" => json(i.credit_model.delinquency),

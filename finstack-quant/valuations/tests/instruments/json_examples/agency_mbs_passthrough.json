@@ -18,17 +18,39 @@
       },
       "day_count": "30_360",
       "discount_curve_id": "USD-OIS",
+      "factor_vintage": {
+        "effective_month": 1,
+        "effective_year": 2024,
+        "publication_date": "2024-01-05",
+        "published_factor": 0.95,
+        "source": "fnma_monthly_factor",
+        "version": "v1"
+      },
       "guarantee_fee_bp": 25.0,
       "id": "FN-MA1234",
       "issue_date": "2022-01-01",
       "issue_loan_age_months": 0,
-      "maturity": "2052-01-01",
+      "last_paid_accrual_end": "2023-12-31",
+      "maturity": "2057-01-01",
       "original_face": {
         "amount": "1000000",
         "currency": "USD"
       },
+      "payment_rule": {
+        "business_day_convention": "following",
+        "calendar_id": "usny",
+        "month_offset": 1,
+        "payment_day": {
+          "exact_day": 25
+        }
+      },
       "pool_id": "MA1234",
       "pool_type": "generic",
+      "prepayment_response": {
+        "mode": "responsive",
+        "proxy_tenor_months": 120,
+        "sensitivity": 69.31471805599453
+      },
       "prepayment_spec": {
         "curve": "psa",
         "speed_multiplier": 1.0

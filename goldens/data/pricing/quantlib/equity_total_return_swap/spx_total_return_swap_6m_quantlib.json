@@ -19,7 +19,9 @@
           "day_count": "act_360",
           "discount_curve_id": "USD-OIS",
           "forward_curve_id": "USD-SOFR-3M",
-          "spread_bp": "75"
+          "spread_bp": "75",
+          "index_id": "USD-SOFR-3M",
+          "reset_lag_days": 2
         },
         "id": "SPX-TOTAL-RETURN-SWAP-6M-QUANTLIB",
         "initial_level": null,

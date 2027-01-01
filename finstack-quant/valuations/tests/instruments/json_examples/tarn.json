@@ -2,7 +2,7 @@
   "instrument": {
     "spec": {
       "attributes": {},
-      "coupon_floor": 0.0,
+      "coupon_floor": "0",
       "day_count": "act_360",
       "discount_curve_id": "USD-OIS",
       "fixed_rate": "0.06",
@@ -27,8 +27,9 @@
         "2030-06-30",
         "2030-12-31"
       ],
+      "position": "long",
       "start_date": "2026-06-30",
-      "target_coupon": 0.15
+      "target_coupon": "0.15"
     },
     "type": "tarn"
   },

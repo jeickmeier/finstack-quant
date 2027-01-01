@@ -7,6 +7,7 @@
     {
       "defaulted_balance_pct": -0.0,
       "diversity_score": null,
+      "identified_obligor_par_fraction": -0.0,
       "num_industries": 0,
       "num_obligors": 0,
       "undrawn_commitment": -0.0,
@@ -22,12 +23,18 @@
       "type": "number"
     },
     "diversity_score": {
-      "description": "Diversity score (Moody's methodology) of the assets that name an obligor;\n`None` when none does. See [`AssetPool::diversity_score`](super::AssetPool::diversity_score).",
+      "description": "Effective obligor count (inverse HHI) of the assets that name an\nobligor; `None` when none does. See [`AssetPool::diversity_score`](super::AssetPool::diversity_score).",
       "format": "double",
       "type": [
         "number",
         "null"
       ]
+    },
+    "identified_obligor_par_fraction": {
+      "default": 0.0,
+      "description": "Fraction of current pool balance carrying an explicit `obligor_id`\n(`[0, 1]`), qualifying [`Self::diversity_score`] (Record 02 item 5).",
+      "format": "double",
+      "type": "number"
     },
     "num_industries": {
       "description": "Number of distinct `PoolAsset::industry` values. Assets naming no industry\nare not counted.",

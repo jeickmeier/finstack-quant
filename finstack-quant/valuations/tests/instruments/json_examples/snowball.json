@@ -2,19 +2,16 @@
   "instrument": {
     "spec": {
       "attributes": {},
-      "coupon_cap": null,
-      "coupon_floor": 0.0,
+      "coupon_floor": "0",
       "day_count": "act_360",
       "discount_curve_id": "USD-OIS",
       "fixed_rate": "0.05",
       "forward_curve_id": "USD-SOFR-6M",
-      "gearing": 1.0,
       "id": "SNOWBALL-USD-3Y",
       "index_tenor": {
         "count": 6,
         "unit": "months"
       },
-      "initial_coupon": 0.03,
       "notional": {
         "amount": "1000000",
         "currency": "USD"
@@ -26,8 +23,12 @@
         "2028-06-30",
         "2028-12-31"
       ],
+      "position": "long",
       "start_date": "2026-06-30",
-      "variant": "snowball"
+      "variant": {
+        "initial_coupon": "0.03",
+        "kind": "snowball"
+      }
     },
     "type": "snowball"
   },

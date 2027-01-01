@@ -33,6 +33,7 @@
         "currency": "USD"
       },
       "real_coupon": "0.025",
+      "real_yield_convention": "street",
       "stub": "none"
     },
     "type": "inflation_linked_bond"

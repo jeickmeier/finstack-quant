@@ -55,7 +55,7 @@
           },
           "model_config": {
             "vol_surface_extrapolation": "error",
-            "tree_steps": 356,
+            "substeps_per_day": 1,
             "call_rate": {
               "base_rate": 0.22,
               "premium_scale_points": 1000000000000.0,

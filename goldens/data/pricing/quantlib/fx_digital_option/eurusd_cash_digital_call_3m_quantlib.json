@@ -18,10 +18,6 @@
         "expiry": "2026-07-30",
         "foreign_discount_curve_id": "EUR-OIS",
         "id": "EURUSD-CASH-DIGITAL-CALL-3M-QUANTLIB",
-        "notional": {
-          "amount": "1000000",
-          "currency": "EUR"
-        },
         "option_type": "call",
         "payout_amount": {
           "amount": "100000.0",
@@ -30,7 +26,18 @@
         "payout_type": "cash_or_nothing",
         "quote_currency": "USD",
         "strike": 1.1,
-        "vol_surface_id": "EURUSD-DIGITAL-VOL-QL"
+        "vol_surface_id": "EURUSD-DIGITAL-VOL-QL",
+        "position": "long",
+        "spot_basis": {
+          "type": "cash"
+        },
+        "payment_date": "2026-07-30",
+        "benchmark_value_date": "2026-07-30",
+        "instrument_pricing_overrides": {
+          "model_config": {
+            "vol_surface_extrapolation": "clamp"
+          }
+        }
       },
       "type": "fx_digital_option"
     },

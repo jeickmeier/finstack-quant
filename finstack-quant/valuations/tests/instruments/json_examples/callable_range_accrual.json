@@ -12,6 +12,13 @@
         "price_pct_of_par": 100.0
       },
       "id": "CALLABLE-RA-SOFR-1Y",
+      "instrument_pricing_overrides": {
+        "model_config": {
+          "hw1f_training_groups": 10000,
+          "vol_surface_extrapolation": "error"
+        }
+      },
+      "position": "long",
       "range_accrual": {
         "bounds_type": "absolute",
         "coupon_rate": 0.065,

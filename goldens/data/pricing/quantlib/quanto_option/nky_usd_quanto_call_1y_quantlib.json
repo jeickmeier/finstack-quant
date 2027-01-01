@@ -33,7 +33,12 @@
         "spot_id": "NKY-SPOT",
         "strike": 100.0,
         "underlying_ticker": "NKY",
-        "vol_surface_id": "NKY-VOL-QL"
+        "vol_surface_id": "NKY-VOL-QL",
+        "position": "long",
+        "spot_basis": {
+          "type": "cash"
+        },
+        "payment_date": "2027-04-30"
       },
       "type": "quanto_option"
     },

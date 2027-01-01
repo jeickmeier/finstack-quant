@@ -1,0 +1,52 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/common/1/convertible_iv_controls.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Explicit volatility bracket, solver tolerance, iteration limit and dirty-price residual gate for convertible implied-volatility inversion.",
+  "examples": [
+    {
+      "lower": 0.05,
+      "max_iters": 100,
+      "residual_tol": 1e-6,
+      "solver_tol": 1e-10,
+      "upper": 2.0
+    }
+  ],
+  "properties": {
+    "lower": {
+      "description": "Explicit lower volatility bound (annual ACT/365F decimal), strictly above\n`max_i |b_i| / sqrt(h_i)`.",
+      "format": "double",
+      "type": "number"
+    },
+    "max_iters": {
+      "description": "Positive maximum Brent solver iterations.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "residual_tol": {
+      "description": "Positive absolute dirty-price residual tolerance in native bond currency.",
+      "format": "double",
+      "type": "number"
+    },
+    "solver_tol": {
+      "description": "Positive root-finder coordinate tolerance in decimal annual volatility.",
+      "format": "double",
+      "type": "number"
+    },
+    "upper": {
+      "description": "Explicit upper volatility bound (annual ACT/365F decimal), strictly\ngreater than `lower`.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "lower",
+    "upper",
+    "solver_tol",
+    "max_iters",
+    "residual_tol"
+  ],
+  "title": "ConvertibleIvControls",
+  "type": "object"
+}

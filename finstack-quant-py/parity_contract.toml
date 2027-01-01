@@ -2637,6 +2637,7 @@ js_rule_members = { free = "wasm ownership: releases the wasm-bindgen handle", t
 # Python paths; values say what the host reads in Rust. An entry that becomes a
 # Rust name must be removed.
 [parity.rust_names]
+"finstack_quant.margin.ClearingStatus.cleared_partitioned" = "Classmethod constructor for Rust ClearingStatus::Cleared { ccp, partition } with explicit partition."
 "finstack_quant.valuations.instruments.AgencyMbsPassthrough.frozen_strip_z_spread" = "Method on AgencyMbsPassthrough delegating to Rust module-level free function mbs_passthrough::frozen_strip_z_spread."
 "finstack_quant.valuations.instruments.AgencyMbsPassthrough.frozen_strip_z_spread_from_clean" = "Method on AgencyMbsPassthrough delegating to Rust module-level free function mbs_passthrough::frozen_strip_z_spread_from_clean."
 "finstack_quant.valuations.instruments.ConvertibleBond.calculate_accrued_interest_with_ex_dates" = "Method on ConvertibleBond delegating to Rust module-level free function convertible::calculate_accrued_interest_with_ex_dates."
@@ -3348,6 +3349,7 @@ sourceTableTable = "twin of Python SourceTable.to_arrow / to_pandas (WASM source
 mappingDiffTable = "twin of Python MappingDiff.to_arrow / to_pandas (WASM diffs are plain objects, so Rust MappingDiff::to_table is a function taking it)"
 
 [parity.js."valuations".wasm_only]
+valuationResultMetricConventions = "WASM helper inspecting metric conventions on a plain ValuationResult object"
 valuationResultToJson = "twin of Python ValuationResult.to_json (WASM results are plain objects)"
 
 [parity.js."valuations.composite".wasm_only]
@@ -3363,6 +3365,10 @@ bondWorkoutLadderTable = "twin of Python BondWorkoutLadder.to_arrow / to_pandas 
 convertibleSpotLadderTable = "twin of Python ConvertibleSpotLadder.to_arrow / to_pandas (WASM ladders are plain objects, so Rust ConvertibleSpotLadder::to_table is a function taking it)"
 bondQuoteSetTable = "twin of Python BondQuoteSet.to_arrow / to_pandas (WASM quote sets are plain objects, so Rust BondQuoteSet::to_table is a function taking it)"
 poolReportTable = "twin of Python PoolReport.to_arrow / to_pandas (WASM reports are plain objects, so Rust PoolReport::to_table is a function taking it)"
+roundCashPer100ForIssue = "Rust inflation_linked_bond::round_cash_per_100_for_issue helper exposed on WASM; Python reaches issue rounding through InflationLinkedBond methods"
+roundIndexRatioForIssue = "Rust inflation_linked_bond::round_index_ratio_for_issue helper exposed on WASM; Python reaches issue rounding through InflationLinkedBond methods"
+roundIndexRatioForIssueDated = "Rust inflation_linked_bond::round_index_ratio_for_issue_dated helper exposed on WASM; Python reaches issue rounding through InflationLinkedBond methods"
+roundReferenceForIssue = "Rust inflation_linked_bond::round_reference_for_issue helper exposed on WASM; Python reaches issue rounding through InflationLinkedBond methods"
 
 [parity.members."finstack_quant.valuations.composite.CompositeHistoryResult"]
 excluded = { dates = "literal", row = "literal" }
@@ -3446,7 +3452,148 @@ excluded = { currency = "literal", metrics = "literal", price = "literal", conca
 renames = { estimates = { js = "valuations.valuationResultEstimates", reason = "WASM valuation results are plain objects; the Rust ValuationResult method is a free function taking the result" }, metric_series = { js = "valuations.valuationResultMetricSeries", reason = "WASM valuation results are plain objects; the Rust ValuationResult method is a free function taking the result" }, get_metric = { js = "valuations.valuationResultGetMetric", reason = "WASM valuation results are plain objects; the Rust ValuationResult method is a free function taking the result" }, metric_units = { js = "valuations.valuationResultMetricUnits", reason = "WASM valuation results are plain objects; the Rust ValuationResult method is a free function taking the result" } }
 
 [parity.members."finstack_quant.valuations.instruments.AssetBackedFacility"]
-wasm_only = { synthesizedDealJson = "canonical instrument envelope JSON twin of synthesizedDeal, accepted directly by priceInstrument" }
+wasm_only = { residualCapital = "typed getter for optional Wave 7F residual_capital field; Python reads it via to_json()", synthesizedDealJson = "canonical instrument envelope JSON twin of synthesizedDeal, accepted directly by priceInstrument" }
+
+[parity.members."finstack_quant.valuations.instruments.AssetBackedFacilityBuilder"]
+wasm_only = { residualCapital = "typed setter for optional Wave 7F residual_capital field; Python authors it via JSON/from_json()" }
+
+[parity.members."finstack_quant.valuations.instruments.AsianOption"]
+wasm_only = { fixingAuthority = "typed getter for optional Wave 7E fixing_authority field; Python reads it via to_json()", paymentDate = "typed getter for optional Wave 7E payment_date field; Python reads it via to_json()", paymentStatus = "typed getter for optional Wave 7E payment_status field; Python reads it via to_json()" }
+
+[parity.members."finstack_quant.valuations.instruments.AsianOptionBuilder"]
+wasm_only = { fixingAuthority = "typed setter for optional Wave 7E fixing_authority field; Python authors it via from_json()", paymentDate = "typed setter for optional Wave 7E payment_date field; Python authors it via from_json()", paymentStatus = "typed setter for optional Wave 7E payment_status field; Python authors it via from_json()" }
+
+[parity.members."finstack_quant.valuations.instruments.BarrierOption"]
+wasm_only = { paymentDate = "typed getter for optional Wave 7E payment_date field; Python reads it via to_json()", paymentStatus = "typed getter for optional Wave 7E payment_status field; Python reads it via to_json()" }
+
+[parity.members."finstack_quant.valuations.instruments.BarrierOptionBuilder"]
+wasm_only = { paymentDate = "typed setter for optional Wave 7E payment_date field; Python authors it via from_json()", paymentStatus = "typed setter for optional Wave 7E payment_status field; Python authors it via from_json()" }
+
+[parity.members."finstack_quant.valuations.instruments.CallableRangeAccrual"]
+wasm_only = { paymentStatus = "typed getter for optional Wave 7E payment_status field; Python reads it via to_json()" }
+
+[parity.members."finstack_quant.valuations.instruments.CallableRangeAccrualBuilder"]
+wasm_only = { paymentStatus = "typed setter for optional Wave 7E payment_status field; Python authors it via from_json()" }
+
+[parity.members."finstack_quant.valuations.instruments.CmsOption"]
+wasm_only = { replicationSupport = "typed getter for optional Wave 7E replication_support field; Python reads it via to_json()" }
+
+[parity.members."finstack_quant.valuations.instruments.CmsOptionBuilder"]
+wasm_only = { replicationSupport = "typed setter for optional Wave 7E replication_support field; Python authors it via from_json()" }
+
+[parity.members."finstack_quant.valuations.instruments.CmsSwap"]
+wasm_only = { replicationSupport = "typed getter for optional Wave 7E replication_support field; Python reads it via to_json()" }
+
+[parity.members."finstack_quant.valuations.instruments.CmsSwapBuilder"]
+wasm_only = { replicationSupport = "typed setter for optional Wave 7E replication_support field; Python authors it via from_json()" }
+
+[parity.members."finstack_quant.valuations.instruments.CommodityAsianOption"]
+wasm_only = { paymentDate = "typed getter for optional Wave 7E payment_date field; Python reads it via to_json()", paymentStatus = "typed getter for optional Wave 7E payment_status field; Python reads it via to_json()" }
+
+[parity.members."finstack_quant.valuations.instruments.CommodityAsianOptionBuilder"]
+wasm_only = { paymentDate = "typed setter for optional Wave 7E payment_date field; Python authors it via from_json()", paymentStatus = "typed setter for optional Wave 7E payment_status field; Python authors it via from_json()" }
+
+[parity.members."finstack_quant.valuations.instruments.CommodityForward"]
+wasm_only = { deliveryFulfilled = "typed getter for optional Wave 7E delivery_fulfilled field; Python reads it via to_json()", paymentDateOverride = "typed getter for optional Wave 7E payment_date_override field; Python reads it via to_json()", paymentStatus = "typed getter for optional Wave 7E payment_status field; Python reads it via to_json()" }
+
+[parity.members."finstack_quant.valuations.instruments.CommodityForwardBuilder"]
+wasm_only = { deliveryFulfilled = "typed setter for optional Wave 7E delivery_fulfilled field; Python authors it via from_json()", paymentDateOverride = "typed setter for optional Wave 7E payment_date_override field; Python authors it via from_json()", paymentStatus = "typed setter for optional Wave 7E payment_status field; Python authors it via from_json()" }
+
+[parity.members."finstack_quant.valuations.instruments.CommodityFuture"]
+wasm_only = { deliveryFulfilled = "typed getter for optional Wave 7E delivery_fulfilled field; Python reads it via to_json()", discountCurveId = "typed getter for optional Wave 7E discount_curve_id field; Python reads it via to_json()", variationMarginStatus = "typed getter for optional Wave 7E variation_margin_status field; Python reads it via to_json()" }
+
+[parity.members."finstack_quant.valuations.instruments.CommodityFutureBuilder"]
+wasm_only = { deliveryFulfilled = "typed setter for optional Wave 7E delivery_fulfilled field; Python authors it via from_json()", discountCurveId = "typed setter for optional Wave 7E discount_curve_id field; Python authors it via from_json()", variationMarginStatus = "typed setter for optional Wave 7E variation_margin_status field; Python authors it via from_json()" }
+
+[parity.members."finstack_quant.valuations.instruments.CommoditySpotOption"]
+wasm_only = { deliveryDate = "typed getter for optional Wave 7E delivery_date field; Python reads it via to_json()", deliveryFulfilled = "typed getter for optional Wave 7E delivery_fulfilled field; Python reads it via to_json()", invoiceDate = "typed getter for optional Wave 7E invoice_date field; Python reads it via to_json()", paymentDate = "typed getter for optional Wave 7E payment_date field; Python reads it via to_json()", paymentStatus = "typed getter for optional Wave 7E payment_status field; Python reads it via to_json()" }
+
+[parity.members."finstack_quant.valuations.instruments.CommoditySpotOptionBuilder"]
+wasm_only = { deliveryDate = "typed setter for optional Wave 7E delivery_date field; Python authors it via from_json()", deliveryFulfilled = "typed setter for optional Wave 7E delivery_fulfilled field; Python authors it via from_json()", invoiceDate = "typed setter for optional Wave 7E invoice_date field; Python authors it via from_json()", paymentDate = "typed setter for optional Wave 7E payment_date field; Python authors it via from_json()", paymentStatus = "typed setter for optional Wave 7E payment_status field; Python authors it via from_json()" }
+
+[parity.members."finstack_quant.valuations.instruments.CommoditySpreadOption"]
+wasm_only = { leg1Conversion = "typed getter for optional Wave 7E leg1_conversion field; Python reads it via to_json()", leg2Conversion = "typed getter for optional Wave 7E leg2_conversion field; Python reads it via to_json()", observedFixing = "typed getter for optional Wave 7E observed_fixing field; Python reads it via to_json()", paymentDate = "typed getter for optional Wave 7E payment_date field; Python reads it via to_json()", paymentStatus = "typed getter for optional Wave 7E payment_status field; Python reads it via to_json()" }
+
+[parity.members."finstack_quant.valuations.instruments.CommoditySpreadOptionBuilder"]
+wasm_only = { leg1Conversion = "typed setter for optional Wave 7E leg1_conversion field; Python authors it via from_json()", leg2Conversion = "typed setter for optional Wave 7E leg2_conversion field; Python authors it via from_json()", observedFixing = "typed setter for optional Wave 7E observed_fixing field; Python authors it via from_json()", paymentDate = "typed setter for optional Wave 7E payment_date field; Python authors it via from_json()", paymentStatus = "typed setter for optional Wave 7E payment_status field; Python authors it via from_json()" }
+
+[parity.members."finstack_quant.valuations.instruments.CommoditySwap"]
+wasm_only = { dayCount = "typed getter for optional Wave 7E day_count field; Python reads it via to_json()", includeEnd = "typed getter for optional Wave 7E include_end field; Python reads it via to_json()", observationCalendarId = "typed getter for optional Wave 7E observation_calendar_id field; Python reads it via to_json()", paymentDispositions = "typed getter for optional Wave 7E payment_dispositions field; Python reads it via to_json()", paymentLagDays = "typed getter for optional Wave 7E payment_lag_days field; Python reads it via to_json()", periodQuantities = "typed getter for optional Wave 7E period_quantities field; Python reads it via to_json()", stub = "typed getter for optional Wave 7E stub field; Python reads it via to_json()" }
+
+[parity.members."finstack_quant.valuations.instruments.CommoditySwapBuilder"]
+wasm_only = { dayCount = "typed setter for optional Wave 7E day_count field; Python authors it via from_json()", includeEnd = "typed setter for optional Wave 7E include_end field; Python authors it via from_json()", observationCalendarId = "typed setter for optional Wave 7E observation_calendar_id field; Python authors it via from_json()", paymentDispositions = "typed setter for optional Wave 7E payment_dispositions field; Python authors it via from_json()", paymentLagDays = "typed setter for optional Wave 7E payment_lag_days field; Python authors it via from_json()", periodQuantities = "typed setter for optional Wave 7E period_quantities field; Python authors it via from_json()", stub = "typed setter for optional Wave 7E stub field; Python authors it via from_json()" }
+
+[parity.members."finstack_quant.valuations.instruments.CommoditySwaption"]
+wasm_only = { includeEnd = "typed getter for optional Wave 7E include_end field; Python reads it via to_json()", indexLagDays = "typed getter for optional Wave 7E index_lag_days field; Python reads it via to_json()", observationCalendarId = "typed getter for optional Wave 7E observation_calendar_id field; Python reads it via to_json()", observedExercise = "typed getter for optional Wave 7E observed_exercise field; Python reads it via to_json()", paymentDate = "typed getter for optional Wave 7E payment_date field; Python reads it via to_json()", paymentLagDays = "typed getter for optional Wave 7E payment_lag_days field; Python reads it via to_json()", paymentStatus = "typed getter for optional Wave 7E payment_status field; Python reads it via to_json()", periodQuantities = "typed getter for optional Wave 7E period_quantities field; Python reads it via to_json()", stub = "typed getter for optional Wave 7E stub field; Python reads it via to_json()" }
+
+[parity.members."finstack_quant.valuations.instruments.CommoditySwaptionBuilder"]
+wasm_only = { includeEnd = "typed setter for optional Wave 7E include_end field; Python authors it via from_json()", indexLagDays = "typed setter for optional Wave 7E index_lag_days field; Python authors it via from_json()", observationCalendarId = "typed setter for optional Wave 7E observation_calendar_id field; Python authors it via from_json()", observedExercise = "typed setter for optional Wave 7E observed_exercise field; Python authors it via from_json()", paymentDate = "typed setter for optional Wave 7E payment_date field; Python authors it via from_json()", paymentLagDays = "typed setter for optional Wave 7E payment_lag_days field; Python authors it via from_json()", paymentStatus = "typed setter for optional Wave 7E payment_status field; Python authors it via from_json()", periodQuantities = "typed setter for optional Wave 7E period_quantities field; Python authors it via from_json()", stub = "typed setter for optional Wave 7E stub field; Python authors it via from_json()" }
+
+[parity.members."finstack_quant.valuations.instruments.FxBarrierOption"]
+wasm_only = { observedFixing = "typed getter for optional Wave 7E observed_fixing field; Python reads it via to_json()", paymentStatus = "typed getter for optional Wave 7E payment_status field; Python reads it via to_json()", settlementType = "typed getter for optional Wave 7E settlement_type field; Python reads it via to_json()" }
+
+[parity.members."finstack_quant.valuations.instruments.FxBarrierOptionBuilder"]
+wasm_only = { observedFixing = "typed setter for optional Wave 7E observed_fixing field; Python authors it via from_json()", paymentStatus = "typed setter for optional Wave 7E payment_status field; Python authors it via from_json()", settlementType = "typed setter for optional Wave 7E settlement_type field; Python authors it via from_json()" }
+
+[parity.members."finstack_quant.valuations.instruments.FxDigitalOption"]
+wasm_only = { observedFixing = "typed getter for optional Wave 7E observed_fixing field; Python reads it via to_json()", paymentStatus = "typed getter for optional Wave 7E payment_status field; Python reads it via to_json()" }
+
+[parity.members."finstack_quant.valuations.instruments.FxDigitalOptionBuilder"]
+wasm_only = { observedFixing = "typed setter for optional Wave 7E observed_fixing field; Python authors it via from_json()", paymentStatus = "typed setter for optional Wave 7E payment_status field; Python authors it via from_json()" }
+
+[parity.members."finstack_quant.valuations.instruments.FxForward"]
+wasm_only = { paymentStatus = "typed getter for optional Wave 7E payment_status field; Python reads it via to_json()" }
+
+[parity.members."finstack_quant.valuations.instruments.FxForwardBuilder"]
+wasm_only = { paymentStatus = "typed setter for optional Wave 7E payment_status field; Python authors it via from_json()" }
+
+[parity.members."finstack_quant.valuations.instruments.FxFuture"]
+wasm_only = { appliedClearingPrice = "typed getter for optional Wave 7E applied_clearing_price field; Python reads it via to_json()", deliveryPaymentStatus = "typed getter for optional Wave 7E delivery_payment_status field; Python reads it via to_json()", markSource = "typed getter for optional Wave 7E mark_source field; Python reads it via to_json()", settlementType = "typed getter for optional Wave 7E settlement_type field; Python reads it via to_json()", spotBasis = "typed getter for optional Wave 7E spot_basis field; Python reads it via to_json()", variationMarginPaymentDate = "typed getter for optional Wave 7E variation_margin_payment_date field; Python reads it via to_json()", variationMarginStatus = "typed getter for optional Wave 7E variation_margin_status field; Python reads it via to_json()" }
+
+[parity.members."finstack_quant.valuations.instruments.FxFutureBuilder"]
+wasm_only = { appliedClearingPrice = "typed setter for optional Wave 7E applied_clearing_price field; Python authors it via from_json()", deliveryPaymentStatus = "typed setter for optional Wave 7E delivery_payment_status field; Python authors it via from_json()", markSource = "typed setter for optional Wave 7E mark_source field; Python authors it via from_json()", settlementType = "typed setter for optional Wave 7E settlement_type field; Python authors it via from_json()", spotBasis = "typed setter for optional Wave 7E spot_basis field; Python authors it via from_json()", variationMarginPaymentDate = "typed setter for optional Wave 7E variation_margin_payment_date field; Python authors it via from_json()", variationMarginStatus = "typed setter for optional Wave 7E variation_margin_status field; Python authors it via from_json()" }
+
+[parity.members."finstack_quant.valuations.instruments.FxSwap"]
+wasm_only = { farPaymentStatus = "typed getter for optional Wave 7E far_payment_status field; Python reads it via to_json()", nearPaymentStatus = "typed getter for optional Wave 7E near_payment_status field; Python reads it via to_json()", position = "typed getter for optional Wave 7E position field; Python reads it via to_json()", spotBasis = "typed getter for optional Wave 7E spot_basis field; Python reads it via to_json()" }
+
+[parity.members."finstack_quant.valuations.instruments.FxSwapBuilder"]
+wasm_only = { farPaymentStatus = "typed setter for optional Wave 7E far_payment_status field; Python authors it via from_json()", nearPaymentStatus = "typed setter for optional Wave 7E near_payment_status field; Python authors it via from_json()", position = "typed setter for optional Wave 7E position field; Python authors it via from_json()", spotBasis = "typed setter for optional Wave 7E spot_basis field; Python authors it via from_json()" }
+
+[parity.members."finstack_quant.valuations.instruments.FxTouchOption"]
+wasm_only = { paymentStatus = "typed getter for optional Wave 7E payment_status field; Python reads it via to_json()" }
+
+[parity.members."finstack_quant.valuations.instruments.FxTouchOptionBuilder"]
+wasm_only = { paymentStatus = "typed setter for optional Wave 7E payment_status field; Python authors it via from_json()" }
+
+[parity.members."finstack_quant.valuations.instruments.LookbackOption"]
+wasm_only = { fixingAuthority = "typed getter for optional Wave 7E fixing_authority field; Python reads it via to_json()", paymentDate = "typed getter for optional Wave 7E payment_date field; Python reads it via to_json()", paymentStatus = "typed getter for optional Wave 7E payment_status field; Python reads it via to_json()" }
+
+[parity.members."finstack_quant.valuations.instruments.LookbackOptionBuilder"]
+wasm_only = { fixingAuthority = "typed setter for optional Wave 7E fixing_authority field; Python authors it via from_json()", paymentDate = "typed setter for optional Wave 7E payment_date field; Python authors it via from_json()", paymentStatus = "typed setter for optional Wave 7E payment_status field; Python authors it via from_json()" }
+
+[parity.members."finstack_quant.valuations.instruments.Ndf"]
+wasm_only = { benchmarkValueDate = "typed getter for optional Wave 7E benchmark_value_date field; Python reads it via to_json()", paymentStatus = "typed getter for optional Wave 7E payment_status field; Python reads it via to_json()", position = "typed getter for optional Wave 7E position field; Python reads it via to_json()", spotBasis = "typed getter for optional Wave 7E spot_basis field; Python reads it via to_json()" }
+
+[parity.members."finstack_quant.valuations.instruments.NdfBuilder"]
+wasm_only = { benchmarkValueDate = "typed setter for optional Wave 7E benchmark_value_date field; Python authors it via from_json()", paymentStatus = "typed setter for optional Wave 7E payment_status field; Python authors it via from_json()", position = "typed setter for optional Wave 7E position field; Python authors it via from_json()", spotBasis = "typed setter for optional Wave 7E spot_basis field; Python authors it via from_json()" }
+
+[parity.members."finstack_quant.valuations.instruments.QuantoOption"]
+wasm_only = { fxValueDate = "typed getter for optional Wave 7E fx_value_date field; Python reads it via to_json()", observedFixing = "typed getter for optional Wave 7E observed_fixing field; Python reads it via to_json()", paymentStatus = "typed getter for optional Wave 7E payment_status field; Python reads it via to_json()" }
+
+[parity.members."finstack_quant.valuations.instruments.QuantoOptionBuilder"]
+wasm_only = { fxValueDate = "typed setter for optional Wave 7E fx_value_date field; Python authors it via from_json()", observedFixing = "typed setter for optional Wave 7E observed_fixing field; Python authors it via from_json()", paymentStatus = "typed setter for optional Wave 7E payment_status field; Python authors it via from_json()" }
+
+[parity.members."finstack_quant.valuations.instruments.Snowball"]
+wasm_only = { periods = "typed getter for optional Wave 7E periods field; Python reads it via to_json()", principalStatus = "typed getter for optional Wave 7E principal_status field; Python reads it via to_json()", seasonedState = "typed getter for optional Wave 7E seasoned_state field; Python reads it via to_json()" }
+
+[parity.members."finstack_quant.valuations.instruments.SnowballBuilder"]
+wasm_only = { periods = "typed setter for optional Wave 7E periods field; Python authors it via from_json()", principalStatus = "typed setter for optional Wave 7E principal_status field; Python authors it via from_json()", seasonedState = "typed setter for optional Wave 7E seasoned_state field; Python authors it via from_json()" }
+
+[parity.members."finstack_quant.valuations.instruments.Tarn"]
+wasm_only = { periods = "typed getter for optional Wave 7E periods field; Python reads it via to_json()", principalStatus = "typed getter for optional Wave 7E principal_status field; Python reads it via to_json()", seasonedState = "typed getter for optional Wave 7E seasoned_state field; Python reads it via to_json()" }
+
+[parity.members."finstack_quant.valuations.instruments.TarnBuilder"]
+wasm_only = { periods = "typed setter for optional Wave 7E periods field; Python authors it via from_json()", principalStatus = "typed setter for optional Wave 7E principal_status field; Python authors it via from_json()", seasonedState = "typed setter for optional Wave 7E seasoned_state field; Python authors it via from_json()" }
 
 [parity.js."statements_analytics".wasm_only]
 scoreSeriesTable = "Same Rust ScoreSeries::to_table export as ScoreSeries.to_arrow in Python"
@@ -4078,7 +4225,8 @@ excluded = { all_positions = "literal", allow_shorting_candidates = "literal", f
 renames = { net_margin = { js = "margin.vmResultNetMargin", reason = "Rust calculates signed post minus collect margin" }, requires_call = { js = "margin.vmResultRequiresCall", reason = "Rust decides whether either direction requires a margin call" } }
 
 [parity.members."finstack_quant.margin.ClearingStatus"]
-excluded = { account_id = "literal", bilateral = "literal", ccp = "literal", cleared = "literal", cleared_partitioned = "literal", clearing_member_id = "literal", is_bilateral = "literal", is_cleared = "literal", service_id = "literal" }
+renames = { cleared_partitioned = { js = "margin.clearingStatusClearedPartitioned", reason = "WASM ClearingStatus values are plain objects; the Rust ClearingStatus::cleared_partitioned constructor is a free function returning the object" } }
+excluded = { account_id = "literal", bilateral = "literal", ccp = "literal", cleared = "literal", clearing_member_id = "literal", is_bilateral = "literal", is_cleared = "literal", service_id = "literal" }
 
 [parity.members."finstack_quant.margin.CollateralAssetClass"]
 excluded = { from_name = "literal" }
@@ -4147,8 +4295,8 @@ excluded = { from_name = "literal" }
 renames = { is_adequate = { js = "margin.marginUtilizationIsAdequate", reason = "WASM MarginUtilization values are plain objects; the Rust MarginUtilization::is_adequate method is a free function taking the object" }, shortfall = { js = "margin.marginUtilizationShortfall", reason = "WASM MarginUtilization values are plain objects; the Rust MarginUtilization::shortfall method is a free function taking the object" }, ratio = { js = "margin.marginUtilizationRatio", reason = "Rust derives utilization from required and posted margin" } }
 
 [parity.members."finstack_quant.margin.NettingSetId"]
-renames = { counterparty_id = { js = "margin.nettingSetIdCounterpartyId", reason = "Rust resolves the legal counterparty across cleared and bilateral netting" } }
-excluded = { account_id = "literal", bilateral = "literal", ccp_id = "literal", cleared = "literal", cleared_partitioned = "literal", clearing_member_id = "literal", csa_id = "literal", is_cleared = "literal", service_id = "literal" }
+renames = { cleared_partitioned = { js = "margin.nettingSetIdClearedPartitioned", reason = "WASM NettingSetId values are plain objects; the Rust NettingSetId::cleared_partitioned constructor is a free function returning the object" }, counterparty_id = { js = "margin.nettingSetIdCounterpartyId", reason = "Rust resolves the legal counterparty across cleared and bilateral netting" } }
+excluded = { account_id = "literal", bilateral = "literal", ccp_id = "literal", cleared = "literal", clearing_member_id = "literal", csa_id = "literal", is_cleared = "literal", service_id = "literal" }
 
 [parity.members."finstack_quant.margin.SaCcrNettingSetConfig"]
 renames = { margined = { js = "margin.saCcrNettingSetConfigMargined", reason = "WASM SaCcrNettingSetConfig values are plain objects; the Rust SaCcrNettingSetConfig::margined constructor is a free function returning the object" }, unmargined = { js = "margin.saCcrNettingSetConfigUnmargined", reason = "WASM SaCcrNettingSetConfig values are plain objects; the Rust SaCcrNettingSetConfig::unmargined constructor is a free function returning the object" }, validate = { js = "margin.saCcrNettingSetConfigValidate", reason = "WASM SaCcrNettingSetConfig values are plain objects; the Rust SaCcrNettingSetConfig::validate method is a free function taking the object" } }

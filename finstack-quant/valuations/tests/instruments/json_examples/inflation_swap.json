@@ -3,7 +3,7 @@
     "spec": {
       "attributes": {},
       "base_cpi": null,
-      "business_day_convention": "following",
+      "business_day_convention": "unadjusted",
       "calendar_id": null,
       "day_count": "act_365f",
       "discount_curve_id": "USD-OIS",

@@ -45,7 +45,8 @@
             "count": 3,
             "unit": "months"
           },
-          "start": "2026-06-22"
+          "start": "2026-06-22",
+          "business_day_convention": "following"
         },
         "protection_effective_date": "2026-06-22",
         "protection_leg": {

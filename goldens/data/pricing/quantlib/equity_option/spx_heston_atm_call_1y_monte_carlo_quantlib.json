@@ -20,7 +20,8 @@
         "instrument_pricing_overrides": {
           "model_config": {
             "mc_paths": 50000,
-            "mc_seed_scenario": "base"
+            "mc_seed_scenario": "base",
+            "steps_per_year": 252.0
           }
         },
         "option_type": "call",
@@ -28,7 +29,9 @@
         "spot_id": "SPX-SPOT",
         "strike": 5000.0,
         "underlying_ticker": "SPX",
-        "vol_surface_id": "SPX-VOL-QL"
+        "vol_surface_id": "SPX-VOL-QL",
+        "day_count": "act_365f",
+        "settlement": "cash"
       },
       "type": "equity_option"
     },

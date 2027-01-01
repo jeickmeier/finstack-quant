@@ -37,7 +37,8 @@
         "start_date": "2026-08-03",
         "strike": "0.041",
         "vol_surface_id": "USD-CAPFLOOR-VOL-UNUSED",
-        "vol_type": "normal"
+        "vol_type": "normal",
+        "business_day_convention": "modified_following"
       },
       "type": "cap_floor"
     },

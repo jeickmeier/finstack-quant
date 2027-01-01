@@ -51,6 +51,11 @@
         "label": "multiple of invested",
         "source": "valuations::EquityMetrics::moic"
       },
+      "nav": {
+        "field": "nav",
+        "label": "USD",
+        "source": "valuations::EquityMetrics::nav"
+      },
       "nav_pct": {
         "field": "nav_pct",
         "label": "% of current balance",
@@ -58,7 +63,7 @@
       },
       "purchase_price": {
         "field": "purchase_price_pct",
-        "label": "% of current balance; omitted means par",
+        "label": "% of current balance; explicit",
         "source": "valuations::StructuredCredit::equity_metrics::purchase_price_pct"
       }
     }
@@ -80,6 +85,10 @@
       "$ref": "#/$defs/MetricFieldUnit",
       "description": "Unit of `EquityMetrics::moic`."
     },
+    "nav": {
+      "$ref": "#/$defs/MetricFieldUnit",
+      "description": "Unit of `EquityMetrics::nav`."
+    },
     "nav_pct": {
       "$ref": "#/$defs/MetricFieldUnit",
       "description": "Unit of `EquityMetrics::nav_pct`."
@@ -93,6 +102,7 @@
     "invested",
     "irr",
     "moic",
+    "nav",
     "nav_pct",
     "cash_on_cash",
     "purchase_price"

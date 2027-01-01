@@ -1,5 +1,20 @@
 {
   "$defs": {
+    "AsianMcEstimator": {
+      "description": "Explicit Monte Carlo estimator election for GBM Asian option pricing.",
+      "oneOf": [
+        {
+          "const": "plain_gbm",
+          "description": "Uncontrolled plain GBM Monte Carlo (valid for arithmetic or geometric averaging).",
+          "type": "string"
+        },
+        {
+          "const": "geometric_control_variate",
+          "description": "Arithmetic GBM Monte Carlo with an independently fitted geometric control variate\n(requires arithmetic averaging and explicit `model_config.asian_control_pilot_groups`).",
+          "type": "string"
+        }
+      ]
+    },
     "AsianOption": {
       "additionalProperties": false,
       "description": "Asian option instrument.\n\nAsian options depend on the average price over a period rather than\njust the terminal price. Supports both call and put options with\narithmetic or geometric averaging.\n\n# Averaging Methods\n\n- **Arithmetic**: `A = (1/n) × Σ S(t_i)` - Market standard, approximated via Turnbull-Wakeman\n- **Geometric**: `G = [Π S(t_i)]^(1/n)` - Closed-form solution available (Kemna-Vorst)\n\n# Fixing Dates and Business Day Conventions\n\n**Important**: The `fixing_dates` field expects dates that have already been adjusted\nfor business day conventions. In production use, callers should:\n\n1. Generate the schedule of observation dates (e.g., monthly end-of-month)\n2. Apply the appropriate business day convention (typically Modified Following)\n3. Adjust for the relevant holiday calendar (based on underlying asset's market)\n\nCommon conventions by market:\n- **US Equity (SPX)**: NYSE calendar, Modified Following\n- **FX Options**: Joint calendar of currency pair, Modified Following\n- **Commodities**: Exchange-specific calendar\n\nThe number of fixing dates directly affects the averaging calculation and pricing.\nTypical configurations:\n- Daily averaging: ~252 dates per year (trading days)\n- Weekly averaging: ~52 dates per year\n- Monthly averaging: 12 dates per year (typically month-end)\n\n# Pricing Models\n\n| Averaging | Model | Accuracy |\n|-----------|-------|----------|\n| Geometric | Kemna-Vorst (1990) | Exact closed-form |\n| Arithmetic | Turnbull-Wakeman two-moment lognormal fit | Approximate for distinct stochastic times |\n| Either | Monte Carlo | Configurable accuracy |",
@@ -38,7 +53,18 @@
         },
         "expiry": {
           "$ref": "#/$defs/DateWire",
-          "description": "Option expiry date"
+          "description": "Option expiry (determination) date"
+        },
+        "fixing_authority": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SeriesAuthority"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Publication authority and adjustment basis for recorded `past_fixings`.\nRequired whenever past fixings are supplied or an observation date has elapsed."
         },
         "fixing_dates": {
           "description": "Dates on which underlying is observed for averaging.\n\n**Note**: These dates should be pre-adjusted for business day conventions.\nThe pricer uses these dates directly without further adjustment.\nSee struct-level documentation for business day convention guidance.",
@@ -54,6 +80,17 @@
         "instrument_pricing_overrides": {
           "$ref": "#/$defs/InstrumentPricingOverrides",
           "description": "Instrument-owned pricing inputs."
+        },
+        "mc_estimator": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AsianMcEstimator"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Explicit estimator election required by `ModelKey::MonteCarloGBM` (plain GBM vs geometric control variate)."
         },
         "metric_pricing_overrides": {
           "$ref": "#/$defs/MetricPricingOverrides",
@@ -81,6 +118,32 @@
             "type": "array"
           },
           "type": "array"
+        },
+        "payment_date": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional contractual cash payment date (must be on or after `expiry`; defaults to `expiry`)."
+        },
+        "payment_status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PaymentDisposition"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Settlement disposition for the terminal cash claim. Required on and after the payment date."
+        },
+        "position": {
+          "$ref": "#/$defs/Position",
+          "description": "Holder position direction (`long` receives the payoff; `short` pays it)."
         },
         "quantity": {
           "description": "Number of underlying units the option is written on; PV and Greeks scale linearly with it.",
@@ -114,6 +177,7 @@
         "underlying_ticker",
         "strike",
         "option_type",
+        "position",
         "averaging_method",
         "expiry",
         "fixing_dates",
@@ -292,6 +356,13 @@
           "format": "double",
           "type": [
             "number",
+            "null"
+          ]
+        },
+        "use_rate_quote_replay": {
+          "description": "Explicit opt-in for quote-replay rate DV01 (`ShockBasis::RateQuote`) on\ncalibrated rate curves. `None` or `Some(false)` uses direct zero-rate\nshocks (`ShockBasis::DirectRate`) without auto-switching on recipe\npresence (Rec 09 Cl. 7-8).",
+          "type": [
+            "boolean",
             "null"
           ]
         },
@@ -1301,6 +1372,50 @@
         }
       ]
     },
+    "IvControls": {
+      "additionalProperties": false,
+      "description": "Search interval and paired premium replay tolerances. No defaults are inferred.",
+      "properties": {
+        "max_iterations": {
+          "description": "Positive budget of Brent updates after endpoint evaluation.",
+          "format": "uint",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_vol": {
+          "description": "Inclusive upper bound on annual volatility in model units.",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        },
+        "price_abs_tol": {
+          "description": "Absolute premium tolerance in the original price units.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "price_rel_tol": {
+          "description": "Relative tolerance as a fraction of each target premium.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "vol_tol": {
+          "description": "Positive absolute stopping tolerance in annual volatility units.",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "max_vol",
+        "vol_tol",
+        "max_iterations",
+        "price_abs_tol",
+        "price_rel_tol"
+      ],
+      "type": "object"
+    },
     "LatticeMethod": {
       "description": "Binomial lattice construction for American and Bermudan equity options.\n\nSelected by `instrument_pricing_overrides.model_config.lattice_method` when\npricing under [`ModelKey::Tree`](crate::pricer::ModelKey::Tree).",
       "oneOf": [
@@ -1456,6 +1571,17 @@
             }
           ],
           "description": "Explicit signed opening funding amount `B` used by carry decomposition\n(`F = B * (1 / D_f(open, H) - 1)`). Absent means unfunded (zero funding\ncost); never inferred from `base_value` or repo-curve presence."
+        },
+        "iv_controls": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IvControls"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Explicit implied-volatility inversion controls (`max_vol`, `vol_tol`,\n`max_iterations`, `price_abs_tol`, `price_rel_tol`) required by\nregistered `MetricId::ImpliedVol` on European equity options."
         },
         "theta_day_basis": {
           "anyOf": [
@@ -1740,6 +1866,14 @@
             "null"
           ]
         },
+        "steps_per_year": {
+          "description": "Explicit Monte Carlo time discretization density (steps per year) for\nstochastic-volatility Monte Carlo pricers such as Heston QE.\n\nMust be finite and strictly positive when supplied. Required explicitly\nby `EquityOption` Heston Monte Carlo (no implicit `252.0` default).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "structured_credit_pool_granularity": {
           "anyOf": [
             {
@@ -1750,6 +1884,15 @@
             }
           ],
           "description": "Pool-granularity policy for structured-credit copula default models.\n\nRequired for copula defaults. `PerName` realizes finite-pool indicators\nand `ConditionalFraction` applies each name's conditional probability.\nIgnored for other default models."
+        },
+        "substeps_per_day": {
+          "description": "Explicit positive count `m` of equal subdivisions per civil day for dated\nrates-credit lattices (`N = d * m`, ACT/365F horizon `d / 365`).\n\nWhen set, every calendar date `k` days from model origin lands on exact\nnode `k * m` without minimum-step rounding. Must be at least 1 when\nsupplied.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "tree_discount_curve_id": {
           "anyOf": [
@@ -1833,6 +1976,21 @@
         }
       ]
     },
+    "PaymentDisposition": {
+      "description": "Recorded disposition of a contractual cash leg as of valuation.",
+      "oneOf": [
+        {
+          "const": "pending",
+          "description": "The holder remains entitled to the full payment.",
+          "type": "string"
+        },
+        {
+          "const": "discharged",
+          "description": "The payment has been made or the claim has otherwise been extinguished.",
+          "type": "string"
+        }
+      ]
+    },
     "PiecewiseConstantCurve": {
       "additionalProperties": false,
       "description": "A finite, right-continuous piecewise-constant curve.",
@@ -1873,6 +2031,21 @@
         {
           "const": "conditional_fraction",
           "description": "Apply each name's conditional probability, omitting idiosyncratic dispersion.",
+          "type": "string"
+        }
+      ]
+    },
+    "Position": {
+      "description": "Position direction for futures and forwards.",
+      "oneOf": [
+        {
+          "const": "long",
+          "description": "Long position (buyer of the contract).",
+          "type": "string"
+        },
+        {
+          "const": "short",
+          "description": "Short position (seller of the contract).",
           "type": "string"
         }
       ]
@@ -1922,6 +2095,30 @@
           ]
         }
       },
+      "type": "object"
+    },
+    "SeriesAuthority": {
+      "additionalProperties": false,
+      "description": "Publication identity shared by the observations in an official series.",
+      "properties": {
+        "basis": {
+          "description": "Level basis, including any corporate action or quote adjustments.",
+          "type": "string"
+        },
+        "source": {
+          "description": "Publisher or benchmark administrator.",
+          "type": "string"
+        },
+        "version": {
+          "description": "Approved publication revision.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "version",
+        "basis"
+      ],
       "type": "object"
     },
     "ShortRateTreeModel": {
@@ -2121,6 +2318,11 @@
           "discount_curve_id": "USD-OIS",
           "div_yield_id": "SPX-DIV",
           "expiry": "2024-06-30",
+          "fixing_authority": {
+            "basis": "close",
+            "source": "official",
+            "version": "final"
+          },
           "fixing_dates": [
             "2024-01-31",
             "2024-02-29",
@@ -2132,6 +2334,7 @@
           "id": "ASIAN-SPX-ARITH-6M",
           "option_type": "call",
           "past_fixings": [],
+          "position": "long",
           "quantity": 100000.0,
           "spot_id": "SPX-SPOT",
           "strike": 4500.0,

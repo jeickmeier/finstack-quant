@@ -116,10 +116,35 @@ def test_ineligible_reinvestment_conserves_cash(max_price: float, min_yield: flo
 
 def test_zero_rate_bond_dv01_crosses_into_negative_rates() -> None:
     as_of = dt.date(2025, 1, 2)
-    bond = Bond.fixed("ZERO-RATE-RISK", Money(100.0, "USD"), 0.0, as_of, dt.date(2026, 1, 2), "none", "FLAT")
+    bond = (
+        Bond
+        .builder()
+        .id("ZERO-RATE-RISK")
+        .notional(Money(100.0, "USD"))
+        .issue_date(as_of)
+        .maturity(dt.date(2026, 1, 2))
+        .cashflow_spec({
+            "fixed": {
+                "coupon_type": "cash",
+                "rate": "0",
+                "schedule": {
+                    "frequency": {"count": 6, "unit": "months"},
+                    "day_count": "30_360",
+                    "business_day_convention": "unadjusted",
+                    "calendar_id": "weekends_only",
+                    "stub": "none",
+                    "grid": "natural",
+                    "adjust_accrual_dates": False,
+                    "payment_lag_days": 0,
+                },
+            }
+        })
+        .discount_curve_id("FLAT")
+        .quote_compounding("semi_annual")
+        .settlement_convention({"settlement_days": 0})
+        .build()
+    )
     payload = json.loads(bond.to_json())
-    payload["instrument"]["spec"]["settlement_days"] = 0
-    payload["instrument"]["spec"]["cashflow_spec"]["fixed"]["schedule"]["business_day_convention"] = "unadjusted"
     market = MarketContext().insert(DiscountCurve.flat("FLAT", as_of, 0.0, "act_365f"))
     result = price_instrument(payload, market, as_of, metrics=["dv01"])
     assert result.get_metric("dv01") == pytest.approx(REFERENCE["bond"]["dv01"], abs=1e-9)

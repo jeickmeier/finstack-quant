@@ -58,7 +58,10 @@ const MAX_MC_GROUPS: usize = 5_000_000;
 const MAX_BLOCKS: usize = 32;
 
 /// Explicit root-finding controls for MBS OAS and frozen-strip Z-spread (Rec 14 §§7–8).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(deny_unknown_fields)]
 pub struct McOasSolverControls {
     /// Strictly ordered finite spread search bracket `(lower, upper)` in annual
     /// decimal units. Must bracket zero (`PV(lower) >= target >= PV(upper)`);
@@ -316,7 +319,8 @@ impl McOasConfig {
 }
 
 /// Complete diagnostic result of a Monte Carlo OAS fit (Rec 14 §§7, 9).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct McOasResult {
     /// Solved OAS in annual decimal units on [`Self::compounding`].
     pub oas: f64,
@@ -338,6 +342,8 @@ pub struct McOasResult {
     /// Whether antithetic pairing was enabled.
     pub antithetic: bool,
     /// Root Philox RNG seed used.
+    #[serde(with = "finstack_quant_core::wire::seed")]
+    #[schemars(with = "finstack_quant_core::wire::SeedWire")]
     pub seed: u64,
     /// Descriptive fitting-sample standard error of complete-group settlement PV
     /// at [`Self::oas`] (`None` on the exact zero-vol deterministic branch).
@@ -361,7 +367,8 @@ pub struct McOasPriceEstimate {
 }
 
 /// Result of a deterministic frozen-strip Z-spread solve (Rec 14 §8).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct FrozenStripZSpreadResult {
     /// Solved continuous Z-spread on the native discount curve clock, in annual
     /// decimal units.

@@ -17,9 +17,14 @@
         "currency": "USD"
       },
       "option_type": "call",
+      "payment_date": "2030-06-21",
       "payoff_fx_rate": 0.007142857142857143,
+      "position": "long",
       "quantity": 4000.0,
       "quote_currency": "USD",
+      "spot_basis": {
+        "type": "cash"
+      },
       "spot_id": "NKY-SPOT",
       "strike": 35000.0,
       "underlying_ticker": "NKY",

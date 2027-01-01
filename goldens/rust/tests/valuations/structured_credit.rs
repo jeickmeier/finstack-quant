@@ -383,18 +383,29 @@ fn agency_cmo_pac_support_deal_matches_independent_reference() {
         .issue_date(as_of)
         .issue_loan_age_months(0)
         .maturity(date!(2024 - 04 - 01))
+        .payment_rule(
+            finstack_quant_valuations::instruments::fixed_income::mbs_passthrough::MbsPaymentRule::for_agency(
+                AgencyProgram::Fnma,
+                "usny",
+            )
+            .expect("fnma payment rule"),
+        )
         .prepayment_spec(PrepaymentModelSpec::psa(0.0).expect("0% PSA"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .day_count(DayCount::Thirty360)
         .build()
         .expect("pool");
+    let mut planned_remaining = 60_000.0;
     let schedule = PacSchedule {
         payments: refs
             .pac_targets
             .iter()
-            .map(|t| PacPayment {
-                date: t.date,
-                principal: t.principal,
+            .map(|t| {
+                planned_remaining = (planned_remaining - t.principal).max(0.0);
+                PacPayment {
+                    date: t.date,
+                    planned_ending_balance: planned_remaining,
+                }
             })
             .collect(),
         collar: PacCollar::standard(),

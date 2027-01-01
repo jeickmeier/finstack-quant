@@ -28,7 +28,8 @@
           "payment_lag_days": 0,
           "rate": "0.0425",
           "start": "2026-05-04",
-          "stub": "none"
+          "stub": "none",
+          "business_day_convention": "modified_following"
         },
         "float_leg": {
           "calendar_id": "usny",
@@ -47,7 +48,8 @@
           "reset_lag_days": 2,
           "spread_bp": "0",
           "start": "2026-05-04",
-          "stub": "none"
+          "stub": "none",
+          "business_day_convention": "modified_following"
         },
         "id": "USD-TERM-SOFR-5Y-QUANTLIB",
         "notional": {

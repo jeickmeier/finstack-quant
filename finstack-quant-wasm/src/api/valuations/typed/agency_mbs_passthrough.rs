@@ -261,39 +261,16 @@ handle_setters!(JsAgencyMbsPassthroughBuilder, "AgencyMbsPassthroughBuilder", {
     day_count as dayCount => JsDayCount,
 });
 
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct McOasSolverControlsWire {
-    bracket: (f64, f64),
-    spread_tolerance: f64,
-    max_iterations: usize,
-    price_residual_tolerance: f64,
-}
-
-#[derive(serde::Serialize)]
-struct FrozenStripZSpreadResultWire {
-    z_spread: f64,
-    dirty_target: f64,
-    model_price: f64,
-    price_residual: f64,
-    bracket: (f64, f64),
-}
-
 fn parse_mc_oas_solver_controls(
     value: &JsValue,
 ) -> Result<
     finstack_quant_valuations::instruments::fixed_income::mbs_passthrough::McOasSolverControls,
     JsValue,
 > {
-    let wire: McOasSolverControlsWire = crate::utils::input::from_js_json(value, "controls")?;
-    Ok(
-        finstack_quant_valuations::instruments::fixed_income::mbs_passthrough::McOasSolverControls {
-            bracket: wire.bracket,
-            spread_tolerance: wire.spread_tolerance,
-            max_iterations: wire.max_iterations,
-            price_residual_tolerance: wire.price_residual_tolerance,
-        },
-    )
+    let controls: finstack_quant_valuations::instruments::fixed_income::mbs_passthrough::McOasSolverControls =
+        crate::utils::input::from_js_json(value, "controls")?;
+    controls.validate().map_err(crate::utils::to_js_err)?;
+    Ok(controls)
 }
 
 #[wasm_bindgen(js_class = AgencyMbsPassthrough)]
@@ -327,13 +304,7 @@ impl JsAgencyMbsPassthrough {
             &controls,
         )
         .map_err(crate::utils::to_js_err)?;
-        crate::utils::to_js_value(&FrozenStripZSpreadResultWire {
-            z_spread: result.z_spread,
-            dirty_target: result.dirty_target,
-            model_price: result.model_price,
-            price_residual: result.price_residual,
-            bracket: result.bracket,
-        })
+        crate::utils::to_js_value(&result)
     }
 
     /// Solve frozen-strip continuous Z-spread from a clean price quote per 100 current face (mirrors Rust `frozen_strip_z_spread_from_clean`).
@@ -365,12 +336,6 @@ impl JsAgencyMbsPassthrough {
             &controls,
         )
         .map_err(crate::utils::to_js_err)?;
-        crate::utils::to_js_value(&FrozenStripZSpreadResultWire {
-            z_spread: result.z_spread,
-            dirty_target: result.dirty_target,
-            model_price: result.model_price,
-            price_residual: result.price_residual,
-            bracket: result.bracket,
-        })
+        crate::utils::to_js_value(&result)
     }
 }

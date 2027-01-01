@@ -138,39 +138,16 @@ py_py_getters!(PyAgencyMbsPassthrough("AgencyMbsPassthrough", module = "finstack
     prepayment_response -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::json_bridge::opt_serde_to_py(py, s.inner.prepayment_response.as_ref());
 });
 
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct McOasSolverControlsWire {
-    bracket: (f64, f64),
-    spread_tolerance: f64,
-    max_iterations: usize,
-    price_residual_tolerance: f64,
-}
-
-#[derive(serde::Serialize)]
-struct FrozenStripZSpreadResultWire {
-    z_spread: f64,
-    dirty_target: f64,
-    model_price: f64,
-    price_residual: f64,
-    bracket: (f64, f64),
-}
-
 fn parse_mc_oas_solver_controls(
     py: Python<'_>,
     controls: &Bound<'_, PyAny>,
 ) -> PyResult<
     finstack_quant_valuations::instruments::fixed_income::mbs_passthrough::McOasSolverControls,
 > {
-    let wire: McOasSolverControlsWire = py_to_serde(py, controls, "controls")?;
-    finstack_quant_valuations::instruments::fixed_income::mbs_passthrough::McOasSolverControls::new(
-        wire.bracket.0,
-        wire.bracket.1,
-        wire.spread_tolerance,
-        wire.max_iterations,
-        wire.price_residual_tolerance,
-    )
-    .map_err(crate::errors::core_to_py)
+    let controls: finstack_quant_valuations::instruments::fixed_income::mbs_passthrough::McOasSolverControls =
+        py_to_serde(py, controls, "controls")?;
+    controls.validate().map_err(crate::errors::core_to_py)?;
+    Ok(controls)
 }
 
 #[pymethods]
@@ -199,14 +176,7 @@ impl PyAgencyMbsPassthrough {
                 )
             })
             .map_err(crate::errors::core_to_py)?;
-        let wire = FrozenStripZSpreadResultWire {
-            z_spread: result.z_spread,
-            dirty_target: result.dirty_target,
-            model_price: result.model_price,
-            price_residual: result.price_residual,
-            bracket: result.bracket,
-        };
-        crate::bindings::json_bridge::serde_to_py(py, &wire)
+        crate::bindings::json_bridge::serde_to_py(py, &result)
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._agency_mbs_passthrough", "AgencyMbsPassthrough.frozen_strip_z_spread_from_clean")]
@@ -233,13 +203,6 @@ impl PyAgencyMbsPassthrough {
                 )
             })
             .map_err(crate::errors::core_to_py)?;
-        let wire = FrozenStripZSpreadResultWire {
-            z_spread: result.z_spread,
-            dirty_target: result.dirty_target,
-            model_price: result.model_price,
-            price_residual: result.price_residual,
-            bracket: result.bracket,
-        };
-        crate::bindings::json_bridge::serde_to_py(py, &wire)
+        crate::bindings::json_bridge::serde_to_py(py, &result)
     }
 }

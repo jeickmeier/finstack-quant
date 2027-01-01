@@ -97,6 +97,15 @@ test('equity LR prices match independent QuantLib cases and reject tree implied_
       `${row.style}/${row.side}/${row.steps}`
     );
     spec.instrument_pricing_overrides.market_quotes = { quoted_premium: row.pv };
+    spec.metric_pricing_overrides = {
+      iv_controls: {
+        max_vol: 20.0,
+        vol_tol: 1e-12,
+        max_iterations: 100,
+        price_abs_tol: 1e-9,
+        price_rel_tol: 1e-9,
+      },
+    };
     assert.throws(
       () =>
         priceInstrument(JSON.stringify(fixture.instrument), market, fixture.as_of, 'tree', [

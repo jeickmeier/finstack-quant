@@ -154,6 +154,13 @@
             "null"
           ]
         },
+        "use_rate_quote_replay": {
+          "description": "Explicit opt-in for quote-replay rate DV01 (`ShockBasis::RateQuote`) on\ncalibrated rate curves. `None` or `Some(false)` uses direct zero-rate\nshocks (`ShockBasis::DirectRate`) without auto-switching on recipe\npresence (Rec 09 Cl. 7-8).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "vol_bump_decimal": {
           "description": "Absolute volatility bump in decimal volatility (0.01 = 1 vol point).\n\nSizes every finite-difference volatility greek (vega, vanna, volga, FX\nvega). `None` uses the `valuations.sensitivities.v1` value (default\n1 vol point). Results stay reported per 1 vol point.",
           "format": "double",
@@ -206,6 +213,38 @@
       ],
       "type": "object"
     },
+    "CommodityMcParams": {
+      "additionalProperties": false,
+      "description": "Monte Carlo configuration for European commodity spot-option pricing under\none exact joint Gaussian terminal Schwartz–Smith transition.\n\nRequires explicit pricing-measure parameters, authored initial short-term\nlog deviation `X_0`, path budget, and Philox seed. Uncalibrated defaults\nand implicit seeds are never substituted.",
+      "properties": {
+        "initial_short_deviation": {
+          "description": "Authored initial short-term log deviation `X_0`; `Y_0 = ln(S_0) - X_0`.",
+          "format": "double",
+          "type": "number"
+        },
+        "num_paths": {
+          "description": "Number of independent Monte Carlo paths (estimators); must be positive.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "params": {
+          "$ref": "#/$defs/SchwartzSmithParams",
+          "description": "Risk-neutral Schwartz-Smith two-factor process parameters."
+        },
+        "seed": {
+          "$ref": "#/$defs/SeedWire",
+          "description": "Explicit Philox random seed for reproducibility."
+        }
+      },
+      "required": [
+        "params",
+        "initial_short_deviation",
+        "num_paths",
+        "seed"
+      ],
+      "type": "object"
+    },
     "CommoditySpotOption": {
       "additionalProperties": false,
       "description": "Option on spot commodity. Options on a specified futures contract use\n[`crate::commodity::commodity_future_option::CommodityFutureOption`], including futures delivery.\n\n# Pricing\n\n- **European options**: Black-76 model using the forward price from the `PriceCurve`\n- **American options**: Binomial tree (Leisen-Reimer) with cost-of-carry derived from\n  the forward/spot relationship\n\nAnalytical delta measures currency per unit change in the resolved forward,\nholding discount factors and volatility fixed. The live Black-76 Greek\nbundle is unavailable at zero volatility or zero time to expiry. The price\nstill reflects discounted intrinsic value. After an exercise or fixing is\nobserved, exposure follows the resulting cash or physical settlement.\n\n# American Option Assumptions\n\nFor American exercise, the model requires a spot price to build the binomial tree.\n`spot_id` must identify an observed spot for early exercise and Monte Carlo.\nA numeric scalar is in the underlying currency; a Money scalar must carry\nthat same currency.\nThe commodity forward is never substituted for the spot underlying.\nThe convenience yield (cost-of-carry) is implied from the forward/spot ratio:\n`q = r - ln(F/S)/T`\n\nBermudan exercise uses the configured exercise schedule and a binomial\ntree. The schedule must contain at least one strictly future date when the\noption is priced before expiry.\n\n# Forward Price Retrieval\n\nForward prices are retrieved from a `PriceCurve` (not a `ForwardCurve`).\nThe curve must be added via `MarketContext::insert_price_curve()`.\nIf `quoted_forward` is provided, it overrides the curve lookup.",
@@ -225,8 +264,23 @@
         },
         "day_count": {
           "$ref": "#/$defs/DayCount",
-          "default": "act_365f",
           "description": "Day count convention for time to expiry."
+        },
+        "delivery_date": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional explicit physical commodity delivery date (on or after `expiry`)."
+        },
+        "delivery_fulfilled": {
+          "default": false,
+          "description": "True once physical commodity delivery after exercise has been fulfilled,\nleaving only any unpaid strike invoice.",
+          "type": "boolean"
         },
         "discount_curve_id": {
           "$ref": "#/$defs/Id",
@@ -274,6 +328,28 @@
           "$ref": "#/$defs/InstrumentPricingOverrides",
           "description": "Instrument-owned pricing inputs."
         },
+        "invoice_date": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional explicit physical strike invoice payment date (on or after `expiry`)."
+        },
+        "mc_params": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CommodityMcParams"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional explicit Schwartz–Smith Monte Carlo configuration for pricing\nunder `ModelKey::MonteCarloSchwartzSmith`."
+        },
         "metric_pricing_overrides": {
           "$ref": "#/$defs/MetricPricingOverrides",
           "description": "Metric-time pricing configuration."
@@ -285,6 +361,32 @@
         "option_type": {
           "$ref": "#/$defs/OptionType",
           "description": "Option type (call or put)."
+        },
+        "payment_date": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional explicit cash payment date (on or after `expiry`).\n\nUsed for live European Black-76 / Schwartz–Smith discounting and cash\nsettlement. Defaults to `expiry` when omitted."
+        },
+        "payment_status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PaymentDisposition"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Recorded disposition of cash settlement or physical strike invoice payment."
+        },
+        "position": {
+          "$ref": "#/$defs/Position",
+          "description": "Holder position direction (long or short); required on wire."
         },
         "quantity": {
           "$ref": "#/$defs/PositiveF64Wire",
@@ -342,13 +444,15 @@
         "currency",
         "strike",
         "option_type",
+        "position",
         "expiry",
         "quantity",
         "multiplier",
         "settlement",
         "forward_curve_id",
         "discount_curve_id",
-        "vol_surface_id"
+        "vol_surface_id",
+        "day_count"
       ],
       "type": "object"
     },
@@ -1356,6 +1460,50 @@
         }
       ]
     },
+    "IvControls": {
+      "additionalProperties": false,
+      "description": "Search interval and paired premium replay tolerances. No defaults are inferred.",
+      "properties": {
+        "max_iterations": {
+          "description": "Positive budget of Brent updates after endpoint evaluation.",
+          "format": "uint",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_vol": {
+          "description": "Inclusive upper bound on annual volatility in model units.",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        },
+        "price_abs_tol": {
+          "description": "Absolute premium tolerance in the original price units.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "price_rel_tol": {
+          "description": "Relative tolerance as a fraction of each target premium.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "vol_tol": {
+          "description": "Positive absolute stopping tolerance in annual volatility units.",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "max_vol",
+        "vol_tol",
+        "max_iterations",
+        "price_abs_tol",
+        "price_rel_tol"
+      ],
+      "type": "object"
+    },
     "LatticeMethod": {
       "description": "Binomial lattice construction for American and Bermudan equity options.\n\nSelected by `instrument_pricing_overrides.model_config.lattice_method` when\npricing under [`ModelKey::Tree`](crate::pricer::ModelKey::Tree).",
       "oneOf": [
@@ -1511,6 +1659,17 @@
             }
           ],
           "description": "Explicit signed opening funding amount `B` used by carry decomposition\n(`F = B * (1 / D_f(open, H) - 1)`). Absent means unfunded (zero funding\ncost); never inferred from `base_value` or repo-curve presence."
+        },
+        "iv_controls": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IvControls"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Explicit implied-volatility inversion controls (`max_vol`, `vol_tol`,\n`max_iterations`, `price_abs_tol`, `price_rel_tol`) required by\nregistered `MetricId::ImpliedVol` on European equity options."
         },
         "theta_day_basis": {
           "anyOf": [
@@ -1795,6 +1954,14 @@
             "null"
           ]
         },
+        "steps_per_year": {
+          "description": "Explicit Monte Carlo time discretization density (steps per year) for\nstochastic-volatility Monte Carlo pricers such as Heston QE.\n\nMust be finite and strictly positive when supplied. Required explicitly\nby `EquityOption` Heston Monte Carlo (no implicit `252.0` default).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "structured_credit_pool_granularity": {
           "anyOf": [
             {
@@ -1805,6 +1972,15 @@
             }
           ],
           "description": "Pool-granularity policy for structured-credit copula default models.\n\nRequired for copula defaults. `PerName` realizes finite-pool indicators\nand `ConditionalFraction` applies each name's conditional probability.\nIgnored for other default models."
+        },
+        "substeps_per_day": {
+          "description": "Explicit positive count `m` of equal subdivisions per civil day for dated\nrates-credit lattices (`N = d * m`, ACT/365F horizon `d / 365`).\n\nWhen set, every calendar date `k` days from model origin lands on exact\nnode `k * m` without minimum-step rounding. Must be at least 1 when\nsupplied.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "tree_discount_curve_id": {
           "anyOf": [
@@ -1888,6 +2064,21 @@
         }
       ]
     },
+    "PaymentDisposition": {
+      "description": "Recorded disposition of a contractual cash leg as of valuation.",
+      "oneOf": [
+        {
+          "const": "pending",
+          "description": "The holder remains entitled to the full payment.",
+          "type": "string"
+        },
+        {
+          "const": "discharged",
+          "description": "The payment has been made or the claim has otherwise been extinguished.",
+          "type": "string"
+        }
+      ]
+    },
     "PiecewiseConstantCurve": {
       "additionalProperties": false,
       "description": "A finite, right-continuous piecewise-constant curve.",
@@ -1928,6 +2119,21 @@
         {
           "const": "conditional_fraction",
           "description": "Apply each name's conditional probability, omitting idiosyncratic dispersion.",
+          "type": "string"
+        }
+      ]
+    },
+    "Position": {
+      "description": "Position direction for futures and forwards.",
+      "oneOf": [
+        {
+          "const": "long",
+          "description": "Long position (buyer of the contract).",
+          "type": "string"
+        },
+        {
+          "const": "short",
+          "description": "Short position (seller of the contract).",
           "type": "string"
         }
       ]
@@ -1984,6 +2190,61 @@
         }
       },
       "type": "object"
+    },
+    "SchwartzSmithParams": {
+      "additionalProperties": false,
+      "description": "Validated coefficients under the caller's chosen measure.\nNeither drift identifies a measure or attests to market calibration.",
+      "properties": {
+        "kappa": {
+          "description": "Mean reversion per model year.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "lambda_x": {
+          "description": "Signed constant short drift shift per model year.",
+          "format": "double",
+          "type": "number"
+        },
+        "mu_y": {
+          "description": "Effective long log drift per model year.",
+          "format": "double",
+          "type": "number"
+        },
+        "rho_xy": {
+          "description": "Instantaneous Brownian correlation.",
+          "format": "double",
+          "maximum": 1.0,
+          "minimum": -1.0,
+          "type": "number"
+        },
+        "sigma_x": {
+          "description": "Short log volatility per square root of model year.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "sigma_y": {
+          "description": "Long log volatility per square root of model year.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "kappa",
+        "sigma_x",
+        "mu_y",
+        "sigma_y",
+        "rho_xy",
+        "lambda_x"
+      ],
+      "type": "object"
+    },
+    "SeedWire": {
+      "description": "Schema of a random seed on the wire: the canonical decimal string of an\nunsigned 64-bit integer.\n\nA seed spans the full `u64` range, and an integer above 2^53 does not\nsurvive a JSON number in every host: JavaScript rounds it, and a rounded\nseed replays a different simulation. A string carries all 64 bits\neverywhere. Pair it with the [`seed`] or [`optional_seed`] adapter:\n\n```rust\nuse serde::{Deserialize, Serialize};\n\n#[derive(Serialize, Deserialize, schemars::JsonSchema)]\nstruct Run {\n    #[serde(with = \"finstack_quant_core::wire::seed\")]\n    #[schemars(with = \"finstack_quant_core::wire::SeedWire\")]\n    seed: u64,\n}\n\nlet json = serde_json::to_string(&Run { seed: u64::MAX })?;\nassert_eq!(json, r#\"{\"seed\":\"18446744073709551615\"}\"#);\nassert_eq!(serde_json::from_str::<Run>(&json)?.seed, u64::MAX);\nassert!(serde_json::from_str::<Run>(r#\"{\"seed\":42}\"#).is_err());\n# Ok::<(), Box<dyn std::error::Error>>(())\n```",
+      "pattern": "^(?:0|[1-9][0-9]{0,19})$",
+      "type": "string"
     },
     "SettlementType": {
       "description": "Settlement type for options",
@@ -2194,6 +2455,7 @@
           "commodity_type": "Energy",
           "currency": "USD",
           "day_count": "act_365f",
+          "delivery_fulfilled": false,
           "discount_curve_id": "USD-OIS",
           "exercise_style": "european",
           "expiry": "2025-06-15",
@@ -2201,6 +2463,7 @@
           "id": "WTI-OPT-2025M06",
           "multiplier": 1.0,
           "option_type": "call",
+          "position": "long",
           "quantity": 1000.0,
           "settlement": "cash",
           "strike": 75.0,

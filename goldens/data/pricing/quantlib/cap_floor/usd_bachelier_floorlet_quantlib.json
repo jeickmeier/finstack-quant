@@ -32,7 +32,8 @@
         "start_date": "2026-07-30",
         "strike": "-0.001",
         "vol_surface_id": "USD-CAPFLOOR-VOL-QL",
-        "vol_type": "normal"
+        "vol_type": "normal",
+        "business_day_convention": "modified_following"
       },
       "type": "cap_floor"
     },
@@ -101,6 +102,7 @@
       "surfaces": [
         {
           "expiries": [
+            0.2,
             0.25,
             1.0,
             2.0
@@ -115,6 +117,9 @@
             0.1
           ],
           "vols_row_major": [
+            0.01,
+            0.01,
+            0.01,
             0.01,
             0.01,
             0.01,

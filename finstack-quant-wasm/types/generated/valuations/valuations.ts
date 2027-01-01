@@ -5,6 +5,8 @@ export type {
   AblBalanceUpdate,
   AblCollateralCategory,
   AblReserve,
+  ActiveBindingNamespace,
+  ActiveMarketBinding,
   AdvanceRate,
   AdvancingPolicy,
   AfcSpec,
@@ -16,6 +18,7 @@ export type {
   AmortizationEvent,
   AmortizationSpec,
   AntiDilutionPolicy,
+  AsianMcEstimator,
   AsianOption,
   AssetBackedFacility,
   AssetDynamics,
@@ -30,6 +33,7 @@ export type {
   BarrierCrossing,
   BarrierDirection,
   BarrierOption,
+  BarrierPdeConfig,
   BarrierType,
   BasisSwap,
   Basket,
@@ -111,12 +115,17 @@ export type {
   CommodityForward,
   CommodityFuture,
   CommodityFutureFixing,
+  CommodityFutureMarkBasis,
   CommodityFutureOption,
+  CommodityMcParams,
   CommoditySpotOption,
   CommoditySpotOptionExercise,
+  CommoditySpreadObservedFixing,
   CommoditySpreadOption,
   CommoditySwap,
   CommoditySwaption,
+  CommoditySwaptionExercise,
+  CommoditySwaptionSettlement,
   CompositeExposureReport,
   CompositeInstrument,
   CompositeLegSpec,
@@ -207,6 +216,7 @@ export type {
   Expr,
   ExprNode,
   FactorDescriptor,
+  FactorVintage,
   FeeStep,
   FeeTier,
   FiIndexTotalReturnSwap,
@@ -214,6 +224,7 @@ export type {
   FinancingLegSpec,
   FixedCouponSpec,
   FixedLegSpec,
+  FlatCarryPolicy,
   FloatLegSpec,
   FloatingCouponSpec,
   FloatingLegCompounding,
@@ -232,16 +243,19 @@ export type {
   FutureOptionPremiumStyle,
   FutureOptionSettlement,
   FutureOptionTerms,
+  FxBarrierObservation,
   FxBarrierOption,
   FxConversionPolicy,
   FxDeltaConvention,
   FxDigitalOption,
   FxForward,
   FxFuture,
+  FxFutureMarkSource,
   FxFutureOption,
   FxOption,
   FxOptionDelivery,
   FxOptionPosition,
+  FxOptionPremium,
   FxPair,
   FxSpot,
   FxSpotBasis,
@@ -249,6 +263,7 @@ export type {
   FxTouchOption,
   FxValuationDetails,
   FxVarianceSwap,
+  GenericPoolAssumptions,
   GridMode,
   HedgeSwap,
   Id,
@@ -274,11 +289,14 @@ export type {
   InstrumentPricingOverrides,
   InstrumentSchema,
   InstrumentType,
+  IntegralFeeKind,
   InterestRateFuture,
   InterestRateFutureOption,
   InterestRateProcessSpec,
   InterestRateSwap,
   IssuePrice,
+  IssuerCallState,
+  IvControls,
   LatticeMethod,
   LcEvent,
   LetterOfCreditSpec,
@@ -304,6 +322,7 @@ export type {
   MarketDependencies,
   MarketQuoteOverrides,
   MaturityConstraints,
+  MbsPaymentRule,
   McConfig,
   MertonBarrierType,
   MertonMcCalibrationSpec,
@@ -331,6 +350,8 @@ export type {
   NdfFixingSource,
   NdfQuoteConvention,
   NotionalExchange,
+  NplResolutionAnchor,
+  ObservedCouponFixing,
   OidEirSpec,
   OidPolicy,
   OpenUnitIntervalF64Wire,
@@ -351,12 +372,16 @@ export type {
   PathRequest,
   PayReceive,
   PaymentCalculation,
+  PaymentDayRule,
   PaymentDisposition,
   PaymentType,
   PayoutTiming,
   PeFundWaterfallSpec,
   PeFundWaterfallTranche,
   PenaltyStep,
+  PendingDistribution,
+  PendingDistributionStatus,
+  PendingNoteCoupon,
   PiecewiseConstantCurve,
   PikMode,
   PikSchedule,
@@ -371,6 +396,7 @@ export type {
   PrepaymentCurve,
   PrepaymentModelSpec,
   PrepaymentPenalty,
+  PrepaymentResponseSpec,
   PriceTrigger,
   PricingCapture,
   PricingEvent,
@@ -390,6 +416,7 @@ export type {
   QuantoSpec,
   RangeAccrual,
   RangeAccrualTerms,
+  RateNotePeriod,
   RateOptionType,
   RateSpec,
   RatingFactorRow,
@@ -398,6 +425,8 @@ export type {
   RealEstateFinancing,
   RealEstatePropertyType,
   RealEstateValuationMethod,
+  RealYieldConvention,
+  RealYieldSolverControls,
   RealizedVarMethod,
   RebalanceRule,
   Recipient,
@@ -438,6 +467,7 @@ export type {
   ScheduleParams,
   ScheduledFee,
   SchemaVersion,
+  SchwartzSmithParams,
   SeedWire,
   SensitivityBumps,
   SeriesAuthority,
@@ -455,16 +485,20 @@ export type {
   SimmCreditClassification,
   SimmCreditSector,
   Snowball,
+  SnowballState,
   SnowballVariant,
   SobolConstruction,
   SobolProfile,
   SpecialServicingSpec,
+  StarterProfileProvenance,
   StepDownSpec,
   StepDownTrigger,
   StepUpCouponSpec,
   StochasticDefaultSpec,
+  StochasticDiscountingBasis,
   StochasticPrepaySpec,
   StochasticPricingResult,
+  StochasticProjectionMeasure,
   StochasticToggle,
   StochasticUtilizationSpec,
   StructuredCredit,
@@ -477,6 +511,10 @@ export type {
   TailConfidenceF64Wire,
   TargetOcSpec,
   Tarn,
+  TarnState,
+  TbaAllocatedPool,
+  TbaDeliveryLot,
+  TbaDeliveryState,
   TbaTerm,
   Tenor,
   TenorUnit,
@@ -484,6 +522,7 @@ export type {
   TermLoanCovenantEvents,
   TermObservation,
   TermOutSpec,
+  TerminalPrincipalRule,
   TerminalValueSpec,
   ThetaDayBasis,
   ThresholdDirection,
@@ -529,6 +568,7 @@ export type {
   VariancePhase,
   VariancePublication,
   VarianceSwap,
+  VarianceWingPolicy,
   VmParameters,
   VolSurfaceExtrapolation,
   VolatilityDependency,
@@ -1093,6 +1133,33 @@ export interface BorrowingBaseReport {
    * concentration limits.
    */
   eligible_collateral: _common.Money;
+}
+/**
+ * Explicit loss threshold, CDR bracket, tolerance and iteration budget for structured-credit tranche break-even CDR.
+ */
+export interface BreakevenCdrConfig {
+  /**
+   * Native-currency incremental post-cut principal credit-loss threshold.
+   * Breach occurs when incremental writedown is strictly greater than this
+   * amount.
+   */
+  loss_threshold: _common.Money;
+  /**
+   * Upper bound of the searched annual decimal CDR interval (in `(min_cdr, 1]`).
+   */
+  max_cdr: number;
+  /**
+   * Maximum number of bisection steps permitted.
+   */
+  max_iterations: number;
+  /**
+   * Lower bound of the searched annual decimal CDR interval (in `[0, 1]`).
+   */
+  min_cdr: number;
+  /**
+   * Positive stopping width on the annual decimal CDR bracket (`hi - lo <= tolerance`).
+   */
+  tolerance: number;
 }
 /**
  * Calendar-year non-principal / principal / PV totals for one reporting year.
@@ -1731,6 +1798,33 @@ export interface ConvertibleGreeks {
   vega: number;
 }
 /**
+ * Explicit volatility bracket, solver tolerance, iteration limit and dirty-price residual gate for convertible implied-volatility inversion.
+ */
+export interface ConvertibleIvControls {
+  /**
+   * Explicit lower volatility bound (annual ACT/365F decimal), strictly above
+   * `max_i |b_i| / sqrt(h_i)`.
+   */
+  lower: number;
+  /**
+   * Positive maximum Brent solver iterations.
+   */
+  max_iters: number;
+  /**
+   * Positive absolute dirty-price residual tolerance in native bond currency.
+   */
+  residual_tol: number;
+  /**
+   * Positive root-finder coordinate tolerance in decimal annual volatility.
+   */
+  solver_tol: number;
+  /**
+   * Explicit upper volatility bound (annual ACT/365F decimal), strictly
+   * greater than `lower`.
+   */
+  upper: number;
+}
+/**
  * Price, delta, parity, conversion premium, regime and bond floor of a convertible at a ladder of share prices.
  */
 export interface ConvertibleSpotLadder {
@@ -1901,6 +1995,14 @@ export interface CreditModelConfig {
    */
   delinquency?: _common.DelinquencyModel | null;
   /**
+   * Explicit annual mean-reversion speed `κ >= 0` for the systematic
+   * stochastic factor (`0.0` = persistent single-draw factor across the
+   * horizon). Required when running stochastic rate/default/recovery models
+   * whose specification does not itself carry a mean-reversion speed
+   * (Record 15 item 3).
+   */
+  factor_mean_reversion?: number | null;
+  /**
    * Required deterministic prepayment model specification.
    */
   prepayment_spec: _common.PrepaymentModelSpec;
@@ -1964,9 +2066,9 @@ export interface DiversionRecord {
  */
 export interface EquityMetrics {
   /**
-   * Each distribution as a decimal fraction of `invested`, by payment date and
-   * not annualized; the fractions sum to `moic`. The share is `None` when
-   * nothing is invested.
+   * Each eligible signed net cashflow as a decimal fraction of `invested`,
+   * by payment date and not annualized; the fractions sum to `moic`. The
+   * share is `None` when nothing is invested.
    */
   cash_on_cash: [string, number | null][];
   /**
@@ -1979,24 +2081,31 @@ export interface EquityMetrics {
   invested: number;
   /**
    * Annualized IRR of `−invested` on the valuation date against every
-   * projected distribution (XIRR, ACT/365F), as a decimal; `None` when no rate
-   * solves, as when nothing is invested or no distribution is projected.
+   * eligible projected distribution (XIRR, ACT/365F), as a decimal; `None`
+   * when no rate solves, as when nothing is invested or no distribution is
+   * projected.
    */
   irr?: number | null;
   /**
-   * Multiple on invested capital: total distributions ÷ `invested`, interest
-   * and principal together. `None` when nothing is invested; a class that
-   * receives nothing on a positive investment has a true `0.0`.
+   * Multiple on invested capital: total signed net distributions ÷
+   * `invested`, interest and principal together. `None` when nothing is
+   * invested; a class that receives nothing on a positive investment has a
+   * true `0.0`.
    */
   moic?: number | null;
   /**
-   * Present value at the valuation date of the distributions on the deal's
-   * discount curve, as a percent of the equity's current balance (`62.5` =
-   * 62.5%). It does not depend on the purchase price.
+   * Present value at the valuation date of eligible distributions on the
+   * deal's discount curve, in the tranche's native currency.
    */
-  nav_pct: number;
+  nav: _common.Money;
   /**
-   * Identifier of the equity tranche.
+   * Present value at the valuation date of eligible distributions on the
+   * deal's discount curve, as a percent of the equity's current balance
+   * (`62.5` = 62.5%); `None` when current balance is not positive.
+   */
+  nav_pct?: number | null;
+  /**
+   * Identifier of the selected residual/equity tranche.
    */
   tranche_id: string;
 }
@@ -2020,6 +2129,10 @@ export interface EquityMetricsFieldUnits {
    * Unit of `EquityMetrics::moic`.
    */
   moic: MetricFieldUnit;
+  /**
+   * Unit of `EquityMetrics::nav`.
+   */
+  nav: MetricFieldUnit;
   /**
    * Unit of `EquityMetrics::nav_pct`.
    */
@@ -2232,6 +2345,18 @@ export interface PeriodDiagnostics {
    */
   non_waterfall_payments: NonWaterfallPayment[];
   /**
+   * NPL workout carry costs deducted from gross proceeds (Record 05 item 5).
+   */
+  npl_carry_costs?: _common.Money | null;
+  /**
+   * Gross NPL liquidation proceeds before carry costs (Record 05 item 5).
+   */
+  npl_gross_proceeds?: _common.Money | null;
+  /**
+   * Net NPL principal shortfall (`liquidated - net_recovery`, Record 05 item 5).
+   */
+  npl_net_shortfall?: _common.Money | null;
+  /**
    * Payment date of the period.
    */
   payment_date: _common.DateWire;
@@ -2274,6 +2399,11 @@ export interface PeriodDiagnostics {
    * Excess-spread account balance at period end.
    */
   spread_account: _common.Money;
+  /**
+   * Unpaid non-recoverable servicer advance residual kept separate from
+   * borrower arrears and reimbursable advance claims (Record 04 item 5).
+   */
+  unpaid_advance_residual?: _common.Money | null;
   /**
    * Weighted-average coupon (annual decimal) of the performing fixed-rate
    * collateral at period end: the same population as `AssetPool::wac`. `None`
@@ -2628,6 +2758,10 @@ export interface FxForwardTradeDateParams {
    */
   business_day_convention: _common.BusinessDayConvention;
   /**
+   * Booked contract forward rate (quote per base, strictly positive finite).
+   */
+  contract_rate: number;
+  /**
    * Quote-currency (domestic) discount curve identifier.
    */
   domestic_discount_curve_id: _common.Id;
@@ -2643,6 +2777,10 @@ export interface FxForwardTradeDateParams {
    * Notional in `base_currency`.
    */
   notional: _common.Money;
+  /**
+   * Holder position direction (`long` receives base / pays quote; `short` pays base / receives quote).
+   */
+  position?: _common.Position;
   /**
    * Keep a business month-end spot on the business month-end of the
    * maturity month; month and year tenors only.
@@ -2749,6 +2887,10 @@ export interface FxSwapTradeDateParams {
    */
   domestic_discount_curve_id: _common.Id;
   /**
+   * Booked far leg FX rate (quote per base, strictly positive finite).
+   */
+  far_rate: number;
+  /**
    * Calendar tenor from the near date to the far date, e.g. `6M`.
    */
   far_tenor: _common.Tenor;
@@ -2761,9 +2903,17 @@ export interface FxSwapTradeDateParams {
    */
   id: _common.Id;
   /**
+   * Booked near leg FX rate (quote per base, strictly positive finite).
+   */
+  near_rate: number;
+  /**
    * Notional in `base_currency`, exchanged on both legs.
    */
   notional: _common.Money;
+  /**
+   * Holder position direction (`long` receives base on near / pays base on far).
+   */
+  position?: _common.Position;
   /**
    * Keep a business month-end near date on the business month-end of the
    * far month; month and year tenors only.
@@ -2786,6 +2936,33 @@ export interface FxSwapTradeDateParams {
    * Trade date from which the near (spot) date is rolled.
    */
   trade_date: _common.DateWire;
+}
+/**
+ * Explicit additive hazard-shift bracket, solver tolerance, iteration limit and dirty-price residual gate for convertible implied hazard spread.
+ */
+export interface HazardSpreadControls {
+  /**
+   * Lower bound of the signed annual intensity shift (decimal, on the hazard
+   * curve's native clock). Must keep all shifted intensities non-negative.
+   */
+  lower_shift: number;
+  /**
+   * Maximum Brent solver iterations.
+   */
+  max_iters: number;
+  /**
+   * Positive dirty-price residual tolerance in native bond currency.
+   */
+  residual_tol: number;
+  /**
+   * Positive root-finder coordinate tolerance in decimal annual intensity.
+   */
+  solver_tol: number;
+  /**
+   * Upper bound of the signed annual intensity shift (decimal, on the hazard
+   * curve's native clock). Must exceed `lower_shift`.
+   */
+  upper_shift: number;
 }
 /**
  * Market conventions of one inflation-swap market.
@@ -3072,6 +3249,32 @@ export interface RiskFactorShift {
   shift: number;
 }
 /**
+ * Explicit bracket, coordinate tolerance, iteration limit and repricing residual gate for MBS OAS and frozen-strip Z-spread root finding.
+ */
+export interface McOasSolverControls {
+  /**
+   * Strictly ordered finite spread search bracket `(lower, upper)` in annual
+   * decimal units. Must bracket zero (`PV(lower) >= target >= PV(upper)`);
+   * no hidden bracket widening is performed.
+   *
+   * @minItems 2
+   * @maxItems 2
+   */
+  bracket: [number, number];
+  /**
+   * Positive maximum Brent iteration limit.
+   */
+  max_iterations: number;
+  /**
+   * Positive finite absolute settlement-currency repricing residual tolerance.
+   */
+  price_residual_tolerance: number;
+  /**
+   * Positive finite Brent coordinate tolerance in annual decimal spread units.
+   */
+  spread_tolerance: number;
+}
+/**
  * Merton Monte Carlo price of a PIK or toggle bond with path statistics.
  */
 export interface MertonMcResult {
@@ -3136,17 +3339,17 @@ export interface MertonMcResult {
  */
 export interface PathStatistics {
   /**
-   * Average default time (in years) among defaulted paths.
+   * Average default time (in years) among defaulted paths, or `None` when no path defaulted.
    */
-  avg_default_time: number;
+  avg_default_time?: number | null;
   /**
-   * Average recovery rate (decimal fraction) among defaulted paths.
+   * Average recovery rate (decimal fraction) among defaulted paths, or `None` when no path defaulted.
    */
-  avg_recovery_rate: number;
+  avg_recovery_rate?: number | null;
   /**
-   * Average terminal notional (reflects PIK accrual).
+   * Average terminal notional (reflects PIK accrual) among surviving paths, or `None` when none survived.
    */
-  avg_terminal_notional: number;
+  avg_terminal_notional?: number | null;
   /**
    * Fraction of paths that defaulted.
    */
@@ -3242,6 +3445,12 @@ export interface MetricPricingOverridesPatch {
    */
   carry_funding_amount?: _common.Money | null;
   /**
+   * Explicit implied-volatility inversion controls (`max_vol`, `vol_tol`,
+   * `max_iterations`, `price_abs_tol`, `price_rel_tol`) required by
+   * registered `MetricId::ImpliedVol` on European equity options.
+   */
+  iv_controls?: _common.IvControls | null;
+  /**
    * Day basis for the per-day analytic option theta (`calendar_365` or
    * `trading_252`). `None` uses calendar-day theta (annual theta / 365).
    */
@@ -3332,25 +3541,43 @@ export interface NdfTradeDateParams {
  */
 export interface OasConfig {
   /**
+   * Pair each independent group with its antithetic mirror (`2 × num_paths`
+   * physical trajectories when stochastic). Defaults to `true`.
+   */
+  antithetic?: boolean;
+  /**
+   * Explicit upper bound of the finite spread bracket (annual decimal).
+   */
+  bracket_high?: number;
+  /**
+   * Explicit lower bound of the finite spread bracket (annual decimal).
+   */
+  bracket_low?: number;
+  /**
    * Credit factor loading for the lognormal default/prepayment shocks.
    */
   credit_loading: number;
   /**
-   * Hull-White 1F mean reversion `κ`, per year.
+   * Hull-White 1F mean reversion `κ >= 0`, per year.
    */
   hw1f_mean_reversion: number;
   /**
-   * Hull-White 1F short-rate volatility `σ`, absolute annual decimal
+   * Hull-White 1F short-rate volatility `σ >= 0`, absolute annual decimal
    * (`0.01` = 100 bp).
    */
   hw1f_sigma: number;
   /**
-   * Number of Monte-Carlo scenarios (forced to 1 when neither dimension is
-   * stochastic, since every scenario is then identical).
+   * Maximum Brent solver iterations (positive).
+   */
+  max_iterations?: number;
+  /**
+   * Number of independent Monte-Carlo estimator groups (must be at least 2
+   * when `stochastic_rates` or `stochastic_credit` is enabled; forced to 1
+   * when neither dimension is stochastic).
    */
   num_paths: number;
   /**
-   * Rate-dependent prepayment sensitivity `β`.
+   * Rate-dependent prepayment sensitivity `β >= 0`.
    */
   prepay_beta: number;
   /**
@@ -3362,12 +3589,12 @@ export interface OasConfig {
    */
   stochastic_credit: boolean;
   /**
-   * Couple a stochastic Hull-White short-rate path (rate paths + rate-dependent
-   * prepayment, stochastic discounting).
+   * Couple an exact fitted Hull-White 1-factor short-rate path (joint
+   * `(x(t), ∫x)` discounting + rate-dependent prepayment).
    */
   stochastic_rates: boolean;
   /**
-   * Brent solver tolerance.
+   * Brent solver coordinate tolerance (positive finite decimal).
    */
   tolerance: number;
 }
@@ -3375,6 +3602,14 @@ export interface OasConfig {
  * Structured-credit option-adjusted spread and its solver diagnostics.
  */
 export interface OasResult {
+  /**
+   * Whether antithetic pairing was active on stochastic trajectories.
+   */
+  antithetic?: boolean;
+  /**
+   * Effective spread compounding basis applied in the OAS fit.
+   */
+  compounding: _common.Compounding;
   /**
    * Target clean settlement price (% of current balance).
    */
@@ -3385,7 +3620,7 @@ export interface OasResult {
    */
   model_price: number;
   /**
-   * Number of scenarios used.
+   * Number of independent estimator groups used (`1` for deterministic).
    */
   num_paths: number;
   /**
@@ -3394,11 +3629,65 @@ export interface OasResult {
    */
   oas: number;
   /**
-   * Monte-Carlo standard error of the mean price (% of current balance), or
-   * `None` when not estimated (deterministic single-path run or zero notional).
+   * Total physical waterfall trajectories simulated (`2 × num_paths` when
+   * stochastic and antithetic, `num_paths` otherwise).
+   */
+  physical_paths?: number;
+  /**
+   * Monte-Carlo standard error of the mean price (% of current balance)
+   * over independent estimator groups (averaging paired legs first), or
+   * `None` for deterministic runs or zero notional.
    */
   price_std_error?: number | null;
-  [k: string]: unknown;
+  /**
+   * Native settlement-currency signed pricing residual (`model_dirty_pv − target_dirty_pv`).
+   */
+  residual?: number;
+}
+/**
+ * Explicit contractual inputs for an overnight repurchase agreement.
+ */
+export interface OvernightRepoParams {
+  /**
+   * Business-day convention for adjusting `start_date`.
+   */
+  business_day_convention: _common.BusinessDayConvention;
+  /**
+   * Settlement calendar identifier (e.g., `"usny"`, `"target2"`).
+   */
+  calendar_id: _common.Id;
+  /**
+   * Cash amount being lent/borrowed.
+   */
+  cash_amount: _common.Money;
+  /**
+   * Collateral specification.
+   */
+  collateral: _common.CollateralSpec;
+  /**
+   * Day-count convention for repo interest accrual.
+   */
+  day_count: _common.DayCount;
+  /**
+   * Discount curve identifier for valuation.
+   */
+  discount_curve_id: _common.Id;
+  /**
+   * Haircut percentage as a decimal in `[0, 1)` (e.g., `0.02` = 2%).
+   */
+  haircut: number;
+  /**
+   * Unique instrument identifier.
+   */
+  id: _common.Id;
+  /**
+   * Annual simple repo rate as a decimal (e.g., `0.05` = 5%).
+   */
+  repo_rate: number;
+  /**
+   * Nominal start date (adjusted on `calendar_id` using `business_day_convention`).
+   */
+  start_date: _common.DateWire;
 }
 /**
  * Account balances and performance tallies of a seasoned structured-credit pool.
@@ -3553,10 +3842,15 @@ export interface PoolStats {
    */
   defaulted_balance_pct: number;
   /**
-   * Diversity score (Moody's methodology) of the assets that name an obligor;
-   * `None` when none does. See [`AssetPool::diversity_score`](super::AssetPool::diversity_score).
+   * Effective obligor count (inverse HHI) of the assets that name an
+   * obligor; `None` when none does. See [`AssetPool::diversity_score`](super::AssetPool::diversity_score).
    */
   diversity_score?: number | null;
+  /**
+   * Fraction of current pool balance carrying an explicit `obligor_id`
+   * (`[0, 1]`), qualifying [`Self::diversity_score`] (Record 02 item 5).
+   */
+  identified_obligor_par_fraction?: number;
   /**
    * Number of distinct `PoolAsset::industry` values. Assets naming no industry
    * are not counted.
@@ -3828,6 +4122,30 @@ export interface ScenarioCell {
   writedown: number;
 }
 /**
+ * Fraction of current pool balance governed by each deal-level scenario axis
+ * (versus asset-level overrides or instrument hazard curves), per Record 21
+ * item 7. A `0.0` fraction indicates that axis is completely overridden by
+ * asset-level assumptions.
+ */
+export interface ScenarioExposureSummary {
+  /**
+   * Fraction of pool balance affected by scenario CDR (`[0, 1]`).
+   */
+  cdr_affected_fraction: number;
+  /**
+   * Fraction of pool balance affected by scenario CPR (`[0, 1]`).
+   */
+  cpr_affected_fraction: number;
+  /**
+   * Fraction of pool balance affected by scenario severity (`[0, 1]`).
+   */
+  severity_affected_fraction: number;
+  /**
+   * Total normalized current pool balance evaluated (in [`ScenarioTable::currency`]).
+   */
+  total_pool_balance: number;
+}
+/**
  * Structured-credit CPR x CDR x severity grid swept by the tranche scenario table.
  */
 export interface ScenarioGrid {
@@ -3854,6 +4172,10 @@ export interface ScenarioGrid {
  * Structured-credit scenario grid results for one tranche.
  */
 export interface ScenarioTable {
+  /**
+   * Pool exposure share affected by each deal-fallback scenario axis.
+   */
+  affected_exposure: ScenarioExposureSummary;
   /**
    * Evaluated cells, in CPR-major, then CDR, then severity order.
    */
@@ -4001,6 +4323,55 @@ export interface SwaptionConventions {
   settlement_days: number;
 }
 /**
+ * Explicit contractual inputs for a term repurchase agreement.
+ */
+export interface TermRepoParams {
+  /**
+   * Business-day convention for adjusting start and maturity dates.
+   */
+  business_day_convention: _common.BusinessDayConvention;
+  /**
+   * Settlement calendar identifier (e.g., `"usny"`, `"target2"`).
+   */
+  calendar_id: _common.Id;
+  /**
+   * Cash amount being lent/borrowed.
+   */
+  cash_amount: _common.Money;
+  /**
+   * Collateral specification.
+   */
+  collateral: _common.CollateralSpec;
+  /**
+   * Day-count convention for repo interest accrual.
+   */
+  day_count: _common.DayCount;
+  /**
+   * Discount curve identifier for valuation.
+   */
+  discount_curve_id: _common.Id;
+  /**
+   * Haircut percentage as a decimal in `[0, 1)` (e.g., `0.02` = 2%).
+   */
+  haircut: number;
+  /**
+   * Unique instrument identifier.
+   */
+  id: _common.Id;
+  /**
+   * Maturity date of the repo.
+   */
+  maturity: _common.DateWire;
+  /**
+   * Annual simple repo rate as a decimal (e.g., `0.05` = 5%).
+   */
+  repo_rate: number;
+  /**
+   * Start date of the repo.
+   */
+  start_date: _common.DateWire;
+}
+/**
  * Per-tranche risk and spread metrics from the tranche's own projected cashflows.
  */
 export interface TrancheMetrics {
@@ -4041,17 +4412,18 @@ export interface TrancheMetrics {
    */
   dm_to_call_bp?: number | null;
   /**
-   * Effective convexity (years²) from the same ±1 bp re-projection.
+   * Effective convexity (years²) from the same re-projection stencil; `None`
+   * when base dirty value is not positive.
    */
-  effective_convexity: number;
+  effective_convexity?: number | null;
   /**
    * Effective (rate) duration (years): the tranche is re-projected with
-   * every rate curve in the market (discount and forward) bumped ±1 bp in
-   * parallel and the dirty settlement values differenced, so a floater's
-   * coupon resets move with the curve and its duration is short, while a
-   * fixed-coupon note's equals its modified duration.
+   * active discount and forward curves from `deal.market_dependencies()`
+   * bumped by the configured up/down widths and differenced via the
+   * base-centered three-point stencil. `None` when base dirty value is not
+   * positive.
    */
-  effective_duration: number;
+  effective_duration?: number | null;
   /**
    * Pool factor of the note at settlement: face at settlement over
    * `original_balance`, so a price on original face is

@@ -48,6 +48,31 @@ const EXPECTED_FAILURES: &[ExpectedFailure] = &[
         &["6M"],
         "lists no cashflows and its value on that date leaves the payment out",
     ),
+    (
+        "pin/fx_option/gk_eurusd_25d_call",
+        &["6M"],
+        "lists no cashflows and its value on that date leaves the payment out",
+    ),
+    (
+        "pin/fx_option/gk_eurusd_atm_3m",
+        &["6M"],
+        "lists no cashflows and its value on that date leaves the payment out",
+    ),
+    (
+        "pin/equity_future/spx_es_3m",
+        &["6M"],
+        "requires settlement_price after last_trading_date",
+    ),
+    (
+        "pin/ir_future/sofr_1m_serial",
+        &["1M", "6M"],
+        "requires settlement_price after last_trading_date",
+    ),
+    (
+        "pin/ir_future/sofr_3m_quarterly",
+        &["6M"],
+        "requires settlement_price after last_trading_date",
+    ),
     // CASHFLOWS-013 §6. The October 30 horizon settles November 3,
     // in the Oct 30–Jan 30 accrual. The coupon pays on Friday Jan 29,
     // before accrual ends. Its cash quotation is outside the supported profile.
@@ -60,6 +85,16 @@ const EXPECTED_FAILURES: &[ExpectedFailure] = &[
 
 const REGISTRY_EXPECTED_FAILURES: &[ExpectedFailure] = &[
     (
+        "registry/agency_cmo",
+        &["6M"],
+        "requires explicit last_paid_accrual_end or factor_vintage",
+    ),
+    (
+        "registry/agency_mbs_passthrough",
+        &["6M"],
+        "opening accrual month (2024-01-01) is stale",
+    ),
+    (
         "registry/autocallable",
         &["6M"],
         "has no entry in past_fixings",
@@ -70,9 +105,24 @@ const REGISTRY_EXPECTED_FAILURES: &[ExpectedFailure] = &[
         "missing reset 2024-03-29 in past_fixings",
     ),
     (
+        "registry/commodity_future",
+        &["1D", "1M", "6M"],
+        "complete contractual cashflow schedule is unavailable while trading is live",
+    ),
+    (
         "registry/equity_option",
         &["6M"],
         "requires an exercise/expiry observation from expiry 2024-06-21 onward",
+    ),
+    (
+        "registry/fx_future",
+        &["1D", "1M", "6M"],
+        "complete contractual cashflow schedule is unavailable while live before final settlement",
+    ),
+    (
+        "registry/fx_variance_swap",
+        &["1M", "6M"],
+        "is out of bounds [0.01, 40]",
     ),
 ];
 
@@ -282,7 +332,7 @@ fn one_day_theta_across_cashflow_dates_is_never_notional_sized() {
         ),
         (
             "barrier_option",
-            "BarrierOption cashflow schedule requires a recorded at-hit settlement",
+            "BarrierOption complete contractual cashflow schedule is unavailable while payoff remains contingent",
         ),
         ("basket", UNMODELED),
         (
@@ -297,6 +347,10 @@ fn one_day_theta_across_cashflow_dates_is_never_notional_sized() {
         (
             "commodity_asian_option",
             "CommodityAsianOption complete contractual cashflow schedule is unavailable while future fixings remain",
+        ),
+        (
+            "commodity_future",
+            "CommodityFuture 'SGX-IRON-ORE-DEC26' complete contractual cashflow schedule is unavailable while trading is live",
         ),
         ("commodity_future_option", UNMODELED),
         (
@@ -317,14 +371,17 @@ fn one_day_theta_across_cashflow_dates_is_never_notional_sized() {
             "is a physically settled forward pair and has no standalone money-only cashflow schedule",
         ),
         ("equity_future_option", UNMODELED),
-        ("equity_option", UNMODELED),
         (
             "fx_barrier_option",
-            "FxBarrierOption cashflow schedule requires a recorded at-hit or confirmed deferred rebate settlement",
+            "FxBarrierOption cashflow schedule requires a recorded at-hit, confirmed deferred rebate, or earned expiry settlement",
         ),
         (
             "fx_digital_option",
             "FxDigitalOption complete contractual cashflow schedule is unavailable before expiry fixing",
+        ),
+        (
+            "fx_future",
+            "FxFuture complete contractual cashflow schedule is unavailable while live before final settlement",
         ),
         ("fx_future_option", UNMODELED),
         (
@@ -338,7 +395,7 @@ fn one_day_theta_across_cashflow_dates_is_never_notional_sized() {
         ("interest_rate_future_option", UNMODELED),
         (
             "lookback_option",
-            "LookbackOption complete contractual cashflow schedule is unavailable before expiry fixing",
+            "LookbackOption complete contractual cashflow schedule is unavailable while observations or terminal fixing remain",
         ),
         (
             "quanto_option",
@@ -382,17 +439,32 @@ fn one_day_theta_across_cashflow_dates_is_never_notional_sized() {
         (
             "agency_cmo",
             &[
-                ("2024-02-26", Ok(100_000.0)),
-                ("2024-03-25", Ok(100_000.0)),
-                ("2024-04-25", Ok(100_000.0)),
+                (
+                    "2024-02-26",
+                    Err("requires explicit last_paid_accrual_end or factor_vintage"),
+                ),
+                (
+                    "2024-03-25",
+                    Err("requires explicit last_paid_accrual_end or factor_vintage"),
+                ),
+                (
+                    "2024-04-25",
+                    Err("requires explicit last_paid_accrual_end or factor_vintage"),
+                ),
             ],
         ),
         (
             "agency_mbs_passthrough",
             &[
-                ("2024-01-25", Ok(4_000.0)),
                 ("2024-02-26", Ok(4_000.0)),
-                ("2024-03-25", Ok(4_000.0)),
+                (
+                    "2024-03-25",
+                    Err("opening accrual month (2024-01-01) is stale"),
+                ),
+                (
+                    "2024-04-25",
+                    Err("opening accrual month (2024-01-01) is stale"),
+                ),
             ],
         ),
         (
@@ -420,7 +492,7 @@ fn one_day_theta_across_cashflow_dates_is_never_notional_sized() {
             &[("2024-01-03", Ok(10_000.0)), ("2024-07-01", Ok(10_000.0))],
         ),
         ("fx_forward", &[("2025-06-15", Ok(100_000.0))]),
-        ("fx_spot", &[("2024-01-02", Ok(100_000.0))]),
+        ("fx_spot", &[("2025-01-17", Ok(100_000.0))]),
         (
             "fx_swap",
             &[("2024-01-05", Ok(100_000.0)), ("2024-07-05", Ok(100_000.0))],
@@ -445,10 +517,7 @@ fn one_day_theta_across_cashflow_dates_is_never_notional_sized() {
             &[
                 ("2024-01-01", Err(MISSING_RESET)),
                 ("2024-03-01", Err(MISSING_RESET)),
-                (
-                    "2024-04-01",
-                    Err("draw/repay event dated 2024-03-01 is on or before the simulation anchor"),
-                ),
+                ("2024-04-01", Err(MISSING_RESET)),
             ],
         ),
         (
@@ -509,7 +578,10 @@ fn one_day_theta_across_cashflow_dates_is_never_notional_sized() {
             .cashflow_schedule(&case.market, as_of);
         if let Some(&(_, reason)) = SCHEDULE_ERRORS.iter().find(|(kind, _)| *kind == name) {
             assert!(covered.insert(name), "duplicate case: {name}");
-            let error = schedule.expect_err("expected schedule validation to fail");
+            let error = match schedule {
+                Err(error) => error,
+                Ok(s) => panic!("{name}: expected schedule validation to fail, got {s:?}"),
+            };
             assert!(
                 matches!(&error, finstack_quant_core::Error::Validation(message) if message.contains(reason)),
                 "{name}: expected {reason}, got {error}",

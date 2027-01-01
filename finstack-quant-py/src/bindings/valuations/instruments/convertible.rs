@@ -304,25 +304,9 @@ impl PyConvertibleBond {
             }
         };
         let as_of = py_to_date(as_of)?;
-        #[derive(serde::Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct IvControlsWire {
-            lower: f64,
-            upper: f64,
-            solver_tol: f64,
-            max_iters: usize,
-            residual_tol: f64,
-        }
-        let wire: IvControlsWire = py_to_serde(py, controls, "controls")?;
-        let controls =
-            finstack_quant_valuations::instruments::fixed_income::convertible::IvControls::new(
-                wire.lower,
-                wire.upper,
-                wire.solver_tol,
-                wire.max_iters,
-                wire.residual_tol,
-            )
-            .map_err(core_to_py)?;
+        let controls: finstack_quant_valuations::instruments::fixed_income::convertible::IvControls =
+            py_to_serde(py, controls, "controls")?;
+        controls.validate().map_err(core_to_py)?;
         let market = &market.inner;
         py.detach(|| {
             finstack_quant_valuations::instruments::fixed_income::convertible::implied_vol_with_controls(
@@ -358,24 +342,9 @@ impl PyConvertibleBond {
             }
         };
         let as_of = py_to_date(as_of)?;
-        #[derive(serde::Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct HazardSpreadControlsWire {
-            lower_shift: f64,
-            upper_shift: f64,
-            solver_tol: f64,
-            max_iters: usize,
-            residual_tol: f64,
-        }
-        let wire: HazardSpreadControlsWire = py_to_serde(py, controls, "controls")?;
-        let controls = finstack_quant_valuations::instruments::fixed_income::convertible::HazardSpreadControls::new(
-            wire.lower_shift,
-            wire.upper_shift,
-            wire.solver_tol,
-            wire.max_iters,
-            wire.residual_tol,
-        )
-        .map_err(core_to_py)?;
+        let controls: finstack_quant_valuations::instruments::fixed_income::convertible::HazardSpreadControls =
+            py_to_serde(py, controls, "controls")?;
+        controls.validate().map_err(core_to_py)?;
         let market = &market.inner;
         py.detach(|| {
             finstack_quant_valuations::instruments::fixed_income::convertible::implied_hazard_spread(

@@ -440,6 +440,14 @@
             "null"
           ]
         },
+        "steps_per_year": {
+          "description": "Explicit Monte Carlo time discretization density (steps per year) for\nstochastic-volatility Monte Carlo pricers such as Heston QE.\n\nMust be finite and strictly positive when supplied. Required explicitly\nby `EquityOption` Heston Monte Carlo (no implicit `252.0` default).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "structured_credit_pool_granularity": {
           "anyOf": [
             {
@@ -450,6 +458,15 @@
             }
           ],
           "description": "Pool-granularity policy for structured-credit copula default models.\n\nRequired for copula defaults. `PerName` realizes finite-pool indicators\nand `ConditionalFraction` applies each name's conditional probability.\nIgnored for other default models."
+        },
+        "substeps_per_day": {
+          "description": "Explicit positive count `m` of equal subdivisions per civil day for dated\nrates-credit lattices (`N = d * m`, ACT/365F horizon `d / 365`).\n\nWhen set, every calendar date `k` days from model origin lands on exact\nnode `k * m` without minimum-step rounding. Must be at least 1 when\nsupplied.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "tree_discount_curve_id": {
           "anyOf": [

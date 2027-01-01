@@ -878,6 +878,21 @@
       ],
       "type": "object"
     },
+    "Position": {
+      "description": "Position direction for futures and forwards.",
+      "oneOf": [
+        {
+          "const": "long",
+          "description": "Long position (buyer of the contract).",
+          "type": "string"
+        },
+        {
+          "const": "short",
+          "description": "Short position (seller of the contract).",
+          "type": "string"
+        }
+      ]
+    },
     "Tenor": {
       "additionalProperties": false,
       "description": "A parsed tenor representing a time period.\n\nTenors are commonly used in financial markets to specify maturities,\npayment frequencies, and rate fixing periods.\n\n# Examples\n\n```rust\nuse finstack_quant_core::dates::{Tenor, TenorUnit};\n# fn main() -> finstack_quant_core::Result<()> {\n\nlet tenor = Tenor::new(3, TenorUnit::Months).expect(\"valid tenor fixture\");\nassert_eq!(tenor.count(), 3);\nassert_eq!(tenor.unit(), TenorUnit::Months);\n\n// Parse from string\nlet parsed = Tenor::parse(\"6M\")?;\nassert_eq!(parsed.count(), 6);\nassert_eq!(parsed.unit(), TenorUnit::Months);\n# Ok(())\n# }\n```",
@@ -934,6 +949,7 @@
       "base_calendar_id": "target2",
       "base_currency": "EUR",
       "business_day_convention": "modified_following",
+      "contract_rate": 1.085,
       "domestic_discount_curve_id": "USD-OIS",
       "foreign_discount_curve_id": "EUR-OIS",
       "id": "EURUSD-FWD-3M",
@@ -941,6 +957,7 @@
         "amount": "1000000",
         "currency": "EUR"
       },
+      "position": "long",
       "preserve_business_eom": false,
       "quote_calendar_id": "usny",
       "quote_currency": "USD",
@@ -965,6 +982,11 @@
       "$ref": "#/$defs/BusinessDayConvention",
       "description": "Business-day convention rolling the maturity once on the joint\ncalendar."
     },
+    "contract_rate": {
+      "description": "Booked contract forward rate (quote per base, strictly positive finite).",
+      "format": "double",
+      "type": "number"
+    },
     "domestic_discount_curve_id": {
       "$ref": "#/$defs/Id",
       "description": "Quote-currency (domestic) discount curve identifier."
@@ -980,6 +1002,11 @@
     "notional": {
       "$ref": "#/$defs/Money",
       "description": "Notional in `base_currency`."
+    },
+    "position": {
+      "$ref": "#/$defs/Position",
+      "default": "long",
+      "description": "Holder position direction (`long` receives base / pays quote; `short` pays base / receives quote)."
     },
     "preserve_business_eom": {
       "description": "Keep a business month-end spot on the business month-end of the\nmaturity month; month and year tenors only.",
@@ -1015,6 +1042,7 @@
     "trade_date",
     "tenor",
     "notional",
+    "contract_rate",
     "domestic_discount_curve_id",
     "foreign_discount_curve_id",
     "base_calendar_id",

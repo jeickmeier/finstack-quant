@@ -174,11 +174,25 @@
         "id": "WTI-OPT-2025M06",
         "multiplier": 1.0,
         "option_type": "call",
+        "position": "long",
         "quantity": 1000.0,
         "settlement": "cash",
         "strike": 75.0,
         "unit": "BBL",
         "vol_surface_id": "WTI-VOL",
+        "mc_params": {
+          "params": {
+            "kappa": 1.0,
+            "sigma_x": 0.3,
+            "mu_y": 0.0,
+            "sigma_y": 0.15,
+            "rho_xy": 0.3,
+            "lambda_x": 0.0
+          },
+          "initial_short_deviation": 0.0,
+          "num_paths": 2000,
+          "seed": "42"
+        },
         "instrument_pricing_overrides": {
           "model_config": {
             "mc_paths": 2000

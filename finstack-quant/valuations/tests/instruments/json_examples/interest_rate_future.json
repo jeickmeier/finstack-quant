@@ -14,6 +14,7 @@
       "fixing_date": "2025-03-17",
       "forward_curve_id": "USD-SOFR-3M",
       "id": "IRF-ED-3M-MAR25",
+      "index_id": "USD-SOFR-3M",
       "period_end": "2025-06-18",
       "period_start": "2025-03-19",
       "terms": {

@@ -300,8 +300,8 @@
           },
           "type": "array"
         },
-        "draw_option_cost": {
-          "description": "Signed lender draw-option cost, when applicable.",
+        "draw_spread_attribution": {
+          "description": "Signed lender draw spread attribution, when applicable.",
           "format": "double",
           "type": [
             "number",
@@ -2659,19 +2659,28 @@
       "description": "Path-level statistics from the Monte Carlo simulation.",
       "properties": {
         "avg_default_time": {
-          "description": "Average default time (in years) among defaulted paths.",
+          "description": "Average default time (in years) among defaulted paths, or `None` when no path defaulted.",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "avg_recovery_rate": {
-          "description": "Average recovery rate (decimal fraction) among defaulted paths.",
+          "description": "Average recovery rate (decimal fraction) among defaulted paths, or `None` when no path defaulted.",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "avg_terminal_notional": {
-          "description": "Average terminal notional (reflects PIK accrual).",
+          "description": "Average terminal notional (reflects PIK accrual) among surviving paths, or `None` when none survived.",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "default_rate": {
           "description": "Fraction of paths that defaulted.",
@@ -2686,9 +2695,6 @@
       },
       "required": [
         "default_rate",
-        "avg_default_time",
-        "avg_terminal_notional",
-        "avg_recovery_rate",
         "pik_exercise_rate"
       ],
       "type": "object"

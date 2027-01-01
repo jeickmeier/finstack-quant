@@ -1,5 +1,111 @@
 {
   "$defs": {
+    "ActiveBindingNamespace": {
+      "description": "Concrete market-data source namespace resolved for an active binding.",
+      "oneOf": [
+        {
+          "const": "discount_curve",
+          "description": "Discount curve from `MarketContext::curves`.",
+          "type": "string"
+        },
+        {
+          "const": "forward_curve",
+          "description": "Forward/projection curve from `MarketContext::curves`.",
+          "type": "string"
+        },
+        {
+          "const": "hazard_curve",
+          "description": "Credit/hazard curve from `MarketContext::curves`.",
+          "type": "string"
+        },
+        {
+          "const": "inflation_curve",
+          "description": "Inflation curve from `MarketContext::curves`.",
+          "type": "string"
+        },
+        {
+          "const": "inflation_index",
+          "description": "Published inflation index from `MarketContext::inflation_indices`.",
+          "type": "string"
+        },
+        {
+          "const": "price_curve",
+          "description": "Forward price or volatility-index curve from `MarketContext::curves`.",
+          "type": "string"
+        },
+        {
+          "const": "credit_index",
+          "description": "Credit-index aggregate from `MarketContext::credit_indices`.",
+          "type": "string"
+        },
+        {
+          "const": "vol_surface",
+          "description": "Implied volatility surface from `MarketContext::surfaces`.",
+          "type": "string"
+        },
+        {
+          "const": "vol_cube",
+          "description": "Swaption or option volatility cube from `MarketContext::vol_cubes`.",
+          "type": "string"
+        },
+        {
+          "const": "fx_delta_vol_surface",
+          "description": "FX delta-space volatility surface from `MarketContext::fx_delta_vol_surfaces`.",
+          "type": "string"
+        },
+        {
+          "const": "market_scalar",
+          "description": "Market scalar (`MarketScalar`) from `MarketContext::prices`.",
+          "type": "string"
+        },
+        {
+          "const": "fx_pair",
+          "description": "FX spot pair from `MarketContext::fx`.",
+          "type": "string"
+        },
+        {
+          "const": "time_series",
+          "description": "Scalar time series from `MarketContext::series`.",
+          "type": "string"
+        },
+        {
+          "const": "instrument_override",
+          "description": "Instrument-level override (for example scalar implied volatility) that\nbypassed a market source.",
+          "type": "string"
+        }
+      ]
+    },
+    "ActiveMarketBinding": {
+      "additionalProperties": false,
+      "description": "Active market binding resolved during valuation, distinct from static\n[`MarketDependencies`] declarations.",
+      "properties": {
+        "basis": {
+          "description": "Optional basis or provenance qualifier (such as day count, scalar kind,\nstrike/spot coordinate, or override provenance).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "Source identifier (curve ID, surface ID, scalar ID, series ID, or `BASE/QUOTE` FX pair).",
+          "type": "string"
+        },
+        "namespace": {
+          "$ref": "#/$defs/ActiveBindingNamespace",
+          "description": "Resolved source namespace / concrete artifact kind."
+        },
+        "role": {
+          "description": "Financial role in which the valuation consumed this source\n(`\"discount\"`, `\"forward\"`, `\"credit\"`, `\"inflation\"`, `\"credit_index\"`,\n`\"volatility\"`, `\"scalar\"`, `\"fx\"`, or `\"series\"`).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "namespace",
+        "id",
+        "role"
+      ],
+      "type": "object"
+    },
     "AggregatedMetric": {
       "additionalProperties": false,
       "description": "One ordered sum of compatible contributions to a named metric.\nNative money is translated at valuation FX. Named factor quantities\nretain their original units. Incompatible risk experiments and horizons\nare reported separately in [`PortfolioMetrics::subtotals`].",
@@ -361,8 +467,8 @@
           },
           "type": "array"
         },
-        "draw_option_cost": {
-          "description": "Signed lender draw-option cost, when applicable.",
+        "draw_spread_attribution": {
+          "description": "Signed lender draw spread attribution, when applicable.",
           "format": "double",
           "type": [
             "number",
@@ -4901,6 +5007,16 @@
       ],
       "type": "object"
     },
+    "StochasticDiscountingBasis": {
+      "description": "Discounting basis used to present-value simulated trajectories.",
+      "oneOf": [
+        {
+          "const": "deterministic_relative_curve",
+          "description": "Deterministic relative discount factors from the deal's discount curve.",
+          "type": "string"
+        }
+      ]
+    },
     "StochasticPricingResult": {
       "additionalProperties": false,
       "description": "Stochastic pricing result for a structured credit deal.",
@@ -4932,14 +5048,29 @@
             "null"
           ]
         },
-        "draw_option_cost": {
-          "$ref": "#/$defs/Money",
-          "description": "Mean over paths of the draw option cost: the value to the deal of its\nrevolvers' simulated draws having been made at the contractual margin\ninstead of each path's fair spread, obtained per path as the present\nvalue of the actual tranche cashflows less that of a counterfactual\nrun where every draw accrues at its fair spread. Negative when spreads\nwiden; zero for pools without stochastic revolvers."
+        "discounting_basis": {
+          "$ref": "#/$defs/StochasticDiscountingBasis",
+          "default": "deterministic_relative_curve",
+          "description": "Discounting basis used to present-value simulated trajectories."
         },
-        "draw_option_cost_std_error": {
-          "description": "Standard error of `draw_option_cost` in the NPV currency, from the\nsame independent estimators as `pv_std_error` (antithetic pairs\naveraged); zero for pools without stochastic revolvers or when\nevery path is identical.",
+        "draw_spread_attribution": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Mean over paths of the draw spread attribution when explicitly\nrequested (`compute_draw_spread_attribution = true`): the value to\nthe deal of its revolvers' simulated draws having been made at the\ncontractual margin instead of each reference path's fair spread.\nAbsent (`None`) when unrequested."
+        },
+        "draw_spread_attribution_std_error": {
+          "description": "Standard error of `draw_spread_attribution` in the NPV currency,\nfrom the same independent estimators as `pv_std_error` (antithetic\npairs averaged); absent (`None`) when unrequested.",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "es_confidence": {
           "description": "ES confidence level used",
@@ -4971,6 +5102,11 @@
         "pricing_mode": {
           "$ref": "#/$defs/StructuredCreditPricingMode",
           "description": "Pricing mode used."
+        },
+        "projection_measure": {
+          "$ref": "#/$defs/StochasticProjectionMeasure",
+          "default": "physical_scenario",
+          "description": "Projection measure under which collateral trajectories were simulated."
         },
         "pv_confidence_interval": {
           "description": "Two-sided 95% Student-t confidence interval for the mean PV, in the\nNPV currency, using one fewer degree of freedom than the independent\nestimator count. Coverage is approximate for non-Gaussian payoffs.",
@@ -5022,11 +5158,19 @@
         "num_paths",
         "pricing_mode",
         "tranche_results",
-        "expected_collateral_draws",
-        "draw_option_cost",
-        "draw_option_cost_std_error"
+        "expected_collateral_draws"
       ],
       "type": "object"
+    },
+    "StochasticProjectionMeasure": {
+      "description": "Probability measure under which collateral trajectories were projected.",
+      "oneOf": [
+        {
+          "const": "physical_scenario",
+          "description": "Physical or scenario collateral assumptions discounted on the deterministic curve.",
+          "type": "string"
+        }
+      ]
     },
     "StructuredCreditPricingMode": {
       "description": "Stochastic pricing mode.\n\nMonte Carlo is the only engine: each scenario path draws its monthly\nsystematic factors from a seeded Philox substream and runs the full deal\nwaterfall. The mode is echoed on\n[`StochasticPricingResult::pricing_mode`]\nso a result records the estimator count it was produced with.\n\nTest coverage:\n`tests/instruments/structured_credit/unit/{stochastic_pricing_tests,stochastic_tranche_pv_tests}`\nplus the convergence tests.",
@@ -5325,22 +5469,21 @@
           "format": "double",
           "type": "number"
         },
-        "credit_duration": {
-          "description": "Credit duration (price sensitivity to credit spread); absent when\nuncomputed.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
         "detach_pct": {
           "description": "Detachment point in percent of the capital structure (100 = most senior).",
           "format": "double",
           "type": "number"
         },
-        "draw_option_cost": {
-          "$ref": "#/$defs/Money",
-          "description": "This tranche's share of the deal's draw option cost: the mean over\npaths of its present value on the actual run less that on the\ncounterfactual run where revolver draws accrue at their fair spread.\nTranche shares sum to the deal's `draw_option_cost` on every path."
+        "draw_spread_attribution": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "This tranche's share of the deal's draw spread attribution when\nrequested: the mean over paths of its present value on the actual run\nless that on the counterfactual run where revolver draws accrue at\ntheir fair spread. Absent (`None`) when unrequested."
         },
         "expected_loss": {
           "$ref": "#/$defs/Money",
@@ -5404,8 +5547,7 @@
         "attach_pct",
         "detach_pct",
         "paths_with_principal",
-        "principal_path_fraction",
-        "draw_option_cost"
+        "principal_path_fraction"
       ],
       "type": "object"
     },
@@ -5909,6 +6051,20 @@
       "additionalProperties": false,
       "description": "How a valuation result was produced.\n\nStamped by [`crate::pricer::PricerRegistry::price_with_metrics`] on every\nresult so the number can be reproduced from the result plus the archived\nmarket: the model that priced it, the date the caller asked for, the market\ndata the instrument declares, any scenario adjustment applied to the value,\nand the bump sizes behind its sensitivities.",
       "properties": {
+        "active_bindings": {
+          "description": "Active market bindings resolved from the valuation market snapshot and\ninstrument overrides, kept distinct from declared `market_dependencies`.",
+          "items": {
+            "$ref": "#/$defs/ActiveMarketBinding"
+          },
+          "type": "array"
+        },
+        "effective_as_of_rule": {
+          "description": "Name of the effective-date rule applied by\n[`crate::instruments::Instrument::resolve_pricing_as_of`]\n(for example `\"requested_as_of\"` or `\"instrument_valuation_date\"`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "market_dependencies": {
           "$ref": "#/$defs/MarketDependencies",
           "description": "Curves, surfaces, scalars, FX pairs and series the instrument declares\nit reads. Identifiers refer to the `MarketContext` the result was\npriced against."

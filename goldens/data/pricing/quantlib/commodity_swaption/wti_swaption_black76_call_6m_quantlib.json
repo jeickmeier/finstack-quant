@@ -33,7 +33,9 @@
         "underlying_start_date": "2026-11-03",
         "underlying_ticker": "CL",
         "unit": "BBL",
-        "vol_surface_id": "WTI-VOL"
+        "vol_surface_id": "WTI-VOL",
+        "position": "long",
+        "calendar_id": "weekends_only"
       },
       "type": "commodity_swaption"
     },

@@ -37,7 +37,8 @@
         "spot_id": "SPX-SPOT",
         "strike": 100.0,
         "underlying_ticker": "SPX",
-        "vol_surface_id": "SPX-ASIAN-VOL-QL"
+        "vol_surface_id": "SPX-ASIAN-VOL-QL",
+        "position": "long"
       },
       "type": "asian_option"
     },

@@ -154,6 +154,13 @@
             "null"
           ]
         },
+        "use_rate_quote_replay": {
+          "description": "Explicit opt-in for quote-replay rate DV01 (`ShockBasis::RateQuote`) on\ncalibrated rate curves. `None` or `Some(false)` uses direct zero-rate\nshocks (`ShockBasis::DirectRate`) without auto-switching on recipe\npresence (Rec 09 Cl. 7-8).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "vol_bump_decimal": {
           "description": "Absolute volatility bump in decimal volatility (0.01 = 1 vol point).\n\nSizes every finite-difference volatility greek (vega, vanna, volga, FX\nvega). `None` uses the `valuations.sensitivities.v1` value (default\n1 vol point). Results stay reported per 1 vol point.",
           "format": "double",
@@ -243,7 +250,7 @@
     },
     "CommoditySwaption": {
       "additionalProperties": false,
-      "description": "Commodity swaption (option on a fixed-for-floating commodity swap).\n\nThe holder has the right to enter a commodity swap at expiry, paying\n(or receiving) a fixed price in exchange for floating commodity prices.\n\n# Pricing\n\nBlack-76 model on the forward swap rate:\n- Forward swap rate is the weighted average of forward commodity prices\n  over the swap period\n- Annuity factor captures the present value of a unit payment stream\n\nAnalytical delta measures currency per unit change in the annuity-weighted\nforward price, holding rates and volatility fixed. The live Black-76 Greek\nbundle is unavailable at zero volatility or zero time to expiry. The price\nstill reflects the intrinsic payoff scaled by the swap annuity.\n\n# Examples\n\n```rust\nuse finstack_quant_valuations_exotics::commodity::commodity_swaption::CommoditySwaption;\nuse finstack_quant_valuations_exotics::commodity::CommodityUnderlyingParams;\nuse finstack_quant_models::types::OptionType;\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::dates::{Date, Tenor, TenorUnit};\nuse finstack_quant_core::types::{CurveId, InstrumentId};\nuse time::Month;\n\nlet swaption = CommoditySwaption::builder()\n    .id(InstrumentId::new(\"NG-SWAPTION-2025\"))\n    .underlying(CommodityUnderlyingParams::new(\"Energy\", \"NG\", \"MMBTU\", Currency::USD))\n    .option_type(OptionType::Call)\n    .expiry(Date::from_calendar_date(2025, Month::June, 15).unwrap())\n    .underlying_start_date(Date::from_calendar_date(2025, Month::July, 1).unwrap())\n    .underlying_maturity(Date::from_calendar_date(2026, Month::June, 30).unwrap())\n    .swap_frequency(Tenor::new(1, TenorUnit::Months).expect(\"valid tenor fixture\"))\n    .fixed_price(3.50)\n    .quantity(10000.0)\n    .forward_curve_id(CurveId::new(\"NG-FORWARD\"))\n    .discount_curve_id(CurveId::new(\"USD-OIS\"))\n    .vol_surface_id(CurveId::new(\"NG-VOL\"))\n    .build()\n    .expect(\"Valid swaption\");\n```",
+      "description": "Commodity swaption (option on a fixed-for-floating commodity swap).\n\nThe holder has the right to enter a commodity swap at expiry, paying\n(or receiving) a fixed price in exchange for floating commodity prices.\n\n# Pricing\n\nBlack-76 model on the forward swap rate:\n- Forward swap rate is the weighted average of forward commodity prices\n  over the swap period\n- Annuity factor captures the present value of a unit payment stream\n\nAnalytical delta measures currency per unit change in the annuity-weighted\nforward price, holding rates and volatility fixed. The live Black-76 Greek\nbundle is unavailable at zero volatility or zero time to expiry. The price\nstill reflects the intrinsic payoff scaled by the swap annuity.\n\n# Examples\n\n```rust\nuse finstack_quant_valuations_exotics::commodity::commodity_swaption::CommoditySwaption;\nuse finstack_quant_valuations_exotics::commodity::CommodityUnderlyingParams;\nuse finstack_quant_models::types::OptionType;\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::dates::{Date, Tenor, TenorUnit};\nuse finstack_quant_core::types::{CurveId, InstrumentId};\nuse time::Month;\n\nlet swaption = CommoditySwaption::builder()\n    .id(InstrumentId::new(\"NG-SWAPTION-2025\"))\n    .underlying(CommodityUnderlyingParams::new(\"Energy\", \"NG\", \"MMBTU\", Currency::USD))\n    .option_type(OptionType::Call)\n    .expiry(Date::from_calendar_date(2025, Month::June, 15).unwrap())\n    .underlying_start_date(Date::from_calendar_date(2025, Month::July, 1).unwrap())\n    .underlying_maturity(Date::from_calendar_date(2026, Month::June, 30).unwrap())\n    .swap_frequency(Tenor::new(1, TenorUnit::Months).expect(\"valid tenor fixture\"))\n    .fixed_price(3.50)\n    .quantity(10000.0)\n    .forward_curve_id(CurveId::new(\"NG-FORWARD\"))\n    .discount_curve_id(CurveId::new(\"USD-OIS\"))\n    .vol_surface_id(CurveId::new(\"NG-VOL\"))\n    .calendar_id_opt(Some(\"weekends_only\".into()))\n    .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing)\n    .day_count(finstack_quant_core::dates::DayCount::Act365F)\n    .position(finstack_quant_valuations_core::instruments::Position::Long)\n    .build()\n    .expect(\"Valid swaption\");\n```",
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
@@ -252,7 +259,6 @@
         },
         "business_day_convention": {
           "$ref": "#/$defs/BusinessDayConvention",
-          "default": "modified_following",
           "description": "Business day convention for date adjustments."
         },
         "calendar_id": {
@@ -264,7 +270,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional calendar ID for date adjustments."
+          "description": "Payment calendar ID for underlying swap date adjustments and payment lag."
         },
         "commodity_type": {
           "description": "Commodity type (e.g., \"Energy\", \"Metal\", \"Agricultural\")",
@@ -276,7 +282,6 @@
         },
         "day_count": {
           "$ref": "#/$defs/DayCount",
-          "default": "act_365f",
           "description": "Day count convention for time to expiry."
         },
         "discount_curve_id": {
@@ -299,6 +304,19 @@
           "$ref": "#/$defs/Id",
           "description": "Unique instrument identifier."
         },
+        "include_end": {
+          "default": true,
+          "description": "Whether the final shifted underlying observation window includes its right endpoint.",
+          "type": "boolean"
+        },
+        "index_lag_days": {
+          "description": "Optional index lookback in calendar days applied to underlying swap\nobservation windows before calendar filtering.",
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "instrument_pricing_overrides": {
           "$ref": "#/$defs/InstrumentPricingOverrides",
           "description": "Instrument-owned pricing inputs."
@@ -307,17 +325,93 @@
           "$ref": "#/$defs/MetricPricingOverrides",
           "description": "Metric-time pricing configuration."
         },
+        "observation_calendar_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional separate observation calendar ID for underlying swap averaging.\nFalls back to `calendar_id` when omitted."
+        },
+        "observed_exercise": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CommoditySwaptionExercise"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Recorded exercise, assignment, or lapse state."
+        },
         "option_type": {
           "$ref": "#/$defs/OptionType",
           "description": "Option type (call = right to enter pay-fixed swap, put = right to enter receive-fixed swap)."
         },
+        "payment_date": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional explicit cash closeout payment date (on or after `expiry`).\n\nFor live `cash_closeout` swaptions with `payment_date > expiry`,\nmultiplies the live annuity price by the deterministic forward factor\n`D(expiry, payment_date)`."
+        },
+        "payment_lag_days": {
+          "default": 0,
+          "description": "Non-negative business-day payment lag applied on the payment calendar.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "payment_status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PaymentDisposition"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Recorded disposition of a fixed cash-closeout payment."
+        },
+        "period_quantities": {
+          "description": "Optional explicit per-period (including stub) quantities matching the\nunderlying swap schedule.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "position": {
+          "$ref": "#/$defs/Position",
+          "description": "Holder position direction (long or short); required on wire."
+        },
         "quantity": {
           "$ref": "#/$defs/PositiveF64Wire",
-          "description": "Notional quantity per period."
+          "description": "Notional quantity per period (used when `period_quantities` is not supplied)."
         },
         "scenario_pricing_overrides": {
           "$ref": "#/$defs/ScenarioPricingOverrides",
           "description": "Scenario-only pricing adjustments."
+        },
+        "settlement": {
+          "$ref": "#/$defs/CommoditySwaptionSettlement",
+          "default": "swap_handoff",
+          "description": "Settlement model at exercise (`swap_handoff` or `cash_closeout`)."
+        },
+        "stub": {
+          "$ref": "#/$defs/StubKind",
+          "default": "short_back",
+          "description": "Underlying swap stub rule (defaults to `ShortBack`)."
         },
         "swap_frequency": {
           "$ref": "#/$defs/Tenor",
@@ -351,6 +445,7 @@
         "unit",
         "currency",
         "option_type",
+        "position",
         "expiry",
         "underlying_start_date",
         "underlying_maturity",
@@ -359,9 +454,64 @@
         "quantity",
         "forward_curve_id",
         "discount_curve_id",
-        "vol_surface_id"
+        "vol_surface_id",
+        "business_day_convention",
+        "day_count"
       ],
       "type": "object"
+    },
+    "CommoditySwaptionExercise": {
+      "additionalProperties": false,
+      "description": "Recorded exercise, assignment, or lapse of a commodity swaption.",
+      "properties": {
+        "cash_settlement_amount": {
+          "description": "Authorized non-negative closeout cash amount in contract currency for an\nexercised cash-closeout swaption (unsigned from long holder perspective;\nsigned by `position`).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Exercise or lapse date (must equal contract `expiry`)."
+        },
+        "exercised": {
+          "description": "True if exercised or assigned; false if lapsed unexercised.",
+          "type": "boolean"
+        },
+        "payment_date": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional actual payment date for cash closeout (on or after `date`)."
+        }
+      },
+      "required": [
+        "date",
+        "exercised"
+      ],
+      "type": "object"
+    },
+    "CommoditySwaptionSettlement": {
+      "description": "Settlement model at exercise for a commodity swaption.",
+      "oneOf": [
+        {
+          "const": "swap_handoff",
+          "description": "Physical entry into the underlying commodity averaging swap (handoff).",
+          "type": "string"
+        },
+        {
+          "const": "cash_closeout",
+          "description": "Cash closeout equal to the positive exercise-date value of the underlying swap.",
+          "type": "string"
+        }
+      ]
     },
     "Compounding": {
       "description": "Compounding convention for interest rates.\n\nUsed to specify how interest rates should be quoted or converted.\nAll variants produce mathematically equivalent discount factors when\napplied consistently.\n\n# Relationship Between Conventions\n\nFor a given discount factor DF at time t, the rates under different\nconventions are related by:\n\n```text\nDF = e^(-r_cc × t)                    [Continuous]\n   = (1 + r_ann)^(-t)                 [Periodic(1)]\n   = (1 + r_per/n)^(-n×t)             [Periodic(n)]\n   = 1 / (1 + r_simple × t)           [Simple]\n```\n\n# Ordering of Rates\n\nFor a common discount factor below one, annual and simple rates both exceed\nthe continuous rate. Their ordering depends on the maturity `t` in years:\n`r_annual > r_simple` for `0 < t < 1`, they agree at `t = 1`, and\n`r_simple > r_annual` for `t > 1`.",
@@ -1317,6 +1467,50 @@
         }
       ]
     },
+    "IvControls": {
+      "additionalProperties": false,
+      "description": "Search interval and paired premium replay tolerances. No defaults are inferred.",
+      "properties": {
+        "max_iterations": {
+          "description": "Positive budget of Brent updates after endpoint evaluation.",
+          "format": "uint",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_vol": {
+          "description": "Inclusive upper bound on annual volatility in model units.",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        },
+        "price_abs_tol": {
+          "description": "Absolute premium tolerance in the original price units.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "price_rel_tol": {
+          "description": "Relative tolerance as a fraction of each target premium.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "vol_tol": {
+          "description": "Positive absolute stopping tolerance in annual volatility units.",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "max_vol",
+        "vol_tol",
+        "max_iterations",
+        "price_abs_tol",
+        "price_rel_tol"
+      ],
+      "type": "object"
+    },
     "LatticeMethod": {
       "description": "Binomial lattice construction for American and Bermudan equity options.\n\nSelected by `instrument_pricing_overrides.model_config.lattice_method` when\npricing under [`ModelKey::Tree`](crate::pricer::ModelKey::Tree).",
       "oneOf": [
@@ -1472,6 +1666,17 @@
             }
           ],
           "description": "Explicit signed opening funding amount `B` used by carry decomposition\n(`F = B * (1 / D_f(open, H) - 1)`). Absent means unfunded (zero funding\ncost); never inferred from `base_value` or repo-curve presence."
+        },
+        "iv_controls": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IvControls"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Explicit implied-volatility inversion controls (`max_vol`, `vol_tol`,\n`max_iterations`, `price_abs_tol`, `price_rel_tol`) required by\nregistered `MetricId::ImpliedVol` on European equity options."
         },
         "theta_day_basis": {
           "anyOf": [
@@ -1756,6 +1961,14 @@
             "null"
           ]
         },
+        "steps_per_year": {
+          "description": "Explicit Monte Carlo time discretization density (steps per year) for\nstochastic-volatility Monte Carlo pricers such as Heston QE.\n\nMust be finite and strictly positive when supplied. Required explicitly\nby `EquityOption` Heston Monte Carlo (no implicit `252.0` default).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "structured_credit_pool_granularity": {
           "anyOf": [
             {
@@ -1766,6 +1979,15 @@
             }
           ],
           "description": "Pool-granularity policy for structured-credit copula default models.\n\nRequired for copula defaults. `PerName` realizes finite-pool indicators\nand `ConditionalFraction` applies each name's conditional probability.\nIgnored for other default models."
+        },
+        "substeps_per_day": {
+          "description": "Explicit positive count `m` of equal subdivisions per civil day for dated\nrates-credit lattices (`N = d * m`, ACT/365F horizon `d / 365`).\n\nWhen set, every calendar date `k` days from model origin lands on exact\nnode `k * m` without minimum-step rounding. Must be at least 1 when\nsupplied.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "tree_discount_curve_id": {
           "anyOf": [
@@ -1849,6 +2071,21 @@
         }
       ]
     },
+    "PaymentDisposition": {
+      "description": "Recorded disposition of a contractual cash leg as of valuation.",
+      "oneOf": [
+        {
+          "const": "pending",
+          "description": "The holder remains entitled to the full payment.",
+          "type": "string"
+        },
+        {
+          "const": "discharged",
+          "description": "The payment has been made or the claim has otherwise been extinguished.",
+          "type": "string"
+        }
+      ]
+    },
     "PiecewiseConstantCurve": {
       "additionalProperties": false,
       "description": "A finite, right-continuous piecewise-constant curve.",
@@ -1889,6 +2126,21 @@
         {
           "const": "conditional_fraction",
           "description": "Apply each name's conditional probability, omitting idiosyncratic dispersion.",
+          "type": "string"
+        }
+      ]
+    },
+    "Position": {
+      "description": "Position direction for futures and forwards.",
+      "oneOf": [
+        {
+          "const": "long",
+          "description": "Long position (buyer of the contract).",
+          "type": "string"
+        },
+        {
+          "const": "short",
+          "description": "Short position (seller of the contract).",
           "type": "string"
         }
       ]
@@ -1962,6 +2214,36 @@
         {
           "const": "black_karasinski",
           "description": "Black-Karasinski (mean-reverting lognormal short rate) with `(κ, σ)`\nfrom `model_config.bk_mean_reversion` / `model_config.bk_sigma`.",
+          "type": "string"
+        }
+      ]
+    },
+    "StubKind": {
+      "description": "Stub period handling when start/end dates don't align with payment frequency.\n\nControls how schedules are generated when the start and end dates don't\ndivide evenly by the payment frequency, resulting in an irregular period\n(stub) at the beginning or end of the schedule.\n\n# Variants\n\n- **`None`**: No stub allowed (default). Generates regular periods from\n  start to end and returns an error\n  ([`InputError::NonIntegerScheduleTenor`]) when the dates don't divide\n  evenly by the frequency. Use a stub variant for misaligned schedules.\n\n[`InputError::NonIntegerScheduleTenor`]: crate::InputError::NonIntegerScheduleTenor\n- **`ShortFront`**: Short stub period at the start. Schedule is built\n  backward from the end date, creating a short first period.\n- **`ShortBack`**: Short stub period at the end. Schedule is built forward\n  from the start date, creating a short final period.\n- **`LongFront`**: Long stub period at the start. Combines the first two\n  periods into a single longer period.\n- **`LongBack`**: Long stub period at the end. Combines the last two periods\n  into a single longer period.\n\n# Financial Context\n\nStub conventions are important for:\n- Interest accrual calculations (short/long first coupons)\n- Cash flow present value computations\n- Matching market conventions for specific instruments\n\n# Examples\n\n```rust\nuse finstack_quant_core::dates::{GridMode, Schedule, StubKind, Tenor};\nuse time::{Date, Month};\n\nlet start = Date::from_calendar_date(2025, Month::January, 10)?;\nlet end = Date::from_calendar_date(2025, Month::December, 15)?;\n\n// Short stub at front\nlet sched = Schedule::builder(start, end)?\n    .frequency(Tenor::quarterly())\n    .stub_rule(StubKind::ShortFront)\n    .grid(GridMode::Natural)\n    .unadjusted()\n    .build()?;\n# Ok::<(), Box<dyn std::error::Error>>(())\n```\n\n# See Also\n\n- [`ScheduleBuilder::stub_rule`] to configure stub behavior",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "No stub allowed: start/end must align exactly with the frequency,\notherwise schedule generation returns an error.",
+          "type": "string"
+        },
+        {
+          "const": "short_front",
+          "description": "Short stub period at the beginning of the schedule.",
+          "type": "string"
+        },
+        {
+          "const": "short_back",
+          "description": "Short stub period at the end of the schedule (final step truncated to maturity).",
+          "type": "string"
+        },
+        {
+          "const": "long_front",
+          "description": "Long stub period at the beginning of the schedule.",
+          "type": "string"
+        },
+        {
+          "const": "long_back",
+          "description": "Long stub period at the end of the schedule (merges final two periods).",
           "type": "string"
         }
       ]
@@ -2138,6 +2420,7 @@
         "spec": {
           "attributes": {},
           "business_day_convention": "modified_following",
+          "calendar_id": "weekends_only",
           "commodity_type": "Energy",
           "currency": "USD",
           "day_count": "act_365f",
@@ -2146,8 +2429,13 @@
           "fixed_price": 3.5,
           "forward_curve_id": "NG-FORWARD",
           "id": "NG-SWAPTION-2025",
+          "include_end": true,
           "option_type": "call",
+          "payment_lag_days": 0,
+          "position": "long",
           "quantity": 10000.0,
+          "settlement": "swap_handoff",
+          "stub": "short_back",
           "swap_frequency": {
             "count": 1,
             "unit": "months"

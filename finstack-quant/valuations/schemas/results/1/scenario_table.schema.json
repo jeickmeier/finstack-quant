@@ -856,6 +856,39 @@
         "writedown"
       ],
       "type": "object"
+    },
+    "ScenarioExposureSummary": {
+      "additionalProperties": false,
+      "description": "Fraction of current pool balance governed by each deal-level scenario axis\n(versus asset-level overrides or instrument hazard curves), per Record 21\nitem 7. A `0.0` fraction indicates that axis is completely overridden by\nasset-level assumptions.",
+      "properties": {
+        "cdr_affected_fraction": {
+          "description": "Fraction of pool balance affected by scenario CDR (`[0, 1]`).",
+          "format": "double",
+          "type": "number"
+        },
+        "cpr_affected_fraction": {
+          "description": "Fraction of pool balance affected by scenario CPR (`[0, 1]`).",
+          "format": "double",
+          "type": "number"
+        },
+        "severity_affected_fraction": {
+          "description": "Fraction of pool balance affected by scenario severity (`[0, 1]`).",
+          "format": "double",
+          "type": "number"
+        },
+        "total_pool_balance": {
+          "description": "Total normalized current pool balance evaluated (in [`ScenarioTable::currency`]).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "total_pool_balance",
+        "cpr_affected_fraction",
+        "cdr_affected_fraction",
+        "severity_affected_fraction"
+      ],
+      "type": "object"
     }
   },
   "$id": "https://finstack_quant.dev/schemas/results/1/scenario_table.schema.json",
@@ -864,6 +897,12 @@
   "description": "Structured-credit scenario grid results for one tranche.",
   "examples": [
     {
+      "affected_exposure": {
+        "cdr_affected_fraction": 1.0,
+        "cpr_affected_fraction": 1.0,
+        "severity_affected_fraction": 1.0,
+        "total_pool_balance": 100000000.0
+      },
       "cells": [
         {
           "cdr": 0.02,
@@ -887,6 +926,10 @@
     }
   ],
   "properties": {
+    "affected_exposure": {
+      "$ref": "#/$defs/ScenarioExposureSummary",
+      "description": "Pool exposure share affected by each deal-fallback scenario axis."
+    },
     "cells": {
       "description": "Evaluated cells, in CPR-major, then CDR, then severity order.",
       "items": {
@@ -906,6 +949,7 @@
   "required": [
     "tranche_id",
     "currency",
+    "affected_exposure",
     "cells"
   ],
   "title": "ScenarioTable",

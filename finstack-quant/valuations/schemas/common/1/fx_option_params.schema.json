@@ -839,8 +839,43 @@
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "Cash-settled benchmark option whose intrinsic payoff is due at expiry.",
+          "description": "Cash-settled benchmark option with signed holder side and explicit payment date.",
           "properties": {
+            "observed_fixing": {
+              "description": "Authoritative observed benchmark fixing at or after expiry (quote per base).",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "payment_date": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/DateWire"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Contractual payment date on or after expiry (defaults to `expiry` when omitted)."
+            },
+            "payment_status": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PaymentDisposition"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Explicit settlement disposition on or after the payment date."
+            },
+            "position": {
+              "$ref": "#/$defs/FxOptionPosition",
+              "default": "long",
+              "description": "Signed holder position with positive base notional."
+            },
             "type": {
               "const": "cash_at_expiry",
               "type": "string"
@@ -866,6 +901,17 @@
                 "null"
               ]
             },
+            "payment_status": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PaymentDisposition"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Explicit settlement disposition on or after the delivery date."
+            },
             "position": {
               "$ref": "#/$defs/FxOptionPosition",
               "description": "Signed holder position with positive base notional."
@@ -885,16 +931,16 @@
       ]
     },
     "FxOptionPosition": {
-      "description": "Holder direction of a physically delivered FX option.",
+      "description": "Holder direction of an FX option.",
       "oneOf": [
         {
           "const": "long",
-          "description": "Holder receives the exercised option exchange.",
+          "description": "Holder receives the option payoff or exercised exchange.",
           "type": "string"
         },
         {
           "const": "short",
-          "description": "Writer owes the opposite exchange when exercised.",
+          "description": "Writer owes the opposite payoff or exchange when exercised.",
           "type": "string"
         }
       ]
@@ -974,6 +1020,21 @@
           "type": "string"
         }
       ]
+    },
+    "PaymentDisposition": {
+      "description": "Recorded disposition of a contractual cash leg as of valuation.",
+      "oneOf": [
+        {
+          "const": "pending",
+          "description": "The holder remains entitled to the full payment.",
+          "type": "string"
+        },
+        {
+          "const": "discharged",
+          "description": "The payment has been made or the claim has otherwise been extinguished.",
+          "type": "string"
+        }
+      ]
     }
   },
   "$id": "https://finstack_quant.dev/schemas/common/1/fx_option_params.schema.json",
@@ -984,6 +1045,7 @@
     {
       "base_currency": "EUR",
       "delivery": {
+        "position": "long",
         "type": "cash_at_expiry"
       },
       "delta_convention": {

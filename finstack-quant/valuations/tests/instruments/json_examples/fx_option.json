@@ -5,6 +5,7 @@
       "base_currency": "EUR",
       "day_count": "act_365f",
       "delivery": {
+        "position": "long",
         "type": "cash_at_expiry"
       },
       "delta_convention": {

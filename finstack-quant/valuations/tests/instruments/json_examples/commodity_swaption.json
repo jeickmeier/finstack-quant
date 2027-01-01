@@ -3,6 +3,7 @@
     "spec": {
       "attributes": {},
       "business_day_convention": "modified_following",
+      "calendar_id": "weekends_only",
       "commodity_type": "Energy",
       "currency": "USD",
       "day_count": "act_365f",
@@ -11,8 +12,13 @@
       "fixed_price": 3.5,
       "forward_curve_id": "NG-FORWARD",
       "id": "NG-SWAPTION-2025",
+      "include_end": true,
       "option_type": "call",
+      "payment_lag_days": 0,
+      "position": "long",
       "quantity": 10000.0,
+      "settlement": "swap_handoff",
+      "stub": "short_back",
       "swap_frequency": {
         "count": 1,
         "unit": "months"

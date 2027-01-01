@@ -30,7 +30,8 @@
         "spot_id": "SPX-SPOT",
         "strike": 100.0,
         "underlying_ticker": "SPX",
-        "vol_surface_id": "SPX-BARRIER-VOL-QL"
+        "vol_surface_id": "SPX-BARRIER-VOL-QL",
+        "position": "long"
       },
       "type": "barrier_option"
     },

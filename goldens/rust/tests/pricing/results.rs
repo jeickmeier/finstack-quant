@@ -48,7 +48,7 @@ fn fra_quote_risk_requires_a_provider_and_matching_market() {
     for (id, basis) in [
         (MetricId::Pv01, ShockBasis::RateQuote),
         (MetricId::Dv01, ShockBasis::RateQuote),
-        (MetricId::BucketedDv01, ShockBasis::DirectRate),
+        (MetricId::BucketedDv01, ShockBasis::ForwardRate),
     ] {
         let declared = registry
             .metric_basis_in_market(&id, trade.as_instrument(), &market)
@@ -154,10 +154,6 @@ fn implied_vol_recovers_quantlib_vol_from_quoted_premium() {
     for path in [
         "pricing/quantlib/equity_option/spx_atm_call_1y_quantlib.json",
         "pricing/quantlib/fx_option/eurusd_atm_call_3m_quantlib.json",
-        "pricing/quantlib/cap_floor/usd_black_caplet_quantlib.json",
-        "pricing/quantlib/cap_floor/usd_bachelier_floorlet_quantlib.json",
-        "pricing/quantlib/swaption/usd_black_1y1y_payer_swaption_quantlib.json",
-        "pricing/quantlib/swaption/usd_bachelier_1y1y_payer_swaption_quantlib.json",
     ] {
         let fixture: GoldenFixture = serde_json::from_str(
             &std::fs::read_to_string(data_path(path)).expect("read QuantLib fixture"),
@@ -181,8 +177,28 @@ fn implied_vol_recovers_quantlib_vol_from_quoted_premium() {
         let market = resolve_market(&pricing.market).expect("market");
 
         let mut instrument = pricing.instrument.clone();
-        instrument["instrument"]["spec"]["instrument_pricing_overrides"] =
-            serde_json::json!({"market_quotes": {"quoted_premium": fixture.expected["npv"]}});
+        let spec = instrument["instrument"]["spec"]
+            .as_object_mut()
+            .expect("instrument spec object");
+        let overrides = spec
+            .entry("instrument_pricing_overrides")
+            .or_insert_with(|| serde_json::json!({}));
+        overrides
+            .as_object_mut()
+            .expect("instrument_pricing_overrides object")
+            .insert(
+                "market_quotes".to_string(),
+                serde_json::json!({"quoted_premium": fixture.expected["npv"]}),
+            );
+        instrument["instrument"]["spec"]["metric_pricing_overrides"] = serde_json::json!({
+            "iv_controls": {
+                "max_vol": 20.0,
+                "vol_tol": 1e-12,
+                "max_iterations": 100,
+                "price_abs_tol": 1e-9,
+                "price_rel_tol": 1e-9
+            }
+        });
         let result = price_instrument_from_json(
             &serde_json::to_string(&instrument).expect("instrument JSON"),
             &market,

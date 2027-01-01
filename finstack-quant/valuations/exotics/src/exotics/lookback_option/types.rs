@@ -53,27 +53,7 @@ use finstack_quant_valuations_core::impl_instrument_base;
 use finstack_quant_valuations_core::instruments::{Monitoring, PaymentDisposition, Position};
 
 /// Financing carry policy for constant-coefficient continuous analytical lookback pricing.
-#[derive(
-    Debug,
-    Clone,
-    Copy,
-    Default,
-    PartialEq,
-    Eq,
-    serde::Serialize,
-    serde::Deserialize,
-    schemars::JsonSchema,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum FlatCarryPolicy {
-    /// Require the discount curve to have a constant continuously-compounded carry
-    /// rate on the model clock over `[as_of, expiry]` (reject non-flat term structures).
-    #[default]
-    ExactConstant,
-    /// Explicitly elect the terminal-matched flat rate proxy `r = -ln(DF(as_of, expiry)) / t`
-    /// when pricing analytically on a non-flat term structure.
-    TerminalMatchedProxy,
-}
+pub use crate::exotics::barrier_option::FlatCarryPolicy;
 
 /// Lookback option type.
 #[derive(

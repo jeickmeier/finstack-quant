@@ -456,26 +456,11 @@ impl JsConvertibleBond {
         #[wasm_bindgen(unchecked_param_type = "'tree' | 'tsiveriotis_fernandes'")] model: JsValue,
         #[wasm_bindgen(unchecked_param_type = "ConvertibleIvControls | string")] controls: JsValue,
     ) -> Result<f64, JsValue> {
-        #[derive(serde::Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct IvControlsWire {
-            lower: f64,
-            upper: f64,
-            solver_tol: f64,
-            max_iters: usize,
-            residual_tol: f64,
-        }
         let market = load_market(&market_json, "marketJson")?;
         let as_of = js_date(&as_of, "asOf")?;
         let model = parse_convertible_model(&model, "model")?;
-        let wire: IvControlsWire = from_js_json(&controls, "controls")?;
-        let controls = conv::IvControls {
-            lower: wire.lower,
-            upper: wire.upper,
-            solver_tol: wire.solver_tol,
-            max_iters: wire.max_iters,
-            residual_tol: wire.residual_tol,
-        };
+        let controls: conv::IvControls = from_js_json(&controls, "controls")?;
+        controls.validate().map_err(to_js_err)?;
         conv::implied_vol_with_controls(&self.inner, &market, as_of, model, controls)
             .map_err(to_js_err)
     }
@@ -496,26 +481,11 @@ impl JsConvertibleBond {
         #[wasm_bindgen(unchecked_param_type = "'tree' | 'tsiveriotis_fernandes'")] model: JsValue,
         #[wasm_bindgen(unchecked_param_type = "HazardSpreadControls | string")] controls: JsValue,
     ) -> Result<f64, JsValue> {
-        #[derive(serde::Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct HazardSpreadControlsWire {
-            lower_shift: f64,
-            upper_shift: f64,
-            solver_tol: f64,
-            max_iters: usize,
-            residual_tol: f64,
-        }
         let market = load_market(&market_json, "marketJson")?;
         let as_of = js_date(&as_of, "asOf")?;
         let model = parse_convertible_model(&model, "model")?;
-        let wire: HazardSpreadControlsWire = from_js_json(&controls, "controls")?;
-        let controls = conv::HazardSpreadControls {
-            lower_shift: wire.lower_shift,
-            upper_shift: wire.upper_shift,
-            solver_tol: wire.solver_tol,
-            max_iters: wire.max_iters,
-            residual_tol: wire.residual_tol,
-        };
+        let controls: conv::HazardSpreadControls = from_js_json(&controls, "controls")?;
+        controls.validate().map_err(to_js_err)?;
         conv::implied_hazard_spread(&self.inner, &market, as_of, model, controls).map_err(to_js_err)
     }
 

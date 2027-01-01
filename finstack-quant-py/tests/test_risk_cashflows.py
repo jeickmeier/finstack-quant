@@ -251,6 +251,8 @@ def test_tiny_discount_keeps_both_interest_income_rows() -> None:
 )
 def test_mortgage_first_scheduled_principal(wac: float, principal: float) -> None:
     pool = json.loads((EXAMPLES / "agency_mbs_passthrough.json").read_text())
+    pool["instrument"]["spec"].pop("last_paid_accrual_end", None)
+    pool["instrument"]["spec"].pop("factor_vintage", None)
     pool["instrument"]["spec"].update({
         "original_face": {"amount": "100000000", "currency": "USD"},
         "current_face": {"amount": "100000000", "currency": "USD"},

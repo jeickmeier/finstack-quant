@@ -154,6 +154,13 @@
             "null"
           ]
         },
+        "use_rate_quote_replay": {
+          "description": "Explicit opt-in for quote-replay rate DV01 (`ShockBasis::RateQuote`) on\ncalibrated rate curves. `None` or `Some(false)` uses direct zero-rate\nshocks (`ShockBasis::DirectRate`) without auto-switching on recipe\npresence (Rec 09 Cl. 7-8).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "vol_bump_decimal": {
           "description": "Absolute volatility bump in decimal volatility (0.01 = 1 vol point).\n\nSizes every finite-difference volatility greek (vega, vanna, volga, FX\nvega). `None` uses the `valuations.sensitivities.v1` value (default\n1 vol point). Results stay reported per 1 vol point.",
           "format": "double",
@@ -288,7 +295,7 @@
     },
     "CommodityForward": {
       "additionalProperties": false,
-      "description": "Commodity forward or futures contract.\n\nRepresents a commitment to buy or sell a commodity at a specified future\ndate at a predetermined price. Can be physically settled (delivery) or\ncash settled (price difference).\n\n# Pricing\n\nForward value is calculated as:\n```text\nNPV = sign(position) × (F - K) × Q × M × DF(T)\n```\nwhere:\n- sign = +1.0 for Long, -1.0 for Short\n- F = Forward price from price curve (or quoted_forward if provided)\n- K = Contract price (entry price). If None, treated as at-market (K = F)\n- Q = Quantity\n- M = Contract multiplier\n- DF(T_pay) = Discount factor to the payment date (see below)\n\n# Settlement\n\nThe forward fixes on `maturity` (the last pricing date) and pays\n[`CommodityForward::payment_date`]: `maturity` plus the effective settlement\nlag in business days on the effective settlement calendar, adjusted by the\neffective business-day convention (for example T+2 on the CME calendar for\nWTI). The value is zero once the payment date is before `as_of`.\n\n# At-Market vs Off-Market\n\n- **At-market**: `contract_price = None` → NPV ≈ 0 (like entering a new futures position)\n- **Off-market**: `contract_price = Some(K)` → NPV reflects mark-to-market vs K\n\n# Examples\n\n```rust\nuse finstack_quant_valuations_exotics::commodity::commodity_forward::CommodityForward;\nuse finstack_quant_valuations_core::instruments::Position;\nuse finstack_quant_valuations_exotics::commodity::CommodityUnderlyingParams;\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::dates::Date;\nuse finstack_quant_core::types::{CurveId, InstrumentId};\nuse time::Month;\n\n// At-market long forward (NPV ≈ 0)\nlet at_market = CommodityForward::builder()\n    .id(InstrumentId::new(\"WTI-FWD-2025M03\"))\n    .underlying(CommodityUnderlyingParams::new(\"Energy\", \"CL\", \"BBL\", Currency::USD))\n    .quantity(1000.0)\n    .multiplier(1.0)\n    .maturity(Date::from_calendar_date(2025, Month::March, 15).unwrap())\n    .position(Position::Long)\n    .forward_curve_id(CurveId::new(\"WTI-FORWARD\"))\n    .discount_curve_id(CurveId::new(\"USD-OIS\"))\n    // Illustrative contract settlement calendar; real contracts state theirs.\n    .settlement_calendar_id_opt(Some(\"usny\".into()))\n    .settlement_days_opt(Some(2))\n    .settlement_business_day_convention_opt(Some(finstack_quant_core::dates::BusinessDayConvention::Following))\n    .build()\n    .expect(\"Valid forward\");\n\n// Off-market forward with specific contract price\nlet off_market = CommodityForward::builder()\n    .id(InstrumentId::new(\"WTI-FWD-2025M03-TRADE\"))\n    .underlying(CommodityUnderlyingParams::new(\"Energy\", \"CL\", \"BBL\", Currency::USD))\n    .quantity(1000.0)\n    .multiplier(1.0)\n    .maturity(Date::from_calendar_date(2025, Month::March, 15).unwrap())\n    .position(Position::Long)\n    .contract_price_opt(Some(72.0)) // Entry price\n    .forward_curve_id(CurveId::new(\"WTI-FORWARD\"))\n    .discount_curve_id(CurveId::new(\"USD-OIS\"))\n    // Illustrative contract settlement calendar; real contracts state theirs.\n    .settlement_calendar_id_opt(Some(\"usny\".into()))\n    .settlement_days_opt(Some(2))\n    .settlement_business_day_convention_opt(Some(finstack_quant_core::dates::BusinessDayConvention::Following))\n    .build()\n    .expect(\"Valid forward\");\n```",
+      "description": "Commodity forward or futures contract.\n\nRepresents a commitment to buy or sell a commodity at a specified future\ndate at a predetermined price. Can be physically settled (delivery) or\ncash settled (price difference).\n\n# Pricing\n\nWith signed notional quantity `sQ = sign(position) × Q × M`, contractual\nprice `K`, dated delivery factor `D_delivery = DF(T_delivery)`, and dated\npayment factor `D_payment = DF(T_pay)`:\n\n- **Cash settlement**: `NPV = sQ × (F − K) × D_payment`\n- **Physical settlement (outstanding exchange)**:\n  `NPV = sQ × (F × D_delivery − K × D_payment)`\n- **Physical settlement (after fulfilled delivery)**:\n  `NPV = −sQ × K × D_payment` (unpaid invoice only)\n\n# Settlement\n\nThe forward fixes/delivers on `maturity` (`T_delivery`) and pays on\n[`CommodityForward::payment_date`] (`T_pay`), which is either an explicit\n`payment_date` override or `maturity` plus the effective settlement lag in\nbusiness days on the effective settlement calendar, adjusted by the\neffective business-day convention.\n\n# Examples\n\n```rust\nuse finstack_quant_valuations_exotics::commodity::commodity_forward::CommodityForward;\nuse finstack_quant_valuations_core::instruments::Position;\nuse finstack_quant_valuations_exotics::commodity::CommodityUnderlyingParams;\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::dates::Date;\nuse finstack_quant_core::types::{CurveId, InstrumentId};\nuse time::Month;\n\nlet forward = CommodityForward::builder()\n    .id(InstrumentId::new(\"WTI-FWD-2025M03-TRADE\"))\n    .underlying(CommodityUnderlyingParams::new(\"Energy\", \"CL\", \"BBL\", Currency::USD))\n    .quantity(1000.0)\n    .multiplier(1.0)\n    .maturity(Date::from_calendar_date(2025, Month::March, 15).unwrap())\n    .position(Position::Long)\n    .contract_price(72.0)\n    .forward_curve_id(CurveId::new(\"WTI-FORWARD\"))\n    .discount_curve_id(CurveId::new(\"USD-OIS\"))\n    // Illustrative contract settlement calendar; real contracts state theirs.\n    .settlement_calendar_id_opt(Some(\"usny\".into()))\n    .settlement_days_opt(Some(2))\n    .settlement_business_day_convention_opt(Some(finstack_quant_core::dates::BusinessDayConvention::Following))\n    .build()\n    .expect(\"Valid forward\");\n```",
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
@@ -307,12 +314,9 @@
           ]
         },
         "contract_price": {
-          "description": "Contract price (entry/trade price K).\n\nIf `None`, the forward is treated as **at-market** (K = F), meaning\nNPV ≈ 0 at inception (like a newly opened futures position).\n\nIf `Some(K)`, the forward is **off-market** and NPV reflects the\nmark-to-market difference: sign × (F - K) × Q × M × DF.",
+          "description": "Booked contractual price `K` (required; finite signed prices admitted).",
           "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
+          "type": "number"
         },
         "convention": {
           "anyOf": [
@@ -328,6 +332,11 @@
         "currency": {
           "$ref": "#/$defs/Currency",
           "description": "Base currency for pricing"
+        },
+        "delivery_fulfilled": {
+          "default": false,
+          "description": "True once physical commodity delivery has been fulfilled, leaving only any unpaid invoice.",
+          "type": "boolean"
         },
         "discount_curve_id": {
           "$ref": "#/$defs/Id",
@@ -365,9 +374,30 @@
           "default": 1.0,
           "description": "Contract multiplier (typically 1.0 for OTC forwards, defaults to 1.0)."
         },
+        "payment_date_override": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional explicit cash payment or physical invoice date (on or after `maturity`).\n\nWhen supplied, overrides the lag-derived payment date."
+        },
+        "payment_status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PaymentDisposition"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Recorded disposition of the cash settlement or physical invoice payment."
+        },
         "position": {
           "$ref": "#/$defs/Position",
-          "default": "long",
           "description": "Position direction (long or short).\n\n- Long: buyer of the commodity at settlement\n- Short: seller of the commodity at settlement"
         },
         "quantity": {
@@ -388,8 +418,7 @@
         },
         "settlement": {
           "$ref": "#/$defs/SettlementType",
-          "default": "cash",
-          "description": "Settlement type (physical or cash).\n\nDefaults to cash settlement when omitted in serialized payloads."
+          "description": "Settlement type (physical or cash)."
         },
         "settlement_business_day_convention": {
           "anyOf": [
@@ -450,6 +479,9 @@
         "currency",
         "quantity",
         "maturity",
+        "settlement",
+        "position",
+        "contract_price",
         "forward_curve_id",
         "discount_curve_id"
       ],
@@ -1334,6 +1366,50 @@
         }
       ]
     },
+    "IvControls": {
+      "additionalProperties": false,
+      "description": "Search interval and paired premium replay tolerances. No defaults are inferred.",
+      "properties": {
+        "max_iterations": {
+          "description": "Positive budget of Brent updates after endpoint evaluation.",
+          "format": "uint",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_vol": {
+          "description": "Inclusive upper bound on annual volatility in model units.",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        },
+        "price_abs_tol": {
+          "description": "Absolute premium tolerance in the original price units.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "price_rel_tol": {
+          "description": "Relative tolerance as a fraction of each target premium.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "vol_tol": {
+          "description": "Positive absolute stopping tolerance in annual volatility units.",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "max_vol",
+        "vol_tol",
+        "max_iterations",
+        "price_abs_tol",
+        "price_rel_tol"
+      ],
+      "type": "object"
+    },
     "LatticeMethod": {
       "description": "Binomial lattice construction for American and Bermudan equity options.\n\nSelected by `instrument_pricing_overrides.model_config.lattice_method` when\npricing under [`ModelKey::Tree`](crate::pricer::ModelKey::Tree).",
       "oneOf": [
@@ -1489,6 +1565,17 @@
             }
           ],
           "description": "Explicit signed opening funding amount `B` used by carry decomposition\n(`F = B * (1 / D_f(open, H) - 1)`). Absent means unfunded (zero funding\ncost); never inferred from `base_value` or repo-curve presence."
+        },
+        "iv_controls": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IvControls"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Explicit implied-volatility inversion controls (`max_vol`, `vol_tol`,\n`max_iterations`, `price_abs_tol`, `price_rel_tol`) required by\nregistered `MetricId::ImpliedVol` on European equity options."
         },
         "theta_day_basis": {
           "anyOf": [
@@ -1773,6 +1860,14 @@
             "null"
           ]
         },
+        "steps_per_year": {
+          "description": "Explicit Monte Carlo time discretization density (steps per year) for\nstochastic-volatility Monte Carlo pricers such as Heston QE.\n\nMust be finite and strictly positive when supplied. Required explicitly\nby `EquityOption` Heston Monte Carlo (no implicit `252.0` default).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "structured_credit_pool_granularity": {
           "anyOf": [
             {
@@ -1783,6 +1878,15 @@
             }
           ],
           "description": "Pool-granularity policy for structured-credit copula default models.\n\nRequired for copula defaults. `PerName` realizes finite-pool indicators\nand `ConditionalFraction` applies each name's conditional probability.\nIgnored for other default models."
+        },
+        "substeps_per_day": {
+          "description": "Explicit positive count `m` of equal subdivisions per civil day for dated\nrates-credit lattices (`N = d * m`, ACT/365F horizon `d / 365`).\n\nWhen set, every calendar date `k` days from model origin lands on exact\nnode `k * m` without minimum-step rounding. Must be at least 1 when\nsupplied.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "tree_discount_curve_id": {
           "anyOf": [
@@ -1850,6 +1954,21 @@
         "currency"
       ],
       "type": "object"
+    },
+    "PaymentDisposition": {
+      "description": "Recorded disposition of a contractual cash leg as of valuation.",
+      "oneOf": [
+        {
+          "const": "pending",
+          "description": "The holder remains entitled to the full payment.",
+          "type": "string"
+        },
+        {
+          "const": "discharged",
+          "description": "The payment has been made or the claim has otherwise been extinguished.",
+          "type": "string"
+        }
+      ]
     },
     "PiecewiseConstantCurve": {
       "additionalProperties": false,
@@ -2178,8 +2297,10 @@
           },
           "commodity_type": "Energy",
           "contract_month": "2025M03",
+          "contract_price": 75.0,
           "convention": "wti_crude",
           "currency": "USD",
+          "delivery_fulfilled": false,
           "discount_curve_id": "USD-OIS",
           "exchange": "NYMEX",
           "forward_curve_id": "WTI-FORWARD",

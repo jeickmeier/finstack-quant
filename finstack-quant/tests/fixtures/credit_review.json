@@ -1687,7 +1687,8 @@
               "hw1f_sigma": 0.0,
               "hazard_sigma": 0.0,
               "hw1f_mean_reversion": 0.0,
-              "hazard_mean_reversion": 0.0
+              "hazard_mean_reversion": 0.0,
+              "substeps_per_day": 1
             }
           },
           "attributes": {}

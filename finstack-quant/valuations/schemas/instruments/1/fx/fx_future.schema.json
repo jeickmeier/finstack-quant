@@ -154,6 +154,13 @@
             "null"
           ]
         },
+        "use_rate_quote_replay": {
+          "description": "Explicit opt-in for quote-replay rate DV01 (`ShockBasis::RateQuote`) on\ncalibrated rate curves. `None` or `Some(false)` uses direct zero-rate\nshocks (`ShockBasis::DirectRate`) without auto-switching on recipe\npresence (Rec 09 Cl. 7-8).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "vol_bump_decimal": {
           "description": "Absolute volatility bump in decimal volatility (0.01 = 1 vol point).\n\nSizes every finite-difference volatility greek (vega, vanna, volga, FX\nvega). `None` uses the `valuations.sensitivities.v1` value (default\n1 vol point). Results stay reported per 1 vol point.",
           "format": "double",
@@ -1058,8 +1065,16 @@
     },
     "FxFuture": {
       "additionalProperties": false,
-      "description": "Exchange-listed future on a deliverable currency pair.\n\nPrices are quote-currency units per one base-currency unit. The listed\nmultiplier is the base-currency contract size, so a one-unit price move is\nworth `multiplier` units of the quote currency per contract.\n\n# Model limitation\n\n[`Self::fair_price`] is a deterministic-rate approximation: it equals the\ncovered-interest-parity forward. Use it only when forward/futures convexity\nis immaterial or handled outside this instrument.",
+      "description": "Exchange-listed future on a deliverable or cash-settled currency pair.\n\nPrices are quote-currency units per one base-currency unit. The listed\nmultiplier is the base-currency contract size, so a one-unit price move is\nworth `multiplier` units of the quote currency per contract.",
       "properties": {
+        "applied_clearing_price": {
+          "description": "Last applied clearing mark; when set, unpaid variation margin is measured\nfrom this mark rather than `terms.entry_price`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "attributes": {
           "$ref": "#/$defs/Attributes",
           "default": {},
@@ -1068,6 +1083,17 @@
         "base_currency": {
           "$ref": "#/$defs/Currency",
           "description": "Base currency, the numerator of the quoted pair."
+        },
+        "delivery_payment_status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PaymentDisposition"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Explicit settlement disposition for the physical delivery exchange on or after `terms.settlement_date`."
         },
         "domestic_discount_curve_id": {
           "$ref": "#/$defs/Id",
@@ -1085,6 +1111,11 @@
           "$ref": "#/$defs/InstrumentPricingOverrides",
           "description": "Instrument-owned pricing inputs."
         },
+        "mark_source": {
+          "$ref": "#/$defs/FxFutureMarkSource",
+          "default": "cip_proxy",
+          "description": "Explicit live futures mark election (observed exchange mark vs CIP proxy)."
+        },
         "metric_pricing_overrides": {
           "$ref": "#/$defs/MetricPricingOverrides",
           "description": "Metric-time pricing configuration."
@@ -1101,9 +1132,43 @@
           "$ref": "#/$defs/ScenarioPricingOverrides",
           "description": "Scenario-only pricing adjustments."
         },
+        "settlement_type": {
+          "$ref": "#/$defs/SettlementType",
+          "default": "physical",
+          "description": "Settlement convention (`physical` delivery invoice vs `cash` net settlement)."
+        },
+        "spot_basis": {
+          "$ref": "#/$defs/FxSpotBasis",
+          "default": {
+            "type": "cash"
+          },
+          "description": "Value-date basis of the active FX spot quote for CIP proxy and delivery valuation."
+        },
         "terms": {
           "$ref": "#/$defs/ListedFutureTerms",
           "description": "Standard listed position and lifecycle terms. `terms.currency` is the\nquote currency of the pair and the variation-margin currency."
+        },
+        "variation_margin_payment_date": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Contractual payment date for unpaid final variation margin (defaults to `terms.settlement_date`)."
+        },
+        "variation_margin_status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PaymentDisposition"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Explicit settlement disposition for final variation margin on or after its payment date."
         }
       },
       "required": [
@@ -1114,6 +1179,59 @@
         "foreign_discount_curve_id"
       ],
       "type": "object"
+    },
+    "FxFutureMarkSource": {
+      "description": "Explicit live-mark source election for [`FxFuture`].\n\nSelecting a source never activates fallback to the other route\n(`FX-LISTED-CONTRACTS` Clause 2).",
+      "oneOf": [
+        {
+          "const": "observed_mark",
+          "description": "Use the exchange observed mark (`terms.quoted_price`); errors if missing.",
+          "type": "string"
+        },
+        {
+          "const": "cip_proxy",
+          "description": "Use the deterministic covered-interest-parity proxy on `spot_basis` and\nthe delivery/benchmark value date; ignores `terms.quoted_price`.",
+          "type": "string"
+        }
+      ]
+    },
+    "FxSpotBasis": {
+      "description": "Value-date basis of the selected ordered FX quote.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The selected quote is cash FX at the valuation date.",
+          "properties": {
+            "type": {
+              "const": "cash",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The selected outright is quoted for a stated value date.",
+          "properties": {
+            "date": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Fixed value date of the spot quote."
+            },
+            "type": {
+              "const": "value_date",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "date"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "Id": {
       "description": "A phantom-typed identifier that prevents mixing different kinds of IDs.\n\nThis type wraps a string identifier with a phantom type parameter to ensure\ntype safety at compile time. Different `Id<T>` types with different `T`\ncannot be compared or mixed accidentally, preventing entire classes of bugs.\n\n# Type Parameters\n\n* `T` - Phantom type tag that distinguishes this ID from IDs with different tags\n\n# Invariants\n\n- Storage uses `Arc<str>` for efficient cloning\n- The phantom marker has zero size and runtime cost\n- Two `Id<T>` values are equal if their string values are equal\n- IDs with different type tags (`Id<A>` vs `Id<B>`) cannot be compared\n\n# Examples\n\n```rust\nuse finstack_quant_core::types::{CurveId, InstrumentId};\n\n// Create IDs with different type tags\nlet curve = CurveId::from(\"USD-SOFR\");\nlet bond = InstrumentId::from(\"ISIN:US912828XG60\");\n\n// Can compare IDs of the same type\nassert_eq!(curve, CurveId::from(\"USD-SOFR\"));\nassert_ne!(curve, CurveId::from(\"EUR-ESTR\"));\n\n// Cannot compare IDs of different types (compile error):\n// let _ = curve == bond;  // Error: mismatched types\n```\n\n# Thread Safety\n\n`Id<T>` is `Send + Sync` as it wraps an `Arc<str>`. Multiple threads can\nsafely share and clone IDs with minimal synchronization overhead.",
@@ -1143,6 +1261,50 @@
           "type": "string"
         }
       ]
+    },
+    "IvControls": {
+      "additionalProperties": false,
+      "description": "Search interval and paired premium replay tolerances. No defaults are inferred.",
+      "properties": {
+        "max_iterations": {
+          "description": "Positive budget of Brent updates after endpoint evaluation.",
+          "format": "uint",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_vol": {
+          "description": "Inclusive upper bound on annual volatility in model units.",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        },
+        "price_abs_tol": {
+          "description": "Absolute premium tolerance in the original price units.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "price_rel_tol": {
+          "description": "Relative tolerance as a fraction of each target premium.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "vol_tol": {
+          "description": "Positive absolute stopping tolerance in annual volatility units.",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "max_vol",
+        "vol_tol",
+        "max_iterations",
+        "price_abs_tol",
+        "price_rel_tol"
+      ],
+      "type": "object"
     },
     "LatticeMethod": {
       "description": "Binomial lattice construction for American and Bermudan equity options.\n\nSelected by `instrument_pricing_overrides.model_config.lattice_method` when\npricing under [`ModelKey::Tree`](crate::pricer::ModelKey::Tree).",
@@ -1411,6 +1573,17 @@
             }
           ],
           "description": "Explicit signed opening funding amount `B` used by carry decomposition\n(`F = B * (1 / D_f(open, H) - 1)`). Absent means unfunded (zero funding\ncost); never inferred from `base_value` or repo-curve presence."
+        },
+        "iv_controls": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IvControls"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Explicit implied-volatility inversion controls (`max_vol`, `vol_tol`,\n`max_iterations`, `price_abs_tol`, `price_rel_tol`) required by\nregistered `MetricId::ImpliedVol` on European equity options."
         },
         "theta_day_basis": {
           "anyOf": [
@@ -1695,6 +1868,14 @@
             "null"
           ]
         },
+        "steps_per_year": {
+          "description": "Explicit Monte Carlo time discretization density (steps per year) for\nstochastic-volatility Monte Carlo pricers such as Heston QE.\n\nMust be finite and strictly positive when supplied. Required explicitly\nby `EquityOption` Heston Monte Carlo (no implicit `252.0` default).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "structured_credit_pool_granularity": {
           "anyOf": [
             {
@@ -1705,6 +1886,15 @@
             }
           ],
           "description": "Pool-granularity policy for structured-credit copula default models.\n\nRequired for copula defaults. `PerName` realizes finite-pool indicators\nand `ConditionalFraction` applies each name's conditional probability.\nIgnored for other default models."
+        },
+        "substeps_per_day": {
+          "description": "Explicit positive count `m` of equal subdivisions per civil day for dated\nrates-credit lattices (`N = d * m`, ACT/365F horizon `d / 365`).\n\nWhen set, every calendar date `k` days from model origin lands on exact\nnode `k * m` without minimum-step rounding. Must be at least 1 when\nsupplied.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "tree_discount_curve_id": {
           "anyOf": [
@@ -1772,6 +1962,21 @@
         "currency"
       ],
       "type": "object"
+    },
+    "PaymentDisposition": {
+      "description": "Recorded disposition of a contractual cash leg as of valuation.",
+      "oneOf": [
+        {
+          "const": "pending",
+          "description": "The holder remains entitled to the full payment.",
+          "type": "string"
+        },
+        {
+          "const": "discharged",
+          "description": "The payment has been made or the claim has otherwise been extinguished.",
+          "type": "string"
+        }
+      ]
     },
     "PiecewiseConstantCurve": {
       "additionalProperties": false,
@@ -1878,6 +2083,21 @@
         }
       },
       "type": "object"
+    },
+    "SettlementType": {
+      "description": "Settlement type for options",
+      "oneOf": [
+        {
+          "const": "physical",
+          "description": "Physical delivery",
+          "type": "string"
+        },
+        {
+          "const": "cash",
+          "description": "Cash settlement",
+          "type": "string"
+        }
+      ]
     },
     "ShortRateTreeModel": {
       "description": "Short-rate lattice used by the rates-only bond tree.\n\nSelected explicitly by `instrument_pricing_overrides.model_config.tree_model`.",
@@ -2074,6 +2294,11 @@
           "domestic_discount_curve_id": "USD-OIS",
           "foreign_discount_curve_id": "EUR-OIS",
           "id": "CME-6E-DEC26",
+          "mark_source": "cip_proxy",
+          "settlement_type": "physical",
+          "spot_basis": {
+            "type": "cash"
+          },
           "terms": {
             "contracts": 4.0,
             "currency": "USD",

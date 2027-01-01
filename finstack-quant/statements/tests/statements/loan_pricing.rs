@@ -404,6 +404,29 @@ fn grid_covenant_and_default_steps_add_up_and_end_one_at_a_time() {
     );
 }
 
+/// When the pricing grid steps down (-50 bp) and default interest steps up
+/// (+200 bp) on the exact same coupon period start (`2025-07-01`), independent
+/// source deltas net cleanly (+150 bp) into one margin step for `TermLoan`.
+#[test]
+fn same_date_opposite_sign_grid_and_default_steps_net_cleanly() {
+    let mut builder = model(&[("TL", loan())], [4.5, 4.0, 4.0, 4.0, 4.0, 4.0]);
+    waterfall(
+        &mut builder,
+        [0.0, 100_000.0, 500_000.0, 500_000.0, 500_000.0, 500_000.0],
+    );
+    builder.pricing_grid(grid(0));
+    builder.default_rate(default_rate(false));
+    let cs = evaluate(builder).expect("same-date grid step-down and default step-up must net");
+    // 6.0% (Q1 accrual -> Q2 payment 150k), 6.5% (Q2 -> Q3 payment 162.5k),
+    // then 8.0% (Q3 -> Q4 payment 200k: -50bp grid + 200bp default = 8.0%),
+    // then arrears cleared in Q3 so default lifts in Q4 -> 6.0% (150k).
+    assert_interest(
+        &cs,
+        "TL",
+        [0.0, 150_000.0, 162_500.0, 200_000.0, 150_000.0, 150_000.0],
+    );
+}
+
 /// Without a waterfall there are no arrears; the covenant default of 2025Q1 is
 /// what starts default interest, when it is elected.
 #[test]

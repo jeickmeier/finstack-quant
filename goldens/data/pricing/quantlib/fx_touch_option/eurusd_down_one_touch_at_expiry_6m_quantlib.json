@@ -28,7 +28,12 @@
         "payout_timing": "at_expiry",
         "quote_currency": "USD",
         "touch_type": "one_touch",
-        "vol_surface_id": "EURUSD-VOL-QL"
+        "vol_surface_id": "EURUSD-VOL-QL",
+        "position": "long",
+        "spot_basis": {
+          "type": "cash"
+        },
+        "payment_date": "2026-10-30"
       },
       "type": "fx_touch_option"
     },

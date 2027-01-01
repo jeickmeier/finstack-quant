@@ -83,6 +83,9 @@ getters!(JsCommoditySwaption, "CommoditySwaption", |i| {
     /// Read the contract's position side.
     /// @returns `"long"` or `"short"`.
     position as position: "generated.valuations.Position" => json(i.position),
+    /// Read the contract's settlement type (`"cash"` or `"physical"`).
+    /// @returns Settlement convention wire string.
+    settlement as settlement: "generated.valuations.CommoditySwaption['settlement']" => json(i.settlement),
     /// Read the optional settlement payment date override.
     /// @returns ISO-8601 payment date, or null.
     payment_date as paymentDate: "string | null" => opt_date(i.payment_date),
@@ -263,6 +266,11 @@ setters!(JsCommoditySwaptionBuilder, "CommoditySwaptionBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     include_end as includeEnd: "boolean" => js_bool,
+    /// Set the contract's settlement type (`"cash"` or `"physical"`).
+    /// @param value - Settlement convention wire string.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    settlement as settlement: "generated.valuations.CommoditySwaption['settlement']" => js_wire,
 });
 common_setters!(JsCommoditySwaptionBuilder, "CommoditySwaptionBuilder");
 

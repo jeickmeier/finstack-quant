@@ -1,17 +1,65 @@
 {
+  "$defs": {
+    "Compounding": {
+      "description": "Compounding convention for interest rates.\n\nUsed to specify how interest rates should be quoted or converted.\nAll variants produce mathematically equivalent discount factors when\napplied consistently.\n\n# Relationship Between Conventions\n\nFor a given discount factor DF at time t, the rates under different\nconventions are related by:\n\n```text\nDF = e^(-r_cc × t)                    [Continuous]\n   = (1 + r_ann)^(-t)                 [Periodic(1)]\n   = (1 + r_per/n)^(-n×t)             [Periodic(n)]\n   = 1 / (1 + r_simple × t)           [Simple]\n```\n\n# Ordering of Rates\n\nFor a common discount factor below one, annual and simple rates both exceed\nthe continuous rate. Their ordering depends on the maturity `t` in years:\n`r_annual > r_simple` for `0 < t < 1`, they agree at `t = 1`, and\n`r_simple > r_annual` for `t > 1`.",
+      "oneOf": [
+        {
+          "const": "continuous",
+          "description": "Continuous compounding: r = -ln(DF) / t\n\nMost common for internal calculations, curve construction, and\nquantitative finance models. Provides the simplest mathematical\nproperties (additive over time).",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Periodic compounding with n periods per year: r = n × (DF^(-1/(n×t)) - 1)\n\nCommon values:\n- n=1: Annual (UK gilts, European government bonds and annual zero rates)\n- n=2: Semi-annual (US Treasury, corporate bonds)\n- n=4: Quarterly (some FRNs)\n- n=12: Monthly (rare, some retail products)\n\nNote: Uses [`NonZeroU32`] to prevent division by zero at compile time.",
+          "properties": {
+            "periodic": {
+              "format": "uint32",
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "periodic"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "simple",
+          "description": "Simple interest (no compounding): r = (1/DF - 1) / t\n\nUsed for money market instruments with maturity < 1 year, including:\n- Interbank deposits\n- T-bills and commercial paper\n- SOFR, SONIA, €STR fixings\n\nTypically paired with ACT/360 (USD, EUR) or ACT/365F (GBP) day counts.",
+          "type": "string"
+        }
+      ]
+    }
+  },
   "$id": "https://finstack_quant.dev/schemas/results/1/oas_result.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
   "description": "Structured-credit option-adjusted spread and its solver diagnostics.",
   "examples": [
     {
+      "antithetic": true,
+      "compounding": {
+        "periodic": 2
+      },
       "market_price": 99.25,
       "model_price": 99.25,
       "num_paths": 2000,
       "oas": 0.0145,
-      "price_std_error": 0.04
+      "physical_paths": 4000,
+      "price_std_error": 0.04,
+      "residual": 0.0
     }
   ],
   "properties": {
+    "antithetic": {
+      "default": false,
+      "description": "Whether antithetic pairing was active on stochastic trajectories.",
+      "type": "boolean"
+    },
+    "compounding": {
+      "$ref": "#/$defs/Compounding",
+      "description": "Effective spread compounding basis applied in the OAS fit."
+    },
     "market_price": {
       "description": "Target clean settlement price (% of current balance).",
       "format": "double",
@@ -23,7 +71,7 @@
       "type": "number"
     },
     "num_paths": {
-      "description": "Number of scenarios used.",
+      "description": "Number of independent estimator groups used (`1` for deterministic).",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
@@ -33,20 +81,34 @@
       "format": "double",
       "type": "number"
     },
+    "physical_paths": {
+      "default": 0,
+      "description": "Total physical waterfall trajectories simulated (`2 × num_paths` when\nstochastic and antithetic, `num_paths` otherwise).",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
     "price_std_error": {
-      "description": "Monte-Carlo standard error of the mean price (% of current balance), or\n`None` when not estimated (deterministic single-path run or zero notional).",
+      "description": "Monte-Carlo standard error of the mean price (% of current balance)\nover independent estimator groups (averaging paired legs first), or\n`None` for deterministic runs or zero notional.",
       "format": "double",
       "type": [
         "number",
         "null"
       ]
+    },
+    "residual": {
+      "default": 0.0,
+      "description": "Native settlement-currency signed pricing residual (`model_dirty_pv − target_dirty_pv`).",
+      "format": "double",
+      "type": "number"
     }
   },
   "required": [
     "oas",
     "model_price",
     "market_price",
-    "num_paths"
+    "num_paths",
+    "compounding"
   ],
   "title": "OasResult",
   "type": "object"

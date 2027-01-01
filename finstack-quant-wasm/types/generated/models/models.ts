@@ -68,6 +68,7 @@ export type {
   IntercompanyClaim,
   IntercompanyRecovery,
   Interpolation,
+  IvControls,
   LeverageHazardMap,
   LocalVolGridKind,
   LocalVolSurface,
@@ -113,6 +114,7 @@ export type {
   ScalarTimeSeries,
   ScheduleParams,
   SchemeSpec,
+  SchwartzSmithParams,
   ScoringModel,
   ScoringResult,
   ScoringZone,
@@ -752,7 +754,7 @@ export type OptionSolve =
       /**
        * Explicit annual volatility search and premium acceptance controls.
        */
-      controls: IvControls;
+      controls: _common.IvControls;
       kind: "implied_vol";
       /**
        * Spot premium for Black-Scholes, unit forward premium for every other model.
@@ -2130,31 +2132,6 @@ export interface ImpactEstimate {
   total_cost: number;
 }
 /**
- * Search interval and paired premium replay tolerances. No defaults are inferred.
- */
-export interface IvControls {
-  /**
-   * Positive budget of Brent updates after endpoint evaluation.
-   */
-  max_iterations: number;
-  /**
-   * Inclusive upper bound on annual volatility in model units.
-   */
-  max_vol: number;
-  /**
-   * Absolute premium tolerance in the original price units.
-   */
-  price_abs_tol: number;
-  /**
-   * Relative tolerance as a fraction of each target premium.
-   */
-  price_rel_tol: number;
-  /**
-   * Positive absolute stopping tolerance in annual volatility units.
-   */
-  vol_tol: number;
-}
-/**
  * Kyle (1985) price impact model.
  */
 export interface KyleLambdaModel {
@@ -3404,35 +3381,6 @@ export interface SabrCalibrationRequest {
    * Positive model expiry in years.
    */
   time_to_expiry: number;
-}
-/**
- * Schwartz-Smith process parameters.
- */
-export interface SchwartzSmithParams {
-  /**
-   * Mean reversion per model year.
-   */
-  kappa: number;
-  /**
-   * Signed constant short drift shift per model year.
-   */
-  lambda_x: number;
-  /**
-   * Effective long log drift per model year.
-   */
-  mu_y: number;
-  /**
-   * Instantaneous Brownian correlation.
-   */
-  rho_xy: number;
-  /**
-   * Short log volatility per square root of model year.
-   */
-  sigma_x: number;
-  /**
-   * Long log volatility per square root of model year.
-   */
-  sigma_y: number;
 }
 /**
  * Historical recovery calibration by seniority class.

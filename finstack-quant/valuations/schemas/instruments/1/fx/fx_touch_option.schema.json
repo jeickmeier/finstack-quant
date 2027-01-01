@@ -222,6 +222,13 @@
             "null"
           ]
         },
+        "use_rate_quote_replay": {
+          "description": "Explicit opt-in for quote-replay rate DV01 (`ShockBasis::RateQuote`) on\ncalibrated rate curves. `None` or `Some(false)` uses direct zero-rate\nshocks (`ShockBasis::DirectRate`) without auto-switching on recipe\npresence (Rec 09 Cl. 7-8).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "vol_bump_decimal": {
           "description": "Absolute volatility bump in decimal volatility (0.01 = 1 vol point).\n\nSizes every finite-difference volatility greek (vega, vanna, volga, FX\nvega). `None` uses the `valuations.sensitivities.v1` value (default\n1 vol point). Results stay reported per 1 vol point.",
           "format": "double",
@@ -1199,9 +1206,116 @@
       "pattern": "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$",
       "type": "string"
     },
+    "FxBarrierObservation": {
+      "description": "Provenance-backed observation state for an FX barrier or touch monitoring window.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Elapsed eligible observations through `as_of` have been checked with no touch.",
+          "properties": {
+            "as_of": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Information cutoff date through which elapsed observations are certified."
+            },
+            "benchmark": {
+              "description": "Authorized benchmark or market feed identifier (e.g. `\"WMR-4PM\"`, `\"EBS\"`).",
+              "type": "string"
+            },
+            "cut": {
+              "description": "Event phase or cut label (e.g. `\"london_4pm\"`, `\"ny_10am\"`, `\"continuous\"`).",
+              "type": "string"
+            },
+            "status": {
+              "const": "not_breached",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "as_of",
+            "benchmark",
+            "cut"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "First eligible barrier hit has been latched with its qualifying fixing.",
+          "properties": {
+            "benchmark": {
+              "description": "Authorized benchmark or market feed identifier.",
+              "type": "string"
+            },
+            "cut": {
+              "description": "Event phase or cut label.",
+              "type": "string"
+            },
+            "fixing": {
+              "description": "Observed quote-per-base FX fixing that satisfied the barrier condition.",
+              "format": "double",
+              "type": "number"
+            },
+            "hit_date": {
+              "$ref": "#/$defs/DateWire",
+              "description": "First eligible date on which the barrier was touched (`S >= H` or `S <= H`)."
+            },
+            "status": {
+              "const": "breached",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "hit_date",
+            "fixing",
+            "benchmark",
+            "cut"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "FxSpotBasis": {
+      "description": "Value-date basis of the selected ordered FX quote.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The selected quote is cash FX at the valuation date.",
+          "properties": {
+            "type": {
+              "const": "cash",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The selected outright is quoted for a stated value date.",
+          "properties": {
+            "date": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Fixed value date of the spot quote."
+            },
+            "type": {
+              "const": "value_date",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "date"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "FxTouchOption": {
       "additionalProperties": false,
-      "description": "FX touch option (American binary option).\n\nTouch options pay a fixed amount if the spot rate touches a barrier\nlevel at any time before expiry:\n- One-touch: pays if barrier is touched\n- No-touch: pays if barrier is NOT touched\n\n# Pricing\n\nUses closed-form pricing for continuous monitoring (Rubinstein & Reiner 1991):\n\n**Down-and-in one-touch (S > H, pay at expiry)**:\n```text\nP = e^{-r_d T} × [(S/H)^{-(μ+λ)} × N(η·z) + (S/H)^{-(μ-λ)} × N(η·z')]\n```\n\nwhere:\n- μ = (r_d - r_f - σ²/2) / σ²\n- λ = sqrt(μ² + 2r_d/σ²)\n- z = ln(H/S)/(σ√T) + λσ√T\n- z' = ln(H/S)/(σ√T) - λσ√T\n- η = +1 for down barrier, -1 for up barrier\n\n**No-touch**: P_no_touch = e^{-r_d T} × payout - P_one_touch\n\n# References\n\n- Rubinstein, M., & Reiner, E. (1991). \"Unscrambling the Binary Code.\"\n  *Risk Magazine*, 4(9), 75-83. `docs/REFERENCES.md#reiner-rubinstein-1991`\n- Wystup, U. (2006). *FX Options and Structured Products*. Wiley. `docs/REFERENCES.md#wystup-fx-options`",
+      "description": "FX touch option (American binary option).\n\nTouch options pay a fixed quote-currency amount if the spot rate touches\n(one-touch) or does not touch (no-touch) a barrier level during the\ncontinuous monitoring window through `expiry`:\n- `OneTouch` with `AtHit` pays immediately upon first passage.\n- `OneTouch` / `NoTouch` with `AtExpiry` pays on the fixed `payment_date >= expiry`.",
       "properties": {
         "at_hit_payment": {
           "anyOf": [
@@ -1217,41 +1331,51 @@
         "attributes": {
           "$ref": "#/$defs/Attributes",
           "default": {},
-          "description": "Attributes for scenario selection and grouping"
+          "description": "Attributes for scenario selection and grouping."
         },
         "barrier": {
-          "description": "Barrier level (exchange rate that triggers the touch)",
+          "description": "Barrier level (exchange rate that triggers the touch).",
           "format": "double",
           "type": "number"
         },
         "barrier_direction": {
           "$ref": "#/$defs/BarrierDirection",
-          "description": "Barrier direction (up or down)"
+          "description": "Barrier direction (up or down)."
+        },
+        "barrier_observation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FxBarrierObservation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Provenance-backed touch observation state (first hit or certified no-hit coverage)."
         },
         "base_currency": {
           "$ref": "#/$defs/Currency",
-          "description": "Base currency (foreign currency)"
+          "description": "Base currency (foreign currency)."
         },
         "day_count": {
           "$ref": "#/$defs/DayCount",
-          "default": "act_365f",
-          "description": "Day count convention (defaults to ACT/365F)."
+          "description": "Day count convention."
         },
         "domestic_discount_curve_id": {
           "$ref": "#/$defs/Id",
-          "description": "Domestic currency discount curve ID"
+          "description": "Domestic currency discount curve ID."
         },
         "expiry": {
           "$ref": "#/$defs/DateWire",
-          "description": "Option expiry date"
+          "description": "Option expiry date (monitoring window close)."
         },
         "foreign_discount_curve_id": {
           "$ref": "#/$defs/Id",
-          "description": "Foreign currency discount curve ID"
+          "description": "Foreign currency discount curve ID."
         },
         "id": {
           "$ref": "#/$defs/Id",
-          "description": "Unique instrument identifier"
+          "description": "Unique instrument identifier."
         },
         "instrument_pricing_overrides": {
           "$ref": "#/$defs/InstrumentPricingOverrides",
@@ -1270,42 +1394,60 @@
               "type": "null"
             }
           ],
-          "description": "First date on which barrier monitoring is active. When set, a live\nvaluation after this date requires `observed_barrier_breached`."
+          "description": "First date on which barrier monitoring is active."
         },
-        "observed_barrier_breached": {
-          "description": "Processed breach history. A prior hit does not establish payment.",
-          "type": [
-            "boolean",
-            "null"
-          ]
+        "payment_date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Fixed deferred payment date (`>= expiry`). Used for `AtExpiry` / `NoTouch` payouts."
+        },
+        "payment_status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PaymentDisposition"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Settlement disposition of a deferred (`AtExpiry` / `NoTouch`) payout on and after `payment_date`."
         },
         "payout_amount": {
           "$ref": "#/$defs/Money",
-          "description": "Fixed payout amount"
+          "description": "Fixed nonnegative quote-currency payout amount."
         },
         "payout_timing": {
           "$ref": "#/$defs/PayoutTiming",
-          "description": "Payout timing (at hit or at expiry)"
+          "description": "Payout timing (at hit or at expiry / fixed deferred payment date)."
+        },
+        "position": {
+          "$ref": "#/$defs/Position",
+          "description": "Holder direction (`long` receives payout, `short` owes payout)."
         },
         "quote_currency": {
           "$ref": "#/$defs/Currency",
-          "description": "Quote currency (domestic currency)"
+          "description": "Quote currency (domestic / PV currency)."
         },
         "scenario_pricing_overrides": {
           "$ref": "#/$defs/ScenarioPricingOverrides",
           "description": "Scenario-only pricing adjustments."
         },
+        "spot_basis": {
+          "$ref": "#/$defs/FxSpotBasis",
+          "description": "Value-date basis of the selected ordered FX spot quote."
+        },
         "touch_type": {
           "$ref": "#/$defs/TouchType",
-          "description": "Touch type (one-touch or no-touch)"
+          "description": "Touch type (one-touch or no-touch)."
         },
         "vol_surface_id": {
           "$ref": "#/$defs/Id",
-          "description": "FX volatility surface ID"
+          "description": "FX volatility surface ID."
         }
       },
       "required": [
         "id",
+        "position",
+        "spot_basis",
         "base_currency",
         "quote_currency",
         "barrier",
@@ -1314,6 +1456,8 @@
         "payout_amount",
         "payout_timing",
         "expiry",
+        "payment_date",
+        "day_count",
         "domestic_discount_curve_id",
         "foreign_discount_curve_id",
         "vol_surface_id"
@@ -1348,6 +1492,50 @@
           "type": "string"
         }
       ]
+    },
+    "IvControls": {
+      "additionalProperties": false,
+      "description": "Search interval and paired premium replay tolerances. No defaults are inferred.",
+      "properties": {
+        "max_iterations": {
+          "description": "Positive budget of Brent updates after endpoint evaluation.",
+          "format": "uint",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_vol": {
+          "description": "Inclusive upper bound on annual volatility in model units.",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        },
+        "price_abs_tol": {
+          "description": "Absolute premium tolerance in the original price units.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "price_rel_tol": {
+          "description": "Relative tolerance as a fraction of each target premium.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "vol_tol": {
+          "description": "Positive absolute stopping tolerance in annual volatility units.",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "max_vol",
+        "vol_tol",
+        "max_iterations",
+        "price_abs_tol",
+        "price_rel_tol"
+      ],
+      "type": "object"
     },
     "LatticeMethod": {
       "description": "Binomial lattice construction for American and Bermudan equity options.\n\nSelected by `instrument_pricing_overrides.model_config.lattice_method` when\npricing under [`ModelKey::Tree`](crate::pricer::ModelKey::Tree).",
@@ -1504,6 +1692,17 @@
             }
           ],
           "description": "Explicit signed opening funding amount `B` used by carry decomposition\n(`F = B * (1 / D_f(open, H) - 1)`). Absent means unfunded (zero funding\ncost); never inferred from `base_value` or repo-curve presence."
+        },
+        "iv_controls": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IvControls"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Explicit implied-volatility inversion controls (`max_vol`, `vol_tol`,\n`max_iterations`, `price_abs_tol`, `price_rel_tol`) required by\nregistered `MetricId::ImpliedVol` on European equity options."
         },
         "theta_day_basis": {
           "anyOf": [
@@ -1788,6 +1987,14 @@
             "null"
           ]
         },
+        "steps_per_year": {
+          "description": "Explicit Monte Carlo time discretization density (steps per year) for\nstochastic-volatility Monte Carlo pricers such as Heston QE.\n\nMust be finite and strictly positive when supplied. Required explicitly\nby `EquityOption` Heston Monte Carlo (no implicit `252.0` default).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "structured_credit_pool_granularity": {
           "anyOf": [
             {
@@ -1798,6 +2005,15 @@
             }
           ],
           "description": "Pool-granularity policy for structured-credit copula default models.\n\nRequired for copula defaults. `PerName` realizes finite-pool indicators\nand `ConditionalFraction` applies each name's conditional probability.\nIgnored for other default models."
+        },
+        "substeps_per_day": {
+          "description": "Explicit positive count `m` of equal subdivisions per civil day for dated\nrates-credit lattices (`N = d * m`, ACT/365F horizon `d / 365`).\n\nWhen set, every calendar date `k` days from model origin lands on exact\nnode `k * m` without minimum-step rounding. Must be at least 1 when\nsupplied.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "tree_discount_curve_id": {
           "anyOf": [
@@ -1866,6 +2082,21 @@
       ],
       "type": "object"
     },
+    "PaymentDisposition": {
+      "description": "Recorded disposition of a contractual cash leg as of valuation.",
+      "oneOf": [
+        {
+          "const": "pending",
+          "description": "The holder remains entitled to the full payment.",
+          "type": "string"
+        },
+        {
+          "const": "discharged",
+          "description": "The payment has been made or the claim has otherwise been extinguished.",
+          "type": "string"
+        }
+      ]
+    },
     "PayoutTiming": {
       "description": "When an otherwise entitled barrier-conditional cash amount is paid.\n\nThe timing schedules a payment; it does not grant entitlement, choose the\namount or currency, or set a settlement lag, curve or clock. Each product\nvalidates which timings its payoff supports. For example, a no-hit\n(knock-in) rebate is only determined at expiry, so products reject\n`AtHit` for it rather than silently replacing the selection.",
       "oneOf": [
@@ -1921,6 +2152,21 @@
         {
           "const": "conditional_fraction",
           "description": "Apply each name's conditional probability, omitting idiosyncratic dispersion.",
+          "type": "string"
+        }
+      ]
+    },
+    "Position": {
+      "description": "Position direction for futures and forwards.",
+      "oneOf": [
+        {
+          "const": "long",
+          "description": "Long position (buyer of the contract).",
+          "type": "string"
+        },
+        {
+          "const": "short",
+          "description": "Short position (seller of the contract).",
           "type": "string"
         }
       ]
@@ -2187,12 +2433,17 @@
           "foreign_discount_curve_id": "EUR-OIS",
           "id": "FXTOUCH-EURUSD-OT",
           "monitoring_start_date": "2024-01-01",
+          "payment_date": "2030-06-21",
           "payout_amount": {
             "amount": "1000000",
             "currency": "USD"
           },
           "payout_timing": "at_expiry",
+          "position": "long",
           "quote_currency": "USD",
+          "spot_basis": {
+            "type": "cash"
+          },
           "touch_type": "one_touch",
           "vol_surface_id": "EURUSD-VOL"
         },

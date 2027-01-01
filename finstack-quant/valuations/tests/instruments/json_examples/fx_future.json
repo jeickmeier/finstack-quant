@@ -6,6 +6,11 @@
       "domestic_discount_curve_id": "USD-OIS",
       "foreign_discount_curve_id": "EUR-OIS",
       "id": "CME-6E-DEC26",
+      "mark_source": "cip_proxy",
+      "settlement_type": "physical",
+      "spot_basis": {
+        "type": "cash"
+      },
       "terms": {
         "contracts": 4.0,
         "currency": "USD",

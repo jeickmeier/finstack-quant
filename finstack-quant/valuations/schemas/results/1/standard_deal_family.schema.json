@@ -1573,6 +1573,20 @@
         },
         {
           "additionalProperties": false,
+          "description": "Asset swap par spread (decimal).",
+          "properties": {
+            "asw_par": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "asw_par"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
           "description": "Asset swap market spread (decimal).",
           "properties": {
             "asw_market": {
@@ -1744,6 +1758,13 @@
           "format": "double",
           "type": [
             "number",
+            "null"
+          ]
+        },
+        "use_rate_quote_replay": {
+          "description": "Explicit opt-in for quote-replay rate DV01 (`ShockBasis::RateQuote`) on\ncalibrated rate curves. `None` or `Some(false)` uses direct zero-rate\nshocks (`ShockBasis::DirectRate`) without auto-switching on recipe\npresence (Rec 09 Cl. 7-8).",
+          "type": [
+            "boolean",
             "null"
           ]
         },
@@ -4994,6 +5015,41 @@
       },
       "type": "object"
     },
+    "IntegralFeeKind": {
+      "description": "Fee category that can be explicitly elected as integral to a loan's\neffective interest rate under record VALUATIONS-OTHER-FIXED-INCOME-06 §7.\n\nA fee's contract type or running cash-cost eligibility does not make it\nintegral; each category enters the effective-interest-rate schedule only\nwhen explicitly listed in [`OidEirSpec::integral_fees`].",
+      "oneOf": [
+        {
+          "const": "upfront_and_origination",
+          "description": "Upfront arrangement, origination, scheduled fixed, or separately paid\nOID fees (`CFKind::Fee` and explicit extra upfront fees).",
+          "type": "string"
+        },
+        {
+          "const": "commitment",
+          "description": "Commitment fees on undrawn capacity (`CFKind::CommitmentFee`).",
+          "type": "string"
+        },
+        {
+          "const": "usage",
+          "description": "Usage / utilization fees on drawn balances (`CFKind::UsageFee`).",
+          "type": "string"
+        },
+        {
+          "const": "facility",
+          "description": "Facility fees on total commitment (`CFKind::FacilityFee`).",
+          "type": "string"
+        },
+        {
+          "const": "letter_of_credit",
+          "description": "Letter-of-credit participation fees (`CFKind::LcFee`).",
+          "type": "string"
+        },
+        {
+          "const": "fronting",
+          "description": "Letter-of-credit fronting fees (`CFKind::FrontingFee`).",
+          "type": "string"
+        }
+      ]
+    },
     "InterestRateProcessSpec": {
       "description": "Interest rate process specification (for floating rates).",
       "oneOf": [
@@ -5065,6 +5121,50 @@
           "type": "object"
         }
       ]
+    },
+    "IvControls": {
+      "additionalProperties": false,
+      "description": "Search interval and paired premium replay tolerances. No defaults are inferred.",
+      "properties": {
+        "max_iterations": {
+          "description": "Positive budget of Brent updates after endpoint evaluation.",
+          "format": "uint",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_vol": {
+          "description": "Inclusive upper bound on annual volatility in model units.",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        },
+        "price_abs_tol": {
+          "description": "Absolute premium tolerance in the original price units.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "price_rel_tol": {
+          "description": "Relative tolerance as a fraction of each target premium.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "vol_tol": {
+          "description": "Positive absolute stopping tolerance in annual volatility units.",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "max_vol",
+        "vol_tol",
+        "max_iterations",
+        "price_abs_tol",
+        "price_rel_tol"
+      ],
+      "type": "object"
     },
     "LatticeMethod": {
       "description": "Binomial lattice construction for American and Bermudan equity options.\n\nSelected by `instrument_pricing_overrides.model_config.lattice_method` when\npricing under [`ModelKey::Tree`](crate::pricer::ModelKey::Tree).",
@@ -5264,11 +5364,16 @@
     },
     "LiquidationSpec": {
       "additionalProperties": false,
-      "description": "Resolution timeline of a non-performing loan.\n\nThe loan pays no interest or principal until the first payment date at\nor after `months_to_resolution` months from its origination (the asset's\n`acquisition_date`, else the deal closing). On that date the share\n`1 − reperformance_prob` of the balance liquidates: it is booked as a\ndefault whose recovery is `(proceeds_pct − carry_cost_pct)%` of the\nliquidated balance, released on the resolution date itself (the workout\nis the timeline). The share `reperformance_prob` re-performs: it becomes a\nperforming loan on its original amortization terms at `modified_rate`\n(the loan's coupon when `None`) from the following period on, with the\nlevel payment recast on the re-performing balance.\n\n# Examples\n\n```rust\nuse finstack_quant_valuations_structured_credit::structured_credit::LiquidationSpec;\n\n// Two-year workout: 55% gross proceeds less 5% carry, 20% re-performs at 4%.\nlet spec = LiquidationSpec {\n    months_to_resolution: 24,\n    proceeds_pct: 55.0,\n    carry_cost_pct: 5.0,\n    reperformance_prob: 0.2,\n    modified_rate: Some(0.04),\n};\nassert!(spec.validate().is_ok());\nassert!((spec.net_proceeds_fraction() - 0.5).abs() < 1e-12);\n```",
+      "description": "Resolution timeline of a non-performing loan.\n\nThe loan pays no interest or principal until its resolution date — either\nthe explicit literal [`Self::resolution_date`] or `months_to_resolution`\nfrom [`Self::anchor`]. On that date the share `1 − reperformance_prob` of\nthe balance liquidates: gross proceeds are `proceeds_pct%`, carry costs are\n`carry_cost_pct%` (`carry_cost_pct <= proceeds_pct`, no silent zero clamp),\nnet recovery is `(proceeds_pct − carry_cost_pct)%`, and net principal\nshortfall is `(100 − (proceeds_pct − carry_cost_pct))%`. The share\n`reperformance_prob` re-performs at `modified_rate` (the loan's coupon when\n`None`) from the following period on.\n\n# Examples\n\n```rust\nuse finstack_quant_valuations_structured_credit::structured_credit::LiquidationSpec;\n\n// Two-year workout: 55% gross proceeds less 5% carry, 20% re-performs at 4%.\nlet spec = LiquidationSpec {\n    months_to_resolution: 24,\n    resolution_date: None,\n    anchor: Default::default(),\n    proceeds_pct: 55.0,\n    carry_cost_pct: 5.0,\n    reperformance_prob: 0.2,\n    modified_rate: Some(0.04),\n};\nassert!(spec.validate().is_ok());\nassert!((spec.net_proceeds_fraction() - 0.5).abs() < 1e-12);\n```",
       "properties": {
+        "anchor": {
+          "$ref": "#/$defs/NplResolutionAnchor",
+          "default": "acquisition",
+          "description": "Anchor convention for `months_to_resolution` (`acquisition` or `closing`)."
+        },
         "carry_cost_pct": {
           "default": 0.0,
-          "description": "Carry costs over the workout (taxes, insurance, legal, servicing\nadvances) as a percent of the liquidated balance, deducted from the\nproceeds.",
+          "description": "Carry costs over the workout (taxes, insurance, legal, servicing\nadvances) as a percent of the liquidated balance, deducted from the\nproceeds. Must not exceed `proceeds_pct` (Record 05 item 5).",
           "format": "double",
           "type": "number"
         },
@@ -5281,7 +5386,7 @@
           ]
         },
         "months_to_resolution": {
-          "description": "Months from the loan's origination (`acquisition_date`, else the deal\nclosing) to the resolution date.",
+          "description": "Months from [`Self::anchor`] to the resolution date when\n[`Self::resolution_date`] is `None`.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -5296,6 +5401,17 @@
           "description": "Share of the balance that re-performs at resolution instead of\nliquidating, as a decimal in `[0, 1]`.",
           "format": "double",
           "type": "number"
+        },
+        "resolution_date": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional explicit literal resolution date (Record 05 item 1). Takes\nprecedence over `months_to_resolution` when set."
         }
       },
       "required": [
@@ -5873,6 +5989,17 @@
           ],
           "description": "Explicit signed opening funding amount `B` used by carry decomposition\n(`F = B * (1 / D_f(open, H) - 1)`). Absent means unfunded (zero funding\ncost); never inferred from `base_value` or repo-curve presence."
         },
+        "iv_controls": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IvControls"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Explicit implied-volatility inversion controls (`max_vol`, `vol_tol`,\n`max_iterations`, `price_abs_tol`, `price_rel_tol`) required by\nregistered `MetricId::ImpliedVol` on European equity options."
+        },
         "theta_day_basis": {
           "anyOf": [
             {
@@ -6156,6 +6283,14 @@
             "null"
           ]
         },
+        "steps_per_year": {
+          "description": "Explicit Monte Carlo time discretization density (steps per year) for\nstochastic-volatility Monte Carlo pricers such as Heston QE.\n\nMust be finite and strictly positive when supplied. Required explicitly\nby `EquityOption` Heston Monte Carlo (no implicit `252.0` default).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "structured_credit_pool_granularity": {
           "anyOf": [
             {
@@ -6166,6 +6301,15 @@
             }
           ],
           "description": "Pool-granularity policy for structured-credit copula default models.\n\nRequired for copula defaults. `PerName` realizes finite-pool indicators\nand `ConditionalFraction` applies each name's conditional probability.\nIgnored for other default models."
+        },
+        "substeps_per_day": {
+          "description": "Explicit positive count `m` of equal subdivisions per civil day for dated\nrates-credit lattices (`N = d * m`, ACT/365F horizon `d / 365`).\n\nWhen set, every calendar date `k` days from model origin lands on exact\nnode `k * m` without minimum-step rounding. Must be at least 1 when\nsupplied.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "tree_discount_curve_id": {
           "anyOf": [
@@ -6234,14 +6378,33 @@
       ],
       "type": "object"
     },
+    "NplResolutionAnchor": {
+      "description": "Anchor date convention when an NPL workout is specified by\n`months_to_resolution` rather than an explicit literal `resolution_date`\n(Record 05 item 1).",
+      "oneOf": [
+        {
+          "const": "acquisition",
+          "description": "Measure `months_to_resolution` from the asset's `acquisition_date`\n(falling back to deal closing only if the asset carries no acquisition\ndate).",
+          "type": "string"
+        },
+        {
+          "const": "closing",
+          "description": "Measure `months_to_resolution` from the deal's `closing_date`.",
+          "type": "string"
+        }
+      ]
+    },
     "OidEirSpec": {
       "additionalProperties": false,
-      "description": "Optional configuration for effective interest rate (EIR) amortization schedules.\n\nWhen enabled, EIR amortization schedules are computed for reporting using\nthe loan's full cashflow schedule (including OID effects).",
+      "description": "Optional configuration for effective interest rate (EIR) amortization schedules.\n\nWhen enabled, EIR amortization schedules are computed for reporting using\nthe loan's full cashflow schedule (including OID effects) and only the fee\ncategories explicitly authorized in [`Self::integral_fees`].",
       "properties": {
-        "include_fees": {
-          "default": false,
-          "description": "Include fee cashflows (upfront, commitment, usage) in the EIR schedule.\n\nDefaults to `false` (explicit opt-in per Rec 06).",
-          "type": "boolean"
+        "integral_fees": {
+          "default": [],
+          "description": "Explicit fee categories authorized as integral to the effective\ninterest rate (record VALUATIONS-OTHER-FIXED-INCOME-06 §7).\n\nEmpty by default: no fee category enters EIR or discount amortization\nunless explicitly elected.",
+          "items": {
+            "$ref": "#/$defs/IntegralFeeKind"
+          },
+          "type": "array",
+          "uniqueItems": true
         }
       },
       "type": "object"
@@ -6540,29 +6703,18 @@
         },
         {
           "additionalProperties": false,
-          "description": "Coupon split between cash and PIK.",
+          "description": "Coupon split between cash and PIK using one exact Decimal cash fraction\nin `[0, 1]`; the capitalized PIK share is the exact residual `1 - cash_fraction`.",
           "properties": {
             "split": {
               "additionalProperties": false,
               "properties": {
                 "cash_fraction": {
-                  "description": "Fraction paid in cash (e.g. 0.5 for 50%).",
-                  "format": "double",
-                  "maximum": 1.0,
-                  "minimum": 0.0,
-                  "type": "number"
-                },
-                "pik_fraction": {
-                  "description": "Fraction accreted to notional.",
-                  "format": "double",
-                  "maximum": 1.0,
-                  "minimum": 0.0,
-                  "type": "number"
+                  "$ref": "#/$defs/DecimalWire",
+                  "description": "Exact fraction of the coupon paid in cash, in `[0, 1]`."
                 }
               },
               "required": [
-                "cash_fraction",
-                "pik_fraction"
+                "cash_fraction"
               ],
               "type": "object"
             }
@@ -7092,6 +7244,10 @@
           "additionalProperties": false,
           "description": "Yield maintenance: the coupon the trust loses over the remaining\nterm, `prepaid × max(0, coupon − reinvestment rate)` per year. With\n`discount_curve_id` the annual lost coupons are discounted on that\ncurve (and the reinvestment rate defaults to the curve's zero rate to\nmaturity); without it the premium is undiscounted at\n`reinvestment_rate`. `floor_pct` is the minimum premium in percent of\nthe prepaid balance (the common 1% floor).",
           "properties": {
+            "day_count": {
+              "$ref": "#/$defs/DayCount",
+              "description": "Day-count convention for the remaining protection horizon and\ndiscounted lost-coupon accrual fractions."
+            },
             "discount_curve_id": {
               "anyOf": [
                 {
@@ -7137,7 +7293,8 @@
             }
           },
           "required": [
-            "kind"
+            "kind",
+            "day_count"
           ],
           "type": "object"
         }
@@ -7503,6 +7660,11 @@
             "null"
           ]
         },
+        "day_count": {
+          "$ref": "#/$defs/DayCount",
+          "default": "act_360",
+          "description": "Accrual day-count convention of replacement collateral rows (Record 10\nitem 2). Defaults to `DayCount::Act360` when omitted on the wire."
+        },
         "forward_curve_id": {
           "description": "Floating-rate index id (a forward curve in the market context), or\n`None` for a fixed coupon.",
           "type": [
@@ -7829,8 +7991,7 @@
       "properties": {
         "issue_price": {
           "$ref": "#/$defs/IssuePrice",
-          "default": "par",
-          "description": "Issue price = invested capital `V0` (amount funded at issue). Default: par."
+          "description": "Issue price = invested capital `V0` (amount funded at issue; required on wire per VALUATIONS-BONDS-05 §2)."
         },
         "kind": {
           "$ref": "#/$defs/ReturnFloorKind",
@@ -7838,12 +7999,13 @@
         },
         "window": {
           "$ref": "#/$defs/ProtectionWindow",
-          "default": "full",
-          "description": "Protection window. Default: [`ProtectionWindow::Full`]."
+          "description": "Protection window (required on wire per VALUATIONS-BONDS-05 §1)."
         }
       },
       "required": [
-        "kind"
+        "kind",
+        "issue_price",
+        "window"
       ],
       "type": "object"
     },
@@ -7898,8 +8060,7 @@
         },
         "business_day_convention": {
           "$ref": "#/$defs/BusinessDayConvention",
-          "default": "modified_following",
-          "description": "Business-day convention applied to payment dates (interest, fees and\nprincipal) and to the fixing-date roll. Accrual boundaries stay\nunadjusted. Defaults to `ModifiedFollowing`."
+          "description": "Business-day convention applied to payment dates (interest, fees and\nprincipal) and to the fixing-date roll. Accrual boundaries stay\nunadjusted."
         },
         "calendar_id": {
           "anyOf": [
@@ -7951,7 +8112,7 @@
         },
         "drawn": {
           "$ref": "#/$defs/Money",
-          "description": "Drawn balance at the simulation anchor, the later of `issue_date`\nand the valuation date, in both deterministic and stochastic mode.\n\nFor a new facility this is the balance funded at commitment; for a\nseasoned facility it is the balance observed on the valuation date.\nDeterministic draw/repay events describe the future only: an event\ndated on or before the valuation date is rejected by the cashflow\nengine, because the position at the anchor is defined by this field\nalone. The accrual period containing the valuation date accrues on\nthis balance from its accrual start."
+          "description": "Opening funded drawn balance.\n\nIn deterministic mode, `drawn` is the opening balance at `issue_date`\n(or the seasoned snapshot at `as_of` when no historical events in\n`(issue_date, as_of]` are present); historical events dated in\n`(issue_date, as_of]` are replayed from `issue_date` to establish the\nelapsed balance path in open coupon periods and the opening balance at\n`as_of`. In stochastic mode, `drawn` is the funded balance at the\nsimulation anchor `max(issue_date, as_of)`."
         },
         "fees": {
           "$ref": "#/$defs/RevolvingCreditFees",
@@ -8017,7 +8178,7 @@
             }
           ],
           "default": null,
-          "description": "Effective-interest-rate reporting switch for the `oid_eir_rate` and\n`effective_interest_adjustment` metrics. `None` (the default) reports with fees\nincluded, the same as `Some(OidEirSpec::default())`."
+          "description": "Effective-interest-rate reporting switch for the `oid_eir_rate` and\n`effective_interest_adjustment` metrics. `None` (the default) excludes fees,\nmatching `Some(OidEirSpec::default())` where `include_fees` is `false`."
         },
         "overadvance_policy": {
           "$ref": "#/$defs/OveradvancePolicy",
@@ -8108,7 +8269,8 @@
         "fees",
         "draw_repay_spec",
         "discount_curve_id",
-        "recovery_rate"
+        "recovery_rate",
+        "business_day_convention"
       ],
       "type": "object"
     },
@@ -8462,7 +8624,7 @@
     },
     "SpecialServicingSpec": {
       "additionalProperties": false,
-      "description": "Special-servicing state of a commercial mortgage.\n\nThe appraisal reduction cuts the interest advanced on the loan\n(an appraisal subordinate entitlement reduction, ASER): the trust\ncollects interest on `1 − appraisal_reduction_pct / 100` of the balance\nand the shortfall falls on the most junior classes first through the\nsequential interest waterfall. The special servicing fee accrues only on\nspecially serviced balances. The reduction is applied to the interest\ncollected; it is not booked as a servicer advance, so\n`servicer_advances_outstanding` stays zero unless the deal carries a\ndelinquency model with principal-and-interest advancing.",
+      "description": "Special-servicing state of a commercial mortgage.\n\nThe appraisal reduction cuts eligible interest advances on delinquent\nloans (an appraisal subordinate entitlement reduction, ASER) without\naltering borrower contractual dues or gross par. The special servicing fee\naccrues only on specially serviced balances.",
       "properties": {
         "appraisal_reduction_pct": {
           "description": "Appraisal reduction in percent of the loan balance (`40.0` = 40%).",
@@ -8713,7 +8875,6 @@
         },
         "business_day_convention": {
           "$ref": "#/$defs/BusinessDayConvention",
-          "default": "modified_following",
           "description": "Business day convention"
         },
         "calendar_id": {
@@ -8893,6 +9054,7 @@
         "quote_compounding",
         "day_count",
         "yield_basis",
+        "business_day_convention",
         "discount_curve_id",
         "amortization"
       ],
@@ -8917,7 +9079,7 @@
           "type": "array"
         },
         "margin_steps": {
-          "description": "Margin steps, each a non-negative cumulative bp change effective from\nthe start of the first interest period on or after its date.",
+          "description": "Margin steps, each a non-negative cumulative bp change effective on an\noriginal coupon period start date (off-grid dates are rejected per Rec 07 §5).",
           "items": {
             "$ref": "#/$defs/MarginStep"
           },

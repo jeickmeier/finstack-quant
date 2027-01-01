@@ -1,0 +1,59 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/common/1/mc_oas_solver_controls.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Explicit bracket, coordinate tolerance, iteration limit and repricing residual gate for MBS OAS and frozen-strip Z-spread root finding.",
+  "examples": [
+    {
+      "bracket": [
+        -0.1,
+        0.2
+      ],
+      "max_iterations": 200,
+      "price_residual_tolerance": 1.0,
+      "spread_tolerance": 1e-9
+    }
+  ],
+  "properties": {
+    "bracket": {
+      "description": "Strictly ordered finite spread search bracket `(lower, upper)` in annual\ndecimal units. Must bracket zero (`PV(lower) >= target >= PV(upper)`);\nno hidden bracket widening is performed.",
+      "maxItems": 2,
+      "minItems": 2,
+      "prefixItems": [
+        {
+          "format": "double",
+          "type": "number"
+        },
+        {
+          "format": "double",
+          "type": "number"
+        }
+      ],
+      "type": "array"
+    },
+    "max_iterations": {
+      "description": "Positive maximum Brent iteration limit.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "price_residual_tolerance": {
+      "description": "Positive finite absolute settlement-currency repricing residual tolerance.",
+      "format": "double",
+      "type": "number"
+    },
+    "spread_tolerance": {
+      "description": "Positive finite Brent coordinate tolerance in annual decimal spread units.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "bracket",
+    "spread_tolerance",
+    "max_iterations",
+    "price_residual_tolerance"
+  ],
+  "title": "McOasSolverControls",
+  "type": "object"
+}

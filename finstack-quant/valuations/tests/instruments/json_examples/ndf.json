@@ -20,9 +20,13 @@
         "amount": "10000000",
         "currency": "CNY"
       },
+      "position": "long",
       "quote_convention": "base_per_settlement",
       "quoted_forward": 7.25,
-      "settlement_currency": "USD"
+      "settlement_currency": "USD",
+      "spot_basis": {
+        "type": "cash"
+      }
     },
     "type": "ndf"
   },

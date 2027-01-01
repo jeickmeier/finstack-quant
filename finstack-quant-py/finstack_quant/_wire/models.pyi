@@ -142,6 +142,7 @@ from finstack_quant._wire._common import (
     IntercompanyClaim as IntercompanyClaim,
     IntercompanyRecovery as IntercompanyRecovery,
     Interpolation as Interpolation,
+    IvControls as IvControls,
     LeverageHazardMap as LeverageHazardMap,
     LocalVolGridKind as LocalVolGridKind,
     LocalVolSurface as LocalVolSurface,
@@ -187,6 +188,7 @@ from finstack_quant._wire._common import (
     ScalarTimeSeries as ScalarTimeSeries,
     ScheduleParams as ScheduleParams,
     SchemeSpec as SchemeSpec,
+    SchwartzSmithParams as SchwartzSmithParams,
     ScoringModel as ScoringModel,
     ScoringResult as ScoringResult,
     ScoringZone as ScoringZone,
@@ -1172,32 +1174,6 @@ class ImpactEstimateDict(TypedDict):
     total_cost: float
     """
     Total expected impact in currency.
-    """
-
-class IvControls(TypedDict):
-    """
-    Search interval and paired premium replay tolerances. No defaults are inferred.
-    """
-
-    max_iterations: int
-    """
-    Positive budget of Brent updates after endpoint evaluation.
-    """
-    max_vol: float
-    """
-    Inclusive upper bound on annual volatility in model units.
-    """
-    price_abs_tol: float
-    """
-    Absolute premium tolerance in the original price units.
-    """
-    price_rel_tol: float
-    """
-    Relative tolerance as a fraction of each target premium.
-    """
-    vol_tol: float
-    """
-    Positive absolute stopping tolerance in annual volatility units.
     """
 
 KyleLambdaModelDict = TypedDict(
@@ -2525,36 +2501,6 @@ class RoughHestonParams(TypedDict):
     vol_of_vol: float
     """
     Volatility of variance — vol-of-vol (σᵥ > 0).
-    """
-
-class SchwartzSmithParams(TypedDict):
-    """
-    Schwartz-Smith process parameters.
-    """
-
-    kappa: float
-    """
-    Mean reversion per model year.
-    """
-    lambda_x: float
-    """
-    Signed constant short drift shift per model year.
-    """
-    mu_y: float
-    """
-    Effective long log drift per model year.
-    """
-    rho_xy: float
-    """
-    Instantaneous Brownian correlation.
-    """
-    sigma_x: float
-    """
-    Short log volatility per square root of model year.
-    """
-    sigma_y: float
-    """
-    Long log volatility per square root of model year.
     """
 
 SeniorityClass: TypeAlias = Literal[

@@ -12,41 +12,69 @@
   "description": "Structured-credit OAS solver configuration: paths, stochastic dimensions and seed.",
   "examples": [
     {
+      "antithetic": true,
+      "bracket_high": 10.0,
+      "bracket_low": -0.95,
       "credit_loading": 0.3,
       "hw1f_mean_reversion": 0.05,
       "hw1f_sigma": 0.01,
+      "max_iterations": 100,
       "num_paths": 256,
       "prepay_beta": 7.0,
       "seed": "42",
       "stochastic_credit": true,
       "stochastic_rates": false,
-      "tolerance": 1e-7
+      "tolerance": 1e-12
     }
   ],
   "properties": {
+    "antithetic": {
+      "default": true,
+      "description": "Pair each independent group with its antithetic mirror (`2 × num_paths`\nphysical trajectories when stochastic). Defaults to `true`.",
+      "type": "boolean"
+    },
+    "bracket_high": {
+      "default": 10.0,
+      "description": "Explicit upper bound of the finite spread bracket (annual decimal).",
+      "format": "double",
+      "type": "number"
+    },
+    "bracket_low": {
+      "default": -0.95,
+      "description": "Explicit lower bound of the finite spread bracket (annual decimal).",
+      "format": "double",
+      "type": "number"
+    },
     "credit_loading": {
       "description": "Credit factor loading for the lognormal default/prepayment shocks.",
       "format": "double",
       "type": "number"
     },
     "hw1f_mean_reversion": {
-      "description": "Hull-White 1F mean reversion `κ`, per year.",
+      "description": "Hull-White 1F mean reversion `κ >= 0`, per year.",
       "format": "double",
       "type": "number"
     },
     "hw1f_sigma": {
-      "description": "Hull-White 1F short-rate volatility `σ`, absolute annual decimal\n(`0.01` = 100 bp).",
+      "description": "Hull-White 1F short-rate volatility `σ >= 0`, absolute annual decimal\n(`0.01` = 100 bp).",
       "format": "double",
       "type": "number"
     },
+    "max_iterations": {
+      "default": 100,
+      "description": "Maximum Brent solver iterations (positive).",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
     "num_paths": {
-      "description": "Number of Monte-Carlo scenarios (forced to 1 when neither dimension is\nstochastic, since every scenario is then identical).",
+      "description": "Number of independent Monte-Carlo estimator groups (must be at least 2\nwhen `stochastic_rates` or `stochastic_credit` is enabled; forced to 1\nwhen neither dimension is stochastic).",
       "format": "uint",
       "minimum": 0,
       "type": "integer"
     },
     "prepay_beta": {
-      "description": "Rate-dependent prepayment sensitivity `β`.",
+      "description": "Rate-dependent prepayment sensitivity `β >= 0`.",
       "format": "double",
       "type": "number"
     },
@@ -59,11 +87,11 @@
       "type": "boolean"
     },
     "stochastic_rates": {
-      "description": "Couple a stochastic Hull-White short-rate path (rate paths + rate-dependent\nprepayment, stochastic discounting).",
+      "description": "Couple an exact fitted Hull-White 1-factor short-rate path (joint\n`(x(t), ∫x)` discounting + rate-dependent prepayment).",
       "type": "boolean"
     },
     "tolerance": {
-      "description": "Brent solver tolerance.",
+      "description": "Brent solver coordinate tolerance (positive finite decimal).",
       "format": "double",
       "type": "number"
     }

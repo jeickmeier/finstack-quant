@@ -492,6 +492,13 @@
             "null"
           ]
         },
+        "use_rate_quote_replay": {
+          "description": "Explicit opt-in for quote-replay rate DV01 (`ShockBasis::RateQuote`) on\ncalibrated rate curves. `None` or `Some(false)` uses direct zero-rate\nshocks (`ShockBasis::DirectRate`) without auto-switching on recipe\npresence (Rec 09 Cl. 7-8).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "vol_bump_decimal": {
           "description": "Absolute volatility bump in decimal volatility (0.01 = 1 vol point).\n\nSizes every finite-difference volatility greek (vega, vanna, volga, FX\nvega). `None` uses the `valuations.sensitivities.v1` value (default\n1 vol point). Results stay reported per 1 vol point.",
           "format": "double",
@@ -1951,6 +1958,85 @@
         }
       ]
     },
+    "IntegralFeeKind": {
+      "description": "Fee category that can be explicitly elected as integral to a loan's\neffective interest rate under record VALUATIONS-OTHER-FIXED-INCOME-06 §7.\n\nA fee's contract type or running cash-cost eligibility does not make it\nintegral; each category enters the effective-interest-rate schedule only\nwhen explicitly listed in [`OidEirSpec::integral_fees`].",
+      "oneOf": [
+        {
+          "const": "upfront_and_origination",
+          "description": "Upfront arrangement, origination, scheduled fixed, or separately paid\nOID fees (`CFKind::Fee` and explicit extra upfront fees).",
+          "type": "string"
+        },
+        {
+          "const": "commitment",
+          "description": "Commitment fees on undrawn capacity (`CFKind::CommitmentFee`).",
+          "type": "string"
+        },
+        {
+          "const": "usage",
+          "description": "Usage / utilization fees on drawn balances (`CFKind::UsageFee`).",
+          "type": "string"
+        },
+        {
+          "const": "facility",
+          "description": "Facility fees on total commitment (`CFKind::FacilityFee`).",
+          "type": "string"
+        },
+        {
+          "const": "letter_of_credit",
+          "description": "Letter-of-credit participation fees (`CFKind::LcFee`).",
+          "type": "string"
+        },
+        {
+          "const": "fronting",
+          "description": "Letter-of-credit fronting fees (`CFKind::FrontingFee`).",
+          "type": "string"
+        }
+      ]
+    },
+    "IvControls": {
+      "additionalProperties": false,
+      "description": "Search interval and paired premium replay tolerances. No defaults are inferred.",
+      "properties": {
+        "max_iterations": {
+          "description": "Positive budget of Brent updates after endpoint evaluation.",
+          "format": "uint",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_vol": {
+          "description": "Inclusive upper bound on annual volatility in model units.",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        },
+        "price_abs_tol": {
+          "description": "Absolute premium tolerance in the original price units.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "price_rel_tol": {
+          "description": "Relative tolerance as a fraction of each target premium.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "vol_tol": {
+          "description": "Positive absolute stopping tolerance in annual volatility units.",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "max_vol",
+        "vol_tol",
+        "max_iterations",
+        "price_abs_tol",
+        "price_rel_tol"
+      ],
+      "type": "object"
+    },
     "LatticeMethod": {
       "description": "Binomial lattice construction for American and Bermudan equity options.\n\nSelected by `instrument_pricing_overrides.model_config.lattice_method` when\npricing under [`ModelKey::Tree`](crate::pricer::ModelKey::Tree).",
       "oneOf": [
@@ -2236,6 +2322,17 @@
           ],
           "description": "Explicit signed opening funding amount `B` used by carry decomposition\n(`F = B * (1 / D_f(open, H) - 1)`). Absent means unfunded (zero funding\ncost); never inferred from `base_value` or repo-curve presence."
         },
+        "iv_controls": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IvControls"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Explicit implied-volatility inversion controls (`max_vol`, `vol_tol`,\n`max_iterations`, `price_abs_tol`, `price_rel_tol`) required by\nregistered `MetricId::ImpliedVol` on European equity options."
+        },
         "theta_day_basis": {
           "anyOf": [
             {
@@ -2519,6 +2616,14 @@
             "null"
           ]
         },
+        "steps_per_year": {
+          "description": "Explicit Monte Carlo time discretization density (steps per year) for\nstochastic-volatility Monte Carlo pricers such as Heston QE.\n\nMust be finite and strictly positive when supplied. Required explicitly\nby `EquityOption` Heston Monte Carlo (no implicit `252.0` default).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "structured_credit_pool_granularity": {
           "anyOf": [
             {
@@ -2529,6 +2634,15 @@
             }
           ],
           "description": "Pool-granularity policy for structured-credit copula default models.\n\nRequired for copula defaults. `PerName` realizes finite-pool indicators\nand `ConditionalFraction` applies each name's conditional probability.\nIgnored for other default models."
+        },
+        "substeps_per_day": {
+          "description": "Explicit positive count `m` of equal subdivisions per civil day for dated\nrates-credit lattices (`N = d * m`, ACT/365F horizon `d / 365`).\n\nWhen set, every calendar date `k` days from model origin lands on exact\nnode `k * m` without minimum-step rounding. Must be at least 1 when\nsupplied.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "tree_discount_curve_id": {
           "anyOf": [
@@ -2599,12 +2713,16 @@
     },
     "OidEirSpec": {
       "additionalProperties": false,
-      "description": "Optional configuration for effective interest rate (EIR) amortization schedules.\n\nWhen enabled, EIR amortization schedules are computed for reporting using\nthe loan's full cashflow schedule (including OID effects).",
+      "description": "Optional configuration for effective interest rate (EIR) amortization schedules.\n\nWhen enabled, EIR amortization schedules are computed for reporting using\nthe loan's full cashflow schedule (including OID effects) and only the fee\ncategories explicitly authorized in [`Self::integral_fees`].",
       "properties": {
-        "include_fees": {
-          "default": false,
-          "description": "Include fee cashflows (upfront, commitment, usage) in the EIR schedule.\n\nDefaults to `false` (explicit opt-in per Rec 06).",
-          "type": "boolean"
+        "integral_fees": {
+          "default": [],
+          "description": "Explicit fee categories authorized as integral to the effective\ninterest rate (record VALUATIONS-OTHER-FIXED-INCOME-06 §7).\n\nEmpty by default: no fee category enters EIR or discount amortization\nunless explicitly elected.",
+          "items": {
+            "$ref": "#/$defs/IntegralFeeKind"
+          },
+          "type": "array",
+          "uniqueItems": true
         }
       },
       "type": "object"
@@ -3091,7 +3209,6 @@
         },
         "business_day_convention": {
           "$ref": "#/$defs/BusinessDayConvention",
-          "default": "modified_following",
           "description": "Business day convention"
         },
         "calendar_id": {
@@ -3271,6 +3388,7 @@
         "quote_compounding",
         "day_count",
         "yield_basis",
+        "business_day_convention",
         "discount_curve_id",
         "amortization"
       ],
@@ -3295,7 +3413,7 @@
           "type": "array"
         },
         "margin_steps": {
-          "description": "Margin steps, each a non-negative cumulative bp change effective from\nthe start of the first interest period on or after its date.",
+          "description": "Margin steps, each a non-negative cumulative bp change effective on an\noriginal coupon period start date (off-grid dates are rejected per Rec 07 §5).",
           "items": {
             "$ref": "#/$defs/MarginStep"
           },

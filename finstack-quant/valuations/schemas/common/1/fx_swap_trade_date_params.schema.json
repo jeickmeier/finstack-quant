@@ -878,6 +878,21 @@
       ],
       "type": "object"
     },
+    "Position": {
+      "description": "Position direction for futures and forwards.",
+      "oneOf": [
+        {
+          "const": "long",
+          "description": "Long position (buyer of the contract).",
+          "type": "string"
+        },
+        {
+          "const": "short",
+          "description": "Short position (seller of the contract).",
+          "type": "string"
+        }
+      ]
+    },
     "Tenor": {
       "additionalProperties": false,
       "description": "A parsed tenor representing a time period.\n\nTenors are commonly used in financial markets to specify maturities,\npayment frequencies, and rate fixing periods.\n\n# Examples\n\n```rust\nuse finstack_quant_core::dates::{Tenor, TenorUnit};\n# fn main() -> finstack_quant_core::Result<()> {\n\nlet tenor = Tenor::new(3, TenorUnit::Months).expect(\"valid tenor fixture\");\nassert_eq!(tenor.count(), 3);\nassert_eq!(tenor.unit(), TenorUnit::Months);\n\n// Parse from string\nlet parsed = Tenor::parse(\"6M\")?;\nassert_eq!(parsed.count(), 6);\nassert_eq!(parsed.unit(), TenorUnit::Months);\n# Ok(())\n# }\n```",
@@ -935,16 +950,19 @@
       "base_currency": "EUR",
       "business_day_convention": "modified_following",
       "domestic_discount_curve_id": "USD-OIS",
+      "far_rate": 1.09,
       "far_tenor": {
         "count": 6,
         "unit": "months"
       },
       "foreign_discount_curve_id": "EUR-OIS",
       "id": "EURUSD-SWAP-6M",
+      "near_rate": 1.08,
       "notional": {
         "amount": "1000000",
         "currency": "EUR"
       },
+      "position": "long",
       "preserve_business_eom": false,
       "quote_calendar_id": "usny",
       "quote_currency": "USD",
@@ -969,6 +987,11 @@
       "$ref": "#/$defs/Id",
       "description": "Quote-currency (domestic) discount curve identifier."
     },
+    "far_rate": {
+      "description": "Booked far leg FX rate (quote per base, strictly positive finite).",
+      "format": "double",
+      "type": "number"
+    },
     "far_tenor": {
       "$ref": "#/$defs/Tenor",
       "description": "Calendar tenor from the near date to the far date, e.g. `6M`."
@@ -981,9 +1004,19 @@
       "$ref": "#/$defs/Id",
       "description": "Unique instrument identifier."
     },
+    "near_rate": {
+      "description": "Booked near leg FX rate (quote per base, strictly positive finite).",
+      "format": "double",
+      "type": "number"
+    },
     "notional": {
       "$ref": "#/$defs/Money",
       "description": "Notional in `base_currency`, exchanged on both legs."
+    },
+    "position": {
+      "$ref": "#/$defs/Position",
+      "default": "long",
+      "description": "Holder position direction (`long` receives base on near / pays base on far)."
     },
     "preserve_business_eom": {
       "description": "Keep a business month-end near date on the business month-end of the\nfar month; month and year tenors only.",
@@ -1015,6 +1048,8 @@
     "trade_date",
     "far_tenor",
     "notional",
+    "near_rate",
+    "far_rate",
     "domestic_discount_curve_id",
     "foreign_discount_curve_id",
     "base_calendar_id",

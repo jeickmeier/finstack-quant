@@ -34,18 +34,39 @@ const HORIZONS: [Horizon; 3] = [("1D", 1, "days"), ("1M", 1, "months"), ("6M", 6
 ///
 /// Bond futures are physically delivered; horizons reaching `delivery_start`
 /// are intentionally rejected in favor of the typed delivery result.
-const EXPECTED_FAILURES: &[(&str, &str, &str)] = &[(
-    "pricing/quantlib/bond_future/ust_10y_bond_future_quantlib.json",
-    "6M",
-    "theta horizon reaches physical delivery",
-)];
+/// Agency MBS passthroughs require explicit `last_paid_accrual_end` or
+/// `factor_vintage` after the opening date (Rec 13 §6).
+/// The USD 2x5 FRA's 6M unclamped roll (Rec 13 Cl. 1) reaches 2027-06-18, past
+/// the 2027-05-18 maturity and final knot of its `extrapolation = error` curve.
+const EXPECTED_FAILURES: &[(&str, &str, &str)] = &[
+    (
+        "pricing/quantlib/bond_future/ust_10y_bond_future_quantlib.json",
+        "6M",
+        "theta horizon reaches physical delivery",
+    ),
+    (
+        "pricing/published/mbs_passthrough/fnma_30y_4pct_0cpr_ref.json",
+        "1M",
+        "requires explicit last_paid_accrual_end or factor_vintage",
+    ),
+    (
+        "pricing/published/mbs_passthrough/fnma_30y_4pct_0cpr_ref.json",
+        "6M",
+        "requires explicit last_paid_accrual_end or factor_vintage",
+    ),
+    (
+        "pricing/bloomberg/fra/usd_fra_2x5_par_20261216.json",
+        "6M",
+        "exceeds maximum knot",
+    ),
+];
 
 // CREDIT-15 requires authoritative exercise status at and after expiry.
 // These opening tickets supply no outcome. Settlement dates in the terms
 // specify when an exercised trade would pay, not whether it was exercised.
 // The one-month rolls precede each legal expiry, the six-month rolls follow it.
 const MISSING_EXERCISE: &str =
-    "CDS option at expiry requires confirmed exercise and settlement state";
+    "post-expiry valuation requires explicit exercise and settlement state";
 
 fn unresolved_exercise(name: &str, as_of: &str, instrument: &Value) -> bool {
     let Some(file) = name

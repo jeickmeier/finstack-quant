@@ -484,7 +484,8 @@
           "stub": "none",
           "start": "2026-05-04",
           "end": "2031-05-04",
-          "payment_lag_days": 2
+          "payment_lag_days": 2,
+          "business_day_convention": "modified_following"
         },
         "float_leg": {
           "discount_curve_id": "USD-SOFR",
@@ -507,7 +508,8 @@
             "compounded_with_rate_cutoff": {
               "cutoff_days": 1
             }
-          }
+          },
+          "business_day_convention": "modified_following"
         },
         "attributes": {
           "tags": [

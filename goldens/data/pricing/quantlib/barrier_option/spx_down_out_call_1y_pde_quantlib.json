@@ -30,7 +30,16 @@
         "spot_id": "SPX-SPOT",
         "strike": 100.0,
         "underlying_ticker": "SPX",
-        "vol_surface_id": "SPX-BARRIER-VOL-QL"
+        "vol_surface_id": "SPX-BARRIER-VOL-QL",
+        "position": "long",
+        "pde_config": {
+          "space_points": 200,
+          "time_steps": 200,
+          "truncation_std_devs": 6.0,
+          "min_truncation_half_width": 0.5,
+          "grid_concentration": 2.0,
+          "max_grid_work": 500000
+        }
       },
       "type": "barrier_option"
     },

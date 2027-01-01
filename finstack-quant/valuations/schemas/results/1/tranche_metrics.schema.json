@@ -888,14 +888,20 @@
       ]
     },
     "effective_convexity": {
-      "description": "Effective convexity (years²) from the same ±1 bp re-projection.",
+      "description": "Effective convexity (years²) from the same re-projection stencil; `None`\nwhen base dirty value is not positive.",
       "format": "double",
-      "type": "number"
+      "type": [
+        "number",
+        "null"
+      ]
     },
     "effective_duration": {
-      "description": "Effective (rate) duration (years): the tranche is re-projected with\nevery rate curve in the market (discount and forward) bumped ±1 bp in\nparallel and the dirty settlement values differenced, so a floater's\ncoupon resets move with the curve and its duration is short, while a\nfixed-coupon note's equals its modified duration.",
+      "description": "Effective (rate) duration (years): the tranche is re-projected with\nactive discount and forward curves from `deal.market_dependencies()`\nbumped by the configured up/down widths and differenced via the\nbase-centered three-point stencil. `None` when base dirty value is not\npositive.",
       "format": "double",
-      "type": "number"
+      "type": [
+        "number",
+        "null"
+      ]
     },
     "factor": {
       "description": "Pool factor of the note at settlement: face at settlement over\n`original_balance`, so a price on original face is\n`clean_price_pct * factor`.",
@@ -984,9 +990,7 @@
     "z_spread_bp",
     "cs01",
     "spread_duration",
-    "spread_convexity",
-    "effective_duration",
-    "effective_convexity"
+    "spread_convexity"
   ],
   "title": "TrancheMetrics",
   "type": "object"

@@ -2409,22 +2409,28 @@ export interface FrozenStripZSpreadResult {
 
 /** Expressly authored generic collateral assumptions for an agency TBA leg. */
 export interface GenericPoolAssumptions {
+  /** Current-to-original face factor in `(0, 1]`. */
+  pool_factor: number;
   /** Gross weighted average coupon as a decimal rate. */
   wac: number;
+  /** Optional disclosed servicing fee in basis points. */
+  servicing_fee_bp?: number | null;
+  /** Optional disclosed guarantee fee in basis points. */
+  guarantee_fee_bp?: number | null;
   /** Remaining weighted average maturity in whole months. */
   wam_months: number;
-  /** Weighted average loan age in whole months at settlement. */
-  wala_months: number;
+  /** Issue date of the generic collateral snapshot (ISO-8601). */
+  issue_date: string;
+  /** Weighted average loan age at issue month start, in whole months. */
+  issue_loan_age_months: number;
+  /** Legal final maturity date of the generic collateral snapshot (ISO-8601). */
+  maturity: string;
   /** Explicit monthly distribution rule. */
   payment_rule: MbsPaymentRule;
   /** Prepayment model specification. */
   prepayment_spec: generated.valuations.AgencyMbsPassthrough['prepayment_spec'];
   /** Optional refinancing-rate response specification. */
   prepayment_response?: PrepaymentResponseSpec | null;
-  /** Optional disclosed servicing fee in basis points. */
-  servicing_fee_bp?: number | null;
-  /** Optional disclosed guarantee fee in basis points. */
-  guarantee_fee_bp?: number | null;
 }
 
 /** One SIFMA Chapter 8 TBA delivery lot. */
@@ -2606,6 +2612,8 @@ export interface RateNotePeriod {
   index_start: string;
   /** ISO-8601 index accrual end date. */
   index_end: string;
+  /** Optional day-count convention for the floating index period. */
+  index_day_count?: generated.core.DayCount | null;
   /** ISO-8601 coupon accrual start date. */
   accrual_start: string;
   /** ISO-8601 coupon accrual end date. */
@@ -2693,11 +2701,13 @@ export type IssuerCallState =
 
 /** Explicit Monte Carlo parameters for commodity spot options. */
 export interface CommodityMcParams {
-  /** Number of simulated Monte Carlo paths. */
+  /** Risk-neutral Schwartz-Smith two-factor process parameters. */
+  params: generated.valuations.CommodityMcParams['params'];
+  /** Authored initial short-term log deviation `X_0`; `Y_0 = ln(S_0) - X_0`. */
+  initial_short_deviation: number;
+  /** Number of independent Monte Carlo paths (estimators); must be positive. */
   num_paths: number;
-  /** Number of time steps per path. */
-  num_steps: number;
-  /** Explicit random seed as a decimal string (`u64`). */
+  /** Explicit Philox random seed as a decimal string (`u64`). */
   seed: string;
 }
 
@@ -2729,12 +2739,10 @@ export interface YieldRiskMetrics {
 
 /** Provenance metadata stamped on a structured-credit deal built from a starter profile. */
 export interface StarterProfileProvenance {
-  /** Starter profile family label. */
-  profile_family: string;
-  /** Version string of the starter profile schema/assumptions. */
-  profile_version: string;
-  /** Content digest or identifier of the embedded assumptions bundle. */
-  assumptions_digest: string;
+  /** Starter profile identifier resolved in the embedded assumption registry. */
+  profile_id: string;
+  /** Schema version of the embedded assumption registry document. */
+  schema_version: string;
 }
 
 /** Explicit solver controls for convertible-bond implied volatility. */
@@ -2774,8 +2782,10 @@ export type RealYieldConvention =
 
 /** Explicit solver controls for inflation-linked bond real-yield inversion. */
 export interface RealYieldSolverControls {
-  /** Ordered search bracket `[lower, upper]` in annual decimal real yield. */
-  bracket: [number, number];
+  /** Lower real-yield bound in decimal (finite, strictly less than `upper_bound`). */
+  lower_bound: number;
+  /** Upper real-yield bound in decimal (finite, strictly greater than `lower_bound`). */
+  upper_bound: number;
   /** Positive yield coordinate tolerance. */
   yield_tolerance: number;
   /** Positive native-currency dirty-price residual gate. */

@@ -749,6 +749,36 @@ fn write_off_prepaid_discount(
     Ok(())
 }
 
+/// Net independent per-source margin steps (`pricing_grid`, `default_interest`,
+/// covenant rate increases) into one cumulative delta per effective date before
+/// forwarding into `LoanScheduleAdjustments`.
+///
+/// Preserves single-source opposite-sign conflict detection inside `TermLoan`
+/// while allowing independent runtime sources (e.g. a pricing-grid step-down
+/// and a default-interest step-up on the same date) to reprice cleanly.
+fn net_margin_steps_by_date(
+    steps: &[finstack_quant_valuations::instruments::fixed_income::loan_terms::MarginStep],
+    instrument_id: &str,
+) -> Result<Vec<finstack_quant_valuations::instruments::fixed_income::loan_terms::MarginStep>> {
+    use finstack_quant_valuations::instruments::fixed_income::loan_terms::MarginStep;
+    use rust_decimal::Decimal;
+
+    let mut by_date = std::collections::BTreeMap::<Date, Decimal>::new();
+    for step in steps {
+        let entry = by_date.entry(step.date).or_insert(Decimal::ZERO);
+        *entry = entry.checked_add(step.delta_bp).ok_or_else(|| {
+            crate::error::Error::capital_structure(format!(
+                "netted margin step delta for instrument '{instrument_id}' overflowed on {}",
+                step.date
+            ))
+        })?;
+    }
+    Ok(by_date
+        .into_iter()
+        .map(|(date, delta_bp)| MarginStep { date, delta_bp })
+        .collect())
+}
+
 /// Recompile one instrument's residual schedule using every dynamic adjustment
 /// currently recorded on `state`.
 pub(super) fn rebuild_instrument_schedule(
@@ -759,6 +789,13 @@ pub(super) fn rebuild_instrument_schedule(
     as_of: Date,
 ) -> Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
     use finstack_quant_valuations::instruments::fixed_income::loan_terms::LoanScheduleAdjustments;
+    let netted_margin_steps = net_margin_steps_by_date(
+        state
+            .margin_steps
+            .get(instrument_id)
+            .map_or(&[][..], Vec::as_slice),
+        instrument_id,
+    )?;
     let adjustments = LoanScheduleAdjustments {
         postings: state
             .postings
@@ -768,10 +805,7 @@ pub(super) fn rebuild_instrument_schedule(
             .coupon_elections
             .get(instrument_id)
             .map_or(&[][..], Vec::as_slice),
-        margin_steps: state
-            .margin_steps
-            .get(instrument_id)
-            .map_or(&[][..], Vec::as_slice),
+        margin_steps: &netted_margin_steps,
         fee_steps: state
             .fee_steps
             .get(instrument_id)

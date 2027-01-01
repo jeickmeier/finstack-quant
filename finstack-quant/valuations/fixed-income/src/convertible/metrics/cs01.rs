@@ -20,7 +20,10 @@ use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 
 /// Explicit bracket, iteration, and native-currency residual controls for
 /// [`implied_hazard_spread`] (Rec 03 §§5–6).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(deny_unknown_fields)]
 pub struct HazardSpreadControls {
     /// Lower bound of the signed annual intensity shift (decimal, on the hazard
     /// curve's native clock). Must keep all shifted intensities non-negative.

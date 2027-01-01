@@ -11,9 +11,43 @@
           "cmo"
         ]
       },
-      "collateral_issue_loan_age_months": 0,
-      "collateral_wac": 0.045,
-      "collateral_wam_months": 360,
+      "collateral": {
+        "agency": "fnma",
+        "attributes": {},
+        "coupon": 0.04,
+        "current_face": {
+          "amount": "100000000",
+          "currency": "USD"
+        },
+        "day_count": "30_360",
+        "discount_curve_id": "USD-OIS",
+        "guarantee_fee_bp": 25.0,
+        "id": "FNR-2024-1-COLLATERAL",
+        "issue_date": "2024-01-01",
+        "issue_loan_age_months": 0,
+        "maturity": "2054-01-01",
+        "original_face": {
+          "amount": "100000000",
+          "currency": "USD"
+        },
+        "payment_rule": {
+          "business_day_convention": "following",
+          "calendar_id": "usny",
+          "month_offset": 1,
+          "payment_day": {
+            "exact_day": 25
+          }
+        },
+        "pool_id": "FNR 2024-1-POOL",
+        "pool_type": "generic",
+        "prepayment_spec": {
+          "curve": "psa",
+          "speed_multiplier": 1.0
+        },
+        "servicing_fee_bp": 25.0,
+        "wac": 0.045,
+        "wam_months": 360
+      },
       "deal_name": "FNR 2024-1",
       "discount_curve_id": "USD-OIS",
       "id": "FNR-2024-1-A",

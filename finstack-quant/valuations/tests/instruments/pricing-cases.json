@@ -575,7 +575,8 @@
               "mc_paths": 32,
               "mc_seed_scenario": "registry-pr020",
               "hw1f_mean_reversion": 0.03,
-              "hw1f_sigma": 0.01
+              "hw1f_sigma": 0.01,
+              "hw1f_training_groups": 10000
             }
           }
         }

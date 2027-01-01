@@ -99,6 +99,7 @@ def _cutoff_trade(option: str, volatility: dict) -> dict:
                 "maturity": "2026-06-08",
                 "day_count": "act_360",
                 "frequency": {"count": 3, "unit": "months"},
+                "business_day_convention": "modified_following",
                 "calendar_id": "usny",
                 "discount_curve_id": "USD-SOFR",
                 "forward_curve_id": "USD-SOFR",

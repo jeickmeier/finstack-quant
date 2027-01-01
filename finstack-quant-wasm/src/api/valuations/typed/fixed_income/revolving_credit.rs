@@ -103,6 +103,48 @@ impl JsRevolvingCredit {
         )
         .map_err(to_js_err)
     }
+
+    /// Resolve the active facility fee rate in basis points on `date` (mirrors Rust `RevolvingCreditFees::facility_fee_bp_at`).
+    /// @param date - ISO-8601 observation date.
+    /// @returns Active annual facility fee in basis points.
+    /// @throws Error - Throws with kind `validation` if `date` is invalid or the fee step schedule fails validation.
+    #[wasm_bindgen(js_name = facilityFeeBpAt)]
+    pub fn facility_fee_bp_at(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "string")] date: JsValue,
+    ) -> Result<f64, JsValue> {
+        let date = js_date(&date, "date")?;
+        self.inner.fees.facility_fee_bp_at(date).map_err(to_js_err)
+    }
+
+    /// Resolve the active letter-of-credit fee rate in basis points on `date` (mirrors Rust `RevolvingCredit::lc_fee_bp_at`).
+    /// @param date - ISO-8601 observation date.
+    /// @returns Active annual LC fee in basis points (`0.0` when no LC sub-facility is attached).
+    /// @throws Error - Throws with kind `validation` if `date` is invalid or fee steps fail validation.
+    #[wasm_bindgen(js_name = lcFeeBpAt)]
+    pub fn lc_fee_bp_at(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "string")] date: JsValue,
+    ) -> Result<f64, JsValue> {
+        let date = js_date(&date, "date")?;
+        self.inner.lc_fee_bp_at(date).map_err(to_js_err)
+    }
+
+    /// Resolve the outstanding letter-of-credit balance on `date` (mirrors Rust `RevolvingCredit::lc_outstanding_at`).
+    /// @param date - ISO-8601 observation date.
+    /// @returns Currency-tagged LC balance (`0` when no LC sub-facility is attached).
+    /// @throws Error - Throws with kind `validation` if `date` is invalid or LC events fail validation.
+    #[wasm_bindgen(js_name = lcOutstandingAt)]
+    pub fn lc_outstanding_at(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "string")] date: JsValue,
+    ) -> Result<JsMoney, JsValue> {
+        let date = js_date(&date, "date")?;
+        self.inner
+            .lc_outstanding_at(date)
+            .map(|inner| JsMoney { inner })
+            .map_err(to_js_err)
+    }
 }
 
 factories!(JsRevolvingCredit, "RevolvingCredit", finstack_quant_valuations::instruments::fixed_income::revolving_credit::RevolvingCredit, {

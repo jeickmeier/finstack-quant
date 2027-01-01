@@ -20,7 +20,19 @@ use super::irr_helpers::{
 const CO_MINIMIZER_TOL: f64 = 1e-12;
 
 /// Classification of a term-loan workout candidate evaluated for YTW/YTC.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum TermLoanWorkoutKind {
     /// Contractual borrower call exercised on `date`.
     Call,
@@ -30,11 +42,15 @@ pub enum TermLoanWorkoutKind {
 
 /// One evaluated term-loan workout candidate with its identity, exercise date,
 /// and annual-effective yield on the loan's `yield_basis`.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(deny_unknown_fields)]
 pub struct TermLoanWorkoutCandidate {
     /// Whether this candidate is a borrower call or scheduled maturity.
     pub kind: TermLoanWorkoutKind,
     /// Exercise or final scheduled payment date.
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
     /// Annual-effective decimal yield on the loan's `yield_basis`.
     pub yield_rate: f64,
@@ -42,7 +58,8 @@ pub struct TermLoanWorkoutCandidate {
 
 /// Complete yield-to-worst evaluation result reporting the finite pre-rounding
 /// minimum yield and all exact co-minimizing workout identities (Rec 09 §3).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct TermLoanYtwResult {
     /// Minimum finite pre-rounding yield across all reachable workouts.
     pub yield_to_worst: f64,

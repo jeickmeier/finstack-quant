@@ -21,6 +21,7 @@
             "unit": "years"
           },
           "day_count": "act_360",
+          "business_day_convention": "modified_following",
           "calendar_id": "usny",
           "stub": "none",
           "start": "2026-05-04",
@@ -37,6 +38,7 @@
             "unit": "years"
           },
           "day_count": "act_360",
+          "business_day_convention": "modified_following",
           "calendar_id": "usny",
           "stub": "none",
           "reset_lag_days": 0,

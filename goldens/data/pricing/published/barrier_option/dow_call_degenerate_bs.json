@@ -150,7 +150,8 @@
             "golden"
           ],
           "meta": {}
-        }
+        },
+        "position": "long"
       }
     }
   },

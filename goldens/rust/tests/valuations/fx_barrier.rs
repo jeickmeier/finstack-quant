@@ -137,8 +137,18 @@ fn barrier_option(suite: &Suite, case: &BarrierCase) -> FxBarrierOption {
         .option_type(case.option_type)
         .barrier_type(case.barrier_type)
         .expiry(EXPIRY)
+        .position(finstack_quant_valuations::instruments::Position::Long)
+        .spot_basis(finstack_quant_valuations::instruments::fx::FxSpotBasis::Cash)
+        .payment_date(EXPIRY)
         .monitoring_start_date_opt(Some(if seasoned { SEASONED_START } else { AS_OF }))
-        .observed_barrier_breached_opt(seasoned.then_some(true))
+        .barrier_observation_opt(seasoned.then(|| {
+            finstack_quant_valuations::instruments::fx::fx_barrier_option::FxBarrierObservation::breached(
+                SEASONED_START,
+                case.barrier,
+                "WMR",
+                "16:00_LONDON",
+            )
+        }))
         .notional(Money::new(suite.market.notional_eur, Currency::EUR).expect("notional"))
         .base_currency(Currency::EUR)
         .quote_currency(Currency::USD)
@@ -165,8 +175,18 @@ fn touch_option(suite: &Suite, case: &TouchCase) -> finstack_quant_core::Result<
         .payout_amount(usd(suite.market.payout_usd))
         .payout_timing(case.payout_timing)
         .expiry(EXPIRY)
+        .position(finstack_quant_valuations::instruments::Position::Long)
+        .spot_basis(finstack_quant_valuations::instruments::fx::FxSpotBasis::Cash)
+        .payment_date(EXPIRY)
         .monitoring_start_date_opt(Some(if seasoned { SEASONED_START } else { AS_OF }))
-        .observed_barrier_breached_opt(seasoned.then_some(true))
+        .barrier_observation_opt(seasoned.then(|| {
+            finstack_quant_valuations::instruments::fx::fx_barrier_option::FxBarrierObservation::breached(
+                SEASONED_START,
+                case.barrier,
+                "WMR",
+                "16:00_LONDON",
+            )
+        }))
         .day_count(DayCount::Act365F)
         .domestic_discount_curve_id(CurveId::new("USD-OIS"))
         .foreign_discount_curve_id(CurveId::new("EUR-OIS"))

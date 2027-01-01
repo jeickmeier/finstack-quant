@@ -1339,7 +1339,8 @@
           "bump_config": {
             "use_rate_quote_replay": true
           }
-        }
+        },
+        "business_day_convention": "modified_following"
       }
     }
   },

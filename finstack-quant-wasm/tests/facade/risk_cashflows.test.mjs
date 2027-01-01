@@ -279,6 +279,8 @@ for (const [wac, principal] of [
   test(`mortgage first scheduled principal at WAC ${wac}`, () => {
     const pool = example('agency_mbs_passthrough');
     delete pool.instrument.spec.stated_delay_days;
+    delete pool.instrument.spec.last_paid_accrual_end;
+    delete pool.instrument.spec.factor_vintage;
     Object.assign(pool.instrument.spec, {
       original_face: { amount: '100000000', currency: 'USD' },
       current_face: { amount: '100000000', currency: 'USD' },

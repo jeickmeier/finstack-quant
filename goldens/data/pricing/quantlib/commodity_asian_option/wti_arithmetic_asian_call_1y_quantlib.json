@@ -32,7 +32,8 @@
         "strike": 78.0,
         "underlying_ticker": "CL",
         "unit": "BBL",
-        "vol_surface_id": "WTI-VOL"
+        "vol_surface_id": "WTI-VOL",
+        "position": "long"
       },
       "type": "commodity_asian_option"
     },

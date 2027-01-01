@@ -14,41 +14,8 @@
           "description": "Attributes for tagging and selection.\nAttributes for scenario selection and tagging"
         },
         "collateral": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/AgencyMbsPassthrough"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Collateral pool (optional - for detailed cashflow projection)"
-        },
-        "collateral_issue_loan_age_months": {
-          "description": "Weighted average age of the collateral loans, in whole months, at the\nstart of the deal's issue month. It places the generated pool on the\nPSA ramp. Use `0` for loans that begin amortizing in the issue month.\nRequired when `collateral` is omitted, because a seasoned pool would\notherwise price as new. Ignored when `collateral` is supplied.",
-          "format": "uint32",
-          "minimum": 0,
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "collateral_wac": {
-          "description": "Collateral WAC (if no explicit collateral)",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "collateral_wam_months": {
-          "description": "Remaining collateral WAM in months (if no explicit collateral).",
-          "format": "uint32",
-          "minimum": 0,
-          "type": [
-            "integer",
-            "null"
-          ]
+          "$ref": "#/$defs/AgencyMbsPassthrough",
+          "description": "Authoritative underlying agency MBS collateral pool (required; inferred\ncollateral assumptions are retired under Record 18 item 1)."
         },
         "deal_name": {
           "$ref": "#/$defs/Id",
@@ -94,45 +61,59 @@
         "issue_date",
         "waterfall",
         "reference_tranche_id",
+        "collateral",
         "discount_curve_id"
       ],
       "type": "object"
     },
     "AgencyMbsPassthrough": {
       "additionalProperties": false,
-      "description": "Agency MBS passthrough instrument (pool or specified pool).\n\nRepresents an agency mortgage-backed security where principal and interest\npayments from the underlying mortgage pool are passed through to investors,\nnet of servicing and guarantee fees.\n\n# Cashflow Sign Convention\n\nAll cashflows are from the holder's (investor's) perspective:\n- Principal and interest received are positive\n- The initial purchase price is handled at trade level\n\n# Payment Delay\n\nAgency MBS have standardized payment delays measured from the **start**\nof the accrual period (first day of the month) to the payment date:\n- FNMA / FHLMC (UMBS): ~55 days → payment on the 25th of M+1\n- GNMA I: ~45 days → payment on the 15th of M+1\n- GNMA II: ~50 days → payment on the 20th of M+1\n\n# Examples\n\n```rust\nuse finstack_quant_valuations_fixed_income::mbs_passthrough::{\n    AgencyMbsPassthrough, AgencyProgram, PoolType,\n};\nuse finstack_quant_cashflows::builder::PrepaymentModelSpec;\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::money::Money;\nuse finstack_quant_core::dates::Date;\nuse finstack_quant_core::types::{CurveId, InstrumentId};\nuse time::Month;\n\nlet mbs = AgencyMbsPassthrough::builder()\n    .id(InstrumentId::new(\"FN-MA1234\"))\n    .pool_id(\"MA1234\".into())\n    .agency(AgencyProgram::Fnma)\n    .pool_type(PoolType::Generic)\n    .original_face(Money::from((1_000_000_i64, Currency::USD)))\n    .current_face(Money::from((950_000_i64, Currency::USD)))\n    .wac(0.045)\n    .coupon(0.04)\n    .servicing_fee_bp(25.0)\n    .guarantee_fee_bp(25.0)\n    .wam_months(348)\n    .issue_date(Date::from_calendar_date(2022, Month::January, 1).unwrap())\n    .issue_loan_age_months(0)\n    .maturity(Date::from_calendar_date(2052, Month::January, 1).unwrap())\n    .prepayment_spec(PrepaymentModelSpec::psa(1.0).unwrap())\n    .discount_curve_id(CurveId::new(\"USD-OIS\"))\n    .day_count(finstack_quant_core::dates::DayCount::Thirty360)\n    .build()\n    .expect(\"Valid MBS\");\n```",
+      "description": "Agency MBS passthrough instrument (pool or specified pool).\n\nRepresents an agency mortgage-backed security where principal and interest\npayments from the underlying mortgage pool are passed through to investors\nunder the stated net security coupon (`1/12` full-month 30/360 accrual) and\ngross WAC level-pay amortization.\n\n# Cashflow Sign Convention\n\nAll cashflows are from the holder's (investor's) perspective:\n- Principal and interest received are positive\n- The initial purchase price is handled at trade level\n\n# Examples\n\n```rust\nuse finstack_quant_valuations_fixed_income::mbs_passthrough::{\n    AgencyMbsPassthrough, AgencyProgram, MbsPaymentRule, PoolType,\n};\nuse finstack_quant_cashflows::builder::PrepaymentModelSpec;\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::money::Money;\nuse finstack_quant_core::dates::{Date, DayCount};\nuse finstack_quant_core::types::{CurveId, InstrumentId};\nuse time::Month;\n\nlet mbs = AgencyMbsPassthrough::builder()\n    .id(InstrumentId::new(\"FN-MA1234\"))\n    .pool_id(\"MA1234\".into())\n    .agency(AgencyProgram::Fnma)\n    .pool_type(PoolType::Generic)\n    .original_face(Money::from((1_000_000_i64, Currency::USD)))\n    .current_face(Money::from((950_000_i64, Currency::USD)))\n    .wac(0.045)\n    .coupon(0.04)\n    .servicing_fee_bp(25.0)\n    .guarantee_fee_bp(25.0)\n    .wam_months(348)\n    .issue_date(Date::from_calendar_date(2024, Month::January, 1).unwrap())\n    .issue_loan_age_months(0)\n    .maturity(Date::from_calendar_date(2054, Month::January, 1).unwrap())\n    .payment_rule(MbsPaymentRule::for_agency(AgencyProgram::Fnma, \"usny\").unwrap())\n    .prepayment_spec(PrepaymentModelSpec::psa(1.0).unwrap())\n    .discount_curve_id(CurveId::new(\"USD-OIS\"))\n    .day_count(DayCount::Thirty360)\n    .build()\n    .expect(\"Valid MBS\");\n```",
       "properties": {
         "agency": {
           "$ref": "#/$defs/AgencyProgram",
-          "description": "Agency program (FNMA, FHLMC, GNMA)."
+          "description": "Agency program (FNMA, FHLMC, GNMA I, GNMA II)."
         },
         "attributes": {
           "$ref": "#/$defs/Attributes",
           "default": {},
-          "description": "Attributes for scenario selection and tagging.\nAttributes for scenario selection and tagging"
+          "description": "Attributes for scenario selection and tagging."
         },
         "coupon": {
-          "description": "Net pass-through coupon paid to the investor, as an annual decimal\n(`0.04` = 4%): `wac` less the servicing and guarantee fees.",
+          "description": "Net pass-through coupon paid to the investor, as an annual decimal\n(`0.04` = 4%). Governs investor interest cash directly.",
           "format": "double",
           "type": "number"
         },
         "current_face": {
           "$ref": "#/$defs/Money",
-          "description": "Current face amount (remaining principal balance)."
+          "description": "Current continuing face amount (remaining principal balance in\n`[0, original_face]`). Zero continuing face is permitted when pending\ndistributions remain owned or the pool is retired."
         },
         "day_count": {
           "$ref": "#/$defs/DayCount",
-          "description": "Day count convention for accrual."
+          "description": "Day count convention for agency MBS accrual. Must be\n[`DayCount::Thirty360`]; full monthly investor interest uses `1/12`\nunconditionally per Rec 13 §3."
         },
         "discount_curve_id": {
           "$ref": "#/$defs/Id",
           "description": "Discount curve identifier for pricing."
         },
+        "factor_vintage": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FactorVintage"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional factor-vintage and publication metadata (Rec 13 §6)."
+        },
         "guarantee_fee_bp": {
-          "default": 0.0,
-          "description": "Annual agency guarantee fee (g-fee) in basis points (`25.0` = 0.25%).\n\nDefaults to `0.0` when omitted.",
+          "description": "Optional disclosed annual agency guarantee fee (g-fee) in basis points\n(`25.0` = 0.25%), retained as provenance. Never defaulted to `0.0` when\nomitted.",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "id": {
           "$ref": "#/$defs/Id",
@@ -147,7 +128,7 @@
           "description": "Issue date of the pool."
         },
         "issue_loan_age_months": {
-          "description": "Weighted average loan age in whole months at the start of the issue\nmonth. It places the pool on the PSA/CDR ramp: the issue month's accrual\nreads PSA month `issue_loan_age_months + 1`, and each later accrual month\none more.\n\nTake it from the pool's disclosed loan age (WALA), less the calendar\nmonths since the issue month. Use `0` for loans that begin amortizing in\nthe issue month. Required: without it a seasoned pool would price as new.",
+          "description": "Weighted average loan age in whole months at the start of the issue\nmonth. Places the pool on the PSA/CPR seasoning ramp: the issue month's\naccrual reads month `issue_loan_age_months + 1`, advancing by one per\ncalendar month.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -161,11 +142,11 @@
               "type": "null"
             }
           ],
-          "description": "End date of the latest accrual period whose delayed P&I payment has\nsettled and is already reflected in `current_face`.\n\nWhen omitted, pricing infers the latest paid period from the agency\npayment-delay rule and `as_of`."
+          "description": "Explicit end date of the latest accrual period whose P&I is already\nsettled or accounted for prior to the continuing projection.\n\nFor seasoned pools valued after the issue month, supply either this\nfield or [`Self::factor_vintage`] rather than relying on date inference."
         },
         "maturity": {
           "$ref": "#/$defs/DateWire",
-          "description": "Legal maturity date."
+          "description": "Legal final maturity date of the security. Ordinary no-prepayment\ninstallments must fit within `maturity` unless an explicit\n[`Self::terminal_principal_rule`] is authorized."
         },
         "metric_pricing_overrides": {
           "$ref": "#/$defs/MetricPricingOverrides",
@@ -174,6 +155,17 @@
         "original_face": {
           "$ref": "#/$defs/Money",
           "description": "Original face amount (initial principal balance)."
+        },
+        "payment_rule": {
+          "$ref": "#/$defs/MbsPaymentRule",
+          "description": "Explicit monthly distribution date, business-day adjustment, and\nqualified holiday calendar rule (Rec 13 §2)."
+        },
+        "pending_distributions": {
+          "description": "Determined prior-month P&I distributions carried separately from the\ncontinuing balance projection (Rec 13 §6).",
+          "items": {
+            "$ref": "#/$defs/PendingDistribution"
+          },
+          "type": "array"
         },
         "pool_id": {
           "$ref": "#/$defs/Id",
@@ -184,6 +176,17 @@
           "default": "generic",
           "description": "Pool type label (generic or specified). Informational only: no\npricing, prepayment or metric calculation reads it."
         },
+        "prepayment_response": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PrepaymentResponseSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional explicit refinancing-rate response policy for effective rate\nrisk and Monte Carlo OAS (Rec 14 §§2–3)."
+        },
         "prepayment_spec": {
           "$ref": "#/$defs/PrepaymentModelSpec",
           "description": "Prepayment model specification."
@@ -193,27 +196,31 @@
           "description": "Scenario-only pricing adjustments."
         },
         "servicing_fee_bp": {
-          "default": 0.0,
-          "description": "Annual servicing fee in basis points (`25.0` = 0.25%).\n\nDefaults to `0.0` when omitted.",
+          "description": "Optional disclosed annual servicing fee in basis points (`25.0` = 0.25%),\nretained as provenance. Never defaulted to `0.0` when omitted.",
           "format": "double",
-          "type": "number"
-        },
-        "stated_delay_days": {
-          "description": "Optional custom stated payment delay in days (overrides the agency\nrule). A delay `D` pays on day `D − 30k` of the month `k = (D − 1)/30`\nmonths after the accrual month, rolled Following on the `usny`\ncalendar (55 → 25th of the next month, 75 → 15th two months later).\nMust be at least 1.",
-          "format": "uint32",
-          "minimum": 0,
           "type": [
-            "integer",
+            "number",
             "null"
           ]
         },
+        "terminal_principal_rule": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TerminalPrincipalRule"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional separately authorized terminal principal discharge rule for a\nlegal final earlier than modeled WAM depletion (Rec 13 §1)."
+        },
         "wac": {
-          "description": "Weighted average coupon (gross rate on underlying mortgages).",
+          "description": "Weighted average coupon (gross annual rate on underlying mortgages).",
           "format": "double",
           "type": "number"
         },
         "wam_months": {
-          "description": "Remaining weighted average maturity in months as of the valuation\ndate (current WAM, not the original term). Loan age for seasoning\nramps comes separately from `issue_loan_age_months` and `issue_date`.",
+          "description": "Exact integer count of remaining modeled monthly installments on\n`current_face`. Must be positive whenever `current_face > 0`.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -231,6 +238,7 @@
         "issue_date",
         "issue_loan_age_months",
         "maturity",
+        "payment_rule",
         "prepayment_spec",
         "discount_curve_id",
         "day_count"
@@ -238,7 +246,7 @@
       "type": "object"
     },
     "AgencyProgram": {
-      "description": "Agency program enumeration.\n\nIdentifies the government-sponsored enterprise (GSE) or government agency\nthat guarantees the mortgage-backed security.\n\n# GNMA Programs\n\nGinnie Mae has two distinct programs with different payment delay conventions:\n- **GNMA I**: Single-issuer pools with a 45-day stated delay. Payments on the 15th.\n- **GNMA II**: Multi-issuer pools with a 50-day stated delay. Payments on the 20th.\n\nUse `GnmaI` or `GnmaII` to select the appropriate convention. Their\npersisted values are exactly `gnma_i` and `gnma_ii`, respectively.",
+      "description": "Agency program enumeration.\n\nIdentifies the government-sponsored enterprise (GSE) or government agency\nthat guarantees the mortgage-backed security.\n\n# GNMA Programs\n\nGinnie Mae has two distinct programs with different payment day conventions:\n- **GNMA I**: Single-issuer pools paying on the 15th of M+1.\n- **GNMA II**: Multi-issuer pools paying on the 20th of M+1.\n\nTheir persisted wire values are `fnma`, `fhlmc`, `gnma_i`, and `gnma_ii`.",
       "oneOf": [
         {
           "const": "fnma",
@@ -252,12 +260,12 @@
         },
         {
           "const": "gnma_i",
-          "description": "Ginnie Mae I - single-issuer pools with 45-day stated delay.\n\nGNMA I securities pay on the 15th of the month following the accrual\nperiod, resulting in a 45-day stated delay from accrual start.",
+          "description": "Ginnie Mae I - single-issuer pools paying on the 15th of M+1.",
           "type": "string"
         },
         {
           "const": "gnma_ii",
-          "description": "Ginnie Mae II - multi-issuer pools with 50-day stated delay.\n\nGNMA II securities pay on the 20th of the month following the accrual\nperiod, resulting in a ~50-day stated delay from accrual start. This is\nthe larger and more actively traded GNMA program.",
+          "description": "Ginnie Mae II - multi-issuer pools paying on the 20th of M+1.",
           "type": "string"
         }
       ]
@@ -416,6 +424,13 @@
             "null"
           ]
         },
+        "use_rate_quote_replay": {
+          "description": "Explicit opt-in for quote-replay rate DV01 (`ShockBasis::RateQuote`) on\ncalibrated rate curves. `None` or `Some(false)` uses direct zero-rate\nshocks (`ShockBasis::DirectRate`) without auto-switching on recipe\npresence (Rec 09 Cl. 7-8).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "vol_bump_decimal": {
           "description": "Absolute volatility bump in decimal volatility (0.01 = 1 vol point).\n\nSizes every finite-difference volatility greek (vega, vanna, volga, FX\nvega). `None` uses the `valuations.sensitivities.v1` value (default\n1 vol point). Results stay reported per 1 vol point.",
           "format": "double",
@@ -434,6 +449,41 @@
         }
       },
       "type": "object"
+    },
+    "BusinessDayConvention": {
+      "description": "Business day adjustment conventions per ISDA standards.\n\nDefines how dates are adjusted when they fall on non-business days\n(weekends or holidays). Used throughout fixed income and derivatives\nmarkets for determining payment dates, fixing dates, and maturity dates.\n\n# Standards References\n\n- **ISDA**: 2006 ISDA Definitions, Section 4.12\n- **FpML**: BusinessDayConventionEnum\n- **ISO 20022**: Business Day Convention codes\n\n# Examples\n\n```rust\nuse finstack_quant_core::dates::{adjust, calendar_by_id_strict, BusinessDayConvention, Date};\nuse time::Month;\n\nlet target2 = calendar_by_id_strict(\"target2\")?;\n// Saturday, January 4, 2025\nlet weekend = Date::from_calendar_date(2025, Month::January, 4).expect(\"Valid date\");\n\n// Following: moves to next Monday (Jan 6)\nlet adj = adjust(weekend, BusinessDayConvention::Following, target2)?;\nassert_eq!(adj.day(), 6);\n\n// Preceding: moves to previous Friday (Jan 3)\nlet adj = adjust(weekend, BusinessDayConvention::Preceding, target2)?;\nassert_eq!(adj.day(), 3);\n# Ok::<(), finstack_quant_core::Error>(())\n```\n\nThere is no default convention: every roll selects one explicitly\n(CORE-CONVENTIONS-006).",
+      "oneOf": [
+        {
+          "const": "unadjusted",
+          "description": "No adjustment - date remains as specified.\n\n**ISDA**: Section 4.12(a) - \"Unadjusted\"\n**FpML**: \"NONE\"",
+          "type": "string"
+        },
+        {
+          "const": "following",
+          "description": "Adjust to next business day (may cross month boundary).\n\n**ISDA**: Section 4.12(b) - \"Following Business Day Convention\"\n**FpML**: \"FOLLOWING\"\n**ISO 20022**: \"FWNG\"",
+          "type": "string"
+        },
+        {
+          "const": "modified_following",
+          "description": "Following, unless that crosses into next month, then preceding.\n\nEnsures month-end dates don't shift to next month, important for\nconsistent period calculations in swaps and bonds.\n\n**ISDA**: Section 4.12(c) - \"Modified Following Business Day Convention\"\n**FpML**: \"MODFOLLOWING\"\n**ISO 20022**: \"MODF\"",
+          "type": "string"
+        },
+        {
+          "const": "preceding",
+          "description": "Adjust to previous business day (may cross month boundary).\n\n**ISDA**: Section 4.12(d) - \"Preceding Business Day Convention\"\n**FpML**: \"PRECEDING\"\n**ISO 20022**: \"PREC\"",
+          "type": "string"
+        },
+        {
+          "const": "modified_preceding",
+          "description": "Preceding, unless that crosses into previous month, then following.\n\n**ISDA**: Section 4.12(e) - \"Modified Preceding Business Day Convention\"\n**FpML**: \"MODPRECEDING\"",
+          "type": "string"
+        },
+        {
+          "const": "nearest",
+          "description": "Adjust to the closer business day. A tie (equal calendar-day distance)\nrolls Following, matching FpML `NEAREST` and QuantLib `Nearest`.\n\n**FpML**: \"NEAREST\"",
+          "type": "string"
+        }
+      ]
     },
     "CallRateModel": {
       "additionalProperties": false,
@@ -1503,6 +1553,62 @@
       "pattern": "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$",
       "type": "string"
     },
+    "FactorVintage": {
+      "additionalProperties": false,
+      "description": "Explicit factor-vintage and publication provenance for an agency MBS\nopening balance snapshot (Rec 13 §6).\n\nFor post-distribution factor profiles, `F(m)` represents the continuing\nbalance after principal payable in distribution month `m` (accrual month\n`m - 1`), so the continuing projection begins with accrual month\n`(effective_year, effective_month)`.",
+      "properties": {
+        "effective_month": {
+          "description": "Effective factor/distribution month (`1..=12`).",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "effective_year": {
+          "description": "Effective factor/distribution year.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "publication_date": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Information cut or publication date of this factor vintage."
+        },
+        "published_factor": {
+          "description": "Optional published factor in `[0, 1]`. When supplied, validated against\n`current_face / original_face`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "source": {
+          "description": "Optional publication source identifier (for example `\"fnma_monthly_factor\"`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "version": {
+          "description": "Optional publication or correction version label (for example `\"v1\"`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "effective_year",
+        "effective_month"
+      ],
+      "type": "object"
+    },
     "Id": {
       "description": "A phantom-typed identifier that prevents mixing different kinds of IDs.\n\nThis type wraps a string identifier with a phantom type parameter to ensure\ntype safety at compile time. Different `Id<T>` types with different `T`\ncannot be compared or mixed accidentally, preventing entire classes of bugs.\n\n# Type Parameters\n\n* `T` - Phantom type tag that distinguishes this ID from IDs with different tags\n\n# Invariants\n\n- Storage uses `Arc<str>` for efficient cloning\n- The phantom marker has zero size and runtime cost\n- Two `Id<T>` values are equal if their string values are equal\n- IDs with different type tags (`Id<A>` vs `Id<B>`) cannot be compared\n\n# Examples\n\n```rust\nuse finstack_quant_core::types::{CurveId, InstrumentId};\n\n// Create IDs with different type tags\nlet curve = CurveId::from(\"USD-SOFR\");\nlet bond = InstrumentId::from(\"ISIN:US912828XG60\");\n\n// Can compare IDs of the same type\nassert_eq!(curve, CurveId::from(\"USD-SOFR\"));\nassert_ne!(curve, CurveId::from(\"EUR-ESTR\"));\n\n// Cannot compare IDs of different types (compile error):\n// let _ = curve == bond;  // Error: mismatched types\n```\n\n# Thread Safety\n\n`Id<T>` is `Send + Sync` as it wraps an `Arc<str>`. Multiple threads can\nsafely share and clone IDs with minimal synchronization overhead.",
       "type": "string"
@@ -1531,6 +1637,50 @@
           "type": "string"
         }
       ]
+    },
+    "IvControls": {
+      "additionalProperties": false,
+      "description": "Search interval and paired premium replay tolerances. No defaults are inferred.",
+      "properties": {
+        "max_iterations": {
+          "description": "Positive budget of Brent updates after endpoint evaluation.",
+          "format": "uint",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_vol": {
+          "description": "Inclusive upper bound on annual volatility in model units.",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        },
+        "price_abs_tol": {
+          "description": "Absolute premium tolerance in the original price units.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "price_rel_tol": {
+          "description": "Relative tolerance as a fraction of each target premium.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "vol_tol": {
+          "description": "Positive absolute stopping tolerance in annual volatility units.",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "max_vol",
+        "vol_tol",
+        "max_iterations",
+        "price_abs_tol",
+        "price_rel_tol"
+      ],
+      "type": "object"
     },
     "LatticeMethod": {
       "description": "Binomial lattice construction for American and Bermudan equity options.\n\nSelected by `instrument_pricing_overrides.model_config.lattice_method` when\npricing under [`ModelKey::Tree`](crate::pricer::ModelKey::Tree).",
@@ -1658,6 +1808,37 @@
       },
       "type": "object"
     },
+    "MbsPaymentRule": {
+      "additionalProperties": false,
+      "description": "Explicit monthly distribution date and calendar rule for an agency MBS.\n\nReplaces the retired `stated_delay_days` heuristic and hardcoded `usny`\ncalendar per Rec 13 §2. Every payment rule explicitly binds a positive\nmonth offset from the original accrual month, an unclamped day-of-month\nrule, a business-day adjustment convention, and a qualified holiday\ncalendar identifier.",
+      "properties": {
+        "business_day_convention": {
+          "$ref": "#/$defs/BusinessDayConvention",
+          "description": "Business-day adjustment convention applied to the unadjusted due date."
+        },
+        "calendar_id": {
+          "description": "Qualified holiday calendar identifier (for example `\"usny\"` for\nFederal Reserve New York business days). Never silently defaulted.",
+          "type": "string"
+        },
+        "month_offset": {
+          "description": "Positive number of calendar months after the accrual month in which\ndistribution occurs (for example `1` for regular M+1 agency remittance).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "payment_day": {
+          "$ref": "#/$defs/PaymentDayRule",
+          "description": "Unadjusted day-of-month rule within the distribution month."
+        }
+      },
+      "required": [
+        "month_offset",
+        "payment_day",
+        "business_day_convention",
+        "calendar_id"
+      ],
+      "type": "object"
+    },
     "MetricPricingOverrides": {
       "additionalProperties": false,
       "description": "Metric-time overrides derived from an instrument's pricing metadata.",
@@ -1687,6 +1868,17 @@
             }
           ],
           "description": "Explicit signed opening funding amount `B` used by carry decomposition\n(`F = B * (1 / D_f(open, H) - 1)`). Absent means unfunded (zero funding\ncost); never inferred from `base_value` or repo-curve presence."
+        },
+        "iv_controls": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IvControls"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Explicit implied-volatility inversion controls (`max_vol`, `vol_tol`,\n`max_iterations`, `price_abs_tol`, `price_rel_tol`) required by\nregistered `MetricId::ImpliedVol` on European equity options."
         },
         "theta_day_basis": {
           "anyOf": [
@@ -1971,6 +2163,14 @@
             "null"
           ]
         },
+        "steps_per_year": {
+          "description": "Explicit Monte Carlo time discretization density (steps per year) for\nstochastic-volatility Monte Carlo pricers such as Heston QE.\n\nMust be finite and strictly positive when supplied. Required explicitly\nby `EquityOption` Heston Monte Carlo (no implicit `252.0` default).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "structured_credit_pool_granularity": {
           "anyOf": [
             {
@@ -1981,6 +2181,15 @@
             }
           ],
           "description": "Pool-granularity policy for structured-credit copula default models.\n\nRequired for copula defaults. `PerName` realizes finite-pool indicators\nand `ConditionalFraction` applies each name's conditional probability.\nIgnored for other default models."
+        },
+        "substeps_per_day": {
+          "description": "Explicit positive count `m` of equal subdivisions per civil day for dated\nrates-credit lattices (`N = d * m`, ACT/365F horizon `d / 365`).\n\nWhen set, every calendar date `k` days from model origin lands on exact\nnode `k * m` without minimum-step rounding. Must be at least 1 when\nsupplied.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "tree_discount_curve_id": {
           "anyOf": [
@@ -2072,21 +2281,21 @@
     },
     "PacPayment": {
       "additionalProperties": false,
-      "description": "Dated contractual PAC principal target, in the tranche currency's major units.",
+      "description": "Dated contractual PAC planned ending balance, in the tranche currency's\nmajor units (Record 18 item 4).",
       "properties": {
         "date": {
           "$ref": "#/$defs/DateWire",
           "description": "Contractual payment date, including the collateral's payment delay."
         },
-        "principal": {
-          "description": "Planned principal payment, finite and nonnegative.",
+        "planned_ending_balance": {
+          "description": "Planned ending principal balance on this distribution date, finite,\nnonnegative, and non-increasing across dates (`0.0` targets full\nretirement).",
           "format": "double",
           "type": "number"
         }
       },
       "required": [
         "date",
-        "principal"
+        "planned_ending_balance"
       ],
       "type": "object"
     },
@@ -2099,7 +2308,7 @@
           "description": "PAC collar"
         },
         "payments": {
-          "description": "Strictly increasing dated principal targets fixed at construction.",
+          "description": "Strictly increasing dated planned ending balances fixed at construction.",
           "items": {
             "$ref": "#/$defs/PacPayment"
           },
@@ -2111,6 +2320,106 @@
         "collar"
       ],
       "type": "object"
+    },
+    "PaymentDayRule": {
+      "description": "Day-of-month rule for an agency MBS distribution date.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Exact calendar day of the distribution month (`1..=31`). An impossible\ncalendar day in a target month (for example February 30) returns a\nvalidation error rather than clamping.",
+          "properties": {
+            "exact_day": {
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "exact_day"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "month_end",
+          "description": "Last calendar day of the distribution month.",
+          "type": "string"
+        }
+      ]
+    },
+    "PendingDistribution": {
+      "additionalProperties": false,
+      "description": "Determined prior-month P&I distribution carried separately from the\ncontinuing balance projection (Rec 13 §6).\n\nActual pending distributions are never reconstructed from continuing\n`current_face`, modeled WAM, or today's PSA. When `reflected_in_current_face`\nis `true`, the pending principal is already reflected in opening\n`current_face` and does not reduce the continuing principal track a second\ntime.",
+      "properties": {
+        "accrual_end": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Last calendar day of the accrual month that generated this P&I."
+        },
+        "accrual_start": {
+          "$ref": "#/$defs/DateWire",
+          "description": "First calendar day of the accrual month that generated this P&I."
+        },
+        "cash_date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Authorized actual remittance cash date (must not be inferred from a\npast scheduled date)."
+        },
+        "interest": {
+          "$ref": "#/$defs/Money",
+          "description": "Determined investor interest receipt for this distribution (`>= 0`)."
+        },
+        "principal": {
+          "$ref": "#/$defs/Money",
+          "description": "Determined total principal receipt for this distribution (`>= 0`).\nPublished as total principal repayment without fabricating a\nscheduled/voluntary split."
+        },
+        "record_date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Record date establishing entitlement to this distribution."
+        },
+        "reflected_in_current_face": {
+          "description": "Whether `principal` has already been deducted from opening\n`current_face`.",
+          "type": "boolean"
+        },
+        "scheduled_payment_date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Original scheduled payment date under the security's payment rule."
+        },
+        "status": {
+          "$ref": "#/$defs/PendingDistributionStatus",
+          "description": "Ownership and payment state of this distribution."
+        }
+      },
+      "required": [
+        "accrual_start",
+        "accrual_end",
+        "record_date",
+        "scheduled_payment_date",
+        "cash_date",
+        "interest",
+        "principal",
+        "reflected_in_current_face",
+        "status"
+      ],
+      "type": "object"
+    },
+    "PendingDistributionStatus": {
+      "description": "Ownership and settlement status of a determined pending P&I distribution.",
+      "oneOf": [
+        {
+          "const": "pending_holder_receivable",
+          "description": "Determined unpaid P&I receivable owned by the current holder.",
+          "type": "string"
+        },
+        {
+          "const": "seller_retained",
+          "description": "Prior-month distribution retained by the seller under record-date\ntransfer rules; excluded from buyer valuation.",
+          "type": "string"
+        },
+        {
+          "const": "settled",
+          "description": "Already settled cash; excluded from forward valuation.",
+          "type": "string"
+        }
+      ]
     },
     "PiecewiseConstantCurve": {
       "additionalProperties": false,
@@ -2301,6 +2610,63 @@
       "$ref": "#/$defs/PrepaymentCurve",
       "description": "An immutable prepayment assumption. Every parameter is checked at construction\nand on deserialization, including rates that apply only to future months."
     },
+    "PrepaymentResponseSpec": {
+      "description": "Explicit refinancing-rate prepayment response policy for MBS effective rate\nrisk and Monte Carlo OAS (Rec 14 §§2–3).\n\nReplaces the retired implicit doubling rule and WAM-endpoint / short-rate\nrefinancing proxies.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Hold projected monthly mortality fixed across rate shocks and\nsimulated Hull-White paths; requires no refinance curve lookup.",
+          "properties": {
+            "mode": {
+              "const": "frozen",
+              "type": "string"
+            }
+          },
+          "required": [
+            "mode"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Survival-exponent refinancing response:\n`H = -log1p(-m)`, `H_shocked = H * exp(-sensitivity * (q_live(d) - q_ref(d)))`,\n`m_shocked = -expm1(-H_shocked)`, where `q(d) = -log P_R(d, T) / ACT365F(d, T)`\nfor fixed calendar tenor `T = d + proxy_tenor_months`.",
+          "properties": {
+            "mode": {
+              "const": "responsive",
+              "type": "string"
+            },
+            "proxy_tenor_months": {
+              "description": "Positive calendar tenor in whole months for the forward refinance\nproxy `q(d)` (for example `120` for a 10-year constant-tenor proxy).",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "refinance_curve_id": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Id"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional distinct refinance discount curve identifier. When `None`,\nexplicitly shares the pool's `discount_curve_id`."
+            },
+            "sensitivity": {
+              "description": "Finite non-negative sensitivity `β` per unit of annual decimal\nrefinancing rate (for example `ln(2) / 0.01` for doubling per 100 bp\ndecline).",
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "mode",
+            "sensitivity",
+            "proxy_tenor_months"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "RoughHestonControls": {
       "additionalProperties": false,
       "description": "Explicit error controls for a discounted rough Heston premium.",
@@ -2420,6 +2786,25 @@
           "type": "string"
         }
       ]
+    },
+    "TerminalPrincipalRule": {
+      "additionalProperties": false,
+      "description": "Authorized literal terminal principal discharge rule when legal final\nmaturity precedes the modeled WAM depletion (Rec 13 §1).\n\nWithout this explicit rule, an MBS whose ordinary no-prepayment installments\nextend past `maturity` fails validation rather than silently truncating\nprojection or forcing `remaining_months = 1`.",
+      "properties": {
+        "final_accrual_month_end": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Final accrual month end on which all remaining modeled residual\nprincipal is contractually discharged (must be `<= maturity`)."
+        },
+        "payment_date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Authorized cash remittance date for the terminal discharge (must follow\n`final_accrual_month_end`)."
+        }
+      },
+      "required": [
+        "final_accrual_month_end",
+        "payment_date"
+      ],
+      "type": "object"
     },
     "ThetaDayBasis": {
       "description": "Day basis used to convert annual analytic option theta into a per-day amount.\n\nApplied by the analytic-theta pricers (EquityOption, FxOption,\nFxDigitalOption) through `metric_pricing_overrides.theta_day_basis`.",
@@ -2548,9 +2933,43 @@
               "cmo"
             ]
           },
-          "collateral_issue_loan_age_months": 0,
-          "collateral_wac": 0.045,
-          "collateral_wam_months": 360,
+          "collateral": {
+            "agency": "fnma",
+            "attributes": {},
+            "coupon": 0.04,
+            "current_face": {
+              "amount": "100000000",
+              "currency": "USD"
+            },
+            "day_count": "30_360",
+            "discount_curve_id": "USD-OIS",
+            "guarantee_fee_bp": 25.0,
+            "id": "FNR-2024-1-COLLATERAL",
+            "issue_date": "2024-01-01",
+            "issue_loan_age_months": 0,
+            "maturity": "2054-01-01",
+            "original_face": {
+              "amount": "100000000",
+              "currency": "USD"
+            },
+            "payment_rule": {
+              "business_day_convention": "following",
+              "calendar_id": "usny",
+              "month_offset": 1,
+              "payment_day": {
+                "exact_day": 25
+              }
+            },
+            "pool_id": "FNR 2024-1-POOL",
+            "pool_type": "generic",
+            "prepayment_spec": {
+              "curve": "psa",
+              "speed_multiplier": 1.0
+            },
+            "servicing_fee_bp": 25.0,
+            "wac": 0.045,
+            "wam_months": 360
+          },
           "deal_name": "FNR 2024-1",
           "discount_curve_id": "USD-OIS",
           "id": "FNR-2024-1-A",

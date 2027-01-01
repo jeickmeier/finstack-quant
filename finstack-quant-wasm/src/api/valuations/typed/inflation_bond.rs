@@ -112,6 +112,9 @@ getters!(JsInflationLinkedBond, "InflationLinkedBond", |i| {
     /// Read the optional index-ratio reference date override.
     /// @returns ISO-8601 date, or null.
     index_ratio_reference_date as indexRatioReferenceDate: "string | null" => opt_date(i.index_ratio_reference_date),
+    /// Read the optional comparable nominal benchmark bond for breakeven inflation.
+    /// @returns Serialized `Bond` object, or null.
+    nominal_benchmark_bond as nominalBenchmarkBond: "generated.valuations.Bond | null" => json(i.nominal_benchmark_bond),
 });
 common_getters!(JsInflationLinkedBond, "InflationLinkedBond");
 to_builder_method!(
@@ -239,6 +242,11 @@ setters!(JsInflationLinkedBondBuilder, "InflationLinkedBondBuilder", {
     /// @returns The builder for chaining.
     /// @throws TypeError for a mistyped value or FinstackError for invalid lag text or a consumed builder.
     lag as lag: "string" => js_parse,
+    /// Set the optional comparable nominal benchmark bond for breakeven inflation.
+    /// @param value - Serialized `Bond` object, or null to clear.
+    /// @returns The same builder for chaining.
+    /// @throws TypeError for a mistyped value or FinstackError for invalid input or a consumed builder.
+    nominal_benchmark_bond as nominalBenchmarkBond: "generated.valuations.Bond | null" => opt_wire via nominal_benchmark_bond_opt,
 });
 common_setters!(JsInflationLinkedBondBuilder, "InflationLinkedBondBuilder");
 handle_setters!(JsInflationLinkedBondBuilder, "InflationLinkedBondBuilder", {

@@ -22,7 +22,12 @@
         },
         "quote_calendar_id": "usny",
         "quote_currency": "USD",
-        "settlement_days": 2
+        "settlement_date": "2026-05-04",
+        "position": "long",
+        "spot_basis": {
+          "type": "cash"
+        },
+        "contract_rate": 1.0
       },
       "type": "fx_spot"
     },

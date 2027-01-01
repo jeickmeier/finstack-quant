@@ -108,6 +108,7 @@
         "unit": "months"
       },
       "id": "ABF-EXAMPLE",
+      "liquidation_price_pct": 100.0,
       "maturity": "2030-01-15",
       "prepayment_spec": {
         "cpr": 0.2,

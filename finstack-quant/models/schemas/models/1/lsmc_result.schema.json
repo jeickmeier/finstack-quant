@@ -300,8 +300,8 @@
           },
           "type": "array"
         },
-        "draw_option_cost": {
-          "description": "Signed lender draw-option cost, when applicable.",
+        "draw_spread_attribution": {
+          "description": "Signed lender draw spread attribution, when applicable.",
           "format": "double",
           "type": [
             "number",

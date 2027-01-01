@@ -71,18 +71,19 @@ def test_commodity_mc_details_survive_binding_and_scale_with_position() -> None:
     assert details["standard_error"] > 0
     assert details["estimator_paths"] == details["simulated_paths"] == 2000
     assert details["seed"] == "42"
-    assert len(details["time_grid"]) == 253
+    assert len(details["time_grid"]) == 2
     assert details["time_grid"][0] == 0
     assert details["sampling"]["type"] == "independent"
-    # Independent NumPy terminal log-price convolution using Random123
-    # Philox4x32-10 path streams, Box-Muller and the exact integrated OU
-    # covariance (terminal log variance 0.04656111877908, DF 0.986402162279486).
-    assert float(base["value"]["amount"]) == pytest.approx(9106.132254747929, abs=1e-8)
-    assert details["standard_error"] == pytest.approx(285.85765772283474, abs=1e-9)
+    # Independent Python single-step exact joint Gaussian terminal transition
+    # using Random123 Philox4x32-10 path streams, Box-Muller (ln(1-u1)) and exact
+    # OU covariance (closed-form Black-76 price 9324.394832693875, terminal log
+    # variance 0.04656111877908, DF 0.986402162279486).
+    assert float(base["value"]["amount"]) == pytest.approx(9535.518853626683, abs=1e-8)
+    assert details["standard_error"] == pytest.approx(291.94404709833026, abs=1e-9)
     instrument["instrument"]["spec"]["quantity"] = 10_000
     scaled = price()
-    assert float(scaled["value"]["amount"]) == pytest.approx(91_061.3225474793, abs=1e-7)
-    assert scaled["details"]["data"]["standard_error"] == pytest.approx(2858.576577228348, abs=1e-8)
+    assert float(scaled["value"]["amount"]) == pytest.approx(95_355.18853626683, abs=1e-7)
+    assert scaled["details"]["data"]["standard_error"] == pytest.approx(2919.4404709833025, abs=1e-8)
 
 
 def test_metric_missing_volatility_preserves_key_error() -> None:
@@ -136,8 +137,8 @@ def test_cms_replication_zero_volatility_matches_discounted_intrinsic(
     [
         # USD 5 intrinsic per barrel on 1,000 barrels at expiry.
         ("black76", "2025-06-15", 5_000.0),
-        # Same independent 2,000-path terminal convolution as the diagnostics test.
-        ("monte_carlo_schwartz_smith", "2025-01-02", 9106.132254747929),
+        # Same independent 2,000-path single-step exact transition as the diagnostics test.
+        ("monte_carlo_schwartz_smith", "2025-01-02", 9535.518853626683),
     ],
 )
 def test_commodity_spot_money_currency_is_checked(model: str, as_of: str, expected_usd: float) -> None:

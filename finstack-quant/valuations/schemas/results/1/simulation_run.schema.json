@@ -1566,6 +1566,39 @@
           },
           "type": "array"
         },
+        "npl_carry_costs": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "NPL workout carry costs deducted from gross proceeds (Record 05 item 5)."
+        },
+        "npl_gross_proceeds": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Gross NPL liquidation proceeds before carry costs (Record 05 item 5)."
+        },
+        "npl_net_shortfall": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Net NPL principal shortfall (`liquidated - net_recovery`, Record 05 item 5)."
+        },
         "payment_date": {
           "$ref": "#/$defs/DateWire",
           "description": "Payment date of the period."
@@ -1602,6 +1635,17 @@
         "spread_account": {
           "$ref": "#/$defs/Money",
           "description": "Excess-spread account balance at period end."
+        },
+        "unpaid_advance_residual": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Unpaid non-recoverable servicer advance residual kept separate from\nborrower arrears and reimbursable advance claims (Record 04 item 5)."
         },
         "wac": {
           "description": "Weighted-average coupon (annual decimal) of the performing fixed-rate\ncollateral at period end: the same population as `AssetPool::wac`. `None`\nwhen no performing fixed-rate balance remains.",

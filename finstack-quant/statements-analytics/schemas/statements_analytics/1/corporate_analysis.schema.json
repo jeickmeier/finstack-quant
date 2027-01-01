@@ -4490,12 +4490,12 @@
           ],
           "run": {
             "market_content_hash": "sha256:8a50775ceae7e79741a8fbfe6939193101569ef7e110a00ec4fdf439319193a6",
-            "model_content_hash": "sha256:973e456b4c2e01cdd1e120773429ebdd7a05d32071fd969978c81a768a8104e2",
+            "model_content_hash": "sha256:03c9ada973e28f595581ee01e7a6969b828992cef7fcc0ebe5a12315d3e17d25",
             "model_id": "corporate-example",
             "observation_cutoff": {
               "through": "2025-01-01"
             },
-            "run_id": "sha256:c31e05f38625cc71a6b3f7faf44c50e385310cd2d21b374c9316188c4c358da6",
+            "run_id": "sha256:b34845c37c80c4cbe2f5e506755758273c21d97557463dc1f7c498d468d7d0f8",
             "source_snapshot": "credit-and-equity-fixture",
             "valuation_date": "2025-01-01"
           }
@@ -5947,12 +5947,12 @@
         },
         "provenance": {
           "market_content_hash": "sha256:8a50775ceae7e79741a8fbfe6939193101569ef7e110a00ec4fdf439319193a6",
-          "model_content_hash": "sha256:973e456b4c2e01cdd1e120773429ebdd7a05d32071fd969978c81a768a8104e2",
+          "model_content_hash": "sha256:03c9ada973e28f595581ee01e7a6969b828992cef7fcc0ebe5a12315d3e17d25",
           "model_id": "corporate-example",
           "observation_cutoff": {
             "through": "2025-01-01"
           },
-          "run_id": "sha256:c31e05f38625cc71a6b3f7faf44c50e385310cd2d21b374c9316188c4c358da6",
+          "run_id": "sha256:b34845c37c80c4cbe2f5e506755758273c21d97557463dc1f7c498d468d7d0f8",
           "source_snapshot": "credit-and-equity-fixture",
           "valuation_date": "2025-01-01"
         },

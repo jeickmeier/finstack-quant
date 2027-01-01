@@ -22,6 +22,8 @@
         ],
         "past_observations_in_range": null,
         "payment_date": null,
+        "position": "long",
+        "static_replication_bandwidth": 1e-7,
         "spot_id": "SPX-SPOT",
         "total_past_observations": null,
         "underlying_ticker": "SPX",

@@ -18,6 +18,7 @@
           "currency": "USD"
         },
         "premium_leg": {
+          "business_day_convention": "following",
           "calendar_id": "weekends_only",
           "coupon_bp": "100.0",
           "date_regime": "standard",

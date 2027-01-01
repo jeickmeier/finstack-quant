@@ -116,18 +116,32 @@ const perf = new analytics.Performance({
 const s = perf.sharpe(0.0); // Float64Array, one value per ticker
 
 // Valuations: typed instruments are built with their Rust constructors
-// (`Bond.fixed`, `Bond.floating`, `Bond.zeroCoupon`, `Bond.fromJson`) or the
-// fluent `Bond.builder()`. Handle-typed arguments take handles: a notional is
-// a `core.Money`, never a bare number.
-const bond = valuations.instruments.Bond.fixed(
-  "BOND-1",
-  new core.Money(1_000_000, usd),
-  new core.Rate(0.05),
-  "2024-01-01",
-  "2034-01-01",
-  "none",
-  "USD-OIS",
-);
+// (`Bond.zeroCoupon`, `Bond.fromJson`) or the fluent `Bond.builder()`.
+// Handle-typed arguments take handles: a notional is a `core.Money`,
+// never a bare number.
+const bond = valuations.instruments.Bond.builder()
+  .id("BOND-1")
+  .notional(new core.Money(1_000_000, usd))
+  .issueDate("2024-01-01")
+  .maturity("2034-01-01")
+  .cashflowSpec({
+    fixed: {
+      coupon_type: "cash",
+      rate: "0.05",
+      schedule: {
+        frequency: { count: 6, unit: "months" },
+        day_count: "30_360",
+        business_day_convention: "following",
+        calendar_id: "weekends_only",
+        stub: "none",
+        grid: "natural",
+        adjust_accrual_dates: false,
+        payment_lag_days: 0,
+      },
+    },
+  })
+  .discountCurveId("USD-OIS")
+  .build();
 
 // Models (closed-form kernels; Monte Carlo lives under models.monteCarlo)
 const price = models.bsPrice({

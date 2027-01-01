@@ -66,6 +66,17 @@
           "format": "double",
           "type": "number"
         },
+        "opening_frozen_investor_base": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional restored frozen investor principal numerator for a seasoned\nmaster trust already past its revolving period at the valuation cut\n(Record 07 item 3)."
+        },
         "portfolio_yield": {
           "description": "Annual portfolio yield (finance charges, interchange and fees) as a\ndecimal of the receivables balance; replaces the assets' coupons.",
           "format": "double",
@@ -1253,6 +1264,14 @@
           },
           "type": "array"
         },
+        "entry_rate": {
+          "description": "Explicit monthly probability that a current loan enters the first\ndelinquency bucket, separate from the deal's default model (Record 04\nitem 1). When `None`, the conditional monthly default rate drives\nbucket entry.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "modification": {
           "anyOf": [
             {
@@ -1987,6 +2006,14 @@
         }
       ],
       "description": "Optional roll-rate delinquency model with servicer advancing and loan\nmodification. Asset and rep-line pools only: the default model then\nfeeds the first delinquency bucket and only the roll out of the last\nbucket charges off. See [`DelinquencyModel`]."
+    },
+    "factor_mean_reversion": {
+      "description": "Explicit annual mean-reversion speed `κ >= 0` for the systematic\nstochastic factor (`0.0` = persistent single-draw factor across the\nhorizon). Required when running stochastic rate/default/recovery models\nwhose specification does not itself carry a mean-reversion speed\n(Record 15 item 3).",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
     },
     "prepayment_spec": {
       "$ref": "#/$defs/PrepaymentModelSpec",

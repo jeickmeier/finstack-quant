@@ -42,7 +42,8 @@
           },
           "settlement_date": "2026-06-17"
         },
-        "vol_surface_id": null
+        "vol_surface_id": null,
+        "index_id": "USD-SOFR-3M"
       },
       "type": "interest_rate_future"
     },

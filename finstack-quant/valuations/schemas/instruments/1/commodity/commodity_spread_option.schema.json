@@ -154,6 +154,13 @@
             "null"
           ]
         },
+        "use_rate_quote_replay": {
+          "description": "Explicit opt-in for quote-replay rate DV01 (`ShockBasis::RateQuote`) on\ncalibrated rate curves. `None` or `Some(false)` uses direct zero-rate\nshocks (`ShockBasis::DirectRate`) without auto-switching on recipe\npresence (Rec 09 Cl. 7-8).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "vol_bump_decimal": {
           "description": "Absolute volatility bump in decimal volatility (0.01 = 1 vol point).\n\nSizes every finite-difference volatility greek (vega, vanna, volga, FX\nvega). `None` uses the `valuations.sensitivities.v1` value (default\n1 vol point). Results stay reported per 1 vol point.",
           "format": "double",
@@ -206,9 +213,35 @@
       ],
       "type": "object"
     },
+    "CommoditySpreadObservedFixing": {
+      "additionalProperties": false,
+      "description": "Authorized expiry fixing pair for a commodity spread option, in each leg's\nnative price units before applying `leg1_conversion` / `leg2_conversion`.",
+      "properties": {
+        "date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Authorized fixing date (must equal contract `expiry`)."
+        },
+        "leg1_price": {
+          "description": "Realized leg 1 price in leg 1 native price units (finite).",
+          "format": "double",
+          "type": "number"
+        },
+        "leg2_price": {
+          "description": "Realized leg 2 price in leg 2 native price units (finite).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "date",
+        "leg1_price",
+        "leg2_price"
+      ],
+      "type": "object"
+    },
     "CommoditySpreadOption": {
       "additionalProperties": false,
-      "description": "Commodity spread option: option on the price difference between two commodities.\n\nPays max(S1 - S2 - K, 0) for calls, max(K - (S1 - S2), 0) for puts.\n\n# Kirk's Approximation\n\nThe spread option is priced using Kirk's approximation, which maps the\ntwo-asset problem into a single-asset Black-76 framework:\n\n1. Forward prices F1, F2 from respective price curves\n2. Adjusted strike: K_adj = F2 + K\n3. Kirk's volatility:\n   sigma_kirk = sqrt(sigma1^2 - 2*rho*sigma1*sigma2*F2/(F2+K) + (sigma2*F2/(F2+K))^2)\n4. Price via Black-76 on F1 vs K_adj with sigma_kirk\n\nFor puts, put-call parity is used: P = C - DF * (F1 - F2 - K)\n\n# Correlation\n\nThe `correlation` parameter captures the co-movement between the two\ncommodity prices. Higher correlation reduces the effective spread volatility\nand hence the option price. The correlation must be in [-1, 1].\n\n# Example\n\n```\nuse finstack_quant_valuations_exotics::commodity::commodity_spread_option::CommoditySpreadOption;\nuse finstack_quant_models::types::OptionType;\nuse finstack_quant_core::types::{CurveId, InstrumentId};\nuse time::macros::date;\n\nlet spread_opt = CommoditySpreadOption::builder()\n    .id(InstrumentId::new(\"WTI-RBOB-CRACK-SPREAD\"))\n    .currency(finstack_quant_core::currency::Currency::USD)\n    .option_type(OptionType::Call)\n    .expiry(date!(2025-06-15))\n    .strike(10.0)           // $10/bbl crack spread strike\n    .quantity(1000.0)\n    .leg1_forward_curve_id(CurveId::new(\"RBOB-FORWARD\"))\n    .leg2_forward_curve_id(CurveId::new(\"WTI-FORWARD\"))\n    .leg1_vol_surface_id(CurveId::new(\"RBOB-VOL\"))\n    .leg2_vol_surface_id(CurveId::new(\"WTI-VOL\"))\n    .discount_curve_id(CurveId::new(\"USD-OIS\"))\n    .correlation(0.85)\n    .build()\n    .expect(\"Valid spread option\");\n```",
+      "description": "Commodity spread option: option on the price difference between two commodities.\n\nPays max(S1 - S2 - K, 0) for calls, max(K - (S1 - S2), 0) for puts.\n\n# Kirk's Approximation\n\nThe spread option is priced using Kirk's approximation, which maps the\ntwo-asset problem into a single-asset Black-76 framework:\n\n1. Native forwards `F1_native, F2_native` from respective price curves, with\n   ATM Black-lognormal volatilities `sigma1, sigma2` sampled before price-unit\n   conversion and variance-bridged onto the fixing clock.\n2. Normalized forwards `F1 = F1_native * leg1_conversion`, `F2 = F2_native * leg2_conversion`\n3. Adjusted strike: `K_adj = F2 + K` (strictly positive)\n4. Weight: `w = F2 / K_adj`\n5. Cancellation-free Kirk volatility:\n   `sigma_kirk = hypot(sigma1 - rho * w * sigma2, w * sigma2 * sqrt((1 - rho)(1 + rho)))`\n6. Direct Black-76 call or put on `(F1, K_adj, sigma_kirk, T)`, discounted to `payment_date`\n\n# Correlation\n\nThe `correlation` parameter captures the co-movement between the two\ncommodity prices. Higher correlation reduces the effective spread volatility\nand hence the option price. The correlation must be in [-1, 1].\n\n# Example\n\n```\nuse finstack_quant_valuations_exotics::commodity::commodity_spread_option::CommoditySpreadOption;\nuse finstack_quant_models::types::OptionType;\nuse finstack_quant_core::types::{CurveId, InstrumentId};\nuse time::macros::date;\n\nlet spread_opt = CommoditySpreadOption::builder()\n    .id(InstrumentId::new(\"WTI-RBOB-CRACK-SPREAD\"))\n    .currency(finstack_quant_core::currency::Currency::USD)\n    .option_type(OptionType::Call)\n    .expiry(date!(2025-06-15))\n    .strike(10.0)           // $10/bbl crack spread strike\n    .quantity(1000.0)\n    .leg1_forward_curve_id(CurveId::new(\"RBOB-FORWARD\"))\n    .leg2_forward_curve_id(CurveId::new(\"WTI-FORWARD\"))\n    .leg1_vol_surface_id(CurveId::new(\"RBOB-VOL\"))\n    .leg2_vol_surface_id(CurveId::new(\"WTI-VOL\"))\n    .discount_curve_id(CurveId::new(\"USD-OIS\"))\n    .correlation(0.85)\n    .day_count(finstack_quant_core::dates::DayCount::Act365F)\n    .position(finstack_quant_valuations_core::instruments::Position::Long)\n    .build()\n    .expect(\"Valid spread option\");\n```",
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
@@ -225,7 +258,6 @@
         },
         "day_count": {
           "$ref": "#/$defs/DayCount",
-          "default": "act_365f",
           "description": "Day count convention for time to expiry."
         },
         "discount_curve_id": {
@@ -234,7 +266,7 @@
         },
         "expiry": {
           "$ref": "#/$defs/DateWire",
-          "description": "Option expiry date."
+          "description": "Option expiry/fixing date."
         },
         "id": {
           "$ref": "#/$defs/Id",
@@ -244,6 +276,11 @@
           "$ref": "#/$defs/InstrumentPricingOverrides",
           "description": "Instrument-owned pricing inputs."
         },
+        "leg1_conversion": {
+          "$ref": "#/$defs/PositiveF64Wire",
+          "default": 1.0,
+          "description": "Positive unit-conversion and leg-ratio multiplier converting leg 1's\nnative price quote into common spread price units (defaults to `1.0`)."
+        },
         "leg1_forward_curve_id": {
           "$ref": "#/$defs/Id",
           "description": "Forward/price curve ID for leg 1 (the \"long\" commodity)."
@@ -251,6 +288,11 @@
         "leg1_vol_surface_id": {
           "$ref": "#/$defs/Id",
           "description": "Volatility surface ID for leg 1."
+        },
+        "leg2_conversion": {
+          "$ref": "#/$defs/PositiveF64Wire",
+          "default": 1.0,
+          "description": "Positive unit-conversion and leg-ratio multiplier converting leg 2's\nnative price quote into common spread price units (defaults to `1.0`)."
         },
         "leg2_forward_curve_id": {
           "$ref": "#/$defs/Id",
@@ -264,20 +306,57 @@
           "$ref": "#/$defs/MetricPricingOverrides",
           "description": "Metric-time pricing configuration."
         },
+        "observed_fixing": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CommoditySpreadObservedFixing"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional authorized expiry fixing pair locking the cash claim."
+        },
         "option_type": {
           "$ref": "#/$defs/OptionType",
           "description": "Option type (call or put on the spread S1 - S2)."
         },
+        "payment_date": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional explicit cash payment date (on or after `expiry`).\n\nDefaults to `expiry` when omitted. Retained fixed claims remain valued\nand exportable through `payment_date` until discharged."
+        },
+        "payment_status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PaymentDisposition"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Recorded disposition of the fixed cash settlement claim."
+        },
+        "position": {
+          "$ref": "#/$defs/Position",
+          "description": "Holder position direction (long or short); required on wire."
+        },
         "quantity": {
           "$ref": "#/$defs/PositiveF64Wire",
-          "description": "Notional quantity (number of units)."
+          "description": "Notional quantity (number of common spread units)."
         },
         "scenario_pricing_overrides": {
           "$ref": "#/$defs/ScenarioPricingOverrides",
           "description": "Scenario-only pricing adjustments."
         },
         "strike": {
-          "description": "Spread strike price K in the payoff max(S1 - S2 - K, 0).",
+          "description": "Spread strike price K in the common spread price unit.",
           "format": "double",
           "type": "number"
         }
@@ -286,6 +365,7 @@
         "id",
         "currency",
         "option_type",
+        "position",
         "expiry",
         "strike",
         "quantity",
@@ -294,7 +374,8 @@
         "leg1_vol_surface_id",
         "leg2_vol_surface_id",
         "discount_curve_id",
-        "correlation"
+        "correlation",
+        "day_count"
       ],
       "type": "object"
     },
@@ -1259,6 +1340,50 @@
         }
       ]
     },
+    "IvControls": {
+      "additionalProperties": false,
+      "description": "Search interval and paired premium replay tolerances. No defaults are inferred.",
+      "properties": {
+        "max_iterations": {
+          "description": "Positive budget of Brent updates after endpoint evaluation.",
+          "format": "uint",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_vol": {
+          "description": "Inclusive upper bound on annual volatility in model units.",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        },
+        "price_abs_tol": {
+          "description": "Absolute premium tolerance in the original price units.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "price_rel_tol": {
+          "description": "Relative tolerance as a fraction of each target premium.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "vol_tol": {
+          "description": "Positive absolute stopping tolerance in annual volatility units.",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "max_vol",
+        "vol_tol",
+        "max_iterations",
+        "price_abs_tol",
+        "price_rel_tol"
+      ],
+      "type": "object"
+    },
     "LatticeMethod": {
       "description": "Binomial lattice construction for American and Bermudan equity options.\n\nSelected by `instrument_pricing_overrides.model_config.lattice_method` when\npricing under [`ModelKey::Tree`](crate::pricer::ModelKey::Tree).",
       "oneOf": [
@@ -1414,6 +1539,17 @@
             }
           ],
           "description": "Explicit signed opening funding amount `B` used by carry decomposition\n(`F = B * (1 / D_f(open, H) - 1)`). Absent means unfunded (zero funding\ncost); never inferred from `base_value` or repo-curve presence."
+        },
+        "iv_controls": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IvControls"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Explicit implied-volatility inversion controls (`max_vol`, `vol_tol`,\n`max_iterations`, `price_abs_tol`, `price_rel_tol`) required by\nregistered `MetricId::ImpliedVol` on European equity options."
         },
         "theta_day_basis": {
           "anyOf": [
@@ -1698,6 +1834,14 @@
             "null"
           ]
         },
+        "steps_per_year": {
+          "description": "Explicit Monte Carlo time discretization density (steps per year) for\nstochastic-volatility Monte Carlo pricers such as Heston QE.\n\nMust be finite and strictly positive when supplied. Required explicitly\nby `EquityOption` Heston Monte Carlo (no implicit `252.0` default).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "structured_credit_pool_granularity": {
           "anyOf": [
             {
@@ -1708,6 +1852,15 @@
             }
           ],
           "description": "Pool-granularity policy for structured-credit copula default models.\n\nRequired for copula defaults. `PerName` realizes finite-pool indicators\nand `ConditionalFraction` applies each name's conditional probability.\nIgnored for other default models."
+        },
+        "substeps_per_day": {
+          "description": "Explicit positive count `m` of equal subdivisions per civil day for dated\nrates-credit lattices (`N = d * m`, ACT/365F horizon `d / 365`).\n\nWhen set, every calendar date `k` days from model origin lands on exact\nnode `k * m` without minimum-step rounding. Must be at least 1 when\nsupplied.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "tree_discount_curve_id": {
           "anyOf": [
@@ -1791,6 +1944,21 @@
         }
       ]
     },
+    "PaymentDisposition": {
+      "description": "Recorded disposition of a contractual cash leg as of valuation.",
+      "oneOf": [
+        {
+          "const": "pending",
+          "description": "The holder remains entitled to the full payment.",
+          "type": "string"
+        },
+        {
+          "const": "discharged",
+          "description": "The payment has been made or the claim has otherwise been extinguished.",
+          "type": "string"
+        }
+      ]
+    },
     "PiecewiseConstantCurve": {
       "additionalProperties": false,
       "description": "A finite, right-continuous piecewise-constant curve.",
@@ -1831,6 +1999,21 @@
         {
           "const": "conditional_fraction",
           "description": "Apply each name's conditional probability, omitting idiosyncratic dispersion.",
+          "type": "string"
+        }
+      ]
+    },
+    "Position": {
+      "description": "Position direction for futures and forwards.",
+      "oneOf": [
+        {
+          "const": "long",
+          "description": "Long position (buyer of the contract).",
+          "type": "string"
+        },
+        {
+          "const": "short",
+          "description": "Short position (seller of the contract).",
           "type": "string"
         }
       ]
@@ -2085,11 +2268,14 @@
           "discount_curve_id": "USD-OIS",
           "expiry": "2025-09-15",
           "id": "WTI-RBOB-CRACK-SPREAD",
+          "leg1_conversion": 1.0,
           "leg1_forward_curve_id": "RBOB-FORWARD",
           "leg1_vol_surface_id": "RBOB-VOL",
+          "leg2_conversion": 1.0,
           "leg2_forward_curve_id": "WTI-FORWARD",
           "leg2_vol_surface_id": "WTI-VOL",
           "option_type": "call",
+          "position": "long",
           "quantity": 10000.0,
           "strike": 5.0
         },

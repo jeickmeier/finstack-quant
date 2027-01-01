@@ -114,6 +114,20 @@
     },
     {
       "additionalProperties": false,
+      "description": "Asset swap par spread (decimal).",
+      "properties": {
+        "asw_par": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "asw_par"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
       "description": "Asset swap market spread (decimal).",
       "properties": {
         "asw_market": {

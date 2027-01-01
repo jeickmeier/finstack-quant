@@ -54,6 +54,14 @@
             "golden",
             "formula"
           ]
+        },
+        "payment_rule": {
+          "month_offset": 1,
+          "payment_day": {
+            "exact_day": 25
+          },
+          "business_day_convention": "following",
+          "calendar_id": "usny"
         }
       }
     }

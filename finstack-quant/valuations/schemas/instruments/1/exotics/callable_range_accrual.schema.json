@@ -203,6 +203,13 @@
             "null"
           ]
         },
+        "use_rate_quote_replay": {
+          "description": "Explicit opt-in for quote-replay rate DV01 (`ShockBasis::RateQuote`) on\ncalibrated rate curves. `None` or `Some(false)` uses direct zero-rate\nshocks (`ShockBasis::DirectRate`) without auto-switching on recipe\npresence (Rec 09 Cl. 7-8).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "vol_bump_decimal": {
           "description": "Absolute volatility bump in decimal volatility (0.01 = 1 vol point).\n\nSizes every finite-difference volatility greek (vega, vanna, volga, FX\nvega). `None` uses the `valuations.sensitivities.v1` value (default\n1 vol point). Results stay reported per 1 vol point.",
           "format": "double",
@@ -257,7 +264,7 @@
     },
     "CallableRangeAccrual": {
       "additionalProperties": false,
-      "description": "Callable Range Accrual.\n\nExtends the existing range accrual concept with a Bermudan call provision\nallowing the issuer to terminate early on specified call dates.\n\nThe call decision interacts with the range accrual feature: the issuer\nwill call when the expected future value of remaining range accrual\ncoupons exceeds the call price (par). Pricing requires backward\ninduction (LSMC or HW tree) combined with forward range accrual\ncoupon simulation.\n\n# Pricing\n\n- **LSMC**: Simulate paths with HW1F short rate model. At each call\n  date, compute continuation value via regression. Exercise if\n  the call amount `notional * price_pct_of_par / 100` is below the\n  continuation value.\n- **HW Tree**: Build trinomial tree, attach range accrual cashflows\n  at each node, apply backward induction with call decision.",
+      "description": "Callable Range Accrual.\n\nExtends the existing range accrual concept with a Bermudan call provision\nallowing the issuer to terminate early on specified call dates.\n\nThe call decision interacts with the range accrual feature: the issuer\nwill call when the expected future value of remaining range accrual\ncoupons exceeds the call price (par). Pricing requires backward\ninduction (LSMC or deterministic zero-vol rollback) combined with forward\nrange accrual coupon simulation.\n\n# Pricing\n\n- **LSMC**: Simulate paths with HW1F short rate model. At each call\n  date, compute continuation value via regression over `[1, x, x^2, h, x*h]`.\n  Exercise when immediate holder cash is strictly below fitted continuation.\n  Holder `position` sign is applied after issuer minimization.",
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
@@ -267,6 +274,17 @@
         "call_provision": {
           "$ref": "#/$defs/BermudanCallProvision",
           "description": "Bermudan call provision."
+        },
+        "call_state": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IssuerCallState"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Recorded outcome of elapsed issuer call decisions."
         },
         "id": {
           "$ref": "#/$defs/Id",
@@ -280,6 +298,21 @@
           "$ref": "#/$defs/MetricPricingOverrides",
           "description": "Metric-time pricing configuration."
         },
+        "payment_status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PaymentDisposition"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Recorded settlement disposition once the final or called cash is due."
+        },
+        "position": {
+          "$ref": "#/$defs/Position",
+          "description": "Holder position direction (`long` receives coupon and principal; `short` pays)."
+        },
         "range_accrual": {
           "$ref": "#/$defs/RangeAccrualTerms",
           "description": "Range accrual contract terms (no identity, attributes or overrides of their own)."
@@ -291,6 +324,7 @@
       },
       "required": [
         "id",
+        "position",
         "range_accrual",
         "call_provision"
       ],
@@ -1257,6 +1291,104 @@
         }
       ]
     },
+    "IssuerCallState": {
+      "description": "Authoritative lifecycle outcome of elapsed issuer call dates.\n\nElapsed call dates are never silently ignored: once an eligible call date\nfalls on or before valuation, the contract must explicitly record either\nnon-exercise through that date or the exercised call date and settlement.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Every eligible call date on or before `through_date` elapsed without issuer exercise.",
+          "properties": {
+            "status": {
+              "const": "not_called",
+              "type": "string"
+            },
+            "through_date": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Latest date through which non-exercise of eligible call dates is certified."
+            }
+          },
+          "required": [
+            "status",
+            "through_date"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The issuer exercised its call right on `call_date`.",
+          "properties": {
+            "call_date": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Eligible call date on which the issuer exercised."
+            },
+            "settlement_date": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/DateWire"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Actual settlement date of the call redemption and accrued coupon.\nDefaults to `call_date` (same-node settlement) when omitted."
+            },
+            "status": {
+              "const": "called",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "call_date"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "IvControls": {
+      "additionalProperties": false,
+      "description": "Search interval and paired premium replay tolerances. No defaults are inferred.",
+      "properties": {
+        "max_iterations": {
+          "description": "Positive budget of Brent updates after endpoint evaluation.",
+          "format": "uint",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_vol": {
+          "description": "Inclusive upper bound on annual volatility in model units.",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        },
+        "price_abs_tol": {
+          "description": "Absolute premium tolerance in the original price units.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "price_rel_tol": {
+          "description": "Relative tolerance as a fraction of each target premium.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "vol_tol": {
+          "description": "Positive absolute stopping tolerance in annual volatility units.",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "max_vol",
+        "vol_tol",
+        "max_iterations",
+        "price_abs_tol",
+        "price_rel_tol"
+      ],
+      "type": "object"
+    },
     "LatticeMethod": {
       "description": "Binomial lattice construction for American and Bermudan equity options.\n\nSelected by `instrument_pricing_overrides.model_config.lattice_method` when\npricing under [`ModelKey::Tree`](crate::pricer::ModelKey::Tree).",
       "oneOf": [
@@ -1412,6 +1544,17 @@
             }
           ],
           "description": "Explicit signed opening funding amount `B` used by carry decomposition\n(`F = B * (1 / D_f(open, H) - 1)`). Absent means unfunded (zero funding\ncost); never inferred from `base_value` or repo-curve presence."
+        },
+        "iv_controls": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IvControls"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Explicit implied-volatility inversion controls (`max_vol`, `vol_tol`,\n`max_iterations`, `price_abs_tol`, `price_rel_tol`) required by\nregistered `MetricId::ImpliedVol` on European equity options."
         },
         "theta_day_basis": {
           "anyOf": [
@@ -1696,6 +1839,14 @@
             "null"
           ]
         },
+        "steps_per_year": {
+          "description": "Explicit Monte Carlo time discretization density (steps per year) for\nstochastic-volatility Monte Carlo pricers such as Heston QE.\n\nMust be finite and strictly positive when supplied. Required explicitly\nby `EquityOption` Heston Monte Carlo (no implicit `252.0` default).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "structured_credit_pool_granularity": {
           "anyOf": [
             {
@@ -1706,6 +1857,15 @@
             }
           ],
           "description": "Pool-granularity policy for structured-credit copula default models.\n\nRequired for copula defaults. `PerName` realizes finite-pool indicators\nand `ConditionalFraction` applies each name's conditional probability.\nIgnored for other default models."
+        },
+        "substeps_per_day": {
+          "description": "Explicit positive count `m` of equal subdivisions per civil day for dated\nrates-credit lattices (`N = d * m`, ACT/365F horizon `d / 365`).\n\nWhen set, every calendar date `k` days from model origin lands on exact\nnode `k * m` without minimum-step rounding. Must be at least 1 when\nsupplied.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "tree_discount_curve_id": {
           "anyOf": [
@@ -1774,6 +1934,21 @@
       ],
       "type": "object"
     },
+    "PaymentDisposition": {
+      "description": "Recorded disposition of a contractual cash leg as of valuation.",
+      "oneOf": [
+        {
+          "const": "pending",
+          "description": "The holder remains entitled to the full payment.",
+          "type": "string"
+        },
+        {
+          "const": "discharged",
+          "description": "The payment has been made or the claim has otherwise been extinguished.",
+          "type": "string"
+        }
+      ]
+    },
     "PiecewiseConstantCurve": {
       "additionalProperties": false,
       "description": "A finite, right-continuous piecewise-constant curve.",
@@ -1814,6 +1989,21 @@
         {
           "const": "conditional_fraction",
           "description": "Apply each name's conditional probability, omitting idiosyncratic dispersion.",
+          "type": "string"
+        }
+      ]
+    },
+    "Position": {
+      "description": "Position direction for futures and forwards.",
+      "oneOf": [
+        {
+          "const": "long",
+          "description": "Long position (buyer of the contract).",
+          "type": "string"
+        },
+        {
+          "const": "short",
+          "description": "Short position (seller of the contract).",
           "type": "string"
         }
       ]
@@ -2268,6 +2458,13 @@
             "price_pct_of_par": 100.0
           },
           "id": "CALLABLE-RA-SOFR-1Y",
+          "instrument_pricing_overrides": {
+            "model_config": {
+              "hw1f_training_groups": 10000,
+              "vol_surface_extrapolation": "error"
+            }
+          },
+          "position": "long",
           "range_accrual": {
             "bounds_type": "absolute",
             "coupon_rate": 0.065,

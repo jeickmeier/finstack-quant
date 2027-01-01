@@ -154,6 +154,13 @@
             "null"
           ]
         },
+        "use_rate_quote_replay": {
+          "description": "Explicit opt-in for quote-replay rate DV01 (`ShockBasis::RateQuote`) on\ncalibrated rate curves. `None` or `Some(false)` uses direct zero-rate\nshocks (`ShockBasis::DirectRate`) without auto-switching on recipe\npresence (Rec 09 Cl. 7-8).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "vol_bump_decimal": {
           "description": "Absolute volatility bump in decimal volatility (0.01 = 1 vol point).\n\nSizes every finite-difference volatility greek (vega, vanna, volga, FX\nvega). `None` uses the `valuations.sensitivities.v1` value (default\n1 vol point). Results stay reported per 1 vol point.",
           "format": "double",
@@ -1158,9 +1165,19 @@
           "$ref": "#/$defs/Currency",
           "description": "Base currency (foreign currency)"
         },
+        "booked_premium": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FxOptionPremium"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional independently booked option premium obligation."
+        },
         "day_count": {
           "$ref": "#/$defs/DayCount",
-          "default": "act_365f",
           "description": "Day count convention"
         },
         "delivery": {
@@ -1235,6 +1252,7 @@
         "option_type",
         "delta_convention",
         "expiry",
+        "day_count",
         "notional",
         "domestic_discount_curve_id",
         "foreign_discount_curve_id",
@@ -1247,8 +1265,43 @@
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "Cash-settled benchmark option whose intrinsic payoff is due at expiry.",
+          "description": "Cash-settled benchmark option with signed holder side and explicit payment date.",
           "properties": {
+            "observed_fixing": {
+              "description": "Authoritative observed benchmark fixing at or after expiry (quote per base).",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "payment_date": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/DateWire"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Contractual payment date on or after expiry (defaults to `expiry` when omitted)."
+            },
+            "payment_status": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PaymentDisposition"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Explicit settlement disposition on or after the payment date."
+            },
+            "position": {
+              "$ref": "#/$defs/FxOptionPosition",
+              "default": "long",
+              "description": "Signed holder position with positive base notional."
+            },
             "type": {
               "const": "cash_at_expiry",
               "type": "string"
@@ -1274,6 +1327,17 @@
                 "null"
               ]
             },
+            "payment_status": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PaymentDisposition"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Explicit settlement disposition on or after the delivery date."
+            },
             "position": {
               "$ref": "#/$defs/FxOptionPosition",
               "description": "Signed holder position with positive base notional."
@@ -1293,19 +1357,49 @@
       ]
     },
     "FxOptionPosition": {
-      "description": "Holder direction of a physically delivered FX option.",
+      "description": "Holder direction of an FX option.",
       "oneOf": [
         {
           "const": "long",
-          "description": "Holder receives the exercised option exchange.",
+          "description": "Holder receives the option payoff or exercised exchange.",
           "type": "string"
         },
         {
           "const": "short",
-          "description": "Writer owes the opposite exchange when exercised.",
+          "description": "Writer owes the opposite payoff or exchange when exercised.",
           "type": "string"
         }
       ]
+    },
+    "FxOptionPremium": {
+      "additionalProperties": false,
+      "description": "Independently booked option premium cashflow.\n\nValued separately from the model option premium on its own currency curve\nand payment date so an unpaid premium survives expiry/non-exercise until\ndischarged (`FX-VANILLA-DELTA` Clause 2).",
+      "properties": {
+        "amount": {
+          "$ref": "#/$defs/Money",
+          "description": "Signed premium cashflow from the holder's perspective (negative when paid by the holder)."
+        },
+        "payment_date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Contractual payment date of the booked premium."
+        },
+        "payment_status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PaymentDisposition"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Settlement disposition on or after `payment_date`."
+        }
+      },
+      "required": [
+        "amount",
+        "payment_date"
+      ],
+      "type": "object"
     },
     "FxSpotBasis": {
       "description": "Value-date basis of the selected ordered FX quote.",
@@ -1373,6 +1467,50 @@
           "type": "string"
         }
       ]
+    },
+    "IvControls": {
+      "additionalProperties": false,
+      "description": "Search interval and paired premium replay tolerances. No defaults are inferred.",
+      "properties": {
+        "max_iterations": {
+          "description": "Positive budget of Brent updates after endpoint evaluation.",
+          "format": "uint",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_vol": {
+          "description": "Inclusive upper bound on annual volatility in model units.",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        },
+        "price_abs_tol": {
+          "description": "Absolute premium tolerance in the original price units.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "price_rel_tol": {
+          "description": "Relative tolerance as a fraction of each target premium.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "vol_tol": {
+          "description": "Positive absolute stopping tolerance in annual volatility units.",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "max_vol",
+        "vol_tol",
+        "max_iterations",
+        "price_abs_tol",
+        "price_rel_tol"
+      ],
+      "type": "object"
     },
     "LatticeMethod": {
       "description": "Binomial lattice construction for American and Bermudan equity options.\n\nSelected by `instrument_pricing_overrides.model_config.lattice_method` when\npricing under [`ModelKey::Tree`](crate::pricer::ModelKey::Tree).",
@@ -1529,6 +1667,17 @@
             }
           ],
           "description": "Explicit signed opening funding amount `B` used by carry decomposition\n(`F = B * (1 / D_f(open, H) - 1)`). Absent means unfunded (zero funding\ncost); never inferred from `base_value` or repo-curve presence."
+        },
+        "iv_controls": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IvControls"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Explicit implied-volatility inversion controls (`max_vol`, `vol_tol`,\n`max_iterations`, `price_abs_tol`, `price_rel_tol`) required by\nregistered `MetricId::ImpliedVol` on European equity options."
         },
         "theta_day_basis": {
           "anyOf": [
@@ -1813,6 +1962,14 @@
             "null"
           ]
         },
+        "steps_per_year": {
+          "description": "Explicit Monte Carlo time discretization density (steps per year) for\nstochastic-volatility Monte Carlo pricers such as Heston QE.\n\nMust be finite and strictly positive when supplied. Required explicitly\nby `EquityOption` Heston Monte Carlo (no implicit `252.0` default).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "structured_credit_pool_granularity": {
           "anyOf": [
             {
@@ -1823,6 +1980,15 @@
             }
           ],
           "description": "Pool-granularity policy for structured-credit copula default models.\n\nRequired for copula defaults. `PerName` realizes finite-pool indicators\nand `ConditionalFraction` applies each name's conditional probability.\nIgnored for other default models."
+        },
+        "substeps_per_day": {
+          "description": "Explicit positive count `m` of equal subdivisions per civil day for dated\nrates-credit lattices (`N = d * m`, ACT/365F horizon `d / 365`).\n\nWhen set, every calendar date `k` days from model origin lands on exact\nnode `k * m` without minimum-step rounding. Must be at least 1 when\nsupplied.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "tree_discount_curve_id": {
           "anyOf": [
@@ -1902,6 +2068,21 @@
         {
           "const": "put",
           "description": "Put option.",
+          "type": "string"
+        }
+      ]
+    },
+    "PaymentDisposition": {
+      "description": "Recorded disposition of a contractual cash leg as of valuation.",
+      "oneOf": [
+        {
+          "const": "pending",
+          "description": "The holder remains entitled to the full payment.",
+          "type": "string"
+        },
+        {
+          "const": "discharged",
+          "description": "The payment has been made or the claim has otherwise been extinguished.",
           "type": "string"
         }
       ]
@@ -2191,6 +2372,7 @@
           "base_currency": "EUR",
           "day_count": "act_365f",
           "delivery": {
+            "position": "long",
             "type": "cash_at_expiry"
           },
           "delta_convention": {

@@ -27,7 +27,8 @@
         "id": "SPX-ARITHMETIC-ASIAN-CALL-1Y-MONTE-CARLO-QUANTLIB",
         "instrument_pricing_overrides": {
           "model_config": {
-            "mc_paths": 1000000
+            "mc_paths": 1000000,
+            "asian_control_pilot_groups": 16
           }
         },
         "option_type": "call",
@@ -36,7 +37,9 @@
         "spot_id": "SPX-SPOT",
         "strike": 100.0,
         "underlying_ticker": "SPX",
-        "vol_surface_id": "SPX-ASIAN-VOL-QL"
+        "vol_surface_id": "SPX-ASIAN-VOL-QL",
+        "position": "long",
+        "mc_estimator": "geometric_control_variate"
       },
       "type": "asian_option"
     },

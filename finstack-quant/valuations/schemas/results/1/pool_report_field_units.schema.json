@@ -70,6 +70,11 @@
           "source": "valuations::PoolStats::diversity_score"
         },
         {
+          "field": "identified_obligor_par_fraction",
+          "label": "fraction of current pool balance",
+          "source": "valuations::PoolStats::identified_obligor_par_fraction"
+        },
+        {
           "field": "num_obligors",
           "label": "named obligors",
           "source": "valuations::PoolStats::num_obligors"

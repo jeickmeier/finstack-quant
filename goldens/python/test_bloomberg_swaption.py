@@ -96,7 +96,9 @@ def test_swpm_receiver_underlying_dv01() -> None:
     """Use the 21:44 Curve 490 snapshot and the Risk screen's 10 bp quote shift."""
     ticket, market, today = _load(LATE_RECEIVER)
     swap = (
-        _underlying_builder(ticket, "receive").metric_pricing_overrides({"bump_config": {"rate_bump_bp": 10.0}}).build()
+        _underlying_builder(ticket, "receive")
+        .metric_pricing_overrides({"bump_config": {"rate_bump_bp": 10.0, "use_rate_quote_replay": True}})
+        .build()
     )
     result = price_instrument(swap, market, today, model="discounting", metrics=["dv01"])
     # The engine reports USD per bp up. SWPM displays USD per bp down.

@@ -809,6 +809,30 @@
           "type": "string"
         }
       ]
+    },
+    "DecimalWire": {
+      "description": "Exact decimal encoded only as a JSON string.\n\nRestoration routes through [`crate::decimal::parse_decimal`], the single\nexact text-admission rule: JSON numbers, malformed text and inexact values\nare rejected rather than rounded. Serialization writes canonical\nfixed-point text with trailing zeros removed and signed zero normalized\n(`\"1.5\"`, `\"0\"`), never scientific notation.",
+      "pattern": "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$",
+      "type": "string"
+    },
+    "Money": {
+      "additionalProperties": false,
+      "description": "Currency-tagged monetary amount with safe arithmetic.\n\nValues retain decimal precision independently of ISO 4217 display precision.\n\nWhen you need configurable rounding during ingestion, use\n[`Money::new_with_config`].\n\n# Examples\n```rust\nuse finstack_quant_core::money::Money;\nuse finstack_quant_core::currency::Currency;\n\nlet notional = Money::from((1_000_000_i64, Currency::EUR));\nassert_eq!(notional.currency(), Currency::EUR);\nassert_eq!(notional.amount(), 1_000_000.0);\n```",
+      "properties": {
+        "amount": {
+          "$ref": "#/$defs/DecimalWire",
+          "description": "Monetary amount, carried on the wire as an exact decimal string rather\nthan a JSON number so no precision is lost in transit. Construction with\nconfiguration applies the selected ingest scale; raw construction does not."
+        },
+        "currency": {
+          "$ref": "#/$defs/Currency",
+          "description": "ISO 4217 currency of `amount`. Arithmetic between two `Money` values\nrequires this to match; there is no implicit conversion."
+        }
+      },
+      "required": [
+        "amount",
+        "currency"
+      ],
+      "type": "object"
     }
   },
   "$id": "https://finstack_quant.dev/schemas/results/1/equity_metrics.schema.json",
@@ -831,13 +855,17 @@
       "invested": 40000000.0,
       "irr": 0.142,
       "moic": 1.85,
+      "nav": {
+        "amount": "25000000",
+        "currency": "USD"
+      },
       "nav_pct": 62.5,
       "tranche_id": "EQ"
     }
   ],
   "properties": {
     "cash_on_cash": {
-      "description": "Each distribution as a decimal fraction of `invested`, by payment date and\nnot annualized; the fractions sum to `moic`. The share is `None` when\nnothing is invested.",
+      "description": "Each eligible signed net cashflow as a decimal fraction of `invested`,\nby payment date and not annualized; the fractions sum to `moic`. The\nshare is `None` when nothing is invested.",
       "items": {
         "maxItems": 2,
         "minItems": 2,
@@ -867,7 +895,7 @@
       "type": "number"
     },
     "irr": {
-      "description": "Annualized IRR of `−invested` on the valuation date against every\nprojected distribution (XIRR, ACT/365F), as a decimal; `None` when no rate\nsolves, as when nothing is invested or no distribution is projected.",
+      "description": "Annualized IRR of `−invested` on the valuation date against every\neligible projected distribution (XIRR, ACT/365F), as a decimal; `None`\nwhen no rate solves, as when nothing is invested or no distribution is\nprojected.",
       "format": "double",
       "type": [
         "number",
@@ -875,20 +903,27 @@
       ]
     },
     "moic": {
-      "description": "Multiple on invested capital: total distributions ÷ `invested`, interest\nand principal together. `None` when nothing is invested; a class that\nreceives nothing on a positive investment has a true `0.0`.",
+      "description": "Multiple on invested capital: total signed net distributions ÷\n`invested`, interest and principal together. `None` when nothing is\ninvested; a class that receives nothing on a positive investment has a\ntrue `0.0`.",
       "format": "double",
       "type": [
         "number",
         "null"
       ]
     },
+    "nav": {
+      "$ref": "#/$defs/Money",
+      "description": "Present value at the valuation date of eligible distributions on the\ndeal's discount curve, in the tranche's native currency."
+    },
     "nav_pct": {
-      "description": "Present value at the valuation date of the distributions on the deal's\ndiscount curve, as a percent of the equity's current balance (`62.5` =\n62.5%). It does not depend on the purchase price.",
+      "description": "Present value at the valuation date of eligible distributions on the\ndeal's discount curve, as a percent of the equity's current balance\n(`62.5` = 62.5%); `None` when current balance is not positive.",
       "format": "double",
-      "type": "number"
+      "type": [
+        "number",
+        "null"
+      ]
     },
     "tranche_id": {
-      "description": "Identifier of the equity tranche.",
+      "description": "Identifier of the selected residual/equity tranche.",
       "type": "string"
     }
   },
@@ -896,7 +931,7 @@
     "tranche_id",
     "currency",
     "invested",
-    "nav_pct",
+    "nav",
     "cash_on_cash"
   ],
   "title": "EquityMetrics",

@@ -154,6 +154,13 @@
             "null"
           ]
         },
+        "use_rate_quote_replay": {
+          "description": "Explicit opt-in for quote-replay rate DV01 (`ShockBasis::RateQuote`) on\ncalibrated rate curves. `None` or `Some(false)` uses direct zero-rate\nshocks (`ShockBasis::DirectRate`) without auto-switching on recipe\npresence (Rec 09 Cl. 7-8).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "vol_bump_decimal": {
           "description": "Absolute volatility bump in decimal volatility (0.01 = 1 vol point).\n\nSizes every finite-difference volatility greek (vega, vanna, volga, FX\nvega). `None` uses the `valuations.sensitivities.v1` value (default\n1 vol point). Results stay reported per 1 vol point.",
           "format": "double",
@@ -1136,49 +1143,52 @@
       "oneOf": [
         {
           "const": "cash_or_nothing",
-          "description": "Pays a fixed cash amount in the payout currency if ITM at expiry.",
+          "description": "Pays a fixed cash amount in the quote currency if ITM at expiry.",
           "type": "string"
         },
         {
           "const": "asset_or_nothing",
-          "description": "Pays one unit of the foreign (base) currency if ITM at expiry.",
+          "description": "Delivers a fixed amount of the base currency if ITM at expiry.",
           "type": "string"
         }
       ]
     },
     "FxDigitalOption": {
       "additionalProperties": false,
-      "description": "FX digital (binary) option instrument.\n\nPays a fixed cash amount if the option expires in-the-money.\nTwo payout types:\n- Cash-or-nothing: pays a fixed amount in the payout currency\n- Asset-or-nothing: pays the spot rate (one unit of foreign currency)\n\n# Pricing\n\nUses Garman-Kohlhagen adapted formulas:\n\n**Cash-or-nothing call**: `PV = e^{-r_d T} × N(d2) × payout_amount`\n**Cash-or-nothing put**: `PV = e^{-r_d T} × N(-d2) × payout_amount`\n**Asset-or-nothing call**: `PV = S × e^{-r_f T} × N(d1) × payout_amount`\n**Asset-or-nothing put**: `PV = S × e^{-r_f T} × N(-d1) × payout_amount`\n\n# References\n\n- Reiner, E., & Rubinstein, M. (1991). \"Unscrambling the Binary Code.\"\n  *Risk Magazine*, 4(9), 75-83. `docs/REFERENCES.md#reiner-rubinstein-1991`\n- Wystup, U. (2006). *FX Options and Structured Products*. Wiley. `docs/REFERENCES.md#wystup-fx-options`",
+      "description": "FX digital (binary) option instrument.\n\nPays a single fixed native `Money` amount if the option expires strictly\nin-the-money (`S > K` for a call, `S < K` for a put; equality pays zero):\n- `CashOrNothing`: fixed positive quote-currency amount (`A_Q`)\n- `AssetOrNothing`: fixed positive base-currency amount (`A_B`)\n\n# Pricing\n\nUses dated Garman–Kohlhagen formulas on the qualified benchmark forward `F_L`\nat `benchmark_value_date`, cash FX `X_V` bridged from `spot_basis`, and\ndiscounting to `payment_date`:\n\n- **Cash-or-nothing**: `sign × A_Q × D_Q(V, T) × Φ(φ d₂)`\n- **Asset-or-nothing**: `sign × A_B × X_V × D_B(V, T) × Φ(φ d₁)`\n\n# References\n\n- Reiner, E., & Rubinstein, M. (1991). \"Unscrambling the Binary Code.\"\n  *Risk Magazine*, 4(9), 75-83. `docs/REFERENCES.md#reiner-rubinstein-1991`\n- Wystup, U. (2006). *FX Options and Structured Products*. Wiley. `docs/REFERENCES.md#wystup-fx-options`",
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
           "default": {},
-          "description": "Attributes for scenario selection and grouping"
+          "description": "Attributes for scenario selection and grouping."
         },
         "base_currency": {
           "$ref": "#/$defs/Currency",
-          "description": "Base currency (foreign currency)"
+          "description": "Base currency (foreign currency)."
+        },
+        "benchmark_value_date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Benchmark value date `L` used to project the trigger forward `F_L` (`>= expiry`)."
         },
         "day_count": {
           "$ref": "#/$defs/DayCount",
-          "default": "act_365f",
-          "description": "Day count convention (defaults to ACT/365F)."
+          "description": "Day count convention."
         },
         "domestic_discount_curve_id": {
           "$ref": "#/$defs/Id",
-          "description": "Domestic currency discount curve ID"
+          "description": "Domestic currency discount curve ID."
         },
         "expiry": {
           "$ref": "#/$defs/DateWire",
-          "description": "Option expiry date"
+          "description": "Option expiry observation date."
         },
         "foreign_discount_curve_id": {
           "$ref": "#/$defs/Id",
-          "description": "Foreign currency discount curve ID"
+          "description": "Foreign currency discount curve ID."
         },
         "id": {
           "$ref": "#/$defs/Id",
-          "description": "Unique instrument identifier"
+          "description": "Unique instrument identifier."
         },
         "instrument_pricing_overrides": {
           "$ref": "#/$defs/InstrumentPricingOverrides",
@@ -1188,42 +1198,71 @@
           "$ref": "#/$defs/MetricPricingOverrides",
           "description": "Metric-time pricing configuration."
         },
-        "notional": {
-          "$ref": "#/$defs/Money",
-          "description": "Notional amount in base currency"
+        "observed_fixing": {
+          "description": "Authorized quote-per-base expiry fixing establishing post-expiry entitlement.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "option_type": {
           "$ref": "#/$defs/OptionType",
-          "description": "Option type (call or put on base currency)"
+          "description": "Option type (call or put on base currency)."
+        },
+        "payment_date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Contractual settlement / payout date `T` (`>= expiry`)."
+        },
+        "payment_status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PaymentDisposition"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Settlement disposition of the fixed claim on and after `payment_date`."
         },
         "payout_amount": {
           "$ref": "#/$defs/Money",
-          "description": "Fixed payout amount (used for cash-or-nothing; for asset-or-nothing this\nis the notional of foreign currency delivered)"
+          "description": "Fixed positive native payout amount (`quote_currency` for cash-or-nothing,\n`base_currency` for asset-or-nothing)."
         },
         "payout_type": {
           "$ref": "#/$defs/DigitalPayoutType",
-          "description": "Payout type (cash-or-nothing or asset-or-nothing)"
+          "description": "Payout type (cash-or-nothing or asset-or-nothing)."
+        },
+        "position": {
+          "$ref": "#/$defs/Position",
+          "description": "Holder direction (`long` receives payout, `short` owes payout)."
         },
         "quote_currency": {
           "$ref": "#/$defs/Currency",
-          "description": "Quote currency (domestic currency)"
+          "description": "Quote currency (domestic currency)."
         },
         "scenario_pricing_overrides": {
           "$ref": "#/$defs/ScenarioPricingOverrides",
           "description": "Scenario-only pricing adjustments."
         },
+        "spot_basis": {
+          "$ref": "#/$defs/FxSpotBasis",
+          "description": "Value-date basis of the selected ordered FX spot quote."
+        },
         "strike": {
-          "description": "Strike exchange rate (quote per base)",
+          "description": "Strike exchange rate (quote per base).",
           "format": "double",
           "type": "number"
         },
         "vol_surface_id": {
           "$ref": "#/$defs/Id",
-          "description": "FX volatility surface ID"
+          "description": "FX volatility surface ID."
         }
       },
       "required": [
         "id",
+        "position",
+        "spot_basis",
         "base_currency",
         "quote_currency",
         "strike",
@@ -1231,12 +1270,52 @@
         "payout_type",
         "payout_amount",
         "expiry",
-        "notional",
+        "benchmark_value_date",
+        "payment_date",
+        "day_count",
         "domestic_discount_curve_id",
         "foreign_discount_curve_id",
         "vol_surface_id"
       ],
       "type": "object"
+    },
+    "FxSpotBasis": {
+      "description": "Value-date basis of the selected ordered FX quote.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The selected quote is cash FX at the valuation date.",
+          "properties": {
+            "type": {
+              "const": "cash",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The selected outright is quoted for a stated value date.",
+          "properties": {
+            "date": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Fixed value date of the spot quote."
+            },
+            "type": {
+              "const": "value_date",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "date"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "Id": {
       "description": "A phantom-typed identifier that prevents mixing different kinds of IDs.\n\nThis type wraps a string identifier with a phantom type parameter to ensure\ntype safety at compile time. Different `Id<T>` types with different `T`\ncannot be compared or mixed accidentally, preventing entire classes of bugs.\n\n# Type Parameters\n\n* `T` - Phantom type tag that distinguishes this ID from IDs with different tags\n\n# Invariants\n\n- Storage uses `Arc<str>` for efficient cloning\n- The phantom marker has zero size and runtime cost\n- Two `Id<T>` values are equal if their string values are equal\n- IDs with different type tags (`Id<A>` vs `Id<B>`) cannot be compared\n\n# Examples\n\n```rust\nuse finstack_quant_core::types::{CurveId, InstrumentId};\n\n// Create IDs with different type tags\nlet curve = CurveId::from(\"USD-SOFR\");\nlet bond = InstrumentId::from(\"ISIN:US912828XG60\");\n\n// Can compare IDs of the same type\nassert_eq!(curve, CurveId::from(\"USD-SOFR\"));\nassert_ne!(curve, CurveId::from(\"EUR-ESTR\"));\n\n// Cannot compare IDs of different types (compile error):\n// let _ = curve == bond;  // Error: mismatched types\n```\n\n# Thread Safety\n\n`Id<T>` is `Send + Sync` as it wraps an `Arc<str>`. Multiple threads can\nsafely share and clone IDs with minimal synchronization overhead.",
@@ -1266,6 +1345,50 @@
           "type": "string"
         }
       ]
+    },
+    "IvControls": {
+      "additionalProperties": false,
+      "description": "Search interval and paired premium replay tolerances. No defaults are inferred.",
+      "properties": {
+        "max_iterations": {
+          "description": "Positive budget of Brent updates after endpoint evaluation.",
+          "format": "uint",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_vol": {
+          "description": "Inclusive upper bound on annual volatility in model units.",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        },
+        "price_abs_tol": {
+          "description": "Absolute premium tolerance in the original price units.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "price_rel_tol": {
+          "description": "Relative tolerance as a fraction of each target premium.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "vol_tol": {
+          "description": "Positive absolute stopping tolerance in annual volatility units.",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "max_vol",
+        "vol_tol",
+        "max_iterations",
+        "price_abs_tol",
+        "price_rel_tol"
+      ],
+      "type": "object"
     },
     "LatticeMethod": {
       "description": "Binomial lattice construction for American and Bermudan equity options.\n\nSelected by `instrument_pricing_overrides.model_config.lattice_method` when\npricing under [`ModelKey::Tree`](crate::pricer::ModelKey::Tree).",
@@ -1422,6 +1545,17 @@
             }
           ],
           "description": "Explicit signed opening funding amount `B` used by carry decomposition\n(`F = B * (1 / D_f(open, H) - 1)`). Absent means unfunded (zero funding\ncost); never inferred from `base_value` or repo-curve presence."
+        },
+        "iv_controls": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IvControls"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Explicit implied-volatility inversion controls (`max_vol`, `vol_tol`,\n`max_iterations`, `price_abs_tol`, `price_rel_tol`) required by\nregistered `MetricId::ImpliedVol` on European equity options."
         },
         "theta_day_basis": {
           "anyOf": [
@@ -1706,6 +1840,14 @@
             "null"
           ]
         },
+        "steps_per_year": {
+          "description": "Explicit Monte Carlo time discretization density (steps per year) for\nstochastic-volatility Monte Carlo pricers such as Heston QE.\n\nMust be finite and strictly positive when supplied. Required explicitly\nby `EquityOption` Heston Monte Carlo (no implicit `252.0` default).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "structured_credit_pool_granularity": {
           "anyOf": [
             {
@@ -1716,6 +1858,15 @@
             }
           ],
           "description": "Pool-granularity policy for structured-credit copula default models.\n\nRequired for copula defaults. `PerName` realizes finite-pool indicators\nand `ConditionalFraction` applies each name's conditional probability.\nIgnored for other default models."
+        },
+        "substeps_per_day": {
+          "description": "Explicit positive count `m` of equal subdivisions per civil day for dated\nrates-credit lattices (`N = d * m`, ACT/365F horizon `d / 365`).\n\nWhen set, every calendar date `k` days from model origin lands on exact\nnode `k * m` without minimum-step rounding. Must be at least 1 when\nsupplied.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "tree_discount_curve_id": {
           "anyOf": [
@@ -1799,6 +1950,21 @@
         }
       ]
     },
+    "PaymentDisposition": {
+      "description": "Recorded disposition of a contractual cash leg as of valuation.",
+      "oneOf": [
+        {
+          "const": "pending",
+          "description": "The holder remains entitled to the full payment.",
+          "type": "string"
+        },
+        {
+          "const": "discharged",
+          "description": "The payment has been made or the claim has otherwise been extinguished.",
+          "type": "string"
+        }
+      ]
+    },
     "PiecewiseConstantCurve": {
       "additionalProperties": false,
       "description": "A finite, right-continuous piecewise-constant curve.",
@@ -1839,6 +2005,21 @@
         {
           "const": "conditional_fraction",
           "description": "Apply each name's conditional probability, omitting idiosyncratic dispersion.",
+          "type": "string"
+        }
+      ]
+    },
+    "Position": {
+      "description": "Position direction for futures and forwards.",
+      "oneOf": [
+        {
+          "const": "long",
+          "description": "Long position (buyer of the contract).",
+          "type": "string"
+        },
+        {
+          "const": "short",
+          "description": "Short position (seller of the contract).",
           "type": "string"
         }
       ]
@@ -2082,22 +2263,24 @@
         "spec": {
           "attributes": {},
           "base_currency": "EUR",
+          "benchmark_value_date": "2030-06-21",
           "day_count": "act_365f",
           "domestic_discount_curve_id": "USD-OIS",
           "expiry": "2030-06-21",
           "foreign_discount_curve_id": "EUR-OIS",
           "id": "FXDIG-EURUSD-CALL",
-          "notional": {
-            "amount": "1000000",
-            "currency": "EUR"
-          },
           "option_type": "call",
+          "payment_date": "2030-06-21",
           "payout_amount": {
             "amount": "1000000",
             "currency": "USD"
           },
           "payout_type": "cash_or_nothing",
+          "position": "long",
           "quote_currency": "USD",
+          "spot_basis": {
+            "type": "cash"
+          },
           "strike": 1.12,
           "vol_surface_id": "EURUSD-VOL"
         },

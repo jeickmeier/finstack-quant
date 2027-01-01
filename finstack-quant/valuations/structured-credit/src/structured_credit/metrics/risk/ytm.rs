@@ -309,13 +309,52 @@ pub fn solve_yield(
                     "structured-credit yield discount factor overflowed".into(),
                 ));
             }
-            pv.add(amt * df)?;
+            let term = amt * df;
+            if !term.is_finite() {
+                return Err(finstack_quant_core::Error::Validation(
+                    "structured-credit yield discounted cashflow overflowed".into(),
+                ));
+            }
+            pv.add(term)?;
         }
         Ok(pv.get_total()? - target_value)
     };
 
+    // Every exposed cashflow is nonnegative (`amt >= 0`, `t > 0`), so PV(y) is
+    // strictly decreasing on `(-m, +inf)`. On long-dated tranches (e.g. 30y/40y
+    // monthly RMBS under `YieldSolveConfig::standard`), `config.bracket_low`
+    // near `-m` makes `exp(-m * t_max * ln(1 + y/m))` overflow `f64`. Tighten
+    // only the lower endpoint inside `[bracket_low, bracket_high]` to an
+    // overflow-free floor `y_safe` where `PV(y_safe) >= target_value`, never
+    // widening the caller's bracket.
+    let mut t_max = 0.0_f64;
+    let mut total_pos_amt = 0.0_f64;
+    for &(t, amt) in &exposed {
+        if amt > 0.0 {
+            t_max = t_max.max(t);
+            total_pos_amt += amt;
+        }
+    }
+    if !total_pos_amt.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(
+            "structured-credit yield total future cashflows overflowed".into(),
+        ));
+    }
+    const SAFE_LOG_PV: f64 = 300.0;
+    let safe_log_df = (SAFE_LOG_PV - total_pos_amt.max(1.0).ln()).clamp(1.0, SAFE_LOG_PV);
+    let y_safe = m * (-safe_log_df / (m * t_max)).exp_m1();
+    let effective_low = if y_safe.is_finite()
+        && y_safe > config.bracket_low
+        && y_safe < config.bracket_high
+        && objective(y_safe).is_ok_and(|val| val >= 0.0)
+    {
+        y_safe
+    } else {
+        config.bracket_low
+    };
+
     let solver = BrentSolver::new(config.tolerance, config.max_iterations)?;
-    let y = solver.solve_in_bracket(objective, config.bracket_low, config.bracket_high)?;
+    let y = solver.solve_in_bracket(objective, effective_low, config.bracket_high)?;
     let residual = objective(y)?;
     let residual_tol = (target_value.abs() * 1e-6).max(1e-6);
     if !residual.is_finite() || residual.abs() > residual_tol {
@@ -361,6 +400,53 @@ mod tests {
         assert!(
             (y_a - 0.064_892_426_750_934_2).abs() < 1e-12,
             "annual ytm={y_a}"
+        );
+    }
+
+    #[test]
+    fn solve_yield_standard_config_handles_long_dated_30y_and_40y_monthly_rmbs() {
+        let settlement = date!(2025 - 01 - 01);
+        let mut flows_30y = Vec::with_capacity(360);
+        for k in 1..=360_i32 {
+            let year = 2025 + k / 12;
+            let month_idx = (k % 12) + 1;
+            let month = time::Month::try_from(u8::try_from(month_idx).expect("month 1..=12"))
+                .expect("valid month");
+            let pay_date = Date::from_calendar_date(year, month, 1).expect("valid pay date");
+            flows_30y.push((pay_date, Money::from((1_000_i64, Currency::USD))));
+        }
+
+        let std_monthly = YieldSolveConfig::standard(12, DayCount::Thirty360).expect("std monthly");
+        // Offline 60-digit analytical PV of 360 monthly $1,000 flows at 6.5% nominal monthly:
+        // 1000 * (1 - (1 + 0.065/12)^(-360)) / (0.065/12) = 158210.819537073470889658...
+        let y_30y = solve_yield(&flows_30y, settlement, 158_210.819_537_073_47, &std_monthly)
+            .expect("30y monthly RMBS yield must not overflow");
+        assert!((y_30y - 0.065).abs() < 1e-10, "30y ytm={y_30y}");
+
+        let mut flows_40y = flows_30y;
+        for k in 361..=480_i32 {
+            let year = 2025 + k / 12;
+            let month_idx = (k % 12) + 1;
+            let month = time::Month::try_from(u8::try_from(month_idx).expect("month 1..=12"))
+                .expect("valid month");
+            let pay_date = Date::from_calendar_date(year, month, 1).expect("valid pay date");
+            flows_40y.push((pay_date, Money::from((1_000_i64, Currency::USD))));
+        }
+        // Offline 60-digit analytical PV of 480 monthly $1,000 flows at -2.0% nominal monthly:
+        // 1000 * (1 - (1 - 0.02/12)^(-480)) / (-0.02/12) = 736216.061299817528346335...
+        let y_40y_neg = solve_yield(&flows_40y, settlement, 736_216.061_299_817_5, &std_monthly)
+            .expect("40y negative-yield RMBS must converge");
+        assert!(
+            (y_40y_neg - (-0.02)).abs() < 1e-10,
+            "40y negative ytm={y_40y_neg}"
+        );
+
+        // Unbracketed custom interval still fails cleanly.
+        let unbracketed = YieldSolveConfig::new(12, DayCount::Thirty360, 0.10, 0.20, 1e-10, 100)
+            .expect("narrow bracket");
+        assert!(
+            solve_yield(&flows_40y, settlement, 736_216.061_299_817_5, &unbracketed).is_err(),
+            "unbracketed target must still be rejected"
         );
     }
 }

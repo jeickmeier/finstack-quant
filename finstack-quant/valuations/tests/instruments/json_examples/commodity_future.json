@@ -2,6 +2,7 @@
   "instrument": {
     "spec": {
       "attributes": {},
+      "delivery_fulfilled": false,
       "fixing": {
         "fixing_dates": [
           "2026-12-29",
@@ -13,6 +14,7 @@
       },
       "forward_curve_id": "IRON-ORE-FORWARD",
       "id": "SGX-IRON-ORE-DEC26",
+      "mark_basis": "curve_projection",
       "terms": {
         "contracts": 10.0,
         "currency": "USD",

@@ -154,6 +154,13 @@
             "null"
           ]
         },
+        "use_rate_quote_replay": {
+          "description": "Explicit opt-in for quote-replay rate DV01 (`ShockBasis::RateQuote`) on\ncalibrated rate curves. `None` or `Some(false)` uses direct zero-rate\nshocks (`ShockBasis::DirectRate`) without auto-switching on recipe\npresence (Rec 09 Cl. 7-8).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "vol_bump_decimal": {
           "description": "Absolute volatility bump in decimal volatility (0.01 = 1 vol point).\n\nSizes every finite-difference volatility greek (vega, vanna, volga, FX\nvega). `None` uses the `valuations.sensitivities.v1` value (default\n1 vol point). Results stay reported per 1 vol point.",
           "format": "double",
@@ -1427,7 +1434,7 @@
     },
     "EquityTotalReturnSwap": {
       "additionalProperties": false,
-      "description": "Equity total-return swap exchanging price and net dividend return against\nfloating-rate financing plus a contractual spread.\n\nSeasoned trades require the observed level at the current period start in\n`past_fixings`, except that `initial_level` may anchor the first period.\n\n# Construction\n\n```\nuse finstack_quant_core::dates::{BusinessDayConvention, StubKind, Tenor};\nuse finstack_quant_core::{\n    currency::Currency, dates::DayCount, money::Money, types::InstrumentId,\n};\nuse finstack_quant_cashflows::builder::{ScheduleParams};\nuse finstack_quant_valuations_core::instruments::{FinancingLegSpec, PayReceive};\nuse finstack_quant_valuations_equity::EquityUnderlyingParams;\nuse finstack_quant_core::types::Attributes;\nuse finstack_quant_valuations_equity::equity_trs::{EquityTotalReturnSwap, TrsDividendSettlement};\nuse finstack_quant_valuations_core::instruments::TrsScheduleSpec;\nuse rust_decimal::Decimal;\nuse time::macros::date;\n\n# fn main() -> finstack_quant_core::Result<()> {\nlet trs = EquityTotalReturnSwap::builder()\n    .id(InstrumentId::new(\"SPX-TRS\"))\n    .notional(Money::from((10_000_000_i64, Currency::USD)))\n    .underlying(\n        EquityUnderlyingParams::new(\"SPX\", \"SPX-SPOT\", Currency::USD)\n            .with_div_yield_id(\"SPX-DIV\"),\n    )\n    .financing_leg(FinancingLegSpec::new(\n        \"USD-OIS\",\n        \"USD-SOFR-3M\",\n        Decimal::from(50),\n        DayCount::Act360,\n        finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,\n    ))\n    .schedule(TrsScheduleSpec::from_params(\n        date!(2026 - 01 - 02),\n        date!(2027 - 01 - 02),\n        ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {\n            frequency: Tenor::quarterly(),\n            day_count: DayCount::Act360,\n            business_day_convention: BusinessDayConvention::ModifiedFollowing,\n            calendar_id: Some(\"weekends_only\".into()),\n            stub: StubKind::ShortFront,\n            grid: finstack_quant_core::dates::GridMode::Natural,\n            payment_lag_days: 0,\n            adjust_accrual_dates: false,\n        }).expect(\"valid schedule conventions\"),\n    ))\n    .side(PayReceive::Receive)\n    .dividend_settlement(TrsDividendSettlement::OnDividendDate)\n    .initial_level_opt(None)\n    .attributes(Attributes::new())\n    .build()?;\nassert_eq!(trs.notional.currency(), Currency::USD);\n# Ok(())\n# }\n```",
+      "description": "Equity total-return swap exchanging price and net dividend return against\nfloating-rate financing plus a contractual spread.\n\nSeasoned trades require the observed level at the current period start in\n`past_fixings`, except that `initial_level` may anchor the first period.\n\n# Construction\n\n```\nuse finstack_quant_core::dates::{BusinessDayConvention, StubKind, Tenor};\nuse finstack_quant_core::{\n    currency::Currency, dates::DayCount, money::Money, types::InstrumentId,\n};\nuse finstack_quant_cashflows::builder::{ScheduleParams};\nuse finstack_quant_valuations_core::instruments::{FinancingLegSpec, PayReceive};\nuse finstack_quant_valuations_equity::EquityUnderlyingParams;\nuse finstack_quant_core::types::Attributes;\nuse finstack_quant_valuations_equity::equity_trs::{EquityTotalReturnSwap, TrsDividendSettlement};\nuse finstack_quant_valuations_core::instruments::TrsScheduleSpec;\nuse rust_decimal::Decimal;\nuse time::macros::date;\n\n# fn main() -> finstack_quant_core::Result<()> {\nlet trs = EquityTotalReturnSwap::builder()\n    .id(InstrumentId::new(\"SPX-TRS\"))\n    .notional(Money::from((10_000_000_i64, Currency::USD)))\n    .underlying(\n        EquityUnderlyingParams::new(\"SPX\", \"SPX-SPOT\", Currency::USD)\n            .with_div_yield_id(\"SPX-DIV\"),\n    )\n    .financing_leg(FinancingLegSpec::new(\n        \"USD-OIS\",\n        \"USD-SOFR-3M\",\n        \"USD-SOFR-3M\",\n        2,\n        Decimal::from(50),\n        DayCount::Act360,\n        finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,\n    ))\n    .schedule(TrsScheduleSpec::from_params(\n        date!(2026 - 01 - 02),\n        date!(2027 - 01 - 02),\n        ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {\n            frequency: Tenor::quarterly(),\n            day_count: DayCount::Act360,\n            business_day_convention: BusinessDayConvention::ModifiedFollowing,\n            calendar_id: Some(\"weekends_only\".into()),\n            stub: StubKind::ShortFront,\n            grid: finstack_quant_core::dates::GridMode::Natural,\n            payment_lag_days: 0,\n            adjust_accrual_dates: false,\n        }).expect(\"valid schedule conventions\"),\n    ))\n    .side(PayReceive::Receive)\n    .dividend_settlement(TrsDividendSettlement::OnDividendDate)\n    .initial_level_opt(None)\n    .attributes(Attributes::new())\n    .build()?;\nassert_eq!(trs.notional.currency(), Currency::USD);\n# Ok(())\n# }\n```",
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
@@ -1446,7 +1453,7 @@
           "description": "Optional separate equity carry curve ID (defaults to `financing_leg.discount_curve_id` when unset)."
         },
         "discrete_dividends": {
-          "description": "Optional explicit discrete cash dividend events for the underlying.\n\nBoth `underlying.div_yield_id` (if set) and `discrete_dividends` are\napplied independently without suppressing either source.",
+          "description": "Optional explicit discrete cash dividend events for the underlying.\n\nMutually exclusive with `underlying.div_yield_id`: validation rejects\nsetting both simultaneously.",
           "items": {
             "$ref": "#/$defs/DividendEvent"
           },
@@ -1602,6 +1609,15 @@
           "$ref": "#/$defs/Id",
           "description": "Forward curve identifier (e.g., USD-SOFR-3M)"
         },
+        "index_id": {
+          "$ref": "#/$defs/Id",
+          "description": "Contractual financing index identifier used for reset-lag and fixing lookup."
+        },
+        "reset_lag_days": {
+          "description": "Contractual business-day reset lag prior to accrual start (non-negative).",
+          "format": "int32",
+          "type": "integer"
+        },
         "spread_bp": {
           "$ref": "#/$defs/DecimalWire",
           "description": "Spread in basis points over the floating rate (e.g., 50 = 50bp = 0.5%)"
@@ -1610,6 +1626,8 @@
       "required": [
         "discount_curve_id",
         "forward_curve_id",
+        "index_id",
+        "reset_lag_days",
         "spread_bp",
         "day_count",
         "compounding"
@@ -1819,6 +1837,50 @@
         }
       ]
     },
+    "IvControls": {
+      "additionalProperties": false,
+      "description": "Search interval and paired premium replay tolerances. No defaults are inferred.",
+      "properties": {
+        "max_iterations": {
+          "description": "Positive budget of Brent updates after endpoint evaluation.",
+          "format": "uint",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_vol": {
+          "description": "Inclusive upper bound on annual volatility in model units.",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        },
+        "price_abs_tol": {
+          "description": "Absolute premium tolerance in the original price units.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "price_rel_tol": {
+          "description": "Relative tolerance as a fraction of each target premium.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "vol_tol": {
+          "description": "Positive absolute stopping tolerance in annual volatility units.",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "max_vol",
+        "vol_tol",
+        "max_iterations",
+        "price_abs_tol",
+        "price_rel_tol"
+      ],
+      "type": "object"
+    },
     "LatticeMethod": {
       "description": "Binomial lattice construction for American and Bermudan equity options.\n\nSelected by `instrument_pricing_overrides.model_config.lattice_method` when\npricing under [`ModelKey::Tree`](crate::pricer::ModelKey::Tree).",
       "oneOf": [
@@ -2026,6 +2088,17 @@
             }
           ],
           "description": "Explicit signed opening funding amount `B` used by carry decomposition\n(`F = B * (1 / D_f(open, H) - 1)`). Absent means unfunded (zero funding\ncost); never inferred from `base_value` or repo-curve presence."
+        },
+        "iv_controls": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IvControls"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Explicit implied-volatility inversion controls (`max_vol`, `vol_tol`,\n`max_iterations`, `price_abs_tol`, `price_rel_tol`) required by\nregistered `MetricId::ImpliedVol` on European equity options."
         },
         "theta_day_basis": {
           "anyOf": [
@@ -2310,6 +2383,14 @@
             "null"
           ]
         },
+        "steps_per_year": {
+          "description": "Explicit Monte Carlo time discretization density (steps per year) for\nstochastic-volatility Monte Carlo pricers such as Heston QE.\n\nMust be finite and strictly positive when supplied. Required explicitly\nby `EquityOption` Heston Monte Carlo (no implicit `252.0` default).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "structured_credit_pool_granularity": {
           "anyOf": [
             {
@@ -2320,6 +2401,15 @@
             }
           ],
           "description": "Pool-granularity policy for structured-credit copula default models.\n\nRequired for copula defaults. `PerName` realizes finite-pool indicators\nand `ConditionalFraction` applies each name's conditional probability.\nIgnored for other default models."
+        },
+        "substeps_per_day": {
+          "description": "Explicit positive count `m` of equal subdivisions per civil day for dated\nrates-credit lattices (`N = d * m`, ACT/365F horizon `d / 365`).\n\nWhen set, every calendar date `k` days from model origin lands on exact\nnode `k * m` without minimum-step rounding. Must be at least 1 when\nsupplied.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "tree_discount_curve_id": {
           "anyOf": [
@@ -3003,6 +3093,8 @@
             "day_count": "act_360",
             "discount_curve_id": "USD-OIS",
             "forward_curve_id": "USD-SOFR-3M",
+            "index_id": "USD-SOFR-3M",
+            "reset_lag_days": 2,
             "spread_bp": "75"
           },
           "id": "TRS-SPX-1Y",

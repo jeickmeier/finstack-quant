@@ -4,16 +4,20 @@
       "attributes": {},
       "base_calendar_id": "target2",
       "base_currency": "EUR",
+      "contract_rate": 1.1,
       "id": "EURUSD",
       "notional": {
         "amount": "1000000",
         "currency": "EUR"
       },
+      "position": "long",
       "quote_calendar_id": "usny",
       "quote_currency": "USD",
       "quoted_spot": 1.1,
-      "settlement_date": null,
-      "settlement_days": 2
+      "settlement_date": "2025-01-17",
+      "spot_basis": {
+        "type": "cash"
+      }
     },
     "type": "fx_spot"
   },

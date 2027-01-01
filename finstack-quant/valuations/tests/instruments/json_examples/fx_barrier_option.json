@@ -20,8 +20,14 @@
         "currency": "EUR"
       },
       "option_type": "call",
+      "payment_date": "2024-12-20",
+      "position": "long",
       "quote_currency": "USD",
       "rebate": null,
+      "settlement_type": "cash",
+      "spot_basis": {
+        "type": "cash"
+      },
       "strike": 1.1,
       "vol_surface_id": "EURUSD-VOL"
     },

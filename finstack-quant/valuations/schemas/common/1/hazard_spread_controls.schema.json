@@ -1,0 +1,52 @@
+{
+  "$id": "https://finstack_quant.dev/schemas/common/1/hazard_spread_controls.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Explicit additive hazard-shift bracket, solver tolerance, iteration limit and dirty-price residual gate for convertible implied hazard spread.",
+  "examples": [
+    {
+      "lower_shift": -0.02,
+      "max_iters": 100,
+      "residual_tol": 1e-6,
+      "solver_tol": 1e-10,
+      "upper_shift": 0.5
+    }
+  ],
+  "properties": {
+    "lower_shift": {
+      "description": "Lower bound of the signed annual intensity shift (decimal, on the hazard\ncurve's native clock). Must keep all shifted intensities non-negative.",
+      "format": "double",
+      "type": "number"
+    },
+    "max_iters": {
+      "description": "Maximum Brent solver iterations.",
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "residual_tol": {
+      "description": "Positive dirty-price residual tolerance in native bond currency.",
+      "format": "double",
+      "type": "number"
+    },
+    "solver_tol": {
+      "description": "Positive root-finder coordinate tolerance in decimal annual intensity.",
+      "format": "double",
+      "type": "number"
+    },
+    "upper_shift": {
+      "description": "Upper bound of the signed annual intensity shift (decimal, on the hazard\ncurve's native clock). Must exceed `lower_shift`.",
+      "format": "double",
+      "type": "number"
+    }
+  },
+  "required": [
+    "lower_shift",
+    "upper_shift",
+    "solver_tol",
+    "max_iters",
+    "residual_tol"
+  ],
+  "title": "HazardSpreadControls",
+  "type": "object"
+}

@@ -133,7 +133,6 @@ def _breakeven(args: tuple[dict, MarketContext, str, str], target: str) -> Valua
         ("bond_future", "ytm", "dv01", "basis_points", -842.0758055618904, 0, 0),
         # Contract sizes and relative quote shocks, in the reported units.
         ("equity", "price", "delta", "price_points", 100, 0, 0),
-        ("commodity_future", "price", "delta", "price_points", 1000, 0, 0),
         # 1450-day ACT/360, 15bp spread, 5300 reference spot.
         (
             "equity_total_return_future",
@@ -144,7 +143,6 @@ def _breakeven(args: tuple[dict, MarketContext, str, str], target: str) -> Valua
             -22.083333333333,
             0.02195071443363015,
         ),
-        ("fx_future", "fx", "fx01", "percent", 5500, 0, 0),
         ("fx_spot", "fx", "fx01", "percent", 11000, 0, 0),
         ("ndf", "fx", "fx01", "percent", 13293.554559128323, 0, 0),
         ("volatility_index_future", "vol_index", "delta_vol", "index_points", 4651.162790697675, 0, 0),
@@ -242,3 +240,9 @@ def test_fixed_vol_index_price_rejects_zero_sensitivity_even_at_zero_carry() -> 
 def test_unavailable_sensitivity_names_the_missing_risk() -> None:
     with pytest.raises(ValueError, match="Metric 'delta' is not applicable"):
         _breakeven(pricing_inputs("fx_spot"), "price")
+
+
+@pytest.mark.parametrize(("kind", "target"), [("commodity_future", "price"), ("fx_future", "fx")])
+def test_live_futures_reject_carry_and_linear_breakeven(kind: str, target: str) -> None:
+    with pytest.raises(ValueError, match="complete contractual cashflow schedule is unavailable"):
+        _breakeven(pricing_inputs(kind), target)

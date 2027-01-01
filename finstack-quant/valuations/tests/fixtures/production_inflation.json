@@ -31,7 +31,8 @@
         "interpolation": "linear",
         "base_cpi": 300,
         "attributes": {},
-        "business_day_convention": "modified_following"
+        "business_day_convention": "modified_following",
+        "calendar_id": "usny"
       }
     }
   },

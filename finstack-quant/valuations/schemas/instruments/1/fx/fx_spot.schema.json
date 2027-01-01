@@ -154,6 +154,13 @@
             "null"
           ]
         },
+        "use_rate_quote_replay": {
+          "description": "Explicit opt-in for quote-replay rate DV01 (`ShockBasis::RateQuote`) on\ncalibrated rate curves. `None` or `Some(false)` uses direct zero-rate\nshocks (`ShockBasis::DirectRate`) without auto-switching on recipe\npresence (Rec 09 Cl. 7-8).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "vol_bump_decimal": {
           "description": "Absolute volatility bump in decimal volatility (0.01 = 1 vol point).\n\nSizes every finite-difference volatility greek (vega, vanna, volga, FX\nvega). `None` uses the `valuations.sensitivities.v1` value (default\n1 vol point). Results stay reported per 1 vol point.",
           "format": "double",
@@ -1058,12 +1065,12 @@
     },
     "FxSpot": {
       "additionalProperties": false,
-      "description": "FX Spot instrument (1 unit of `base` priced in `quote`).\n\nRepresents the spot exchange rate between two currencies following\nstandard market quoting conventions (base/quote or CCY1/CCY2).\n\n# Quote Convention\n\nThe rate is interpreted as: **1 unit of base = rate units of quote**\n\nFor example, if `base = EUR`, `quote = USD`, and `quoted_spot = 1.10`:\n- 1 EUR = 1.10 USD\n- This is the \"EUR/USD\" rate\n\n# Settlement\n\nAn explicit `settlement_date` is the actual value date, used as given.\nOtherwise the settlement date is `as_of` plus `settlement_days` business\ndays on the joint base/quote calendar, and both the lag and both\ncalendars are required: there is no pair lag table, implicit `usny` or\nweekends-only fallback (record CORE-CONVENTIONS-011 #5, #6).\n\nSee module-level documentation for comprehensive FX quoting conventions.",
+      "description": "Booked deliverable FX Spot exchange of fixed base and quote cash amounts on\na fixed contractual value date.",
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
           "default": {},
-          "description": "Attributes for scenario selection and tagging"
+          "description": "Attributes for scenario selection and tagging."
         },
         "base_calendar_id": {
           "anyOf": [
@@ -1074,11 +1081,16 @@
               "type": "null"
             }
           ],
-          "description": "Optional base currency calendar for joint calendar settlement adjustment.\n\nPer market convention, FX settlement uses the joint calendar of both currencies.\nA date is a good business day only if it's valid in both calendars."
+          "description": "Optional base currency calendar metadata."
         },
         "base_currency": {
           "$ref": "#/$defs/Currency",
-          "description": "Base currency (the currency being priced)"
+          "description": "Base currency (numerator of the pair and notional currency)."
+        },
+        "contract_rate": {
+          "description": "Booked outright contract rate (quote per base, strictly positive finite).",
+          "format": "double",
+          "type": "number"
         },
         "domestic_discount_curve_id": {
           "anyOf": [
@@ -1089,11 +1101,22 @@
               "type": "null"
             }
           ],
-          "description": "Optional quote-currency discount curve for PV-ing the settlement\ncashflow. When absent the settlement amount is reported undiscounted\n(a 1–2 day effect for standard spot lags)."
+          "description": "Optional quote-currency discount curve for PV-ing the quote leg and spot bridge."
+        },
+        "foreign_discount_curve_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional base-currency discount curve for PV-ing the base leg and spot bridge."
         },
         "id": {
           "$ref": "#/$defs/Id",
-          "description": "Unique identifier for the FX pair"
+          "description": "Unique identifier for the FX spot trade."
         },
         "instrument_pricing_overrides": {
           "$ref": "#/$defs/InstrumentPricingOverrides",
@@ -1105,7 +1128,34 @@
         },
         "notional": {
           "$ref": "#/$defs/Money",
-          "description": "Notional amount in base currency."
+          "description": "Positive base-currency notional amount."
+        },
+        "payment_status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PaymentDisposition"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Explicit settlement disposition on or after `settlement_date`.\n\nOrdinary clean-close valuation (`None`) excludes same-day cash. Set\n`Some(PaymentDisposition::Pending)` for an explicitly entitled same-day cut."
+        },
+        "position": {
+          "$ref": "#/$defs/Position",
+          "default": "long",
+          "description": "Holder side (`long` receives base / pays quote; `short` pays base / receives quote)."
+        },
+        "quote_amount": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional explicitly rounded booked quote-currency leg magnitude (positive, in `quote_currency`).\n\nWhen omitted, the quote leg magnitude is materialized from `notional * contract_rate`."
         },
         "quote_calendar_id": {
           "anyOf": [
@@ -1116,14 +1166,14 @@
               "type": "null"
             }
           ],
-          "description": "Optional quote currency calendar for joint calendar settlement adjustment.\n\nPer market convention, FX settlement uses the joint calendar of both currencies.\nA date is a good business day only if it's valid in both calendars."
+          "description": "Optional quote currency calendar metadata."
         },
         "quote_currency": {
           "$ref": "#/$defs/Currency",
-          "description": "Quote currency (the currency used for pricing)"
+          "description": "Quote currency (denominator of the pair and PV currency)."
         },
         "quoted_spot": {
-          "description": "Optional quoted FX spot rate (quote per base); `None` reads the FxMatrix.",
+          "description": "Optional market FX spot override (quote per base); `None` reads `FxMatrix`.",
           "format": "double",
           "type": [
             "number",
@@ -1135,34 +1185,64 @@
           "description": "Scenario-only pricing adjustments."
         },
         "settlement_date": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/DateWire"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Actual settlement (value) date, used as given; when set,\n`settlement_days` is ignored."
+          "$ref": "#/$defs/DateWire",
+          "description": "Fixed contractual settlement (value) date, preserved across reprices."
         },
-        "settlement_days": {
-          "description": "Contractual spot lag in business days on the joint calendar, required\nwhen `settlement_date` is not provided.",
-          "format": "uint32",
-          "minimum": 0,
-          "type": [
-            "integer",
-            "null"
-          ]
+        "spot_basis": {
+          "$ref": "#/$defs/FxSpotBasis",
+          "default": {
+            "type": "cash"
+          },
+          "description": "Value-date basis of the selected active FX spot quote."
         }
       },
       "required": [
         "id",
         "base_currency",
         "quote_currency",
-        "notional"
+        "settlement_date",
+        "notional",
+        "contract_rate"
       ],
       "type": "object"
+    },
+    "FxSpotBasis": {
+      "description": "Value-date basis of the selected ordered FX quote.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The selected quote is cash FX at the valuation date.",
+          "properties": {
+            "type": {
+              "const": "cash",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The selected outright is quoted for a stated value date.",
+          "properties": {
+            "date": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Fixed value date of the spot quote."
+            },
+            "type": {
+              "const": "value_date",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "date"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "Id": {
       "description": "A phantom-typed identifier that prevents mixing different kinds of IDs.\n\nThis type wraps a string identifier with a phantom type parameter to ensure\ntype safety at compile time. Different `Id<T>` types with different `T`\ncannot be compared or mixed accidentally, preventing entire classes of bugs.\n\n# Type Parameters\n\n* `T` - Phantom type tag that distinguishes this ID from IDs with different tags\n\n# Invariants\n\n- Storage uses `Arc<str>` for efficient cloning\n- The phantom marker has zero size and runtime cost\n- Two `Id<T>` values are equal if their string values are equal\n- IDs with different type tags (`Id<A>` vs `Id<B>`) cannot be compared\n\n# Examples\n\n```rust\nuse finstack_quant_core::types::{CurveId, InstrumentId};\n\n// Create IDs with different type tags\nlet curve = CurveId::from(\"USD-SOFR\");\nlet bond = InstrumentId::from(\"ISIN:US912828XG60\");\n\n// Can compare IDs of the same type\nassert_eq!(curve, CurveId::from(\"USD-SOFR\"));\nassert_ne!(curve, CurveId::from(\"EUR-ESTR\"));\n\n// Cannot compare IDs of different types (compile error):\n// let _ = curve == bond;  // Error: mismatched types\n```\n\n# Thread Safety\n\n`Id<T>` is `Send + Sync` as it wraps an `Arc<str>`. Multiple threads can\nsafely share and clone IDs with minimal synchronization overhead.",
@@ -1192,6 +1272,50 @@
           "type": "string"
         }
       ]
+    },
+    "IvControls": {
+      "additionalProperties": false,
+      "description": "Search interval and paired premium replay tolerances. No defaults are inferred.",
+      "properties": {
+        "max_iterations": {
+          "description": "Positive budget of Brent updates after endpoint evaluation.",
+          "format": "uint",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_vol": {
+          "description": "Inclusive upper bound on annual volatility in model units.",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        },
+        "price_abs_tol": {
+          "description": "Absolute premium tolerance in the original price units.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "price_rel_tol": {
+          "description": "Relative tolerance as a fraction of each target premium.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "vol_tol": {
+          "description": "Positive absolute stopping tolerance in annual volatility units.",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "max_vol",
+        "vol_tol",
+        "max_iterations",
+        "price_abs_tol",
+        "price_rel_tol"
+      ],
+      "type": "object"
     },
     "LatticeMethod": {
       "description": "Binomial lattice construction for American and Bermudan equity options.\n\nSelected by `instrument_pricing_overrides.model_config.lattice_method` when\npricing under [`ModelKey::Tree`](crate::pricer::ModelKey::Tree).",
@@ -1348,6 +1472,17 @@
             }
           ],
           "description": "Explicit signed opening funding amount `B` used by carry decomposition\n(`F = B * (1 / D_f(open, H) - 1)`). Absent means unfunded (zero funding\ncost); never inferred from `base_value` or repo-curve presence."
+        },
+        "iv_controls": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IvControls"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Explicit implied-volatility inversion controls (`max_vol`, `vol_tol`,\n`max_iterations`, `price_abs_tol`, `price_rel_tol`) required by\nregistered `MetricId::ImpliedVol` on European equity options."
         },
         "theta_day_basis": {
           "anyOf": [
@@ -1632,6 +1767,14 @@
             "null"
           ]
         },
+        "steps_per_year": {
+          "description": "Explicit Monte Carlo time discretization density (steps per year) for\nstochastic-volatility Monte Carlo pricers such as Heston QE.\n\nMust be finite and strictly positive when supplied. Required explicitly\nby `EquityOption` Heston Monte Carlo (no implicit `252.0` default).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "structured_credit_pool_granularity": {
           "anyOf": [
             {
@@ -1642,6 +1785,15 @@
             }
           ],
           "description": "Pool-granularity policy for structured-credit copula default models.\n\nRequired for copula defaults. `PerName` realizes finite-pool indicators\nand `ConditionalFraction` applies each name's conditional probability.\nIgnored for other default models."
+        },
+        "substeps_per_day": {
+          "description": "Explicit positive count `m` of equal subdivisions per civil day for dated\nrates-credit lattices (`N = d * m`, ACT/365F horizon `d / 365`).\n\nWhen set, every calendar date `k` days from model origin lands on exact\nnode `k * m` without minimum-step rounding. Must be at least 1 when\nsupplied.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "tree_discount_curve_id": {
           "anyOf": [
@@ -1710,6 +1862,21 @@
       ],
       "type": "object"
     },
+    "PaymentDisposition": {
+      "description": "Recorded disposition of a contractual cash leg as of valuation.",
+      "oneOf": [
+        {
+          "const": "pending",
+          "description": "The holder remains entitled to the full payment.",
+          "type": "string"
+        },
+        {
+          "const": "discharged",
+          "description": "The payment has been made or the claim has otherwise been extinguished.",
+          "type": "string"
+        }
+      ]
+    },
     "PiecewiseConstantCurve": {
       "additionalProperties": false,
       "description": "A finite, right-continuous piecewise-constant curve.",
@@ -1750,6 +1917,21 @@
         {
           "const": "conditional_fraction",
           "description": "Apply each name's conditional probability, omitting idiosyncratic dispersion.",
+          "type": "string"
+        }
+      ]
+    },
+    "Position": {
+      "description": "Position direction for futures and forwards.",
+      "oneOf": [
+        {
+          "const": "long",
+          "description": "Long position (buyer of the contract).",
+          "type": "string"
+        },
+        {
+          "const": "short",
+          "description": "Short position (seller of the contract).",
           "type": "string"
         }
       ]
@@ -1994,16 +2176,20 @@
           "attributes": {},
           "base_calendar_id": "target2",
           "base_currency": "EUR",
+          "contract_rate": 1.1,
           "id": "EURUSD",
           "notional": {
             "amount": "1000000",
             "currency": "EUR"
           },
+          "position": "long",
           "quote_calendar_id": "usny",
           "quote_currency": "USD",
           "quoted_spot": 1.1,
-          "settlement_date": null,
-          "settlement_days": 2
+          "settlement_date": "2025-01-17",
+          "spot_basis": {
+            "type": "cash"
+          }
         },
         "type": "fx_spot"
       },

@@ -52,11 +52,16 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
         BondBreakevenLadder, BondQuoteSet, BondWorkoutLadder,
     };
     use crate::instruments::fixed_income::bond_future::BondFutureBasis;
-    use crate::instruments::fixed_income::convertible::{ConvertibleGreeks, ConvertibleSpotLadder};
+    use crate::instruments::fixed_income::convertible::{
+        ConvertibleGreeks, ConvertibleSpotLadder, HazardSpreadControls,
+        IvControls as ConvertibleIvControls,
+    };
+    use crate::instruments::fixed_income::mbs_passthrough::McOasSolverControls;
     use crate::instruments::fixed_income::structured_credit::{
-        BorrowingBaseReport, CreditModelConfig, EquityMetrics, OasConfig, OasResult, PoolAccounts,
-        PoolReport, PoolStats, ScenarioGrid, ScenarioTable, SimulationDiagnostics, SimulationRun,
-        StandardDealFamily, StandardDealParams, TrancheCashflows, TrancheMetrics,
+        BorrowingBaseReport, BreakevenCdrConfig, CreditModelConfig, EquityMetrics, OasConfig,
+        OasResult, PoolAccounts, PoolReport, PoolStats, ScenarioGrid, ScenarioTable,
+        SimulationDiagnostics, SimulationRun, StandardDealFamily, StandardDealParams,
+        TrancheCashflows, TrancheMetrics,
     };
     use crate::instruments::fx::fx_forward::FxForwardTradeDateParams;
     use crate::instruments::fx::fx_option::FxOptionParams;
@@ -66,6 +71,7 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
     use crate::instruments::rates::cap_floor::CapFloorParams;
     use crate::instruments::rates::cms_swap::CmsSwapScheduleParams;
     use crate::instruments::rates::irs::ConventionSwapParams;
+    use crate::instruments::rates::repo::{OvernightRepoParams, TermRepoParams};
     use crate::instruments::rates::swaption::BermudanSwaptionParams;
     use crate::market::conventions::{
         CdsConventionSpec, InflationSwapConventions, IrFutureConventions, RateIndexConventions,
@@ -812,6 +818,54 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
         )
         .with_kind(SchemaKind::Component)
         .with_examples(examples::ir_future_conventions),
+        finstack_quant_core::schema_artifact!(
+            McOasSolverControls,
+            "common",
+            "mc_oas_solver_controls",
+            Input,
+            "Explicit bracket, coordinate tolerance, iteration limit and repricing residual gate for MBS OAS and frozen-strip Z-spread root finding."
+        )
+        .with_examples(examples::mc_oas_solver_controls),
+        finstack_quant_core::schema_artifact!(
+            ConvertibleIvControls,
+            "common",
+            "convertible_iv_controls",
+            Input,
+            "Explicit volatility bracket, solver tolerance, iteration limit and dirty-price residual gate for convertible implied-volatility inversion."
+        )
+        .with_examples(examples::convertible_iv_controls),
+        finstack_quant_core::schema_artifact!(
+            HazardSpreadControls,
+            "common",
+            "hazard_spread_controls",
+            Input,
+            "Explicit additive hazard-shift bracket, solver tolerance, iteration limit and dirty-price residual gate for convertible implied hazard spread."
+        )
+        .with_examples(examples::hazard_spread_controls),
+        finstack_quant_core::schema_artifact!(
+            BreakevenCdrConfig,
+            "common",
+            "breakeven_cdr_config",
+            Input,
+            "Explicit loss threshold, CDR bracket, tolerance and iteration budget for structured-credit tranche break-even CDR."
+        )
+        .with_examples(examples::breakeven_cdr_config),
+        finstack_quant_core::schema_artifact!(
+            OvernightRepoParams,
+            "common",
+            "overnight_repo_params",
+            Input,
+            "Explicit contractual inputs for an overnight repurchase agreement."
+        )
+        .with_examples(examples::overnight_repo_params),
+        finstack_quant_core::schema_artifact!(
+            TermRepoParams,
+            "common",
+            "term_repo_params",
+            Input,
+            "Explicit contractual inputs for a term repurchase agreement."
+        )
+        .with_examples(examples::term_repo_params),
     ];
 
     artifacts.extend(instrument_registry().iter().map(|entry| entry.artifact));

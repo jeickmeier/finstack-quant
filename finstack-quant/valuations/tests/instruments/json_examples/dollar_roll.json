@@ -11,11 +11,71 @@
           "dollar_roll"
         ]
       },
+      "back_delivery_state": {
+        "status": "open"
+      },
+      "back_generic_assumptions": {
+        "guarantee_fee_bp": 25.0,
+        "issue_date": "2026-04-01",
+        "issue_loan_age_months": 0,
+        "maturity": "2056-04-01",
+        "payment_rule": {
+          "business_day_convention": "following",
+          "calendar_id": "usny",
+          "month_offset": 1,
+          "payment_day": {
+            "exact_day": 25
+          }
+        },
+        "pool_factor": 1.0,
+        "prepayment_response": {
+          "mode": "responsive",
+          "proxy_tenor_months": 120,
+          "sensitivity": 69.31471805599453
+        },
+        "prepayment_spec": {
+          "curve": "psa",
+          "speed_multiplier": 1.0
+        },
+        "servicing_fee_bp": 25.0,
+        "wac": 0.045,
+        "wam_months": 360
+      },
       "back_price": 98.0,
       "back_settlement_month": 4,
       "back_settlement_year": 2026,
       "coupon": 0.04,
       "discount_curve_id": "USD-OIS",
+      "front_delivery_state": {
+        "status": "open"
+      },
+      "front_generic_assumptions": {
+        "guarantee_fee_bp": 25.0,
+        "issue_date": "2026-03-01",
+        "issue_loan_age_months": 0,
+        "maturity": "2056-03-01",
+        "payment_rule": {
+          "business_day_convention": "following",
+          "calendar_id": "usny",
+          "month_offset": 1,
+          "payment_day": {
+            "exact_day": 25
+          }
+        },
+        "pool_factor": 1.0,
+        "prepayment_response": {
+          "mode": "responsive",
+          "proxy_tenor_months": 120,
+          "sensitivity": 69.31471805599453
+        },
+        "prepayment_spec": {
+          "curve": "psa",
+          "speed_multiplier": 1.0
+        },
+        "servicing_fee_bp": 25.0,
+        "wac": 0.045,
+        "wam_months": 360
+      },
       "front_price": 98.5,
       "front_settlement_month": 3,
       "front_settlement_year": 2026,

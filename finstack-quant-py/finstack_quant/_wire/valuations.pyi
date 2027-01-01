@@ -53,6 +53,8 @@ from finstack_quant._wire._common import (
     AblBalanceUpdate as AblBalanceUpdate,
     AblCollateralCategory as AblCollateralCategory,
     AblReserve as AblReserve,
+    ActiveBindingNamespace as ActiveBindingNamespace,
+    ActiveMarketBinding as ActiveMarketBinding,
     AdvanceRate as AdvanceRate,
     AdvancingPolicy as AdvancingPolicy,
     AfcSpec as AfcSpec,
@@ -64,6 +66,7 @@ from finstack_quant._wire._common import (
     AmortizationEvent as AmortizationEvent,
     AmortizationSpec as AmortizationSpec,
     AntiDilutionPolicy as AntiDilutionPolicy,
+    AsianMcEstimator as AsianMcEstimator,
     AsianOption as AsianOption,
     AssetBackedFacility as AssetBackedFacility,
     AssetDynamics as AssetDynamics,
@@ -78,6 +81,7 @@ from finstack_quant._wire._common import (
     BarrierCrossing as BarrierCrossing,
     BarrierDirection as BarrierDirection,
     BarrierOption as BarrierOption,
+    BarrierPdeConfig as BarrierPdeConfig,
     BarrierType as BarrierType,
     BasisSwap as BasisSwap,
     Basket as Basket,
@@ -159,12 +163,17 @@ from finstack_quant._wire._common import (
     CommodityForward as CommodityForward,
     CommodityFuture as CommodityFuture,
     CommodityFutureFixing as CommodityFutureFixing,
+    CommodityFutureMarkBasis as CommodityFutureMarkBasis,
     CommodityFutureOption as CommodityFutureOption,
+    CommodityMcParams as CommodityMcParams,
     CommoditySpotOption as CommoditySpotOption,
     CommoditySpotOptionExercise as CommoditySpotOptionExercise,
+    CommoditySpreadObservedFixing as CommoditySpreadObservedFixing,
     CommoditySpreadOption as CommoditySpreadOption,
     CommoditySwap as CommoditySwap,
     CommoditySwaption as CommoditySwaption,
+    CommoditySwaptionExercise as CommoditySwaptionExercise,
+    CommoditySwaptionSettlement as CommoditySwaptionSettlement,
     CompositeExposureReport as CompositeExposureReport,
     CompositeInstrument as CompositeInstrument,
     CompositeLegSpec as CompositeLegSpec,
@@ -255,6 +264,7 @@ from finstack_quant._wire._common import (
     Expr as Expr,
     ExprNode as ExprNode,
     FactorDescriptor as FactorDescriptor,
+    FactorVintage as FactorVintage,
     FeeStep as FeeStep,
     FeeTier as FeeTier,
     FiIndexTotalReturnSwap as FiIndexTotalReturnSwap,
@@ -262,6 +272,7 @@ from finstack_quant._wire._common import (
     FinancingLegSpec as FinancingLegSpec,
     FixedCouponSpec as FixedCouponSpec,
     FixedLegSpec as FixedLegSpec,
+    FlatCarryPolicy as FlatCarryPolicy,
     FloatLegSpec as FloatLegSpec,
     FloatingCouponSpec as FloatingCouponSpec,
     FloatingLegCompounding as FloatingLegCompounding,
@@ -280,16 +291,19 @@ from finstack_quant._wire._common import (
     FutureOptionPremiumStyle as FutureOptionPremiumStyle,
     FutureOptionSettlement as FutureOptionSettlement,
     FutureOptionTerms as FutureOptionTerms,
+    FxBarrierObservation as FxBarrierObservation,
     FxBarrierOption as FxBarrierOption,
     FxConversionPolicy as FxConversionPolicy,
     FxDeltaConvention as FxDeltaConvention,
     FxDigitalOption as FxDigitalOption,
     FxForward as FxForward,
     FxFuture as FxFuture,
+    FxFutureMarkSource as FxFutureMarkSource,
     FxFutureOption as FxFutureOption,
     FxOption as FxOption,
     FxOptionDelivery as FxOptionDelivery,
     FxOptionPosition as FxOptionPosition,
+    FxOptionPremium as FxOptionPremium,
     FxPair as FxPair,
     FxSpot as FxSpot,
     FxSpotBasis as FxSpotBasis,
@@ -297,6 +311,7 @@ from finstack_quant._wire._common import (
     FxTouchOption as FxTouchOption,
     FxValuationDetails as FxValuationDetails,
     FxVarianceSwap as FxVarianceSwap,
+    GenericPoolAssumptions as GenericPoolAssumptions,
     GridMode as GridMode,
     HedgeSwap as HedgeSwap,
     Id as Id,
@@ -322,11 +337,14 @@ from finstack_quant._wire._common import (
     InstrumentPricingOverrides as InstrumentPricingOverrides,
     InstrumentSchema as InstrumentSchema,
     InstrumentType as InstrumentType,
+    IntegralFeeKind as IntegralFeeKind,
     InterestRateFuture as InterestRateFuture,
     InterestRateFutureOption as InterestRateFutureOption,
     InterestRateProcessSpec as InterestRateProcessSpec,
     InterestRateSwap as InterestRateSwap,
     IssuePrice as IssuePrice,
+    IssuerCallState as IssuerCallState,
+    IvControls as IvControls,
     LatticeMethod as LatticeMethod,
     LcEvent as LcEvent,
     LetterOfCreditSpec as LetterOfCreditSpec,
@@ -352,6 +370,7 @@ from finstack_quant._wire._common import (
     MarketDependencies as MarketDependencies,
     MarketQuoteOverrides as MarketQuoteOverrides,
     MaturityConstraints as MaturityConstraints,
+    MbsPaymentRule as MbsPaymentRule,
     McConfig as McConfig,
     MertonBarrierType as MertonBarrierType,
     MertonMcCalibrationSpec as MertonMcCalibrationSpec,
@@ -379,6 +398,8 @@ from finstack_quant._wire._common import (
     NdfFixingSource as NdfFixingSource,
     NdfQuoteConvention as NdfQuoteConvention,
     NotionalExchange as NotionalExchange,
+    NplResolutionAnchor as NplResolutionAnchor,
+    ObservedCouponFixing as ObservedCouponFixing,
     OidEirSpec as OidEirSpec,
     OidPolicy as OidPolicy,
     OpenUnitIntervalF64Wire as OpenUnitIntervalF64Wire,
@@ -399,12 +420,16 @@ from finstack_quant._wire._common import (
     PathRequest as PathRequest,
     PayReceive as PayReceive,
     PaymentCalculation as PaymentCalculation,
+    PaymentDayRule as PaymentDayRule,
     PaymentDisposition as PaymentDisposition,
     PaymentType as PaymentType,
     PayoutTiming as PayoutTiming,
     PeFundWaterfallSpec as PeFundWaterfallSpec,
     PeFundWaterfallTranche as PeFundWaterfallTranche,
     PenaltyStep as PenaltyStep,
+    PendingDistribution as PendingDistribution,
+    PendingDistributionStatus as PendingDistributionStatus,
+    PendingNoteCoupon as PendingNoteCoupon,
     PiecewiseConstantCurve as PiecewiseConstantCurve,
     PikMode as PikMode,
     PikSchedule as PikSchedule,
@@ -419,6 +444,7 @@ from finstack_quant._wire._common import (
     PrepaymentCurve as PrepaymentCurve,
     PrepaymentModelSpec as PrepaymentModelSpec,
     PrepaymentPenalty as PrepaymentPenalty,
+    PrepaymentResponseSpec as PrepaymentResponseSpec,
     PriceTrigger as PriceTrigger,
     PricingCapture as PricingCapture,
     PricingEvent as PricingEvent,
@@ -438,6 +464,7 @@ from finstack_quant._wire._common import (
     QuantoSpec as QuantoSpec,
     RangeAccrual as RangeAccrual,
     RangeAccrualTerms as RangeAccrualTerms,
+    RateNotePeriod as RateNotePeriod,
     RateOptionType as RateOptionType,
     RateSpec as RateSpec,
     RatingFactorRow as RatingFactorRow,
@@ -446,6 +473,8 @@ from finstack_quant._wire._common import (
     RealEstateFinancing as RealEstateFinancing,
     RealEstatePropertyType as RealEstatePropertyType,
     RealEstateValuationMethod as RealEstateValuationMethod,
+    RealYieldConvention as RealYieldConvention,
+    RealYieldSolverControls as RealYieldSolverControls,
     RealizedVarMethod as RealizedVarMethod,
     RebalanceRule as RebalanceRule,
     Recipient as Recipient,
@@ -486,6 +515,7 @@ from finstack_quant._wire._common import (
     ScheduleParams as ScheduleParams,
     ScheduledFee as ScheduledFee,
     SchemaVersion as SchemaVersion,
+    SchwartzSmithParams as SchwartzSmithParams,
     SeedWire as SeedWire,
     SensitivityBumps as SensitivityBumps,
     SeriesAuthority as SeriesAuthority,
@@ -503,16 +533,20 @@ from finstack_quant._wire._common import (
     SimmCreditClassification as SimmCreditClassification,
     SimmCreditSector as SimmCreditSector,
     Snowball as Snowball,
+    SnowballState as SnowballState,
     SnowballVariant as SnowballVariant,
     SobolConstruction as SobolConstruction,
     SobolProfile as SobolProfile,
     SpecialServicingSpec as SpecialServicingSpec,
+    StarterProfileProvenance as StarterProfileProvenance,
     StepDownSpec as StepDownSpec,
     StepDownTrigger as StepDownTrigger,
     StepUpCouponSpec as StepUpCouponSpec,
     StochasticDefaultSpec as StochasticDefaultSpec,
+    StochasticDiscountingBasis as StochasticDiscountingBasis,
     StochasticPrepaySpec as StochasticPrepaySpec,
     StochasticPricingResult as StochasticPricingResult,
+    StochasticProjectionMeasure as StochasticProjectionMeasure,
     StochasticToggle as StochasticToggle,
     StochasticUtilizationSpec as StochasticUtilizationSpec,
     StructuredCredit as StructuredCredit,
@@ -525,6 +559,10 @@ from finstack_quant._wire._common import (
     TailConfidenceF64Wire as TailConfidenceF64Wire,
     TargetOcSpec as TargetOcSpec,
     Tarn as Tarn,
+    TarnState as TarnState,
+    TbaAllocatedPool as TbaAllocatedPool,
+    TbaDeliveryLot as TbaDeliveryLot,
+    TbaDeliveryState as TbaDeliveryState,
     TbaTerm as TbaTerm,
     Tenor as Tenor,
     TenorUnit as TenorUnit,
@@ -532,6 +570,7 @@ from finstack_quant._wire._common import (
     TermLoanCovenantEvents as TermLoanCovenantEvents,
     TermObservation as TermObservation,
     TermOutSpec as TermOutSpec,
+    TerminalPrincipalRule as TerminalPrincipalRule,
     TerminalValueSpec as TerminalValueSpec,
     ThetaDayBasis as ThetaDayBasis,
     ThresholdDirection as ThresholdDirection,
@@ -577,6 +616,7 @@ from finstack_quant._wire._common import (
     VariancePhase as VariancePhase,
     VariancePublication as VariancePublication,
     VarianceSwap as VarianceSwap,
+    VarianceWingPolicy as VarianceWingPolicy,
     VmParameters as VmParameters,
     VolSurfaceExtrapolation as VolSurfaceExtrapolation,
     VolatilityDependency as VolatilityDependency,
@@ -839,6 +879,34 @@ class BorrowingBaseReport(TypedDict):
     """
     Collateral balance that meets the eligibility criteria, before
     concentration limits.
+    """
+
+class BreakevenCdrConfig(TypedDict):
+    """
+    Explicit loss threshold, CDR bracket, tolerance and iteration budget for structured-credit tranche break-even CDR.
+    """
+
+    loss_threshold: Money
+    """
+    Native-currency incremental post-cut principal credit-loss threshold.
+    Breach occurs when incremental writedown is strictly greater than this
+    amount.
+    """
+    max_cdr: float
+    """
+    Upper bound of the searched annual decimal CDR interval (in `(min_cdr, 1]`).
+    """
+    max_iterations: int
+    """
+    Maximum number of bisection steps permitted.
+    """
+    min_cdr: float
+    """
+    Lower bound of the searched annual decimal CDR interval (in `[0, 1]`).
+    """
+    tolerance: float
+    """
+    Positive stopping width on the annual decimal CDR bracket (`hi - lo <= tolerance`).
     """
 
 class CalendarYearLadderRow(TypedDict):
@@ -1350,6 +1418,34 @@ class ConvertibleGreeks(TypedDict):
     Vega (volatility sensitivity per 1% vol move)
     """
 
+class ConvertibleIvControls(TypedDict):
+    """
+    Explicit volatility bracket, solver tolerance, iteration limit and dirty-price residual gate for convertible implied-volatility inversion.
+    """
+
+    lower: float
+    """
+    Explicit lower volatility bound (annual ACT/365F decimal), strictly above
+    `max_i |b_i| / sqrt(h_i)`.
+    """
+    max_iters: int
+    """
+    Positive maximum Brent solver iterations.
+    """
+    residual_tol: float
+    """
+    Positive absolute dirty-price residual tolerance in native bond currency.
+    """
+    solver_tol: float
+    """
+    Positive root-finder coordinate tolerance in decimal annual volatility.
+    """
+    upper: float
+    """
+    Explicit upper volatility bound (annual ACT/365F decimal), strictly
+    greater than `lower`.
+    """
+
 ConvertibleRegime: TypeAlias = Literal["busted", "balanced", "equity_sensitive"]
 """
 Which of bond or stock drives a convertible's value at a share price.
@@ -1507,6 +1603,14 @@ class CreditModelConfig(TypedDict):
     feeds the first delinquency bucket and only the roll out of the last
     bucket charges off. See [`DelinquencyModel`].
     """
+    factor_mean_reversion: NotRequired[float | None]
+    """
+    Explicit annual mean-reversion speed `κ >= 0` for the systematic
+    stochastic factor (`0.0` = persistent single-draw factor across the
+    horizon). Required when running stochastic rate/default/recovery models
+    whose specification does not itself carry a mean-reversion speed
+    (Record 15 item 3).
+    """
     prepayment_spec: PrepaymentModelSpec
     """
     Required deterministic prepayment model specification.
@@ -1575,9 +1679,9 @@ class EquityMetricsDict(TypedDict):
 
     cash_on_cash: list[tuple[str, float | None] | list[str | float | None]]
     """
-    Each distribution as a decimal fraction of `invested`, by payment date and
-    not annualized; the fractions sum to `moic`. The share is `None` when
-    nothing is invested.
+    Each eligible signed net cashflow as a decimal fraction of `invested`,
+    by payment date and not annualized; the fractions sum to `moic`. The
+    share is `None` when nothing is invested.
     """
     currency: Currency
     """
@@ -1590,24 +1694,31 @@ class EquityMetricsDict(TypedDict):
     irr: NotRequired[float | None]
     """
     Annualized IRR of `−invested` on the valuation date against every
-    projected distribution (XIRR, ACT/365F), as a decimal; `None` when no rate
-    solves, as when nothing is invested or no distribution is projected.
+    eligible projected distribution (XIRR, ACT/365F), as a decimal; `None`
+    when no rate solves, as when nothing is invested or no distribution is
+    projected.
     """
     moic: NotRequired[float | None]
     """
-    Multiple on invested capital: total distributions ÷ `invested`, interest
-    and principal together. `None` when nothing is invested; a class that
-    receives nothing on a positive investment has a true `0.0`.
+    Multiple on invested capital: total signed net distributions ÷
+    `invested`, interest and principal together. `None` when nothing is
+    invested; a class that receives nothing on a positive investment has a
+    true `0.0`.
     """
-    nav_pct: float
+    nav: Money
     """
-    Present value at the valuation date of the distributions on the deal's
-    discount curve, as a percent of the equity's current balance (`62.5` =
-    62.5%). It does not depend on the purchase price.
+    Present value at the valuation date of eligible distributions on the
+    deal's discount curve, in the tranche's native currency.
+    """
+    nav_pct: NotRequired[float | None]
+    """
+    Present value at the valuation date of eligible distributions on the
+    deal's discount curve, as a percent of the equity's current balance
+    (`62.5` = 62.5%); `None` when current balance is not positive.
     """
     tranche_id: str
     """
-    Identifier of the equity tranche.
+    Identifier of the selected residual/equity tranche.
     """
 
 class EquityOptionParams(TypedDict):
@@ -1758,6 +1869,10 @@ class FxForwardTradeDateParams(TypedDict):
     Business-day convention rolling the maturity once on the joint
     calendar.
     """
+    contract_rate: float
+    """
+    Booked contract forward rate (quote per base, strictly positive finite).
+    """
     domestic_discount_curve_id: Id
     """
     Quote-currency (domestic) discount curve identifier.
@@ -1773,6 +1888,10 @@ class FxForwardTradeDateParams(TypedDict):
     notional: Money
     """
     Notional in `base_currency`.
+    """
+    position: NotRequired[Position]
+    """
+    Holder position direction (`long` receives base / pays quote; `short` pays base / receives quote).
     """
     preserve_business_eom: bool
     """
@@ -1881,6 +2000,10 @@ class FxSwapTradeDateParams(TypedDict):
     """
     Quote-currency (domestic) discount curve identifier.
     """
+    far_rate: float
+    """
+    Booked far leg FX rate (quote per base, strictly positive finite).
+    """
     far_tenor: Tenor
     """
     Calendar tenor from the near date to the far date, e.g. `6M`.
@@ -1893,9 +2016,17 @@ class FxSwapTradeDateParams(TypedDict):
     """
     Unique instrument identifier.
     """
+    near_rate: float
+    """
+    Booked near leg FX rate (quote per base, strictly positive finite).
+    """
     notional: Money
     """
     Notional in `base_currency`, exchanged on both legs.
+    """
+    position: NotRequired[Position]
+    """
+    Holder position direction (`long` receives base on near / pays base on far).
     """
     preserve_business_eom: bool
     """
@@ -1918,6 +2049,34 @@ class FxSwapTradeDateParams(TypedDict):
     trade_date: DateWire
     """
     Trade date from which the near (spot) date is rolled.
+    """
+
+class HazardSpreadControls(TypedDict):
+    """
+    Explicit additive hazard-shift bracket, solver tolerance, iteration limit and dirty-price residual gate for convertible implied hazard spread.
+    """
+
+    lower_shift: float
+    """
+    Lower bound of the signed annual intensity shift (decimal, on the hazard
+    curve's native clock). Must keep all shifted intensities non-negative.
+    """
+    max_iters: int
+    """
+    Maximum Brent solver iterations.
+    """
+    residual_tol: float
+    """
+    Positive dirty-price residual tolerance in native bond currency.
+    """
+    solver_tol: float
+    """
+    Positive root-finder coordinate tolerance in decimal annual intensity.
+    """
+    upper_shift: float
+    """
+    Upper bound of the signed annual intensity shift (decimal, on the hazard
+    curve's native clock). Must exceed `lower_shift`.
     """
 
 class InflationSwapConventionsDict(TypedDict):
@@ -1988,6 +2147,30 @@ ListedProductKind: TypeAlias = Literal["future", "option_on_future", "option"]
 """
 High-level listed product form.
 """
+
+class McOasSolverControls(TypedDict):
+    """
+    Explicit bracket, coordinate tolerance, iteration limit and repricing residual gate for MBS OAS and frozen-strip Z-spread root finding.
+    """
+
+    bracket: tuple[float, float] | list[float]
+    """
+    Strictly ordered finite spread search bracket `(lower, upper)` in annual
+    decimal units. Must bracket zero (`PV(lower) >= target >= PV(upper)`);
+    no hidden bracket widening is performed.
+    """
+    max_iterations: int
+    """
+    Positive maximum Brent iteration limit.
+    """
+    price_residual_tolerance: float
+    """
+    Positive finite absolute settlement-currency repricing residual tolerance.
+    """
+    spread_tolerance: float
+    """
+    Positive finite Brent coordinate tolerance in annual decimal spread units.
+    """
 
 class MetricCoordinate(TypedDict):
     """
@@ -2092,6 +2275,12 @@ class MetricPricingOverridesPatch(TypedDict):
     Explicit signed opening funding amount `B` used by carry decomposition
     (`F = B * (1 / D_f(open, H) - 1)`). Absent means unfunded (zero funding
     cost); never inferred from `base_value` or repo-curve presence.
+    """
+    iv_controls: NotRequired[IvControls | None]
+    """
+    Explicit implied-volatility inversion controls (`max_vol`, `vol_tol`,
+    `max_iterations`, `price_abs_tol`, `price_rel_tol`) required by
+    registered `MetricId::ImpliedVol` on European equity options.
     """
     theta_day_basis: NotRequired[ThetaDayBasis | None]
     """
@@ -2198,27 +2387,45 @@ class OasConfig(TypedDict):
     Structured-credit OAS solver configuration: paths, stochastic dimensions and seed.
     """
 
+    antithetic: NotRequired[bool]
+    """
+    Pair each independent group with its antithetic mirror (`2 × num_paths`
+    physical trajectories when stochastic). Defaults to `true`.
+    """
+    bracket_high: NotRequired[float]
+    """
+    Explicit upper bound of the finite spread bracket (annual decimal).
+    """
+    bracket_low: NotRequired[float]
+    """
+    Explicit lower bound of the finite spread bracket (annual decimal).
+    """
     credit_loading: float
     """
     Credit factor loading for the lognormal default/prepayment shocks.
     """
     hw1f_mean_reversion: float
     """
-    Hull-White 1F mean reversion `κ`, per year.
+    Hull-White 1F mean reversion `κ >= 0`, per year.
     """
     hw1f_sigma: float
     """
-    Hull-White 1F short-rate volatility `σ`, absolute annual decimal
+    Hull-White 1F short-rate volatility `σ >= 0`, absolute annual decimal
     (`0.01` = 100 bp).
+    """
+    max_iterations: NotRequired[int]
+    """
+    Maximum Brent solver iterations (positive).
     """
     num_paths: int
     """
-    Number of Monte-Carlo scenarios (forced to 1 when neither dimension is
-    stochastic, since every scenario is then identical).
+    Number of independent Monte-Carlo estimator groups (must be at least 2
+    when `stochastic_rates` or `stochastic_credit` is enabled; forced to 1
+    when neither dimension is stochastic).
     """
     prepay_beta: float
     """
-    Rate-dependent prepayment sensitivity `β`.
+    Rate-dependent prepayment sensitivity `β >= 0`.
     """
     seed: SeedWire
     """
@@ -2230,12 +2437,12 @@ class OasConfig(TypedDict):
     """
     stochastic_rates: bool
     """
-    Couple a stochastic Hull-White short-rate path (rate paths + rate-dependent
-    prepayment, stochastic discounting).
+    Couple an exact fitted Hull-White 1-factor short-rate path (joint
+    `(x(t), ∫x)` discounting + rate-dependent prepayment).
     """
     tolerance: float
     """
-    Brent solver tolerance.
+    Brent solver coordinate tolerance (positive finite decimal).
     """
 
 class OasResultDict(TypedDict):
@@ -2243,6 +2450,14 @@ class OasResultDict(TypedDict):
     Structured-credit option-adjusted spread and its solver diagnostics.
     """
 
+    antithetic: NotRequired[bool]
+    """
+    Whether antithetic pairing was active on stochastic trajectories.
+    """
+    compounding: Compounding
+    """
+    Effective spread compounding basis applied in the OAS fit.
+    """
     market_price: float
     """
     Target clean settlement price (% of current balance).
@@ -2254,17 +2469,73 @@ class OasResultDict(TypedDict):
     """
     num_paths: int
     """
-    Number of scenarios used.
+    Number of independent estimator groups used (`1` for deterministic).
     """
     oas: float
     """
     Option-adjusted spread (decimal; `0.01` = 100 bp) on the deal's
     `quote_compounding`, unless `model_config.oas_quote_compounding` is set.
     """
+    physical_paths: NotRequired[int]
+    """
+    Total physical waterfall trajectories simulated (`2 × num_paths` when
+    stochastic and antithetic, `num_paths` otherwise).
+    """
     price_std_error: NotRequired[float | None]
     """
-    Monte-Carlo standard error of the mean price (% of current balance), or
-    `None` when not estimated (deterministic single-path run or zero notional).
+    Monte-Carlo standard error of the mean price (% of current balance)
+    over independent estimator groups (averaging paired legs first), or
+    `None` for deterministic runs or zero notional.
+    """
+    residual: NotRequired[float]
+    """
+    Native settlement-currency signed pricing residual (`model_dirty_pv − target_dirty_pv`).
+    """
+
+class OvernightRepoParams(TypedDict):
+    """
+    Explicit contractual inputs for an overnight repurchase agreement.
+    """
+
+    business_day_convention: BusinessDayConvention
+    """
+    Business-day convention for adjusting `start_date`.
+    """
+    calendar_id: Id
+    """
+    Settlement calendar identifier (e.g., `"usny"`, `"target2"`).
+    """
+    cash_amount: Money
+    """
+    Cash amount being lent/borrowed.
+    """
+    collateral: CollateralSpec
+    """
+    Collateral specification.
+    """
+    day_count: DayCount
+    """
+    Day-count convention for repo interest accrual.
+    """
+    discount_curve_id: Id
+    """
+    Discount curve identifier for valuation.
+    """
+    haircut: float
+    """
+    Haircut percentage as a decimal in `[0, 1)` (e.g., `0.02` = 2%).
+    """
+    id: Id
+    """
+    Unique instrument identifier.
+    """
+    repo_rate: float
+    """
+    Annual simple repo rate as a decimal (e.g., `0.05` = 5%).
+    """
+    start_date: DateWire
+    """
+    Nominal start date (adjusted on `calendar_id` using `business_day_convention`).
     """
 
 class PathStatisticsDict(TypedDict):
@@ -2272,17 +2543,17 @@ class PathStatisticsDict(TypedDict):
     Path-level statistics from the Monte Carlo simulation.
     """
 
-    avg_default_time: float
+    avg_default_time: NotRequired[float | None]
     """
-    Average default time (in years) among defaulted paths.
+    Average default time (in years) among defaulted paths, or `None` when no path defaulted.
     """
-    avg_recovery_rate: float
+    avg_recovery_rate: NotRequired[float | None]
     """
-    Average recovery rate (decimal fraction) among defaulted paths.
+    Average recovery rate (decimal fraction) among defaulted paths, or `None` when no path defaulted.
     """
-    avg_terminal_notional: float
+    avg_terminal_notional: NotRequired[float | None]
     """
-    Average terminal notional (reflects PIK accrual).
+    Average terminal notional (reflects PIK accrual) among surviving paths, or `None` when none survived.
     """
     default_rate: float
     """
@@ -2485,8 +2756,13 @@ class PoolStatsDict(TypedDict):
     """
     diversity_score: NotRequired[float | None]
     """
-    Diversity score (Moody's methodology) of the assets that name an obligor;
-    `None` when none does. See [`AssetPool::diversity_score`](super::AssetPool::diversity_score).
+    Effective obligor count (inverse HHI) of the assets that name an
+    obligor; `None` when none does. See [`AssetPool::diversity_score`](super::AssetPool::diversity_score).
+    """
+    identified_obligor_par_fraction: NotRequired[float]
+    """
+    Fraction of current pool balance carrying an explicit `obligor_id`
+    (`[0, 1]`), qualifying [`Self::diversity_score`] (Record 02 item 5).
     """
     num_industries: int
     """
@@ -2746,6 +3022,31 @@ class ScenarioCell(TypedDict):
     Total principal writedown, in units of [`ScenarioTable::currency`].
     """
 
+class ScenarioExposureSummary(TypedDict):
+    """
+    Fraction of current pool balance governed by each deal-level scenario axis
+    (versus asset-level overrides or instrument hazard curves), per Record 21
+    item 7. A `0.0` fraction indicates that axis is completely overridden by
+    asset-level assumptions.
+    """
+
+    cdr_affected_fraction: float
+    """
+    Fraction of pool balance affected by scenario CDR (`[0, 1]`).
+    """
+    cpr_affected_fraction: float
+    """
+    Fraction of pool balance affected by scenario CPR (`[0, 1]`).
+    """
+    severity_affected_fraction: float
+    """
+    Fraction of pool balance affected by scenario severity (`[0, 1]`).
+    """
+    total_pool_balance: float
+    """
+    Total normalized current pool balance evaluated (in [`ScenarioTable::currency`]).
+    """
+
 class ScenarioGrid(TypedDict):
     """
     Structured-credit CPR x CDR x severity grid swept by the tranche scenario table.
@@ -2775,6 +3076,10 @@ class ScenarioTableDict(TypedDict):
     Structured-credit scenario grid results for one tranche.
     """
 
+    affected_exposure: ScenarioExposureSummary
+    """
+    Pool exposure share affected by each deal-fallback scenario axis.
+    """
     cells: list[ScenarioCell]
     """
     Evaluated cells, in CPR-major, then CDR, then severity order.
@@ -2889,6 +3194,56 @@ class SwaptionConventionsDict(TypedDict):
     settlement_days: int
     """
     Settlement lag in business days.
+    """
+
+class TermRepoParams(TypedDict):
+    """
+    Explicit contractual inputs for a term repurchase agreement.
+    """
+
+    business_day_convention: BusinessDayConvention
+    """
+    Business-day convention for adjusting start and maturity dates.
+    """
+    calendar_id: Id
+    """
+    Settlement calendar identifier (e.g., `"usny"`, `"target2"`).
+    """
+    cash_amount: Money
+    """
+    Cash amount being lent/borrowed.
+    """
+    collateral: CollateralSpec
+    """
+    Collateral specification.
+    """
+    day_count: DayCount
+    """
+    Day-count convention for repo interest accrual.
+    """
+    discount_curve_id: Id
+    """
+    Discount curve identifier for valuation.
+    """
+    haircut: float
+    """
+    Haircut percentage as a decimal in `[0, 1)` (e.g., `0.02` = 2%).
+    """
+    id: Id
+    """
+    Unique instrument identifier.
+    """
+    maturity: DateWire
+    """
+    Maturity date of the repo.
+    """
+    repo_rate: float
+    """
+    Annual simple repo rate as a decimal (e.g., `0.05` = 5%).
+    """
+    start_date: DateWire
+    """
+    Start date of the repo.
     """
 
 class TrancheAccrualPeriod(TypedDict):
@@ -3057,17 +3412,18 @@ class TrancheMetricsDict(TypedDict):
     Discount margin to the assumed call (basis points); floating-rate
     tranches only.
     """
-    effective_convexity: float
+    effective_convexity: NotRequired[float | None]
     """
-    Effective convexity (years²) from the same ±1 bp re-projection.
+    Effective convexity (years²) from the same re-projection stencil; `None`
+    when base dirty value is not positive.
     """
-    effective_duration: float
+    effective_duration: NotRequired[float | None]
     """
     Effective (rate) duration (years): the tranche is re-projected with
-    every rate curve in the market (discount and forward) bumped ±1 bp in
-    parallel and the dirty settlement values differenced, so a floater's
-    coupon resets move with the curve and its duration is short, while a
-    fixed-coupon note's equals its modified duration.
+    active discount and forward curves from `deal.market_dependencies()`
+    bumped by the configured up/down widths and differenced via the
+    base-centered three-point stencil. `None` when base dirty value is not
+    positive.
     """
     factor: float
     """
@@ -3636,6 +3992,10 @@ class EquityMetricsFieldUnits(TypedDict):
     """
     Unit of `EquityMetrics::moic`.
     """
+    nav: MetricFieldUnit
+    """
+    Unit of `EquityMetrics::nav`.
+    """
     nav_pct: MetricFieldUnit
     """
     Unit of `EquityMetrics::nav_pct`.
@@ -3967,6 +4327,18 @@ class PeriodDiagnostics(TypedDict):
     tranche's cash: per tranche and date, the two sum to the tranche's
     `cashflows`, and to its `interest_flows` plus `principal_flows`.
     """
+    npl_carry_costs: NotRequired[Money | None]
+    """
+    NPL workout carry costs deducted from gross proceeds (Record 05 item 5).
+    """
+    npl_gross_proceeds: NotRequired[Money | None]
+    """
+    Gross NPL liquidation proceeds before carry costs (Record 05 item 5).
+    """
+    npl_net_shortfall: NotRequired[Money | None]
+    """
+    Net NPL principal shortfall (`liquidated - net_recovery`, Record 05 item 5).
+    """
     payment_date: DateWire
     """
     Payment date of the period.
@@ -4009,6 +4381,11 @@ class PeriodDiagnostics(TypedDict):
     spread_account: Money
     """
     Excess-spread account balance at period end.
+    """
+    unpaid_advance_residual: NotRequired[Money | None]
+    """
+    Unpaid non-recoverable servicer advance residual kept separate from
+    borrower arrears and reimbursable advance claims (Record 04 item 5).
     """
     wac: NotRequired[float | None]
     """
@@ -4558,132 +4935,12 @@ VarResult: TypeAlias = _host_VarResult | VarResultDict
 
 XccyConventions: TypeAlias = _host_XccyConventions | XccyConventionsDict
 
-class BarrierPdeConfig(TypedDict, total=False):
-    space_nodes: int
-    time_steps: int
-    rannacher_steps: int
-
-class BreakevenCdrConfig(TypedDict, total=False):
-    upper_bound: float
-    tolerance: float
-    max_iterations: int
-
-class CommodityMcParams(TypedDict, total=False):
-    initial_short_deviation: float
-    num_paths: int
-    seed: int
-    antithetic: bool
-
-class ConvertibleIvControls(TypedDict, total=False):
-    lower: float
-    upper: float
-    solver_tol: float
-    max_iters: int
-    residual_tol: float
-
-class FactorVintage(TypedDict, total=False):
-    factor_date: str
-    publication_date: str
-
-class FxBarrierObservation(TypedDict, total=False):
-    status: str
-    breach_date: str | None
-
-class FxOptionPremium(TypedDict, total=False):
-    amount: Any
-    payment_date: str
-    status: str
-
-class GenericPoolAssumptions(TypedDict, total=False):
-    wac: float
-    wam_months: int
-    wala_months: int
-    prepayment_spec: Any
-
-class HazardSpreadControls(TypedDict, total=False):
-    lower_shift: float
-    upper_shift: float
-    solver_tol: float
-    max_iters: int
-    residual_tol: float
-
-class IssuerCallState(TypedDict, total=False):
-    status: str
-    call_date: str | None
-
-class MbsPaymentRule(TypedDict, total=False):
-    delay_days: int
-    calendar_id: str | None
-
-class McOasSolverControls(TypedDict, total=False):
-    bracket: tuple[float, float]
-    spread_tolerance: float
-    max_iterations: int
-    price_residual_tolerance: float
-
-class OvernightRepoParams(TypedDict, total=False):
-    id: str
-    cash_amount: Any
-    collateral: Any
-    repo_rate: float
-    start_date: Any
-    calendar_id: str
-    discount_curve_id: str
-    day_count: Any
-    haircut: float | None
-
-class PrepaymentResponseSpec(TypedDict, total=False):
-    kind: str
-
-class RealYieldSolverControls(TypedDict, total=False):
-    tolerance: float
-    max_iterations: int
-
-class StarterProfileProvenance(TypedDict, total=False):
-    deal_type: str
-    profile_version: str
-    source: str
-
-class TbaDeliveryState(TypedDict, total=False):
-    status: str
-
-class TermRepoParams(TypedDict, total=False):
-    id: str
-    cash_amount: Any
-    collateral: Any
-    repo_rate: float
-    start_date: Any
-    maturity: Any
-    discount_curve_id: str
-    day_count: Any
-    haircut: float | None
-
-class TerminalPrincipalRule(TypedDict, total=False):
-    kind: str
-
 __all__ = [
-    "BarrierPdeConfig",
-    "BreakevenCdrConfig",
-    "CommodityMcParams",
-    "ConvertibleIvControls",
-    "FactorVintage",
-    "FxBarrierObservation",
-    "FxOptionPremium",
-    "GenericPoolAssumptions",
-    "HazardSpreadControls",
-    "IssuerCallState",
-    "MbsPaymentRule",
-    "McOasSolverControls",
-    "OvernightRepoParams",
-    "PrepaymentResponseSpec",
-    "RealYieldSolverControls",
-    "StarterProfileProvenance",
-    "TbaDeliveryState",
-    "TermRepoParams",
-    "TerminalPrincipalRule",
     "AblBalanceUpdate",
     "AblCollateralCategory",
     "AblReserve",
+    "ActiveBindingNamespace",
+    "ActiveMarketBinding",
     "AdvanceRate",
     "AdvancingPolicy",
     "AfcSpec",
@@ -4695,6 +4952,7 @@ __all__ = [
     "AmortizationEvent",
     "AmortizationSpec",
     "AntiDilutionPolicy",
+    "AsianMcEstimator",
     "AsianOption",
     "AssetBackedFacility",
     "AssetDynamics",
@@ -4709,6 +4967,7 @@ __all__ = [
     "BarrierCrossing",
     "BarrierDirection",
     "BarrierOption",
+    "BarrierPdeConfig",
     "BarrierType",
     "BasisSwap",
     "Basket",
@@ -4735,6 +4994,7 @@ __all__ = [
     "BorrowingBaseReport",
     "BorrowingBaseRules",
     "BoundsType",
+    "BreakevenCdrConfig",
     "BreakevenConfig",
     "BreakevenMode",
     "BreakevenTarget",
@@ -4809,12 +5069,17 @@ __all__ = [
     "CommodityForward",
     "CommodityFuture",
     "CommodityFutureFixing",
+    "CommodityFutureMarkBasis",
     "CommodityFutureOption",
+    "CommodityMcParams",
     "CommoditySpotOption",
     "CommoditySpotOptionExercise",
+    "CommoditySpreadObservedFixing",
     "CommoditySpreadOption",
     "CommoditySwap",
     "CommoditySwaption",
+    "CommoditySwaptionExercise",
+    "CommoditySwaptionSettlement",
     "CommodityUnderlyingParams",
     "CompositeExposureReport",
     "CompositeHistoryRow",
@@ -4838,6 +5103,7 @@ __all__ = [
     "ConversionSpec",
     "ConvertibleBond",
     "ConvertibleGreeks",
+    "ConvertibleIvControls",
     "ConvertibleRegime",
     "ConvertibleSettlement",
     "ConvertibleSpotLadder",
@@ -4923,6 +5189,7 @@ __all__ = [
     "ExprNode",
     "FacilityProjection",
     "FactorDescriptor",
+    "FactorVintage",
     "FeeStep",
     "FeeTier",
     "FiIndexTotalReturnSwap",
@@ -4930,6 +5197,7 @@ __all__ = [
     "FinancingLegSpec",
     "FixedCouponSpec",
     "FixedLegSpec",
+    "FlatCarryPolicy",
     "FloatLegSpec",
     "FloatingBondParams",
     "FloatingCouponSpec",
@@ -4950,6 +5218,7 @@ __all__ = [
     "FutureOptionPremiumStyle",
     "FutureOptionSettlement",
     "FutureOptionTerms",
+    "FxBarrierObservation",
     "FxBarrierOption",
     "FxConversionPolicy",
     "FxDeltaConvention",
@@ -4957,11 +5226,13 @@ __all__ = [
     "FxForward",
     "FxForwardTradeDateParams",
     "FxFuture",
+    "FxFutureMarkSource",
     "FxFutureOption",
     "FxOption",
     "FxOptionDelivery",
     "FxOptionParams",
     "FxOptionPosition",
+    "FxOptionPremium",
     "FxPair",
     "FxSpot",
     "FxSpotBasis",
@@ -4970,7 +5241,9 @@ __all__ = [
     "FxTouchOption",
     "FxValuationDetails",
     "FxVarianceSwap",
+    "GenericPoolAssumptions",
     "GridMode",
+    "HazardSpreadControls",
     "HedgeSwap",
     "Id",
     "ImMethodology",
@@ -4997,6 +5270,7 @@ __all__ = [
     "InstrumentPricingOverrides",
     "InstrumentSchema",
     "InstrumentType",
+    "IntegralFeeKind",
     "InterestRateFuture",
     "InterestRateFutureOption",
     "InterestRateProcessSpec",
@@ -5004,6 +5278,8 @@ __all__ = [
     "IrFutureConventions",
     "IrFutureReferencePeriod",
     "IssuePrice",
+    "IssuerCallState",
+    "IvControls",
     "LatticeMethod",
     "LcEvent",
     "LetterOfCreditSpec",
@@ -5036,7 +5312,9 @@ __all__ = [
     "MarketQuoteOverrides",
     "MarketScenario",
     "MaturityConstraints",
+    "MbsPaymentRule",
     "McConfig",
+    "McOasSolverControls",
     "MertonBarrierType",
     "MertonMcCalibrationSpec",
     "MertonMcConfig",
@@ -5071,8 +5349,10 @@ __all__ = [
     "NonWaterfallPayment",
     "NonWaterfallSource",
     "NotionalExchange",
+    "NplResolutionAnchor",
     "OasConfig",
     "OasResult",
+    "ObservedCouponFixing",
     "OidEirSpec",
     "OidPolicy",
     "OpenUnitIntervalF64Wire",
@@ -5084,6 +5364,7 @@ __all__ = [
     "OvernightCouponConvention",
     "OvernightFixing",
     "OvernightIndexConstraintApplication",
+    "OvernightRepoParams",
     "OvernightSpreadCompounding",
     "PacCollar",
     "PacPayment",
@@ -5094,6 +5375,7 @@ __all__ = [
     "PathStatistics",
     "PayReceive",
     "PaymentCalculation",
+    "PaymentDayRule",
     "PaymentDisposition",
     "PaymentRecord",
     "PaymentType",
@@ -5101,6 +5383,9 @@ __all__ = [
     "PeFundWaterfallSpec",
     "PeFundWaterfallTranche",
     "PenaltyStep",
+    "PendingDistribution",
+    "PendingDistributionStatus",
+    "PendingNoteCoupon",
     "PeriodDiagnostics",
     "PiecewiseConstantCurve",
     "PikMode",
@@ -5123,6 +5408,7 @@ __all__ = [
     "PrepaymentCurve",
     "PrepaymentModelSpec",
     "PrepaymentPenalty",
+    "PrepaymentResponseSpec",
     "PriceExtras",
     "PriceTrigger",
     "PricingCapture",
@@ -5145,6 +5431,7 @@ __all__ = [
     "RangeAccrualTerms",
     "RateIndexConventions",
     "RateIndexKind",
+    "RateNotePeriod",
     "RateOptionType",
     "RateSpec",
     "RatingFactorRow",
@@ -5153,6 +5440,8 @@ __all__ = [
     "RealEstateFinancing",
     "RealEstatePropertyType",
     "RealEstateValuationMethod",
+    "RealYieldConvention",
+    "RealYieldSolverControls",
     "RealizedVarMethod",
     "RebalanceRule",
     "Recipient",
@@ -5194,6 +5483,7 @@ __all__ = [
     "Sampling",
     "ScalarTimeSeries",
     "ScenarioCell",
+    "ScenarioExposureSummary",
     "ScenarioGrid",
     "ScenarioPricingOverrides",
     "ScenarioTable",
@@ -5201,6 +5491,7 @@ __all__ = [
     "ScheduleParams",
     "ScheduledFee",
     "SchemaVersion",
+    "SchwartzSmithParams",
     "SeedWire",
     "SensitivityBumps",
     "SeriesAuthority",
@@ -5221,18 +5512,22 @@ __all__ = [
     "SimulationFieldUnits",
     "SimulationRun",
     "Snowball",
+    "SnowballState",
     "SnowballVariant",
     "SobolConstruction",
     "SobolProfile",
     "SpecialServicingSpec",
     "StandardDealFamily",
     "StandardDealParams",
+    "StarterProfileProvenance",
     "StepDownSpec",
     "StepDownTrigger",
     "StepUpCouponSpec",
     "StochasticDefaultSpec",
+    "StochasticDiscountingBasis",
     "StochasticPrepaySpec",
     "StochasticPricingResult",
+    "StochasticProjectionMeasure",
     "StochasticToggle",
     "StochasticUtilizationSpec",
     "StructuredCredit",
@@ -5246,6 +5541,10 @@ __all__ = [
     "TailConfidenceF64Wire",
     "TargetOcSpec",
     "Tarn",
+    "TarnState",
+    "TbaAllocatedPool",
+    "TbaDeliveryLot",
+    "TbaDeliveryState",
     "TbaTerm",
     "Tenor",
     "TenorUnit",
@@ -5253,6 +5552,8 @@ __all__ = [
     "TermLoanCovenantEvents",
     "TermObservation",
     "TermOutSpec",
+    "TermRepoParams",
+    "TerminalPrincipalRule",
     "TerminalValueSpec",
     "ThetaDayBasis",
     "ThresholdDirection",
@@ -5307,6 +5608,7 @@ __all__ = [
     "VariancePhase",
     "VariancePublication",
     "VarianceSwap",
+    "VarianceWingPolicy",
     "VmParameters",
     "VolSurfaceExtrapolation",
     "VolatilityDependency",

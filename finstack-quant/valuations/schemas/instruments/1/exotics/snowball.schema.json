@@ -154,6 +154,13 @@
             "null"
           ]
         },
+        "use_rate_quote_replay": {
+          "description": "Explicit opt-in for quote-replay rate DV01 (`ShockBasis::RateQuote`) on\ncalibrated rate curves. `None` or `Some(false)` uses direct zero-rate\nshocks (`ShockBasis::DirectRate`) without auto-switching on recipe\npresence (Rec 09 Cl. 7-8).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "vol_bump_decimal": {
           "description": "Absolute volatility bump in decimal volatility (0.01 = 1 vol point).\n\nSizes every finite-difference volatility greek (vega, vanna, volga, FX\nvega). `None` uses the `valuations.sensitivities.v1` value (default\n1 vol point). Results stay reported per 1 vol point.",
           "format": "double",
@@ -1160,6 +1167,50 @@
         }
       ]
     },
+    "IvControls": {
+      "additionalProperties": false,
+      "description": "Search interval and paired premium replay tolerances. No defaults are inferred.",
+      "properties": {
+        "max_iterations": {
+          "description": "Positive budget of Brent updates after endpoint evaluation.",
+          "format": "uint",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_vol": {
+          "description": "Inclusive upper bound on annual volatility in model units.",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        },
+        "price_abs_tol": {
+          "description": "Absolute premium tolerance in the original price units.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "price_rel_tol": {
+          "description": "Relative tolerance as a fraction of each target premium.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "vol_tol": {
+          "description": "Positive absolute stopping tolerance in annual volatility units.",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "max_vol",
+        "vol_tol",
+        "max_iterations",
+        "price_abs_tol",
+        "price_rel_tol"
+      ],
+      "type": "object"
+    },
     "LatticeMethod": {
       "description": "Binomial lattice construction for American and Bermudan equity options.\n\nSelected by `instrument_pricing_overrides.model_config.lattice_method` when\npricing under [`ModelKey::Tree`](crate::pricer::ModelKey::Tree).",
       "oneOf": [
@@ -1315,6 +1366,17 @@
             }
           ],
           "description": "Explicit signed opening funding amount `B` used by carry decomposition\n(`F = B * (1 / D_f(open, H) - 1)`). Absent means unfunded (zero funding\ncost); never inferred from `base_value` or repo-curve presence."
+        },
+        "iv_controls": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IvControls"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Explicit implied-volatility inversion controls (`max_vol`, `vol_tol`,\n`max_iterations`, `price_abs_tol`, `price_rel_tol`) required by\nregistered `MetricId::ImpliedVol` on European equity options."
         },
         "theta_day_basis": {
           "anyOf": [
@@ -1599,6 +1661,14 @@
             "null"
           ]
         },
+        "steps_per_year": {
+          "description": "Explicit Monte Carlo time discretization density (steps per year) for\nstochastic-volatility Monte Carlo pricers such as Heston QE.\n\nMust be finite and strictly positive when supplied. Required explicitly\nby `EquityOption` Heston Monte Carlo (no implicit `252.0` default).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "structured_credit_pool_granularity": {
           "anyOf": [
             {
@@ -1609,6 +1679,15 @@
             }
           ],
           "description": "Pool-granularity policy for structured-credit copula default models.\n\nRequired for copula defaults. `PerName` realizes finite-pool indicators\nand `ConditionalFraction` applies each name's conditional probability.\nIgnored for other default models."
+        },
+        "substeps_per_day": {
+          "description": "Explicit positive count `m` of equal subdivisions per civil day for dated\nrates-credit lattices (`N = d * m`, ACT/365F horizon `d / 365`).\n\nWhen set, every calendar date `k` days from model origin lands on exact\nnode `k * m` without minimum-step rounding. Must be at least 1 when\nsupplied.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "tree_discount_curve_id": {
           "anyOf": [
@@ -1677,6 +1756,93 @@
       ],
       "type": "object"
     },
+    "ObservedCouponFixing": {
+      "additionalProperties": false,
+      "description": "Recorded authorized fixing and optional payment disposition for one elapsed coupon period.",
+      "properties": {
+        "coupon_status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PaymentDisposition"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Explicit payment disposition for this period's coupon on or after its payment date."
+        },
+        "fixing_date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Contractual fixing date matching the corresponding coupon period."
+        },
+        "rate": {
+          "$ref": "#/$defs/DecimalWire",
+          "description": "Authorized annual decimal index fixing rate (for example, `0.025` for 2.5%)."
+        }
+      },
+      "required": [
+        "fixing_date",
+        "rate"
+      ],
+      "type": "object"
+    },
+    "PaymentDisposition": {
+      "description": "Recorded disposition of a contractual cash leg as of valuation.",
+      "oneOf": [
+        {
+          "const": "pending",
+          "description": "The holder remains entitled to the full payment.",
+          "type": "string"
+        },
+        {
+          "const": "discharged",
+          "description": "The payment has been made or the claim has otherwise been extinguished.",
+          "type": "string"
+        }
+      ]
+    },
+    "PendingNoteCoupon": {
+      "additionalProperties": false,
+      "description": "Outstanding fixed unpaid coupon retained from a processed seasoned prefix.",
+      "properties": {
+        "amount": {
+          "$ref": "#/$defs/Money",
+          "description": "Unsigned holder-perspective coupon cash amount in the note currency."
+        },
+        "coupon_rate": {
+          "$ref": "#/$defs/DecimalWire",
+          "description": "Applied annual decimal coupon rate for this period."
+        },
+        "coupon_status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PaymentDisposition"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Explicit payment disposition on or after `payment_date`."
+        },
+        "payment_date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Actual contractual payment date of this pending coupon."
+        },
+        "period_index": {
+          "description": "Zero-based index of the coupon period in the note schedule.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "period_index",
+        "payment_date",
+        "coupon_rate",
+        "amount"
+      ],
+      "type": "object"
+    },
     "PiecewiseConstantCurve": {
       "additionalProperties": false,
       "description": "A finite, right-continuous piecewise-constant curve.",
@@ -1720,6 +1886,71 @@
           "type": "string"
         }
       ]
+    },
+    "Position": {
+      "description": "Position direction for futures and forwards.",
+      "oneOf": [
+        {
+          "const": "long",
+          "description": "Long position (buyer of the contract).",
+          "type": "string"
+        },
+        {
+          "const": "short",
+          "description": "Short position (seller of the contract).",
+          "type": "string"
+        }
+      ]
+    },
+    "RateNotePeriod": {
+      "additionalProperties": false,
+      "description": "Explicit contractual schedule row for one coupon period of a structured rate note.\n\nSeparates the in-advance fixing date, the observed floating index interval\n`[index_start, index_end]` (with optional distinct index day count), the\ncoupon accrual interval `[accrual_start, accrual_end]`, and the actual\ncoupon payment date so overlapping resets and payments are represented\nwithout approximation.",
+      "properties": {
+        "accrual_end": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Contractual coupon accrual end date (strictly after `accrual_start`)."
+        },
+        "accrual_start": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Contractual coupon accrual start date."
+        },
+        "fixing_date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "In-advance fixing date of the floating reference rate."
+        },
+        "index_day_count": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DayCount"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional day-count convention for the floating index period.\nDefaults to the note's `day_count` when omitted."
+        },
+        "index_end": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Maturity date of the observed floating index (strictly after `index_start`)."
+        },
+        "index_start": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Value start date of the observed floating index (at or after `fixing_date`)."
+        },
+        "payment_date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Actual coupon payment date (at or after `fixing_date`)."
+        }
+      },
+      "required": [
+        "fixing_date",
+        "index_start",
+        "index_end",
+        "accrual_start",
+        "accrual_end",
+        "payment_date"
+      ],
+      "type": "object"
     },
     "RoughHestonControls": {
       "additionalProperties": false,
@@ -1790,7 +2021,7 @@
     },
     "Snowball": {
       "additionalProperties": false,
-      "description": "Snowball structured note.\n\nThe coupon in each period depends on the previous period's coupon,\ncreating a path-dependent \"snowball\" accumulation:\n\n```text\nc_i = max(c_{i-1} + fixed_rate - gearing * L_i, coupon_floor)\n```\n\nwhere L_i is the floating rate and c_0 = initial_coupon.\n\nIf the floating rate stays low, coupons ratchet up over time.\nIf rates spike, the coupon floors at zero and must rebuild.\n\n# Variants\n\n- **Snowball**: Coupon depends on previous coupon (path-dependent)\n- **Inverse Floater**: Coupon = fixed_rate - gearing * floating_rate\n  (simpler, not path-dependent, but often combined with callability)\n\n# References\n\n- Brigo, D., & Mercurio, F. (2006). *Interest Rate Models*. Chapter 14. `docs/REFERENCES.md#brigo-mercurio-2006-interest-rate-models`",
+      "description": "Snowball structured note.\n\nThe coupon in each period depends on the previous period's coupon,\ncreating a path-dependent \"snowball\" accumulation:\n\n```text\nc_i = clamp(c_{i-1} + fixed_rate - L_i, coupon_floor, coupon_cap)\n```\n\nwhere `L_i` is the floating rate and `c_0 = initial_coupon`.\n\n# Variants\n\n- **Snowball**: Path-dependent recursion with unit gearing and `initial_coupon`.\n- **Inverse Floater**: `clamp(fixed_rate - gearing * L_i, coupon_floor, coupon_cap)`\n  with positive `gearing` and no prior-coupon state.\n\n# References\n\n- Brigo, D., & Mercurio, F. (2006). *Interest Rate Models*. Chapter 14. `docs/REFERENCES.md#brigo-mercurio-2006-interest-rate-models`",
       "properties": {
         "attributes": {
           "$ref": "#/$defs/Attributes",
@@ -1798,21 +2029,23 @@
           "description": "Attributes."
         },
         "coupon_cap": {
-          "description": "Optional cap on each period coupon.",
-          "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DecimalWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional cap on each period annual coupon rate (strictly above `coupon_floor`)."
         },
         "coupon_floor": {
-          "description": "Floor on each period coupon (typically 0.0).",
-          "format": "double",
-          "type": "number"
+          "$ref": "#/$defs/DecimalWire",
+          "description": "Non-negative floor on each period annual coupon rate (typically `0`)."
         },
         "day_count": {
           "$ref": "#/$defs/DayCount",
-          "description": "Day count convention."
+          "description": "Day count convention for coupon accrual (and default index day count)."
         },
         "discount_curve_id": {
           "$ref": "#/$defs/Id",
@@ -1820,16 +2053,11 @@
         },
         "fixed_rate": {
           "$ref": "#/$defs/DecimalWire",
-          "description": "Fixed rate component as a decimal annual rate (0.05 = 5%)."
+          "description": "Fixed rate component as a decimal annual rate (`0.05` = 5%)."
         },
         "forward_curve_id": {
           "$ref": "#/$defs/Id",
           "description": "Rates forward curve that projects the floating index (also the fixing-series key)."
-        },
-        "gearing": {
-          "description": "Multiplier on the floating fixing applied in the `InverseFloater` variant.\nIgnored in the `Snowball` variant (accepted unit-gearing convention).",
-          "format": "double",
-          "type": "number"
         },
         "id": {
           "$ref": "#/$defs/Id",
@@ -1838,11 +2066,6 @@
         "index_tenor": {
           "$ref": "#/$defs/Tenor",
           "description": "Contractual tenor of the observed floating index (must match the forward curve tenor)."
-        },
-        "initial_coupon": {
-          "description": "Initial coupon for snowball (c_0); ignored for inverse floater.",
-          "format": "double",
-          "type": "number"
         },
         "instrument_pricing_overrides": {
           "$ref": "#/$defs/InstrumentPricingOverrides",
@@ -1854,34 +2077,69 @@
         },
         "notional": {
           "$ref": "#/$defs/Money",
-          "description": "Notional amount."
+          "description": "Notional face amount in the note currency."
         },
         "payment_dates": {
-          "description": "Coupon payment dates, one per period, strictly ascending and after\n`start_date`. Period `i` accrues from the previous payment date (or\n`start_date`) to `payment_dates[i]` and fixes in advance at its start.",
+          "description": "Coupon payment dates, one per period, strictly ascending and after\n`start_date`. When `periods` is omitted, period `i` accrues from the\nprevious payment date (or `start_date`) to `payment_dates[i]` and fixes\nin advance at its start.",
           "items": {
             "$ref": "#/$defs/DateWire"
           },
           "type": "array"
         },
+        "periods": {
+          "description": "Optional explicit per-period schedule separating fixing, index start/end,\naccrual start/end, and payment dates (including overlapping reset/payment dates).",
+          "items": {
+            "$ref": "#/$defs/RateNotePeriod"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "position": {
+          "$ref": "#/$defs/Position",
+          "description": "Holder position direction (`long` receives coupons and par; `short` pays)."
+        },
+        "principal_status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PaymentDisposition"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Recorded settlement disposition of maturity principal once due."
+        },
         "scenario_pricing_overrides": {
           "$ref": "#/$defs/ScenarioPricingOverrides",
           "description": "Scenario-only pricing adjustments."
         },
+        "seasoned_state": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SnowballState"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Authorized historical fixing prefix or validated snapshot for seasoned notes."
+        },
         "start_date": {
           "$ref": "#/$defs/DateWire",
-          "description": "Accrual start of the first coupon period; also the first in-advance\nfixing date."
+          "description": "Accrual start of the first coupon period (and first fixing date when `periods` is omitted)."
         },
         "variant": {
           "$ref": "#/$defs/SnowballVariant",
-          "description": "Snowball or inverse floater variant."
+          "description": "Snowball or inverse floater variant with variant-specific parameters."
         }
       },
       "required": [
         "id",
+        "position",
         "variant",
-        "initial_coupon",
         "fixed_rate",
-        "gearing",
         "coupon_floor",
         "notional",
         "start_date",
@@ -1893,18 +2151,112 @@
       ],
       "type": "object"
     },
-    "SnowballVariant": {
-      "description": "Snowball note variant.",
+    "SnowballState": {
+      "description": "Authorized historical state for a seasoned snowball or inverse-floater note.",
       "oneOf": [
         {
-          "const": "snowball",
-          "description": "Path-dependent snowball: c_i = max(c_{i-1} + fixed - floating, floor).",
-          "type": "string"
+          "additionalProperties": false,
+          "description": "Ordered prefix of authorized index fixings covering elapsed periods.",
+          "properties": {
+            "fixings": {
+              "description": "Ordered fixings covering the exact elapsed prefix of the schedule.",
+              "items": {
+                "$ref": "#/$defs/ObservedCouponFixing"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "fixing_prefix",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "fixings"
+          ],
+          "type": "object"
         },
         {
-          "const": "inverse_floater",
-          "description": "Inverse floater: c_i = max(fixed - gearing * floating, floor).",
-          "type": "string"
+          "additionalProperties": false,
+          "description": "Validated point-in-time snapshot summarizing the processed prefix.",
+          "properties": {
+            "kind": {
+              "const": "snapshot",
+              "type": "string"
+            },
+            "last_applied_coupon": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/DecimalWire"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Last applied annual decimal coupon rate after `processed_periods`\n(required for `SnowballVariant::Snowball`, omitted for `InverseFloater`)."
+            },
+            "pending_coupons": {
+              "description": "Fixed coupons from the processed prefix that remain unpaid as of valuation.",
+              "items": {
+                "$ref": "#/$defs/PendingNoteCoupon"
+              },
+              "type": "array"
+            },
+            "processed_periods": {
+              "description": "Number of leading coupon periods already fixed and processed.",
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "processed_periods"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "SnowballVariant": {
+      "description": "Snowball or inverse-floater variant carrying only its variant-specific terms.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Path-dependent snowball: `c_i = clamp(c_{i-1} + fixed_rate - floating_rate, floor, cap)`.",
+          "properties": {
+            "initial_coupon": {
+              "$ref": "#/$defs/DecimalWire",
+              "description": "Non-negative initial annual decimal coupon rate (`c_0`) seeding the first reset."
+            },
+            "kind": {
+              "const": "snowball",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "initial_coupon"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Inverse floater: `c_i = clamp(fixed_rate - gearing * floating_rate, floor, cap)`.",
+          "properties": {
+            "gearing": {
+              "$ref": "#/$defs/DecimalWire",
+              "description": "Positive annual decimal multiplier applied to the floating index fixing."
+            },
+            "kind": {
+              "const": "inverse_floater",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "gearing"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -2079,19 +2431,16 @@
       "instrument": {
         "spec": {
           "attributes": {},
-          "coupon_cap": null,
-          "coupon_floor": 0.0,
+          "coupon_floor": "0",
           "day_count": "act_360",
           "discount_curve_id": "USD-OIS",
           "fixed_rate": "0.05",
           "forward_curve_id": "USD-SOFR-6M",
-          "gearing": 1.0,
           "id": "SNOWBALL-USD-3Y",
           "index_tenor": {
             "count": 6,
             "unit": "months"
           },
-          "initial_coupon": 0.03,
           "notional": {
             "amount": "1000000",
             "currency": "USD"
@@ -2103,8 +2452,12 @@
             "2028-06-30",
             "2028-12-31"
           ],
+          "position": "long",
           "start_date": "2026-06-30",
-          "variant": "snowball"
+          "variant": {
+            "initial_coupon": "0.03",
+            "kind": "snowball"
+          }
         },
         "type": "snowball"
       },

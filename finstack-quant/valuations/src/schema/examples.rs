@@ -983,3 +983,67 @@ pub(super) fn ir_future_conventions() -> Result<Vec<Value>> {
         &crate::market::conventions::ids::IrFutureContractId::new("CME:SR3"),
     )?)
 }
+
+pub(super) fn mc_oas_solver_controls() -> Result<Vec<Value>> {
+    use crate::instruments::fixed_income::mbs_passthrough::McOasSolverControls;
+    example(&McOasSolverControls::new(-0.10, 0.20, 1e-9, 200, 1.0)?)
+}
+
+pub(super) fn convertible_iv_controls() -> Result<Vec<Value>> {
+    use crate::instruments::fixed_income::convertible::IvControls;
+    example(&IvControls::new(0.05, 2.0, 1e-10, 100, 1e-6)?)
+}
+
+pub(super) fn hazard_spread_controls() -> Result<Vec<Value>> {
+    use crate::instruments::fixed_income::convertible::HazardSpreadControls;
+    example(&HazardSpreadControls::new(-0.02, 0.50, 1e-10, 100, 1e-6)?)
+}
+
+pub(super) fn breakeven_cdr_config() -> Result<Vec<Value>> {
+    example(&structured_credit::BreakevenCdrConfig {
+        loss_threshold: Money::from((1_i64, Currency::USD)),
+        min_cdr: 0.0,
+        max_cdr: 0.50,
+        tolerance: 1e-4,
+        max_iterations: 64,
+    })
+}
+
+pub(super) fn overnight_repo_params() -> Result<Vec<Value>> {
+    use crate::instruments::rates::repo::{CollateralSpec, OvernightRepoParams};
+    use finstack_quant_core::dates::{BusinessDayConvention, DayCount};
+    use finstack_quant_core::types::{CalendarId, CurveId, InstrumentId};
+
+    example(&OvernightRepoParams {
+        id: InstrumentId::new("REPO-ON-001"),
+        cash_amount: Money::from((10_000_000_i64, Currency::USD)),
+        collateral: CollateralSpec::new("US912828XG33", 10_200_000.0, "UST_10Y_PRICE"),
+        repo_rate: 0.0525,
+        start_date: date(2025, time::Month::January, 15)?,
+        haircut: 0.02,
+        day_count: DayCount::Act360,
+        business_day_convention: BusinessDayConvention::Following,
+        calendar_id: CalendarId::new("usny"),
+        discount_curve_id: CurveId::new("USD-OIS"),
+    })
+}
+
+pub(super) fn term_repo_params() -> Result<Vec<Value>> {
+    use crate::instruments::rates::repo::{CollateralSpec, TermRepoParams};
+    use finstack_quant_core::dates::{BusinessDayConvention, DayCount};
+    use finstack_quant_core::types::{CalendarId, CurveId, InstrumentId};
+
+    example(&TermRepoParams {
+        id: InstrumentId::new("REPO-TERM-001"),
+        cash_amount: Money::from((10_000_000_i64, Currency::USD)),
+        collateral: CollateralSpec::new("US912828XG33", 10_200_000.0, "UST_10Y_PRICE"),
+        repo_rate: 0.0535,
+        start_date: date(2025, time::Month::January, 15)?,
+        maturity: date(2025, time::Month::April, 15)?,
+        haircut: 0.02,
+        day_count: DayCount::Act360,
+        business_day_convention: BusinessDayConvention::ModifiedFollowing,
+        calendar_id: CalendarId::new("usny"),
+        discount_curve_id: CurveId::new("USD-OIS"),
+    })
+}

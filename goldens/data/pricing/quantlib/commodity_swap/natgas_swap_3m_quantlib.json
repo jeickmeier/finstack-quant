@@ -30,7 +30,8 @@
         "side": "pay",
         "start_date": "2026-06-01",
         "underlying_ticker": "NG",
-        "unit": "MMBTU"
+        "unit": "MMBTU",
+        "calendar_id": "weekends_only"
       },
       "type": "commodity_swap"
     },

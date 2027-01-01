@@ -112,20 +112,46 @@ fn quantlib_parity_metrics_based_bond_attribution() {
     let issue = parse_iso_date(&fixture.spec.issue_date);
     let maturity = parse_iso_date(&fixture.spec.maturity_date);
 
-    // Build the bond + flat-curve markets matching the fixture. `Bond::fixed`
-    // defaults match the QL fixture's conventions; see the valuations-side
-    // base-valuation parity test for confirmation that NPV agrees.
-    let bond = Bond::fixed(
-        "QL-PARITY-BOND",
-        Money::new(fixture.spec.face_amount, Currency::USD).expect("valid money fixture"),
-        finstack_quant_core::types::Rate::from_decimal(fixture.spec.coupon_rate)
-            .expect("valid rate fixture"),
-        issue,
-        maturity,
-        finstack_quant_core::dates::StubKind::ShortFront,
-        "USD-OIS",
-    )
-    .expect("Bond::fixed");
+    // Build the bond + flat-curve markets matching the fixture's conventions
+    // (30/360 BondBasis, semi-annual, Following, USNY, ShortFront, 1 settlement day).
+    let bond = Bond::builder()
+        .id("QL-PARITY-BOND".into())
+        .notional(Money::new(fixture.spec.face_amount, Currency::USD).expect("valid money fixture"))
+        .issue_date(issue)
+        .maturity(maturity)
+        .cashflow_spec(
+            finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec::Fixed(
+                finstack_quant_cashflows::builder::FixedCouponSpec {
+                    coupon_type: finstack_quant_cashflows::builder::CouponType::Cash,
+                    rate: finstack_quant_core::decimal::f64_to_decimal(fixture.spec.coupon_rate)
+                        .expect("valid rate fixture"),
+                    schedule: finstack_quant_cashflows::builder::ScheduleParams::new(
+                        finstack_quant_cashflows::builder::ScheduleParamsInput {
+                            frequency: finstack_quant_core::dates::Tenor::semi_annual(),
+                            day_count: finstack_quant_core::dates::DayCount::Thirty360,
+                            business_day_convention:
+                                finstack_quant_core::dates::BusinessDayConvention::Following,
+                            calendar_id: Some("usny".into()),
+                            stub: finstack_quant_core::dates::StubKind::ShortFront,
+                            grid: finstack_quant_core::dates::GridMode::Natural,
+                            payment_lag_days: 0,
+                            adjust_accrual_dates: false,
+                        },
+                    )
+                    .expect("schedule params"),
+                },
+            ),
+        )
+        .discount_curve_id("USD-OIS".into())
+        .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
+        .settlement_convention(
+            finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
+                settlement_days: 1,
+                ..Default::default()
+            },
+        )
+        .build()
+        .expect("Bond::builder");
     let instrument: Arc<dyn Instrument> = Arc::new(bond);
 
     let market_t0 = MarketContext::new()
@@ -502,7 +528,7 @@ fn quantlib_parity_metrics_based_fx_forward_attribution() {
         )
         .domestic_discount_curve_id(finstack_quant_core::types::CurveId::new("USD-OIS"))
         .foreign_discount_curve_id(finstack_quant_core::types::CurveId::new("EUR-OIS"))
-        .contract_rate_opt(Some(fixture.spec.strike))
+        .contract_rate(fixture.spec.strike)
         .attributes(Attributes::new())
         .build()
         .expect("FxForward::builder");
