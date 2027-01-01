@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted 2026-11-17.
 
-**Implementation status:** Fisher estimators and inclusive window selection are implemented. Constant-window availability and checked central moments require reconciliation.
+**Implementation status:** [Production code](../../../../finstack-quant/core/src/math/stats/moments.rs). The sample floors and Fisher corrections apply to finite observations. The exact skew path rounds the full adjusted magnitude once.
 
-**Validation status:** Exact arithmetic checked both moments for a symmetric four-point sample. Rust fixtures were inspected. Constant-window and near-constant accuracy still require qualification.
+**Validation status:** [Controls](../../../../finstack-quant/features/tests/features/rolling_contract.rs) cover constant, long, asymmetric and nearly symmetric samples. See [verification and limits](README.md#verification).
 
 **Audit date / revision:** 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. See [scope and source ledger](README.md).
 
@@ -13,6 +13,14 @@
 1. Use finite observations from the inclusive trailing window. Adjusted Fisher G1 skewness requires at least max(min_periods, 3) observations, and adjusted Fisher G2 excess kurtosis requires at least max(min_periods, 4). A missing current row can receive an estimate when the window qualifies. Both results are dimensionless.
 2. Return missing for insufficient or genuinely constant samples. Preserve a zero estimate from a varying sample. For [1, 2, 3, 4], skewness is 0 and excess kurtosis is −6/5.
 3. Use checked, scaled central moments and preserve small representable spreads. When numerical loss prevents estimating a varying sample, fail the whole call under [FEATURES-002](02-parameters-missing-and-failure.md).
+
+## Historical audit
+
+The following observations and evidence describe the earlier audit. The current implementation and validation status appear above.
+
+**Earlier implementation assessment.** Fisher estimators and inclusive window selection are implemented. Constant-window availability and checked central moments require reconciliation.
+
+**Earlier validation.** Exact arithmetic checked both moments for a symmetric four-point sample. Rust fixtures were inspected. Constant-window and near-constant accuracy still require qualification.
 
 ## Observed scope and actual selection
 
@@ -37,7 +45,4 @@ The enums identify Fisher G1/G2; the implementation explicitly includes their fi
 - Inspected `transform_timeseries_supports_advanced_rolling_signal_ops` in [transform tests](../../../../finstack-quant/features/tests/features/transforms.rs): symmetric skew=0, a window of three cannot produce kurtosis, and [1,2,3,4] has expected excess kurtosis -1.2, tolerance 1e-12.
 - Inspected `dimensionless_features_do_not_depend_on_measurement_units` in [audit regressions](../../../../finstack-quant/features/tests/features/audit_regressions.rs): scales 1e-150 through 1e150 and a three-point expected skew sqrt(3). Same-kernel scale comparisons are not independent estimator validation.
 
-## Follow-up tracking
-
-Implementation reconciliation and qualification work are tracked
-in the [feature follow-ups](../FOLLOW_UPS.md#features).
+See the [baseline review](README.md#baseline-review) and [Features register](../FOLLOW_UPS.md#features).

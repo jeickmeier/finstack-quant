@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted 2026-11-17.
 
-**Implementation status:** Row-position OLS is implemented. Checked centered arithmetic and failure on numerically unusable positions require reconciliation.
+**Implementation status:** [Production code](../../../../finstack-quant/features/src/timeseries.rs). Trend fits preserve skipped row positions and include the intercept. Slope units are response per row.
 
-**Validation status:** Exact arithmetic checked a gapped fit at a missing current row. Rust fixtures were inspected. Long-window and extreme-scale qualification remain pending.
+**Validation status:** [Controls](../../../../finstack-quant/features/tests/features/rolling_contract.rs) cover gaps, long windows and scale. See [verification and limits](README.md#verification).
 
 **Audit date / revision:** 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. See [scope and source ledger](README.md).
 
@@ -14,6 +14,14 @@
 2. Return zero for a valid fit to constant responses and missing for insufficient history. Use checked scaled arithmetic. Fail the call if numerical loss makes distinct row positions unusable. [Numerical failure policy](02-parameters-missing-and-failure.md).
 
 For [1, missing, 4, 8, missing] with window 5 and minimum count 3, the last row uses positions 0, 2, and 3 and has slope 31/14 per row.
+
+## Historical audit
+
+The following observations and evidence describe the earlier audit. The current implementation and validation status appear above.
+
+**Earlier implementation assessment.** Row-position OLS is implemented. Checked centered arithmetic and failure on numerically unusable positions require reconciliation.
+
+**Earlier validation.** Exact arithmetic checked a gapped fit at a missing current row. Rust fixtures were inspected. Long-window and extreme-scale qualification remain pending.
 
 ## Observed scope and selection
 
@@ -36,7 +44,4 @@ Public documentation expressly preserves row gaps. Proposed rationale is a consi
 
 The source has no date-distance regression option.
 
-## Follow-up tracking
-
-Implementation reconciliation and qualification work are tracked
-in the [feature follow-ups](../FOLLOW_UPS.md#features).
+See the [baseline review](README.md#baseline-review) and [Features register](../FOLLOW_UPS.md#features).

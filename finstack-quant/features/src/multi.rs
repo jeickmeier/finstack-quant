@@ -5,21 +5,22 @@
 //! aligned column.
 
 use crate::cross_sectional::{
-    ResolvedCrossSectionalOp, assign_weights, centered_scaled_deviations, fit,
+    ResolvedCrossSectionalOp, assign_exact_weights, assign_weights, centered_scaled_deviations, fit,
 };
 use crate::index::{entity_runs, partition_by, sorted_indices, trailing_windows};
 use crate::panel::{PanelTransformColumn, PanelTransformResult, check_name};
 use crate::types::{
-    at_row, bool_param, ewma_params, f64_list_param, finite, impl_op_enum, opt_str_param,
+    at_row, bool_param, ewma_span, f64_list_param, finite, impl_op_enum, opt_str_param,
     reject_unknown_params, usize_param, validate_lengths, validate_output, window_params,
 };
+use finstack_quant_core::math::linalg::BoundedSvd;
 use finstack_quant_core::math::scaled::ScaledFloat;
 use finstack_quant_core::math::stats::{
     DesignOptions, DesignRankPolicy, EwmaCorrelation, PreparedDesign, correlation, covariance,
     exact, simple_slope,
 };
-use finstack_quant_core::math::summation::scaled_dot;
-use finstack_quant_core::{Error, ErrorKind, Result};
+use finstack_quant_core::math::summation::{neumaier_sum, scaled_dot};
+use finstack_quant_core::{Error, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -138,9 +139,9 @@ pub fn combine_columns(
         if row_values.len() < min_count {
             continue;
         }
-        let gross: f64 = row_weights.iter().map(|w| w.abs()).sum();
-        let mean = match scaled_dot(&row_weights, &row_values) {
-            Ok(total)
+        let gross = neumaier_sum(row_weights.iter().map(|w| w.abs()));
+        let mean = match (gross, scaled_dot(&row_weights, &row_values)) {
+            (Ok(gross), Ok(total))
                 if gross.is_normal()
                     && (total == 0.0 || total.is_normal() && (total / gross).is_normal()) =>
             {
@@ -155,7 +156,7 @@ pub fn combine_columns(
         };
         *cell = Some(at_row(row, mean)?);
     }
-    validate_output(&output)?;
+    validate_output(&mut output)?;
     Ok(output)
 }
 
@@ -199,7 +200,8 @@ pub fn combine_columns(
 /// named with its rows and terms, when it has fewer rows than terms (exposures
 /// plus groups present, or plus one without groups), or when an exposure is
 /// constant inside every group or follows from the others. So does a date with a
-/// weight so far below its largest that their ratio rounds to zero. A residual
+/// weight so far below its largest that their ratio rounds to zero or a design
+/// above the [SVD workspace bound](BoundedSvd::checked_elements). A residual
 /// that cannot be represented names a row of its date. Solver nonconvergence is
 /// a computation error.
 pub fn neutralize(
@@ -290,37 +292,43 @@ pub fn neutralize(
         present.sort_unstable();
         present.dedup();
         let effects = present.get(1..).unwrap_or_default();
-        let row_major = rows
-            .iter()
-            .flat_map(|&row| {
-                let member = move |name: &&str| {
-                    f64::from(u8::from(groups.is_some_and(|groups| groups[row] == *name)))
-                };
-                exposures
-                    .iter()
-                    .filter_map(move |column| column[row])
-                    .chain(effects.iter().map(member))
-            })
-            .collect::<Vec<_>>();
+        let row_major = rows.iter().flat_map(|&row| {
+            let member = move |name: &&str| {
+                f64::from(u8::from(groups.is_some_and(|groups| groups[row] == *name)))
+            };
+            exposures
+                .iter()
+                .filter_map(move |column| column[row])
+                .chain(effects.iter().map(member))
+        });
         let n_columns = exposures.len() + effects.len();
         let design = prepare_design(
-            &row_major,
+            row_major,
+            rows[0],
             rows.len(),
             n_columns,
             row_weights.as_deref(),
             fit_intercept,
-        )?
-        .ok_or_else(|| {
-            Error::Validation(format!(
-                "neutralize OLS failed for time_key '{key}': singular or underdetermined design ({} rows, {} terms)",
+        )
+        .and_then(|design| {
+            design.ok_or_else(|| Error::Validation("singular or underdetermined design".into()))
+        })
+        .map_err(|err| match err {
+            Error::Validation(message) => Error::Validation(format!(
+                "neutralize OLS failed for time_key '{key}': {message} ({} rows, {} terms)",
                 rows.len(),
                 n_columns + usize::from(fit_intercept)
-            ))
+            )),
+            other => other,
         })?;
-        let fit = at_row(
-            indices[0],
-            design.project_residuals(&targets(values, &rows)),
-        )?;
+        let y = targets(values, &rows);
+        // Population scores are invariant to the positive response scale.
+        // Only raw residuals need to be representable in original units.
+        let fit = if standardize {
+            at_row(rows[0], design.project_scaled_residuals(&y))?.0
+        } else {
+            at_row(rows[0], design.project_residuals(&y))?
+        };
         // Standardizing the roundoff left by an exact linear fit would turn it
         // into a unit-variance signal.
         let exact_fit = standardize
@@ -333,7 +341,7 @@ pub fn neutralize(
             residual[row] = Some(if exact_fit { 0.0 } else { value });
         }
     }
-    validate_output(&residual)?;
+    validate_output(&mut residual)?;
     if standardize {
         ResolvedCrossSectionalOp::Zscore.apply_partitions(&residual, &partitions)
     } else {
@@ -346,14 +354,19 @@ pub fn neutralize(
 /// For the rolling operations `window` spans trailing rows, including missing
 /// rows. `min_periods` counts finite pairs within that window and cannot exceed
 /// its length. Aggregates can emit at a missing current row when enough pairs
-/// remain. Neither parameter counts calendar days.
+/// remain. Neither parameter counts calendar days. All three rolling statistics
+/// need at least two complete pairs. Covariance uses the sample divisor n−1.
+/// A constant side gives zero covariance and missing correlation. Beta is
+/// missing for a constant regressor and zero for a constant response with a
+/// varying regressor.
 ///
 /// [`PairwiseOp::EwmaCorr`] weights the pairs by age with
 /// `alpha = 2 / (span + 1)`, as the EWMA transforms of one column do, so a
 /// RiskMetrics decay of 0.94 is span 32.3. It removes both means, which
 /// RiskMetrics does not. Only a row with both values advances the average, and
-/// only such a row gets a result. The first pairs say little: two pairs always
-/// give 1 or -1. `min_periods` hides them, by default until as many pairs as the
+/// only such a row gets a result. Zero dispersion on either side gives missing.
+/// Two pairs with positive dispersion on both sides always give 1 or -1.
+/// `min_periods` hides early estimates, by default until as many pairs as the
 /// span, rounded up. For a forecast use `econ::dcc`.
 ///
 /// # Arguments
@@ -419,7 +432,7 @@ pub fn transform_timeseries_pairwise(
             }
         }
     }
-    validate_output(&output)?;
+    validate_output(&mut output)?;
     Ok(output)
 }
 
@@ -430,7 +443,7 @@ fn ewma_corr(
     order: &[String],
     params: Option<&Value>,
 ) -> Result<Vec<Option<f64>>> {
-    let (span, alpha) = ewma_params(params)?;
+    let span = ewma_span(params)?;
     // A cast from f64 saturates, and no panel has that many pairs.
     let min_periods = usize_param(params, "min_periods", span.ceil() as usize)?;
     let mut output = vec![None; values.len()];
@@ -445,13 +458,13 @@ fn ewma_corr(
             let next = at_row(
                 idx,
                 match state {
-                    Some(previous) => previous.update(x, y, alpha),
+                    Some(previous) => previous.update_with_span(x, y, span),
                     None => EwmaCorrelation::first(x, y),
                 },
             )?;
             pairs += 1;
             if pairs >= min_periods {
-                output[idx] = next.correlation();
+                output[idx] = at_row(idx, next.checked_correlation())?;
             }
             state = Some(next);
         }
@@ -500,8 +513,9 @@ fn ewma_corr(
 ///
 /// Returns a validation error when input lengths differ, a factor name is
 /// blank, reserved or repeated, `factors` is empty with `fit_intercept = false`,
-/// parameters are malformed, or an output cannot be represented (the error
-/// names the row). Solver nonconvergence is a computation error.
+/// parameters are malformed, the design exceeds the [SVD workspace
+/// bound](BoundedSvd::checked_elements), or an output cannot be represented
+/// (the error names the row). Solver nonconvergence is a computation error.
 pub fn rolling_regression(
     values: &[Option<f64>],
     factors: &[PanelTransformColumn],
@@ -547,10 +561,15 @@ pub fn rolling_regression(
             }
             let row_major = rows
                 .iter()
-                .flat_map(|&row| exposures.iter().filter_map(move |column| column[row]))
-                .collect::<Vec<_>>();
-            let Some(design) =
-                prepare_design(&row_major, rows.len(), exposures.len(), None, fit_intercept)?
+                .flat_map(|&row| exposures.iter().filter_map(move |column| column[row]));
+            let Some(design) = prepare_design(
+                row_major,
+                idx,
+                rows.len(),
+                exposures.len(),
+                None,
+                fit_intercept,
+            )?
             else {
                 continue;
             };
@@ -575,12 +594,9 @@ pub fn rolling_regression(
         .chain(factors.iter().map(|factor| format!("beta_{}", factor.name)))
         .chain(["r_squared".to_string(), "residual".to_string()])
         .zip(coefficients.into_iter().chain([r_squared, residual]))
-        .map(|(name, values)| {
-            validate_output(&values)?;
-            Ok(PanelTransformColumn { name, values })
-        })
-        .collect::<Result<_>>()?;
-    Ok(PanelTransformResult { columns })
+        .map(|(name, values)| PanelTransformColumn { name, values })
+        .collect();
+    PanelTransformResult::new(columns)
 }
 
 /// Convert a signal to dollar-neutral inverse-risk-scaled weights per time key.
@@ -641,19 +657,21 @@ pub fn risk_scaled_weights(
             if let (Some(sig), Some(vol)) = (finite(values[idx]), finite(volatility[idx]))
                 && vol > 0.0
             {
-                // Division commutes with power-of-two scaling for normal
-                // quotients. Preserve the significand outside that range.
-                let quotient = sig / vol;
-                let ratio =
-                    if (quotient.is_finite() && quotient.abs() > f64::MIN_POSITIVE) || sig == 0.0 {
-                        ScaledFloat::new(quotient)
-                    } else {
-                        ScaledFloat::new(sig).div_scaled(ScaledFloat::new(vol))
-                    };
+                // Divide normalized significands so even the intermediate
+                // quotient stays in range. Keep the division residual: a
+                // near-flat cross-section amplifies the low bits of each
+                // ratio when the common level is subtracted.
+                let signal = ScaledFloat::new(sig);
+                let risk = ScaledFloat::new(vol);
+                let shift = signal.exponent() - risk.exponent();
+                let q = signal.significand() / risk.significand();
+                let rem = (-q).mul_add(risk.significand(), signal.significand());
+                let ratio = ScaledFloat::normalize(q, shift);
+                let correction = ScaledFloat::normalize(rem / risk.significand(), shift);
                 if !ratio.is_zero() {
                     exponent = exponent.max(ratio.exponent());
                 }
-                ratios.push(ratio);
+                ratios.push((ratio, correction));
                 true
             } else {
                 false
@@ -669,7 +687,7 @@ pub fn risk_scaled_weights(
         // rescales the spread and can hide lost division bits.
         let mut lost_precision = false;
         sample.reserve(rows.len());
-        for ratio in &ratios {
+        for (ratio, _) in &ratios {
             let x = ratio.at_exponent(exponent);
             lost_precision |= !ratio.is_zero() && x.abs() < f64::MIN_POSITIVE;
             sample.push(x);
@@ -680,15 +698,34 @@ pub fn risk_scaled_weights(
             // mean. Compare each coordinate in the original quotient scale.
             // A dyadic sum of already rounded quotients cannot recover it.
             let guard = ScaledFloat::new(64.0 * f64::EPSILON).at_exponent(moments.exponent());
-            centered_scaled_deviations(&rows, &sample, &moments, &mut centered)?;
-            // Dividing by a power of two only shifts the exponent. When
-            // every quotient is exact, the dyadic center above suffices.
-            lost_precision = centered.iter().any(|d| d.abs() <= guard)
-                && rows.iter().any(|&row| {
-                    volatility[row].is_some_and(|vol| {
-                        ScaledFloat::new(vol).significand().total_cmp(&0.5).is_ne()
-                    })
-                });
+            let inexact = ratios.iter().any(|(_, error)| !error.is_zero());
+            if inexact {
+                // Resolve ambiguity before refining a dyadic center. The
+                // rounded ratios alone can have a deviation below binary64
+                // even when the original ratios have a material difference.
+                for (&row, &value) in rows.iter().zip(&sample) {
+                    if at_row(row, moments.centered_scaled(value))?.abs() <= guard {
+                        lost_precision = true;
+                        break;
+                    }
+                }
+            }
+            if !lost_precision {
+                lost_precision =
+                    centered_scaled_deviations(&rows, &sample, &moments, &mut centered)?;
+                if inexact && !lost_precision {
+                    // Center the quotient errors in the same units as the
+                    // deviations. Inside the guard only exact fractions can
+                    // distinguish a zero deviation from a tiny position.
+                    let scale = exponent + moments.exponent();
+                    let errors = ratios.iter().map(|(_, error)| error.at_exponent(scale));
+                    let mean_error =
+                        at_row(rows[0], neumaier_sum(errors.clone()))? / rows.len() as f64;
+                    for (d, error) in centered.iter_mut().zip(errors) {
+                        *d += error - mean_error;
+                    }
+                }
+            }
         }
         if lost_precision {
             pairs.clear();
@@ -696,13 +733,12 @@ pub fn risk_scaled_weights(
                 rows.iter()
                     .filter_map(|&row| values[row].zip(volatility[row])),
             );
-            let exact = at_row(rows[0], exact::centered_ratios(&pairs))?;
-            assign_weights(&rows, &exact, &mut output)?;
+            assign_exact_weights(&rows, &pairs, &mut output)?;
         } else {
             assign_weights(&rows, &centered, &mut output)?;
         }
     }
-    validate_output(&output)?;
+    validate_output(&mut output)?;
     Ok(output)
 }
 
@@ -745,20 +781,33 @@ fn targets(values: &[Option<f64>], rows: &[usize]) -> Vec<f64> {
 /// Factor a row-major design. `None` means that it is singular or has fewer
 /// rows than terms.
 fn prepare_design(
-    row_major: &[f64],
+    row_major: impl Iterator<Item = f64>,
+    row: usize,
     n_rows: usize,
     n_columns: usize,
     weights: Option<&[f64]>,
     fit_intercept: bool,
 ) -> Result<Option<PreparedDesign>> {
+    let terms = n_columns + usize::from(fit_intercept);
+    if n_rows < terms {
+        return Ok(None);
+    }
+    // Check the solver budget before expanding group labels to dense columns.
+    // Exceeding it fails the request, even for a rolling fit. Only singular
+    // designs can fail validation after filtering and this size check.
+    BoundedSvd::checked_elements(n_rows, terms)?;
+    let row_major = row_major.collect::<Vec<_>>();
     let options = DesignOptions {
         intercept: fit_intercept,
         rank_policy: DesignRankPolicy::ExplicitInterceptMaxDim,
         allow_saturated: true,
     };
-    match PreparedDesign::new(row_major, n_rows, n_columns, weights, options) {
+    match PreparedDesign::new(&row_major, n_rows, n_columns, weights, options) {
         Ok(design) => Ok(Some(design)),
-        Err(err) if err.kind() == ErrorKind::Validation => Ok(None),
+        Err(Error::Validation(_)) => Ok(None),
+        Err(Error::Computation(message)) => Err(Error::Validation(format!(
+            "unrepresentable design at row {row}: {message}"
+        ))),
         Err(err) => Err(err),
     }
 }

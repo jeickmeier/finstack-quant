@@ -116,7 +116,7 @@ impl PyPanelTransformResult {
         py: Python<'py>,
         index: Option<Bound<'py, PyAny>>,
     ) -> PyResult<Bound<'py, PyAny>> {
-        if self.inner.columns.is_empty()
+        if self.inner.get_columns().is_empty()
             && let Some(idx) = index
         {
             let kwargs = PyDict::new(py);
@@ -137,13 +137,16 @@ impl PyPanelTransformResult {
         format!(
             "PanelTransformResult(columns={:?}, rows={})",
             self.columns(),
-            self.inner.columns.first().map_or(0, |c| c.values.len())
+            self.inner
+                .get_columns()
+                .first()
+                .map_or(0, |c| c.values.len())
         )
     }
 }
 
 crate::bindings::macros::py_getters!(PyPanelTransformResult("PanelTransformResult", module = "finstack_quant.features._panel") |s| {
-    columns -> Vec<String> = s.inner.columns.iter().map(|c| c.name.clone()).collect();
+    columns -> Vec<String> = s.inner.get_columns().iter().map(|c| c.name.clone()).collect();
 });
 
 impl PyPanelTransformResult {

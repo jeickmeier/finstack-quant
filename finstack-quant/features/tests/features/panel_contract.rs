@@ -70,7 +70,7 @@ fn grouped_operations_and_named_rank_pipeline() {
             ],
         })
         .unwrap();
-        let [rank, weights] = result.columns.as_slice() else {
+        let [rank, weights] = result.get_columns() else {
             unreachable!()
         };
         assert_eq!(rank.name, "rank");
@@ -201,13 +201,13 @@ fn panel_admission_matches_registered_bundled_and_execution_contracts() {
             assert_eq!(transform_panel(&typed).unwrap(), output, "{}", case.id);
             let expected = case.expected.unwrap();
             if expected.is_empty() {
-                assert!(output.columns.is_empty());
+                assert!(output.get_columns().is_empty());
             } else {
-                assert_eq!(output.columns.len(), 1);
-                assert_eq!(output.columns[0].name, "y");
+                assert_eq!(output.get_columns().len(), 1);
+                assert_eq!(output.get_columns()[0].name, "y");
                 if matches!(case.id.as_str(), "ewma_vol-valid" | "ewma_zscore-valid") {
                     // Continuous outputs formed by square roots, hypot and division.
-                    let values = &output.columns[0].values;
+                    let values = &output.get_columns()[0].values;
                     assert_eq!(values.len(), 2);
                     assert_eq!(values[0], None);
                     let target = expected[1].unwrap();
@@ -217,7 +217,7 @@ fn panel_admission_matches_registered_bundled_and_execution_contracts() {
                         case.id
                     );
                 } else {
-                    assert_eq!(output.columns[0].values, expected, "{}", case.id);
+                    assert_eq!(output.get_columns()[0].values, expected, "{}", case.id);
                 }
             }
         } else {

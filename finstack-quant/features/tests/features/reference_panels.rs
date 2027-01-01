@@ -82,7 +82,7 @@ fn run(case: &Case) -> Result<Vec<PanelTransformColumn>> {
                 &case.order,
                 params,
             )
-            .map(|fit| fit.columns);
+            .map(|fit| fit.into_columns());
         }
         other => panic!("no runner for {other}"),
     }?;

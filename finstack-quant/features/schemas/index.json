@@ -29,7 +29,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/features/1/panel_transform_spec.schema.json",
-      "bytes": 26934,
+      "bytes": 27070,
       "kind": "input",
       "path": "schemas/features/1/panel_transform_spec.schema.json",
       "summary": "Specification for a panel transform pipeline.",
@@ -38,7 +38,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/features/1/time_series_op.schema.json",
-      "bytes": 4541,
+      "bytes": 4677,
       "kind": "component",
       "path": "schemas/features/1/time_series_op.schema.json",
       "summary": "Supported time-series transform operation.",

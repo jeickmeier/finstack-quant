@@ -1342,13 +1342,13 @@ requiring reproduction, adoption choices and missing validation are distinct.
   parameter and registry versions, collateral/netting scope, risk allocation,
   estimator and horizon conventions, and regulatory/XVA approximation domains.
   Their implemented formulas and labels do not establish current compliance.
-- **Features (covenants closed 2026-12-28):** review
-  panel and window semantics, nonfinite/missing-value behavior, and numerical
-  transform domains. Keep
-  checked-construction guarantees distinct from public-field, deserialization
-  and downstream validation paths. The 13 covenants methodology records and
-  their backlog items were implemented, reconciled, and closed on 2026-12-28;
-  see the [covenants inventory](financial/covenants/README.md#implementation-evidence).
+- **Features and covenants.** The [Features review](financial/features/README.md#verification)
+  closed the [30 scoped items](financial/FOLLOW_UPS.md#features) on 2027-01-01,
+  covering row and window semantics, missing observations, numerical boundaries
+  and validated results through construction, restoration and host access.
+  The 13 covenants methodology records and their backlog items were implemented,
+  reconciled and closed on 2026-12-28. See the
+  [covenants inventory](financial/covenants/README.md#implementation-evidence).
 
 ### Adoption decisions
 

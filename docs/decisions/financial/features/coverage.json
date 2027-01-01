@@ -1,7 +1,12 @@
 {
   "scope": "features",
-  "source_revision": "7e82fd03ad98346727769e88dd5ac5d84b56e9fc",
-  "audit_date": "2026-11-05",
+  "source_revision": "the commit that last changed this file",
+  "audit_date": "2027-01-01",
+  "original_audit": {
+    "source_revision": "7e82fd03ad98346727769e88dd5ac5d84b56e9fc",
+    "audit_date": "2026-11-05",
+    "ledger_revision": "54cce58c9851d1eb25a100d695e210ac7b4084ae"
+  },
   "records": [
     {
       "id": "FEATURES-001",
@@ -105,13 +110,18 @@
     },
     {
       "id": "FEATURES-021",
-      "title": "Inclusive rolling OLS current-row residuals",
+      "title": "Inclusive rolling OLS betas and current-row residuals",
       "path": "21-rolling-regression-residuals.md"
     },
     {
       "id": "FEATURES-022",
       "title": "Inclusive trailing median and MAD Hampel replacement",
       "path": "22-hampel-filter.md"
+    },
+    {
+      "id": "FEATURES-023",
+      "title": "Weighted row average of several columns",
+      "path": "23-combining-columns.md"
     }
   ],
   "files": [
@@ -121,13 +131,14 @@
       "records": [
         "FEATURES-003"
       ],
-      "reason": "CLI delegates checked-in schema emission to the core schema generator; no runtime financial algorithm.",
+      "reason": "Delegates schema emission to the core generator.",
       "sha256": "03efec386607a31313a5af1960746212a66c682bfffd1d57bd1c295c6402ad9d"
     },
     {
       "path": "finstack-quant/features/src/cross_sectional.rs",
       "classification": "algorithm",
       "records": [
+        "FEATURES-001",
         "FEATURES-002",
         "FEATURES-004",
         "FEATURES-014",
@@ -136,8 +147,8 @@
         "FEATURES-017",
         "FEATURES-018"
       ],
-      "reason": "Strict selector/parameter resolution and finite partition normalization, rankings, quantiles, clipping, masks and capped/uncapped allocation.",
-      "sha256": "0e8b60138b19b237c8cd07145daecec7a7d5d800dc5dcf853456cc214873facd"
+      "reason": "Partitions by time and optional group. Resolves parameters and applies scores, ranks, clipping, weights, fills and masks.",
+      "sha256": "246f2d86d3a8d629b59d2d6769233dbb1698e436833b324dc8fa287a3bbf4598"
     },
     {
       "path": "finstack-quant/features/src/index.rs",
@@ -145,8 +156,8 @@
       "records": [
         "FEATURES-001"
       ],
-      "reason": "Deterministic entity/order/input-index ordering, inclusive trailing-row membership and exact key/tuple partitions determine sample populations.",
-      "sha256": "d6136859ef5dc6abd4e502610a39b99e8e32cec723611d4f6db856aa7ff074f9"
+      "reason": "Orders equal keys by input position and selects inclusive trailing rows and exact partitions.",
+      "sha256": "04a10d5b817023167c55e0958799dcc3c457d5e0a2fe9a5cb963a828268c474c"
     },
     {
       "path": "finstack-quant/features/src/keys.rs",
@@ -154,8 +165,8 @@
       "records": [
         "FEATURES-001"
       ],
-      "reason": "Timestamp wall-time and UTC formatting determines lexical temporal ordering, including precision and year-domain limitations.",
-      "sha256": "cfbcaca5125cfad48f6f5857bc025c4647b083b3f35fc713889ea4419daae348"
+      "reason": "Formats naive wall times and normalized UTC timestamps with fixed nanoseconds and checked years.",
+      "sha256": "290341ad655f3352f9028d20ea099aa00c05e6fd6cc31eb484797969c60e5fc3"
     },
     {
       "path": "finstack-quant/features/src/lib.rs",
@@ -163,10 +174,11 @@
       "records": [
         "FEATURES-001",
         "FEATURES-002",
-        "FEATURES-003"
+        "FEATURES-003",
+        "FEATURES-023"
       ],
-      "reason": "Crate conventions, module wiring/re-exports and doctest inclusion; no additional runtime estimator.",
-      "sha256": "5e8dd8a07eaeb2b5f7cd16d066e8585fde8979d3e98579a5a8cf62dcc75165a3"
+      "reason": "Exports the public API and includes the crate examples as doctests.",
+      "sha256": "6c6be8eb2091e762515817c1125173721c5ec39cf20c80f3f5ff03d91633688a"
     },
     {
       "path": "finstack-quant/features/src/multi.rs",
@@ -174,38 +186,44 @@
       "records": [
         "FEATURES-001",
         "FEATURES-002",
+        "FEATURES-003",
+        "FEATURES-013",
+        "FEATURES-014",
         "FEATURES-017",
-        "FEATURES-018",
         "FEATURES-019",
         "FEATURES-020",
-        "FEATURES-021"
+        "FEATURES-021",
+        "FEATURES-023"
       ],
-      "reason": "Tuple grouping; complete-pair rolling statistics; centered/scaled SVD residuals, rank/no-fit policies and inverse-risk/rank/residual compositions.",
-      "sha256": "f296e9eb9e3400acb01bd80637986a6f41bb3270f567d861e02931ad1a0616c3"
+      "reason": "Selects complete pairs for rolling statistics and EWMA correlation. Builds OLS designs, projects residuals and returns rolling fit columns. Computes inverse-risk portfolios and combines columns.",
+      "sha256": "8bd4f489b4524d456b46aa8cb513902f2f3ae9cdcd8d3cf9210008e586d59a69"
     },
     {
       "path": "finstack-quant/features/src/panel.rs",
       "classification": "algorithm",
       "records": [
+        "FEATURES-001",
         "FEATURES-002",
         "FEATURES-003"
       ],
-      "reason": "Sequential input routing, name/dependency checks, operation family dispatch and typed/JSON construction/result invariants.",
-      "sha256": "b3579888cb46ac646724307d9ad78c2b39482a24bc8607794c111d7daee5cd41"
+      "reason": "Checks keys, names, dependencies and parameters, routes sequential operations and validates restored columns.",
+      "sha256": "f69cce2ce8cfbda2519988536eb05cda48b2899e039e73b46e2a75b7ac66eab3"
     },
     {
       "path": "finstack-quant/features/src/schema.rs",
       "classification": "support",
       "records": [
+        "FEATURES-002",
         "FEATURES-003"
       ],
-      "reason": "Five schema registry entries and schema rendering test describe wire shapes; do not enforce numerical semantics.",
-      "sha256": "d49bd1eb79a127fee732525a314992d99faf2f7270bf9a4e733ec1cecd9b6271"
+      "reason": "Registers five schema roots and publishes operation-specific parameter constraints.",
+      "sha256": "fce6843f186df138d55422aedc66b872130573288ca89cdd981cc68671f64e96"
     },
     {
       "path": "finstack-quant/features/src/timeseries.rs",
       "classification": "algorithm",
       "records": [
+        "FEATURES-001",
         "FEATURES-002",
         "FEATURES-004",
         "FEATURES-005",
@@ -219,35 +237,54 @@
         "FEATURES-013",
         "FEATURES-022"
       ],
-      "reason": "Time-series enum and strict parameter/default preparation, finite-observation lags, inclusive rolling dispatch/counts and shared EWMA state recursion.",
-      "sha256": "364faf53624d074045eb4a197ebed2453e842bbdcbe7065aa289cecde9571c1f"
-    },
-    {
-      "path": "finstack-quant/features/src/timeseries/advanced.rs",
-      "classification": "algorithm",
-      "records": [
-        "FEATURES-007",
-        "FEATURES-008",
-        "FEATURES-009",
-        "FEATURES-010",
-        "FEATURES-011",
-        "FEATURES-012",
-        "FEATURES-022"
-      ],
-      "reason": "Running-peak drawdown, finite-age exponential normalization, ranks, G1/G2 moments, row-position OLS slope, period Sharpe and MAD Hampel replacement.",
-      "sha256": "53ae94b3065e057ebde27fa34559d0182399591c5ca580ba2f9f9fb1cab0b522"
+      "reason": "Selects finite lags and inclusive windows. Dispatches statistics, returns, drawdowns, exponentially weighted estimates and Hampel replacement.",
+      "sha256": "006183166f2625be70d0a2ca109ee84e8376d71837553e8427da5aff193b9752"
     },
     {
       "path": "finstack-quant/features/src/types.rs",
       "classification": "algorithm",
       "records": [
         "FEATURES-002",
-        "FEATURES-004",
-        "FEATURES-014",
-        "FEATURES-022"
+        "FEATURES-012",
+        "FEATURES-013",
+        "FEATURES-015"
       ],
-      "reason": "Missing/nonfinite/signed-zero policy, strict scalar/window/shape/output checks, scaled compensated moments, Type-7 quantiles and normal-consistency constants.",
-      "sha256": "d2b8a9e0f65718e94607782123a100e3d20f73f199931d510c56ef4777d37013"
+      "reason": "Enforces strict parameters, portable counts, window and span rules, finite observations, aligned shapes and numerical errors.",
+      "sha256": "7c5adbf9888fa053b4865b6f06abb46f1e634b7fbc177764e128850517e8d414"
+    }
+  ],
+  "shared_sources": [
+    {
+      "path": "finstack-quant/core/src/math/linalg/svd.rs",
+      "sha256": "b1dab59791e06ada4cb2d25863022a884dcec9def5c47acbcbe3d6ef69727688"
+    },
+    {
+      "path": "finstack-quant/core/src/math/stats/exact.rs",
+      "sha256": "98517c0c57ae0d16bc010a73b0905bd7f74f8aa9ea44c11a6378f0b3f88bc9a4"
+    },
+    {
+      "path": "finstack-quant/core/src/math/stats/moments.rs",
+      "sha256": "7bb9b998bf7cda170218f56742c657dc9b9e6a0d80c3d5c34566387d4bcacb23"
+    },
+    {
+      "path": "finstack-quant/core/src/math/stats/ols.rs",
+      "sha256": "dd14c537f3b7a349e6f73e18df9808ed066480634c4bef6e11784eadab8ab1fe"
+    },
+    {
+      "path": "finstack-quant/core/src/math/stats/online.rs",
+      "sha256": "14921e36dc688f08272840f33e4924876011b8a2fc152acc9f39b7381d087dd2"
+    },
+    {
+      "path": "finstack-quant/core/src/math/stats/quantile.rs",
+      "sha256": "c6e37560aa75a21047bb9e22b2000cb17716dccccf08b61106126f8fb1f7a3d1"
+    },
+    {
+      "path": "finstack-quant/core/src/math/stats/risk_ratios.rs",
+      "sha256": "4d4cd195962a6ab88ceee148780ed3b450202601439217c434184c9bf380e2fa"
+    },
+    {
+      "path": "finstack-quant/core/src/math/summation.rs",
+      "sha256": "024120da49cd93e700d9018e1f0ae8f2672223d58cdaf50af20f458f4e6d153d"
     }
   ]
 }

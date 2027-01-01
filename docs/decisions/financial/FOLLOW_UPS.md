@@ -4,7 +4,7 @@
 identified in linked records; runtime-change authorization is not implied. **Audit:** 2026-11-05, source revision
 `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
-This backlog consolidates **427 review items across 19 source scopes with open items**
+This backlog consolidates **397 review items across 18 source scopes with open items**
 in the [algorithm catalogue](README.md). Accepted methodology is identified
 in the owning records; other pending decisions retain their labels.
 Owning records provide formulas, source/test/reference evidence and scope
@@ -19,16 +19,16 @@ evidence with the owning entry instead of duplicating task lists in records.
 
 The labels distinguish the work required:
 
-- **Observed** (27): a static implementation, contract, dispatch or
+- **Observed** (26): a static implementation, contract, dispatch or
   documentation difference. Its financial impact is not necessarily reproduced.
-- **Investigate** (11): a source-derived numerical or economic concern
+- **Investigate** (8): a source-derived numerical or economic concern
   requiring targeted reproduction, an independent reference or convergence
   study before a defect conclusion.
 - **Decision** (10): a financial convention, supported domain, approximation,
   failure policy or result meaning requiring explicit agreement.
-- **Reconciliation** (351): implementation and verification work against an
+- **Reconciliation** (328): implementation and verification work against an
   accepted contract, including items labelled **Accepted, implementation pending**.
-- **Evidence** (28): a particular primary-reference, empirical-calibration,
+- **Evidence** (25): a particular primary-reference, empirical-calibration,
   independent-fixture or numerical-qualification gap.
 
 These categories are not severity rankings. A decision can expose implementation
@@ -76,7 +76,7 @@ product consequences remain in their product scope.
 | [Attribution](#attribution) | 19 |
 | [Margin regulatory capital and XVA](#margin-regulatory-capital-and-xva) | 30 |
 | [Factor models](#factor-models) | 22 |
-| [Features](#features) | 30 |
+| [Features](#features) | 0 |
 | [Curve fit](#curve-fit) | 16 |
 | [Arrow interchange](#arrow-interchange) | 0 |
 
@@ -992,67 +992,14 @@ for the supported scope and verification.
 
 ## Features
 
-[Scope inventory](features/README.md).
-
-- **Accepted, implementation pending — Complete-pair covariance, correlation, and beta.** Preserve sample covariance and the regressor direction. Return missing on constant-side correlation and constant-regressor beta. Use checked core correlation and stable scaling. Qualify incomplete current pairs, constant samples, extreme scales, and host behavior. Record: [FEATURES-019](features/19-pairwise-rolling-statistics.md).
-
-- **Accepted, implementation pending — Centered signal weights and stable inverse-risk allocation.** Preserve unit gross and net zero for varying partitions, zero weights for constant partitions, and the closed-rank composition. Check net and gross with rounding tolerance. Use stable common-scale risk ratios and preserve volatility-domain rules. Qualify extreme ratios, near-constant signals, and host results. Record: [FEATURES-017](features/17-signal-to-weights.md).
-
-- **Accepted, implementation pending — Fixed, population-sigma, and Type-7 clipping.** Preserve each set of controls and partition rules. Use scaled sigma-cutoff comparisons so bounds beyond the finite input range leave that side unchanged. Statistical bounds recompute on reapplication. Qualify equal and omitted bounds, extreme scales, repeated clipping, and host behavior. Record: [FEATURES-016](features/16-cross-sectional-clipping.md).
-
-- **Accepted, implementation pending — Exact cross-sectional tie ranks and bucket labels.** Preserve lowest-tie closed ranks, average tied open positions, and inverse-normal scores. Keep ties together and allow empty buckets. Use exact bucket boundary arithmetic and portable counts with exactly representable labels. Qualify boundary and host behavior. Record: [FEATURES-015](features/15-cross-sectional-ranks-and-normal-scores.md).
-
-- **Accepted, implementation pending — Cross-sectional centering and dispersion.** Preserve population scoring, arithmetic demeaning, and min-max endpoints on exact partitions. Use Type-7 median and MAD for robust scores. Return zero for constant partitions and missing for varying zero-MAD partitions. Qualify near-constant data, extreme scales, and host behavior. Record: [FEATURES-014](features/14-cross-sectional-standardization.md).
-
-- **Accepted, implementation pending — Drawdown from finite positive levels.** Maintain a running peak per entity and preserve it across missing and nonpositive values. Evaluate the relative difference directly. Qualify interrupted paths, small declines, extreme ratios, and peak isolation. Record: [FEATURES-011](features/11-positive-level-drawdown.md).
-
-- **Accepted, implementation pending — Unannualized rolling period Sharpe.** Use comparable period returns, finite period cash and sample SD. Return missing for short or constant windows and preserve a valid zero numerator. Qualify stable scaled ratios, missing-current aggregation, and whole-call numerical failure. Record: [FEATURES-010](features/10-rolling-period-sharpe.md).
-
-- **Accepted, implementation pending — Rolling shape estimators and constant samples.** Retain adjusted Fisher G1 and G2 with their finite-observation floors. Return missing for genuinely constant samples, preserve measured shape zeros, and use checked scaled central moments. Qualify nearly constant and long windows and distinguish numerical loss from genuine constancy. Record: [FEATURES-008](features/08-rolling-shape-moments.md).
-
-- **Accepted, implementation pending — Rolling rank and quantile conventions.** Preserve inclusive windows, lowest-position ties, finite-current rank and winsorization, and quantiles at eligible missing rows. Use checked Type-7 interpolation. Qualify singleton and tied ranks, equal bounds, repeated winsorization, and host boundary behavior. Record: [FEATURES-007](features/07-rolling-order-statistics.md).
-
-- **Accepted, implementation pending — Inclusive rolling aggregates and sample z-scores.** Keep the shared row window and observation-count rules. Allow aggregates at a missing current row when eligible, and require a finite current value for a z-score. Preserve sample SD and constant-window zero. Use checked, scaled, compensated sums and qualify avoidable overflow, cancellation, and normalized z-score arithmetic. Record: [FEATURES-006](features/06-rolling-aggregates.md).
-
-- **Accepted, implementation pending — Shared feature statistics and quantile conventions.** Use checked core estimators where equivalent, with feature-owned observation selection. Preserve mean and dispersion availability, sample and population denominators, and Type-7 endpoints and interpolation. Evaluate SD directly with stable scale handling, and remove the standalone mean clamp. Qualify cancellation, extreme and closely spaced values, and shared-kernel behavior. Record: [FEATURES-004](features/04-scaled-statistics-and-quantiles.md).
-
-- **Accepted, implementation pending — Feature row order, exact partitions, and checked timestamp keys.** The year range after normalization and the rejection of sub-second offsets are implemented since 2026-12-27. Preserve separate rows, input-order ties, inclusive row membership, and exact time-key or tuple partitioning. Check one native key representation per column, years 0001–9999 after applicable normalization, and exactly representable offsets. Qualify UTC rollover, fixed precision, boundary rejection, and host key admission. Record: [FEATURES-001](features/01-ordering-keys-and-partitions.md).
-
-- **Observed — Panel module prose describes a different JSON result shape.** The module intro says `transform_panel_json` returns an object mapping operation names to columns; `PanelTransformResult`, serialization, checked-in schema and tests instead produce one ordered `columns` array of `{name, values}` entries. Reconcile the existing source documentation with the observed wire contract; this audit does not propose changing that contract or add a compatibility form. Resolved: the module intro names the ordered `columns` array. Record: [FEATURES-003](features/03-pipeline-and-wire-contract.md); source: `finstack-quant/features/src/panel.rs`, module intro and `transform_panel_json`; schema: `finstack-quant/features/schemas/features/1/panel_transform_result.schema.json`.
-
-- **Investigate — Finite-output checks do not qualify accumulation error.** Mean/SD use scaled compensated helpers, but rolling sums and higher-moment reductions use ordinary addition. The inspected sum regression exercises a truly unrepresentable sum, not mixed-sign data with a representable mathematical result and overflowing/cancelling intermediates; unit sweeps do not test near-constant subnormal spread loss. Independently measure accuracy and avoidable overflow on these distinct routes before selecting a numerical error budget. No failing vector was executed. Include asymmetric and long-window higher moments, normalized near-constant z-scores, mixed-sign cancellation, and subnormal spread loss against high-precision expectations. Records: [FEATURES-004](features/04-scaled-statistics-and-quantiles.md), [FEATURES-006](features/06-rolling-aggregates.md), [FEATURES-008](features/08-rolling-shape-moments.md); source: `types.rs::{scaled_centered,mean,std}`, `timeseries.rs::rolling`.
-
-- **Investigate — Scale restoration and raw ratios need extreme-domain qualification.** Covariance restores `(cov*a)*b`, beta restores `((cov/var)*a)/b`, inverse-risk weights validate raw `signal/vol` before scale-neutral normalization, and EWMA score uses raw `(x-new_mean)/SD`. These evaluation orders can encounter an unrepresentable intermediate even when a final dimensionless/combined-scale result may be representable; underflow to finite zero is not caught. Reproduce with an independent high-precision reference and decide supported domains or a stable evaluation route. This is an investigation, not a reproduced defect. Include unequal-unit and near-degenerate covariance/beta pairs, tiny positive volatility, strongly unbalanced signal weights, and EWMA opposite-sign near-limit inputs and extreme spans. Agree per-partition net/gross tolerances for ordinary signal weights as well as their raw-ratio domain. Records: [FEATURES-013](features/13-ewma-mean-volatility-and-scores.md), [FEATURES-017](features/17-signal-to-weights.md), [FEATURES-019](features/19-pairwise-rolling-statistics.md); sources: `timeseries.rs::EwmaState::zscore`, `multi.rs::{risk_scaled_weights,transform_timeseries_pairwise}`.
-
-- **Investigate — Intermediate nonfiniteness can be consumed before output validation.** `rolling_sharpe` tests only `std>0`, so an infinite internal sample SD takes the ratio branch and may produce a finite zero; Hampel compares against `threshold*scaled_mad` without checking that product, so an infinite cutoff suppresses replacement while retaining a finite current value. The public scan rejects only nonfinite emitted values, not these internal states. Qualify whether these limits are intentional domain behavior and add independently expected boundary cases; do not infer that every successful output certifies finite intermediates. Cover near-zero Sharpe dispersion and large SD/subtraction intermediates; qualify return/cash unit guidance. Include Hampel threshold equality, even-size Type-7 medians, subnormal spreads, and repeated filtering. Records: [FEATURES-010](features/10-rolling-period-sharpe.md), [FEATURES-022](features/22-hampel-filter.md); source: `finstack-quant/features/src/timeseries.rs::RollingOp::evaluate`. No numerical reproduction was run.
-
-- **Accepted, implementation pending — Checked capped neutral allocation.** Exact side capacity is accepted within rounding since 2026-12-27, checked for 1 to 200 equal positions a side. Preserve centered signs and proportional redistribution on each side. Fail on insufficient side capacity and return zero for constant partitions. Enforce individual caps and check net and gross within a rounding tolerance. Qualify exact capacity, skewed and large partitions, near-zero centered signs, and final closure against an independent oracle. Record: [FEATURES-018](features/18-capped-neutral-weights.md).
-
-- **Accepted, implementation pending — Feature parameter admission, missing observations, and numerical failure.** A result outside the finite range is a validation error that names a row since 2026-12-27; solver nonconvergence is still a computation error. Enforce per-operation allowlists, explicit null rejection, portable integer domains, and eager controls on empty input. Qualify count conversion, decay exponents, and bucket labels without oversized fixtures. Preserve missing-value and mask semantics, and fail the whole call on numerical errors, including invalid intermediates. Qualify behavior across Rust, Python, and WASM. Records: [FEATURES-002](features/02-parameters-missing-and-failure.md), [FEATURES-012](features/12-exponential-current-row-weight.md), [FEATURES-015](features/15-cross-sectional-ranks-and-normal-scores.md).
-
-- **Accepted, implementation pending — Finite-observation clock and signed return domains.** Preserve the finite-observation clock for returns, differences, and lags. Keep the nonzero-prior simple-return and nonzero same-sign log-return domains. Qualify near-equal levels, extreme ratios, missing-row alignment, and whole-call failure on unrepresentable results. Record: [FEATURES-005](features/05-finite-observation-returns-and-lags.md).
-
-- **Accepted, implementation pending — Rolling trend on row positions.** Preserve gaps, inclusive fitting, and missing-current estimates when the finite count qualifies. Use checked scaled OLS with an intercept, return zero for a valid flat fit, and fail on numerically unusable positions. Qualify long positions, large response scales, and near-constant responses. Record: [FEATURES-009](features/09-rolling-row-trend.md).
-
-- **Accepted, implementation pending — Current-row exponential decay weight.** Count trailing rows for membership and finite observations for age. Return missing at a missing current row and normalize each finite current weight within its own window. Qualify checked count arithmetic, stable geometric normalization, and half-life limits. Record: [FEATURES-012](features/12-exponential-current-row-weight.md).
-
-- **Accepted, implementation pending — Centered EWMA on the finite-observation clock.** Preserve state through gaps. Report volatility and score from the second finite observation and preserve mature zero dispersion, including span 1. Use checked state and projection arithmetic. Qualify extreme scales, warm-up, and native/WASM reproducibility. Record: [FEATURES-013](features/13-ewma-mean-volatility-and-scores.md).
-
-- **Reconciliation — Qualify accepted zero, missing, and error outcomes across hosts.** Check parameter admission and public error mapping, documented sample floors, missing-row behavior, and each operation's accepted degenerate cases. Use cases that distinguish finite zero from missing estimates and whole-call numerical failure. [Features inventory](features/README.md) · [Shared admission](features/02-parameters-missing-and-failure.md).
-
-- **Accepted, implementation pending — Inclusive Hampel replacement.** Use Type-7 median and MAD on the original trailing window. Preserve equality and missing current observations, and replace nonzero deviations when MAD is zero. Evaluate the strict threshold in scaled coordinates. Qualify threshold equality, extreme scales, and repeated filtering. Record: [FEATURES-022](features/22-hampel-filter.md).
-
-- **Accepted, implementation pending — Full-rank neutralization and checked residuals.** Preserve scaled SVD, the rank cutoff, and exactly determined fits. Leave a partition without a complete row missing, and fail any other cross-sectional no-fit with partition context. Preserve raw representable residuals and confine roundoff-based zeroing to whole-vector standardization. Qualify rank boundaries, small residuals, and the solver-roundoff bound. Record: [FEATURES-020](features/20-scaled-svd-neutralization.md).
-
-- **Accepted, implementation pending — Inclusive rolling regression residuals.** Use the shared full-rank SVD fit on complete rows. Permit intercept-only designs, reject empty designs, and return missing for incomplete current rows or unestimable windows. Preserve checked raw residuals and fail the whole call on solver or arithmetic failure. Qualify design admission and solver boundaries. Record: [FEATURES-021](features/21-rolling-regression-residuals.md).
-
-- **Accepted, implementation pending — Sequential pipelines and checked result restoration.** The whole request is checked before any operation runs since 2026-12-27. Preserve request order, exact names, and explicit raw or preceding-column dependencies. Check every supplied key column, even for empty pipelines, and fail the whole call on operation failure. Validate unique names, uniform column lengths, and finite numeric values before exposing restored results. Preserve the ordered columns array and caller-owned provenance. Qualify typed and JSON admission, unused-key alignment, and malformed results across hosts. Record: [FEATURES-003](features/03-pipeline-and-wire-contract.md).
-
-- **Evidence — Numerical evidence is narrower than estimator breadth.** Inspected scale sweeps mostly compare the same production kernel at different units; pinned moments, robust scores and normal quartiles are small authored fixtures without a documented independent computation/version for every value. The feature tests have no independent numeric rolling-covariance fixture; drawdown and decay are represented by simple ordinary cases rather than missing/nonpositive/limiting-domain qualification. Add independently sourced expectations and justified per-method tolerances for the specified variants, preserving the role of current invariant tests. Include signed-level log fallback at extreme ratios and simple-return cancellation near one ([FEATURES-005](features/05-finite-observation-returns-and-lags.md)); missing-current/singleton/equal-bound/sparse rolling ranks and filters; all-missing or nonpositive drawdown paths, recovery after zero, duplicate timestamps and extreme positive ratios; near-zero/near-one decay, sparse windows and denominator accuracy; extreme demeaning; inverse-normal expectations for large partitions; and large finite sigma/level clipping, equal bounds, all-missing data and repeated filtering ([FEATURES-016](features/16-cross-sectional-clipping.md)). Records: [FEATURES-004](features/04-scaled-statistics-and-quantiles.md), [FEATURES-007](features/07-rolling-order-statistics.md), [FEATURES-008](features/08-rolling-shape-moments.md), [FEATURES-011](features/11-positive-level-drawdown.md), [FEATURES-012](features/12-exponential-current-row-weight.md), [FEATURES-014](features/14-cross-sectional-standardization.md), [FEATURES-015](features/15-cross-sectional-ranks-and-normal-scores.md), [FEATURES-019](features/19-pairwise-rolling-statistics.md), [FEATURES-022](features/22-hampel-filter.md); evidence: `finstack-quant/features/tests/{transforms,audit_regressions}.rs`, inline `types.rs` constant tests.
-
-- **Evidence — SVD cutoff and residual suppression lack independent threshold qualification.** Current hand fits, scaled-exposure invariance, duplicate-column rejection and exact-line zeros are useful but do not characterize near-collinear designs, multiple exposure scales or tiny economically real residuals around the suppression threshold. Produce independent fit/reference evidence with matrix conditioning, rank expectations, threshold sweeps and explicit tolerances; check standardized neutrality after suppression rather than assuming exact orthogonality survives. For rolling fits, include missing current rows, intercept-only/no-exposure variants, exactly determined windows, and rank transitions against independent fits. Records: [FEATURES-020](features/20-scaled-svd-neutralization.md), [FEATURES-021](features/21-rolling-regression-residuals.md); evidence: `audit_regressions.rs::{ols_residuals_are_invariant_to_exposure_units,standardized_residuals_preserve_neutrality_and_do_not_amplify_roundoff,rolling_regression_requires_the_configured_complete_row_count}`.
-
-- **Evidence — One pinned EWMA vector is not broad cross-target qualification.** `libm::hypot` reduces platform-specific behavior, and the regression pins five volatility values to bits documented as captured from WASM. Reading the fixture does not establish a current two-target run, build provenance or identity across spans, extreme observations and missing histories; other transforms also use exp/log/normal quantiles/SVD. Qualify the claimed supported conditions with native/WASM build/runtime provenance and justified tolerances under the accepted reproducibility tiers. Record: [FEATURES-013](features/13-ewma-mean-volatility-and-scores.md); evidence: `audit_regressions.rs::ewma_vol_is_bit_identical_across_build_targets`, [INVARIANTS.md](../../../INVARIANTS.md) section 2.1. No cross-target execution was performed.
+All 30 entries were resolved on 2027-01-01. The
+[baseline inventory](features/README.md#baseline-review) distinguishes the
+four implemented entries, one obsolete description, 23 partial entries
+and two missing evidence sets. The [verification record](features/README.md#verification)
+covers the checked pipeline, statistical estimators, EWMA state, allocation,
+regression and cross-host evidence. The separate recheck of
+[FEATURES-023](features/23-combining-columns.md) also closed a loss of
+small weights in the divisor of a column average.
 
 ## Curve fit
 

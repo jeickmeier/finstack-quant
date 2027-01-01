@@ -30,13 +30,14 @@ def transform_timeseries(
     ----------
     values : list[float | None]
         Numeric input column. ``None`` represents missing data.
-    entity : list[str]
+    entity : KeyColumn
         Entity key for each row; length must match ``values``.
-    order : list[str]
+    order : KeyColumn
         Sort key for each row within an entity; length must match
         ``values``. Ties preserve input order. Aware datetimes normalize to
         UTC at fixed nanosecond precision; naive datetimes retain wall time.
-        Mixing aware and naive datetimes raises ``ValueError``. Opaque strings
+        Use only strings, dates, naive datetimes or aware datetimes in any
+        one key column. Mixing them raises ``ValueError``. Opaque strings
         require a consistent timezone and precision for chronological order.
     op : str or TimeSeriesOp
         Operation name or matching TimeSeriesOp value. Supported names are ``"returns"``,
@@ -73,7 +74,7 @@ def transform_timeseries(
         an enum from another operation family.
     ValueError
         If lengths differ, ``op`` is unsupported, or params are
-        malformed. Integer params must be positive. EWMA operations require
+        malformed. Counts must be in 1 through 4294967295. EWMA operations require
         a finite ``span >= 1``.
 
     Notes
@@ -135,11 +136,12 @@ def transform_cross_sectional(
     ----------
     values : list[float | None]
         Numeric input column. ``None`` represents missing data.
-    time_key : list[str]
+    time_key : KeyColumn
         Cross-sectional partition key for each row; length must match
         ``values``. Aware datetime keys normalize to UTC with fixed precision,
-        so different offsets for the same instant share a partition. Mixing
-        aware and naive datetimes raises ``ValueError``; strings stay opaque.
+        so different offsets for the same instant share a partition. Use only
+        strings, dates, naive datetimes or aware datetimes in any one key
+        column. Mixing them raises ``ValueError``. Strings stay opaque.
     op : str or CrossSectionalOp
         Operation name or matching CrossSectionalOp value. Supported names are ``"zscore"``, ``"rank"``,
         ``"percentile_rank"``, ``"quantile_bucket"``, ``"demean"``,
@@ -174,7 +176,7 @@ def transform_cross_sectional(
         If ``op`` is neither a string nor a CrossSectionalOp value, including
         an enum from another operation family.
     ValueError
-        If lengths differ, keys are blank, ``op`` is unsupported, params are
+        If lengths differ, ``op`` is unsupported, params are
         malformed, explicit clip bounds are inverted, ``sigma`` is
         negative, or quantile bounds do not satisfy
         ``0 <= lower <= upper <= 1``, a final weight cap is infeasible,
@@ -287,11 +289,12 @@ def neutralize(
     ----------
     values : list[float | None]
         Signal column to neutralize. ``None`` represents missing data.
-    time_key : list[str]
+    time_key : KeyColumn
         Cross-sectional partition key for each row; length must match
         ``values``. Aware datetime keys normalize to UTC with fixed precision,
-        so different offsets for the same instant share a partition. Mixing
-        aware and naive datetimes raises ``ValueError``; strings stay opaque.
+        so different offsets for the same instant share a partition. Use only
+        strings, dates, naive datetimes or aware datetimes in any one key
+        column. Mixing them raises ``ValueError``. Strings stay opaque.
     exposures : list[list[float | None]]
         Exposure columns, each aligned to ``values`` (same length and
         row order). May be empty when ``groups`` or the intercept is fitted.
@@ -324,11 +327,16 @@ def neutralize(
         If lengths differ, a weight is negative, params are malformed,
         ``fit_intercept=False`` is combined with ``output="zscore"``, ``groups``
         or empty ``exposures``, ``weights`` is combined with
-        ``output="zscore"``, or a residual cannot be represented. Also if a date
+        ``output="zscore"``, or a requested result cannot be represented.
+        Standardized output does not require the raw residuals to fit in
+        binary64. The design may have at most 16,000,000 entries (complete
+        rows times fitted terms, including group levels). Also if a date
         has too few usable rows for its terms, an exposure that is constant
         inside every group, or weights so far apart that the ratio of the
         smallest to the largest rounds to zero; the error names the
         ``time_key``.
+    RuntimeError
+        If the least-squares solver does not converge.
 
     Notes
     -----
@@ -379,24 +387,25 @@ def transform_timeseries_pairwise(
     complete finite pairs count, and no parameter counts calendar days.
 
     The rolling operations use the pairs within the trailing ``window`` rows,
-    including missing rows. ``min_periods <= window`` counts complete pairs;
-    the current row may be missing if enough pairs remain. ``"ewma_corr"`` has
-    no window: it uses every pair so far, and a row with a missing side stays
-    ``None``.
+    including missing rows. ``min_periods <= window`` counts complete pairs.
+    A missing current row can receive an estimate if enough pairs remain.
+    ``"ewma_corr"`` uses every pair so far and leaves incomplete rows missing.
 
     Parameters
     ----------
     values : list[float | None]
-        First numeric column. ``None`` represents missing data.
+        Response for beta. ``None`` and nonfinite values in either column
+        make the pair missing.
     other : list[float | None]
-        Second numeric column aligned to ``values``; length must match.
-    entity : list[str]
+        Regressor for beta. Row order and length must match ``values``.
+    entity : KeyColumn
         Entity key for each row; length must match ``values``.
-    order : list[str]
+    order : KeyColumn
         Sort key for each row within an entity; length must match
         ``values``. Ties preserve input order. Aware datetimes normalize to
         UTC at fixed nanosecond precision; naive datetimes retain wall time.
-        Mixing aware and naive datetimes raises ``ValueError``. Opaque strings
+        Use only strings, dates, naive datetimes or aware datetimes in any
+        one key column. Mixing them raises ``ValueError``. Opaque strings
         require a consistent timezone and precision for chronological order.
     op : str or PairwiseOp
         Operation name or matching PairwiseOp value. Supported names are ``"rolling_cov"``,
@@ -405,8 +414,8 @@ def transform_timeseries_pairwise(
         Optional parameters. For rolling operations, ``window`` (default ``1``)
         and ``min_periods`` (default ``window``) bound the trailing window. For
         ``"ewma_corr"``, ``span`` counts pairs (required, at least ``1``) and
-        ``min_periods`` is how many pairs come before the first result (default
-        ``span``, rounded up).
+        ``min_periods`` counts pairs through the current row (default ``span``,
+        rounded up). Explicit counts must be integers from 1 to 4,294,967,295.
 
     Returns
     -------
@@ -417,27 +426,35 @@ def transform_timeseries_pairwise(
     Raises
     ------
     TypeError
-        If ``op`` is neither a string nor a PairwiseOp value, including
-        an enum from another operation family.
+        If a key has an unsupported type or ``op`` is neither a string nor a
+        PairwiseOp value.
     ValueError
-        If lengths differ, ``op`` is unsupported, or params are
-        malformed.
+        If lengths differ, a key column mixes representations, a timestamp
+        cannot be represented, the operation or parameters are invalid, or a
+        computed statistic is outside the representable range.
 
     Notes
     -----
     At least two paired finite observations are always required, regardless
     of ``min_periods``.
 
-    ``"rolling_beta"`` takes one factor. :func:`rolling_regression` fits
-    several together.
+    ``"rolling_cov"`` divides the centered product sum by n − 1 and returns
+    zero for a constant side. ``"rolling_beta"`` is the slope of ``values``
+    on ``other``, in response units per regressor unit. A constant regressor
+    gives ``None``. A constant response with a varying regressor gives zero.
+    :func:`rolling_regression` fits several factors together.
+
+    Both correlation operations return ``None`` for zero dispersion on either
+    side, including at EWMA span 1. Two pairs with positive dispersion on
+    both sides give 1 or −1 once the minimum count is met.
 
     ``"ewma_corr"`` weights pairs by age with ``alpha = 2 / (span + 1)``, so a
     RiskMetrics decay of 0.94 is ``span`` 32.3. It removes both means, unlike the
     RiskMetrics formula, and equals pandas ``ewm(span=..., adjust=False).corr()``
     on the complete pairs. A row with a missing side is skipped and stays
-    ``None``. The first pairs say little: two pairs always give 1 or -1, and for
-    two unrelated series at span 60 the average size of the result is 0.36 after
-    10 pairs and 0.14 after 60, against 0.10 in the long run. For a forecast use
+    ``None``. For two unrelated series at span 60 the average size of the
+    result is 0.36 after 10 pairs and 0.14 after 60, against 0.10 in the
+    long run. For a forecast use
     :func:`finstack_quant.econ.dcc`.
 
     Examples
@@ -484,7 +501,8 @@ def rolling_regression(
         Sort key for each row within an entity; length must match
         ``values``. Ties preserve input order. Aware datetimes normalize to
         UTC at fixed nanosecond precision; naive datetimes retain wall time.
-        Mixing aware and naive datetimes raises ``ValueError``. Opaque strings
+        Use only strings, dates, naive datetimes or aware datetimes in any
+        one key column. Mixing them raises ``ValueError``. Opaque strings
         require a consistent timezone and precision for chronological order.
     params : TransformParams or None
         Optional parameters: ``window`` in rows (default ``1``),
@@ -510,7 +528,8 @@ def rolling_regression(
     ValueError
         If lengths differ, a factor name is blank, reserved or repeated,
         ``factors`` is empty with ``fit_intercept=False``, params are malformed,
-        or an output cannot be represented; the message names the row.
+        or an output cannot be represented. A fit exceeding 16,000,000 design
+        entries (complete rows times coefficients) fails the entire call.
     RuntimeError
         If the solver does not converge.
 
@@ -562,11 +581,12 @@ def risk_scaled_weights(
     ----------
     values : list[float | None]
         Signal column. ``None`` represents missing data.
-    time_key : list[str]
+    time_key : KeyColumn
         Cross-sectional partition key for each row; length must match
         ``values``. Aware datetime keys normalize to UTC with fixed precision,
-        so different offsets for the same instant share a partition. Mixing
-        aware and naive datetimes raises ``ValueError``; strings stay opaque.
+        so different offsets for the same instant share a partition. Use only
+        strings, dates, naive datetimes or aware datetimes in any one key
+        column. Mixing them raises ``ValueError``. Strings stay opaque.
     volatility : list[float | None]
         Nonnegative risk estimate per row, aligned to ``values``, with a
         common horizon and units. Negative estimates raise ``ValueError``;

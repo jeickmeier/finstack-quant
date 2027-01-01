@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted 2026-11-17.
 
-**Implementation status:** Inclusive windows, lowest-position ranking, and winsorization are implemented. Checked Type-7 evaluation and boundary qualification remain open.
+**Implementation status:** [Production code](../../../../finstack-quant/features/src/timeseries.rs). Quantiles can be observed on a gap. Current-row ranks and clamps require an eligible current observation before projection.
 
-**Validation status:** Independent arithmetic checked a tied rank, median, and winsorized value. Rust fixtures were inspected. Boundary and cross-host qualification remain open.
+**Validation status:** [Controls](../../../../finstack-quant/features/tests/features/cross_contract.rs) cover ties, inactive bounds and repeated clamps. See [verification and limits](README.md#verification).
 
 **Audit date / revision:** 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. See [scope and source ledger](README.md).
 
@@ -15,6 +15,14 @@
 3. Winsorize a finite current value against the same window's Type-7 bounds. Default to probabilities 0.01 and 0.99, and require 0 ≤ lower ≤ upper ≤ 1. Equal bounds select one quantile. Reapplication recomputes the bounds and can change the result.
 
 For [1, 9, 9], the final 9 has rank 0.5, the median is 9, and winsorizing with the 25th percentile as upper bound gives 5.
+
+## Historical audit
+
+The following observations and evidence describe the earlier audit. The current implementation and validation status appear above.
+
+**Earlier implementation assessment.** Inclusive windows, lowest-position ranking, and winsorization are implemented. Checked Type-7 evaluation and boundary qualification remain open.
+
+**Earlier validation.** Independent arithmetic checked a tied rank, median, and winsorized value. Rust fixtures were inspected. Boundary and cross-host qualification remain open.
 
 ## Observed scope and selection
 
@@ -39,7 +47,4 @@ The enum/source document the current-value rank and quantile clamp; no historica
 
 These are research transforms, not evidence of unbiased predictive signals.
 
-## Follow-up tracking
-
-Implementation reconciliation and qualification work are tracked
-in the [feature follow-ups](../FOLLOW_UPS.md#features).
+See the [baseline review](README.md#baseline-review) and [Features register](../FOLLOW_UPS.md#features).

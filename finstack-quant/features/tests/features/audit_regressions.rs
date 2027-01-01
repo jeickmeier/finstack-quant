@@ -483,7 +483,7 @@ fn rolling_regression_requires_the_configured_complete_row_count() {
     let singular = [vec![Some(1.); 5]];
     let factors = [factor("x", &singular[0])];
     let fit = rolling_regression(&values, &factors, &entity, &order, Some(&params)).unwrap();
-    for column in &fit.columns {
+    for column in fit.get_columns() {
         assert_eq!(column.values, vec![None; 5], "{}", column.name);
     }
     assert_rejected(neutralize(&values, &entity, &singular, None, None, None));

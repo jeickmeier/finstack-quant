@@ -7472,7 +7472,9 @@ export interface FeaturesNamespace {
    * or empty `exposures`, `weights` with `output = "zscore"`, a date with too few
    * usable rows for its terms, an exposure that is constant inside every group or
    * weights so far apart that the ratio of the smallest to the largest rounds to
-   * zero (the error names the `timeKey`), unrepresentable residuals, or a result that
+   * zero (the error names the `timeKey`), a design with more than 16,000,000
+   * entries (usable rows times fitted terms), an unrepresentable requested
+   * output or a result that
    * cannot be serialized to JavaScript.
    * @param values - Numeric observations to neutralize; null and non-finite inputs are missing.
    * @param timeKey - Cross-sectional time key shared by values evaluated in the same slice.
@@ -7509,7 +7511,8 @@ export interface FeaturesNamespace {
    * last `window` rows of its entity, using the complete rows among them;
    * `min_periods <= window` counts those. A window with fewer complete rows,
    * fewer rows than coefficients or collinear factors is null in every column.
-   * That is intentional and unlike `neutralize`, which fails the call. The betas
+   * An eligible window with more than 16,000,000 design entries (complete rows
+   * times coefficients) fails the entire call. The betas
    * and `r_squared` are also given at a row whose own data are missing, as long
    * as its window can be fitted; `residual` is not.
    *
@@ -7570,22 +7573,26 @@ export interface FeaturesNamespace {
   /**
    * Transform two time-series panel columns per entity.
    *
-   * `window` spans entity rows including gaps; `min_periods <= window` counts
-   * complete pairs within it. Results can emit at a missing current row.
-   * `order` is lexicographic; temporal strings need a common timezone and precision.
+   * Rolling operations need at least two complete pairs in the trailing
+   * `window` rows, including gaps. A missing current row can receive an estimate.
+   * Sample covariance uses divisor n − 1 and gives zero for a constant side.
+   * Beta is the slope of `values` on `other`, in response units per regressor
+   * unit. A constant regressor gives null. A constant response with a varying
+   * regressor gives zero.
    *
    * `ewma_corr` weights pairs by age with `alpha = 2 / (span + 1)`, so a
    * RiskMetrics decay of 0.94 is `span` 32.3. It removes both means, which
-   * RiskMetrics does not. A row with a missing side is skipped and stays null. The
-   * first pairs say little, since two pairs always give 1 or -1; `min_periods`
-   * hides them. For a forecast use `econ.dcc`.
+   * RiskMetrics does not. A row with a missing side is skipped and stays null.
+   * Both correlations give null for zero dispersion on either side, including
+   * at EWMA span 1. Two pairs with positive dispersion on both sides give 1
+   * or −1 once the minimum count is met. For a forecast use `econ.dcc`.
    *
    * # Errors
    *
    * Rejects values that cannot be decoded into the declared arrays or JSON
-   * parameters, unequal row counts, an unsupported `op`, a missing `span` or one
-   * below 1, non-positive or non-integer `window` or `min_periods` parameters, or a result that cannot be
-   * serialized to JavaScript.
+   * parameters, unequal row counts, an unsupported `op`, invalid parameters,
+   * explicit counts outside the integer range 1 to 4,294,967,295, or a computed
+   * statistic outside the representable range.
    * @param values - Primary numeric observations aligned with other and both key columns; null and non-finite inputs are missing.
    * @param other - Second numeric observation column; rolling windows retain only complete finite pairs.
    * @param entity - String entity identifiers grouping observations into independent time series.
@@ -7630,7 +7637,7 @@ export interface FeaturesNamespace {
    * columns, unequal row counts, malformed operation parameters, operations
    * that cannot be evaluated, non-finite arithmetic, or a result that cannot be serialized to JSON.
    * @param specJson - Canonical panel-transformation JSON. Each operation may set optional `input` (`undefined` default: previous column, or raw `values` for the first op).
-   * @returns JSON panel after applying the transform pipeline.
+   * @returns JSON with an ordered `columns` array of `{name, values}` entries. Missing observations (JSON null or native non-finite numbers) use null on the wire.
    */
   readonly transformPanelJson: typeof wasm.transformPanelJson;
   /**
@@ -7639,10 +7646,11 @@ export interface FeaturesNamespace {
    * Typed twin of `transformPanelJson` (Rust `transform_panel`). Operations run
    * sequentially; each reads the previous column unless `input` selects
    * `"values"` or an earlier operation name. Omit `params` for defaults.
-   * A supplied object accepts only numeric values for that operation.
+   * Supply one string per row for each key column, including unused keys.
+   * A supplied parameters object accepts only numeric values for that operation.
    * Explicit nulls fail. Counts range from 1 to 4294967295. Rust checks
    * `min_periods <= window` and ordered bounds after resolving defaults.
-   * @param spec - `PanelTransformSpec` object or JSON: `values` (`null` marks a missing row), `operations`, and the `entity` / `order` / `time_key` columns the operations need.
+   * @param spec - `PanelTransformSpec` object or JSON: `values` (`null` or native non-finite observations mark missing rows), `operations`, and the `entity` / `order` / `time_key` columns the operations need.
    * @returns `PanelTransformResult` with one `{name, values}` column per operation, in operation order, row-aligned to `spec.values`.
    *
    * # Errors
@@ -7666,7 +7674,8 @@ export interface FeaturesNamespace {
    * # Errors
    *
    * Throws a `TypeError` for wrongly typed arguments, a `validation` error
-   * when `result` is not a `PanelTransformResult`, and a `not_found` error
+   * when `result` has blank, reserved or repeated names, unequal lengths or
+   * other structural errors, and a `not_found` error
    * when no column is named `name`.
    */
   readonly panelTransformResultGetColumn: typeof wasm.panelTransformResultGetColumn;

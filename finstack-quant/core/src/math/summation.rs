@@ -441,12 +441,11 @@ pub fn scaled_sum(values: &[f64]) -> crate::Result<f64> {
                 (c - hi) + sum
             };
             let total = ldexp(hi + lo, exp);
-            if !total.is_finite() {
-                return Err(crate::Error::Internal(
-                    "scaled_sum overflowed finite binary64 range".to_string(),
-                ));
+            // The low part can place a sum on the opposite side of
+            // the overflow midpoint even when the high part rounds to 1.
+            if total.abs() < f64::MAX / 2.0 {
+                return Ok(normalize_zero(total));
             }
-            return Ok(normalize_zero(total));
         }
     }
     let exact_total = exact::dyadic_sum(values);
@@ -716,6 +715,20 @@ impl ScaledSumOfSquares {
         Ok(ssq)
     }
 
+    /// Keep the norm's binary exponent separate for ratios whose numerator
+    /// or denominator may exceed the range of an individual observation.
+    pub(crate) fn scaled_norm(&self) -> crate::Result<super::scaled::ScaledFloat> {
+        use super::scaled::ScaledFloat;
+
+        if !self.has_nonzero {
+            return Ok(ScaledFloat::new(0.0));
+        }
+        Ok(ScaledFloat::normalize(
+            self.acc.get_total()?.sqrt(),
+            self.exp,
+        ))
+    }
+
     /// Finalize the Euclidean 2-norm `sqrt(Σ x_i^2)` without materializing the
     /// unscaled squared norm first. Returns `+0.0` for empty or all-zero input.
     ///
@@ -724,14 +737,8 @@ impl ScaledSumOfSquares {
     /// Returns [`crate::Error::Internal`] if the norm overflows or underflows out
     /// of the positive finite binary64 range.
     pub fn norm(&self) -> crate::Result<f64> {
-        use super::stats::ldexp;
-
-        if !self.has_nonzero {
-            return Ok(0.0);
-        }
-        let total = self.acc.get_total()?;
-        let res = ldexp(total.sqrt(), self.exp);
-        if !res.is_finite() || res == 0.0 {
+        let res = self.scaled_norm()?.at_exponent(0);
+        if !res.is_finite() || (self.has_nonzero && res == 0.0) {
             return Err(crate::Error::Internal(
                 "scaled norm is outside the positive finite binary64 range".to_string(),
             ));

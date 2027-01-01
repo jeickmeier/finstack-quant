@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted 2026-11-17. Amended 2026-12-27: the function is `rolling_regression` and also returns the coefficients and R².
 
-**Implementation status:** Inclusive rolling fits and missing-window behavior are implemented. Empty-design admission and checked raw residual evaluation require reconciliation.
+**Implementation status:** [Production code](../../../../finstack-quant/features/src/multi.rs). Window fits distinguish unavailable estimates from failed computation. All returned coefficients must be representable, even on exact lines.
 
-**Validation status:** Exact arithmetic checked rolling residuals with a missing current response. Rust fixtures were inspected. Empty-design and solver boundaries still require qualification.
+**Validation status:** [Controls](../../../../finstack-quant/features/tests/features/fit_contract.rs) cover rank loss, exact lines and mixed-scale projections. See [verification and limits](README.md#verification).
 
 **Audit date / revision:** 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. See [scope and source ledger](README.md).
 
@@ -15,6 +15,14 @@
 3. The residual is the current row's observed minus fitted value in response units, with the current row included in its own fit. Return missing for an incomplete current row, insufficient complete rows, or rank deficiency. Preserve small representable residuals. Solver or arithmetic failures fail the whole call. [Numerical failure policy](02-parameters-missing-and-failure.md).
 
 For exposures [1, 2, 3, 4] and responses [1, 1, 2, missing], a four-row window with minimum count 3 gives [missing, missing, 1/6, missing].
+
+## Historical audit
+
+The following observations and evidence describe the earlier audit. The current implementation and validation status appear above.
+
+**Earlier implementation assessment.** Inclusive rolling fits and missing-window behavior are implemented. Empty-design admission and checked raw residual evaluation require reconciliation.
+
+**Earlier validation.** Exact arithmetic checked rolling residuals with a missing current response. Rust fixtures were inspected. Empty-design and solver boundaries still require qualification.
 
 ## Observed scope and selection
 
@@ -39,7 +47,4 @@ Documentation explicitly distinguishes rolling rank-deficient None from cross-se
 - Inspected [transform tests](../../../../finstack-quant/features/tests/features/transforms.rs) expect final residual 1/3 for one hand three-row fit.
 - Inspected [audit regressions](../../../../finstack-quant/features/tests/features/audit_regressions.rs): `rolling_regression_requires_the_configured_complete_row_count` requires four complete rows in a five-row window, gives final residual .5, and contrasts all-None singular rolling output with cross-sectional error. Exposure-unit sweeps also compare the final rolling residual to 1/6.
 
-## Follow-up tracking
-
-Implementation reconciliation and qualification work are tracked
-in the [feature follow-ups](../FOLLOW_UPS.md#features).
+See the [baseline review](README.md#baseline-review) and [Features register](../FOLLOW_UPS.md#features).

@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted 2026-11-17.
 
-**Implementation status:** Proportional capped redistribution is implemented. Final allocation checks and numerical boundary handling require reconciliation.
+**Implementation status:** [Production code](../../../../finstack-quant/features/src/cross_sectional.rs). Each sign budget is redistributed proportionally with checked capacity. Remaining budgets and small uncapped weights retain their scale.
 
-**Validation status:** Exact arithmetic checked a capped allocation and infeasible capacity. Rust fixtures were inspected. Exact-capacity and near-zero centering still require qualification.
+**Validation status:** [Controls](../../../../finstack-quant/features/tests/features/weight_contract.rs) cover exact capacity, skewed tails and subnormal allocations. See [verification and limits](README.md#verification).
 
 **Audit date / revision:** 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. See [scope and source ledger](README.md).
 
@@ -13,6 +13,14 @@
 1. Center eligible signals within each partition and preserve the centered signs. Allocate 0.5 gross on each side. Rows at the mean receive zero, constant partitions receive zero weights, and missing rows stay missing.
 2. Require finite 0 < max_abs ≤ 1, defaulting to 1. Apply caps independently on each side and redistribute remaining exposure in proportion to uncapped centered magnitudes. Fail the whole call if either side lacks capacity.
 3. Enforce the individual cap. Check net zero and unit gross for varying partitions within a rounding tolerance before exposing the allocation. For [−10, −1, 1, 10], a cap of 0.30 gives [−0.30, −0.20, 0.20, 0.30]. A cap of 0.20 is infeasible because each side can carry only 0.40.
+
+## Historical audit
+
+The following observations and evidence describe the earlier audit. The current implementation and validation status appear above.
+
+**Earlier implementation assessment.** Proportional capped redistribution is implemented. Final allocation checks and numerical boundary handling require reconciliation.
+
+**Earlier validation.** Exact arithmetic checked a capped allocation and infeasible capacity. Rust fixtures were inspected. Exact-capacity and near-zero centering still require qualification.
 
 ## Observed scope and selection
 
@@ -40,7 +48,4 @@ The API documents proportional redistribution; code comments specifically motiva
 
 No failure of these identities was numerically reproduced here.
 
-## Follow-up tracking
-
-Implementation reconciliation and qualification work are tracked
-in the [feature follow-ups](../FOLLOW_UPS.md#features).
+See the [baseline review](README.md#baseline-review) and [Features register](../FOLLOW_UPS.md#features).

@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted 2026-11-17.
 
-**Implementation status:** Canonical dispatch, parameter allowlists, missing-data helpers, and final finiteness checks are implemented. Explicit null rejection at all boundaries, portable integer limits, and intermediate arithmetic checks require reconciliation.
+**Implementation status:** [Production code](../../../../finstack-quant/features/src/types.rs). Dispatch checks controls before processing rows. Observation gaps and numerical failures remain distinct through host conversion.
 
-**Validation status:** Independent fill and mask examples checked absent values, NaN, infinities, and signed zero. Rust fixtures were inspected. Portable limits and numerical failures still need host qualification.
+**Validation status:** [Controls](../../../../finstack-quant/features/tests/features/admission_contract.rs) cover duplicate controls, invalid values and error boundaries. See [verification and limits](README.md#verification).
 
 **Audit date / revision:** 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. See [scope and source ledger](README.md).
 
@@ -13,6 +13,14 @@
 1. Validate requests before processing rows, including empty input. Use canonical operation names and operation-specific parameter allowlists. Parameters may be omitted. Reject explicit JSON null, unknown parameters, and incorrect types. Use explicit portable integer bounds across Rust, Python, and WASM. Keep window defaulting to 1 and min_periods to window. A valid window below an estimator's sample floor yields missing results.
 2. Treat absent observations, NaN, and infinities as missing. Preserve finite values and normalize signed zero. Each operation defines observation eligibility. FillMissing explicitly fills gaps, IsFinite marks finite rows, and NanMask marks missing rows, including infinities.
 3. Fail the whole call on numerical error, including an unrepresentable computed statistic. Detect invalid intermediate arithmetic even if a later step would produce a finite value. Reserve missing outputs for documented unavailable cases. [Missing and invalid data conventions](../conventions/0009-missing-and-invalid-data.md).
+
+## Historical audit
+
+The following observations and evidence describe the earlier audit. The current implementation and validation status appear above.
+
+**Earlier implementation assessment.** Canonical dispatch, parameter allowlists, missing-data helpers, and final finiteness checks are implemented. Explicit null rejection at all boundaries, portable integer limits, and intermediate arithmetic checks require reconciliation.
+
+**Earlier validation.** Independent fill and mask examples checked absent values, NaN, infinities, and signed zero. Rust fixtures were inspected. Portable limits and numerical failures still need host qualification.
 
 ## Observed scope and actual selection
 
@@ -42,7 +50,4 @@ Alternatives include rejecting nonfinite input, preserving its cause, or partiti
 
 Evidence inspected here does not establish every host error mapping.
 
-## Follow-up tracking
-
-Implementation reconciliation and qualification are tracked
-in the [feature follow-ups](../FOLLOW_UPS.md#features).
+See the [baseline review](README.md#baseline-review) and [Features register](../FOLLOW_UPS.md#features).

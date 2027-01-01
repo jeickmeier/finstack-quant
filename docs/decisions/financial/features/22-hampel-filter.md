@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted 2026-11-17.
 
-**Implementation status:** Inclusive windows, strict replacement, and zero-MAD behavior are implemented. Checked scaled threshold evaluation requires reconciliation.
+**Implementation status:** [Production code](../../../../finstack-quant/features/src/timeseries.rs). Inclusive Hampel filtering compares deviations strictly and checks the replacement median only when selected.
 
-**Validation status:** Exact arithmetic checked an isolated spike in a zero-MAD window. Rust fixtures were inspected. Threshold equality and extreme-scale cases require qualification.
+**Validation status:** [Controls](../../../../finstack-quant/features/tests/features/cross_contract.rs) cover equality, zero MAD and unrepresentable replacements. See [verification and limits](README.md#verification).
 
 **Audit date / revision:** 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. See [scope and source ledger](README.md).
 
@@ -13,6 +13,14 @@
 1. Use the original observations in the inclusive trailing row window. Require a finite current observation and at least min_periods finite observations. Missing current values stay missing.
 2. Use the Type-7 median and median absolute deviation. Replace the current value with the median only when the deviation strictly exceeds threshold × 1.482602218505602 × MAD. Require a finite nonnegative threshold, defaulting to 3. Equality preserves the current value. When MAD is zero, replace any current value that differs from the median. For [2, 2, 100], the final value becomes 2. [Shared quantiles](04-scaled-statistics-and-quantiles.md).
 3. Compare in scaled coordinates and avoid overflow at large finite thresholds. A later application recomputes its window statistics from the new input and can change the result again. [Numerical failure policy](02-parameters-missing-and-failure.md).
+
+## Historical audit
+
+The following observations and evidence describe the earlier audit. The current implementation and validation status appear above.
+
+**Earlier implementation assessment.** Inclusive windows, strict replacement, and zero-MAD behavior are implemented. Checked scaled threshold evaluation requires reconciliation.
+
+**Earlier validation.** Exact arithmetic checked an isolated spike in a zero-MAD window. Rust fixtures were inspected. Threshold equality and extreme-scale cases require qualification.
 
 ## Observed scope and selection
 
@@ -35,7 +43,4 @@ The source names a Hampel filter and supplies normal-consistency constants; it d
 - Owning [advanced helper](../../../../finstack-quant/features/src/timeseries.rs) `hampel_value`; [parse/count controls](../../../../finstack-quant/features/src/timeseries.rs); [normal constants](../../../../finstack-quant/features/src/types.rs).
 - Inspected [transform tests](../../../../finstack-quant/features/tests/features/transforms.rs) replace the spike in [1,2,3,100,4] using three-row windows; [audit regressions](../../../../finstack-quant/features/tests/features/audit_regressions.rs), `hampel_replaces_a_spike_in_a_flat_history_at_any_scale`, checks [a,a,100a] for a=1e-150,1,1e150. Eager negative-threshold rejection is also inspected.
 
-## Follow-up tracking
-
-Implementation reconciliation and qualification work are tracked
-in the [feature follow-ups](../FOLLOW_UPS.md#features).
+See the [baseline review](README.md#baseline-review) and [Features register](../FOLLOW_UPS.md#features).

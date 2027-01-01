@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted 2026-11-17.
 
-**Implementation status:** Sequential execution and ordered output are implemented. Shared input admission, restored-result validation, and result-shape documentation require reconciliation.
+**Implementation status:** [Production code](../../../../finstack-quant/features/src/panel.rs). Execution checks supplied keys and ordered dependencies. Construction and restoration validate all columns before lookup or export.
 
-**Validation status:** An independent branching example checked default and explicit input selection. Existing fixtures were inspected. Restored-result validation still requires qualification.
+**Validation status:** [Controls](../../../../finstack-quant/features/tests/features/admission_contract.rs) cover malformed results and pipeline preflight. See [verification and limits](README.md#verification).
 
 **Audit date / revision:** 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. See [scope and source ledger](README.md).
 
@@ -13,6 +13,14 @@
 1. Execute in request order. An omitted input reads the preceding output, or raw values for the first operation. An explicit input selects values or an earlier named output. Names are exact and case-sensitive. Reject blank, reserved, and duplicate names, and self, forward, and unknown references.
 2. Validate every supplied key column against the input row count before execution, including for an empty pipeline. Require the keys each operation uses and apply the same parameter and failure rules at typed and JSON boundaries. Fail the entire pipeline when an operation fails. [Feature admission](02-parameters-missing-and-failure.md).
 3. Keep the ordered columns array with input-aligned values and JSON null for missing values. Validate results before exposing them, including after restoration. Require valid unique names, uniform column lengths, and finite numeric values. Callers retain the source keys and operation provenance.
+
+## Historical audit
+
+The following observations and evidence describe the earlier audit. The current implementation and validation status appear above.
+
+**Earlier implementation assessment.** Sequential execution and ordered output are implemented. Shared input admission, restored-result validation, and result-shape documentation require reconciliation.
+
+**Earlier validation.** An independent branching example checked default and explicit input selection. Existing fixtures were inspected. Restored-result validation still requires qualification.
 
 ## Observed scope, selection and algorithm
 
@@ -40,7 +48,4 @@ The documented purpose is explicit sequential composition with branching to prev
 - Inspected [spec schema](../../../../finstack-quant/features/schemas/features/1/panel_transform_spec.schema.json) and [result schema](../../../../finstack-quant/features/schemas/features/1/panel_transform_result.schema.json) corroborate shape only.
 - Inspected [transform tests](../../../../finstack-quant/features/tests/features/transforms.rs): ordered typed/JSON results, sequential return-to-zscore chaining, explicit raw input, duplicate rejection before evaluation, unknown input and reserved name. These are executable contract examples, not validation of every invalid constructed object.
 
-## Follow-up tracking
-
-Implementation reconciliation and qualification are tracked
-in the [feature follow-ups](../FOLLOW_UPS.md#features).
+See the [baseline review](README.md#baseline-review) and [Features register](../FOLLOW_UPS.md#features).

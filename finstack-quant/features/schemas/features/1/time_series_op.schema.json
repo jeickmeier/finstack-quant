@@ -14,7 +14,7 @@
     },
     {
       "const": "log_returns",
-      "description": "Log return `ln(v_t / v_{t-periods})`; `None` when the ratio is not positive.",
+      "description": "Log ratio of nonzero, same-sign observations, including two negative levels.",
       "type": "string"
     },
     {
@@ -24,7 +24,7 @@
     },
     {
       "const": "lag",
-      "description": "Value shifted forward by `periods`.",
+      "description": "Previous finite value at lag `periods`, available only at a finite current row.",
       "type": "string"
     },
     {
@@ -99,7 +99,7 @@
     },
     {
       "const": "drawdown",
-      "description": "Drawdown `value / running_peak - 1` for a positive level series.",
+      "description": "Drawdown `(level - peak) / peak` on positive levels. Gaps and nonpositive levels preserve the peak.",
       "type": "string"
     },
     {
@@ -124,7 +124,7 @@
     },
     {
       "const": "ewma_zscore",
-      "description": "Return z-score against shared EWMA mean/variance (`span` required).\n\nThe mean and variance include the current return, so a score cannot pass\n`sqrt((1 - alpha) / alpha)`: 1.58 at span 6.",
+      "description": "Return z-score against shared EWMA mean/variance (`span` required).\n\nThe mean and variance include the current return, so a score cannot pass\n`sqrt((1 - alpha) / alpha)`: 1.58 at span 6. Use\n`rolling_robust_zscore` to flag a single bad print.",
       "type": "string"
     }
   ],

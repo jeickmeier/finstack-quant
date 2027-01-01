@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted 2026-11-17.
 
-**Implementation status:** Window membership, finite-observation decay, and current-row output are implemented. Stable normalization and checked count arithmetic require reconciliation.
+**Implementation status:** [Production code](../../../../finstack-quant/features/src/timeseries.rs). Finite counts determine geometric normalization within the row window. The limiting weights avoid overflow at very short half-lives.
 
-**Validation status:** Exact arithmetic checked a gapped window. The Rust fixture was inspected. Extreme half-lives and large counts still require qualification.
+**Validation status:** [Controls](../../../../finstack-quant/features/tests/data/ewma_contract.json) cover gaps, count limits and extreme half-lives. See [verification and limits](README.md#verification).
 
 **Audit date / revision:** 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. See [scope and source ledger](README.md).
 
@@ -13,6 +13,14 @@
 1. Use an inclusive trailing row window with window defaulting to 1. Require a finite positive half_life in finite-observation steps. Missing rows occupy window slots, contribute no weight, and do not advance decay age. A missing current row yields missing.
 2. Return the current observation's normalized weight within its own window. Its raw weight is 1, divided by the sum of decayed weights over finite observations in that window. With half-life 1 and window 3, [10, missing, 20, 30] gives [1, missing, 2/3, 2/3].
 3. Use stable geometric normalization with limits of 1 as half-life approaches zero and 1/n as it grows, for finite count n. Avoid unchecked exponent conversions. [Parameter and failure policy](02-parameters-missing-and-failure.md).
+
+## Historical audit
+
+The following observations and evidence describe the earlier audit. The current implementation and validation status appear above.
+
+**Earlier implementation assessment.** Window membership, finite-observation decay, and current-row output are implemented. Stable normalization and checked count arithmetic require reconciliation.
+
+**Earlier validation.** Exact arithmetic checked a gapped window. The Rust fixture was inspected. Extreme half-lives and large counts still require qualification.
 
 ## Observed scope and selection
 
@@ -37,7 +45,4 @@ The function documentation names the current-row weight; proposed rationale is e
 
 Large-count consequences were not executed or allocated here.
 
-## Follow-up tracking
-
-Implementation reconciliation and qualification work are tracked
-in the [feature follow-ups](../FOLLOW_UPS.md#features).
+See the [baseline review](README.md#baseline-review) and [Features register](../FOLLOW_UPS.md#features).

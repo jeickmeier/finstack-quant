@@ -3,6 +3,7 @@
 use super::numerics::pow2_normal;
 use super::{MAX_EXACT_COUNT, frexp_exp, ldexp, normalize_zero};
 use crate::math::interp::exact_f64_eq;
+use crate::math::scaled::ScaledFloat;
 use crate::math::special_functions::student_t_inv_cdf;
 use crate::math::summation::two_sum;
 
@@ -890,24 +891,39 @@ fn validate_ewma_alpha(alpha: f64) -> crate::Result<()> {
     Ok(())
 }
 
+fn span_weights(span: f64) -> crate::Result<(f64, f64)> {
+    if !span.is_finite() || span < 1.0 {
+        return Err(crate::Error::Validation(
+            "EWMA span must be finite and at least one".into(),
+        ));
+    }
+    // Compute the smaller weight first. Deriving it by subtraction can
+    // erase memory just above span one, or erase new data at large spans.
+    if span < 3.0 {
+        let retained = (span - 1.0) / (span + 1.0);
+        Ok((retained, 1.0 - retained))
+    } else {
+        let added = 2.0 / (span + 1.0);
+        Ok((1.0 - added, added))
+    }
+}
+
 /// Centered exponentially weighted mean and biased standard deviation state.
 ///
-/// Updates mean and variance in standard-deviation form using `crate::math::elementary::hypot` so
-/// large observations do not overflow when squared and native/WASM targets
-/// agree bit-for-bit.
+/// Stores the compensated mean and standard deviation in independent
+/// power-of-two frames as in [`EwmaCorrelation`]. Scores use these frames
+/// before rounding to observation units. A shared hypot limits target differences.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EwmaMoments {
-    mean: f64,
-    std_dev: f64,
-    mature: bool,
+    axis: EwmaAxis,
+    vol: Option<f64>,
 }
 
 impl EwmaMoments {
     /// Initialize EWMA state from the first finite observation.
     ///
-    /// Sets the mean to `value`, standard deviation to `0.0`, and maturity to
-    /// `false` so callers distinguish uninitialized dispersion from a mature
-    /// zero-dispersion state.
+    /// Sets the mean to `value` and leaves volatility unavailable so
+    /// callers can distinguish this state from a mature zero dispersion.
     ///
     /// # Arguments
     ///
@@ -918,16 +934,9 @@ impl EwmaMoments {
     /// * Returns [`crate::Error::Input`] with [`crate::InputError::NonFiniteValue`]
     ///   if `value` is `NaN` or infinite.
     pub fn first(value: f64) -> crate::Result<Self> {
-        if !value.is_finite() {
-            return Err(crate::InputError::NonFiniteValue {
-                kind: crate::NonFiniteKind::classify(value),
-            }
-            .into());
-        }
         Ok(Self {
-            mean: normalize_zero(value),
-            std_dev: 0.0,
-            mature: false,
+            axis: EwmaAxis::first(value)?,
+            vol: None,
         })
     }
 
@@ -948,44 +957,98 @@ impl EwmaMoments {
     /// * Returns [`crate::Error::Input`] with [`crate::InputError::NonFiniteValue`]
     ///   when `value` is non-finite.
     /// * Returns [`crate::Error::Validation`] when either weight is non-finite or
-    ///   negative, or both exceed `1.0` inconsistently.
+    ///   outside the unit interval, or the weights do not sum to one within
+    ///   binary64 rounding.
     /// * Returns [`crate::Error::Internal`] if the updated mean or standard
     ///   deviation overflows finite binary64 range.
     pub fn update_with_weights(self, value: f64, retained: f64, added: f64) -> crate::Result<Self> {
-        if !value.is_finite() {
-            return Err(crate::InputError::NonFiniteValue {
-                kind: crate::NonFiniteKind::classify(value),
-            }
-            .into());
-        }
-        if !retained.is_finite() || !added.is_finite() || retained < 0.0 || added < 0.0 {
+        if !(0.0..=1.0).contains(&retained)
+            || !(0.0..=1.0).contains(&added)
+            || (retained + added - 1.0).abs() > f64::EPSILON
+        {
             return Err(crate::Error::Validation(
-                "EWMA retained and added weights must be finite and nonnegative".into(),
+                "EWMA weights must be finite, nonnegative and sum to one".into(),
             ));
         }
-        let diff = value - self.mean;
-        let mean = if diff.is_finite() {
-            self.mean + added * diff
+        self.advance(value, retained, added, None)
+    }
+
+    /// Advance using a span in observations, keeping the original span
+    /// through mean calculation to preserve cancellation before division.
+    ///
+    /// # Arguments
+    ///
+    /// * `value` - Next finite observation in native units.
+    /// * `span` - Finite observation span of at least one, with smoothing
+    ///   weight `2 / (span + 1)` on the new observation.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for an invalid span, an input error for
+    /// a nonfinite observation or a calculation error for state overflow.
+    pub fn update_with_span(self, value: f64, span: f64) -> crate::Result<Self> {
+        let (retained, added) = span_weights(span)?;
+        self.advance(value, retained, added, Some(span))
+    }
+
+    fn advance(
+        self,
+        value: f64,
+        retained: f64,
+        added: f64,
+        span: Option<f64>,
+    ) -> crate::Result<Self> {
+        // The SD here is projected back into observation units. At the
+        // range limits separately rounded roots can turn sqrt(1/4) into
+        // 0.5000000000000001, overflowing MAX or crossing a subnormal tie.
+        let level = self.mean().abs().max(value.abs()).max(self.std_dev());
+        let cross = if (level >= f64::MAX / 2.0 || level <= f64::MIN_POSITIVE)
+            && retained * added >= f64::MIN_POSITIVE
+        {
+            (retained * added).sqrt()
         } else {
-            retained * self.mean + added * value
+            retained.sqrt() * added.sqrt()
         };
-        let cross = retained.sqrt() * added.sqrt();
-        // Product cross <= 0.5 ensures cross * value - cross * mean avoids
-        // intermediate overflow even on opposite +/-f64::MAX values.
-        let std_dev = crate::math::elementary::hypot(
-            retained.sqrt() * self.std_dev,
-            cross * value - cross * self.mean,
-        );
-        if !mean.is_finite() || !std_dev.is_finite() {
-            return Err(crate::Error::Internal(
-                "EWMA state overflowed finite binary64 range".into(),
-            ));
-        }
+        let (axis, _, _) = self.axis.update(value, retained, added, cross, span)?;
+        axis.mean.to_f64()?;
+        let vol = if let Some(span) = span
+            && (-1075..=f64::MIN_EXP).contains(&axis.std_dev.exponent())
+        {
+            // The projection rounds on the subnormal grid. Keep the scaled
+            // state itself for subsequent updates and scores.
+            self.subnormal_vol(value, span)?
+        } else {
+            axis.std_dev.to_f64()?
+        };
         Ok(Self {
-            mean: normalize_zero(mean),
-            std_dev,
-            mature: true,
+            axis,
+            vol: Some(vol),
         })
+    }
+
+    /// A binary64 approximation to the square root can land on the wrong
+    /// side of a subnormal midpoint. Apply the original span weights to the
+    /// stored state as fractions and round the root just once.
+    #[cold]
+    fn subnormal_vol(&self, value: f64, span: f64) -> crate::Result<f64> {
+        use super::exact::{rational, rational_sqrt};
+
+        let one = rational(1.0)?;
+        let span = rational(span)?;
+        let total = &span + &one;
+        let retained = (&span - one) / &total;
+        let added = rational(2.0)? / total;
+        let gap =
+            rational(value)? - self.axis.mean.to_rational()? - self.axis.carry.to_rational()?;
+        let old = self.axis.std_dev.to_rational()?;
+        let variance = retained * (&old * &old + added * &gap * gap);
+        // Ties at half of the minimum subnormal round to even zero.
+        // checked_vol rejects this projection for nonzero dispersion.
+        let half_unit = ScaledFloat::normalize(0.5, -1074).to_rational()?;
+        if variance <= &half_unit * &half_unit {
+            return Ok(0.0);
+        }
+        rational_sqrt(&variance)
     }
 
     /// Advance the EWMA state with fixed decay parameter `alpha`.
@@ -1006,28 +1069,62 @@ impl EwmaMoments {
         self.update_with_weights(value, 1.0 - alpha, alpha)
     }
 
-    /// Current exponentially weighted mean.
+    /// Current exponentially weighted mean rounded to observation units.
+    /// Use [`Self::checked_mean`] to reject nonzero estimates rounded to zero.
     #[must_use]
-    pub const fn mean(&self) -> f64 {
-        self.mean
+    pub fn mean(&self) -> f64 {
+        // At a subnormal midpoint the sign of the compensated low part
+        // decides which neighboring unit is closer. An exact tie retains
+        // ordinary nearest-even rounding.
+        if self.axis.mean.exponent() < f64::MIN_EXP && !self.axis.carry.is_zero() {
+            let units = self.axis.mean.at_exponent(-1074);
+            if exact_f64_eq(units.fract().abs(), 0.5) {
+                let rounded = if self.axis.carry.significand() > 0.0 {
+                    units.ceil()
+                } else {
+                    units.floor()
+                };
+                return normalize_zero(ldexp(rounded, -1074));
+            }
+        }
+        normalize_zero(self.axis.mean.at_exponent(0))
     }
 
     /// Current biased exponentially weighted standard deviation (`0.0` before
     /// the second finite observation).
     #[must_use]
-    pub const fn std_dev(&self) -> f64 {
-        self.std_dev
+    pub fn std_dev(&self) -> f64 {
+        self.vol.unwrap_or(0.0)
     }
 
-    /// Biased EWMA volatility once mature; `None` before the second finite
-    /// observation.
+    /// Biased EWMA volatility once mature. The first observation yields
+    /// `None`. Use [`Self::checked_vol`] to reject nonzero dispersion rounded
+    /// to zero.
     #[must_use]
     pub fn vol(&self) -> Option<f64> {
-        self.mature.then_some(self.std_dev)
+        self.vol
     }
 
-    /// Standardized difference `(value - mean) / std_dev` using overflow-safe
-    /// component division.
+    /// Current mean in input units, failing if a nonzero mean rounds to zero.
+    pub fn checked_mean(&self) -> crate::Result<f64> {
+        let mean = self.mean();
+        if mean == 0.0 && !self.axis.mean.is_zero() {
+            return Err(crate::Error::Internal("EWMA mean underflowed".into()));
+        }
+        Ok(mean)
+    }
+
+    /// Mature biased volatility in input units, failing if a nonzero
+    /// dispersion rounds to zero. The first observation gives `None`.
+    pub fn checked_vol(&self) -> crate::Result<Option<f64>> {
+        if self.vol == Some(0.0) && !self.axis.std_dev.is_zero() {
+            return Err(crate::Error::Internal("EWMA volatility underflowed".into()));
+        }
+        Ok(self.vol)
+    }
+
+    /// Standardized difference `(value - mean) / std_dev` in scaled coordinates
+    /// with the low part of the mean retained.
     ///
     /// Returns `Ok(None)` when not yet mature (`count < 2`), and `Ok(Some(0.0))`
     /// when mature with exact zero dispersion.
@@ -1040,116 +1137,159 @@ impl EwmaMoments {
     ///
     /// * Returns [`crate::Error::Input`] with [`crate::InputError::NonFiniteValue`]
     ///   when `value` is `NaN` or infinite.
-    /// * Returns [`crate::Error::Internal`] if standardization overflows finite
-    ///   binary64 range.
+    /// * Returns [`crate::Error::Internal`] if standardization overflows or
+    ///   a nonzero score underflows binary64 range.
     pub fn standardized_diff(&self, value: f64) -> crate::Result<Option<f64>> {
-        if !value.is_finite() {
-            return Err(crate::InputError::NonFiniteValue {
-                kind: crate::NonFiniteKind::classify(value),
-            }
-            .into());
-        }
-        if !self.mature {
+        let value = EwmaAxis::observation(value)?;
+        if self.vol.is_none() {
             return Ok(None);
         }
-        if self.std_dev == 0.0 {
+        if self.axis.std_dev.is_zero() {
             return Ok(Some(0.0));
         }
-        let diff = value - self.mean;
-        let z = if diff.is_finite() {
-            diff / self.std_dev
-        } else {
-            let max_abs = value.abs().max(self.mean.abs()).max(self.std_dev);
-            let scale_exp = frexp_exp(max_abs).saturating_add(1);
-            let sd_s = ldexp(self.std_dev, -scale_exp);
-            if sd_s > 0.0 {
-                (ldexp(value, -scale_exp) - ldexp(self.mean, -scale_exp)) / sd_s
-            } else {
-                value / self.std_dev - self.mean / self.std_dev
-            }
-        };
-        if !z.is_finite() {
-            return Err(crate::Error::Internal(
-                "EWMA standardized difference overflowed finite binary64 range".into(),
-            ));
-        }
+        let (gap, tail) = self.axis.gap(value);
+        let z = gap
+            .add_scaled(tail)
+            .div_scaled(self.axis.std_dev)
+            .checked_value()?;
         Ok(Some(normalize_zero(z)))
     }
 }
 
-/// One side of an [`EwmaCorrelation`], in units of `2^exp`, the scale of its
-/// largest member or of the newest observation.
-///
-/// The scale keeps tiny observations clear of underflow and large ones clear of
-/// overflow. It falls again once an extreme observation has faded. `mean + carry` holds the mean to twice the working precision, so a
-/// high level does not swallow small moves around it.
+/// Add two terms, retaining the rounding error even when it is far below
+/// binary64 range in the leading term's units.
+fn scaled_two_sum(a: ScaledFloat, b: ScaledFloat) -> (ScaledFloat, ScaledFloat) {
+    if a.is_zero() || b.is_zero() {
+        return (a.add_scaled(b), ScaledFloat::new(0.0));
+    }
+    let (large, small) = if a.exponent() >= b.exponent() {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    let exp = large.exponent();
+    // Beyond 54 bits even a power-of-two leading term rounds back to
+    // itself. Avoid aligning and underflowing the entire residual.
+    if exp.saturating_sub(small.exponent()) > 54 {
+        return (large, small);
+    }
+    let (sum, rest) = two_sum(large.significand(), small.at_exponent(exp));
+    (
+        ScaledFloat::normalize(sum, exp),
+        ScaledFloat::normalize(rest, exp),
+    )
+}
+
+/// Independent exponents keep the low part of the mean when the next
+/// observation or the dispersion is much larger. Even a mean adjustment
+/// below binary64 range can give a representable score after division.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct EwmaAxis {
-    exp: i32,
-    mean: f64,
-    carry: f64,
-    std_dev: f64,
+    mean: ScaledFloat,
+    carry: ScaledFloat,
+    std_dev: ScaledFloat,
 }
 
 impl EwmaAxis {
-    /// State before any observation.
-    const EMPTY: Self = Self {
-        exp: 0,
-        mean: 0.0,
-        carry: 0.0,
-        std_dev: 0.0,
-    };
-
-    /// Express the state in the scale that also fits `value`, and `value` in it.
-    fn rescaled(self, value: f64) -> crate::Result<(Self, f64)> {
+    fn observation(value: f64) -> crate::Result<ScaledFloat> {
         if !value.is_finite() {
             return Err(crate::InputError::NonFiniteValue {
                 kind: crate::NonFiniteKind::classify(value),
             }
             .into());
         }
-        let nonzero = |x: f64| (x != 0.0).then(|| frexp_exp(x));
-        let held = nonzero(self.mean).max(nonzero(self.std_dev));
-        let Some(exp) = held.map(|exp| exp + self.exp).max(nonzero(value)) else {
-            return Ok((self, 0.0));
-        };
-        let shift = self.exp - exp;
-        let state = Self {
-            exp,
-            mean: ldexp(self.mean, shift),
-            carry: ldexp(self.carry, shift),
-            std_dev: ldexp(self.std_dev, shift),
-        };
-        Ok((state, ldexp(value, -exp)))
+        Ok(ScaledFloat::new(value))
     }
 
     fn first(value: f64) -> crate::Result<Self> {
-        let (state, mean) = Self::EMPTY.rescaled(value)?;
-        Ok(Self { mean, ..state })
+        Ok(Self {
+            mean: Self::observation(value)?,
+            carry: ScaledFloat::new(0.0),
+            std_dev: ScaledFloat::new(0.0),
+        })
+    }
+
+    fn gap(self, value: ScaledFloat) -> (ScaledFloat, ScaledFloat) {
+        let (gap, rest) = scaled_two_sum(value, self.mean.neg_scaled());
+        (gap, rest.add_scaled(self.carry.neg_scaled()))
+    }
+
+    /// Form a correction from the smaller weight times the observation
+    /// gap. Dividing at the end preserves two-to-one cancellations at
+    /// span two. The gap keeps changes at extreme spans separate from
+    /// rounding errors in the level itself.
+    fn span_step(span: f64, gap: ScaledFloat, tail: ScaledFloat) -> (ScaledFloat, ScaledFloat) {
+        // For span < 3 the base is the new observation and the step
+        // points toward the previous mean. Otherwise the base is the
+        // previous mean and the step points toward the new observation.
+        let numerator = ScaledFloat::new(if span < 3.0 { 1.0 - span } else { 2.0 });
+        let (total, total_tail) = two_sum(span, 1.0);
+        let total = ScaledFloat::new(total);
+        let [product, product_tail] = numerator.mul_exact(gap);
+        let change = product.div_scaled(total);
+        let [fitted, residual] = change.mul_exact(total);
+        let remainder = product
+            .add_scaled(fitted.neg_scaled())
+            .add_scaled(residual.neg_scaled())
+            .add_scaled(product_tail)
+            .add_scaled(change.mul_scaled(ScaledFloat::new(-total_tail)))
+            .add_scaled(numerator.mul_scaled(tail));
+        (change, remainder.div_scaled(total))
     }
 
     /// The next state, and the shares of its deviation that come from this state
     /// and from `value`. They are the sides of a right triangle of hypotenuse
     /// one, or both zero while the series is constant.
-    fn update(self, value: f64, alpha: f64) -> crate::Result<(Self, f64, f64)> {
-        let (state, value) = self.rescaled(value)?;
-        let (gap, rest) = two_sum(value, -state.mean);
-        let gap = gap + (rest - state.carry);
-        let (mean, carry) = two_sum(state.mean, state.carry + alpha * gap);
-        let retained = (1.0 - alpha).sqrt();
-        let kept = retained * state.std_dev;
-        let added = retained * alpha.sqrt() * gap;
-        let std_dev = crate::math::elementary::hypot(kept, added);
+    fn update(
+        self,
+        value: f64,
+        retained: f64,
+        alpha: f64,
+        cross: f64,
+        span: Option<f64>,
+    ) -> crate::Result<(Self, ScaledFloat, ScaledFloat)> {
+        let zero = ScaledFloat::new(0.0);
+        if retained == 0.0 {
+            return Ok((Self::first(value)?, zero, zero));
+        }
+        let value = Self::observation(value)?;
+        let (gap, tail) = self.gap(value);
+        let (base, low, step) = if alpha <= retained {
+            (self.mean, self.carry, ScaledFloat::new(alpha))
+        } else {
+            (value, zero, ScaledFloat::new(-retained))
+        };
+        let (change, correction) = if let Some(span) = span {
+            Self::span_step(span, gap, tail)
+        } else {
+            let [change, error] = step.mul_exact(gap);
+            (change, error.add_scaled(step.mul_scaled(tail)))
+        };
+        let (mean, remainder) = scaled_two_sum(base, change);
+        let (mean, carry) = scaled_two_sum(mean, remainder.add_scaled(low.add_scaled(correction)));
+        let kept = self.std_dev.mul_scaled(ScaledFloat::new(retained.sqrt()));
+        let added = gap.add_scaled(tail).mul_scaled(ScaledFloat::new(cross));
+        // Scale only the hypot inputs together. Each share retains its
+        // own exponent even if it is negligible in this norm.
+        let std_dev = if kept.is_zero() {
+            added.abs()
+        } else if added.is_zero() {
+            kept
+        } else {
+            let exp = kept.exponent().max(added.exponent());
+            let norm =
+                crate::math::elementary::hypot(kept.at_exponent(exp), added.at_exponent(exp));
+            ScaledFloat::normalize(norm, exp)
+        };
         let next = Self {
-            exp: state.exp,
             mean,
             carry,
             std_dev,
         };
-        if std_dev == 0.0 {
-            return Ok((next, 0.0, 0.0));
+        if std_dev.is_zero() {
+            return Ok((next, zero, zero));
         }
-        Ok((next, kept / std_dev, added / std_dev))
+        Ok((next, kept.div_scaled(std_dev), added.div_scaled(std_dev)))
     }
 }
 
@@ -1162,7 +1302,7 @@ impl EwmaAxis {
 pub struct EwmaCorrelation {
     x: EwmaAxis,
     y: EwmaAxis,
-    rho: f64,
+    rho: ScaledFloat,
 }
 
 impl EwmaCorrelation {
@@ -1181,7 +1321,7 @@ impl EwmaCorrelation {
         Ok(Self {
             x: EwmaAxis::first(x)?,
             y: EwmaAxis::first(y)?,
-            rho: 0.0,
+            rho: ScaledFloat::new(0.0),
         })
     }
 
@@ -1200,29 +1340,103 @@ impl EwmaCorrelation {
     ///   if either observation is `NaN` or infinite.
     pub fn update(self, x: f64, y: f64, alpha: f64) -> crate::Result<Self> {
         validate_ewma_alpha(alpha)?;
-        let (next_x, kept_x, new_x) = self.x.update(x, alpha)?;
-        let (next_y, kept_y, new_y) = self.y.update(y, alpha)?;
-        let rho = kept_x * kept_y * self.rho + new_x * new_y;
+        self.advance(x, y, 1.0 - alpha, alpha, None)
+    }
+
+    /// Advance using the original observation span for both axes.
+    ///
+    /// # Arguments
+    ///
+    /// * `x` - Next finite observation of the first series in its own units.
+    /// * `y` - Next finite observation of the second series in its own units.
+    /// * `span` - Finite pair count of at least one, with smoothing weight
+    ///   `2 / (span + 1)` on each new complete pair.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for an invalid span or an input error
+    /// for a nonfinite observation.
+    pub fn update_with_span(self, x: f64, y: f64, span: f64) -> crate::Result<Self> {
+        let (retained, added) = span_weights(span)?;
+        self.advance(x, y, retained, added, Some(span))
+    }
+
+    fn advance(
+        self,
+        x: f64,
+        y: f64,
+        retained: f64,
+        added: f64,
+        span: Option<f64>,
+    ) -> crate::Result<Self> {
+        // Correlation stays in scaled units. Use the same cross term on
+        // both axes regardless of the units of the two series.
+        let cross = retained.sqrt() * added.sqrt();
+        let (next_x, kept_x, new_x) = self.x.update(x, retained, added, cross, span)?;
+        let (next_y, kept_y, new_y) = self.y.update(y, retained, added, cross, span)?;
+        let rho = kept_x
+            .mul_scaled(kept_y)
+            .mul_scaled(self.rho)
+            .add_scaled(new_x.mul_scaled(new_y));
         Ok(Self {
             x: next_x,
             y: next_y,
             // Rounding can pass one by a few units in the last place, and the
             // data that would settle it are gone.
-            rho: normalize_zero(rho.clamp(-1.0, 1.0)),
+            rho: if rho.exponent() > 0 {
+                ScaledFloat::new(rho.significand().signum())
+            } else {
+                rho
+            },
         })
     }
 
     /// Current correlation in `[-1, 1]`, or `None` while either series has been
-    /// constant.
+    /// constant. Use [`Self::checked_correlation`] to reject a nonzero result
+    /// rounded to zero.
     #[must_use]
     pub fn correlation(&self) -> Option<f64> {
-        (self.x.std_dev > 0.0 && self.y.std_dev > 0.0).then_some(self.rho)
+        (!self.x.std_dev.is_zero() && !self.y.std_dev.is_zero())
+            .then(|| normalize_zero(self.rho.at_exponent(0)))
+    }
+
+    /// Correlation when both series vary, failing if a nonzero result
+    /// underflows the binary64 range. The state keeps its full exponent
+    /// even during warm-up, before a caller asks for this projection.
+    pub fn checked_correlation(&self) -> crate::Result<Option<f64>> {
+        if self.x.std_dev.is_zero() || self.y.std_dev.is_zero() {
+            return Ok(None);
+        }
+        self.rho.checked_value().map(normalize_zero).map(Some)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::OnlineCovariance;
+
+    #[test]
+    fn ewma_requires_normalized_weights_and_preserves_a_zero_weight_update() {
+        use super::{EwmaCorrelation, EwmaMoments};
+
+        // A weight of one on the history leaves the observation unchanged.
+        let state = EwmaMoments::first(5e-324).unwrap();
+        let kept = state.update_with_weights(f64::MAX, 1.0, 0.0).unwrap();
+        assert_eq!(kept.checked_mean().unwrap(), 5e-324);
+        assert_eq!(kept.checked_vol().unwrap(), Some(0.0));
+
+        let pair = EwmaCorrelation::first(1.0, 2.0).unwrap();
+        for (retained, added) in [(0.0, 0.0), (0.5, 0.8), (-0.25, 1.25)] {
+            let moment_error = state.update_with_weights(1.0, retained, added).unwrap_err();
+            assert_eq!(moment_error.kind(), crate::ErrorKind::Validation);
+        }
+        for span in [0.0, 0.9, f64::NAN, f64::INFINITY] {
+            let pair_error = pair.update_with_span(3.0, 4.0, span).unwrap_err();
+            let moment_error = state.update_with_span(1.0, span).unwrap_err();
+            assert_eq!(moment_error.kind(), crate::ErrorKind::Validation);
+            assert_eq!(pair_error.kind(), crate::ErrorKind::Validation);
+        }
+    }
 
     #[test]
     fn online_covariance_preserves_extreme_variance() {

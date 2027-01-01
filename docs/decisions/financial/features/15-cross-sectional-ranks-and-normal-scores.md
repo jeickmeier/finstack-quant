@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted 2026-11-17.
 
-**Implementation status:** Tie rules and normal-score mapping are implemented. Exact bucket boundary arithmetic and a portable count range require reconciliation.
+**Implementation status:** [Production code](../../../../finstack-quant/core/src/math/stats/ranks.rs). Closed ranks count strictly smaller observations. Integer bucket placement and open midranks preserve the separate tie rules.
 
-**Validation status:** Exact arithmetic checked tied ranks and labels. An independent floating-point calculation reproduced a bucket boundary error. Rust fixtures were inspected. Host and boundary qualification remain open.
+**Validation status:** [Controls](../../../../finstack-quant/features/tests/features/cross_contract.rs) cover bucket boundaries, ties and Gaussian quantiles. See [verification and limits](README.md#verification).
 
 **Audit date / revision:** 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. See [scope and source ledger](README.md).
 
@@ -14,6 +14,14 @@
 2. Default to 10 buckets and use a shared portable count range with exactly representable labels. Compute floor(closed rank × buckets) with exact integer arithmetic and cap at buckets−1. Keep ties together and permit empty buckets.
 
 For [1, 2, 2, 4], open percentiles are [0.2, 0.5, 0.5, 0.8] and four-bucket labels are [0, 1, 1, 3]. Floating evaluation of (15/22) × 22 can floor to 14. Exact arithmetic gives bucket 15.
+
+## Historical audit
+
+The following observations and evidence describe the earlier audit. The current implementation and validation status appear above.
+
+**Earlier implementation assessment.** Tie rules and normal-score mapping are implemented. Exact bucket boundary arithmetic and a portable count range require reconciliation.
+
+**Earlier validation.** Exact arithmetic checked tied ranks and labels. An independent floating-point calculation reproduced a bucket boundary error. Rust fixtures were inspected. Host and boundary qualification remain open.
 
 ## Observed scope and selection
 
@@ -33,13 +41,10 @@ Ranks/buckets/scores are dimensionless. Buckets are semantically integer labels 
 
 The chosen tie rules and open-rank-to-normal mapping are explicitly named in source, but no historical rationale selecting these plotting positions was found. Proposed rationale is deterministic tied signals and finite ordinary normal scores. Dense ranks, midpoint closed ranks, alternative plotting positions and equal-size bucket splitting would materially change signals and portfolio weights.
 
-- Owning [rank implementation](../../../../finstack-quant/features/src/cross_sectional.rs): `partition_ranks`, `quantile_bucket`, `normal_score_transform`; delegated [normal quantile](../../../../finstack-quant/core/src/math/special_functions.rs) `standard_normal_inv_cdf`. Core accuracy commentary is not freshly validated here.
+- Owning [rank implementation](../../../../finstack-quant/features/src/cross_sectional.rs): `partition_ranks`, `quantile_bucket`, `normal_score_transform`; delegated [normal quantile](../../../../finstack-quant/core/src/math/special_functions/normal.rs) `standard_normal_inv_cdf`. Core accuracy commentary is not freshly validated here.
 - Inspected [transform tests](../../../../finstack-quant/features/tests/features/transforms.rs): tied open ranks [.2,.5,.5,.8], four-bucket labels [0,1,1,3], and three-point normal scores ±0.6744897501960818 and 0, generally at 1e-12 tolerance.
 - Inspected `signed_zero_never_creates_a_rank_signal` in [audit regressions](../../../../finstack-quant/features/tests/features/audit_regressions.rs) checks equality across all four transforms; it is a representational invariant.
 
 No external quantile package was executed.
 
-## Follow-up tracking
-
-Implementation reconciliation and qualification work are tracked
-in the [feature follow-ups](../FOLLOW_UPS.md#features).
+See the [baseline review](README.md#baseline-review) and [Features register](../FOLLOW_UPS.md#features).

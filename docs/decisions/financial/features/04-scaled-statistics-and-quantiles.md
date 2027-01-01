@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted 2026-11-17.
 
-**Implementation status:** Estimator definitions are implemented. Shared checked kernels, stable centered evaluation, and removal of the standalone mean clamp require reconciliation.
+**Implementation status:** [Production code](../../../../finstack-quant/core/src/math/stats/moments.rs). Shared reductions preserve cancellation terms and round the restored mean once near the subnormal boundary. Order statistics use core Type 7.
 
-**Validation status:** Exact arithmetic checked the mean, sample and population variance, and Type-7 quantile. Rust fixtures were inspected. Extreme-scale accuracy and shared-kernel behavior still require qualification.
+**Validation status:** [Controls](../../../../finstack-quant/features/tests/features/rolling_contract.rs) cover nested cancellation, subnormal means and dispersion. See [verification and limits](README.md#verification).
 
 **Audit date / revision:** 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. See [scope and source ledger](README.md).
 
@@ -15,6 +15,14 @@
 3. Use checked centering and scaling. Evaluate standard deviation directly from scaled moments, preserve representable results across supported scales, and avoid unsafe quantile endpoint subtraction. Remove the standalone mean clamp. Report numerical failures under [FEATURES-002](02-parameters-missing-and-failure.md).
 
 For [0, 2, 8], the mean is 10/3, sample variance is 52/3, population variance is 104/9, and the 25th percentile is 1.
+
+## Historical audit
+
+The following observations and evidence describe the earlier audit. The current implementation and validation status appear above.
+
+**Earlier implementation assessment.** Estimator definitions are implemented. Shared checked kernels, stable centered evaluation, and removal of the standalone mean clamp require reconciliation.
+
+**Earlier validation.** Exact arithmetic checked the mean, sample and population variance, and Type-7 quantile. Rust fixtures were inspected. Extreme-scale accuracy and shared-kernel behavior still require qualification.
 
 ## Observed scope and selection
 
@@ -39,7 +47,4 @@ Comments document unit-independent scaling and a continuous Type-7 quantile. [Ka
 - Inspected [audit regressions](../../../../finstack-quant/features/tests/features/audit_regressions.rs): unit-scale sweeps from 1e-150 to 1e150 and a 1e308 mean/opposite-sign median. Scale comparisons often reuse the same production method at another scale; they establish invariance expectations, not an independent oracle.
 - Inspected [transform tests](../../../../finstack-quant/features/tests/features/transforms.rs) contain hand-sized sample-SD and interpolated-winsor expectations, generally with absolute tolerance 1e-12. Inline constant tests in `types.rs` check the MAD reciprocal identity and a pinned normal quartile; they do not independently derive it.
 
-## Follow-up tracking
-
-Implementation reconciliation and qualification are tracked
-in the [feature follow-ups](../FOLLOW_UPS.md#features).
+See the [baseline review](README.md#baseline-review) and [Features register](../FOLLOW_UPS.md#features).

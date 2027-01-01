@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted 2026-11-17. Amended 2026-12-27: a time partition without a complete row stays missing; group effects and regression weights are added.
 
-**Implementation status:** Scaled full-rank OLS is implemented. Raw residual preservation and whole-vector roundoff handling before standardization require reconciliation.
+**Implementation status:** [Production code](../../../../finstack-quant/features/src/multi.rs). Partition fits check design capacity before allocation. Residual-only requests need no representable slopes. Only population scoring applies the whole-vector roundoff rule.
 
-**Validation status:** Exact arithmetic checked fitted residuals and their orthogonality. Rust fixtures were inspected. Rank boundaries and roundoff handling still require qualification.
+**Validation status:** [Controls](../../../../finstack-quant/features/tests/features/fit_contract.rs) cover rank cutoff, weighted fits, group effects and score thresholds. See [verification and limits](README.md#verification).
 
 **Audit date / revision:** 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. See [scope and source ledger](README.md).
 
@@ -21,6 +21,14 @@
 Each date has its own slopes. One slope for all dates, with standard errors, is the task of `fixed_effects` in the econ crate ([econ record 002](../econ/02-panel.md)). Fitted on one date the two agree to 2e−13. Fitted over all dates at once they differ, by up to 7.6 on residuals of up to 18 in the test panel.
 
 For exposures [1, 2, 3] and responses [1, 1, 2], the residuals are [1/6, −1/3, 1/6]. Their sum and exposure dot product are both zero.
+
+## Historical audit
+
+The following observations and evidence describe the earlier audit. The current implementation and validation status appear above.
+
+**Earlier implementation assessment.** Scaled full-rank OLS is implemented. Raw residual preservation and whole-vector roundoff handling before standardization require reconciliation.
+
+**Earlier validation.** Exact arithmetic checked fitted residuals and their orthogonality. Rust fixtures were inspected. Rank boundaries and roundoff handling still require qualification.
 
 ## Observed scope and actual selection
 
@@ -49,7 +57,4 @@ Comments explicitly choose scaled SVD to avoid squaring the design condition num
 
 No solve or threshold experiment was executed.
 
-## Follow-up tracking
-
-Implementation reconciliation and qualification work are tracked
-in the [feature follow-ups](../FOLLOW_UPS.md#features).
+See the [baseline review](README.md#baseline-review) and [Features register](../FOLLOW_UPS.md#features).

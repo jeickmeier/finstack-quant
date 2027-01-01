@@ -2,9 +2,9 @@
 
 **Decision status:** Accepted 2026-11-17. Amended 2026-12-27: the ceiling of the score is recorded, and `ewma_corr` is added.
 
-**Implementation status:** The centered recurrence and finite-observation clock are implemented. Initial score availability and checked extreme-scale arithmetic require reconciliation.
+**Implementation status:** [Production code](../../../../finstack-quant/core/src/math/stats/online.rs). The centered state retains low terms in span updates and scales covariance and dispersion separately. Only complete observations advance the applicable clock.
 
-**Validation status:** Exact arithmetic checked a gapped recurrence. Rust fixtures were inspected. Extreme scales and native/WASM reproducibility still require qualification.
+**Validation status:** [Controls](../../../../finstack-quant/features/tests/data/ewma_contract.json) cover first scores, paired gaps, finite-history weights and extreme spans. See [verification and limits](README.md#verification).
 
 **Audit date / revision:** 2026-11-05 / `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`. See [scope and source ledger](README.md).
 
@@ -19,6 +19,14 @@
 7. The means are removed, which the RiskMetrics formula does not do. A RiskMetrics decay of 0.94 is span 32.3. The forecast of a correlation is `econ.dcc`.
 
 For [1, missing, 3, 5] at span 3, the means are [1, missing, 2, 3.5] and the volatilities are [missing, missing, 1, √2.75].
+
+## Historical audit
+
+The following observations and evidence describe the earlier audit. The current implementation and validation status appear above.
+
+**Earlier implementation assessment.** The centered recurrence and finite-observation clock are implemented. Initial score availability and checked extreme-scale arithmetic require reconciliation.
+
+**Earlier validation.** Exact arithmetic checked a gapped recurrence. Rust fixtures were inspected. Extreme scales and native/WASM reproducibility still require qualification.
 
 ## Observed scope and actual selection
 
@@ -46,7 +54,4 @@ Documented reasons for `libm::hypot` are avoiding square overflow/underflow and 
 
 No native/WASM comparison was executed.
 
-## Follow-up tracking
-
-Implementation reconciliation and qualification work are tracked
-in the [feature follow-ups](../FOLLOW_UPS.md#features).
+See the [baseline review](README.md#baseline-review) and [Features register](../FOLLOW_UPS.md#features).

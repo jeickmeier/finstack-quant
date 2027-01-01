@@ -231,6 +231,28 @@ impl DyadicCenter {
         })
     }
 
+    /// Return `value − mean` in the original units with a separate exponent.
+    ///
+    /// This retains the sign and significand for subsequent normalization even
+    /// when the deviation would overflow or round to zero in binary64. The
+    /// coordinate exponent supplied to [`Self::fit`] does not affect the result.
+    ///
+    /// # Arguments
+    ///
+    /// * `value` - Finite observation in the same units as the fitted sample.
+    ///
+    /// # Errors
+    ///
+    /// Rejects nonfinite input or failure to reconstruct the finite significand.
+    pub fn centered_unscaled(&self, value: f64) -> crate::Result<ScaledFloat> {
+        super::validate_finite_slice(&[value])?;
+        let delta = self.grid.excluding(value, self.n);
+        if let Some((q, exp)) = delta.compact_ratio(self.n) {
+            return Ok(ScaledFloat::normalize(normalize_zero(-q), exp));
+        }
+        rational_to_scaled_float(&(-delta.ratio(self.n)))
+    }
+
     /// Round the scaled deviation `(value − mean) × 2^(-exp)` once.
     ///
     /// # Arguments
@@ -514,6 +536,28 @@ fn add_quotient(total: BigRational, term: BigRational) -> BigRational {
 /// centered coordinate that cannot be represented after scaling.
 #[cold]
 pub fn centered_ratios(pairs: &[(f64, f64)]) -> crate::Result<Vec<f64>> {
+    normalized_ratios(pairs, false)
+}
+
+/// Center finite quotients and divide by the sum of absolute deviations.
+///
+/// The mean and normalization stay rational until the final rounding of
+/// each coordinate. Constant quotients produce all zeros.
+///
+/// # Arguments
+///
+/// * `pairs` - Ordered numerators and strictly positive denominators in common units.
+///
+/// # Errors
+///
+/// Rejects invalid pairs, excessive exact arithmetic work and a nonzero
+/// normalized coordinate that rounds to zero.
+#[cold]
+pub fn unit_gross_ratios(pairs: &[(f64, f64)]) -> crate::Result<Vec<f64>> {
+    normalized_ratios(pairs, true)
+}
+
+fn normalized_ratios(pairs: &[(f64, f64)], unit_gross: bool) -> crate::Result<Vec<f64>> {
     let Some(&(num, den)) = pairs.first() else {
         return Ok(Vec::new());
     };
@@ -537,17 +581,25 @@ pub fn centered_ratios(pairs: &[(f64, f64)]) -> crate::Result<Vec<f64>> {
     }) {
         return Ok(vec![0.0; pairs.len()]);
     }
-    // A common divisor cancels from the centered, range-normalized
-    // ratios. In particular, rank and raw-signal portfolios use 1.
+    // A common divisor cancels under either normalization. In particular,
+    // rank and raw-signal portfolios use 1.
     if pairs.iter().all(|&(_, d)| d.to_bits() == den.to_bits()) {
         let values: Vec<_> = pairs.iter().map(|&(x, _)| x).collect();
         let mean = dyadic_mean(&values, None);
-        let min = values.iter().copied().fold(f64::INFINITY, f64::min);
-        let max = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-        let range = rational(max)? - rational(min)?;
+        let scale = if unit_gross {
+            let mut gross = BigRational::zero();
+            for &x in &values {
+                gross += (rational(x)? - &mean).abs();
+            }
+            gross
+        } else {
+            let min = values.iter().copied().fold(f64::INFINITY, f64::min);
+            let max = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            rational(max)? - rational(min)?
+        };
         return values
             .into_iter()
-            .map(|x| rational_to_f64(&((rational(x)? - &mean) / &range)))
+            .map(|x| rational_to_f64(&((rational(x)? - &mean) / &scale)))
             .collect();
     }
     let ratio = |&(n, d): &(f64, f64)| -> crate::Result<_> { Ok(rational(n)? / rational(d)?) };
@@ -576,17 +628,39 @@ pub fn centered_ratios(pairs: &[(f64, f64)]) -> crate::Result<Vec<f64>> {
     let width = mean.numer().bits().max(mean.denom().bits());
     work = work.saturating_add(width.saturating_mul(pairs.len() as u64));
     check_ratio_budget(width, work)?;
-    let span = max - min;
+    let scale = if unit_gross {
+        // The deviations sum to zero. Twice the positive mass therefore
+        // gives the gross without summing fractions with wide denominators.
+        let mut positive = BigRational::zero();
+        let mut count = 0_usize;
+        for pair in pairs {
+            let x = ratio(pair)?;
+            if x > mean {
+                positive = add_quotient(positive, x);
+                count += 1;
+            }
+            let bits = positive.numer().bits().max(positive.denom().bits());
+            work = work.saturating_add(bits.max(width).max(64));
+            check_ratio_budget(bits, work)?;
+        }
+        let gross = (positive - &mean * BigInt::from(count)) * BigInt::from(2);
+        let bits = gross.numer().bits().max(gross.denom().bits());
+        work = work.saturating_add(bits.saturating_mul(pairs.len() as u64));
+        check_ratio_budget(bits, work)?;
+        gross
+    } else {
+        max - min
+    };
     pairs
         .iter()
         .map(|pair| {
-            // Only conversion follows. The span is strictly positive and
+            // Only conversion follows. The scale is strictly positive and
             // reducing this potentially wide fraction cannot change rounding.
             let (n, d) = ratio(pair)?.into_raw();
             let delta = n * mean.denom() - mean.numer() * &d;
             rational_to_f64(&BigRational::new_raw(
-                delta * span.denom(),
-                d * mean.denom() * span.numer(),
+                delta * scale.denom(),
+                d * mean.denom() * scale.numer(),
             ))
         })
         .collect()
@@ -1004,12 +1078,18 @@ pub fn skewness(xs: &[f64]) -> crate::Result<Option<f64>> {
     if m.third.is_zero() {
         return Ok(Some(0.0));
     }
-    let second_sqrt = rational_sqrt(&m.second)?;
-    let n = xs.len() as f64;
-    let adjustment = n * (n - 1.0).sqrt() / (n - 2.0);
-    let value =
-        rational_to_f64(&(m.third * rational(adjustment)? / (&m.second * rational(second_sqrt)?)))?;
-    Ok(Some(normalize_zero(value)))
+    // Form G1² before taking the root. Rounding the sample correction
+    // and the dispersion separately can move a true underflow above half
+    // the smallest subnormal.
+    let n = &m.count;
+    let adjustment = n / (n - BigInt::from(2));
+    let square = adjustment.pow(2) * (n - BigInt::one()) * m.third.pow(2) / m.second.pow(3);
+    let magnitude = rational_sqrt(&square)?;
+    Ok(Some(if m.third.is_negative() {
+        -magnitude
+    } else {
+        magnitude
+    }))
 }
 
 /// Reconstruct exact binary64-rational Fisher-adjusted (Type 2 / G2) sample excess kurtosis.
