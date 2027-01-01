@@ -329,6 +329,10 @@ impl Instrument for LeveredRealEstateEquity {
         self.validate()
     }
 
+    fn default_model(&self) -> crate::pricer::ModelKey {
+        crate::pricer::ModelKey::Discounting
+    }
+
     fn market_dependencies(
         &self,
     ) -> finstack_quant_core::Result<crate::instruments::MarketDependencies> {
@@ -345,6 +349,15 @@ impl Instrument for LeveredRealEstateEquity {
         as_of: Date,
     ) -> finstack_quant_core::Result<Money> {
         levered_pricer::compute_pv(self, market, as_of)
+    }
+
+    fn base_value_raw_with_currency(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<(f64, Currency)> {
+        let pv = levered_pricer::compute_pv(self, market, as_of)?;
+        Ok((pv.amount(), pv.currency()))
     }
 
     crate::impl_focused_pricing_overrides!();

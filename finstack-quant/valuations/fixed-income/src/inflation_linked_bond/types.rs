@@ -208,8 +208,6 @@ pub struct InflationLinkedBond {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub floor_vol_surface_id: Option<CurveId>,
     /// Business day convention
-    #[builder(default = BusinessDayConvention::ModifiedFollowing)]
-    #[serde(default = "finstack_quant_valuations_core::serde_defaults::bdc_modified_following")]
     pub business_day_convention: BusinessDayConvention,
     /// Stub convention
     #[builder(default = StubKind::ShortFront)]
@@ -1181,6 +1179,10 @@ impl finstack_quant_valuations_core::instruments::Instrument for InflationLinked
         self.validate()
     }
 
+    fn default_model(&self) -> finstack_quant_valuations_core::pricer::ModelKey {
+        finstack_quant_valuations_core::pricer::ModelKey::Discounting
+    }
+
     fn market_dependencies(&self) -> finstack_quant_core::Result<MarketDependencies> {
         let mut deps = MarketDependencies::new();
         deps.add_discount_curve(self.discount_curve_id.clone());
@@ -1216,6 +1218,28 @@ impl finstack_quant_valuations_core::instruments::Instrument for InflationLinked
             &self.discount_curve_id,
             false,
         )
+    }
+
+    fn base_value_raw_with_currency(
+        &self,
+        curves: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> finstack_quant_core::Result<(f64, finstack_quant_core::currency::Currency)> {
+        if as_of > self.principal_payment_date()? {
+            return Ok((0.0, self.notional.currency()));
+        }
+        let schedule =
+            finstack_quant_cashflows::CashflowProvider::cashflow_schedule(self, curves, as_of)?;
+        use finstack_quant_core::market_data::traits::Discounting;
+        let disc = curves.get_discount(self.discount_curve_id.as_str())?;
+        let mut total = finstack_quant_core::math::summation::NeumaierAccumulator::new();
+        for cf in schedule.get_flows() {
+            if cf.get_kind().is_cash_settlement() && cf.get_date() > as_of {
+                let df = disc.df_between_dates(as_of, cf.get_date())?;
+                total.add(cf.get_amount().amount() * df)?;
+            }
+        }
+        Ok((total.get_total()?, self.notional.currency()))
     }
 
     fn expiry(&self) -> Option<finstack_quant_core::dates::Date> {

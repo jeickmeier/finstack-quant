@@ -120,28 +120,33 @@ pub trait Pricer: Send + Sync {
         self.price_dyn(instrument, market, as_of)
     }
 
-    /// Price an instrument as an unrounded scalar when the pricer can provide one.
+    /// Price an instrument as an unrounded scalar when the pricer provides one.
     ///
-    /// The default implementation falls back to [`Self::price_dyn`] and extracts the
-    /// rounded `Money` amount. Pricers with a true raw-f64 path should override this
-    /// so finite-difference risk calculations do not inherit currency rounding noise.
-    /// This is an unchecked, unshocked model kernel; canonical callers enter
-    /// through the registry's raw-pricing path.
+    /// Delegates to [`Self::price_raw_with_currency_dyn`] and discards the
+    /// currency. Never falls back to a rounded `Money::amount()` from
+    /// [`Self::price_dyn`]. This is an unchecked, unshocked model kernel;
+    /// canonical callers enter through the registry's raw-pricing path.
+    ///
+    /// # Arguments
+    ///
+    /// * `instrument` - Validated instrument matching the registered model.
+    /// * `market` - Immutable market snapshot for this valuation.
+    /// * `as_of` - Effective valuation date after lifecycle date resolution.
     fn price_raw_dyn(
         &self,
         instrument: &dyn Instrument,
         market: &MarketContext,
         as_of: finstack_quant_core::dates::Date,
     ) -> std::result::Result<f64, PricingError> {
-        Ok(self.price_dyn(instrument, market, as_of)?.value.amount())
+        self.price_raw_with_currency_dyn(instrument, market, as_of)
+            .map(|(value, _)| value)
     }
 
     /// Price an instrument as an unrounded scalar together with its native currency.
     ///
-    /// Returns both values in one pricing call. The default delegates to
-    /// [`Self::price_dyn`]; pricers with an unrounded raw kernel override this
-    /// so callers such as composite leg aggregation neither double-price nor
-    /// round through `Money`.
+    /// Returns both values in one pricing call without rounding through `Money`.
+    /// Money-only pricers inherit the default error so finalized `Money` values
+    /// are never mistaken for raw pre-rounding prices.
     ///
     /// # Arguments
     ///
@@ -151,11 +156,17 @@ pub trait Pricer: Send + Sync {
     fn price_raw_with_currency_dyn(
         &self,
         instrument: &dyn Instrument,
-        market: &MarketContext,
-        as_of: finstack_quant_core::dates::Date,
+        _market: &MarketContext,
+        _as_of: finstack_quant_core::dates::Date,
     ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
-        let value = self.price_dyn(instrument, market, as_of)?.value;
-        Ok((value.amount(), value.currency()))
+        let key = self.key();
+        Err(PricingError::model_failure_with_context(
+            format!(
+                "pricer ({}, {}) does not implement an unrounded raw valuation kernel",
+                key.instrument, key.model
+            ),
+            PricingErrorContext::from_instrument(instrument).model(key.model),
+        ))
     }
 }
 
@@ -355,8 +366,10 @@ impl CompositePricing<'_> {
             let pricer = self.lookup_pricer(PricerKey::new(instrument.key(), model))?;
             if pricer.prices_composite_legs() {
                 let requested_as_of = self.as_of;
-                let effective_as_of = lifecycle.effective_as_of(self.market, requested_as_of);
                 let err_ctx = || PricingErrorContext::from_instrument(instrument).model(model);
+                let effective_as_of = lifecycle
+                    .effective_as_of(self.market, requested_as_of)
+                    .map_err(|error| PricingError::from_core(error, err_ctx()))?;
                 self.as_of = effective_as_of;
                 let valuation = with_capture_leg(instrument.id(), || {
                     instrument.composite_valuation(self, metrics)
@@ -370,6 +383,7 @@ impl CompositePricing<'_> {
                         &lifecycle,
                         BaseResultContext {
                             model,
+                            market: self.market,
                             requested_as_of,
                             effective_as_of,
                             cfg: self.options.config.as_deref(),
@@ -393,8 +407,10 @@ impl CompositePricing<'_> {
             && (metrics.is_empty() || model == ModelKey::Discounting)
         {
             let pricer = self.lookup_pricer(PricerKey::new(instrument.key(), model))?;
-            let effective_as_of = lifecycle.effective_as_of(self.market, self.as_of);
             let err_ctx = || PricingErrorContext::from_instrument(instrument).model(model);
+            let effective_as_of = lifecycle
+                .effective_as_of(self.market, self.as_of)
+                .map_err(|error| PricingError::from_core(error, err_ctx()))?;
             let mut base_result = with_capture_leg(instrument.id(), || {
                 if metrics.is_empty() {
                     pricer.price_dyn(instrument, self.market, effective_as_of)
@@ -412,6 +428,7 @@ impl CompositePricing<'_> {
                 &lifecycle,
                 BaseResultContext {
                     model,
+                    market: self.market,
                     requested_as_of: self.as_of,
                     effective_as_of,
                     cfg: self.options.config.as_deref(),
@@ -525,11 +542,21 @@ impl CompositePricing<'_> {
 }
 
 /// Pricing path used consistently by base, bumped, theta, and scenario valuations.
+///
+/// Every variant routes through a [`PricerRegistry`] — never bypassing the
+/// registry to call [`Instrument::value`] or [`Instrument::value_raw`] directly.
 #[derive(Clone, Default)]
 pub enum PricingDispatch {
-    /// Use each instrument's canonical default pricing path.
+    /// Route each instrument through its own family's shared pricer registry
+    /// using [`Instrument::default_model`].
     #[default]
-    InstrumentDefault,
+    FamilyDefault,
+    /// Route each instrument through one explicit registry using
+    /// [`Instrument::default_model`].
+    RegistryDefault {
+        /// Registry that owns the registered model implementations.
+        registry: Arc<PricerRegistry>,
+    },
     /// Reprice through one explicit model and registry pair.
     Registered {
         /// Model selected for every valuation through this dispatch.
@@ -550,21 +577,31 @@ impl PricingDispatch {
         Self::Registered { model, registry }
     }
 
+    /// Construct a registry-backed dispatch that uses each instrument's own
+    /// [`Instrument::default_model`] inside `registry`.
+    ///
+    /// # Arguments
+    ///
+    /// * `registry` - Shared registry resolving `(instrument.key(), instrument.default_model())`.
+    pub fn registry_default(registry: Arc<PricerRegistry>) -> Self {
+        Self::RegistryDefault { registry }
+    }
+
     /// Select the dispatch for a host-supplied model key.
     ///
     /// This is the model argument of the host historical-VaR entry points
-    /// (Rust `valuations::pricer::calculate_var`): `"default"` keeps each
-    /// instrument's canonical default path, any other key reprices every
-    /// instrument through that model in `registry`.
+    /// (Rust `valuations::pricer::calculate_var`): `"default"` prices each
+    /// instrument through `registry` using its [`Instrument::default_model`];
+    /// any other key reprices every instrument through that explicit model in
+    /// `registry`.
     ///
     /// # Arguments
     ///
     /// * `model` - `"default"`, or a canonical model key such as
     ///   `"discounting"` or `"hazard_rate"` (the umbrella crate's `pricer::list_models`
     ///   lists them).
-    /// * `registry` - Shared registry the explicit model is resolved in;
-    ///   unused for `"default"`. Host entry points pass the standard
-    ///   registry (`STANDARD.shared_pricers()`).
+    /// * `registry` - Shared registry in which every valuation is resolved.
+    ///   Host entry points pass the standard registry (`STANDARD.shared_pricers()`).
     ///
     /// # Errors
     ///
@@ -574,7 +611,7 @@ impl PricingDispatch {
         registry: Arc<PricerRegistry>,
     ) -> finstack_quant_core::Result<Self> {
         if model == "default" {
-            Ok(Self::InstrumentDefault)
+            Ok(Self::registry_default(registry))
         } else {
             Ok(Self::registered(
                 crate::pricer::parse_model_key(model)?,
@@ -587,7 +624,7 @@ impl PricingDispatch {
     #[must_use]
     pub fn model(&self) -> Option<ModelKey> {
         match self {
-            Self::InstrumentDefault => None,
+            Self::FamilyDefault | Self::RegistryDefault { .. } => None,
             Self::Registered { model, .. } => Some(*model),
         }
     }
@@ -600,8 +637,7 @@ impl PricingDispatch {
     /// * `market` - Market context supplying curves, surfaces and scalars.
     /// * `as_of` - Valuation date.
     /// * `options` - Pricing options forwarded to the registry path. Capture
-    ///   requests are rejected on this scalar method. `InstrumentDefault`
-    ///   ignores other settings and calls `Instrument::value` directly.
+    ///   requests are rejected on this scalar method.
     #[doc(hidden)]
     pub fn price_money(
         &self,
@@ -619,7 +655,29 @@ impl PricingDispatch {
             Self::Registered { model, registry } => Ok(registry
                 .price_with_metrics(instrument, *model, market, as_of, &[], options)?
                 .value),
-            Self::InstrumentDefault => instrument.value(market, as_of),
+            Self::RegistryDefault { registry } => Ok(registry
+                .price_with_metrics(
+                    instrument,
+                    instrument.default_model(),
+                    market,
+                    as_of,
+                    &[],
+                    options,
+                )?
+                .value),
+            Self::FamilyDefault => {
+                let registry = instrument.family().shared_pricers();
+                Ok(registry
+                    .price_with_metrics(
+                        instrument,
+                        instrument.default_model(),
+                        market,
+                        as_of,
+                        &[],
+                        options,
+                    )?
+                    .value)
+            }
         })
     }
 
@@ -641,7 +699,15 @@ impl PricingDispatch {
             Self::Registered { model, registry } => registry
                 .price_raw(instrument, *model, market, as_of)
                 .map_err(Into::into),
-            Self::InstrumentDefault => without_capture(|| instrument.value_raw(market, as_of)),
+            Self::RegistryDefault { registry } => registry
+                .price_raw(instrument, instrument.default_model(), market, as_of)
+                .map_err(Into::into),
+            Self::FamilyDefault => {
+                let registry = instrument.family().shared_pricers();
+                registry
+                    .price_raw(instrument, instrument.default_model(), market, as_of)
+                    .map_err(Into::into)
+            }
         }
     }
 }
@@ -1070,8 +1136,10 @@ impl PricerRegistry {
             "dispatching registered pricer"
         );
         let pricer = self.pricer(PricerKey::new(instrument.key(), model))?;
-        let effective_as_of = lifecycle.effective_as_of(market, as_of);
         let err_ctx = || PricingErrorContext::from_instrument(instrument).model(model);
+        let effective_as_of = lifecycle
+            .effective_as_of(market, as_of)
+            .map_err(|error| PricingError::from_core(error, err_ctx()))?;
         let model_price = || {
             if metrics.is_empty() {
                 pricer.price_dyn(instrument, market, effective_as_of)
@@ -1145,6 +1213,7 @@ impl PricerRegistry {
             lifecycle,
             BaseResultContext {
                 model,
+                market,
                 requested_as_of,
                 effective_as_of,
                 cfg: cfg.as_deref(),
@@ -1206,8 +1275,10 @@ impl PricerRegistry {
     ) -> std::result::Result<f64, PricingError> {
         let lifecycle = Self::validate_instrument(instrument, model)?;
         let pricer = self.pricer(PricerKey::new(instrument.key(), model))?;
-        let effective_as_of = lifecycle.effective_as_of(market, as_of);
         let err_ctx = || PricingErrorContext::from_instrument(instrument).model(model);
+        let effective_as_of = lifecycle
+            .effective_as_of(market, as_of)
+            .map_err(|error| PricingError::from_core(error, err_ctx()))?;
         let base_value =
             without_capture(|| pricer.price_raw_dyn(instrument, market, effective_as_of))
                 .map_err(|error| error.with_fallback_context(err_ctx()))?;
@@ -1235,8 +1306,10 @@ impl PricerRegistry {
     ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
         let lifecycle = Self::validate_instrument(instrument, model)?;
         let pricer = self.pricer(PricerKey::new(instrument.key(), model))?;
-        let effective_as_of = lifecycle.effective_as_of(market, as_of);
         let err_ctx = || PricingErrorContext::from_instrument(instrument).model(model);
+        let effective_as_of = lifecycle
+            .effective_as_of(market, as_of)
+            .map_err(|error| PricingError::from_core(error, err_ctx()))?;
         let (base_value, currency) = without_capture(|| {
             pricer.price_raw_with_currency_dyn(instrument, market, effective_as_of)
         })
@@ -1250,6 +1323,7 @@ impl PricerRegistry {
 
 struct BaseResultContext<'a> {
     model: ModelKey,
+    market: &'a MarketContext,
     requested_as_of: finstack_quant_core::dates::Date,
     effective_as_of: finstack_quant_core::dates::Date,
     cfg: Option<&'a FinstackConfig>,
@@ -1267,7 +1341,8 @@ fn finalize_base_result(
     ctx: BaseResultContext<'_>,
 ) -> std::result::Result<(), PricingError> {
     let instrument = lifecycle.instrument();
-    let err_ctx = || PricingErrorContext::from_instrument(instrument).model(ctx.model);
+    let model = ctx.model;
+    let err_ctx = || PricingErrorContext::from_instrument(instrument).model(model);
     base_result.as_of = ctx.effective_as_of;
     let default_cfg;
     let effective_cfg = match ctx.cfg {
@@ -1284,32 +1359,22 @@ fn finalize_base_result(
         .apply_value(unshocked_value)
         .map_err(|error| PricingError::from_core(error, err_ctx()))?;
     base_result.provenance = Some(
-        valuation_provenance(
-            instrument,
-            ctx.model,
-            ctx.requested_as_of,
-            effective_cfg,
-            ctx.with_metrics,
-            ctx.deps,
-            unshocked_value,
-        )
-        .map_err(|error| PricingError::from_core(error, err_ctx()))?,
+        valuation_provenance(instrument, ctx, effective_cfg, unshocked_value)
+            .map_err(|error| PricingError::from_core(error, err_ctx()))?,
     );
     Ok(())
 }
 
-/// Record how a result was produced: model, requested date, declared market
-/// dependencies, scenario adjustment and (for metric requests) bump sizes.
+/// Record how a result was produced: model, requested date, effective-date rule,
+/// declared market dependencies, resolved active bindings, scenario adjustment
+/// and (for metric requests) bump sizes.
 fn valuation_provenance(
     instrument: &dyn Instrument,
-    model: ModelKey,
-    requested_as_of: finstack_quant_core::dates::Date,
+    ctx: BaseResultContext<'_>,
     cfg: &FinstackConfig,
-    with_metrics: bool,
-    market_dependencies: crate::instruments::MarketDependencies,
     unshocked_value: finstack_quant_core::money::Money,
 ) -> finstack_quant_core::Result<crate::results::ValuationProvenance> {
-    let sensitivity_bumps = if with_metrics {
+    let sensitivity_bumps = if ctx.with_metrics {
         Some(
             crate::metrics::sensitivities::bump_config::resolve_sensitivity_bumps(
                 cfg,
@@ -1319,14 +1384,199 @@ fn valuation_provenance(
     } else {
         None
     };
+    let active_bindings = resolve_active_bindings(instrument, ctx.market, &ctx.deps);
     Ok(crate::results::ValuationProvenance {
-        model,
-        requested_as_of,
-        market_dependencies,
+        model: ctx.model,
+        requested_as_of: ctx.requested_as_of,
+        effective_as_of_rule: Some(instrument.pricing_as_of_rule().to_string()),
+        market_dependencies: ctx.deps,
+        active_bindings,
         scenario_price_shock_decimal: instrument
             .get_scenario_pricing_overrides()
             .and_then(|overrides| overrides.scenario_price_shock_decimal),
         unshocked_value: Some(unshocked_value),
         sensitivity_bumps,
     })
+}
+
+/// Capture active market bindings present in `market` (and any instrument-level
+/// overrides that bypass market sources), distinct from static
+/// [`MarketDependencies`] declarations.
+fn resolve_active_bindings(
+    instrument: &dyn Instrument,
+    market: &MarketContext,
+    deps: &crate::instruments::MarketDependencies,
+) -> Vec<crate::results::ActiveMarketBinding> {
+    use crate::results::{ActiveBindingNamespace, ActiveMarketBinding};
+    use finstack_quant_core::market_data::scalars::MarketScalarKind;
+
+    let mut bindings = Vec::new();
+    let mut push = |namespace: ActiveBindingNamespace,
+                    id: String,
+                    role: &'static str,
+                    basis: Option<String>| {
+        let binding = ActiveMarketBinding {
+            namespace,
+            id,
+            role: role.to_string(),
+            basis,
+        };
+        if !bindings.contains(&binding) {
+            bindings.push(binding);
+        }
+    };
+
+    for id in &deps.curves.discount_curves {
+        if let Ok(curve) = market.get_discount(id.as_str()) {
+            push(
+                ActiveBindingNamespace::DiscountCurve,
+                id.to_string(),
+                "discount",
+                Some(curve.day_count().to_string()),
+            );
+        }
+    }
+    for id in &deps.curves.forward_curves {
+        if let Ok(curve) = market.get_forward(id.as_str()) {
+            push(
+                ActiveBindingNamespace::ForwardCurve,
+                id.to_string(),
+                "forward",
+                Some(curve.day_count().to_string()),
+            );
+        } else if let Ok(curve) = market.get_price_curve(id.as_str()) {
+            push(
+                ActiveBindingNamespace::PriceCurve,
+                id.to_string(),
+                "forward",
+                Some(curve.day_count().to_string()),
+            );
+        } else if let Ok(curve) = market.get_discount(id.as_str()) {
+            push(
+                ActiveBindingNamespace::DiscountCurve,
+                id.to_string(),
+                "forward",
+                Some(curve.day_count().to_string()),
+            );
+        }
+    }
+    for id in &deps.curves.credit_curves {
+        if let Ok(curve) = market.get_hazard(id.as_str()) {
+            push(
+                ActiveBindingNamespace::HazardCurve,
+                id.to_string(),
+                "credit",
+                Some(curve.day_count().to_string()),
+            );
+        }
+    }
+    for id in &deps.curves.inflation_curves {
+        if let Ok(curve) = market.get_inflation_curve(id.as_str()) {
+            push(
+                ActiveBindingNamespace::InflationCurve,
+                id.to_string(),
+                "inflation",
+                Some(curve.day_count().to_string()),
+            );
+        }
+        if market.get_inflation_index(id.as_str()).is_ok() {
+            push(
+                ActiveBindingNamespace::InflationIndex,
+                id.to_string(),
+                "inflation",
+                None,
+            );
+        }
+    }
+    for id in &deps.credit_index_ids {
+        if market.get_credit_index(id.as_str()).is_ok() {
+            push(
+                ActiveBindingNamespace::CreditIndex,
+                id.to_string(),
+                "credit_index",
+                None,
+            );
+        }
+    }
+    let has_scalar_vol_override = instrument
+        .get_instrument_pricing_overrides()
+        .and_then(|o| o.market_quotes.implied_volatility)
+        .is_some();
+    if has_scalar_vol_override {
+        push(
+            ActiveBindingNamespace::InstrumentOverride,
+            "implied_volatility".to_string(),
+            "volatility",
+            Some("scalar_override".to_string()),
+        );
+    } else {
+        for dep in &deps.volatility_dependencies {
+            let id = dep.vol_surface_id.as_str();
+            let basis = match (&dep.spot_id, dep.reference_strike) {
+                (Some(spot), Some(k)) => Some(format!("spot={spot},strike={k}")),
+                (Some(spot), None) => Some(format!("spot={spot}")),
+                (None, Some(k)) => Some(format!("strike={k}")),
+                (None, None) => None,
+            };
+            if market.get_surface(id).is_ok() {
+                push(
+                    ActiveBindingNamespace::VolSurface,
+                    id.to_string(),
+                    "volatility",
+                    basis.clone(),
+                );
+            }
+            if market.get_vol_cube(id).is_ok() {
+                push(
+                    ActiveBindingNamespace::VolCube,
+                    id.to_string(),
+                    "volatility",
+                    basis.clone(),
+                );
+            }
+            if market.get_fx_delta_vol_surface(id).is_ok() {
+                push(
+                    ActiveBindingNamespace::FxDeltaVolSurface,
+                    id.to_string(),
+                    "volatility",
+                    basis,
+                );
+            }
+        }
+    }
+    for id in &deps.market_scalar_ids {
+        if let Ok(scalar) = market.get_price(id.as_str()) {
+            let kind = match scalar.get_kind() {
+                MarketScalarKind::Price(_) => "price",
+                MarketScalarKind::Unitless(_) => "unitless",
+            };
+            push(
+                ActiveBindingNamespace::MarketScalar,
+                id.clone(),
+                "scalar",
+                Some(kind.to_string()),
+            );
+        }
+    }
+    if market.fx().is_some() {
+        for pair in &deps.fx_pairs {
+            push(
+                ActiveBindingNamespace::FxPair,
+                format!("{}/{}", pair.base, pair.quote),
+                "fx",
+                None,
+            );
+        }
+    }
+    for id in &deps.series_ids {
+        if market.get_series(id.as_str()).is_ok() {
+            push(
+                ActiveBindingNamespace::TimeSeries,
+                id.clone(),
+                "series",
+                None,
+            );
+        }
+    }
+    bindings
 }

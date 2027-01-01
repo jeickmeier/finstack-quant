@@ -42,11 +42,21 @@ pub(crate) fn compute_pv(
     market: &MarketContext,
     as_of: Date,
 ) -> finstack_quant_core::Result<Money> {
+    let raw = compute_pv_raw(inst, market, as_of)?;
+    Money::from_model_value(raw, inst.currency)
+}
+
+/// Compute the raw full-precision present value of a commodity spread option using Kirk's approximation.
+pub(crate) fn compute_pv_raw(
+    inst: &CommoditySpreadOption,
+    market: &MarketContext,
+    as_of: Date,
+) -> finstack_quant_core::Result<f64> {
     inst.validate()?;
 
     // Post-expiry: option is fully settled
     if as_of > inst.expiry {
-        return Ok(Money::from((0_i64, inst.currency)));
+        return Ok(0.0);
     }
 
     let t = inst.time_to_expiry(as_of)?;
@@ -63,12 +73,12 @@ pub(crate) fn compute_pv(
             OptionType::Call => (f1 - f2 - inst.strike).max(0.0),
             OptionType::Put => (inst.strike - (f1 - f2)).max(0.0),
         };
-        return Money::from_model_value(intrinsic * inst.quantity * df, inst.currency);
+        return Ok(intrinsic * inst.quantity * df);
     }
 
     let unit_price = kirk_price(inst, market, f1, f2, t, df)?;
 
-    Money::from_model_value(unit_price * inst.quantity, inst.currency)
+    Ok(unit_price * inst.quantity)
 }
 
 /// Kirk's approximation for spread option pricing.

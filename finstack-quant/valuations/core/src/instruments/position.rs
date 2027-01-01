@@ -3,14 +3,11 @@
 use serde::{Deserialize, Serialize};
 
 /// Position direction for futures and forwards.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, schemars::JsonSchema,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum Position {
     /// Long position (buyer of the contract).
-    #[default]
     Long,
     /// Short position (seller of the contract).
     Short,
@@ -71,8 +68,7 @@ mod tests {
     }
 
     #[test]
-    fn default_sign_and_display_are_stable() {
-        assert_eq!(Position::default(), Position::Long);
+    fn sign_and_display_are_stable() {
         assert_eq!(Position::Long.sign(), 1.0);
         assert_eq!(Position::Short.sign(), -1.0);
         assert_eq!(Position::Long.to_string(), "long");

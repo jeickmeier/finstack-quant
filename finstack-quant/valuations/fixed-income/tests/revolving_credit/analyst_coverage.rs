@@ -64,6 +64,9 @@ fn seasoned(draw_repay_spec: DrawRepaySpec) -> RevolvingCredit {
         .draw_repay_spec(draw_repay_spec)
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.4)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("facility")
 }
@@ -371,6 +374,9 @@ fn stepped(
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.4)
         .commitment_steps(steps)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
 }
 
@@ -555,6 +561,9 @@ fn with_steps(
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.4)
         .margin_steps(margin_steps)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("facility")
 }
@@ -742,6 +751,9 @@ fn with_lc(
         .credit_curve_id_opt(credit.map(Into::into))
         .recovery_rate(0.4)
         .lc_opt(Some(lc))
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
 }
 
@@ -971,6 +983,9 @@ fn quote_facility(
         .draw_repay_spec(DrawRepaySpec::Deterministic(vec![]))
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.0)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("facility");
     facility
@@ -1186,6 +1201,9 @@ fn exposure_facility(drawn: f64, leq: f64, credit: bool) -> RevolvingCredit {
         .credit_curve_id_opt(credit.then(|| "BORROWER-HZ".into()))
         .recovery_rate(0.4)
         .leq(leq)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("facility")
 }
@@ -1421,6 +1439,9 @@ fn origination_facility(upfront: Option<UpfrontFee>, fees_bp: f64) -> RevolvingC
         .draw_repay_spec(DrawRepaySpec::Deterministic(vec![]))
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.0)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("facility")
 }

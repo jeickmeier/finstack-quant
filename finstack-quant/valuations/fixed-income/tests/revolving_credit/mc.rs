@@ -50,6 +50,9 @@ fn test_mc_pricer_stochastic_utilization() {
         )))
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.4)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -148,6 +151,9 @@ fn test_mc_pricer_market_anchored_zero_utilization_vol_and_vol_sensitivity() {
             )))
             .discount_curve_id("USD-OIS".into())
             .recovery_rate(0.4)
+            .business_day_convention(
+                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+            )
             .build()
             .unwrap()
     };
@@ -224,6 +230,9 @@ fn test_mc_pricer_market_anchored_zero_utilization_vol_and_vol_sensitivity() {
         )))
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.4)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -276,6 +285,9 @@ fn test_mc_pricer_deterministic_reproducibility() {
         )))
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.0)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -341,6 +353,7 @@ fn test_mc_pricer_convergence() {
             )
             .discount_curve_id("USD-OIS".into())
             .recovery_rate(0.0)
+            .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing)
             .build()
             .unwrap();
 
@@ -387,6 +400,9 @@ fn test_mc_utilization_mean_reversion() {
         )))
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.0)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -429,6 +445,9 @@ fn test_mc_utilization_mean_reversion() {
         )))
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.0)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -531,6 +550,9 @@ fn test_mc_stochastic_floating_rate_index_cap() {
             )))
             .discount_curve_id("USD-OIS".into())
             .recovery_rate(0.0)
+            .business_day_convention(
+                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+            )
             .build()
             .unwrap()
     };
@@ -631,6 +653,9 @@ fn overnight_rfr_rejects_stochastic_hull_white_and_prices_when_sigma_is_zero() {
             )))
             .discount_curve_id("USD-OIS".into())
             .recovery_rate(0.4)
+            .business_day_convention(
+                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+            )
             .build()
             .expect("overnight revolver")
     };
@@ -696,6 +721,9 @@ fn stochastic_utilization_coupon_integral_converges_to_independent_ou_mean() {
                 .discount_curve_id("USD-OIS".into())
                 .recovery_rate(0.0)
                 .leq(0.0)
+                .business_day_convention(
+                    finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+                )
                 .build()
                 .unwrap();
             let config = &mut facility.instrument_pricing_overrides.model_config;

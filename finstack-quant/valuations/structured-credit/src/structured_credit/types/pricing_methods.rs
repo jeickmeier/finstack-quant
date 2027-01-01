@@ -155,7 +155,7 @@ impl StructuredCredit {
             finstack_quant_valuations_core::instruments::lifecycle::ValidatedPricingLifecycle::new(
                 self,
             )?;
-        let effective_as_of = lifecycle.effective_as_of(market, as_of);
+        let effective_as_of = lifecycle.effective_as_of(market, as_of)?;
         let (mut result, capture) = with_capture(capture, || {
             self.price_stochastic_base_with_mode(market, effective_as_of, pricing_mode)
         })?;
@@ -405,7 +405,7 @@ impl StructuredCredit {
         as_of: Date,
     ) -> finstack_quant_core::Result<Money> {
         let cashflows = self.tranche_cashflows(tranche_id, market, as_of)?;
-        let effective_as_of = self.resolve_pricing_as_of(market, as_of);
+        let effective_as_of = self.resolve_pricing_as_of(market, as_of)?;
         self.value_tranche_cashflows(&cashflows, market, effective_as_of)
     }
 

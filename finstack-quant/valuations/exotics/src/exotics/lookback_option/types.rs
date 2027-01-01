@@ -334,6 +334,25 @@ impl finstack_quant_valuations_core::instruments::Instrument for LookbackOption 
         Ok(result.value)
     }
 
+    fn base_value_raw_with_currency(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> finstack_quant_core::Result<(f64, finstack_quant_core::currency::Currency)> {
+        use crate::exotics::lookback_option::pricer::{
+            LookbackOptionAnalyticalPricer, LookbackOptionMcPricer,
+        };
+        use finstack_quant_valuations_core::pricer::Pricer;
+
+        if matches!(self.monitoring, Monitoring::Discrete { .. }) {
+            return Ok(
+                LookbackOptionMcPricer::new().price_raw_with_currency_dyn(self, market, as_of)?
+            );
+        }
+
+        Ok(LookbackOptionAnalyticalPricer.price_raw_with_currency_dyn(self, market, as_of)?)
+    }
+
     fn expiry(&self) -> Option<Date> {
         Some(self.expiry)
     }

@@ -4,7 +4,7 @@
 //! `Dv01` and `BucketedDv01`.
 
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, Tenor, TenorUnit};
+use finstack_quant_core::dates::{Date, DayCount, Tenor, TenorUnit};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_models::types::OptionType;
@@ -64,6 +64,10 @@ fn ng_swaption() -> (CommoditySwaption, MarketContext, Date) {
         .forward_curve_id(CurveId::new("NG-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .vol_surface_id(CurveId::new("NG-VOL"))
+        .day_count(DayCount::Act365F)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("should build");
     (swaption, market, as_of)

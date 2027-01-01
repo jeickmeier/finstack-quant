@@ -214,7 +214,7 @@ impl StochasticPricer {
 
         let mut deal_pv = 0.0;
         let mut deal_loss = 0.0;
-        let mut draw_option_cost = 0.0;
+        let mut draw_spread_attribution = 0.0;
         let mut tranches = Vec::with_capacity(instrument.tranches.tranches.len());
         for (idx, tranche) in instrument.tranches.tranches.iter().enumerate() {
             let tranche_result = path_results.get(tranche.id.as_str()).ok_or_else(|| {
@@ -254,13 +254,13 @@ impl StochasticPricer {
             }
             deal_pv += metrics.pv;
             deal_loss += metrics.loss;
-            draw_option_cost += metrics.option_cost;
+            draw_spread_attribution += metrics.option_cost;
             tranches.push((idx, metrics));
         }
         let captured = selected.map(|scenario| {
             let mut path = scenario.path;
             path.pv = deal_pv;
-            path.draw_option_cost = counterfactual.is_some().then_some(draw_option_cost);
+            path.draw_option_cost = counterfactual.is_some().then_some(draw_spread_attribution);
             path.outcomes.insert("loss".into(), deal_loss);
             path.outcomes
                 .insert("collateral_draws".into(), collateral_draws);
@@ -273,7 +273,7 @@ impl StochasticPricer {
             tranches,
             unfunded_draws,
             collateral_draws,
-            draw_option_cost,
+            draw_spread_attribution,
         })
     }
 }

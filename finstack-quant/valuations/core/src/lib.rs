@@ -71,8 +71,6 @@ pub mod pricer;
 pub mod recalibration;
 /// Valuation result envelopes and metadata.
 pub mod results;
-#[doc(hidden)]
-pub mod serde_defaults;
 
 /// Hidden support paths for exported macros.
 #[doc(hidden)]

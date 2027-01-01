@@ -34,6 +34,9 @@ fn test_pricing_fixed_utilization() {
         .draw_repay_spec(DrawRepaySpec::Deterministic(vec![]))
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.0)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -73,6 +76,9 @@ fn test_pricing_zero_utilization() {
         .draw_repay_spec(DrawRepaySpec::Deterministic(vec![]))
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.0)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -110,6 +116,9 @@ fn test_pricing_full_utilization() {
         .draw_repay_spec(DrawRepaySpec::Deterministic(vec![]))
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.0)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 

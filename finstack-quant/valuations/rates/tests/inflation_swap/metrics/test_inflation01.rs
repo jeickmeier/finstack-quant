@@ -32,6 +32,9 @@ fn test_inflation01_lagged_cpi_reference() {
         .lag(InflationLag::months(3))
         .interpolation(SeriesInterpolation::Linear)
         .attributes(Default::default())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -78,6 +81,9 @@ fn test_inflation01_sign_pay_fixed() {
         .lag(InflationLag::months(3))
         .interpolation(SeriesInterpolation::Linear)
         .attributes(Default::default())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -123,6 +129,9 @@ fn test_inflation01_sign_receive_fixed() {
         .lag(InflationLag::months(3))
         .interpolation(SeriesInterpolation::Linear)
         .attributes(Default::default())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -167,6 +176,9 @@ fn test_inflation01_scales_with_maturity() {
             .lag(InflationLag::months(3))
             .interpolation(SeriesInterpolation::Linear)
             .attributes(Default::default())
+            .business_day_convention(
+                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+            )
             .build()
             .unwrap();
 
@@ -213,6 +225,9 @@ fn test_inflation01_scales_with_notional() {
         .lag(InflationLag::months(3))
         .interpolation(SeriesInterpolation::Linear)
         .attributes(Default::default())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -230,6 +245,9 @@ fn test_inflation01_scales_with_notional() {
         .lag(InflationLag::months(3))
         .interpolation(SeriesInterpolation::Linear)
         .attributes(Default::default())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 

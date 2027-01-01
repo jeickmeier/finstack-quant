@@ -31,21 +31,22 @@ impl Pricer for TrancheHazardPricer {
         self.price_for_metrics_dyn(instrument, market, as_of, &[])
     }
 
-    fn price_raw_dyn(
+    fn price_raw_with_currency_dyn(
         &self,
         instrument: &dyn Instrument,
         market: &MarketContext,
         as_of: Date,
-    ) -> Result<f64, PricingError> {
+    ) -> Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
         let tranche = expect_inst::<CdsTranche>(instrument, InstrumentType::CdsTranche)?;
-        CdsTranchePricer::for_tranche(tranche, market)
+        let pv = CdsTranchePricer::for_tranche(tranche, market)
             .and_then(|pricer| pricer.price_tranche_raw(tranche, market, as_of))
             .map_err(|error| {
                 PricingError::from_core(
                     error,
                     PricingErrorContext::from_instrument(tranche).model(ModelKey::HazardRate),
                 )
-            })
+            })?;
+        Ok((pv, tranche.notional.currency()))
     }
 
     fn price_for_metrics_dyn(

@@ -298,7 +298,7 @@ impl MetricContext {
                 instrument,
                 curves,
                 market_history: None,
-                pricing_dispatch: PricingDispatch::InstrumentDefault,
+                pricing_dispatch: PricingDispatch::FamilyDefault,
                 as_of,
                 base_value,
                 metric_pricing_overrides: None,
@@ -942,6 +942,9 @@ mod tests {
             }
             fn key(&self) -> crate::pricer::InstrumentType {
                 crate::pricer::InstrumentType::Bond
+            }
+            fn default_model(&self) -> crate::pricer::ModelKey {
+                crate::pricer::ModelKey::Discounting
             }
             fn as_any(&self) -> &dyn Any {
                 self

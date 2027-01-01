@@ -357,7 +357,7 @@ fn taylor_equity_pnl_uses_market_spot_ids_and_aggregates_shared_spots() -> Resul
                 &history,
                 as_of,
                 cfg,
-                PricingDispatch::InstrumentDefault,
+                PricingDispatch::FamilyDefault,
                 None,
             )?;
             for (actual, expected) in actual.pnl_distribution.iter().zip(&expected) {
@@ -398,7 +398,7 @@ fn taylor_quoted_equity_has_no_market_spot_sensitivity() -> Result<()> {
         &history,
         as_of,
         &VarConfig::new(0.95, VarMethod::TaylorApproximation).with_taylor_step(0.1),
-        PricingDispatch::InstrumentDefault,
+        PricingDispatch::FamilyDefault,
         None,
     )?;
     assert_eq!(result.pnl_distribution, vec![0.0]);
@@ -431,7 +431,7 @@ fn taylor_multifactor_instrument_accepts_empty_direction() -> Result<()> {
         &history,
         as_of,
         &VarConfig::new(0.95, VarMethod::TaylorApproximation).with_taylor_step(0.1),
-        PricingDispatch::InstrumentDefault,
+        PricingDispatch::FamilyDefault,
         None,
     )?;
     assert_eq!(result.pnl_distribution, vec![0.0]);
@@ -508,7 +508,7 @@ fn historical_vol_point_revaluation_matches_manual_surface() -> Result<()> {
         &history,
         as_of,
         &VarConfig::new(0.95, VarMethod::FullRevaluation),
-        PricingDispatch::InstrumentDefault,
+        PricingDispatch::FamilyDefault,
         None,
     )?;
     assert!((actual.pnl_distribution[0] - expected_pnl).abs() < 1e-12);
@@ -677,7 +677,7 @@ fn directional_taylor_keeps_nonstandard_tenor_and_unrelated_curves() -> Result<(
         &history,
         as_of,
         &VarConfig::new(0.95, VarMethod::TaylorApproximation).with_taylor_step(0.25),
-        PricingDispatch::InstrumentDefault,
+        PricingDispatch::FamilyDefault,
         None,
     )?;
     let full = calculate_var_with_dispatch(
@@ -686,7 +686,7 @@ fn directional_taylor_keeps_nonstandard_tenor_and_unrelated_curves() -> Result<(
         &history,
         as_of,
         &VarConfig::new(0.95, VarMethod::FullRevaluation),
-        PricingDispatch::InstrumentDefault,
+        PricingDispatch::FamilyDefault,
         None,
     )?;
     // Independent offline Hagan-West MonotoneConvex DCF P&L for the two 4Y 5%
@@ -749,7 +749,7 @@ fn test_portfolio_var_with_diversification() -> Result<()> {
         &history,
         as_of,
         &config,
-        PricingDispatch::InstrumentDefault,
+        PricingDispatch::FamilyDefault,
         None,
     )?
     .var
@@ -760,7 +760,7 @@ fn test_portfolio_var_with_diversification() -> Result<()> {
         &history,
         as_of,
         &config,
-        PricingDispatch::InstrumentDefault,
+        PricingDispatch::FamilyDefault,
         None,
     )?
     .var
@@ -771,7 +771,7 @@ fn test_portfolio_var_with_diversification() -> Result<()> {
         &history,
         as_of,
         &config,
-        PricingDispatch::InstrumentDefault,
+        PricingDispatch::FamilyDefault,
         None,
     )?
     .var
@@ -813,7 +813,7 @@ fn var_preserves_chronological_scenario_order_and_rejects_empty_history() -> Res
         &MarketHistory::new(as_of, vec![]),
         as_of,
         &config,
-        PricingDispatch::InstrumentDefault,
+        PricingDispatch::FamilyDefault,
         None,
     )
     .expect_err("empty history must not report zero risk");
@@ -881,7 +881,7 @@ fn taylor_distinguishes_rate_grids_and_clears_shifts_between_scenarios() -> Resu
             &MarketHistory::new(as_of, scenarios),
             as_of,
             &cfg,
-            PricingDispatch::InstrumentDefault,
+            PricingDispatch::FamilyDefault,
             None,
         )
     };

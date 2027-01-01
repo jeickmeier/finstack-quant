@@ -82,4 +82,23 @@ impl finstack_quant_valuations_core::pricer::Pricer for BondFuturePricer {
             ),
         )
     }
+
+    fn price_raw_with_currency_dyn(
+        &self,
+        instrument: &dyn finstack_quant_valuations_core::instruments::Instrument,
+        market: &MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
+        let future = expect_inst::<super::BondFuture>(
+            instrument,
+            finstack_quant_valuations_core::pricer::InstrumentType::BondFuture,
+        )?;
+        let ctx = finstack_quant_valuations_core::pricer::PricingErrorContext::new()
+            .instrument_id(future.id.as_str())
+            .instrument_type(finstack_quant_valuations_core::pricer::InstrumentType::BondFuture)
+            .model(finstack_quant_valuations_core::pricer::ModelKey::BondFutureCleanPriceProxy);
+        future
+            .base_value_raw_with_currency(market, as_of)
+            .map_err(|e| finstack_quant_valuations_core::pricer::PricingError::from_core(e, ctx))
+    }
 }

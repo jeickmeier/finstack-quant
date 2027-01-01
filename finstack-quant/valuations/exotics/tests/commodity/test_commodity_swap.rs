@@ -86,6 +86,9 @@ fn test_commodity_swap_payment_schedule() {
         .frequency(Tenor::new(1, TenorUnit::Months).expect("valid tenor fixture"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .attributes(Attributes::new())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("should build");
 
@@ -127,6 +130,9 @@ fn test_commodity_swap_receive_fixed() {
         .frequency(Tenor::new(1, TenorUnit::Months).expect("valid tenor fixture"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .attributes(Attributes::new())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("should build");
 
@@ -147,6 +153,9 @@ fn test_commodity_swap_receive_fixed() {
         .frequency(Tenor::new(1, TenorUnit::Months).expect("valid tenor fixture"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .attributes(Attributes::new())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("should build");
 
@@ -185,6 +194,9 @@ fn test_commodity_swap_fixed_price_and_par_quote() {
         .frequency(Tenor::new(1, TenorUnit::Months).expect("valid tenor fixture"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .attributes(Attributes::new())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("should build");
 
@@ -222,6 +234,9 @@ fn test_commodity_swap_cashflow_npv_consistency() {
         .frequency(Tenor::new(1, TenorUnit::Months).expect("valid tenor fixture"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .attributes(Attributes::new())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("should build");
 
@@ -284,6 +299,9 @@ fn test_commodity_swap_delta_analytical() {
         .frequency(Tenor::new(1, TenorUnit::Months).expect("valid tenor fixture"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .attributes(Attributes::new())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("should build");
 

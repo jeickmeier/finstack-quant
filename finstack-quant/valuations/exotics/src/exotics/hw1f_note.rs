@@ -217,15 +217,15 @@ impl<N: Hw1fNote> Pricer for Hw1fNotePricer<N> {
         Ok(result)
     }
 
-    fn price_raw_dyn(
+    fn price_raw_with_currency_dyn(
         &self,
         instrument: &dyn Instrument,
         market: &MarketContext,
         as_of: Date,
-    ) -> std::result::Result<f64, PricingError> {
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
         let note = expect_inst::<N>(instrument, N::INSTRUMENT_TYPE)?;
         self.price_internal(note, market, as_of)
-            .map(|m| m.amount())
+            .map(|m| (m.amount(), m.currency()))
             .map_err(|e| {
                 PricingError::from_core(
                     e,

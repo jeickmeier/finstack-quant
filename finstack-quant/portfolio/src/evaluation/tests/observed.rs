@@ -43,6 +43,9 @@ impl Instrument for ObservedEquity {
     fn key(&self) -> InstrumentType {
         self.equity.key()
     }
+    fn default_model(&self) -> finstack_quant_valuations::pricer::ModelKey {
+        self.equity.default_model()
+    }
     fn as_any(&self) -> &dyn Any {
         &self.equity
     }

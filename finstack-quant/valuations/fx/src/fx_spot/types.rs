@@ -276,6 +276,10 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxSpot {
         self.validate_economics()
     }
 
+    fn default_model(&self) -> finstack_quant_valuations_core::pricer::ModelKey {
+        finstack_quant_valuations_core::pricer::ModelKey::Discounting
+    }
+
     fn market_dependencies(
         &self,
     ) -> finstack_quant_core::Result<finstack_quant_valuations_core::instruments::MarketDependencies>
@@ -318,6 +322,15 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxSpot {
         market: &finstack_quant_core::market_data::context::MarketContext,
         as_of: finstack_quant_core::dates::Date,
     ) -> finstack_quant_core::Result<finstack_quant_core::money::Money> {
+        let (pv, ccy) = self.base_value_raw_with_currency(market, as_of)?;
+        Money::from_model_value(pv, ccy)
+    }
+
+    fn base_value_raw_with_currency(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> finstack_quant_core::Result<(f64, Currency)> {
         // PV the settlement cashflow on the configured quote-currency
         // discount curve; without one the flow is reported undiscounted
         // (1–2 days of carry for standard spot lags).
@@ -326,21 +339,21 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxSpot {
             .as_ref()
             .map(|id| market.get_discount(id))
             .transpose()?;
-        self.get_settlements(market, as_of, as_of, true)?
-            .into_iter()
-            .try_fold(
-                Money::from((0_i64, self.quote_currency)),
-                |acc, (date, amount)| {
-                    let df = match disc.as_ref() {
-                        Some(curve) => curve.df_between_dates(as_of, date)?,
-                        None => 1.0,
-                    };
-                    acc.checked_add(Money::from_model_value(
-                        amount.amount() * df,
-                        amount.currency(),
-                    )?)
-                },
-            )
+        let mut total = finstack_quant_core::math::summation::NeumaierAccumulator::new();
+        for (date, amount) in self.get_settlements(market, as_of, as_of, true)? {
+            if amount.currency() != self.quote_currency {
+                return Err(finstack_quant_core::Error::CurrencyMismatch {
+                    expected: self.quote_currency,
+                    actual: amount.currency(),
+                });
+            }
+            let df = match disc.as_ref() {
+                Some(curve) => curve.df_between_dates(as_of, date)?,
+                None => 1.0,
+            };
+            total.add(amount.amount() * df)?;
+        }
+        Ok((total.get_total()?, self.quote_currency))
     }
 
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();

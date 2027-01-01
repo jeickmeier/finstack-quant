@@ -959,6 +959,23 @@ impl finstack_quant_valuations_core::instruments::Instrument for ConvertibleBond
         pricing::price_convertible_bond(self, curves, as_of)
     }
 
+    fn base_value_raw_with_currency(
+        &self,
+        curves: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> finstack_quant_core::Result<(f64, finstack_quant_core::currency::Currency)> {
+        if let Some(ref trigger) = self.soft_call_trigger {
+            trigger.validate("soft_call_trigger")?;
+        }
+        let raw = pricing::price_convertible_bond_with_model_raw(
+            self,
+            curves,
+            as_of,
+            pricing::ConvertibleModel::DefaultableEquity,
+        )?;
+        Ok((raw, self.notional.currency()))
+    }
+
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 

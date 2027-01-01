@@ -122,15 +122,17 @@ impl Pricer for BondPricer {
         Ok(result)
     }
 
-    fn price_raw_dyn(
+    fn price_raw_with_currency_dyn(
         &self,
         instrument: &dyn Instrument,
         market: &MarketContext,
         as_of: Date,
-    ) -> std::result::Result<f64, PricingError> {
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
         let bond = expect_inst::<Bond>(instrument, InstrumentType::Bond)?;
-        bond.price_for_model_raw(self.model, market, as_of)
-            .map_err(|error| PricingError::from_core(error, self.error_context(bond)))
+        let raw = bond
+            .price_for_model_raw(self.model, market, as_of)
+            .map_err(|error| PricingError::from_core(error, self.error_context(bond)))?;
+        Ok((raw, bond.notional.currency()))
     }
 }
 
@@ -156,14 +158,16 @@ impl BondPricer {
                 self.1.lock().unwrap().push(as_of);
                 self.0.price_dyn(instrument, market, as_of)
             }
-            fn price_raw_dyn(
+            fn price_raw_with_currency_dyn(
                 &self,
                 instrument: &dyn Instrument,
                 market: &MarketContext,
                 as_of: Date,
-            ) -> std::result::Result<f64, PricingError> {
+            ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError>
+            {
                 self.1.lock().unwrap().push(as_of);
-                self.0.price_raw_dyn(instrument, market, as_of)
+                self.0
+                    .price_raw_with_currency_dyn(instrument, market, as_of)
             }
         }
         Recording(self, dates)

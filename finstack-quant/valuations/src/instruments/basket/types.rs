@@ -281,6 +281,10 @@ impl Instrument for Basket {
         self.validate()
     }
 
+    fn default_model(&self) -> crate::pricer::ModelKey {
+        crate::pricer::ModelKey::Discounting
+    }
+
     fn market_dependencies(
         &self,
     ) -> finstack_quant_core::Result<crate::instruments::MarketDependencies> {
@@ -299,11 +303,22 @@ impl Instrument for Basket {
     }
 
     fn base_value(&self, curves: &MarketContext, as_of: Date) -> Result<Money> {
+        let (scaled, ccy) = self.base_value_raw_with_currency(curves, as_of)?;
+        Money::from_model_value(scaled, ccy)
+    }
+
+    fn base_value_raw_with_currency(
+        &self,
+        curves: &MarketContext,
+        as_of: Date,
+    ) -> Result<(f64, Currency)> {
         self.validate()?;
         // Scale NAV-per-unit by explicit basket unit_count for portfolio PV.
         let nav_per_unit = super::pricer::nav(self, curves, as_of)?;
-        let scaled = nav_per_unit.amount() * self.unit_count;
-        Money::from_model_value(scaled, self.reporting_currency)
+        Ok((
+            nav_per_unit.amount() * self.unit_count,
+            self.reporting_currency,
+        ))
     }
 
     /// An all-market basket has no intermediate coupon or rate reset.

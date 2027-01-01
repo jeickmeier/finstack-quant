@@ -144,7 +144,7 @@ fn bench_taylor_var(c: &mut Criterion) {
                         &history,
                         base,
                         &config,
-                        PricingDispatch::InstrumentDefault,
+                        PricingDispatch::FamilyDefault,
                         None,
                     )
                     .expect("Taylor VaR")

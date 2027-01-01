@@ -465,6 +465,15 @@ pub(crate) fn price_mbs(
     market: &MarketContext,
     as_of: Date,
 ) -> Result<Money> {
+    let pv = price_mbs_raw(mbs, market, as_of)?;
+    Money::from_model_value(pv, mbs.current_face.currency())
+}
+
+pub(crate) fn price_mbs_raw(
+    mbs: &AgencyMbsPassthrough,
+    market: &MarketContext,
+    as_of: Date,
+) -> Result<f64> {
     let max_periods = mbs.wam_months.checked_add(12).ok_or_else(|| {
         finstack_quant_core::Error::Validation(format!(
             "MBS '{}' wam_months ({}) overflows projection horizon",
@@ -474,13 +483,11 @@ pub(crate) fn price_mbs(
     let schedule = build_projected_schedule(mbs, as_of, Some(max_periods))?;
 
     if schedule.get_flows().is_empty() {
-        return Ok(Money::from((0_i64, mbs.current_face.currency())));
+        return Ok(0.0);
     }
 
     let discount_curve = market.get_discount(&mbs.discount_curve_id)?;
-    let pv = discount_schedule(&schedule, &discount_curve, as_of)?;
-
-    Money::from_model_value(pv, mbs.current_face.currency())
+    discount_schedule(&schedule, &discount_curve, as_of)
 }
 
 #[cfg(test)]

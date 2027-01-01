@@ -1227,7 +1227,7 @@ fn stochastic_test_tree(days: usize) -> RatesCreditTree {
         &hazard,
         origin,
         origin + Duration::days(days as i64),
-        days,
+        1,
     )
     .unwrap();
     let mut tree = RatesCreditTree::new(RatesCreditConfig {

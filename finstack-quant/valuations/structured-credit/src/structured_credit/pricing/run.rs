@@ -51,7 +51,7 @@ impl StructuredCredit {
             finstack_quant_valuations_core::instruments::lifecycle::ValidatedPricingLifecycle::new(
                 self,
             )?;
-        let effective_as_of = lifecycle.effective_as_of(market, as_of);
+        let effective_as_of = lifecycle.effective_as_of(market, as_of)?;
         super::simulation_engine::simulate_with_source(self, market, effective_as_of, None)
     }
 }

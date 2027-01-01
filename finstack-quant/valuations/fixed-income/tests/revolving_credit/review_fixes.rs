@@ -104,6 +104,9 @@ fn facility(
         .draw_repay_spec(draw_repay)
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(recovery_rate)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("facility fixture")
 }
@@ -239,6 +242,9 @@ fn stochastic_facility_with_credit_curve_requires_market_anchored_process() {
         .discount_curve_id("USD-OIS".into())
         .credit_curve_id("BORROWER-HZ".into())
         .recovery_rate(0.4)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect_err("explicit CIR with a facility credit curve must be rejected");
     assert!(
@@ -275,6 +281,9 @@ fn stochastic_facility_with_credit_curve_requires_market_anchored_process() {
         .discount_curve_id("USD-OIS".into())
         .credit_curve_id("BORROWER-HZ".into())
         .recovery_rate(0.4)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect_err("market-anchored process on a different curve must be rejected");
     assert!(
@@ -340,6 +349,9 @@ fn intra_period_resets_refix_the_coupon_in_both_engines() {
         .draw_repay_spec(DrawRepaySpec::Deterministic(vec![]))
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.0)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("deterministic facility");
     let schedule = deterministic
@@ -378,6 +390,9 @@ fn intra_period_resets_refix_the_coupon_in_both_engines() {
         .draw_repay_spec(drifting_stochastic(1.0, Some(no_credit_config())))
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.0)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("stochastic facility");
     stochastic
@@ -628,6 +643,9 @@ fn leq_prices_the_draw_at_default() {
             .credit_curve_id("USD-HZ".into())
             .recovery_rate(0.4)
             .leq(leq)
+            .business_day_convention(
+                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+            )
             .build()
             .expect("facility")
     };
@@ -766,6 +784,9 @@ fn recovery_exposure_changes_after_each_deterministic_event() {
             .credit_curve_id("USD-HZ".into())
             .recovery_rate(0.4)
             .leq(0.0)
+            .business_day_convention(
+                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+            )
             .build()
             .expect("facility");
         let recovered = facility

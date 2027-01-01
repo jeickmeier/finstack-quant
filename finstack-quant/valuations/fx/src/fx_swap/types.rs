@@ -324,6 +324,10 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxSwap {
         self.validate()
     }
 
+    fn default_model(&self) -> finstack_quant_valuations_core::pricer::ModelKey {
+        finstack_quant_valuations_core::pricer::ModelKey::Discounting
+    }
+
     fn market_dependencies(
         &self,
     ) -> finstack_quant_core::Result<finstack_quant_valuations_core::instruments::MarketDependencies>
@@ -365,21 +369,26 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxSwap {
         curves: &finstack_quant_core::market_data::context::MarketContext,
         as_of: finstack_quant_core::dates::Date,
     ) -> finstack_quant_core::Result<finstack_quant_core::money::Money> {
+        let (pv, ccy) = self.base_value_raw_with_currency(curves, as_of)?;
+        finstack_quant_core::money::Money::from_model_value(pv, ccy)
+    }
+
+    fn base_value_raw_with_currency(
+        &self,
+        curves: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> finstack_quant_core::Result<(f64, Currency)> {
         use super::pricing_helper::FxSwapPricingContext;
 
         // End-of-day policy: far-leg settlement remains live on its event date.
         if crate::market_inputs::event_has_occurred(self.far_date, as_of) {
-            return Ok(finstack_quant_core::money::Money::from((
-                0_i64,
-                self.quote_currency,
-            )));
+            return Ok((0.0, self.quote_currency));
         }
 
         // Build pricing context after validating the contract terms.
         let ctx = FxSwapPricingContext::build(self, curves, as_of)?;
 
-        let total_pv = ctx.total_pv();
-        finstack_quant_core::money::Money::from_model_value(total_pv, self.quote_currency)
+        Ok((ctx.total_pv(), self.quote_currency))
     }
 
     fn expiry(&self) -> Option<finstack_quant_core::dates::Date> {

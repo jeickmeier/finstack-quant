@@ -93,6 +93,9 @@ fn revolving_credit_credit_risk_export_fails_instead_of_returning_false_reconcil
         .discount_curve_id("USD-OIS".into())
         .credit_curve_id("USD-HZ".into())
         .recovery_rate(0.4)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("facility");
     let market = MarketContext::new()

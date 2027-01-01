@@ -68,9 +68,7 @@ pub struct FxBarrierOption {
     pub base_currency: Currency,
     /// Quote currency (the pricing/settlement currency, formerly domestic_currency)
     pub quote_currency: Currency,
-    /// Day count convention (defaults to ACT/365F, consistent with FxOption)
-    #[serde(default = "finstack_quant_valuations_core::serde_defaults::day_count_act365f")]
-    #[builder(default = finstack_quant_core::dates::DayCount::Act365F)]
+    /// Day count convention
     pub day_count: finstack_quant_core::dates::DayCount,
     /// Contractual barrier-monitoring convention.
     ///
@@ -491,6 +489,27 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxBarrierOption
             .price_dyn(self, market, as_of)
             .map_err(finstack_quant_core::Error::from)?;
         Ok(result.value)
+    }
+
+    fn base_value_raw_with_currency(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> finstack_quant_core::Result<(f64, finstack_quant_core::currency::Currency)> {
+        use crate::fx_barrier_option::pricer::{
+            FxBarrierOptionAnalyticalPricer, FxBarrierOptionMcPricer,
+        };
+        use finstack_quant_valuations_core::pricer::Pricer;
+
+        if matches!(self.monitoring, Monitoring::Discrete { .. }) {
+            return FxBarrierOptionMcPricer::new()
+                .price_raw_with_currency_dyn(self, market, as_of)
+                .map_err(finstack_quant_core::Error::from);
+        }
+
+        FxBarrierOptionAnalyticalPricer
+            .price_raw_with_currency_dyn(self, market, as_of)
+            .map_err(finstack_quant_core::Error::from)
     }
 
     fn expiry(&self) -> Option<Date> {

@@ -289,6 +289,24 @@ impl finstack_quant_valuations_core::instruments::Instrument for AsianOption {
         }
     }
 
+    fn base_value_raw_with_currency(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> finstack_quant_core::Result<(f64, finstack_quant_core::currency::Currency)> {
+        use crate::exotics::asian_option::pricer::{
+            AsianOptionAnalyticalGeometricPricer, AsianOptionSemiAnalyticalTwPricer,
+        };
+        use finstack_quant_valuations_core::pricer::Pricer;
+
+        match self.averaging_method {
+            AveragingMethod::Geometric => Ok(AsianOptionAnalyticalGeometricPricer
+                .price_raw_with_currency_dyn(self, market, as_of)?),
+            AveragingMethod::Arithmetic => Ok(AsianOptionSemiAnalyticalTwPricer
+                .price_raw_with_currency_dyn(self, market, as_of)?),
+        }
+    }
+
     /// Record the held `as_of` spot for fixing dates the roll passes.
     ///
     /// Scheduled fixings in `(as_of, rolled_date]` with no recorded value are

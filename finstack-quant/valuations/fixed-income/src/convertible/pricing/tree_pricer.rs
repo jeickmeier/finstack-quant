@@ -7,7 +7,9 @@ use finstack_quant_valuations_core::pricer::{
 };
 use finstack_quant_valuations_core::results::ValuationResult;
 
-use super::engine::{ConvertibleModel, price_convertible_bond_with_model};
+use super::engine::{
+    ConvertibleModel, price_convertible_bond_with_model, price_convertible_bond_with_model_raw,
+};
 
 fn price_convertible_lattice(
     instrument: &dyn Instrument,
@@ -27,6 +29,25 @@ fn price_convertible_lattice(
     Ok(ValuationResult::stamped(convertible.id(), as_of, pv))
 }
 
+fn price_convertible_lattice_raw(
+    instrument: &dyn Instrument,
+    market: &MarketContext,
+    as_of: finstack_quant_core::dates::Date,
+    model: ConvertibleModel,
+) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
+    let convertible = expect_inst::<crate::convertible::ConvertibleBond>(
+        instrument,
+        InstrumentType::Convertible,
+    )?;
+
+    let pv =
+        price_convertible_bond_with_model_raw(convertible, market, as_of, model).map_err(|e| {
+            PricingError::model_failure_with_context(e.to_string(), PricingErrorContext::default())
+        })?;
+
+    Ok((pv, convertible.notional.currency()))
+}
+
 /// Registry pricer for Convertible Bond using a defaultable-equity tree with recovery of principal.
 pub(crate) struct ConvertibleTreePricer;
 
@@ -42,6 +63,20 @@ impl Pricer for ConvertibleTreePricer {
         as_of: finstack_quant_core::dates::Date,
     ) -> std::result::Result<ValuationResult, PricingError> {
         price_convertible_lattice(
+            instrument,
+            market,
+            as_of,
+            ConvertibleModel::DefaultableEquity,
+        )
+    }
+
+    fn price_raw_with_currency_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
+        price_convertible_lattice_raw(
             instrument,
             market,
             as_of,
@@ -66,6 +101,20 @@ impl Pricer for ConvertibleTsiveriotisFernandesPricer {
         as_of: finstack_quant_core::dates::Date,
     ) -> std::result::Result<ValuationResult, PricingError> {
         price_convertible_lattice(
+            instrument,
+            market,
+            as_of,
+            ConvertibleModel::TsiveriotisFernandes,
+        )
+    }
+
+    fn price_raw_with_currency_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
+        price_convertible_lattice_raw(
             instrument,
             market,
             as_of,

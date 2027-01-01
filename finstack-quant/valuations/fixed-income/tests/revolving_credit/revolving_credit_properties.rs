@@ -66,6 +66,7 @@ proptest! {
             .draw_repay_spec(DrawRepaySpec::Deterministic(vec![]))
             .discount_curve_id("USD-OIS".into())
             .recovery_rate(0.0)
+            .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing)
             .build()
             .unwrap();
 
@@ -108,6 +109,7 @@ proptest! {
             ]))
             .discount_curve_id("USD-OIS".into())
             .recovery_rate(0.0)
+            .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing)
             .build()
             .unwrap();
 
@@ -149,6 +151,7 @@ proptest! {
             .draw_repay_spec(DrawRepaySpec::Deterministic(vec![]))
             .discount_curve_id("USD-OIS".into())
             .recovery_rate(0.0)
+            .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing)
             .build()
             .unwrap();
 
@@ -186,6 +189,7 @@ proptest! {
             .draw_repay_spec(DrawRepaySpec::Deterministic(vec![]))
             .discount_curve_id("USD-OIS".into())
             .recovery_rate(0.0)
+            .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing)
             .build()
             .unwrap();
 
@@ -260,6 +264,9 @@ mod deterministic_tests {
             }]))
             .discount_curve_id("USD-OIS".into())
             .recovery_rate(0.0)
+            .business_day_convention(
+                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+            )
             .build()
             .unwrap();
         assert_eq!(facility.utilization_at(start), 0.4);
@@ -306,6 +313,9 @@ mod deterministic_tests {
             .draw_repay_spec(DrawRepaySpec::Deterministic(vec![]))
             .discount_curve_id("USD-OIS".into())
             .recovery_rate(0.0)
+            .business_day_convention(
+                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+            )
             .build();
 
         assert!(result.is_err(), "zero commitment must fail construction");
@@ -331,6 +341,9 @@ mod deterministic_tests {
             .draw_repay_spec(DrawRepaySpec::Deterministic(vec![]))
             .discount_curve_id("USD-OIS".into())
             .recovery_rate(0.0)
+            .business_day_convention(
+                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+            )
             .build()
             .unwrap();
 

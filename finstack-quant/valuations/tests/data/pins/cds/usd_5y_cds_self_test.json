@@ -364,7 +364,8 @@
           "day_count": "act_360",
           "coupon_bp": "100.0",
           "discount_curve_id": "USD-OIS",
-          "date_regime": "standard"
+          "date_regime": "standard",
+          "business_day_convention": "modified_following"
         },
         "protection_leg": {
           "credit_curve_id": "ACME-HZD",

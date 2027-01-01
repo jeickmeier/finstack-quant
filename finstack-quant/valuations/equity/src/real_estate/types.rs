@@ -452,6 +452,10 @@ impl Instrument for RealEstateAsset {
     }
     impl_instrument_base!(InstrumentType::RealEstateAsset, crate::EQUITY);
 
+    fn default_model(&self) -> finstack_quant_valuations_core::pricer::ModelKey {
+        finstack_quant_valuations_core::pricer::ModelKey::Discounting
+    }
+
     fn validate_invariants(&self) -> finstack_quant_core::Result<()> {
         self.validate()
     }
@@ -471,6 +475,15 @@ impl Instrument for RealEstateAsset {
     ) -> finstack_quant_core::Result<Money> {
         self.validate()?;
         pricer::compute_pv(self, as_of)
+    }
+
+    fn base_value_raw_with_currency(
+        &self,
+        _market: &MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<(f64, finstack_quant_core::currency::Currency)> {
+        self.validate()?;
+        Ok((pricer::pv_with_rf_bump(self, as_of, 0.0)?, self.currency))
     }
 
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();

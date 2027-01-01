@@ -248,6 +248,9 @@ fn yoy_inflation_swap_exposes_cashflow_provider_bridge() {
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .side(finstack_quant_valuations::instruments::PayReceive::Pay)
         .attributes(Default::default())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("yoy fixture");
 

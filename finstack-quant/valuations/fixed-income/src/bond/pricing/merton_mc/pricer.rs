@@ -229,15 +229,18 @@ impl Pricer for SimpleBondMertonMcPricer {
             .map_err(|error| PricingError::from_core(error, ctx))
     }
 
-    fn price_raw_dyn(
+    fn price_raw_with_currency_dyn(
         &self,
         instrument: &dyn Instrument,
         market: &MarketContext,
         as_of: finstack_quant_core::dates::Date,
-    ) -> std::result::Result<f64, PricingError> {
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
         let bond = expect_inst::<Bond>(instrument, InstrumentType::Bond)?;
         let (mc_result, _) = Self::run(bond, market, as_of, &Self::error_context(bond))?;
-        Ok(mc_result.dirty_price_pct / 100.0 * bond.notional.amount())
+        Ok((
+            mc_result.dirty_price_pct / 100.0 * bond.notional.amount(),
+            bond.notional.currency(),
+        ))
     }
 }
 

@@ -254,8 +254,6 @@ pub struct CapFloor {
     #[serde(default = "finstack_quant_core::wire::stub_short_front")]
     pub stub: StubKind,
     /// Schedule business day convention
-    #[builder(default = BusinessDayConvention::ModifiedFollowing)]
-    #[serde(default = "finstack_quant_valuations_core::serde_defaults::bdc_modified_following")]
     pub business_day_convention: BusinessDayConvention,
     /// Optional holiday calendar identifier for schedule and roll conventions
     pub calendar_id: Option<CalendarId>,
@@ -855,14 +853,17 @@ impl finstack_quant_valuations_core::instruments::Instrument for CapFloor {
         finstack_quant_core::money::Money::from_model_value(pv, self.notional.currency())
     }
 
-    fn base_value_raw(
+    fn base_value_raw_with_currency(
         &self,
         curves: &finstack_quant_core::market_data::context::MarketContext,
         as_of: finstack_quant_core::dates::Date,
-    ) -> finstack_quant_core::Result<f64> {
+    ) -> finstack_quant_core::Result<(f64, finstack_quant_core::currency::Currency)> {
         let option_value =
             crate::cap_floor::pricing::pricer::price_cap_floor_raw(self, curves, as_of)?;
-        self.net_of_premium_raw(option_value, curves, as_of)
+        Ok((
+            self.net_of_premium_raw(option_value, curves, as_of)?,
+            self.notional.currency(),
+        ))
     }
 
     fn market_dependencies(

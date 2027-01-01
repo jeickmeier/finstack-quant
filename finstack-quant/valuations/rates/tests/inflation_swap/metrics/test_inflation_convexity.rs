@@ -36,6 +36,9 @@ fn test_inflation_convexity_par_swap_nonzero() {
         .lag(InflationLag::months(3))
         .interpolation(SeriesInterpolation::Linear)
         .attributes(Default::default())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -56,6 +59,9 @@ fn test_inflation_convexity_par_swap_nonzero() {
         .lag(InflationLag::months(3))
         .interpolation(SeriesInterpolation::Linear)
         .attributes(Default::default())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -118,6 +124,9 @@ fn test_inflation_convexity_finite_and_nonzero() {
         .lag(InflationLag::months(3))
         .interpolation(SeriesInterpolation::Linear)
         .attributes(Default::default())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -170,6 +179,9 @@ fn test_inflation_convexity_varies_with_maturity() {
             .lag(InflationLag::months(3))
             .interpolation(SeriesInterpolation::Linear)
             .attributes(Default::default())
+            .business_day_convention(
+                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+            )
             .build()
             .unwrap();
 
@@ -235,6 +247,9 @@ fn test_inflation_convexity_scales_with_notional() {
         .lag(InflationLag::months(3))
         .interpolation(SeriesInterpolation::Linear)
         .attributes(Default::default())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -252,6 +267,9 @@ fn test_inflation_convexity_scales_with_notional() {
         .lag(InflationLag::months(3))
         .interpolation(SeriesInterpolation::Linear)
         .attributes(Default::default())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -310,6 +328,9 @@ fn test_inflation_convexity_finite_for_edge_cases() {
             .lag(InflationLag::months(3))
             .interpolation(SeriesInterpolation::Linear)
             .attributes(Default::default())
+            .business_day_convention(
+                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+            )
             .build()
             .unwrap();
 

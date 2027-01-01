@@ -16,7 +16,7 @@ use finstack_quant_valuations_core::results::ValuationResult;
 pub(crate) struct FxBarrierOptionAnalyticalPricer;
 
 /// Scale the option once by base notional. The rebate is already quote cash.
-fn bs_barrier_value(
+fn bs_barrier_value_raw(
     fx_barrier: &FxBarrierOption,
     fx_spot: f64,
     r_dom: f64,
@@ -24,7 +24,7 @@ fn bs_barrier_value(
     sigma: f64,
     t: f64,
     analytical_barrier_type: BarrierType,
-) -> finstack_quant_core::Result<finstack_quant_core::money::Money> {
+) -> finstack_quant_core::Result<f64> {
     let params = BarrierParams::new(fx_spot, fx_barrier.barrier, t, r_dom, r_for, sigma)?;
     let price = barrier_price(
         &params,
@@ -45,10 +45,53 @@ fn bs_barrier_value(
         0.0
     };
 
-    finstack_quant_core::money::Money::from_model_value(
-        price.mul_add(fx_barrier.notional.amount(), rebate_val),
-        fx_barrier.quote_currency,
-    )
+    Ok(price.mul_add(fx_barrier.notional.amount(), rebate_val))
+}
+
+impl FxBarrierOptionAnalyticalPricer {
+    fn price_raw_internal(
+        fx_barrier: &FxBarrierOption,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> std::result::Result<f64, PricingError> {
+        let context = barrier_pricing_context(fx_barrier, ModelKey::FxBarrierBSContinuous);
+        validate_monitoring_state(fx_barrier, as_of)
+            .map_err(|error| PricingError::from_core(error, context.clone()))?;
+
+        if matches!(fx_barrier.monitoring, Monitoring::Discrete { .. }) {
+            return Err(PricingError::invalid_input_with_context(
+                "Discrete FX barrier monitoring requires the Monte Carlo pricer; the analytical \
+                 Reiner-Rubinstein pricer assumes continuous monitoring.",
+                context,
+            ));
+        }
+
+        if fx_barrier
+            .monitoring_start_date
+            .is_some_and(|start| start > as_of)
+        {
+            return Err(PricingError::invalid_input_with_context(
+                "Future FX barrier monitoring requires the Monte Carlo pricer; the analytical \
+                 Reiner-Rubinstein pricer requires monitoring_start_date on or before as_of.",
+                context,
+            ));
+        }
+
+        barrier_state(fx_barrier, market, as_of)
+            .and_then(|state| match state {
+                BarrierState::Fixed(amount) => Ok(amount.amount()),
+                BarrierState::Live(inputs) => bs_barrier_value_raw(
+                    fx_barrier,
+                    inputs.spot,
+                    inputs.r_domestic,
+                    inputs.r_foreign,
+                    inputs.sigma,
+                    inputs.t,
+                    fx_barrier.barrier_type,
+                ),
+            })
+            .map_err(|error| PricingError::from_core(error, context))
+    }
 }
 
 impl Pricer for FxBarrierOptionAnalyticalPricer {
@@ -76,46 +119,26 @@ impl Pricer for FxBarrierOptionAnalyticalPricer {
             expect_inst::<FxBarrierOption>(instrument, InstrumentType::FxBarrierOption)?;
 
         let context = barrier_pricing_context(fx_barrier, ModelKey::FxBarrierBSContinuous);
-        validate_monitoring_state(fx_barrier, as_of)
-            .map_err(|error| PricingError::from_core(error, context.clone()))?;
-
-        if matches!(fx_barrier.monitoring, Monitoring::Discrete { .. }) {
-            return Err(PricingError::invalid_input_with_context(
-                "Discrete FX barrier monitoring requires the Monte Carlo pricer; the analytical \
-                 Reiner-Rubinstein pricer assumes continuous monitoring.",
-                context,
-            ));
-        }
-
-        if fx_barrier
-            .monitoring_start_date
-            .is_some_and(|start| start > as_of)
-        {
-            return Err(PricingError::invalid_input_with_context(
-                "Future FX barrier monitoring requires the Monte Carlo pricer; the analytical \
-                 Reiner-Rubinstein pricer requires monitoring_start_date on or before as_of.",
-                context,
-            ));
-        }
-
-        let pv = barrier_state(fx_barrier, market, as_of)
-            .and_then(|state| match state {
-                BarrierState::Fixed(amount) => Ok(amount),
-                BarrierState::Live(inputs) => bs_barrier_value(
-                    fx_barrier,
-                    inputs.spot,
-                    inputs.r_domestic,
-                    inputs.r_foreign,
-                    inputs.sigma,
-                    inputs.t,
-                    fx_barrier.barrier_type,
-                ),
-            })
-            .map_err(|error| PricingError::from_core(error, context))?;
+        let raw = Self::price_raw_internal(fx_barrier, market, as_of)?;
+        let pv =
+            finstack_quant_core::money::Money::from_model_value(raw, fx_barrier.quote_currency)
+                .map_err(|error| PricingError::from_core(error, context))?;
         let mut result = ValuationResult::stamped(fx_barrier.id(), as_of, pv);
         if let Some(details) = fx_barrier.valuation_details(market, as_of) {
             result = result.with_details(details);
         }
         Ok(result)
+    }
+
+    fn price_raw_with_currency_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
+        let fx_barrier =
+            expect_inst::<FxBarrierOption>(instrument, InstrumentType::FxBarrierOption)?;
+        let raw = Self::price_raw_internal(fx_barrier, market, as_of)?;
+        Ok((raw, fx_barrier.quote_currency))
     }
 }

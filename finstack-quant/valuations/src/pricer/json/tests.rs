@@ -127,6 +127,16 @@ impl Pricer for FixedJsonBondPricer {
             Money::from((321_i64, bond.notional.currency())),
         ))
     }
+
+    fn price_raw_with_currency_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
+        let res = self.price_dyn(instrument, market, as_of)?;
+        Ok((res.value.amount(), res.value.currency()))
+    }
 }
 
 struct RepriceJsonMetric;

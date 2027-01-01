@@ -130,6 +130,9 @@ fn revolver() -> RevolvingCredit {
         .credit_curve_id_opt(Some("USD-CREDIT".into()))
         .recovery_rate(RECOVERY)
         .leq(0.5)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("revolver")
 }

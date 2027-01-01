@@ -183,6 +183,9 @@ mod yoy_inflation01_tests {
             .lag(InflationLag::None)
             .interpolation(finstack_quant_core::market_data::scalars::SeriesInterpolation::Linear)
             .attributes(finstack_quant_core::types::Attributes::new())
+            .business_day_convention(
+                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+            )
             .build()
             .expect("yoy swap")
     }

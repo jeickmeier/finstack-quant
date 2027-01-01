@@ -196,9 +196,7 @@ pub struct RevolvingCredit {
 
     /// Business-day convention applied to payment dates (interest, fees and
     /// principal) and to the fixing-date roll. Accrual boundaries stay
-    /// unadjusted. Defaults to `ModifiedFollowing`.
-    #[builder(default = BusinessDayConvention::ModifiedFollowing)]
-    #[serde(default = "finstack_quant_valuations_core::serde_defaults::bdc_modified_following")]
+    /// unadjusted.
     pub business_day_convention: BusinessDayConvention,
 
     /// Holiday calendar identifier (for example `"usny"`) used to adjust
@@ -316,6 +314,7 @@ impl RevolvingCredit {
             .credit_curve_id_opt(None)
             .recovery_rate(0.0)
             .stub(StubKind::ShortFront)
+            .business_day_convention(BusinessDayConvention::ModifiedFollowing)
             .calendar_id("usny".into())
             .attributes(Attributes::new())
             .build()

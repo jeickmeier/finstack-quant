@@ -5,8 +5,7 @@
 
 use super::AgencyTba;
 use crate::mbs_passthrough::{
-    AgencyMbsPassthrough, AgencyProgram, PoolType,
-    pricer::{price_mbs, quote_basis_pool},
+    AgencyMbsPassthrough, AgencyProgram, PoolType, pricer::quote_basis_pool,
 };
 use finstack_quant_cashflows::builder::PrepaymentModelSpec;
 use finstack_quant_core::dates::{Date, DateExt, DayCount};
@@ -213,6 +212,11 @@ pub(crate) fn resolve_assumed_pool(tba: &AgencyTba) -> Result<AgencyMbsPassthrou
 /// * `market` - Market context with discount curves
 /// * `as_of` - Valuation date
 pub(crate) fn price_tba(tba: &AgencyTba, market: &MarketContext, as_of: Date) -> Result<Money> {
+    let value = price_tba_raw(tba, market, as_of)?;
+    Money::from_model_value(value, tba.notional.currency())
+}
+
+pub(crate) fn price_tba_raw(tba: &AgencyTba, market: &MarketContext, as_of: Date) -> Result<f64> {
     let settlement_date = tba.effective_settlement_date()?;
     if as_of > settlement_date {
         return Err(Error::Validation(format!(
@@ -224,7 +228,7 @@ pub(crate) fn price_tba(tba: &AgencyTba, market: &MarketContext, as_of: Date) ->
     let assumed_pool = resolve_assumed_pool(tba)?;
 
     // Price from valuation origin J(V) − D(V, S) * K_S (Rec 15 §4).
-    let pool_pv = price_mbs(&assumed_pool, market, as_of)?;
+    let pool_pv = crate::mbs_passthrough::pricer::price_mbs_raw(&assumed_pool, market, as_of)?;
     let discount_curve = market.get_discount(&tba.discount_curve_id)?;
     let df_to_settle = if as_of == settlement_date {
         1.0
@@ -236,9 +240,7 @@ pub(crate) fn price_tba(tba: &AgencyTba, market: &MarketContext, as_of: Date) ->
             &assumed_pool,
             settlement_date,
         )?;
-    let value = pool_pv.amount() - trade_value_at_settle * df_to_settle;
-
-    Money::from_model_value(value, tba.notional.currency())
+    Ok(pool_pv - trade_value_at_settle * df_to_settle)
 }
 
 #[cfg(test)]

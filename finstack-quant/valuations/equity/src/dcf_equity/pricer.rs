@@ -24,18 +24,26 @@ pub(crate) struct DcfPricer;
 ///
 /// WACC sensitivity is reported as `custom("dcf::wacc01")`, which bumps the
 /// instrument-owned WACC rather than any market curve.
-pub(crate) fn compute_pv(
+pub(crate) fn compute_pv_raw(
     dcf: &DiscountedCashFlow,
     _market: &MarketContext,
     as_of: Date,
-) -> finstack_quant_core::Result<Money> {
+) -> finstack_quant_core::Result<f64> {
     if as_of != dcf.valuation_date {
         return Err(finstack_quant_core::Error::Validation(format!(
             "DCF '{}' must be priced at its configured valuation_date {}; got as_of {}",
             dcf.id, dcf.valuation_date, as_of
         )));
     }
-    let equity_value = pv_with_rf_bump(dcf, 0.0)?;
+    pv_with_rf_bump(dcf, 0.0)
+}
+
+pub(crate) fn compute_pv(
+    dcf: &DiscountedCashFlow,
+    market: &MarketContext,
+    as_of: Date,
+) -> finstack_quant_core::Result<Money> {
+    let equity_value = compute_pv_raw(dcf, market, as_of)?;
     Money::from_model_value(equity_value, dcf.currency)
 }
 
@@ -133,6 +141,22 @@ impl Pricer for DcfPricer {
         })?;
 
         Ok(ValuationResult::stamped(dcf.id(), as_of, equity_value))
+    }
+
+    fn price_raw_with_currency_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
+        let dcf = expect_inst::<DiscountedCashFlow>(instrument, InstrumentType::Dcf)?;
+        let pv = compute_pv_raw(dcf, market, as_of).map_err(|e| {
+            PricingError::model_failure_with_context(
+                e.to_string(),
+                PricingErrorContext::from_instrument(dcf).model(ModelKey::Discounting),
+            )
+        })?;
+        Ok((pv, dcf.currency))
     }
 }
 

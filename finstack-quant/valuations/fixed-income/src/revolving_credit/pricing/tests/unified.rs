@@ -63,6 +63,9 @@ fn recovery_leg_does_not_double_count_lgd_on_principal() {
         .discount_curve_id("USD-OIS".into())
         .credit_curve_id("USD-HZ".into())
         .recovery_rate(0.4)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("facility");
 
@@ -142,6 +145,9 @@ fn seasoned_facility_survival_is_conditioned_on_as_of() {
         .discount_curve_id("USD-OIS".into())
         .credit_curve_id("USD-HZ".into())
         .recovery_rate(0.4)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("facility");
 
@@ -374,6 +380,7 @@ fn captured_distribution_keeps_full_run_estimator() {
         )
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.4)
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing)
         .build()
         .expect("facility should build");
 
@@ -462,6 +469,7 @@ fn default_config_embeds_adverse_selection_vs_explicit_zero_corr() {
             .discount_curve_id("USD-OIS".into())
             .credit_curve_id("BORROWER-HZ".into())
             .recovery_rate(0.4)
+            .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing)
             .build()
             .expect("facility")
     };
@@ -569,6 +577,9 @@ fn seed_test_facility(
         .instrument_pricing_overrides(model_config)
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.4)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
 }
 
@@ -805,6 +816,9 @@ fn forward_start_deterministic_revolver_applies_pre_issue_survival_with_curve_co
             .discount_curve_id("USD-OIS".into())
             .credit_curve_id("CORP-HZD".into())
             .recovery_rate(0.4)
+            .business_day_convention(
+                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+            )
             .build()
             .expect("facility")
     };
@@ -885,6 +899,9 @@ fn forward_start_deterministic_revolver_applies_pre_issue_survival_on_bus252_cur
             .discount_curve_id("USD-OIS".into())
             .credit_curve_id("CORP-HZD".into())
             .recovery_rate(0.4)
+            .business_day_convention(
+                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+            )
             .build()
             .expect("facility")
     };

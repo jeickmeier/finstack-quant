@@ -25,8 +25,8 @@ pub(super) struct PathScenarioOutput {
     pub(super) unfunded_draws: bool,
     /// Collateral draws funded on the path.
     pub(super) collateral_draws: f64,
-    /// Draw option cost of the path (sum of the tranche shares).
-    pub(super) draw_option_cost: f64,
+    /// Draw spread attribution of the path (sum of the tranche shares).
+    pub(super) draw_spread_attribution: f64,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -193,7 +193,7 @@ impl TrancheScenarioStats {
             wal,
             paths_with_principal: self.paths_with_principal,
             total_paths: num_paths,
-            draw_option_cost: self.option_cost_stats.get_mean()?.unwrap_or(0.0),
+            draw_spread_attribution: self.option_cost_stats.get_mean()?.unwrap_or(0.0),
         })
     }
 }
@@ -281,8 +281,8 @@ impl ScenarioCollector {
         }
         self.draw_stats.update(output.collateral_draws)?;
         if let Some(sum) = self.option_cost_sum.as_mut() {
-            *sum += output.draw_option_cost;
-            self.option_costs.push(output.draw_option_cost);
+            *sum += output.draw_spread_attribution;
+            self.option_costs.push(output.draw_spread_attribution);
         }
         Ok(())
     }
@@ -348,13 +348,15 @@ impl ScenarioCollector {
         result.expected_collateral_draws =
             Money::new(self.draw_stats.get_mean()?.unwrap_or(0.0), self.currency)?;
         if let Some(sum) = self.option_cost_sum {
-            result.draw_option_cost = Money::new(sum / self.num_paths as f64, self.currency)?;
-            result.draw_option_cost_std_error =
+            result.draw_spread_attribution =
+                Money::new(sum / self.num_paths as f64, self.currency)?;
+            result.draw_spread_attribution_std_error =
                 independent_estimator_stats(&self.option_costs, self.antithetic)?
                     .get_stderr()?
                     .ok_or_else(|| {
                         finstack_quant_core::Error::Internal(
-                            "draw_option_cost standard error unavailable for stochastic run".into(),
+                            "draw_spread_attribution standard error unavailable for stochastic run"
+                                .into(),
                         )
                     })?;
         }
@@ -404,7 +406,7 @@ impl ScenarioCollector {
         result.unfunded_draw_path_fraction = if output.unfunded_draws { 1.0 } else { 0.0 };
         result.expected_collateral_draws = Money::new(output.collateral_draws, currency)?;
         if track_option_cost {
-            result.draw_option_cost = Money::new(output.draw_option_cost, currency)?;
+            result.draw_spread_attribution = Money::new(output.draw_spread_attribution, currency)?;
         }
 
         let mut by_idx = vec![PathTrancheMetrics::default(); instrument.tranches.tranches.len()];
@@ -435,7 +437,7 @@ impl ScenarioCollector {
                     wal,
                     paths_with_principal,
                     total_paths,
-                    draw_option_cost: metrics.option_cost,
+                    draw_spread_attribution: metrics.option_cost,
                 })
             })
             .collect::<Result<Vec<_>>>()?;
@@ -458,7 +460,7 @@ struct TranchePricingBuildArgs {
     wal: Option<f64>,
     paths_with_principal: usize,
     total_paths: usize,
-    draw_option_cost: f64,
+    draw_spread_attribution: f64,
 }
 
 fn build_tranche_pricing_result(args: TranchePricingBuildArgs) -> Result<TranchePricingResult> {
@@ -478,7 +480,7 @@ fn build_tranche_pricing_result(args: TranchePricingBuildArgs) -> Result<Tranche
     )
     .with_wal(args.wal, args.paths_with_principal, args.total_paths)?
     .with_credit_duration(None)
-    .with_draw_option_cost(Money::new(args.draw_option_cost, args.currency)?))
+    .with_draw_spread_attribution(Money::new(args.draw_spread_attribution, args.currency)?))
 }
 
 /// Set deal-level dirty price percent per current note balance.

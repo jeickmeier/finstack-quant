@@ -88,10 +88,15 @@ fn draw_costs(result: &StochasticPricingResult) -> Vec<f64> {
 
 fn assert_tranche_allocation(result: &StochasticPricingResult) {
     assert_eq!(result.tranche_results.len(), 2);
-    let total = Money::zero(result.draw_option_cost.currency())
-        .checked_sum_exact(result.tranche_results.iter().map(|t| t.draw_option_cost))
+    let total = Money::zero(result.draw_spread_attribution.currency())
+        .checked_sum_exact(
+            result
+                .tranche_results
+                .iter()
+                .map(|t| t.draw_spread_attribution),
+        )
         .expect("tranche cost total");
-    let cost = result.draw_option_cost.amount();
+    let cost = result.draw_spread_attribution.amount();
     assert!((total.amount() - cost).abs() <= 1e-6 * cost.abs());
 }
 
@@ -101,7 +106,7 @@ fn tranche_cost(result: &StochasticPricingResult, id: &str) -> f64 {
         .iter()
         .find(|t| t.tranche_id == id)
         .unwrap_or_else(|| panic!("tranche {id}"))
-        .draw_option_cost
+        .draw_spread_attribution
         .amount()
 }
 
@@ -177,8 +182,8 @@ fn constant_spread_at_the_margin_has_zero_deal_option_cost() {
         result.expected_collateral_draws.amount() > 0.0,
         "the paths must carry draws"
     );
-    assert_eq!(result.draw_option_cost.amount(), 0.0);
-    assert_eq!(result.draw_option_cost_std_error, 0.0);
+    assert_eq!(result.draw_spread_attribution.amount(), 0.0);
+    assert_eq!(result.draw_spread_attribution_std_error, 0.0);
     assert_eq!(draw_costs(&result), vec![0.0; 8]);
     assert_eq!(tranche_cost(&result, "A"), 0.0);
     assert_eq!(tranche_cost(&result, "EQ"), 0.0);
@@ -216,7 +221,7 @@ fn single_revolver_pool_matches_the_standalone_option_cost() {
     let pooled = deal
         .price_stochastic_with_mode(&market, CLOSING, monte_carlo(2), None)
         .expect("pool pricing");
-    assert_eq!(pooled.draw_option_cost.amount(), 0.0);
+    assert_eq!(pooled.draw_spread_attribution.amount(), 0.0);
     assert_eq!(tranche_cost(&pooled, "A"), 0.0);
     assert_eq!(tranche_cost(&pooled, "EQ"), 0.0);
 }
@@ -272,7 +277,7 @@ fn tranche_option_costs_sum_to_the_deal_cost_and_equity_bears_the_most() {
         assert_eq!(captured.get(name), Some(field), "{name}");
     }
 
-    let deal_cost = result.draw_option_cost.amount();
+    let deal_cost = result.draw_spread_attribution.amount();
     assert!(deal_cost < 0.0, "deal cost {deal_cost}");
     let costs = draw_costs(&result);
     assert_eq!(costs.len(), 200);
@@ -285,7 +290,7 @@ fn tranche_option_costs_sum_to_the_deal_cost_and_equity_bears_the_most() {
     // The reported standard error is that of the same paired path costs.
     let stderr = stats.get_stderr().expect("valid costs").expect("two pairs");
     assert!(stderr > 0.0);
-    assert!((result.draw_option_cost_std_error - stderr).abs() <= 1e-9 * stderr);
+    assert!((result.draw_spread_attribution_std_error - stderr).abs() <= 1e-9 * stderr);
 
     let senior = tranche_cost(&result, "A");
     let equity = tranche_cost(&result, "EQ");
@@ -514,7 +519,7 @@ fn senior_coverage_position_diverts_to_the_senior_note_only() {
     let result = breached
         .price_stochastic_with_mode(&market, CLOSING, monte_carlo(50), None)
         .expect("pricing");
-    let deal_cost = result.draw_option_cost.amount();
+    let deal_cost = result.draw_spread_attribution.amount();
     assert!(deal_cost < 0.0, "deal cost {deal_cost}");
     let senior_share = tranche_cost(&result, "A");
     let equity_share = tranche_cost(&result, "EQ");
@@ -574,8 +579,8 @@ fn selected_waterfalls_match_complete_physical_paths_and_registry_results() {
         assert!(path.events.iter().any(|event| event.kind == "systematic_z"));
         // The constant spread is the contractual margin. This single
         // revolver has no other issuer's principal available for draws.
-        assert_eq!(path.outcomes["draw_option_cost::A"], 0.0);
-        assert_eq!(path.outcomes["draw_option_cost::EQ"], 0.0);
+        assert_eq!(path.outcomes["draw_spread_attribution::A"], 0.0);
+        assert_eq!(path.outcomes["draw_spread_attribution::EQ"], 0.0);
         assert_eq!(path.draw_option_cost, Some(0.0));
         assert_eq!(path.outcomes["draws_from_principal"], 0.0);
         assert_eq!(

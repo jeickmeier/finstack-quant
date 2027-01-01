@@ -541,6 +541,9 @@ fn base_currency_position_keeps_simm_when_its_vm_mark_fails() {
         fn key(&self) -> finstack_quant_valuations::pricer::InstrumentType {
             self.0.key()
         }
+        fn default_model(&self) -> finstack_quant_valuations::pricer::ModelKey {
+            self.0.default_model()
+        }
         fn as_any(&self) -> &dyn std::any::Any {
             self
         }

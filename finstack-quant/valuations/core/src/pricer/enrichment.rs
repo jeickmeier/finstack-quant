@@ -236,6 +236,9 @@ mod tests {
         fn key(&self) -> InstrumentType {
             InstrumentType::Bond
         }
+        fn default_model(&self) -> ModelKey {
+            ModelKey::Discounting
+        }
         fn as_any(&self) -> &dyn std::any::Any {
             self
         }
@@ -732,6 +735,9 @@ mod tests {
             }
             fn key(&self) -> InstrumentType {
                 InstrumentType::Bond
+            }
+            fn default_model(&self) -> ModelKey {
+                ModelKey::Discounting
             }
             fn as_any(&self) -> &dyn std::any::Any {
                 self

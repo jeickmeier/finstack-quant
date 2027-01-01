@@ -48,7 +48,15 @@ where
     ///
     /// * `market` - Market context used when an instrument anchors valuation to curve state.
     /// * `requested` - Caller-supplied valuation date before instrument-specific overrides.
-    pub fn effective_as_of(&self, market: &MarketContext, requested: Date) -> Date {
+    ///
+    /// # Errors
+    ///
+    /// Propagates effective-date resolution errors from [`Instrument::resolve_pricing_as_of`].
+    pub fn effective_as_of(
+        &self,
+        market: &MarketContext,
+        requested: Date,
+    ) -> finstack_quant_core::Result<Date> {
         self.instrument.resolve_pricing_as_of(market, requested)
     }
 
@@ -307,12 +315,29 @@ pub(crate) fn compute_metrics_in_context(
     if !metrics.is_empty() {
         if let Some(pricer) = pre_resolved_pricer {
             pricer.seed_metric_context(context, metrics)?;
-        } else if let PricingDispatch::Registered { model, registry } =
-            context.clone_pricer_dispatch()
-        {
-            let key = crate::pricer::PricerKey::new(instrument.key(), model);
-            if let Some(pricer) = registry.get_pricer(key) {
-                pricer.seed_metric_context(context, metrics)?;
+        } else {
+            match context.clone_pricer_dispatch() {
+                PricingDispatch::Registered { model, registry } => {
+                    let key = crate::pricer::PricerKey::new(instrument.key(), model);
+                    if let Some(pricer) = registry.get_pricer(key) {
+                        pricer.seed_metric_context(context, metrics)?;
+                    }
+                }
+                PricingDispatch::RegistryDefault { registry } => {
+                    let key =
+                        crate::pricer::PricerKey::new(instrument.key(), instrument.default_model());
+                    if let Some(pricer) = registry.get_pricer(key) {
+                        pricer.seed_metric_context(context, metrics)?;
+                    }
+                }
+                PricingDispatch::FamilyDefault => {
+                    let registry = instrument.family().shared_pricers();
+                    let key =
+                        crate::pricer::PricerKey::new(instrument.key(), instrument.default_model());
+                    if let Some(pricer) = registry.get_pricer(key) {
+                        pricer.seed_metric_context(context, metrics)?;
+                    }
+                }
             }
         }
     }

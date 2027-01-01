@@ -18,13 +18,22 @@ pub(crate) fn compute_pv(
     context: &MarketContext,
     as_of: Date,
 ) -> Result<Money> {
+    let raw = compute_pv_raw(inst, context, as_of)?;
+    Money::from_model_value(raw, inst.quote_currency)
+}
+
+pub(crate) fn compute_pv_raw(
+    inst: &FxVarianceSwap,
+    context: &MarketContext,
+    as_of: Date,
+) -> Result<f64> {
     let Some((due, cash)) = claim(inst, context, as_of, true)? else {
-        return Ok(Money::from((0_i64, inst.quote_currency)));
+        return Ok(0.0);
     };
     if due == as_of {
-        return Ok(cash);
+        return Ok(cash.amount());
     }
-    cash.checked_mul_f64(payment_factor(inst, context, as_of, due)?)
+    Ok(cash.amount() * payment_factor(inst, context, as_of, due)?)
 }
 
 pub(crate) fn payment_factor(

@@ -33,7 +33,8 @@
         "option_type": "call",
         "quote_currency": "USD",
         "strike": 1.14,
-        "vol_surface_id": "EURUSD-VOL"
+        "vol_surface_id": "EURUSD-VOL",
+        "day_count": "act_365f"
       },
       "type": "fx_option"
     },

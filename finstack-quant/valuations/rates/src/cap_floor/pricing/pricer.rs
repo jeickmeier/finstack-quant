@@ -178,12 +178,12 @@ impl Pricer for SimpleCapFloorBlackPricer {
         Ok(ValuationResult::stamped(cap_floor.id(), as_of, pv))
     }
 
-    fn price_raw_dyn(
+    fn price_raw_with_currency_dyn(
         &self,
         instrument: &dyn Instrument,
         market: &MarketContext,
         as_of: finstack_quant_core::dates::Date,
-    ) -> std::result::Result<f64, PricingError> {
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
         let cap_floor = finstack_quant_valuations_core::pricer::expect_inst::<CapFloor>(
             instrument,
             InstrumentType::CapFloor,
@@ -195,7 +195,7 @@ impl Pricer for SimpleCapFloorBlackPricer {
             )
             .into());
         }
-        Ok(cap_floor.base_value_raw(market, as_of)?)
+        Ok(cap_floor.base_value_raw_with_currency(market, as_of)?)
     }
 }
 
@@ -225,12 +225,12 @@ impl Pricer for SimpleCapFloorNormalPricer {
         Ok(ValuationResult::stamped(cap_floor.id(), as_of, pv))
     }
 
-    fn price_raw_dyn(
+    fn price_raw_with_currency_dyn(
         &self,
         instrument: &dyn Instrument,
         market: &MarketContext,
         as_of: finstack_quant_core::dates::Date,
-    ) -> std::result::Result<f64, PricingError> {
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
         let cap_floor = finstack_quant_valuations_core::pricer::expect_inst::<CapFloor>(
             instrument,
             InstrumentType::CapFloor,
@@ -242,6 +242,6 @@ impl Pricer for SimpleCapFloorNormalPricer {
             ))
             .into());
         }
-        Ok(cap_floor.base_value_raw(market, as_of)?)
+        Ok(cap_floor.base_value_raw_with_currency(market, as_of)?)
     }
 }

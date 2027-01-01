@@ -240,6 +240,17 @@ impl Pricer for LookbackOptionMcPricer {
         }
         Ok(result)
     }
+
+    fn price_raw_with_currency_dyn(
+        &self,
+        instrument: &dyn finstack_quant_valuations_core::instruments::Instrument,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
+        let lookback = expect_inst::<LookbackOption>(instrument, InstrumentType::LookbackOption)?;
+        let (pv, _) = self.price_internal(lookback, market, as_of)?;
+        Ok((pv.amount(), pv.currency()))
+    }
 }
 
 use finstack_quant_models::closed_form::{LookbackPriceParams, lookback_option_price};
@@ -502,29 +513,12 @@ fn collect_lookback_inputs(
 /// Lookback option analytical pricer (continuous monitoring).
 pub(crate) struct LookbackOptionAnalyticalPricer;
 
-impl Pricer for LookbackOptionAnalyticalPricer {
-    fn key(&self) -> PricerKey {
-        PricerKey::new(
-            InstrumentType::LookbackOption,
-            ModelKey::LookbackBSContinuous,
-        )
-    }
-
-    #[tracing::instrument(
-        name = "lookback_option.analytical.price_dyn",
-        level = "debug",
-        skip(self, instrument, market),
-        fields(inst_id = %instrument.id(), as_of = %as_of),
-        err,
-    )]
-    fn price_dyn(
-        &self,
-        instrument: &dyn Instrument,
+impl LookbackOptionAnalyticalPricer {
+    fn price_raw_internal(
+        lookback: &LookbackOption,
         market: &MarketContext,
         as_of: Date,
-    ) -> std::result::Result<ValuationResult, PricingError> {
-        let lookback = expect_inst::<LookbackOption>(instrument, InstrumentType::LookbackOption)?;
-
+    ) -> std::result::Result<f64, PricingError> {
         if matches!(
             lookback.monitoring,
             finstack_quant_valuations_core::instruments::Monitoring::Discrete { .. }
@@ -538,16 +532,7 @@ impl Pricer for LookbackOptionAnalyticalPricer {
 
         if as_of >= lookback.expiry {
             let payoff = completed_payoff(lookback, market, as_of)?;
-            return Ok(ValuationResult::stamped(
-                lookback.id(),
-                as_of,
-                Money::from_model_value(payoff * lookback.quantity, lookback.currency).map_err(|error| {
-                    finstack_quant_valuations_core::pricer::PricingError::from_core(
-                        error,
-                        finstack_quant_valuations_core::pricer::PricingErrorContext::from_instrument(lookback),
-                    )
-                })?,
-            ));
+            return Ok(payoff * lookback.quantity);
         }
 
         let LookbackInputs {
@@ -586,7 +571,6 @@ impl Pricer for LookbackOptionAnalyticalPricer {
             }
             LookbackType::FloatingStrike => None,
         };
-        let currency = lookback.currency;
         let price = lookback_option_price(&LookbackPriceParams {
             spot,
             strike,
@@ -597,7 +581,34 @@ impl Pricer for LookbackOptionAnalyticalPricer {
             extremum: spot_extremum,
             option_type: lookback.option_type,
         })?;
-        let pv = Money::from_model_value(price * lookback.quantity, currency).map_err(|error| {
+        Ok(price * lookback.quantity)
+    }
+}
+
+impl Pricer for LookbackOptionAnalyticalPricer {
+    fn key(&self) -> PricerKey {
+        PricerKey::new(
+            InstrumentType::LookbackOption,
+            ModelKey::LookbackBSContinuous,
+        )
+    }
+
+    #[tracing::instrument(
+        name = "lookback_option.analytical.price_dyn",
+        level = "debug",
+        skip(self, instrument, market),
+        fields(inst_id = %instrument.id(), as_of = %as_of),
+        err,
+    )]
+    fn price_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> std::result::Result<ValuationResult, PricingError> {
+        let lookback = expect_inst::<LookbackOption>(instrument, InstrumentType::LookbackOption)?;
+        let raw = Self::price_raw_internal(lookback, market, as_of)?;
+        let pv = Money::from_model_value(raw, lookback.currency).map_err(|error| {
             finstack_quant_valuations_core::pricer::PricingError::from_core(
                 error,
                 finstack_quant_valuations_core::pricer::PricingErrorContext::from_instrument(
@@ -606,6 +617,17 @@ impl Pricer for LookbackOptionAnalyticalPricer {
             )
         })?;
         Ok(ValuationResult::stamped(lookback.id(), as_of, pv))
+    }
+
+    fn price_raw_with_currency_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
+        let lookback = expect_inst::<LookbackOption>(instrument, InstrumentType::LookbackOption)?;
+        let raw = Self::price_raw_internal(lookback, market, as_of)?;
+        Ok((raw, lookback.currency))
     }
 }
 

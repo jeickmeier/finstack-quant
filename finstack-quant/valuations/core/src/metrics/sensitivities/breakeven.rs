@@ -598,6 +598,10 @@ mod tests {
             InstrumentType::EquityOption
         }
 
+        fn default_model(&self) -> crate::pricer::ModelKey {
+            crate::pricer::ModelKey::Discounting
+        }
+
         fn as_any(&self) -> &dyn std::any::Any {
             self
         }
@@ -636,12 +640,20 @@ mod tests {
             Ok(Some(self.expiry))
         }
 
-        fn base_value(&self, market: &MarketContext, _: Date) -> Result<Money> {
+        fn base_value(&self, market: &MarketContext, as_of: Date) -> Result<Money> {
+            Money::new(self.base_value_raw(market, as_of)?, Currency::USD)
+        }
+
+        fn base_value_raw_with_currency(
+            &self,
+            market: &MarketContext,
+            _: Date,
+        ) -> Result<(f64, Currency)> {
             self.reprices.fetch_add(1, Ordering::Relaxed);
             let surface = market.get_surface(self.surface_id.as_str())?;
             let vol = finstack_quant_models::volatility::get_surface_vol(&surface, 1.0, 100.0)?;
             // Linear in vol: +1.0 vol point (0.01) adds 10.0 to PV.
-            Money::new(1_000.0 * vol, Currency::USD)
+            Ok((1_000.0 * vol, Currency::USD))
         }
 
         fn clone_box(&self) -> Box<dyn Instrument> {
@@ -683,13 +695,21 @@ mod tests {
             pricing_overrides,
         });
         let market = Arc::new(MarketContext::new().insert_surface(flat_vol_surface("VOL", vol)));
-        let context = MetricContext::new(
+        let mut reg = crate::pricer::PricerRegistry::new();
+        reg.replace(crate::instruments::pricing::GenericInstrumentPricer::<
+            VolProbeInstrument,
+        >::discounting(InstrumentType::EquityOption));
+        let mut context = MetricContext::new(
             inst,
             market,
             date!(2025 - 01 - 01),
             Money::new(1_000.0 * override_vol.unwrap_or(vol), Currency::USD).expect("money"),
             MetricContext::default_config(),
         );
+        context.set_pricer_dispatch(crate::pricer::PricingDispatch::registered(
+            crate::pricer::ModelKey::Discounting,
+            Arc::new(reg),
+        ));
         (context, reprices)
     }
 
@@ -757,6 +777,9 @@ mod tests {
             }
             fn key(&self) -> InstrumentType {
                 InstrumentType::Irs
+            }
+            fn default_model(&self) -> crate::pricer::ModelKey {
+                crate::pricer::ModelKey::Discounting
             }
             fn as_any(&self) -> &dyn std::any::Any {
                 self
@@ -847,6 +870,9 @@ mod tests {
             fn key(&self) -> InstrumentType {
                 InstrumentType::EquityOption
             }
+            fn default_model(&self) -> crate::pricer::ModelKey {
+                crate::pricer::ModelKey::Discounting
+            }
             fn as_any(&self) -> &dyn std::any::Any {
                 self
             }
@@ -903,6 +929,10 @@ mod tests {
             surface_id: CurveId::new("CONVEX-VOL"),
             expiry,
         });
+        let mut reg = crate::pricer::PricerRegistry::new();
+        reg.replace(crate::instruments::pricing::GenericInstrumentPricer::<
+            ConvexVolStub,
+        >::discounting(InstrumentType::EquityOption));
         let mut ctx = MetricContext::new(
             inst,
             market,
@@ -910,6 +940,10 @@ mod tests {
             Money::zero(Currency::USD),
             MetricContext::default_config(),
         );
+        ctx.set_pricer_dispatch(crate::pricer::PricingDispatch::registered(
+            crate::pricer::ModelKey::Discounting,
+            Arc::new(reg),
+        ));
         let config = BreakevenConfig {
             target: BreakevenTarget::ImpliedVol,
             mode: BreakevenMode::Iterative,
@@ -961,6 +995,9 @@ mod tests {
             fn key(&self) -> InstrumentType {
                 InstrumentType::Bond
             }
+            fn default_model(&self) -> crate::pricer::ModelKey {
+                crate::pricer::ModelKey::Discounting
+            }
             fn as_any(&self) -> &dyn std::any::Any {
                 self
             }
@@ -990,12 +1027,16 @@ mod tests {
             fn base_value(&self, market: &MarketContext, as_of: Date) -> Result<Money> {
                 Money::new(self.base_value_raw(market, as_of)?, Currency::USD)
             }
-            fn base_value_raw(&self, market: &MarketContext, as_of: Date) -> Result<f64> {
+            fn base_value_raw_with_currency(
+                &self,
+                market: &MarketContext,
+                as_of: Date,
+            ) -> Result<(f64, Currency)> {
                 use finstack_quant_core::market_data::traits::Discounting;
                 let df = market
                     .get_discount(self.curve_id.as_str())?
                     .df_between_dates(as_of, self.maturity)?;
-                Ok(100.0 * df)
+                Ok((100.0 * df, Currency::USD))
             }
             fn clone_box(&self) -> Box<dyn Instrument> {
                 Box::new(self.clone())
@@ -1021,6 +1062,10 @@ mod tests {
             overrides,
         });
         let base_value = inst.value(&market, as_of)?;
+        let mut reg = crate::pricer::PricerRegistry::new();
+        reg.replace(crate::instruments::pricing::GenericInstrumentPricer::<
+            ZeroClaimStub,
+        >::discounting(InstrumentType::Bond));
         let mut ctx = MetricContext::new(
             inst,
             market,
@@ -1028,6 +1073,10 @@ mod tests {
             base_value,
             MetricContext::default_config(),
         );
+        ctx.set_pricer_dispatch(crate::pricer::PricingDispatch::registered(
+            crate::pricer::ModelKey::Discounting,
+            Arc::new(reg),
+        ));
         ctx.set_metric_pricing_overrides(Some(
             crate::instruments::pricing_overrides::MetricPricingOverrides {
                 theta_period: Some(finstack_quant_core::dates::Tenor::annual()),

@@ -84,6 +84,9 @@ fn sample_swap(start_date: Date, maturity: Date) -> InflationSwap {
         .lag(InflationLag::None)
         .interpolation(SeriesInterpolation::Step)
         .attributes(Attributes::new())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("swap should build")
 }
@@ -247,6 +250,9 @@ fn yoy_swap_prices_with_curve_only_market() {
         .base_cpi(100.0)
         .interpolation(SeriesInterpolation::Step)
         .attributes(Attributes::new())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("yoy swap should build");
 
@@ -323,6 +329,9 @@ fn zero_coupon_swap_cashflow_provider_emits_two_maturity_flows() {
         .lag(InflationLag::None)
         .interpolation(SeriesInterpolation::Step)
         .attributes(Attributes::new())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("swap should build");
 
@@ -403,6 +412,9 @@ fn yoy_npv_raw_discounts_relative_to_as_of_on_rebased_curve() {
         .lag(InflationLag::None)
         .interpolation(SeriesInterpolation::Step)
         .attributes(Attributes::new())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("yoy swap should build");
 
@@ -479,6 +491,9 @@ fn yoy_cpi_value_ignores_fixings_after_as_of() {
         .lag(InflationLag::None)
         .interpolation(SeriesInterpolation::Step)
         .attributes(Attributes::new())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("yoy swap should build");
 
@@ -520,6 +535,9 @@ fn yoy_swap_cashflow_provider_emits_two_flows_per_period() {
         .lag(InflationLag::None)
         .interpolation(SeriesInterpolation::Step)
         .attributes(Attributes::new())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("yoy swap should build");
 
@@ -599,6 +617,9 @@ fn yoy_swap_registers_par_rate_and_convexity_and_rejects_degenerate_par_rate() {
         .lag(InflationLag::None)
         .interpolation(SeriesInterpolation::Step)
         .attributes(Attributes::new())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("yoy swap");
 
@@ -670,6 +691,9 @@ fn zero_coupon_and_yoy_reject_nonpositive_cpi_end() {
         .base_cpi(100.0)
         .interpolation(SeriesInterpolation::Step)
         .attributes(Attributes::new())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
     assert!(

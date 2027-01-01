@@ -171,6 +171,9 @@ fn facility(
         .draw_repay_spec(draws)
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.4)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("facility fixture")
 }
@@ -285,6 +288,9 @@ fn monthly_reset_projects_the_three_month_index_as_a_term_loan_does() {
         .day_count(DayCount::Act360)
         .yield_basis(YieldBasis::Act360)
         .calendar_id_opt(Some("usny".into()))
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .stub(StubKind::None)
         .discount_curve_id("USD-OIS".into())
         .amortization(AmortizationSpec::None)

@@ -177,6 +177,25 @@ impl SolvedHeston {
 }
 
 impl EquityOptionHestonPdePricer {
+    /// Raw full-precision present value via the 2D Heston PDE.
+    fn price_raw_internal(
+        &self,
+        inst: &EquityOption,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> std::result::Result<f64, PricingError> {
+        let context = PricingErrorContext::from_instrument(inst).model(ModelKey::PdeAdi2D);
+        let (contract, params, payment_scale) = match Self::unit_problem(inst, market, as_of)? {
+            UnitProblem::Settled(value) => return Ok(value.amount()),
+            UnitProblem::Live(contract, params, payment_scale) => (contract, params, payment_scale),
+        };
+        let price = self
+            .price_unit(&contract, &params)
+            .map_err(|error| PricingError::from_core(error, context))?
+            * payment_scale;
+        Ok(price * inst.quantity)
+    }
+
     /// Price the equity option via the 2D Heston PDE.
     fn price_internal(
         &self,
@@ -185,15 +204,8 @@ impl EquityOptionHestonPdePricer {
         as_of: Date,
     ) -> std::result::Result<Money, PricingError> {
         let context = PricingErrorContext::from_instrument(inst).model(ModelKey::PdeAdi2D);
-        let (contract, params, payment_scale) = match Self::unit_problem(inst, market, as_of)? {
-            UnitProblem::Settled(value) => return Ok(value),
-            UnitProblem::Live(contract, params, payment_scale) => (contract, params, payment_scale),
-        };
-        let price = self
-            .price_unit(&contract, &params)
-            .map_err(|error| PricingError::from_core(error, context.clone()))?
-            * payment_scale;
-        Money::from_model_value(price * inst.quantity, inst.currency)
+        let raw = self.price_raw_internal(inst, market, as_of)?;
+        Money::from_model_value(raw, inst.currency)
             .map_err(|error| PricingError::from_core(error, context))
     }
 
@@ -409,6 +421,17 @@ impl Pricer for EquityOptionHestonPdePricer {
         let pv = self.price_internal(equity_option, market, as_of)?;
 
         Ok(ValuationResult::stamped(equity_option.id(), as_of, pv))
+    }
+
+    fn price_raw_with_currency_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
+        let equity_option = expect_inst::<EquityOption>(instrument, InstrumentType::EquityOption)?;
+        let raw = self.price_raw_internal(equity_option, market, as_of)?;
+        Ok((raw, equity_option.currency))
     }
 }
 

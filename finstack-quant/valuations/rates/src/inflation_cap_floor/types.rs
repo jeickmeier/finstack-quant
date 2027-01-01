@@ -123,8 +123,6 @@ pub struct InflationCapFloor {
     #[serde(default = "finstack_quant_core::wire::stub_short_front")]
     pub stub: StubKind,
     /// Business day convention for schedule and payments.
-    #[builder(default = BusinessDayConvention::ModifiedFollowing)]
-    #[serde(default = "finstack_quant_valuations_core::serde_defaults::bdc_modified_following")]
     pub business_day_convention: BusinessDayConvention,
     /// Optional holiday calendar identifier.
     pub calendar_id: Option<finstack_quant_core::types::CalendarId>,

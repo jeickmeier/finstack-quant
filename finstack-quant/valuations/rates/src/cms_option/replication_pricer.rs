@@ -1141,12 +1141,12 @@ impl Pricer for CmsReplicationPricer {
         Ok(ValuationResult::stamped(cms.id(), as_of, pv))
     }
 
-    fn price_raw_dyn(
+    fn price_raw_with_currency_dyn(
         &self,
         instrument: &dyn Instrument,
         market: &MarketContext,
         as_of: Date,
-    ) -> std::result::Result<f64, PricingError> {
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
         let cms = finstack_quant_valuations_core::pricer::expect_inst::<CmsOption>(
             instrument,
             InstrumentType::CmsOption,
@@ -1156,6 +1156,6 @@ impl Pricer for CmsReplicationPricer {
         for period in exports {
             total.add(period.present_value)?;
         }
-        Ok(total.get_total()?)
+        Ok((total.get_total()?, cms.notional.currency()))
     }
 }

@@ -63,6 +63,9 @@ fn test_revolving_credit_basic_pricing() {
         .draw_repay_spec(DrawRepaySpec::Deterministic(vec![]))
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.0)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -125,6 +128,9 @@ fn test_revolving_credit_with_draws_and_repayments() {
         ]))
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.0)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -168,6 +174,9 @@ fn test_revolving_credit_utilization_metrics() {
         .draw_repay_spec(DrawRepaySpec::Deterministic(vec![]))
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.0)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -233,6 +242,9 @@ fn test_revolving_credit_standard_metrics() {
         .discount_curve_id("USD-OIS".into())
         .credit_curve_id("BORROWER-A".into())
         .recovery_rate(0.40)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -333,6 +345,9 @@ fn test_revolving_credit_cs01_z_spread_fallback_without_credit_curve() {
         .discount_curve_id("USD-OIS".into())
         // No credit_curve_id → z-spread fallback path.
         .recovery_rate(0.0)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -404,6 +419,9 @@ fn test_revolving_credit_cs01_stochastic_without_credit_curve_errors() {
         .discount_curve_id("USD-OIS".into())
         // No credit_curve_id → CS01 must error, not read 0.0.
         .recovery_rate(0.0)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -449,6 +467,9 @@ fn test_revolving_credit_bucketed_dv01() {
         .draw_repay_spec(DrawRepaySpec::Deterministic(vec![]))
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.0)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -498,6 +519,9 @@ fn test_revolving_credit_helpers() {
         .draw_repay_spec(DrawRepaySpec::Deterministic(vec![]))
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.0)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -588,6 +612,9 @@ fn test_term_forward_with_floor() {
         .draw_repay_spec(DrawRepaySpec::Deterministic(vec![]))
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.0)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -625,6 +652,9 @@ fn test_term_forward_with_floor() {
         .draw_repay_spec(DrawRepaySpec::Deterministic(vec![]))
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.0)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -669,6 +699,9 @@ fn test_overdraw_validation() {
         }]))
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.0)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build();
 
     assert!(matches!(
@@ -705,6 +738,9 @@ fn test_deterministic_with_credit_risk() {
         .discount_curve_id("USD-OIS".into())
         .credit_curve_id(finstack_quant_core::types::CurveId::from("BORROWER-A")) // Add credit risk
         .recovery_rate(0.40) // 40% recovery
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -727,6 +763,9 @@ fn test_deterministic_with_credit_risk() {
         .discount_curve_id("USD-OIS".into())
         // No hazard curve - risk-free pricing
         .recovery_rate(0.0)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -801,6 +840,9 @@ fn test_deterministic_stochastic_convergence_with_credit_risk() {
         .discount_curve_id("USD-OIS".into())
         .credit_curve_id(finstack_quant_core::types::CurveId::from("BORROWER-A"))
         .recovery_rate(0.40)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -847,6 +889,9 @@ fn test_deterministic_stochastic_convergence_with_credit_risk() {
         .draw_repay_spec(DrawRepaySpec::Stochastic(Box::new(stoch_spec)))
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.4)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -915,6 +960,9 @@ fn subcent_interest_and_commitment_fee_are_cash() {
         .draw_repay_spec(DrawRepaySpec::Deterministic(vec![]))
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.0)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
     let market = MarketContext::new()

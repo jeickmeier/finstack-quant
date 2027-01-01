@@ -12,14 +12,6 @@ use finstack_quant_core::market_data::term_structures::{DiscountCurve, PriceCurv
 use finstack_quant_valuations_core::instruments::{Instrument, SettlementType};
 
 #[test]
-fn test_default_settlement_type_is_cash() {
-    assert_eq!(
-        finstack_quant_valuations_core::serde_defaults::settlement_cash(),
-        SettlementType::Cash
-    );
-}
-
-#[test]
 fn lognormal_option_rejects_signed_forward_override() {
     let mut option = CommoditySpotOption::example().expect("example");
     option.quoted_forward = Some(-5.0);

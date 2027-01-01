@@ -155,6 +155,10 @@ impl finstack_quant_valuations_core::instruments::Instrument for Ndf {
         self.validate()
     }
 
+    fn default_model(&self) -> finstack_quant_valuations_core::pricer::ModelKey {
+        finstack_quant_valuations_core::pricer::ModelKey::Discounting
+    }
+
     fn cashflow_export_terms(
         &self,
         market: &MarketContext,
@@ -216,9 +220,18 @@ impl finstack_quant_valuations_core::instruments::Instrument for Ndf {
         market: &finstack_quant_core::market_data::context::MarketContext,
         as_of: finstack_quant_core::dates::Date,
     ) -> finstack_quant_core::Result<finstack_quant_core::money::Money> {
+        let (pv, ccy) = self.base_value_raw_with_currency(market, as_of)?;
+        Money::from_model_value(pv, ccy)
+    }
+
+    fn base_value_raw_with_currency(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> finstack_quant_core::Result<(f64, Currency)> {
         // End-of-day policy: settlement remains live on maturity.
         if crate::market_inputs::event_has_occurred(self.maturity, as_of) {
-            return Ok(Money::from((0_i64, self.settlement_currency)));
+            return Ok((0.0, self.settlement_currency));
         }
 
         let settlement_disc = market.get_discount(self.domestic_discount_curve_id.as_str())?;
@@ -227,8 +240,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for Ndf {
         let settlement_amount =
             self.settlement_amount_with_df(market, as_of, Some(df_settlement))?;
 
-        let pv = settlement_amount * df_settlement;
-        Money::from_model_value(pv, self.settlement_currency)
+        Ok((settlement_amount * df_settlement, self.settlement_currency))
     }
 
     /// Record the fixing a theta roll passes.

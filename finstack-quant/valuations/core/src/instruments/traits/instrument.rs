@@ -122,7 +122,7 @@ pub struct SingleNameCdsBinding<'a> {
 /// use finstack_quant_core::types::{Attributes, CurveId};
 /// use finstack_quant_core::{currency::Currency, Result};
 /// use finstack_quant_valuations_core::instruments::{Instrument, MarketDependencies};
-/// use finstack_quant_valuations_core::pricer::InstrumentType;
+/// use finstack_quant_valuations_core::pricer::{InstrumentType, ModelKey};
 /// use std::any::Any;
 /// use time::macros::date;
 ///
@@ -152,6 +152,7 @@ pub struct SingleNameCdsBinding<'a> {
 ///     fn includes_valuation_date_cashflows(&self) -> bool { true }
 ///     fn id(&self) -> &str { &self.id }
 ///     fn key(&self) -> InstrumentType { InstrumentType::Bond }
+///     fn default_model(&self) -> ModelKey { ModelKey::Discounting }
 ///     fn as_any(&self) -> &dyn Any { self }
 ///     fn as_any_mut(&mut self) -> &mut dyn Any { self }
 ///     fn attributes(&self) -> &Attributes { &self.attributes }
@@ -547,15 +548,15 @@ pub trait Instrument: AsInstrument + CashflowProvider + Send + Sync {
     /// Resolve the effective valuation date used to price and stamp this instrument.
     ///
     /// Most instruments price and stamp their result with the `as_of` requested
-    /// by the caller. The default implementation therefore returns `requested`
+    /// by the caller. The default implementation therefore returns `Ok(requested)`
     /// unchanged.
     ///
     /// A small number of instruments derive their own valuation date from their
     /// own state or market data and intentionally ignore the requested `as_of`
-    /// (e.g. a private markets fund anchors valuation to its discount curve's
-    /// base date, or to its last event date when undiscounted). Such instruments
-    /// override this method; the canonical direct and registry wrappers then use
-    /// the returned date for both [`Instrument::base_value`] and result stamps.
+    /// (e.g. a dated DCF anchors valuation to its authored `valuation_date`).
+    /// Such instruments override this method and [`Instrument::pricing_as_of_rule`];
+    /// the canonical direct and registry wrappers then use the returned date for
+    /// both [`Instrument::base_value`] and result stamps.
     ///
     /// # Arguments
     ///
@@ -564,9 +565,29 @@ pub trait Instrument: AsInstrument + CashflowProvider + Send + Sync {
     ///
     /// # Returns
     ///
-    /// The effective valuation date to use for pricing and stamping.
-    fn resolve_pricing_as_of(&self, _market: &MarketContext, requested: Date) -> Date {
-        requested
+    /// The checked effective valuation date to use for pricing and stamping.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation or market-data error when the product's effective
+    /// valuation date cannot be resolved.
+    fn resolve_pricing_as_of(
+        &self,
+        _market: &MarketContext,
+        requested: Date,
+    ) -> finstack_quant_core::Result<Date> {
+        Ok(requested)
+    }
+
+    /// Stable name of the rule used by [`Instrument::resolve_pricing_as_of`] to
+    /// choose the effective valuation date.
+    ///
+    /// Defaults to `"requested_as_of"`. Products that override
+    /// [`Instrument::resolve_pricing_as_of`] should also override this method so
+    /// [`ValuationProvenance`](crate::results::ValuationProvenance) records both
+    /// the effective date and the rule that produced it.
+    fn pricing_as_of_rule(&self) -> &'static str {
+        "requested_as_of"
     }
 
     /// Optional typed [`ValuationDetails`](crate::results::ValuationDetails)
@@ -608,53 +629,70 @@ pub trait Instrument: AsInstrument + CashflowProvider + Send + Sync {
     /// such as YTM, z-spread, and discount margin stay settlement-anchored.
     fn value(&self, market: &MarketContext, as_of: Date) -> finstack_quant_core::Result<Money> {
         let lifecycle = crate::instruments::lifecycle::ValidatedPricingLifecycle::new(self)?;
-        let effective_as_of = lifecycle.effective_as_of(market, as_of);
+        let effective_as_of = lifecycle.effective_as_of(market, as_of)?;
         let base = self.base_value(market, effective_as_of)?;
         lifecycle.apply_value(base)
     }
 
     /// Compute the base present value as raw f64, before scenario adjustments.
     ///
-    /// This is an unchecked, unshocked pricing kernel. The default delegates to
-    /// [`Instrument::base_value`] and extracts the amount. Override this method
-    /// for high-precision pricing logic; public callers must enter through
-    /// [`Instrument::value_raw`], which owns validation, effective-date
-    /// resolution, and scenario application.
+    /// This is an unchecked, unshocked pre-Money pricing kernel. The default
+    /// delegates to [`Instrument::base_value_raw_with_currency`] and discards
+    /// the currency; it never falls back to a rounded `Money::amount()`.
+    /// Public callers must enter through [`Instrument::value_raw`], which owns
+    /// validation, effective-date resolution, and scenario application.
+    ///
+    /// # Arguments
+    ///
+    /// * `market` - Market data context used by the instrument pricing kernel.
+    /// * `as_of` - Effective valuation date after lifecycle date resolution.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error when the instrument does not implement an
+    /// unrounded raw pricing kernel, or propagates market/pricing errors.
     fn base_value_raw(
         &self,
         market: &MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<f64> {
-        Ok(self.base_value(market, as_of)?.amount())
+        self.base_value_raw_with_currency(market, as_of)
+            .map(|(value, _)| value)
     }
 
     /// Compute the raw base present value and its reporting currency together.
     ///
-    /// One pricing call yields both values. Instruments with a distinct
-    /// high-precision raw kernel override this so the unrounded value is
-    /// returned instead of the `Money`-rounded amount.
+    /// One unrounded pricing call yields both values before currency rounding.
+    /// Instruments with a raw pre-Money kernel implement this method so risk
+    /// calculations and composite leg aggregation obtain full-precision `f64`
+    /// PVs rather than rounded `Money::amount()` values. Money-only instruments
+    /// inherit the default error so finalized `Money` values are never mistaken
+    /// for raw prices.
     ///
     /// # Arguments
     ///
     /// * `market` - Market data context used by the instrument pricing kernel.
-    /// * `as_of` - Valuation date before public lifecycle date resolution.
+    /// * `as_of` - Valuation date after public lifecycle date resolution.
     ///
     /// # Returns
     ///
-    /// Raw present value and the currency in which that value is denominated.
+    /// Unrounded raw present value and the currency in which that value is
+    /// denominated.
     ///
     /// # Errors
     ///
-    /// Propagates market-data or pricing errors from
-    /// [`Instrument::base_value`], or from the instrument's combined raw
-    /// pricing kernel when overridden.
+    /// Returns [`finstack_quant_core::Error::Validation`] when this instrument
+    /// has no raw pre-Money pricing kernel, or propagates market/pricing errors.
     fn base_value_raw_with_currency(
         &self,
-        market: &MarketContext,
-        as_of: Date,
+        _market: &MarketContext,
+        _as_of: Date,
     ) -> finstack_quant_core::Result<(f64, Currency)> {
-        let value = self.base_value(market, as_of)?;
-        Ok((value.amount(), value.currency()))
+        Err(finstack_quant_core::Error::Validation(format!(
+            "instrument '{}' ({}) does not implement an unrounded raw valuation kernel",
+            self.id(),
+            self.key()
+        )))
     }
 
     /// Compute the present value as raw f64 (high precision path for risk calculations).
@@ -679,13 +717,14 @@ pub trait Instrument: AsInstrument + CashflowProvider + Send + Sync {
     /// date, invokes [`Instrument::base_value_raw`], and applies the scenario
     /// price shock once without routing the value through `Money`. Instruments
     /// must not override this lifecycle wrapper; high-precision implementations
-    /// belong in [`Instrument::base_value_raw`].
+    /// belong in [`Instrument::base_value_raw_with_currency`] and
+    /// [`Instrument::base_value_raw`].
     ///
     /// `value_raw()` should represent the same economics as [`Instrument::value`]
     /// before currency rounding, not a different pricing convention.
     fn value_raw(&self, market: &MarketContext, as_of: Date) -> finstack_quant_core::Result<f64> {
         let lifecycle = crate::instruments::lifecycle::ValidatedPricingLifecycle::new(self)?;
-        let effective_as_of = lifecycle.effective_as_of(market, as_of);
+        let effective_as_of = lifecycle.effective_as_of(market, as_of)?;
         let base = self.base_value_raw(market, effective_as_of)?;
         lifecycle.apply_raw_value(base)
     }
@@ -717,19 +756,16 @@ pub trait Instrument: AsInstrument + CashflowProvider + Send + Sync {
         as_of: Date,
     ) -> finstack_quant_core::Result<(f64, Currency)> {
         let lifecycle = crate::instruments::lifecycle::ValidatedPricingLifecycle::new(self)?;
-        let effective_as_of = lifecycle.effective_as_of(market, as_of);
+        let effective_as_of = lifecycle.effective_as_of(market, as_of)?;
         let (base, currency) = self.base_value_raw_with_currency(market, effective_as_of)?;
         Ok((lifecycle.apply_raw_value(base)?, currency))
     }
 
-    /// Return the default pricing model for this instrument.
+    /// Return the product-owned default pricing model for this instrument.
     ///
-    /// Most instruments use [`ModelKey::Discounting`]. Instruments whose native
-    /// pricing path uses a different model should override this method so the
-    /// canonical pricing API preserves existing behavior.
-    fn default_model(&self) -> ModelKey {
-        ModelKey::Discounting
-    }
+    /// Every instrument explicitly declares its canonical model selection from
+    /// admitted contract terms (no blanket `ModelKey::Discounting` default).
+    fn default_model(&self) -> ModelKey;
 
     /// Compute present value with specified risk metrics.
     ///

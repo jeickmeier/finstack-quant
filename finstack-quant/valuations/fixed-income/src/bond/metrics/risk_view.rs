@@ -39,8 +39,9 @@ pub(super) fn uses_standard_hazard_fast_path(context: &MetricContext, bond: &Bon
         return false;
     }
     match context.clone_pricer_dispatch() {
-        PricingDispatch::InstrumentDefault => true,
-        PricingDispatch::Registered { registry, .. } => {
+        PricingDispatch::FamilyDefault => true,
+        PricingDispatch::RegistryDefault { registry }
+        | PricingDispatch::Registered { registry, .. } => {
             registry.has_canonical_kernel(InstrumentType::Bond, ModelKey::HazardRate)
         }
     }

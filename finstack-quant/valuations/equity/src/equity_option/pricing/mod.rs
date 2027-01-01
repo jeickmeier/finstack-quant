@@ -22,7 +22,7 @@ mod tests;
 pub(crate) use black::{
     EquityOptionTreePricer, EuropeanValuation, SimpleEquityOptionBlackScholesPricer, TreeValuation,
     compute_european_fd_second_order, compute_european_fd_second_order_ctx,
-    compute_european_greeks_from_inputs, compute_greeks, compute_pv,
+    compute_european_greeks_from_inputs, compute_greeks, compute_pv, compute_pv_raw,
 };
 pub(crate) use heston_fourier::EquityOptionHestonFourierPricer;
 pub(crate) use heston_mc::EquityOptionHestonMcPricer;

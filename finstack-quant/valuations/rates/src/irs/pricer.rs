@@ -1041,19 +1041,20 @@ impl Pricer for IrsPricer {
         Ok(result)
     }
 
-    fn price_raw_dyn(
+    fn price_raw_with_currency_dyn(
         &self,
         instrument: &dyn Instrument,
         market: &MarketContext,
         as_of: Date,
-    ) -> std::result::Result<f64, PricingError> {
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
         let swap = expect_inst::<InterestRateSwap>(instrument, InstrumentType::Irs)?;
-        swap.base_value_raw(market, as_of).map_err(|error| {
-            PricingError::from_core(
-                error,
-                PricingErrorContext::from_instrument(swap).model(ModelKey::Discounting),
-            )
-        })
+        swap.base_value_raw_with_currency(market, as_of)
+            .map_err(|error| {
+                PricingError::from_core(
+                    error,
+                    PricingErrorContext::from_instrument(swap).model(ModelKey::Discounting),
+                )
+            })
     }
 }
 

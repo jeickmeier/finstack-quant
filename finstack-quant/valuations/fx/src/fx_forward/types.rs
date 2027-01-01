@@ -549,6 +549,10 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxForward {
         self.validate()
     }
 
+    fn default_model(&self) -> finstack_quant_valuations_core::pricer::ModelKey {
+        finstack_quant_valuations_core::pricer::ModelKey::Discounting
+    }
+
     fn market_dependencies(
         &self,
     ) -> finstack_quant_core::Result<finstack_quant_valuations_core::instruments::MarketDependencies>
@@ -587,12 +591,18 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxForward {
         market: &finstack_quant_core::market_data::context::MarketContext,
         as_of: finstack_quant_core::dates::Date,
     ) -> finstack_quant_core::Result<finstack_quant_core::money::Money> {
+        let (pv, ccy) = self.base_value_raw_with_currency(market, as_of)?;
+        finstack_quant_core::money::Money::from_model_value(pv, ccy)
+    }
+
+    fn base_value_raw_with_currency(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> finstack_quant_core::Result<(f64, finstack_quant_core::currency::Currency)> {
         // End-of-day policy: the settlement legs remain live on maturity.
         if crate::market_inputs::event_has_occurred(self.maturity, as_of) {
-            return Ok(finstack_quant_core::money::Money::from((
-                0_i64,
-                self.quote_currency,
-            )));
+            return Ok((0.0, self.quote_currency));
         }
 
         let inputs = self.pricing_inputs(market, as_of)?;
@@ -601,7 +611,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxForward {
                 * (inputs.spot * inputs.df_foreign - contract_rate * inputs.df_domestic)
         });
 
-        finstack_quant_core::money::Money::from_model_value(pv, self.quote_currency)
+        Ok((pv, self.quote_currency))
     }
 
     fn valuation_details(

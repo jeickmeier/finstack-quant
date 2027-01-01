@@ -779,7 +779,7 @@ impl CompositeInstrument {
                         let _ = path.pop();
                     }
                     InstrumentJson::Equity(eq) => {
-                        let effective = eq.resolve_pricing_as_of(ctx.market, ctx.as_of);
+                        let effective = eq.resolve_pricing_as_of(ctx.market, ctx.as_of)?;
                         let (raw, currency) =
                             eq.base_value_raw_with_currency(ctx.market, effective)?;
                         let raw = crate::instruments::lifecycle::apply_scenario_raw_value(eq, raw)?;
@@ -1662,6 +1662,10 @@ impl Instrument for CompositeInstrument {
     fn validate_invariants(&self) -> Result<()> {
         self.spec.validate()?;
         self.validate_local()
+    }
+
+    fn default_model(&self) -> crate::pricer::ModelKey {
+        crate::pricer::ModelKey::Discounting
     }
 
     fn value(&self, market: &MarketContext, as_of: Date) -> Result<Money> {

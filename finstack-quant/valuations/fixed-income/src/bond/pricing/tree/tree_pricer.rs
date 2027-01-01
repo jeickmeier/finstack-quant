@@ -457,12 +457,17 @@ impl TreePricer {
             else {
                 return Ok(pricer(PreparedTree::Zero));
             };
+            let substeps_per_day = bond
+                .instrument_pricing_overrides
+                .model_config
+                .substeps_per_day
+                .unwrap_or(1);
             let mut targets = build_daily_bond_rates_credit_targets(
                 discount_curve.as_ref(),
                 hc.as_ref(),
                 as_of,
                 horizon_date,
-                self.config.tree_steps,
+                substeps_per_day,
             )?;
             let effective_steps = targets.times.len() - 1;
             let mut cfg =

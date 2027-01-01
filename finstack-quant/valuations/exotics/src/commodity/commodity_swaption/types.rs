@@ -127,12 +127,8 @@ pub struct CommoditySwaption {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub calendar_id: Option<CalendarId>,
     /// Business day convention for date adjustments.
-    #[builder(default = BusinessDayConvention::ModifiedFollowing)]
-    #[serde(default = "finstack_quant_valuations_core::serde_defaults::bdc_modified_following")]
     pub business_day_convention: BusinessDayConvention,
     /// Day count convention for time to expiry.
-    #[serde(default = "finstack_quant_valuations_core::serde_defaults::day_count_act365f")]
-    #[builder(default = DayCount::Act365F)]
     pub day_count: DayCount,
     /// Instrument-owned pricing inputs.
     #[builder(default)]
@@ -227,6 +223,7 @@ impl CommoditySwaption {
             .discount_curve_id(CurveId::new("USD-OIS"))
             .vol_surface_id(CurveId::new("NG-VOL"))
             .day_count(DayCount::Act365F)
+            .business_day_convention(BusinessDayConvention::ModifiedFollowing)
             .attributes(Attributes::new())
             .build()
     }
@@ -500,9 +497,18 @@ impl finstack_quant_valuations_core::instruments::Instrument for CommoditySwapti
         err,
     )]
     fn base_value(&self, market: &MarketContext, as_of: Date) -> Result<Money> {
+        let (pv, ccy) = self.base_value_raw_with_currency(market, as_of)?;
+        Money::from_model_value(pv, ccy)
+    }
+
+    fn base_value_raw_with_currency(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> Result<(f64, Currency)> {
         // Post-expiry: option is fully settled, value is 0
         if as_of > self.expiry {
-            return Ok(Money::from((0_i64, self.underlying.currency)));
+            return Ok((0.0, self.underlying.currency));
         }
 
         let inputs = self.black76_inputs(market, as_of)?;
@@ -513,10 +519,10 @@ impl finstack_quant_valuations_core::instruments::Instrument for CommoditySwapti
                 OptionType::Call => (inputs.forward - self.fixed_price).max(0.0),
                 OptionType::Put => (self.fixed_price - inputs.forward).max(0.0),
             };
-            return Money::from_model_value(
+            return Ok((
                 intrinsic * inputs.annuity * self.quantity,
                 self.underlying.currency,
-            );
+            ));
         }
 
         // Black-76 on the forward swap rate; the annuity carries the discounting.
@@ -528,10 +534,10 @@ impl finstack_quant_valuations_core::instruments::Instrument for CommoditySwapti
             self.option_type,
         )?;
 
-        Money::from_model_value(
+        Ok((
             inputs.annuity * unit_price * self.quantity,
             self.underlying.currency,
-        )
+        ))
     }
 
     fn expiry(&self) -> Option<Date> {

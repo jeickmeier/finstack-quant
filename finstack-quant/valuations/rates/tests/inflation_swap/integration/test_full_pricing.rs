@@ -31,6 +31,9 @@ fn test_complete_pricing_workflow() {
         .lag(InflationLag::months(3))
         .interpolation(SeriesInterpolation::Linear)
         .attributes(Default::default())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -99,6 +102,9 @@ fn test_pricing_over_time() {
         .lag(InflationLag::months(3))
         .interpolation(SeriesInterpolation::Linear)
         .attributes(Default::default())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -164,6 +170,9 @@ fn test_swap_values_and_discount_dv01_by_maturity_and_side() {
             .lag(InflationLag::months(3))
             .interpolation(SeriesInterpolation::Linear)
             .attributes(Default::default())
+            .business_day_convention(
+                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+            )
             .build()
             .unwrap();
         let result = swap
@@ -205,6 +214,9 @@ fn test_stress_scenarios() {
         .lag(InflationLag::months(3))
         .interpolation(SeriesInterpolation::Linear)
         .attributes(Default::default())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -254,6 +266,9 @@ fn test_side_symmetry() {
         .lag(InflationLag::months(3))
         .interpolation(SeriesInterpolation::Linear)
         .attributes(Default::default())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -271,6 +286,9 @@ fn test_side_symmetry() {
         .lag(InflationLag::months(3))
         .interpolation(SeriesInterpolation::Linear)
         .attributes(Default::default())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -305,6 +323,9 @@ fn test_realistic_market_workflow() {
         .lag(InflationLag::months(3))
         .interpolation(SeriesInterpolation::Linear)
         .attributes(Default::default())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -334,6 +355,9 @@ fn test_realistic_market_workflow() {
         .lag(InflationLag::months(3))
         .interpolation(SeriesInterpolation::Linear)
         .attributes(Default::default())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 

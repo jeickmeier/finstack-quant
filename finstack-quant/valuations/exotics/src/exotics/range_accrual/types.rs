@@ -735,6 +735,18 @@ impl finstack_quant_valuations_core::instruments::Instrument for RangeAccrual {
         crate::exotics::range_accrual::pricer::compute_pv(self, market, as_of)
     }
 
+    fn base_value_raw_with_currency(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> finstack_quant_core::Result<(f64, finstack_quant_core::currency::Currency)> {
+        self.validate()?;
+        Ok((
+            crate::exotics::range_accrual::pricer::compute_pv_raw(self, market, as_of)?,
+            self.terms.notional.currency(),
+        ))
+    }
+
     fn theta_observed_state(
         &self,
         market: &finstack_quant_core::market_data::context::MarketContext,

@@ -7,12 +7,11 @@
 //!   fixing benchmark is `fixing_source`;
 //! - an agreed forward rate is optional, `None` meaning at-market (Ndf joins
 //!   FxForward);
-//! - every FX option-style instrument defaults `day_count` to ACT/365F;
+//! - every FX option-style instrument requires an explicit `day_count` on the wire;
 //! - repo collateral is identified once, by `CollateralSpec.instrument_id`.
 //!
 //! Each retired spelling is rejected by `deny_unknown_fields`.
 
-use finstack_quant_core::dates::DayCount;
 use finstack_quant_valuations::instruments::fx::fx_digital_option::FxDigitalOption;
 use finstack_quant_valuations::instruments::fx::fx_spot::FxSpot;
 use finstack_quant_valuations::instruments::fx::fx_swap::FxSwap;
@@ -84,20 +83,18 @@ fn ndf_contract_rate_is_optional_on_the_wire() {
 }
 
 #[test]
-fn fx_option_style_instruments_default_day_count_to_act365f() {
-    fn check<T: serde::Serialize + serde::de::DeserializeOwned>(
-        example: T,
-        get: fn(&T) -> DayCount,
-    ) {
+// schema-rejection-test
+fn fx_option_style_instruments_require_explicit_day_count() {
+    fn check<T: serde::Serialize + serde::de::DeserializeOwned>(example: T) {
         let mut value = serde_json::to_value(&example).expect("ser");
         value.as_object_mut().expect("object").remove("day_count");
-        let parsed: T = serde_json::from_value(value).expect("day_count is optional");
-        assert_eq!(get(&parsed), DayCount::Act365F);
+        assert!(
+            serde_json::from_value::<T>(value).is_err(),
+            "missing day_count must be rejected"
+        );
     }
-    check(FxDigitalOption::example().expect("example"), |i| {
-        i.day_count
-    });
-    check(FxTouchOption::example().expect("example"), |i| i.day_count);
-    check(QuantoOption::example().expect("example"), |i| i.day_count);
-    check(FxVarianceSwap::example().expect("example"), |i| i.day_count);
+    check(FxDigitalOption::example().expect("example"));
+    check(FxTouchOption::example().expect("example"));
+    check(QuantoOption::example().expect("example"));
+    check(FxVarianceSwap::example().expect("example"));
 }

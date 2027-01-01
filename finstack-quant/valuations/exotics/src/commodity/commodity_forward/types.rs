@@ -134,17 +134,11 @@ pub struct CommodityForward {
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub maturity: Date,
     /// Settlement type (physical or cash).
-    ///
-    /// Defaults to cash settlement when omitted in serialized payloads.
-    #[serde(default = "finstack_quant_valuations_core::serde_defaults::settlement_cash")]
-    #[builder(default = SettlementType::Cash)]
     pub settlement: SettlementType,
     /// Position direction (long or short).
     ///
     /// - Long: buyer of the commodity at settlement
     /// - Short: seller of the commodity at settlement
-    #[builder(default)]
-    #[serde(default)]
     pub position: Position,
     /// Contract price (entry/trade price K).
     ///
@@ -501,6 +495,10 @@ impl finstack_quant_valuations_core::instruments::Instrument for CommodityForwar
         self.validate()
     }
 
+    fn default_model(&self) -> finstack_quant_valuations_core::pricer::ModelKey {
+        finstack_quant_valuations_core::pricer::ModelKey::Discounting
+    }
+
     fn market_dependencies(
         &self,
     ) -> finstack_quant_core::Result<finstack_quant_valuations_core::instruments::MarketDependencies>
@@ -529,14 +527,20 @@ impl finstack_quant_valuations_core::instruments::Instrument for CommodityForwar
         market: &finstack_quant_core::market_data::context::MarketContext,
         as_of: finstack_quant_core::dates::Date,
     ) -> finstack_quant_core::Result<finstack_quant_core::money::Money> {
+        let (pv, ccy) = self.base_value_raw_with_currency(market, as_of)?;
+        finstack_quant_core::money::Money::from_model_value(pv, ccy)
+    }
+
+    fn base_value_raw_with_currency(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> finstack_quant_core::Result<(f64, finstack_quant_core::currency::Currency)> {
         // Zero once the payment date is before `as_of`; a payment on `as_of`
         // is still owed, matching the `date >= as_of` flow-inclusion rule.
         let payment_date = self.payment_date()?;
         if payment_date < as_of {
-            return Ok(finstack_quant_core::money::Money::from((
-                0_i64,
-                self.underlying.currency,
-            )));
+            return Ok((0.0, self.underlying.currency));
         }
 
         // Get market forward price F from quoted_forward or the curve
@@ -553,7 +557,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for CommodityForwar
         let notional_qty = self.quantity * self.multiplier;
         let pv = self.position.sign() * price_diff * notional_qty * df;
 
-        finstack_quant_core::money::Money::from_model_value(pv, self.underlying.currency)
+        Ok((pv, self.underlying.currency))
     }
 
     fn expiry(&self) -> Option<Date> {

@@ -239,6 +239,9 @@ mod tests {
         fn key(&self) -> InstrumentType {
             InstrumentType::EquityOption
         }
+        fn default_model(&self) -> crate::pricer::ModelKey {
+            crate::pricer::ModelKey::Discounting
+        }
         fn as_any(&self) -> &dyn std::any::Any {
             self
         }

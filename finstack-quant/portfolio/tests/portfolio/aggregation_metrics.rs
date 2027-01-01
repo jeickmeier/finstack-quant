@@ -1236,6 +1236,9 @@ fn direct_hazard_diagnostic_is_position_sized_and_never_totalled() {
             .credit_curve_id_opt(Some("HZ".into()))
             .recovery_rate(0.4)
             .leq(0.5)
+            .business_day_convention(
+                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+            )
             .build()
             .expect("revolver"),
     );

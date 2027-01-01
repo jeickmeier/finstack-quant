@@ -67,3 +67,52 @@ fn registry_and_direct_value_apply_the_scenario_once() {
     assert!((direct.amount() - 111.105).abs() < 1e-9);
     assert!((result.value.amount() - 111.105).abs() < 1e-9);
 }
+
+#[test]
+// schema-rejection-test
+fn wire_contracts_require_explicit_position_day_count_settlement_and_bdc() {
+    use finstack_quant_valuations::instruments::commodity::commodity_forward::CommodityForward;
+    use finstack_quant_valuations::instruments::equity::equity_option::EquityOption;
+    use finstack_quant_valuations::instruments::fixed_income::term_loan::TermLoan;
+    use finstack_quant_valuations::instruments::fx::fx_option::FxOption;
+
+    // Rec 19 Cl. 1: CommodityForward requires explicit `position`.
+    let mut fwd = serde_json::to_value(CommodityForward::example().expect("fwd")).expect("ser");
+    assert!(
+        fwd.as_object_mut()
+            .expect("obj")
+            .remove("position")
+            .is_some()
+    );
+    assert!(serde_json::from_value::<CommodityForward>(fwd).is_err());
+
+    // Rec 19 Cl. 6: EquityOption requires explicit `day_count` and `settlement`.
+    for field in ["day_count", "settlement"] {
+        let mut opt = serde_json::to_value(EquityOption::example().expect("opt")).expect("ser");
+        assert!(opt.as_object_mut().expect("obj").remove(field).is_some());
+        assert!(
+            serde_json::from_value::<EquityOption>(opt).is_err(),
+            "EquityOption must reject missing {field}"
+        );
+    }
+
+    // Rec 19 Cl. 6: FxOption requires explicit `day_count`.
+    let mut fx = serde_json::to_value(FxOption::example().expect("fx")).expect("ser");
+    assert!(
+        fx.as_object_mut()
+            .expect("obj")
+            .remove("day_count")
+            .is_some()
+    );
+    assert!(serde_json::from_value::<FxOption>(fx).is_err());
+
+    // Rec 19 Cl. 6: TermLoan requires explicit `business_day_convention`.
+    let mut loan = serde_json::to_value(TermLoan::example().expect("loan")).expect("ser");
+    assert!(
+        loan.as_object_mut()
+            .expect("obj")
+            .remove("business_day_convention")
+            .is_some()
+    );
+    assert!(serde_json::from_value::<TermLoan>(loan).is_err());
+}

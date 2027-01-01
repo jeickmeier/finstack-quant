@@ -104,8 +104,6 @@ pub struct CommoditySwap {
     /// Only applied when `calendar_id` is set and resolves to a registered
     /// holiday calendar; without a calendar the schedule dates are left
     /// unadjusted.
-    #[builder(default = BusinessDayConvention::ModifiedFollowing)]
-    #[serde(default = "finstack_quant_valuations_core::serde_defaults::bdc_modified_following")]
     pub business_day_convention: BusinessDayConvention,
     /// Discount curve ID.
     pub discount_curve_id: CurveId,
@@ -350,6 +348,10 @@ impl finstack_quant_valuations_core::instruments::Instrument for CommoditySwap {
         self.validate()
     }
 
+    fn default_model(&self) -> finstack_quant_valuations_core::pricer::ModelKey {
+        finstack_quant_valuations_core::pricer::ModelKey::Discounting
+    }
+
     fn market_dependencies(
         &self,
     ) -> finstack_quant_core::Result<finstack_quant_valuations_core::instruments::MarketDependencies>
@@ -372,6 +374,15 @@ impl finstack_quant_valuations_core::instruments::Instrument for CommoditySwap {
         market: &finstack_quant_core::market_data::context::MarketContext,
         as_of: finstack_quant_core::dates::Date,
     ) -> finstack_quant_core::Result<finstack_quant_core::money::Money> {
+        let (pv, ccy) = self.base_value_raw_with_currency(market, as_of)?;
+        finstack_quant_core::money::Money::from_model_value(pv, ccy)
+    }
+
+    fn base_value_raw_with_currency(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> finstack_quant_core::Result<(f64, finstack_quant_core::currency::Currency)> {
         let disc = market.get_discount(self.discount_curve_id.as_str())?;
         let periods = self
             .periods()?
@@ -389,7 +400,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for CommoditySwap {
             PayReceive::Receive => fixed_pv - floating_pv,
         };
 
-        finstack_quant_core::money::Money::from_model_value(npv, self.underlying.currency)
+        Ok((npv, self.underlying.currency))
     }
 
     fn last_payment_date(&self, _curves: &MarketContext, _as_of: Date) -> Result<Option<Date>> {

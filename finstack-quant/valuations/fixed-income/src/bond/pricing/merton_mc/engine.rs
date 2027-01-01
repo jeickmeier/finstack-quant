@@ -1120,23 +1120,18 @@ impl MertonMcEngine {
                         }
                         path_pik_elections += 1;
                     }
-                    PikMode::Split {
-                        cash_fraction,
-                        pik_fraction,
-                    } => {
-                        path_pv.add(coupon_amount * cash_fraction * df)?;
-                        n_current += coupon_amount * pik_fraction;
+                    PikMode::Split { cash_fraction } => {
+                        let cash_share =
+                            finstack_quant_core::decimal::decimal_to_f64_nearest(cash_fraction);
+                        let cash_coupon = coupon_amount * cash_share;
+                        let pik_coupon = coupon_amount - cash_coupon;
+                        path_pv.add(cash_coupon * df)?;
+                        n_current += pik_coupon;
                         if let Some(tr) = &mut trace {
-                            tr.event(
-                                step + 1,
-                                t,
-                                "coupon",
-                                coupon_amount * cash_fraction,
-                                Some((coupon_amount * cash_fraction, df)),
-                            );
-                            tr.event(step + 1, t, "pik", coupon_amount * pik_fraction, None);
+                            tr.event(step + 1, t, "coupon", cash_coupon, Some((cash_coupon, df)));
+                            tr.event(step + 1, t, "pik", pik_coupon, None);
                         }
-                        if pik_fraction > 0.0 {
+                        if cash_fraction < rust_decimal::Decimal::ONE {
                             path_pik_elections += 1;
                         }
                     }
@@ -1391,12 +1386,13 @@ impl MertonMcEngine {
             match mode {
                 PikMode::Cash => payments.push((t, df(t), coupon)),
                 PikMode::Pik => n += coupon,
-                PikMode::Split {
-                    cash_fraction,
-                    pik_fraction,
-                } => {
-                    payments.push((t, df(t), coupon * cash_fraction));
-                    n += coupon * pik_fraction;
+                PikMode::Split { cash_fraction } => {
+                    let cash_share =
+                        finstack_quant_core::decimal::decimal_to_f64_nearest(cash_fraction);
+                    let cash_coupon = coupon * cash_share;
+                    let pik_coupon = coupon - cash_coupon;
+                    payments.push((t, df(t), cash_coupon));
+                    n += pik_coupon;
                 }
                 PikMode::Toggle { .. } => {
                     return Err(finstack_quant_core::Error::Validation(

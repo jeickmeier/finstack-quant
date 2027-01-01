@@ -449,6 +449,9 @@ mod tests {
             fn key(&self) -> crate::pricer::InstrumentType {
                 crate::pricer::InstrumentType::Irs
             }
+            fn default_model(&self) -> crate::pricer::ModelKey {
+                crate::pricer::ModelKey::Discounting
+            }
             fn as_any(&self) -> &dyn std::any::Any {
                 self
             }

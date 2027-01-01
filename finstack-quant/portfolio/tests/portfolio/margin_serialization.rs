@@ -599,6 +599,10 @@ impl Instrument for NettingSetSwap {
         self.inner.key()
     }
 
+    fn default_model(&self) -> finstack_quant_valuations::pricer::ModelKey {
+        self.inner.default_model()
+    }
+
     fn expiry(&self) -> Option<Date> {
         self.inner.expiry()
     }

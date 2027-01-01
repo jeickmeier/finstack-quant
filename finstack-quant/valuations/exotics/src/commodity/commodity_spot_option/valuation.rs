@@ -86,9 +86,18 @@ impl Instrument for CommoditySpotOption {
         err,
     )]
     fn base_value(&self, market: &MarketContext, as_of: Date) -> Result<Money> {
+        let (pv, ccy) = self.base_value_raw_with_currency(market, as_of)?;
+        Money::from_model_value(pv, ccy)
+    }
+
+    fn base_value_raw_with_currency(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> Result<(f64, finstack_quant_core::currency::Currency)> {
         self.validate()?;
         if let Some(claim) = self.resolved_claim(market, as_of)? {
-            return Ok(claim);
+            return Ok((claim.amount(), claim.currency()));
         }
 
         let inputs = self.collect_inputs(market, as_of)?;
@@ -164,10 +173,10 @@ impl Instrument for CommoditySpotOption {
             }
         };
 
-        Money::from_model_value(
+        Ok((
             unit_price * self.quantity * self.multiplier,
             self.underlying.currency,
-        )
+        ))
     }
 
     fn expiry(&self) -> Option<Date> {

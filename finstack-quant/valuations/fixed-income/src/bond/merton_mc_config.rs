@@ -11,6 +11,7 @@ use finstack_quant_models::credit::DynamicRecoverySpec;
 use finstack_quant_models::credit::EndogenousHazardSpec;
 use finstack_quant_models::credit::ToggleExerciseModel;
 use finstack_quant_models::credit::{MertonBarrierType, MertonModel};
+use rust_decimal::Decimal;
 
 /// Barrier-crossing detection policy for first-passage default simulation.
 ///
@@ -75,20 +76,6 @@ pub struct MertonMcCalibrationSpec {
     pub seed: Option<u64>,
 }
 
-impl Default for MertonMcCalibrationSpec {
-    fn default() -> Self {
-        Self {
-            target: super::bond_quote::BondQuoteInput::ZSpread(0.0),
-            parameter: CalibrationParameter::DebtBarrier,
-            low_paths: 2_000,
-            max_iterations: 40,
-            tolerance_pv: 1e-4,
-            bracket: None,
-            seed: None,
-        }
-    }
-}
-
 /// Per-coupon PIK behavior for the MC engine.
 ///
 /// Determines how each coupon payment is handled: paid in cash, accreted
@@ -101,14 +88,12 @@ pub enum PikMode {
     Cash,
     /// Coupon accreted to notional (payment-in-kind).
     Pik,
-    /// Coupon split between cash and PIK.
+    /// Coupon split between cash and PIK using one exact Decimal cash fraction
+    /// in `[0, 1]`; the capitalized PIK share is the exact residual `1 - cash_fraction`.
     Split {
-        /// Fraction paid in cash (e.g. 0.5 for 50%).
-        #[schemars(range(min = 0.0, max = 1.0))]
-        cash_fraction: f64,
-        /// Fraction accreted to notional.
-        #[schemars(range(min = 0.0, max = 1.0))]
-        pik_fraction: f64,
+        /// Exact fraction of the coupon paid in cash, in `[0, 1]`.
+        #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
+        cash_fraction: Decimal,
     },
     /// Two eligible alternatives. The selected annual decimal rate replaces
     /// the scheduled coupon rate for this payment only.
@@ -127,14 +112,10 @@ impl PikMode {
     ///
     /// # Arguments
     ///
-    /// * `cash_fraction` - Fraction of the coupon paid in cash, in [0, 1].
-    /// * `pik_fraction` - Fraction added to principal, in [0, 1]. The sum must be one within 1e-10.
-    pub fn split(cash_fraction: f64, pik_fraction: f64) -> Result<Self> {
-        Self::Split {
-            cash_fraction,
-            pik_fraction,
-        }
-        .checked()
+    /// * `cash_fraction` - Exact decimal fraction of the coupon paid in cash,
+    ///   in `[0, 1]`. The PIK share is the exact complement `1 - cash_fraction`.
+    pub fn split(cash_fraction: Decimal) -> Result<Self> {
+        Self::Split { cash_fraction }.checked()
     }
 
     /// Authorize two alternative coupon rates for an exercise decision.
@@ -153,15 +134,11 @@ impl PikMode {
 
     fn checked(self) -> Result<Self> {
         match self {
-            Self::Split {
-                cash_fraction,
-                pik_fraction,
-            } if !(0.0..=1.0).contains(&cash_fraction)
-                || !(0.0..=1.0).contains(&pik_fraction)
-                || (cash_fraction + pik_fraction - 1.0).abs() > 1e-10 =>
+            Self::Split { cash_fraction }
+                if !(Decimal::ZERO..=Decimal::ONE).contains(&cash_fraction) =>
             {
                 Err(Error::Validation(
-                    "cash and PIK fractions must be non-negative and sum to one".into(),
+                    "PIK split cash_fraction must be in [0, 1]".into(),
                 ))
             }
             Self::Toggle {
@@ -187,8 +164,8 @@ enum PikModeWire {
     Cash,
     Pik,
     Split {
-        cash_fraction: f64,
-        pik_fraction: f64,
+        #[serde(with = "finstack_quant_core::wire::decimal")]
+        cash_fraction: Decimal,
     },
     Toggle {
         cash_rate: f64,
@@ -626,13 +603,20 @@ mod tests {
                 pik_rate: 0.1,
             },
             PikMode::Split {
-                cash_fraction: 0.2,
-                pik_fraction: 0.3,
+                cash_fraction: Decimal::new(11, 1),
+            },
+            PikMode::Split {
+                cash_fraction: Decimal::new(-1, 1),
             },
         ] {
             assert!(serde_json::to_value(mode).is_err());
             assert!(PikSchedule::Uniform(mode).mode_at(1.0).is_err());
         }
+        assert!(PikMode::split(Decimal::ZERO).is_ok());
+        assert!(PikMode::split(Decimal::new(3, 1)).is_ok());
+        assert!(PikMode::split(Decimal::ONE).is_ok());
+        assert!(PikMode::split(Decimal::new(-1, 2)).is_err());
+        assert!(PikMode::split(Decimal::new(101, 2)).is_err());
         let unsorted = PikSchedule::Stepped(vec![(1.0, PikMode::Pik), (0.5, PikMode::Cash)]);
         assert!(serde_json::to_value(&unsorted).is_err());
         assert!(unsorted.mode_at(0.75).is_err());
@@ -652,9 +636,13 @@ mod tests {
     fn pik_mode_split_rejects_unknown_fields() {
         assert!(
             serde_json::from_str::<PikMode>(
-                r#"{"split":{"cash_fraction":0.5,"pik_fraction":0.5,"extra":1}}"#
+                r#"{"split":{"cash_fraction":"0.5","pik_fraction":"0.5"}}"#
             )
             .is_err()
+        );
+        assert!(
+            serde_json::from_str::<PikMode>(r#"{"split":{"cash_fraction":"0.5","extra":1}}"#)
+                .is_err()
         );
     }
 }

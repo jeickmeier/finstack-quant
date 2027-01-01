@@ -503,10 +503,19 @@ impl finstack_quant_valuations_core::instruments::Instrument for BondFuture {
         market: &finstack_quant_core::market_data::context::MarketContext,
         as_of: finstack_quant_core::dates::Date,
     ) -> finstack_quant_core::Result<finstack_quant_core::money::Money> {
+        let (npv, ccy) = self.base_value_raw_with_currency(market, as_of)?;
+        Money::from_model_value(npv, ccy)
+    }
+
+    fn base_value_raw_with_currency(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> finstack_quant_core::Result<(f64, finstack_quant_core::currency::Currency)> {
         let npv = self
             .terms
             .npv_from_model_price(self.id.as_str(), as_of, || self.fair_price(market, as_of))?;
-        Money::from_model_value(npv, self.terms.currency)
+        Ok((npv, self.terms.currency))
     }
 
     fn expiry(&self) -> Option<finstack_quant_core::dates::Date> {

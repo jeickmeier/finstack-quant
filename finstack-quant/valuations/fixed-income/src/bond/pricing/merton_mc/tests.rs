@@ -737,8 +737,7 @@ fn split_and_stepped_prices_stay_between_cash_and_pik() {
         &config
             .clone()
             .pik_schedule(PikSchedule::Uniform(PikMode::Split {
-                cash_fraction: 0.5,
-                pik_fraction: 0.5,
+                cash_fraction: rust_decimal::Decimal::new(5, 1),
             })),
     )
     .expect("split price");
@@ -1233,8 +1232,7 @@ fn invalid_split_fractions_rejected() {
     let config = MertonMcConfig::new(test_merton(), 0.40)
         .expect("0.40 recovery should be valid")
         .pik_schedule(PikSchedule::Uniform(PikMode::Split {
-            cash_fraction: 0.6,
-            pik_fraction: 0.6,
+            cash_fraction: rust_decimal::Decimal::new(12, 1),
         }));
     let config_run = MertonMcRun {
         capture: None,
@@ -1243,7 +1241,7 @@ fn invalid_split_fractions_rejected() {
         antithetic: true,
     };
     let result = MertonMcEngine::price(100.0, 0.08, 5.0, 2, &config, &config_run, 0.04);
-    assert!(result.is_err(), "Split fractions > 1.0 should be rejected");
+    assert!(result.is_err(), "Split fraction > 1 should be rejected");
 }
 
 #[test]
@@ -1251,8 +1249,7 @@ fn negative_split_fractions_rejected() {
     let config = MertonMcConfig::new(test_merton(), 0.40)
         .expect("0.40 recovery should be valid")
         .pik_schedule(PikSchedule::Uniform(PikMode::Split {
-            cash_fraction: -0.1,
-            pik_fraction: 1.1,
+            cash_fraction: rust_decimal::Decimal::new(-1, 1),
         }));
     let config_run = MertonMcRun {
         capture: None,
@@ -1263,7 +1260,7 @@ fn negative_split_fractions_rejected() {
     let result = MertonMcEngine::price(100.0, 0.08, 5.0, 2, &config, &config_run, 0.04);
     assert!(
         result.is_err(),
-        "Negative split fractions should be rejected"
+        "Negative split fraction should be rejected"
     );
 }
 
@@ -1417,8 +1414,7 @@ fn valid_split_fractions_accepted() {
     let config = MertonMcConfig::new(test_merton(), 0.40)
         .expect("0.40 recovery should be valid")
         .pik_schedule(PikSchedule::Uniform(PikMode::Split {
-            cash_fraction: 0.3,
-            pik_fraction: 0.7,
+            cash_fraction: rust_decimal::Decimal::new(3, 1),
         }));
     let config_run = MertonMcRun {
         capture: None,
@@ -1611,7 +1607,16 @@ fn merton_mc_config_rejects_retired_sampling_keys() {
 #[test]
 // schema-rejection-test
 fn merton_mc_calibration_spec_rejects_max_iter() {
-    let mut json = serde_json::to_value(MertonMcCalibrationSpec::default()).expect("ser");
+    let spec = MertonMcCalibrationSpec {
+        target: crate::BondQuoteInput::ZSpread(0.0),
+        parameter: crate::CalibrationParameter::DebtBarrier,
+        low_paths: 2_000,
+        max_iterations: 40,
+        tolerance_pv: 1e-4,
+        bracket: None,
+        seed: None,
+    };
+    let mut json = serde_json::to_value(spec).expect("ser");
     let obj = json.as_object_mut().expect("spec object");
     let value = obj.remove("max_iterations").expect("canonical key present");
     obj.insert("max_iter".to_string(), value);
@@ -1758,7 +1763,15 @@ fn merton_mc_and_calibration_reject_custom_cashflows() {
         err.to_string().to_lowercase().contains("custom"),
         "unexpected error: {err}"
     );
-    let spec = MertonMcCalibrationSpec::default();
+    let spec = MertonMcCalibrationSpec {
+        target: crate::BondQuoteInput::ZSpread(0.0),
+        parameter: crate::CalibrationParameter::DebtBarrier,
+        low_paths: 2_000,
+        max_iterations: 40,
+        tolerance_pv: 1e-4,
+        bracket: None,
+        seed: None,
+    };
     let cal_err = calibrate_parameter_to_market(&bond, &market, as_of, 0.03, &cfg, &spec)
         .expect_err("custom_cashflows must be rejected by Merton calibration");
     assert!(

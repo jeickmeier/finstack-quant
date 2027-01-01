@@ -358,8 +358,8 @@ fn validate_history_requests(history: &MarketHistory, as_of: Date) -> Result<()>
 /// * `config` - Explicit VaR method, confidence level strictly in `(0.5, 1)`,
 ///   reporting currency, and directional Taylor controls.
 /// * `dispatch` - Pricing path reused for baseline, bumped, and scenario
-///   valuations. [`PricingDispatch::InstrumentDefault`] uses each instrument's
-///   canonical default; [`PricingDispatch::Registered`] preserves one explicit
+///   valuations. [`PricingDispatch::FamilyDefault`] uses each instrument's
+///   registered family default; [`PricingDispatch::Registered`] preserves one explicit
 ///   model-registry pair throughout the calculation.
 /// * `provider` - Quote recalibration service forwarded to historical credit
 ///   shocks and nested quote sensitivities; required when those operations run.

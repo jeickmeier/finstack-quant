@@ -370,6 +370,19 @@ impl BasisSwap {
         market: &MarketContext,
         as_of: Date,
     ) -> Result<Money> {
+        Money::from_model_value(
+            self.pv_float_leg_raw(leg, market, as_of)?,
+            self.notional.currency(),
+        )
+    }
+
+    /// Unrounded floating-leg present value in the swap's currency.
+    pub(crate) fn pv_float_leg_raw(
+        &self,
+        leg: &FloatLegSpec,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> Result<f64> {
         if leg.payment_lag_days < 0 || leg.reset_lag_days < 0 {
             return Err(finstack_quant_core::Error::Validation(
                 "BasisSwap leg lags must be non-negative".to_string(),
@@ -399,7 +412,6 @@ impl BasisSwap {
         }
 
         let disc = market.get_discount(&leg.discount_curve_id)?;
-        let currency = self.notional.currency();
         if leg.compounding != finstack_quant_cashflows::builder::FloatingLegCompounding::Simple {
             let schedule = self.floating_leg_schedule(leg, market, as_of)?;
             let mut acc = finstack_quant_core::math::summation::NeumaierAccumulator::new();
@@ -410,7 +422,7 @@ impl BasisSwap {
                 let df = disc.as_ref().df_between_dates(as_of, flow.get_date())?;
                 acc.add(flow.get_amount().amount() * df)?;
             }
-            return Money::from_model_value(acc.get_total()?, currency);
+            return acc.get_total();
         }
         let fwd = crate::swap_legs::ResolvedProjectionCurve::resolve(
             market,
@@ -460,7 +472,7 @@ impl BasisSwap {
             acc.add(coupon * df)?;
         }
 
-        Money::from_model_value(acc.get_total()?, currency)
+        acc.get_total()
     }
 
     /// Calculates the discounted accrual sum (annuity) for a leg.
@@ -706,6 +718,10 @@ impl finstack_quant_valuations_core::instruments::Instrument for BasisSwap {
         crate::RATES
     );
 
+    fn default_model(&self) -> finstack_quant_valuations_core::pricer::ModelKey {
+        finstack_quant_valuations_core::pricer::ModelKey::Discounting
+    }
+
     fn validate_invariants(&self) -> finstack_quant_core::Result<()> {
         BasisSwap::validate(self)
     }
@@ -779,13 +795,18 @@ impl finstack_quant_valuations_core::instruments::Instrument for BasisSwap {
         curves: &finstack_quant_core::market_data::context::MarketContext,
         as_of: finstack_quant_core::dates::Date,
     ) -> finstack_quant_core::Result<finstack_quant_core::money::Money> {
-        // pv_float_leg builds its own period schedule internally; computing leg_schedule
-        // here would be redundant work on the calibration hot path.
-        let primary_pv = self.pv_float_leg(&self.primary_leg, curves, as_of)?;
-        let reference_pv = self.pv_float_leg(&self.reference_leg, curves, as_of)?;
+        let (pv, currency) = self.base_value_raw_with_currency(curves, as_of)?;
+        Money::from_model_value(pv, currency)
+    }
 
-        // NPV from perspective of receiving primary leg (with spread), paying reference leg
-        primary_pv.checked_sub(reference_pv)
+    fn base_value_raw_with_currency(
+        &self,
+        curves: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> finstack_quant_core::Result<(f64, finstack_quant_core::currency::Currency)> {
+        let primary_pv = self.pv_float_leg_raw(&self.primary_leg, curves, as_of)?;
+        let reference_pv = self.pv_float_leg_raw(&self.reference_leg, curves, as_of)?;
+        Ok((primary_pv - reference_pv, self.notional.currency()))
     }
 
     fn expiry(&self) -> Option<finstack_quant_core::dates::Date> {

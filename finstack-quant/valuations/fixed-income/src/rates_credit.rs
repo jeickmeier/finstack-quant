@@ -161,7 +161,6 @@ pub(crate) struct DailyGridLayout {
 ///
 /// Returns [`Error::Validation`] when `substeps_per_day` is zero, the date
 /// range is non-positive, or the total interval count overflows.
-#[cfg(test)]
 pub(crate) fn daily_grid_layout_with_substeps(
     origin: Date,
     horizon_date: Date,
@@ -212,7 +211,6 @@ pub(crate) fn daily_grid_layout_with_substeps(
 ///
 /// Returns [`Error::Validation`] when `substeps_per_day` is zero, the date
 /// range is non-positive, the grid overflows, or any curve target is invalid.
-#[cfg(test)]
 pub(crate) fn build_subdaily_rates_credit_targets(
     discount: &dyn Discounting,
     hazard: &HazardCurve,
@@ -231,43 +229,12 @@ pub(crate) fn build_subdaily_rates_credit_targets(
     )
 }
 
-pub(crate) fn daily_grid_layout(
-    origin: Date,
-    horizon_date: Date,
-    minimum_steps: usize,
-) -> Result<DailyGridLayout> {
-    if minimum_steps == 0 {
-        return Err(Error::Validation(
-            "rates-credit calibration requires at least one requested step".to_string(),
-        ));
-    }
-    let span_days_raw = (horizon_date - origin).whole_days();
-    if span_days_raw <= 0 {
-        return Err(Error::Validation(format!(
-            "rates-credit bond horizon date {horizon_date} must be after origin {origin}"
-        )));
-    }
-    let span_days = usize::try_from(span_days_raw).map_err(|_| {
-        Error::Validation("rates-credit bond horizon exceeds supported grid size".to_string())
-    })?;
-    let substeps_per_day = minimum_steps.div_ceil(span_days).max(1);
-    let steps = span_days.checked_mul(substeps_per_day).ok_or_else(|| {
-        Error::Validation("rates-credit bond grid step count overflow".to_string())
-    })?;
-    let horizon = span_days_raw as f64 / 365.0;
-    Ok(DailyGridLayout {
-        span_days,
-        substeps_per_day,
-        steps,
-        horizon,
-    })
-}
-
-/// Build conditional targets on the canonical ACT/365F bond exercise grid.
+/// Build conditional targets on the canonical ACT/365F bond exercise grid
+/// with an explicit number of subdivisions per civil day.
 ///
-/// Every calendar day from `origin` through `horizon_date` is represented. If
-/// `minimum_steps` requests a finer grid, one integer number of equal substeps
-/// is placed inside every day so that calendar dates remain exact nodes.
+/// Every calendar day `k` from `origin` through `horizon_date` lands on exact
+/// node `k * substeps_per_day`, with horizon `d / 365` and total intervals
+/// `d * substeps_per_day`.
 ///
 /// # Arguments
 ///
@@ -278,30 +245,22 @@ pub(crate) fn daily_grid_layout(
 /// * `origin` - Valuation or settlement date represented by model time zero.
 /// * `horizon_date` - Final adjusted bond payment date represented by the last
 ///   grid node.
-/// * `minimum_steps` - Requested minimum grid resolution. Values below one
-///   step per calendar day still produce a daily grid.
+/// * `substeps_per_day` - Explicit positive count `m >= 1` of equal
+///   subdivisions per civil day.
 ///
 /// # Errors
 ///
-/// Returns [`Error::Validation`] when the date range is empty, the requested
-/// step count is zero, the resulting grid overflows, or a curve target is not
-/// positive and finite.
+/// Returns [`Error::Validation`] when the date range is empty,
+/// `substeps_per_day` is zero, the resulting grid overflows, or a curve target
+/// is not positive and finite.
 pub(crate) fn build_daily_bond_rates_credit_targets(
     discount: &dyn Discounting,
     hazard: &HazardCurve,
     origin: Date,
     horizon_date: Date,
-    minimum_steps: usize,
+    substeps_per_day: usize,
 ) -> Result<RatesCreditCalibrationTargets> {
-    let layout = daily_grid_layout(origin, horizon_date, minimum_steps)?;
-    build_rates_credit_targets(
-        discount,
-        hazard,
-        origin,
-        horizon_date,
-        layout.horizon,
-        layout.steps,
-    )
+    build_subdaily_rates_credit_targets(discount, hazard, origin, horizon_date, substeps_per_day)
 }
 
 /// Build conditional discounts and local integrated hazards on a uniform grid.
@@ -524,7 +483,7 @@ mod tests {
     }
 
     #[test]
-    fn bond_grid_contains_every_calendar_day_and_rounds_resolution_up() {
+    fn bond_grid_uses_explicit_substeps_per_day() {
         let origin = date!(2024 - 02 - 28);
         let end = date!(2024 - 03 - 02);
         let discount = DiscountCurve::flat(
@@ -543,20 +502,21 @@ mod tests {
         )
         .expect("hazard curve");
 
-        let daily = build_daily_bond_rates_credit_targets(&discount, &hazard, origin, end, 2)
+        let daily = build_daily_bond_rates_credit_targets(&discount, &hazard, origin, end, 1)
             .expect("daily targets");
         assert_eq!(daily.times.len(), 4);
         assert!((daily.times[3] - 0.008_219_178_082_191_78).abs() < 1.0e-15);
 
-        let subdaily = build_daily_bond_rates_credit_targets(&discount, &hazard, origin, end, 4)
+        let subdaily = build_daily_bond_rates_credit_targets(&discount, &hazard, origin, end, 2)
             .expect("subdaily targets");
-        // ceil(4 / 3) = two steps per day, hence six intervals.
+        // m = 2 subdivisions per civil day across 3 days -> 6 intervals.
         assert_eq!(subdaily.times.len(), 7);
         assert!((subdaily.times[2] - 0.002_739_726_027_397_26).abs() < 1.0e-15);
         for integrated in subdaily.integrated_hazards {
             // Half an ACT/365F day at 3% continuous intensity.
             assert!((integrated - 0.000_041_095_890_410_958_904).abs() < 1e-18);
         }
+        assert!(build_daily_bond_rates_credit_targets(&discount, &hazard, origin, end, 0).is_err());
     }
 
     #[test]

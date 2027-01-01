@@ -134,5 +134,10 @@ pub(crate) fn revolver(
     if anchored {
         builder = builder.credit_curve_id(HAZARD_ID.into());
     }
-    builder.build().expect("stochastic revolver")
+    builder
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
+        .build()
+        .expect("stochastic revolver")
 }

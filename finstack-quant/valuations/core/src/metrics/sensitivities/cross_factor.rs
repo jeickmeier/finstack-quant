@@ -752,6 +752,9 @@ mod tests {
             fn key(&self) -> InstrumentType {
                 InstrumentType::Irs
             }
+            fn default_model(&self) -> crate::pricer::ModelKey {
+                crate::pricer::ModelKey::Discounting
+            }
             fn as_any(&self) -> &dyn std::any::Any {
                 self
             }
@@ -835,6 +838,9 @@ mod tests {
             }
             fn key(&self) -> InstrumentType {
                 InstrumentType::EquityOption
+            }
+            fn default_model(&self) -> crate::pricer::ModelKey {
+                crate::pricer::ModelKey::Discounting
             }
             fn as_any(&self) -> &dyn std::any::Any {
                 self
@@ -924,6 +930,9 @@ mod tests {
             }
             fn key(&self) -> InstrumentType {
                 InstrumentType::FxOption
+            }
+            fn default_model(&self) -> crate::pricer::ModelKey {
+                crate::pricer::ModelKey::Discounting
             }
             fn as_any(&self) -> &dyn std::any::Any {
                 self
@@ -1124,6 +1133,9 @@ mod tests {
             fn key(&self) -> InstrumentType {
                 InstrumentType::Bond
             }
+            fn default_model(&self) -> crate::pricer::ModelKey {
+                crate::pricer::ModelKey::Discounting
+            }
             fn as_any(&self) -> &dyn std::any::Any {
                 self
             }
@@ -1152,14 +1164,14 @@ mod tests {
                     Currency::USD,
                 )
             }
-            fn base_value_raw(
+            fn base_value_raw_with_currency(
                 &self,
                 market: &MarketContext,
                 _: Date,
-            ) -> finstack_quant_core::Result<f64> {
+            ) -> finstack_quant_core::Result<(f64, Currency)> {
                 let df2 = market.get_discount("USD-CORP-DISC")?.df(2.0)?;
                 let sp: f64 = market.get_hazard("ACME-HZD")?.sp(1.0)?;
-                Ok(1_000_000.0 * sp * df2)
+                Ok((1_000_000.0 * sp * df2, Currency::USD))
             }
             fn clone_box(&self) -> Box<dyn Instrument> {
                 Box::new(self.clone())
@@ -1196,6 +1208,10 @@ mod tests {
                 .insert(calib_disc)?
                 .insert(hazard)?,
         );
+        let mut reg = crate::pricer::PricerRegistry::new();
+        reg.replace(crate::instruments::pricing::GenericInstrumentPricer::<
+            SurvivalClaimStub,
+        >::discounting(InstrumentType::Bond));
         let mut ctx = MetricContext::new(
             Arc::new(SurvivalClaimStub::default()),
             market,
@@ -1203,6 +1219,10 @@ mod tests {
             Money::new(0.0, Currency::USD)?,
             MetricContext::default_config(),
         );
+        ctx.set_pricer_dispatch(crate::pricer::PricingDispatch::registered(
+            crate::pricer::ModelKey::Discounting,
+            Arc::new(reg),
+        ));
         ctx.set_recalibration_provider(Some(Arc::new(ToyFitProvider {
             calib_disc_id: CurveId::new("USD-SOFR-OIS"),
             base_spread: 0.02,

@@ -167,8 +167,6 @@ pub struct Repo {
     /// Day count convention for interest calculations
     pub day_count: DayCount,
     /// Business day convention
-    #[builder(default = BusinessDayConvention::ModifiedFollowing)]
-    #[serde(default = "finstack_quant_valuations_core::serde_defaults::bdc_modified_following")]
     pub business_day_convention: BusinessDayConvention,
     /// Optional calendar for business day adjustments
     pub calendar_id: Option<CalendarId>,
@@ -538,6 +536,10 @@ impl Instrument for Repo {
         crate::RATES
     );
 
+    fn default_model(&self) -> finstack_quant_valuations_core::pricer::ModelKey {
+        finstack_quant_valuations_core::pricer::ModelKey::Discounting
+    }
+
     fn validate_invariants(&self) -> Result<()> {
         Repo::validate(self)
     }
@@ -557,8 +559,12 @@ impl Instrument for Repo {
         self.pv(context, as_of)
     }
 
-    fn base_value_raw(&self, context: &MarketContext, as_of: Date) -> Result<f64> {
-        self.pv_raw(context, as_of)
+    fn base_value_raw_with_currency(
+        &self,
+        context: &MarketContext,
+        as_of: Date,
+    ) -> Result<(f64, finstack_quant_core::currency::Currency)> {
+        Ok((self.pv_raw(context, as_of)?, self.cash_amount.currency()))
     }
 
     fn as_marginable(&self) -> Option<&dyn finstack_quant_margin::Marginable> {

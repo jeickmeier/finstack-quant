@@ -152,6 +152,9 @@ mod tests {
         fn key(&self) -> InstrumentType {
             InstrumentType::FxForward
         }
+        fn default_model(&self) -> crate::pricer::ModelKey {
+            crate::pricer::ModelKey::Discounting
+        }
         fn as_any(&self) -> &dyn std::any::Any {
             self
         }
@@ -200,13 +203,22 @@ mod tests {
     }
 
     fn ctx(inst: Fx01Stub) -> MetricContext {
-        MetricContext::new(
+        let mut reg = crate::pricer::PricerRegistry::new();
+        reg.replace(crate::instruments::pricing::GenericInstrumentPricer::<
+            Fx01Stub,
+        >::discounting(InstrumentType::FxForward));
+        let mut context = MetricContext::new(
             Arc::new(inst),
             Arc::new(MarketContext::new()),
             date!(2025 - 01 - 01),
             Money::zero(Currency::USD),
             MetricContext::default_config(),
-        )
+        );
+        context.set_pricer_dispatch(crate::pricer::PricingDispatch::registered(
+            crate::pricer::ModelKey::Discounting,
+            Arc::new(reg),
+        ));
+        context
     }
 
     #[test]

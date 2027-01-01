@@ -333,6 +333,17 @@ impl Pricer for BarrierOptionMcPricer {
         }
         Ok(result)
     }
+
+    fn price_raw_with_currency_dyn(
+        &self,
+        instrument: &dyn finstack_quant_valuations_core::instruments::Instrument,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
+        let barrier = expect_inst::<BarrierOption>(instrument, InstrumentType::BarrierOption)?;
+        let (pv, _) = self.price_internal(barrier, market, as_of)?;
+        Ok((pv.amount(), pv.currency()))
+    }
 }
 
 /// Price an expired barrier option using explicit observed barrier state.
@@ -414,35 +425,12 @@ impl finstack_quant_valuations_core::metrics::MetricSeed for BarrierContinuousSe
 /// Discrete observation dates require the Monte Carlo or PDE engine.
 pub(crate) struct BarrierOptionAnalyticalPricer;
 
-impl Pricer for BarrierOptionAnalyticalPricer {
-    fn key(&self) -> PricerKey {
-        PricerKey::new(InstrumentType::BarrierOption, ModelKey::BarrierBSContinuous)
-    }
-
-    #[tracing::instrument(
-        name = "barrier_option.analytical.price_dyn",
-        level = "debug",
-        skip(self, instrument, market),
-        fields(inst_id = %instrument.id(), as_of = %as_of),
-        err,
-    )]
-    fn price_dyn(
-        &self,
-        instrument: &dyn Instrument,
+impl BarrierOptionAnalyticalPricer {
+    fn price_raw_internal(
+        barrier_opt: &BarrierOption,
         market: &MarketContext,
         as_of: Date,
-    ) -> std::result::Result<ValuationResult, PricingError> {
-        self.price_for_metrics_dyn(instrument, market, as_of, &[])
-    }
-
-    fn price_for_metrics_dyn(
-        &self,
-        instrument: &dyn Instrument,
-        market: &MarketContext,
-        as_of: Date,
-        metrics: &[finstack_quant_valuations_core::metrics::MetricId],
-    ) -> std::result::Result<ValuationResult, PricingError> {
-        let barrier_opt = expect_inst::<BarrierOption>(instrument, InstrumentType::BarrierOption)?;
+    ) -> std::result::Result<(f64, Option<BarrierContinuousSeed>), PricingError> {
         let wrap = |error| {
             PricingError::from_core(error, PricingErrorContext::from_instrument(barrier_opt))
         };
@@ -471,11 +459,11 @@ impl Pricer for BarrierOptionAnalyticalPricer {
         }
 
         if let Some(value) = settled_barrier_value(barrier_opt, market, as_of).map_err(wrap)? {
-            return Ok(ValuationResult::stamped(barrier_opt.id(), as_of, value));
+            return Ok((value.amount(), None));
         }
         let bs_inputs = collect_barrier_inputs(barrier_opt, market, as_of).map_err(wrap)?;
         if let Some(value) = vanilla_value(barrier_opt, as_of, &bs_inputs).map_err(wrap)? {
-            return Ok(ValuationResult::stamped(barrier_opt.id(), as_of, value));
+            return Ok((value.amount(), None));
         }
         let (spot, q, sigma, t, df) = (
             bs_inputs.spot,
@@ -513,16 +501,7 @@ impl Pricer for BarrierOptionAnalyticalPricer {
             "barrier closed-form price",
         )?;
 
-        let pv = Money::from_model_value(pv_raw, barrier_opt.currency).map_err(|error| {
-            finstack_quant_valuations_core::pricer::PricingError::from_core(
-                error,
-                finstack_quant_valuations_core::pricer::PricingErrorContext::from_instrument(
-                    barrier_opt,
-                ),
-            )
-        })?;
-        let mut result = ValuationResult::stamped(barrier_opt.id(), as_of, pv);
-        if !metrics.is_empty() && as_of < barrier_opt.expiry {
+        let seed = (as_of < barrier_opt.expiry).then(|| {
             let min_vol = if let Some(sig) = barrier_opt
                 .instrument_pricing_overrides
                 .market_quotes
@@ -541,7 +520,7 @@ impl Pricer for BarrierOptionAnalyticalPricer {
             } else {
                 None
             };
-            result = result.with_metric_seed(std::sync::Arc::new(BarrierContinuousSeed {
+            BarrierContinuousSeed {
                 spot,
                 q,
                 sigma,
@@ -549,9 +528,68 @@ impl Pricer for BarrierOptionAnalyticalPricer {
                 t,
                 df,
                 pv_base: pv_raw,
-            }));
+            }
+        });
+        Ok((pv_raw, seed))
+    }
+}
+
+impl Pricer for BarrierOptionAnalyticalPricer {
+    fn key(&self) -> PricerKey {
+        PricerKey::new(InstrumentType::BarrierOption, ModelKey::BarrierBSContinuous)
+    }
+
+    #[tracing::instrument(
+        name = "barrier_option.analytical.price_dyn",
+        level = "debug",
+        skip(self, instrument, market),
+        fields(inst_id = %instrument.id(), as_of = %as_of),
+        err,
+    )]
+    fn price_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> std::result::Result<ValuationResult, PricingError> {
+        self.price_for_metrics_dyn(instrument, market, as_of, &[])
+    }
+
+    fn price_for_metrics_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: Date,
+        metrics: &[finstack_quant_valuations_core::metrics::MetricId],
+    ) -> std::result::Result<ValuationResult, PricingError> {
+        let barrier_opt = expect_inst::<BarrierOption>(instrument, InstrumentType::BarrierOption)?;
+        let (pv_raw, seed) = Self::price_raw_internal(barrier_opt, market, as_of)?;
+        let pv = Money::from_model_value(pv_raw, barrier_opt.currency).map_err(|error| {
+            finstack_quant_valuations_core::pricer::PricingError::from_core(
+                error,
+                finstack_quant_valuations_core::pricer::PricingErrorContext::from_instrument(
+                    barrier_opt,
+                ),
+            )
+        })?;
+        let mut result = ValuationResult::stamped(barrier_opt.id(), as_of, pv);
+        if !metrics.is_empty()
+            && let Some(seed) = seed
+        {
+            result = result.with_metric_seed(std::sync::Arc::new(seed));
         }
         Ok(result)
+    }
+
+    fn price_raw_with_currency_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
+        let barrier_opt = expect_inst::<BarrierOption>(instrument, InstrumentType::BarrierOption)?;
+        let (pv_raw, _) = Self::price_raw_internal(barrier_opt, market, as_of)?;
+        Ok((pv_raw, barrier_opt.currency))
     }
 }
 

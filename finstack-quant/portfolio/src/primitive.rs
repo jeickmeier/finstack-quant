@@ -919,6 +919,9 @@ mod tests {
             .fees(RevolvingCreditFees::default())
             .draw_repay_spec(DrawRepaySpec::Deterministic(vec![]))
             .discount_curve_id("USD-OIS".into())
+            .business_day_convention(
+                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+            )
             .credit_curve_id_opt(Some("HZ".into()))
             .recovery_rate(0.4)
             .leq(0.5)

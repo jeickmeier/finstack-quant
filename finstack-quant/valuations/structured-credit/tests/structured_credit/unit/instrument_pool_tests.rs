@@ -61,6 +61,9 @@ pub(crate) fn fixed_revolver(issue_date: Date, maturity: Date) -> RevolvingCredi
         ]))
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.4)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("revolver")
 }

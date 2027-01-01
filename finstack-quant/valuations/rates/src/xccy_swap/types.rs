@@ -1017,6 +1017,10 @@ impl finstack_quant_valuations_core::instruments::Instrument for XccySwap {
         finstack_quant_valuations_core::pricer::InstrumentType::XccySwap,
         crate::RATES
     );
+
+    fn default_model(&self) -> finstack_quant_valuations_core::pricer::ModelKey {
+        finstack_quant_valuations_core::pricer::ModelKey::Discounting
+    }
     fn last_payment_date(
         &self,
         curves: &finstack_quant_core::market_data::context::MarketContext,
@@ -1091,6 +1095,14 @@ impl finstack_quant_valuations_core::instruments::Instrument for XccySwap {
 
     fn expiry(&self) -> Option<finstack_quant_core::dates::Date> {
         Some(self.leg1.leg.end.max(self.leg2.leg.end))
+    }
+
+    fn base_value_raw_with_currency(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> finstack_quant_core::Result<(f64, finstack_quant_core::currency::Currency)> {
+        Ok((self.base_value_raw(market, as_of)?, self.reporting_currency))
     }
 
     fn base_value_raw(

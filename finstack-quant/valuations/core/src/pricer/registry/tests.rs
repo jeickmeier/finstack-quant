@@ -33,6 +33,10 @@ impl Instrument for InvalidTestInstrument {
 
     crate::impl_instrument_base!(InstrumentType::Bond, *crate::pricer::Family::unregistered());
 
+    fn default_model(&self) -> ModelKey {
+        ModelKey::Discounting
+    }
+
     fn validate_invariants(&self) -> finstack_quant_core::Result<()> {
         Err(finstack_quant_core::Error::Validation(
             "synthetic invalid instrument".to_string(),
@@ -51,13 +55,16 @@ impl Instrument for InvalidTestInstrument {
         )))
     }
 
-    fn base_value_raw(
+    fn base_value_raw_with_currency(
         &self,
         _market: &MarketContext,
         _as_of: finstack_quant_core::dates::Date,
-    ) -> finstack_quant_core::Result<f64> {
+    ) -> finstack_quant_core::Result<(f64, finstack_quant_core::currency::Currency)> {
         self.raw_calls.fetch_add(1, Ordering::SeqCst);
-        Ok(100.123_456_789)
+        Ok((
+            100.123_456_789,
+            finstack_quant_core::currency::Currency::USD,
+        ))
     }
 }
 
@@ -90,6 +97,10 @@ impl Instrument for RawLifecycleInstrument {
 
     crate::impl_instrument_base!(InstrumentType::Bond, *crate::pricer::Family::unregistered());
 
+    fn default_model(&self) -> ModelKey {
+        ModelKey::Discounting
+    }
+
     fn validate_invariants(&self) -> finstack_quant_core::Result<()> {
         self.validation_calls.fetch_add(1, Ordering::SeqCst);
         Ok(())
@@ -99,8 +110,12 @@ impl Instrument for RawLifecycleInstrument {
         &self,
         _market: &MarketContext,
         _requested: finstack_quant_core::dates::Date,
-    ) -> finstack_quant_core::dates::Date {
-        self.effective_as_of
+    ) -> finstack_quant_core::Result<finstack_quant_core::dates::Date> {
+        Ok(self.effective_as_of)
+    }
+
+    fn pricing_as_of_rule(&self) -> &'static str {
+        "fixed_effective_as_of"
     }
 
     fn base_value(
@@ -380,4 +395,364 @@ fn raw_lifecycle_preserves_precision_resolves_date_and_applies_scenario_once() {
     assert!((result.value.amount() - expected).abs() < 1e-12);
     assert_eq!(metric_reprice, result.value);
     assert_eq!(raw_calls.load(Ordering::SeqCst), 4);
+}
+
+#[derive(Clone)]
+struct MoneyOnlyInstrument {
+    id: finstack_quant_core::types::InstrumentId,
+    attributes: finstack_quant_core::types::Attributes,
+}
+
+crate::impl_empty_cashflow_provider!(
+    MoneyOnlyInstrument,
+    finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
+);
+
+impl Instrument for MoneyOnlyInstrument {
+    fn includes_valuation_date_cashflows(&self) -> bool {
+        true
+    }
+    fn market_dependencies(
+        &self,
+    ) -> finstack_quant_core::Result<crate::instruments::MarketDependencies> {
+        Ok(crate::instruments::MarketDependencies::new())
+    }
+    crate::impl_instrument_base!(InstrumentType::Bond, *crate::pricer::Family::unregistered());
+    fn default_model(&self) -> ModelKey {
+        ModelKey::Discounting
+    }
+    fn base_value(
+        &self,
+        _market: &MarketContext,
+        _as_of: finstack_quant_core::dates::Date,
+    ) -> finstack_quant_core::Result<finstack_quant_core::money::Money> {
+        Ok(finstack_quant_core::money::Money::from((
+            100_i64,
+            finstack_quant_core::currency::Currency::USD,
+        )))
+    }
+}
+
+struct MoneyOnlyPricer;
+
+impl Pricer for MoneyOnlyPricer {
+    fn key(&self) -> PricerKey {
+        PricerKey::new(InstrumentType::Bond, ModelKey::Discounting)
+    }
+
+    fn price_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        _market: &MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> std::result::Result<crate::results::ValuationResult, PricingError> {
+        Ok(crate::results::ValuationResult::stamped(
+            instrument.id(),
+            as_of,
+            finstack_quant_core::money::Money::from((
+                100_i64,
+                finstack_quant_core::currency::Currency::USD,
+            )),
+        ))
+    }
+}
+
+#[test]
+fn money_only_instrument_and_pricer_reject_raw_without_fallback() {
+    let inst = MoneyOnlyInstrument {
+        id: finstack_quant_core::types::InstrumentId::new("MONEY-ONLY"),
+        attributes: finstack_quant_core::types::Attributes::default(),
+    };
+    let market = MarketContext::new();
+    let as_of = time::macros::date!(2025 - 01 - 15);
+
+    assert!(inst.base_value(&market, as_of).is_ok());
+    assert!(inst.base_value_raw(&market, as_of).is_err());
+    assert!(inst.base_value_raw_with_currency(&market, as_of).is_err());
+    assert!(inst.value_raw(&market, as_of).is_err());
+    assert!(inst.value_raw_with_currency(&market, as_of).is_err());
+
+    let pricer = MoneyOnlyPricer;
+    assert!(pricer.price_dyn(&inst, &market, as_of).is_ok());
+    assert!(pricer.price_raw_dyn(&inst, &market, as_of).is_err());
+    assert!(
+        pricer
+            .price_raw_with_currency_dyn(&inst, &market, as_of)
+            .is_err()
+    );
+}
+
+#[derive(Clone)]
+struct FailingAsOfInstrument {
+    id: finstack_quant_core::types::InstrumentId,
+    attributes: finstack_quant_core::types::Attributes,
+}
+
+crate::impl_empty_cashflow_provider!(
+    FailingAsOfInstrument,
+    finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
+);
+
+impl Instrument for FailingAsOfInstrument {
+    fn includes_valuation_date_cashflows(&self) -> bool {
+        true
+    }
+    fn market_dependencies(
+        &self,
+    ) -> finstack_quant_core::Result<crate::instruments::MarketDependencies> {
+        Ok(crate::instruments::MarketDependencies::new())
+    }
+    crate::impl_instrument_base!(InstrumentType::Bond, *crate::pricer::Family::unregistered());
+    fn default_model(&self) -> ModelKey {
+        ModelKey::Discounting
+    }
+    fn resolve_pricing_as_of(
+        &self,
+        _market: &MarketContext,
+        _requested: finstack_quant_core::dates::Date,
+    ) -> finstack_quant_core::Result<finstack_quant_core::dates::Date> {
+        Err(finstack_quant_core::Error::Validation(
+            "effective valuation date cannot be resolved".into(),
+        ))
+    }
+    fn base_value(
+        &self,
+        _market: &MarketContext,
+        _as_of: finstack_quant_core::dates::Date,
+    ) -> finstack_quant_core::Result<finstack_quant_core::money::Money> {
+        Ok(finstack_quant_core::money::Money::from((
+            100_i64,
+            finstack_quant_core::currency::Currency::USD,
+        )))
+    }
+    fn base_value_raw_with_currency(
+        &self,
+        _market: &MarketContext,
+        _as_of: finstack_quant_core::dates::Date,
+    ) -> finstack_quant_core::Result<(f64, finstack_quant_core::currency::Currency)> {
+        Ok((100.0, finstack_quant_core::currency::Currency::USD))
+    }
+}
+
+#[test]
+fn fallible_resolve_pricing_as_of_propagates_across_lifecycle() {
+    let inst = FailingAsOfInstrument {
+        id: finstack_quant_core::types::InstrumentId::new("FAIL-ASOF"),
+        attributes: finstack_quant_core::types::Attributes::default(),
+    };
+    let market = MarketContext::new();
+    let as_of = time::macros::date!(2025 - 01 - 15);
+    let mut registry = PricerRegistry::new();
+    registry
+        .register(crate::instruments::pricing::GenericInstrumentPricer::<
+            FailingAsOfInstrument,
+        >::discounting(InstrumentType::Bond))
+        .expect("register test pricer");
+
+    assert!(inst.value(&market, as_of).is_err());
+    assert!(inst.value_raw(&market, as_of).is_err());
+    assert!(inst.value_raw_with_currency(&market, as_of).is_err());
+    assert!(
+        registry
+            .price_with_metrics(
+                &inst,
+                ModelKey::Discounting,
+                &market,
+                as_of,
+                &[],
+                crate::instruments::PricingOptions::default(),
+            )
+            .is_err()
+    );
+    assert!(
+        registry
+            .price_raw(&inst, ModelKey::Discounting, &market, as_of)
+            .is_err()
+    );
+}
+
+#[test]
+fn family_default_dispatch_rejects_unregistered_instrument_without_direct_value_bypass() {
+    let inst = MoneyOnlyInstrument {
+        id: finstack_quant_core::types::InstrumentId::new("UNREGISTERED"),
+        attributes: finstack_quant_core::types::Attributes::default(),
+    };
+    let market = MarketContext::new();
+    let as_of = time::macros::date!(2025 - 01 - 15);
+    // Unregistered family has no registered pricer; FamilyDefault must fail rather than bypass.
+    let err = PricingDispatch::FamilyDefault
+        .price_money(
+            &inst,
+            &market,
+            as_of,
+            crate::instruments::PricingOptions::default(),
+        )
+        .expect_err("unregistered instrument must not bypass registry via direct value()");
+    assert!(
+        err.to_string().contains("pricer:bond:discounting"),
+        "unexpected error: {err}"
+    );
+}
+
+#[derive(Clone)]
+struct ProvenanceProbeInstrument {
+    id: finstack_quant_core::types::InstrumentId,
+    attributes: finstack_quant_core::types::Attributes,
+    overrides: crate::instruments::pricing_overrides::InstrumentPricingOverrides,
+}
+
+crate::impl_empty_cashflow_provider!(
+    ProvenanceProbeInstrument,
+    finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
+);
+
+impl Instrument for ProvenanceProbeInstrument {
+    fn includes_valuation_date_cashflows(&self) -> bool {
+        true
+    }
+    fn market_dependencies(
+        &self,
+    ) -> finstack_quant_core::Result<crate::instruments::MarketDependencies> {
+        let mut deps = crate::instruments::MarketDependencies::new();
+        deps.add_discount_curve("USD-OIS");
+        deps.add_credit_curve("MISSING-OPTIONAL-CREDIT");
+        deps.add_volatility_dependency(crate::instruments::VolatilityDependency::new(
+            "SPX-VOL",
+            None,
+            Some(100.0),
+        ));
+        Ok(deps)
+    }
+    crate::impl_instrument_base!(
+        InstrumentType::EquityOption,
+        *crate::pricer::Family::unregistered()
+    );
+    fn default_model(&self) -> ModelKey {
+        ModelKey::Discounting
+    }
+    fn pricing_as_of_rule(&self) -> &'static str {
+        "probe_as_of_rule"
+    }
+    fn base_value(
+        &self,
+        _market: &MarketContext,
+        _as_of: finstack_quant_core::dates::Date,
+    ) -> finstack_quant_core::Result<finstack_quant_core::money::Money> {
+        Ok(finstack_quant_core::money::Money::from((
+            10_i64,
+            finstack_quant_core::currency::Currency::USD,
+        )))
+    }
+    fn base_value_raw_with_currency(
+        &self,
+        _market: &MarketContext,
+        _as_of: finstack_quant_core::dates::Date,
+    ) -> finstack_quant_core::Result<(f64, finstack_quant_core::currency::Currency)> {
+        Ok((10.0, finstack_quant_core::currency::Currency::USD))
+    }
+    fn get_instrument_pricing_overrides(
+        &self,
+    ) -> Option<&crate::instruments::pricing_overrides::InstrumentPricingOverrides> {
+        Some(&self.overrides)
+    }
+    fn get_instrument_pricing_overrides_mut(
+        &mut self,
+    ) -> Option<&mut crate::instruments::pricing_overrides::InstrumentPricingOverrides> {
+        Some(&mut self.overrides)
+    }
+}
+
+#[test]
+fn valuation_provenance_records_effective_as_of_rule_and_active_bindings() {
+    use crate::results::ActiveBindingNamespace;
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_core::market_data::surfaces::{
+        VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
+    };
+    use finstack_quant_core::market_data::term_structures::DiscountCurve;
+
+    let as_of = time::macros::date!(2025 - 01 - 15);
+    let disc = DiscountCurve::flat("USD-OIS", as_of, 0.04, DayCount::Act365F).expect("disc");
+    let surface = VolSurface::builder("SPX-VOL")
+        .expiries(&[1.0])
+        .secondary_values(&[100.0])
+        .secondary_axis(VolSurfaceAxis::Strike)
+        .quote_type(VolQuoteType::BlackLognormal)
+        .interpolation_mode(VolInterpolationMode::Vol)
+        .row(&[0.20])
+        .build()
+        .expect("surface");
+    let market = MarketContext::new()
+        .insert(disc)
+        .expect("insert disc")
+        .insert_surface(surface);
+
+    let mut registry = PricerRegistry::new();
+    registry
+        .register(crate::instruments::pricing::GenericInstrumentPricer::<
+            ProvenanceProbeInstrument,
+        >::discounting(InstrumentType::EquityOption))
+        .expect("register probe");
+
+    // Case 1: market vol surface active; absent optional credit curve omitted.
+    let probe = ProvenanceProbeInstrument {
+        id: finstack_quant_core::types::InstrumentId::new("PROBE-1"),
+        attributes: finstack_quant_core::types::Attributes::default(),
+        overrides: crate::instruments::pricing_overrides::InstrumentPricingOverrides::default(),
+    };
+    let res = registry
+        .price_with_metrics(
+            &probe,
+            ModelKey::Discounting,
+            &market,
+            as_of,
+            &[],
+            crate::instruments::PricingOptions::default(),
+        )
+        .expect("price probe");
+    let prov = res.provenance.expect("provenance");
+    assert_eq!(
+        prov.effective_as_of_rule.as_deref(),
+        Some("probe_as_of_rule")
+    );
+    assert!(prov.active_bindings.iter().any(|b| {
+        b.namespace == ActiveBindingNamespace::DiscountCurve
+            && b.id == "USD-OIS"
+            && b.role == "discount"
+    }));
+    assert!(prov.active_bindings.iter().any(|b| {
+        b.namespace == ActiveBindingNamespace::VolSurface
+            && b.id == "SPX-VOL"
+            && b.role == "volatility"
+    }));
+    assert!(
+        !prov
+            .active_bindings
+            .iter()
+            .any(|b| b.id == "MISSING-OPTIONAL-CREDIT")
+    );
+
+    // Case 2: scalar implied_volatility override bypasses market vol surface.
+    let mut overridden = probe;
+    overridden.overrides.market_quotes.implied_volatility = Some(0.25);
+    let res_override = registry
+        .price_with_metrics(
+            &overridden,
+            ModelKey::Discounting,
+            &market,
+            as_of,
+            &[],
+            crate::instruments::PricingOptions::default(),
+        )
+        .expect("price overridden probe");
+    let prov_override = res_override.provenance.expect("provenance");
+    assert!(prov_override.active_bindings.iter().any(|b| {
+        b.namespace == ActiveBindingNamespace::InstrumentOverride && b.role == "volatility"
+    }));
+    assert!(
+        !prov_override
+            .active_bindings
+            .iter()
+            .any(|b| b.namespace == ActiveBindingNamespace::VolSurface)
+    );
 }

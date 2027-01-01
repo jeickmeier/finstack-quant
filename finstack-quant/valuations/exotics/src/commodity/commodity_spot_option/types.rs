@@ -161,8 +161,6 @@ pub struct CommoditySpotOption {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quoted_forward: Option<f64>,
     /// Day count convention for time to expiry.
-    #[serde(default = "finstack_quant_valuations_core::serde_defaults::day_count_act365f")]
-    #[builder(default = DayCount::Act365F)]
     pub day_count: DayCount,
     /// Instrument-owned pricing inputs.
     #[builder(default)]

@@ -48,18 +48,19 @@ impl Pricer for SimpleSwaptionBlackPricer {
         price_swaption(swaption, market, as_of, ModelKey::Black76, metrics)
     }
 
-    fn price_raw_dyn(
+    fn price_raw_with_currency_dyn(
         &self,
         instrument: &dyn Instrument,
         market: &MarketContext,
         as_of: finstack_quant_core::dates::Date,
-    ) -> std::result::Result<f64, PricingError> {
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
         let swaption = finstack_quant_valuations_core::pricer::expect_inst::<Swaption>(
             instrument,
             InstrumentType::Swaption,
         )?;
 
-        price_swaption_raw(swaption, market, as_of, ModelKey::Black76).map(|(pv, _)| pv)
+        let (raw, _) = price_swaption_raw(swaption, market, as_of, ModelKey::Black76)?;
+        Ok((raw, swaption.notional.currency()))
     }
 }
 
@@ -95,18 +96,19 @@ impl Pricer for SimpleSwaptionNormalPricer {
         price_swaption(swaption, market, as_of, ModelKey::Normal, metrics)
     }
 
-    fn price_raw_dyn(
+    fn price_raw_with_currency_dyn(
         &self,
         instrument: &dyn Instrument,
         market: &MarketContext,
         as_of: finstack_quant_core::dates::Date,
-    ) -> std::result::Result<f64, PricingError> {
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
         let swaption = finstack_quant_valuations_core::pricer::expect_inst::<Swaption>(
             instrument,
             InstrumentType::Swaption,
         )?;
 
-        price_swaption_raw(swaption, market, as_of, ModelKey::Normal).map(|(pv, _)| pv)
+        let (raw, _) = price_swaption_raw(swaption, market, as_of, ModelKey::Normal)?;
+        Ok((raw, swaption.notional.currency()))
     }
 }
 

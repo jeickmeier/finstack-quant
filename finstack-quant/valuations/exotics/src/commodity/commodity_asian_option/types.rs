@@ -104,8 +104,6 @@ pub struct CommodityAsianOption {
     /// Volatility surface ID for implied vol.
     pub vol_surface_id: CurveId,
     /// Day count convention.
-    #[serde(default = "finstack_quant_valuations_core::serde_defaults::day_count_act365f")]
-    #[builder(default = DayCount::Act365F)]
     pub day_count: DayCount,
     /// Instrument-owned pricing inputs.
     #[builder(default)]
@@ -306,6 +304,18 @@ impl finstack_quant_valuations_core::instruments::Instrument for CommodityAsianO
     ) -> finstack_quant_core::Result<Money> {
         use crate::commodity::commodity_asian_option::pricer;
         pricer::compute_pv(self, market, as_of)
+    }
+
+    fn base_value_raw_with_currency(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<(f64, finstack_quant_core::currency::Currency)> {
+        use crate::commodity::commodity_asian_option::pricer;
+        Ok((
+            pricer::compute_pv_raw(self, market, as_of)?,
+            self.underlying.currency,
+        ))
     }
 
     fn expiry(&self) -> Option<Date> {
