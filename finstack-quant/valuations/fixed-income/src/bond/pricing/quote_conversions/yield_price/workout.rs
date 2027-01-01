@@ -378,13 +378,54 @@ pub(super) fn price_workout_path_from_yield(
     Ok(immediate_cash + price_from_ytm(bond, path, quote_date, ytw)?)
 }
 
+/// Outcome of solving a single workout exit path's yield (VALUATIONS-BONDS-11 §4).
+///
+/// Replaces IEEE `±f64::INFINITY` sentinels with explicit typed states.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum WorkoutExitYield {
+    /// Finite Street yield equating the path's cashflows to the target dirty price.
+    Finite(f64),
+    /// Immediate-only exit on the quote date paying strictly less than target dirty price.
+    /// Dominates every finite exit as a worst-loss path in the workout ladder; has no finite yield.
+    ImmediateBelowTarget,
+    /// Immediate cash at or above the target dirty price; has no finite yield and does not
+    /// lower the minimum finite yield supplied by another exit.
+    ImmediateAtOrAboveTarget,
+}
+
+impl WorkoutExitYield {
+    /// Return the finite yield when available.
+    #[must_use]
+    pub(crate) const fn finite(self) -> Option<f64> {
+        match self {
+            Self::Finite(y) if y.is_finite() => Some(y),
+            Self::Finite(_) | Self::ImmediateBelowTarget | Self::ImmediateAtOrAboveTarget => None,
+        }
+    }
+
+    /// Strict "worse than" ordering for issuer-controlled YTW selection:
+    /// `ImmediateBelowTarget < Finite(y1) < Finite(y2) < ImmediateAtOrAboveTarget`.
+    #[must_use]
+    pub(crate) fn is_strictly_worse_than(self, other: Self) -> bool {
+        match (self, other) {
+            (Self::ImmediateBelowTarget, Self::ImmediateBelowTarget)
+            | (_, Self::ImmediateBelowTarget)
+            | (Self::ImmediateAtOrAboveTarget, _) => false,
+            (Self::ImmediateBelowTarget, _) | (Self::Finite(_), Self::ImmediateAtOrAboveTarget) => {
+                true
+            }
+            (Self::Finite(a), Self::Finite(b)) => a < b,
+        }
+    }
+}
+
 /// Solve one workout path after separating non-discountable quote-date cash.
 fn solve_workout_path_yield(
     bond: &Bond,
     path: &[(Date, Money)],
     quote_date: Date,
     dirty_price_target: Money,
-) -> finstack_quant_core::Result<f64> {
+) -> finstack_quant_core::Result<WorkoutExitYield> {
     let immediate_cash = path
         .iter()
         .filter(|(date, _)| *date == quote_date)
@@ -401,21 +442,17 @@ fn solve_workout_path_yield(
 
     if future_flows.is_empty() {
         return Ok(if immediate_cash < target - tolerance {
-            // A lower immediate payoff is the limiting worst path as the
-            // holding-period yield tends to negative infinity.
-            f64::NEG_INFINITY
+            WorkoutExitYield::ImmediateBelowTarget
         } else {
-            // Immediate cash at or above the target does not lower the minimum
-            // finite yield supplied by another workout path.
-            f64::INFINITY
+            WorkoutExitYield::ImmediateAtOrAboveTarget
         });
     }
     if residual_target <= tolerance {
-        return Ok(f64::INFINITY);
+        return Ok(WorkoutExitYield::ImmediateAtOrAboveTarget);
     }
 
     let coupon_rate = bond.cashflow_spec.plain_fixed_rate()?.unwrap_or(0.0);
-    solve_bond_ytm(
+    let y = solve_bond_ytm(
         bond,
         &future_flows,
         quote_date,
@@ -427,24 +464,29 @@ fn solve_workout_path_yield(
             compounding: YieldCompounding::Street,
             frequency: bond.cashflow_spec.frequency(),
         },
-    )
+    )?;
+    if !y.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "workout path yield must be finite, got {y}"
+        )));
+    }
+    Ok(WorkoutExitYield::Finite(y))
 }
 
-/// One workout path with the yield that equates it to the target price.
+/// One workout path with the yield outcome that equates it to the target price.
 #[derive(Debug, Clone)]
 pub(crate) struct SolvedWorkoutExit {
     /// The exit and its cashflow path.
     pub(crate) path: WorkoutCandidatePath,
-    /// Street yield of the path, in walk order `f64::INFINITY` or
-    /// `f64::NEG_INFINITY` when the exit is immediate and has no future cash.
-    pub(crate) yield_rate: f64,
+    /// Typed Street yield outcome of the path (never an IEEE infinity sentinel).
+    pub(crate) yield_rate: WorkoutExitYield,
 }
 
 /// Solve every call/put/maturity exit for one flow set and pick the worst.
 ///
 /// This is the single walk behind yield-to-worst and the workout ladder. The
 /// second value is the index of the worst exit: the first strict minimum in
-/// walk order, or `None` when no exit has a yield below positive infinity.
+/// walk order, or `None` when every exit is [`WorkoutExitYield::ImmediateAtOrAboveTarget`].
 ///
 /// # Arguments
 ///
@@ -463,14 +505,14 @@ pub(crate) fn solve_workout_exits(
     dirty_price_target: Money,
     schedule: &CashFlowSchedule,
 ) -> finstack_quant_core::Result<(Vec<SolvedWorkoutExit>, Option<usize>)> {
-    let mut best_yield = f64::INFINITY;
+    let mut best_yield = WorkoutExitYield::ImmediateAtOrAboveTarget;
     let mut worst = None;
     let mut exits = Vec::new();
     for path in workout_cashflow_paths(bond, curves, flows, as_of, schedule)? {
         let yield_rate = solve_workout_path_yield(bond, &path.flows, as_of, dirty_price_target)?;
         // Retain puts in the ladder, but exclude voluntary holder puts from
         // issuer yield-to-worst (VALUATIONS-BONDS-11).
-        if path.exit.kind != WorkoutExitKind::Put && yield_rate < best_yield {
+        if path.exit.kind != WorkoutExitKind::Put && yield_rate.is_strictly_worse_than(best_yield) {
             best_yield = yield_rate;
             worst = Some(exits.len());
         }
@@ -484,8 +526,8 @@ pub(crate) fn solve_workout_exits(
 pub(crate) fn co_minimizing_worst_indices(exits: &[SolvedWorkoutExit]) -> Vec<usize> {
     let Some(min_yield) = exits
         .iter()
-        .filter(|e| e.path.exit.kind != WorkoutExitKind::Put && e.yield_rate.is_finite())
-        .map(|e| e.yield_rate)
+        .filter(|e| e.path.exit.kind != WorkoutExitKind::Put)
+        .filter_map(|e| e.yield_rate.finite())
         .min_by(f64::total_cmp)
     else {
         return Vec::new();
@@ -495,8 +537,9 @@ pub(crate) fn co_minimizing_worst_indices(exits: &[SolvedWorkoutExit]) -> Vec<us
         .enumerate()
         .filter(|(_, e)| {
             e.path.exit.kind != WorkoutExitKind::Put
-                && e.yield_rate.is_finite()
-                && e.yield_rate.total_cmp(&min_yield).is_eq()
+                && e.yield_rate
+                    .finite()
+                    .is_some_and(|y| y.total_cmp(&min_yield).is_eq())
         })
         .map(|(i, _)| i)
         .collect()
@@ -504,7 +547,7 @@ pub(crate) fn co_minimizing_worst_indices(exits: &[SolvedWorkoutExit]) -> Vec<us
 
 /// Solve yield-to-worst over all call/put/maturity candidates for a given flow set.
 ///
-/// Returns the worst (minimum) yield and the corresponding truncated cashflow path.
+/// Returns the worst (minimum) finite yield and the corresponding truncated cashflow path.
 ///
 /// # Call/Put Redemption Convention
 ///
@@ -535,12 +578,21 @@ pub(crate) fn solve_ytw_from_flows(
         solve_workout_exits(bond, curves, flows, as_of, dirty_price_target, schedule)?;
     let Some(index) = worst else {
         return Err(finstack_quant_core::Error::Validation(format!(
-            "yield-to-worst for bond '{}' has no admissible workout exit",
+            "ytw for bond '{}' has no admissible workout exit (must be finite)",
             bond.id.as_str()
         )));
     };
     let exit = exits.swap_remove(index);
-    Ok((exit.yield_rate, exit.path.flows))
+    match exit.yield_rate {
+        WorkoutExitYield::Finite(y) => Ok((y, exit.path.flows)),
+        WorkoutExitYield::ImmediateBelowTarget | WorkoutExitYield::ImmediateAtOrAboveTarget => {
+            Err(finstack_quant_core::Error::Validation(format!(
+                "ytw for bond '{}' must be finite: worst exit on {} has no future cashflows",
+                bond.id.as_str(),
+                exit.path.exit.date
+            )))
+        }
+    }
 }
 
 /// Convert a Street yield-to-worst quote into settlement dirty price.
@@ -639,16 +691,59 @@ pub fn price_from_ytw(
     Ok(price)
 }
 
+/// Convert an I-spread quote on an explicitly identified fixed workout path
+/// into settlement dirty price with forward reproduction check
+/// (VALUATIONS-BONDS-11 §6 & VALUATIONS-BONDS-12 §6).
+pub(crate) fn price_from_i_spread_on_path(
+    bond: &Bond,
+    curves: &MarketContext,
+    quote_date: Date,
+    path_flows: &[(Date, Money)],
+    horizon: Date,
+    i_spread: f64,
+) -> finstack_quant_core::Result<f64> {
+    use super::super::curve_par_rate;
+    if !i_spread.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "I-spread must be finite, got {i_spread}"
+        )));
+    }
+    let disc = curves.get_discount(&bond.discount_curve_id)?;
+    let par = curve_par_rate(bond, disc.as_ref(), quote_date, horizon)?;
+    let target_yield = i_spread + par;
+    let price = price_workout_path_from_yield(bond, path_flows, quote_date, target_yield)?;
+    if !price.is_finite() || price <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "fixed-path I-spread inversion produced non-positive dirty price {price}"
+        )));
+    }
+    let dirty_money = Money::from_model_value(price, bond.notional.currency())?;
+    let reproduced = solve_workout_path_yield(bond, path_flows, quote_date, dirty_money)?;
+    let Some(reproduced_yield) = reproduced.finite() else {
+        return Err(finstack_quant_core::Error::Validation(
+            "fixed-path I-spread inversion failed forward yield reproduction".to_string(),
+        ));
+    };
+    let spread_tol = 1e-8 * i_spread.abs().max(1.0);
+    if ((reproduced_yield - par) - i_spread).abs() > spread_tol {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "fixed-path I-spread inversion failed residual gate: target={i_spread}, reproduced={}",
+            reproduced_yield - par
+        )));
+    }
+    Ok(price)
+}
+
 /// Convert an I-spread quote into settlement dirty price.
 ///
 /// The inverse of `ISpreadCalculator`: for a bullet the price is the Street
 /// YTM price at `i_spread + par(quote_date → maturity)`. For a bond with
-/// exercise rights every workout path `k` is priced at
-/// `i_spread + par(quote_date → T_k)`; the answer is the lowest such price
-/// whose own yield-to-worst path is `k` (self-consistent), so the metric
-/// recovers `i_spread` at that price. When no path is self-consistent (the
-/// quote falls in the gap where the workout date flips), the lowest path
-/// price is returned.
+/// exercise rights every issuer-admissible workout path `k` (excluding
+/// voluntary holder puts) is priced at `i_spread + par(quote_date → T_k)` and
+/// verified for strict forward self-consistency (`ytw(P)` selects path `k` and
+/// reproduces `i_spread` within tolerance); when no path is self-consistent, an
+/// explicit validation error is returned (no non-reproducing lowest-price
+/// fallback per VALUATIONS-BONDS-11 §6).
 ///
 /// # Arguments
 ///
@@ -664,9 +759,11 @@ pub(crate) fn price_from_i_spread(
     as_of: Date,
     i_spread: f64,
 ) -> finstack_quant_core::Result<f64> {
-    use super::super::curve_par_rate;
-
-    let disc = curves.get_discount(&bond.discount_curve_id)?;
+    if !i_spread.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "I-spread must be finite, got {i_spread}"
+        )));
+    }
     let effective_bond = bond.effective_for_pricing(curves, as_of)?;
     let quote_ctx = QuoteDateContext::new(bond, curves, as_of)?;
     let flows = quote_ctx.entitled_flows(bond, curves, as_of)?;
@@ -676,10 +773,17 @@ pub(crate) fn price_from_i_spread(
         .as_ref()
         .is_some_and(|cp| cp.has_options())
     {
-        let par = curve_par_rate(bond, disc.as_ref(), quote_date, bond.maturity)?;
-        return price_from_ytm(bond, &flows, quote_date, i_spread + par);
+        return price_from_i_spread_on_path(
+            bond,
+            curves,
+            quote_date,
+            &flows,
+            bond.maturity,
+            i_spread,
+        );
     }
 
+    let disc = curves.get_discount(&bond.discount_curve_id)?;
     let schedule = effective_bond.full_cashflow_schedule(curves, as_of)?;
     let paths = workout_cashflow_paths(&effective_bond, curves, &flows, quote_date, &schedule)?;
     let mut candidates = Vec::with_capacity(paths.len());
@@ -688,26 +792,34 @@ pub(crate) fn price_from_i_spread(
             continue;
         }
         let horizon = path.flows.last().map_or(bond.maturity, |(date, _)| *date);
-        let par = curve_par_rate(bond, disc.as_ref(), quote_date, horizon)?;
+        let par = super::super::curve_par_rate(bond, disc.as_ref(), quote_date, horizon)?;
         let price = price_workout_path_from_yield(
             &effective_bond,
             &path.flows,
             quote_date,
             i_spread + par,
         )?;
-        candidates.push((price, horizon));
+        candidates.push((price, horizon, par));
     }
     candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
-    for &(price, horizon) in &candidates {
-        let (_, workout) = solve_ytw_from_flows(
+    let spread_tol = 1e-8 * i_spread.abs().max(1.0);
+    for &(price, horizon, par) in &candidates {
+        if !price.is_finite() || price <= 0.0 {
+            continue;
+        }
+        let Ok((reproduced_ytw, workout)) = solve_ytw_from_flows(
             &effective_bond,
             curves,
             &flows,
             quote_date,
             Money::from_model_value(price, bond.notional.currency())?,
             &schedule,
-        )?;
-        if workout.last().map(|(date, _)| *date) == Some(horizon) {
+        ) else {
+            continue;
+        };
+        if workout.last().map(|(date, _)| *date) == Some(horizon)
+            && ((reproduced_ytw - par) - i_spread).abs() <= spread_tol
+        {
             return Ok(price);
         }
     }
@@ -738,7 +850,7 @@ mod tests {
                 },
                 flows: vec![(d, Money::from((100_i64, Currency::USD)))],
             },
-            yield_rate,
+            yield_rate: WorkoutExitYield::Finite(yield_rate),
         };
         let exits = vec![
             make(WorkoutExitKind::Put, date!(2026 - 01 - 01), 0.01),

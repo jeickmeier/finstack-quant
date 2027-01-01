@@ -36,8 +36,8 @@ mod types;
 
 pub mod calibration;
 
-pub(crate) use engine::MertonBondTerms;
 pub use engine::MertonMcEngine;
+pub(crate) use engine::{MertonBondTerms, MertonSimOptions};
 pub use types::{MertonMcResult, MertonMcRun, PathStatistics};
 
 pub(crate) use pricer::SimpleBondMertonMcPricer;

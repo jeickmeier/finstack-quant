@@ -129,40 +129,38 @@ impl SimpleBondMertonMcPricer {
             .map_err(|e| PricingError::model_failure_with_context(e.to_string(), ctx.clone()))?;
             effective_config.merton = cal_output.calibrated_merton.clone();
             effective_config.calibration = None;
-            // Independent cash-validation stage (VALUATIONS-BONDS-09 §7–§8):
-            // re-price the cash-equivalent bond under an independent seed
-            // disjoint from BOTH the trial calibration seed and the contractual
-            // pricing seed so `calibration_residual_pv` validates out-of-sample
-            // and compares like-for-like cash PVs even on PIK/toggle bonds.
+            // Independent cash-validation stage (VALUATIONS-BONDS-09 §5, §7–§8):
+            // re-price the cash-equivalent buyer claim `J_val(θ)` under the
+            // reserved validation stage stream offset (`20_000_000`, strictly
+            // disjoint from trial calibration `10_000_000` and contractual
+            // pricing `0`) so `calibration_residual_pv = J_val(θ) − F·Q`
+            // validates out-of-sample on the exact same claim and discount basis.
             let cash_bond =
                 super::calibration::cash_equivalent_bond(bond, market, as_of).map_err(|e| {
                     PricingError::model_failure_with_context(e.to_string(), ctx.clone())
                 })?;
-            let cal_seed = cal_spec.seed.unwrap_or_else(|| {
-                let mixed = full_run.seed ^ 0x9E37_79B9_7F4A_7C15;
-                if mixed == full_run.seed {
-                    mixed.wrapping_add(1)
-                } else {
-                    mixed
-                }
-            });
-            let mut val_seed = full_run.seed ^ 0xD1B5_4A32_D192_ED03;
-            while val_seed == full_run.seed || val_seed == cal_seed {
-                val_seed = val_seed.wrapping_add(1);
-            }
+            let quote_date = crate::bond::pricing::settlement::settlement_date(&cash_bond, as_of)
+                .map_err(|e| {
+                PricingError::model_failure_with_context(e.to_string(), ctx.clone())
+            })?;
+            let buyer_quote_date = (quote_date > as_of).then_some(quote_date);
             let val_run = crate::bond::pricing::merton_mc::MertonMcRun {
                 capture: None,
                 num_paths: full_run.num_paths,
-                seed: val_seed,
+                seed: full_run.seed,
                 antithetic: full_run.antithetic,
             };
-            let val_result = super::calibration::mc_cash_result(
+            let val_result = super::calibration::mc_cash_buyer_result(
                 &cash_bond,
                 as_of,
                 discount_rate,
                 &effective_config,
                 &val_run,
                 cal_output.calibrated_merton.clone(),
+                super::calibration::CashBuyerStage {
+                    stream_offset: super::engine::MERTON_VALIDATION_STREAM_OFFSET,
+                    buyer_quote_date,
+                },
             )
             .map_err(|e| PricingError::model_failure_with_context(e.to_string(), ctx.clone()))?;
             let cash_val_pv = val_result.dirty_price_pct / 100.0 * cash_bond.notional.amount();
@@ -171,7 +169,13 @@ impl SimpleBondMertonMcPricer {
             let val_residual = cash_val_pv - cal_output.target_pv;
             let combined_se = val_stderr_currency
                 * (1.0 + val_result.num_paths as f64 / cal_spec.low_paths.max(1) as f64).sqrt();
-            let validation_gate = cal_spec.tolerance_pv + 5.0 * combined_se;
+            // When `calibration_validation_tolerance_pv` is explicitly supplied
+            // (VALUATIONS-BONDS-09 §7), enforce it directly against `|val_residual|`
+            // without inflating by `5 * combined_se`.
+            let validation_gate = match effective_config.calibration_validation_tolerance_pv {
+                Some(explicit_tol) => explicit_tol,
+                None => cal_spec.tolerance_pv + 5.0 * combined_se,
+            };
             if !val_residual.is_finite() || val_residual.abs() > validation_gate {
                 return Err(PricingError::model_failure_with_context(
                     format!(

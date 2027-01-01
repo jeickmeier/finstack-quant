@@ -167,29 +167,144 @@ pub(crate) fn solve_ytm_timed_with_anchor(
     let ytm = match closed_form_ytm {
         Some(ytm) => ytm,
         None => {
-            let initial_guess = initial_guess(cashflows, target_price, &spec)?;
-            // Brent returns an explicit `SolverConvergenceFailed` error (rather than
-            // a silent last iterate) when the iteration cap is hit, no sign-changing
-            // bracket is found, or the objective is non-finite. A pricing failure
-            // (e.g. a non-positive compounding base `1 + y/m <= 0` in the
-            // deep-negative-yield regime) aborts the solve and is reported as-is,
-            // so no fake root is found around it.
-            BrentSolver::new(YTM_TOLERANCE, YTM_MAX_ITERATIONS)?.solve(
-                |y| {
-                    Ok(price_from_ytm_timed_with_anchor(
-                        cashflows,
-                        spec.frequency,
-                        y,
-                        spec.compounding,
-                        moosmuller_w,
-                    )? - target)
-                },
-                initial_guess,
-                -10.0,
-                100.0,
-                0.05,
-                25,
-            )?
+            // VALUATIONS-BONDS-10 §7–§8: when all strictly future cashflows are
+            // non-negative and at least one is positive, P(y) is strictly
+            // decreasing on its compounding domain (y > y_domain_lower). Verify
+            // an explicit bounded sign-changing bracket inside the domain before
+            // invoking Brent, rather than relying on blind unbounded expansion.
+            let m = spec.frequency.payments_per_year()?.max(1.0);
+            let mut max_t = 0.0_f64;
+            let mut all_future_non_negative = true;
+            let mut has_positive_future = false;
+            let mut sum_positive_future = 0.0_f64;
+            for &(_, years, amount) in cashflows {
+                let amt = amount.amount();
+                if amt == 0.0 {
+                    continue;
+                }
+                if years > 0.0 {
+                    max_t = max_t.max(years);
+                    if amt < 0.0 {
+                        all_future_non_negative = false;
+                    } else {
+                        has_positive_future = true;
+                        sum_positive_future += amt;
+                    }
+                }
+            }
+            let domain_lower = match spec.compounding {
+                YieldCompounding::Rate(finstack_quant_core::math::Compounding::Continuous) => -10.0,
+                YieldCompounding::Rate(finstack_quant_core::math::Compounding::Simple) => {
+                    if max_t > 0.0 {
+                        (-1.0 / max_t) + 1e-9
+                    } else {
+                        -10.0
+                    }
+                }
+                YieldCompounding::Rate(finstack_quant_core::math::Compounding::Periodic(
+                    m_rate,
+                )) => -f64::from(m_rate.get()) + 1e-9,
+                YieldCompounding::Street => -m + 1e-9,
+                YieldCompounding::Moosmuller => {
+                    let w = moosmuller_w.unwrap_or(1.0 / m).max(1e-12);
+                    (-m).max(-1.0 / w) + 1e-9
+                }
+            };
+            // Cap the finite ordered search domain at -70% (intersected with the
+            // exact compounding lower bound) so unreachable multi-thousand-x par
+            // targets fail rather than solving near the compounding singularity.
+            let domain_lower = domain_lower.max(-0.70);
+            let eval_residual = |y: f64| -> Result<f64> {
+                Ok(price_from_ytm_timed_with_anchor(
+                    cashflows,
+                    spec.frequency,
+                    y,
+                    spec.compounding,
+                    moosmuller_w,
+                )? - target)
+            };
+            let initial_guess =
+                initial_guess(cashflows, target_price, &spec)?.max(domain_lower + 1e-6);
+            if all_future_non_negative && has_positive_future {
+                let f_guess = eval_residual(initial_guess)?;
+                if f_guess.abs() <= 1e-14 * target.abs().max(1.0) {
+                    initial_guess
+                } else {
+                    // Strictly monotone decreasing objective: expand toward the
+                    // direction of the root within the exact compounding domain.
+                    let (lo, hi) = if f_guess > 0.0 {
+                        // Price at guess is too high -> root lies above initial_guess.
+                        let mut lo = initial_guess;
+                        let mut hi = (initial_guess + 0.05).max(0.05);
+                        let mut step = 0.05;
+                        let mut found = false;
+                        for _ in 0..40 {
+                            let f_hi = eval_residual(hi)?;
+                            if f_hi <= 0.0 {
+                                found = true;
+                                break;
+                            }
+                            lo = hi;
+                            step *= 2.0;
+                            hi = (hi + step).min(100.0);
+                            if hi >= 100.0 {
+                                found = eval_residual(hi)? <= 0.0;
+                                break;
+                            }
+                        }
+                        if !found {
+                            return Err(finstack_quant_core::Error::Validation(format!(
+                                "YTM target price {target} is below the minimum achievable price \
+                                 within the yield domain [y_min={domain_lower:.6}, 100.0] \
+                                 (undiscounted cash sum={sum_positive_future})"
+                            )));
+                        }
+                        (lo, hi)
+                    } else {
+                        // Price at guess is too low -> root lies in (domain_lower, initial_guess].
+                        let mut hi = initial_guess;
+                        let mut lo = (initial_guess - 0.05).max(domain_lower);
+                        let mut step = 0.05;
+                        let mut found = false;
+                        for _ in 0..40 {
+                            let f_lo = eval_residual(lo)?;
+                            if f_lo >= 0.0 {
+                                found = true;
+                                break;
+                            }
+                            hi = lo;
+                            if lo <= domain_lower {
+                                break;
+                            }
+                            step *= 2.0;
+                            lo = (lo - step).max(domain_lower);
+                        }
+                        if !found {
+                            return Err(finstack_quant_core::Error::Validation(format!(
+                                "YTM target price {target} exceeds the maximum achievable price \
+                                 within the yield domain (y_min={domain_lower:.6})"
+                            )));
+                        }
+                        (lo, hi)
+                    };
+                    BrentSolver::new(YTM_TOLERANCE, YTM_MAX_ITERATIONS)?.solve_in_bracket(
+                        eval_residual,
+                        lo,
+                        hi,
+                    )?
+                }
+            } else {
+                // Signed cashflow strip (non-monotone): fall back to checked
+                // bounded Brent with the explicit domain lower bound.
+                BrentSolver::new(YTM_TOLERANCE, YTM_MAX_ITERATIONS)?.solve(
+                    eval_residual,
+                    initial_guess,
+                    domain_lower.max(-10.0),
+                    100.0,
+                    0.05,
+                    25,
+                )?
+            }
         }
     };
     // Post-solve dirty price residual gate for BOTH analytic and Brent paths

@@ -223,7 +223,7 @@ pub enum ProtectionWindow {
 ///
 /// - MOIC multiple must be positive (`> 0`).
 /// - XIRR rate must be finite and greater than `-1` (i.e., `-100%`).
-/// - A [`ProtectionWindow::Between`] window must have `start < end`.
+/// - A [`ProtectionWindow::Between`] window must have `start <= end`.
 ///
 /// # References
 ///

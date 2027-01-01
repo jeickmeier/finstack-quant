@@ -470,17 +470,10 @@ impl ReplayTemplate {
             final_redemption_date,
             ..
         } = *inputs;
-        let entitled_cashflows = if include_as_of_cash {
-            bond.pricing_dated_cashflows_from_schedule_inclusive(schedule, as_of, as_of)?
-        } else {
-            bond.pricing_dated_cashflows_from_schedule(schedule, as_of, as_of)?
-        };
-        let mut entitled_counts = BTreeMap::<(Date, u64), usize>::new();
-        for (date, amount) in entitled_cashflows {
-            *entitled_counts
-                .entry((date, amount.amount().to_bits()))
-                .or_default() += 1;
-        }
+        // Resolve static cashflow entitlement directly by original flow identity
+        // (`Bond::entitled_cashflow`) instead of `(Date, amount.to_bits())`
+        // multiset matching (VALUATIONS-BONDS-06 §2).
+        let ex_coupon = bond.ex_terms();
 
         let mut static_cash = vec![Vec::new(); times.len()];
         let mut balance_events = vec![Vec::new(); times.len()];
@@ -511,29 +504,19 @@ impl ReplayTemplate {
                 static_redemption_pik +=
                     static_balance_delta(flow, false).map_or(0., |delta| delta.amount());
             }
-            if flow.get_date() >= as_of
+            let after_boundary =
+                flow.get_date() > as_of || (include_as_of_cash && flow.get_date() == as_of);
+            if after_boundary
                 && flow.get_kind().is_cash_settlement()
                 && !terminal_redemption
+                && Bond::entitled_cashflow(flow, ex_coupon, as_of)?
             {
-                let entitlement_key = (flow.get_date(), flow.get_amount().amount().to_bits());
-                let entitled = entitled_counts
-                    .get_mut(&entitlement_key)
-                    .is_some_and(|count| {
-                        if *count == 0 {
-                            false
-                        } else {
-                            *count -= 1;
-                            true
-                        }
-                    });
-                if entitled {
-                    let event_minus_step = 0.;
-                    static_cash[step].push(CashEvent {
-                        kind: flow.get_kind(),
-                        amount_at_step: flow.get_amount().amount(),
-                        event_minus_step,
-                    });
-                }
+                let event_minus_step = 0.;
+                static_cash[step].push(CashEvent {
+                    kind: flow.get_kind(),
+                    amount_at_step: flow.get_amount().amount(),
+                    event_minus_step,
+                });
             }
             if let Some(balance_date) = flow.get_balance_date()
                 && balance_date >= as_of

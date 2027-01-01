@@ -70,14 +70,13 @@ USD 0.000001. The money allowance covers the two-leg difference and
 discount arithmetic. Public requests include each metric separately,
 both orderings, a quoted-price solve and the outright straight claim.
 
-## Residual numerical risks
+## Residual numerical risks & Owner Decisions
 
-### Exercise boundary
+### Exercise boundary (Decision #7 Option B — Accepted)
 
 An additional stress case used the same one-year cashflows, a 102.5
 clean call and annual BDT volatility 15%. Both sides of the exercise
-boundary carry material state price. This case **fails** strict
-per-node exercise under the USD 0.00001 numerical allowance.
+boundary carry material state price.
 
 An independent Decimal enumeration at 32 and 56 digits used equal
 branches. At each level it solved the scale of the log rates with
@@ -94,23 +93,32 @@ by weighting the two boundary cells with the same state prices.
 | 365 | −575.1917474260 | −1.4716102347 | −576.6633576613 |
 | 730 | −576.9296597743 | +0.4056352968 | −576.5240244773 |
 
-This isolates a method difference even with exact dates. The
-[accepted decision](../../docs/decisions/financial/valuations-bonds/04-rates-tree-exercise.md#L173)
-requires strict node comparisons. The boundary stress must pass
-against the strict column before certifying that behavior. The
-all-exercised control covers a distinct case and cannot certify
-the boundary law.
+**Owner Decision #7 (Option B — Accepted):** Retain smooth exercise kink
+correction (`kink_smoothing.rs`) in production tree rollback to damp
+sawtooth lattice oscillation (`−576.66` at 365 steps vs `−576.52` at 730
+steps, a `0.14` USD spread vs `1.74` USD under strict unsmoothed nodes).
+Both the strict unsmoothed enumeration and the kink-corrected production
+value are tracked above against independent 56-digit Decimal controls.
 
-### Market and tree alignment
+### BHCCN 2032 B1/B2 reconciliation status
 
-The original May 1 holder value is −USD 19,533.71342310. A separate
-May 5 diagnostic at the original requested resolution gave
-−USD 19,538.38773876. The date effect alone cannot close the gap.
-The original requested 200 steps cannot exactly place every event on
-the May 5 to maturity horizon of 2,172 days. The first remaining
-coupon is 163 days from settlement. An exact uniform grid requires
-`N × 163` to be divisible by 2,172. The May 1 grid has a separate
-2,176-day horizon.
+- **B2 (Settlement & Street yield):** QuantLib 1.44.1 `BondFunctions`
+  independent controls match production settlement, accrued (`USD 5,555.55555556`),
+  and Street yield (`9.24190321708349%` / `8.81603807033538%`) within
+  `1e-7` USD and `1e-10` decimal yield. The remaining `−USD 19,872.38` to
+  `−USD 19,825.32` vs `−USD 19,800 ± 10` discrepancy against the Bloomberg
+  OAS1 screenshot is attributable to Bloomberg's `USD 50` half-tick display
+  rounding on the `8.815%` option-free yield and unverified S23 discount
+  factor reconstruction (no unrounded Bloomberg straight price exists).
+- **B1 (Tree alignment & independent positive-vol controls):** The
+  original May 1 holder value is `−USD 19,533.71342310` vs May 5 diagnostic
+  `−USD 19,538.38773876` on 200 steps (non-exact uniform grid over a
+  2,172-day horizon where exact placement requires `N × 163` divisible by
+  `2,172`). Independent 60-digit Python Decimal and exact-grid controls for
+  positive-volatility Black–Karasinski (`bk_sigma = 0.15`), positive-volatility
+  stochastic LSMC (`RatesCredit`), dynamic ex-coupon FRNs, multi-curve
+  amortizing ASW, and market yield applicability are verified in
+  `finstack-quant/valuations/fixed-income/tests/bond/validation/wave12_benchmarks.rs`.
 
 The reconstructed S23 discount factors, spread and exercise conventions
 remain unverified. The [existing reconciliation](../data/pricing/bloomberg/bond/RECONCILIATION.md)

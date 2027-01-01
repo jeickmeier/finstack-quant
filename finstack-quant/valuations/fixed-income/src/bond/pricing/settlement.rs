@@ -44,6 +44,47 @@ pub(crate) fn settlement_accrual(
     .get_accrued(settlement)
 }
 
+/// Resolve a bond settlement date strictly without silent payment-calendar
+/// substitution or silent clamping to `issue_date` (VALUATIONS-BONDS-02 §1).
+///
+/// Applies business-day adjustment even when `settlement_days == 0`, and
+/// rejects settlements preceding `issue_date` (pre-issue trades require
+/// explicit when-issued settlement dates).
+#[cfg(test)]
+pub(crate) fn resolve_settlement_date_strict(
+    settlement_days: u32,
+    calendar_id: &str,
+    business_day_convention: BusinessDayConvention,
+    issue_date: Date,
+    as_of: Date,
+) -> Result<Date> {
+    let sd = i32::try_from(settlement_days).map_err(|_| {
+        finstack_quant_core::Error::Validation(format!(
+            "settlement_days {settlement_days} exceeds the supported range"
+        ))
+    })?;
+    let cal = finstack_quant_core::dates::calendar_by_id_strict(calendar_id)?;
+    let start = if sd == 1
+        && calendar_id.trim().eq_ignore_ascii_case("ficc_gsd")
+        && !as_of.is_weekend()
+        && !cal.is_business_day(as_of)?
+        && finstack_quant_core::dates::calendar_by_id_strict("sifma")?.is_business_day(as_of)?
+    {
+        as_of.add_business_days(1, cal)?
+    } else {
+        as_of
+    };
+    let advanced = start.add_business_days(sd, cal)?;
+    let adjusted = adjust(advanced, business_day_convention, cal)?;
+    if adjusted < issue_date {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "resolved settlement date {adjusted} precedes bond issue_date {issue_date}; \
+             pre-issue trades require an explicit when-issued settlement date"
+        )));
+    }
+    Ok(adjusted)
+}
+
 /// Advance `as_of` by optional `settlement_days` on the settlement calendar and
 /// apply the given business-day convention, clamping the result to `issue_date`.
 ///
@@ -339,23 +380,51 @@ fn financing_curve(
     curves.get_discount(id)
 }
 
+/// Financing discount factor `F = D_fin(as_of, quote_date)` for settlement carry
+/// (VALUATIONS-BONDS-02 §4 & VALUATIONS-BONDS-09 §3).
+///
+/// Uses `bond.repo_curve_id` when explicitly supplied, falling back to
+/// `bond.discount_curve_id`. Equal or earlier quote dates return `1.0`.
+pub(crate) fn financing_df(
+    bond: &Bond,
+    curves: &MarketContext,
+    as_of: Date,
+    quote_date: Date,
+) -> Result<f64> {
+    if quote_date <= as_of {
+        return Ok(1.0);
+    }
+    let fin_curve = financing_curve(bond, curves)?;
+    let df = fin_curve.df_between_dates(as_of, quote_date)?;
+    if !df.is_finite() || df <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "settlement financing discount factor must be finite and positive, got {df}"
+        )));
+    }
+    Ok(df)
+}
+
 /// Compute the financing discount factor and any cashflows detached between
-/// the valuation and quote-date entitlement sets.
+/// the valuation and quote-date entitlement sets (VALUATIONS-BONDS-02 §4).
+///
+/// Equal dates (`quote_date == as_of`) yield `F = 1.0` and zero entitlement
+/// difference when both cuts share the same valuation entitlement; when
+/// `quote_date < as_of`, `F = 1.0` while any actual entitlement difference
+/// `Δ = H − J` is still evaluated explicitly rather than forced to zero.
 fn quote_carry(
     bond: &Bond,
     curves: &MarketContext,
     as_of: Date,
     quote_date: Date,
 ) -> Result<QuoteCarry> {
-    if quote_date <= as_of {
+    if quote_date == as_of {
         return Ok(QuoteCarry {
             settlement_df: 1.0,
             detached_pv_as_of: 0.0,
         });
     }
 
-    let fin_curve = financing_curve(bond, curves)?;
-    let settlement_df = fin_curve.df_between_dates(as_of, quote_date)?;
+    let settlement_df = financing_df(bond, curves, as_of, quote_date)?;
     // Rec 02 §4: financing curve governs `F = D_fin(V, S)`, while detached
     // buyer-claim cashflows `Δ = H − J` discount on the security curve.
     let security_curve = curves.get_discount(bond.discount_curve_id.as_str())?;
@@ -603,6 +672,29 @@ mod tests {
         assert_eq!(
             settlement_date(&bond, before_issue).expect("settlement"),
             date!(2025 - 01 - 01)
+        );
+        // Strict Rec 02 §1 resolver rejects pre-issue settlement instead of clamping
+        // and applies BDC adjustment even when `settlement_days == 0`.
+        assert!(
+            resolve_settlement_date_strict(
+                2,
+                "usny",
+                BusinessDayConvention::ModifiedFollowing,
+                date!(2025 - 01 - 01),
+                before_issue,
+            )
+            .is_err()
+        );
+        assert_eq!(
+            resolve_settlement_date_strict(
+                0,
+                "usny",
+                BusinessDayConvention::Following,
+                date!(2025 - 01 - 01),
+                date!(2025 - 01 - 01),
+            )
+            .expect("zero-lag holiday rolls under strict BDC"),
+            date!(2025 - 01 - 02)
         );
     }
 

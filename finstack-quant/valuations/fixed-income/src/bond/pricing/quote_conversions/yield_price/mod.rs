@@ -16,8 +16,10 @@ pub(crate) use conventions::{
     flow_times, is_moosmuller_applicable, japanese_simple_yield, moosmuller_flow_times,
     street_flow_times,
 };
+#[cfg(test)]
+pub(crate) use discounting::price_from_ytm_timed;
 pub(crate) use discounting::{
-    moosmuller_anchor_and_k, moosmuller_df, price_from_ytm_timed, price_from_ytm_timed_with_anchor,
+    moosmuller_anchor_and_k, moosmuller_df, price_from_ytm_timed_with_anchor,
 };
 pub(crate) use workout::{
     RedemptionBasis, co_minimizing_worst_indices, enumerate_exit_paths, exercise_redemption_amount,

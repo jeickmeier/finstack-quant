@@ -133,6 +133,98 @@ pub(crate) fn price_raw_with_spread(
     price_with_components(bond, market, as_of, spread, |_, _, _, _| Ok(()))
 }
 
+/// Maximum active civil-date cells permitted in straight-bond FRP integration
+/// (VALUATIONS-BONDS-03 §7).
+const MAX_ACTIVE_CIVIL_CELLS: usize = 100_000;
+
+/// Maximum split integration windows permitted in straight-bond FRP integration
+/// (VALUATIONS-BONDS-03 §7).
+const MAX_SPLIT_WINDOWS: usize = 1_000_000;
+
+/// Overflow- and cancellation-safe local-window recovery integral
+/// `R * N * H * exp(max(G_a, G_b)) * phi(|G_b - G_a|)` where
+/// `phi(x) = -expm1(-x) / x` and `phi(0) = 1` (VALUATIONS-BONDS-03 §7).
+#[inline]
+fn exact_window_recovery_pv(
+    g_a: f64,
+    g_b: f64,
+    h_window: f64,
+    outstanding: f64,
+    recovery: f64,
+) -> Result<f64> {
+    if h_window <= 0.0 || recovery <= 0.0 || outstanding == 0.0 {
+        return Ok(0.0);
+    }
+    let abs_z = (g_b - g_a).abs();
+    let phi = if abs_z <= 1e-15 {
+        1.0 - 0.5 * abs_z
+    } else {
+        -(-abs_z).exp_m1() / abs_z
+    };
+    let val = recovery * outstanding * h_window * g_a.max(g_b).exp() * phi;
+    if !val.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "hazard-rate window recovery PV is non-finite: g_a={g_a}, g_b={g_b}, H={h_window}"
+        )));
+    }
+    Ok(val)
+}
+
+/// Whether `disc` or `hazard` has any curve knot falling strictly inside a
+/// civil-date cell over `[as_of, as_of + span_days]`.
+fn has_interior_curve_breakpoints(
+    disc: &DiscountCurve,
+    hazard: &HazardCurve,
+    as_of: Date,
+    span_days: usize,
+) -> Result<bool> {
+    use finstack_quant_core::dates::DayCountContext;
+    if disc.base_date() > as_of
+        || hazard.source_base_date() != hazard.base_date()
+        || hazard.base_date() > as_of
+    {
+        return Ok(false);
+    }
+    let end_date = as_of + time::Duration::days(span_days as i64);
+    let td_start = disc.time_between_dates(disc.base_date(), as_of)?;
+    let td_end = disc.time_between_dates(disc.base_date(), end_date)?;
+    let disc_knots = disc.knots();
+    let has_disc_interior = disc_knots.iter().any(|&k| {
+        if k <= td_start + 1e-13 || k >= td_end - 1e-13 {
+            return false;
+        }
+        // Check if `k` falls on an exact integer-day grid point.
+        let est_days = ((k - td_start) * 365.0).round().max(0.0) as i64;
+        let d_est = as_of + time::Duration::days(est_days);
+        disc.time_between_dates(disc.base_date(), d_est)
+            .is_ok_and(|t_day| (k - t_day).abs() > 1e-12)
+    });
+    if has_disc_interior {
+        return Ok(true);
+    }
+    let th_start =
+        hazard
+            .day_count()
+            .year_fraction(hazard.base_date(), as_of, DayCountContext::default())?;
+    let th_end = hazard.day_count().year_fraction(
+        hazard.base_date(),
+        end_date,
+        DayCountContext::default(),
+    )?;
+    let has_haz_interior = hazard.knots().iter().any(|&k| {
+        if k <= th_start + 1e-13 || k >= th_end - 1e-13 {
+            return false;
+        }
+        let est_days = ((k - th_start) * 365.0).round().max(0.0) as i64;
+        let d_est = as_of + time::Duration::days(est_days);
+        hazard
+            .day_count()
+            .year_fraction(hazard.base_date(), d_est, DayCountContext::default())
+            .is_ok_and(|t_day| (k - t_day).abs() > 1e-12)
+    });
+    Ok(has_haz_interior)
+}
+
 // The observer receives each day's cash factor and survival plus the recovery
 // attributed to defaults during the interval ending on that day.
 pub(crate) fn price_with_components(
@@ -163,34 +255,27 @@ pub(crate) fn price_with_components(
     else {
         return Ok(0.0);
     };
-    // Deterministic hazard pricing honors explicit `substeps_per_day` (defaulting
-    // to 1 step per civil day) rather than letting `tree_steps` act as a hidden
-    // minimum resolution.
-    let substeps_per_day = bond
-        .instrument_pricing_overrides
-        .model_config
-        .substeps_per_day
-        .unwrap_or(1);
-    let targets = build_daily_bond_rates_credit_targets(
-        disc.as_ref(),
-        hazard.as_ref(),
-        as_of,
-        final_payment_date,
-        substeps_per_day,
-    )?;
-    let steps = targets.times.len() - 1;
     let span_days = usize::try_from((final_payment_date - as_of).whole_days()).map_err(|_| {
         finstack_quant_core::Error::Validation(
             "hazard bond payment horizon exceeds supported grid size".to_string(),
         )
     })?;
-    let substeps_per_day = steps / span_days;
+    if span_days > MAX_ACTIVE_CIVIL_CELLS {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "hazard bond active civil cells ({span_days}) exceed limit ({MAX_ACTIVE_CIVIL_CELLS})"
+        )));
+    }
+    let substeps_per_day = bond
+        .instrument_pricing_overrides
+        .model_config
+        .substeps_per_day
+        .unwrap_or(1)
+        .max(1);
 
     let mut remaining_cash = flows.into_iter().peekable();
 
-    // `outstanding_by_date` is the canonical after-event balance replay;
-    // it includes historical and future amortization, PIK, draws, and
-    // repayments in schedule order.
+    // `recovery_principal_path` replays principal on cash settlement dates,
+    // retaining economic dates for PIK/capitalization (Rec 03 §6 & Rec 06).
     let outstanding_path = crate::bond::pricing::settlement::recovery_principal_path(&schedule)?;
     let mut outstanding = schedule
         .get_opening()
@@ -203,7 +288,176 @@ pub(crate) fn price_with_components(
         balance_cursor += 1;
     }
 
-    let recovery = targets.recovery_rate;
+    let recovery = hazard.recovery_rate();
+    if !recovery.is_finite() || !(0.0..=1.0).contains(&recovery) {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "hazard recovery rate must be finite in [0, 1], got {recovery}"
+        )));
+    }
+
+    // Exact curve/hazard breakpoint window integration on native source clocks
+    // (VALUATIONS-BONDS-03 §7) whenever both curves cover `as_of` directly.
+    if disc.base_date() <= as_of
+        && hazard.source_base_date() == hazard.base_date()
+        && hazard.base_date() <= as_of
+    {
+        use finstack_quant_core::dates::DayCountContext;
+        let td_origin = disc.time_between_dates(disc.base_date(), as_of)?;
+        let df_origin = disc.df(td_origin)?;
+        if !df_origin.is_finite() || df_origin <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "hazard bond origin discount factor must be positive and finite, got {df_origin}"
+            )));
+        }
+        let log_df_origin = df_origin.ln();
+        let disc_knots = disc.knots();
+        let haz_knots = hazard.knots();
+        let haz_dc = hazard.day_count();
+        let haz_base = hazard.base_date();
+        let disc_base = disc.base_date();
+
+        let mut pv = finstack_quant_core::math::summation::NeumaierAccumulator::default();
+        let mut cumulative_hazard =
+            finstack_quant_core::math::summation::NeumaierAccumulator::default();
+        let mut split_windows_used: usize = 0;
+        let mut breaks = Vec::<f64>::with_capacity(substeps_per_day + 8);
+
+        let mut prev_day_recovery = 0.0_f64;
+        for day in 0..=span_days {
+            let date = as_of + time::Duration::days(day as i64);
+            let tau0 = day as f64 / 365.0;
+            let td0 = disc.time_between_dates(disc_base, date)?;
+            let df0 = disc.df(td0)?;
+            if !df0.is_finite() || df0 <= 0.0 {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "hazard bond discount factor on {date} must be positive and finite, got {df0}"
+                )));
+            }
+            let log_df0 = df0.ln() - log_df_origin;
+            let cum_h0 = cumulative_hazard.get_total()?;
+            let survival = (-cum_h0).exp();
+            let cash_factor = (log_df0 - spread * tau0 - cum_h0).exp();
+
+            while let Some((_, amount)) = remaining_cash.next_if(|(payment, _)| *payment == date) {
+                pv.add(amount.amount() * cash_factor)?;
+            }
+            observe(date, cash_factor, survival, prev_day_recovery)?;
+            if day == span_days {
+                break;
+            }
+            while balance_cursor < outstanding_path.len()
+                && outstanding_path[balance_cursor].0 <= date
+            {
+                outstanding = outstanding_path[balance_cursor].1.amount();
+                balance_cursor += 1;
+            }
+
+            let next_date = date + time::Duration::DAY;
+            let tau1 = (day + 1) as f64 / 365.0;
+            let td1 = disc.time_between_dates(disc_base, next_date)?;
+            let th0 = haz_dc.year_fraction(haz_base, date, DayCountContext::default())?;
+            let th1 = haz_dc.year_fraction(haz_base, next_date, DayCountContext::default())?;
+            let d_td = td1 - td0;
+            let d_th = th1 - th0;
+
+            breaks.clear();
+            breaks.push(0.0);
+            breaks.push(1.0);
+            for sub in 1..substeps_per_day {
+                breaks.push(sub as f64 / substeps_per_day as f64);
+            }
+            if d_th > 0.0 {
+                let start_idx = haz_knots.partition_point(|&k| k <= th0);
+                for &k in &haz_knots[start_idx..] {
+                    if k >= th1 {
+                        break;
+                    }
+                    breaks.push((k - th0) / d_th);
+                }
+            }
+            if d_td > 0.0 {
+                let start_idx = disc_knots.partition_point(|&k| k <= td0);
+                for &k in &disc_knots[start_idx..] {
+                    if k >= td1 {
+                        break;
+                    }
+                    breaks.push((k - td0) / d_td);
+                }
+            }
+            breaks.sort_by(f64::total_cmp);
+            // Deduplicate interior breakpoints within 1e-13 while preserving exact 0.0 and 1.0.
+            let mut dedup_len = 1_usize;
+            for idx in 1..breaks.len() {
+                if breaks[idx] - breaks[dedup_len - 1] > 1e-13 {
+                    breaks[dedup_len] = breaks[idx];
+                    dedup_len += 1;
+                }
+            }
+            breaks.truncate(dedup_len);
+            if *breaks.last().unwrap_or(&0.0) < 1.0 {
+                *breaks.last_mut().unwrap_or(&mut 0.0) = 1.0;
+            }
+
+            let cell_windows = breaks.len().saturating_sub(1);
+            split_windows_used = split_windows_used.saturating_add(cell_windows);
+            if split_windows_used > MAX_SPLIT_WINDOWS {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "hazard bond split integration windows ({split_windows_used}) exceed limit ({MAX_SPLIT_WINDOWS})"
+                )));
+            }
+
+            let mut daily_recovery =
+                finstack_quant_core::math::summation::NeumaierAccumulator::default();
+            let mut log_df_a = log_df0;
+            for win in breaks.windows(2) {
+                let (u_a, u_b) = (win[0], win[1]);
+                let t_haz_a = th0 + u_a * d_th;
+                let t_haz_b = th0 + u_b * d_th;
+                let h_win = hazard.integrated_hazard(t_haz_a, t_haz_b)?;
+                let t_disc_b = td0 + u_b * d_td;
+                let df_b = disc.df(t_disc_b)?;
+                if !df_b.is_finite() || df_b <= 0.0 {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "hazard bond discount factor at t={t_disc_b} must be positive and finite, got {df_b}"
+                    )));
+                }
+                let log_df_b = df_b.ln() - log_df_origin;
+                let cum_h_a = cumulative_hazard.get_total()?;
+                if date >= bond.issue_date && recovery > 0.0 && outstanding != 0.0 && h_win > 0.0 {
+                    let tau_a = tau0 + u_a * (tau1 - tau0);
+                    let tau_b = tau0 + u_b * (tau1 - tau0);
+                    let g_a = log_df_a - spread * tau_a - cum_h_a;
+                    let g_b = log_df_b - spread * tau_b - (cum_h_a + h_win);
+                    let rec_pv = exact_window_recovery_pv(g_a, g_b, h_win, outstanding, recovery)?;
+                    pv.add(rec_pv)?;
+                    daily_recovery.add(rec_pv)?;
+                }
+                cumulative_hazard.add(h_win)?;
+                log_df_a = log_df_b;
+            }
+            prev_day_recovery = daily_recovery.get_total()?;
+        }
+
+        if remaining_cash.next().is_some() {
+            return Err(finstack_quant_core::Error::Validation(
+                "bond payment dates could not be aligned to the hazard valuation grid".into(),
+            ));
+        }
+        return pv.get_total();
+    }
+
+    // Fallback when a curve's base_date is after `as_of` or uses a shifted
+    // source_base_date: use daily dated targets.
+    let targets = build_daily_bond_rates_credit_targets(
+        disc.as_ref(),
+        hazard.as_ref(),
+        as_of,
+        final_payment_date,
+        substeps_per_day,
+    )?;
+    let steps = targets.times.len() - 1;
+    let substeps_per_day = steps / span_days;
+
     let mut pv = finstack_quant_core::math::summation::NeumaierAccumulator::default();
     let mut daily_recovery = finstack_quant_core::math::summation::NeumaierAccumulator::default();
     let mut cumulative_hazard =
@@ -232,8 +486,6 @@ pub(crate) fn price_with_components(
         }
 
         let step_intensity = targets.integrated_hazards[step];
-        // Opening face on the schedule is funded only at issuance. Position
-        // direction is applied to the complete claim by the portfolio owner.
         if date >= bond.issue_date && recovery > 0.0 && outstanding != 0.0 {
             let log_interval_discount = targets.discount_factors[step + 1].ln()
                 - targets.discount_factors[step].ln()
@@ -753,6 +1005,14 @@ impl PreparedHazardBond {
 
         let disc = market.get_discount(&self.bond.discount_curve_id)?;
         let hazard = require_hazard_curve(&self.bond, market)?;
+        if has_interior_curve_breakpoints(
+            disc.as_ref(),
+            hazard.as_ref(),
+            self.as_of,
+            self.span_days,
+        )? {
+            return price_raw_with_spread(&self.bond, market, self.as_of, spread);
+        }
 
         // Check fast fixed-(disc, hazard) spread-solving cache, fixed-(disc, spread) CS01 cache,
         // or fixed-(hazard, spread) DV01 cache.

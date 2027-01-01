@@ -204,9 +204,15 @@ pub(super) fn fit_make_whole_policies(
         }
         for (buffer_index, &claim_index) in claim_indices.iter().enumerate() {
             let decision = template.make_whole_claims[claim_index].decision_index;
-            let active = active_factors(run, template.decision_steps[decision], true);
+            let active = active_factors(
+                run,
+                template.decision_steps[decision],
+                true,
+                &features[buffer_index],
+                config.paths,
+            );
             policies[claim_index] = Some(fit_policy(
-                active,
+                &active,
                 config.paths,
                 &features[buffer_index],
                 &responses[buffer_index],
@@ -307,8 +313,14 @@ pub(super) fn fit_policies(
                 let features = (0..simulated_paths)
                     .map(|physical| block_snapshots[physical * owned + local].features)
                     .collect::<Vec<_>>();
-                let active = active_factors(run, template.decision_steps[decision], false);
-                let policy = fit_policy(active, config.paths, &features, &realized)?;
+                let active = active_factors(
+                    run,
+                    template.decision_steps[decision],
+                    false,
+                    &features,
+                    config.paths,
+                );
+                let policy = fit_policy(&active, config.paths, &features, &realized)?;
                 for physical in 0..simulated_paths {
                     let snapshot = &block_snapshots[physical * owned + local];
                     values[physical] = snapshot.current_cash
@@ -394,20 +406,80 @@ pub(super) fn value_with_policy(
     Ok(value)
 }
 
-// The reduced continuation schema conditions on stochastic lattice
-// coordinates only. Make-whole is rate-marginal and never uses credit.
-// Origin and deterministic axes are common by construction.
-fn active_factors(run: TrainingRun<'_>, step: usize, benchmark: bool) -> &'static [usize] {
+// Select active stochastic lattice coordinates (`0`: rate, `1`: hazard) and
+// genuinely path-varying state factors `[2..FEATURE_COUNT]` (outstanding
+// principal, locked floating coupon, accrued cash/PIK, cumulative return-floor
+// distributions) for continuation regression (VALUATIONS-BONDS-07 §4).
+//
+// Make-whole reference claims are rate-marginal (never use credit `1`), and
+// constant/degenerate features across training paths are excluded automatically
+// so vanilla fixed bonds keep the exact minimal `[0, 1]` basis.
+fn active_factors(
+    run: TrainingRun<'_>,
+    step: usize,
+    benchmark: bool,
+    features: &[[f64; FEATURE_COUNT]],
+    groups: usize,
+) -> Vec<usize> {
     let model = run.tree.get_config();
-    match (
-        step > 0 && model.rate_vol > 0.,
-        step > 0 && !benchmark && model.hazard_vol > 0.,
-    ) {
-        (true, true) => &[0, 1],
-        (true, false) => &[0],
-        (false, true) => &[1],
-        (false, false) => &[],
+    let mut active = Vec::with_capacity(FEATURE_COUNT);
+    if step > 0 && model.rate_vol > 0. {
+        active.push(0);
     }
+    if step > 0 && !benchmark && model.hazard_vol > 0. {
+        active.push(1);
+    }
+    if step > 0 && !features.is_empty() {
+        // Maintain orthonormal basis vectors for `[1, active_features]` to screen
+        // out state features that are constant or linearly dependent on already
+        // selected coordinates before constructing the degree-2 design matrix.
+        let n = features.len();
+        let inv_sqrt_n = 1.0 / (n as f64).sqrt();
+        let mut basis: Vec<Vec<f64>> = vec![vec![inv_sqrt_n; n]];
+        let project_orth = |col_idx: usize, basis: &[Vec<f64>]| -> Option<(Vec<f64>, f64)> {
+            let mut v: Vec<f64> = features.iter().map(|row| row[col_idx]).collect();
+            if v.iter().any(|x| !x.is_finite()) {
+                return None;
+            }
+            let raw_norm = v.iter().map(|x| x * x).sum::<f64>().sqrt();
+            if raw_norm <= 1e-12 {
+                return None;
+            }
+            for q in basis {
+                let dot: f64 = v.iter().zip(q.iter()).map(|(a, b)| a * b).sum();
+                for (vi, qi) in v.iter_mut().zip(q.iter()) {
+                    *vi -= dot * qi;
+                }
+            }
+            let orth_norm = v.iter().map(|x| x * x).sum::<f64>().sqrt();
+            let rel = orth_norm / raw_norm;
+            if rel <= 1e-4 {
+                return None;
+            }
+            for vi in &mut v {
+                *vi /= orth_norm;
+            }
+            Some((v, rel))
+        };
+        for &idx in &active {
+            if let Some((q, _)) = project_orth(idx, &basis) {
+                basis.push(q);
+            }
+        }
+        let state_indices: &[usize] = if benchmark { &[2] } else { &[2, 3, 4, 5, 6, 7] };
+        for &idx in state_indices {
+            let candidate_len = active.len() + 1;
+            let candidate_cols = (candidate_len + 1) * (candidate_len + 2) / 2;
+            if groups < candidate_cols.max(2) {
+                break;
+            }
+            if let Some((q, _)) = project_orth(idx, &basis) {
+                active.push(idx);
+                basis.push(q);
+            }
+        }
+    }
+    active
 }
 
 pub(super) fn fit_policy(
@@ -428,5 +500,21 @@ pub(super) fn fit_policy(
             columns.max(2)
         )));
     }
-    RegressionPolicy::fit(features, responses, active, degree, 1e-10, 100)
+    match RegressionPolicy::fit(features, responses, active, degree, 1e-10, 100) {
+        Ok(policy) => Ok(policy),
+        Err(err) if active.iter().any(|&idx| idx >= 2) => {
+            // If quadratic/cross terms among augmented state features are
+            // rank-deficient, fall back to the core stochastic lattice factors
+            // without weakening the 1e-10 conditioning tolerance.
+            let core: Vec<usize> = active.iter().copied().filter(|&idx| idx < 2).collect();
+            let core_degree = if core.is_empty() {
+                PolynomialDegree::Intercept
+            } else {
+                PolynomialDegree::Quadratic
+            };
+            RegressionPolicy::fit(features, responses, &core, core_degree, 1e-10, 100)
+                .map_err(|_| err)
+        }
+        Err(err) => Err(err),
+    }
 }

@@ -63,8 +63,21 @@ impl MetricCalculator for ZSpreadCalculator {
         let target = super::quote_date_dirty_target(bond, context, &quote_ctx)?;
 
         // The same quote-date/workout-path repricing kernel used by
-        // price_from_z_spread and bond spread duration.
-        let kernel = BondZSpreadPricingKernel::new(bond, context.curves.as_ref(), context.as_of)?;
+        // price_from_z_spread and bond spread duration. When the bond carries
+        // an explicit OAS quote, forward the already-computed settlement dirty
+        // target so option-bearing workout selection works without restamping
+        // a derived clean price onto the bond or repricing the model.
+        let precomputed_dirty = bond
+            .instrument_pricing_overrides
+            .market_quotes
+            .quoted_oas
+            .map(|_| target);
+        let kernel = BondZSpreadPricingKernel::new_with_dirty(
+            bond,
+            context.curves.as_ref(),
+            context.as_of,
+            precomputed_dirty,
+        )?;
         solve_kernel_spread(
             bond,
             &kernel,

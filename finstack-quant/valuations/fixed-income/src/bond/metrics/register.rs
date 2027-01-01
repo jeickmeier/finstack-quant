@@ -78,10 +78,12 @@ pub(crate) fn context_workout_path(
     let path = {
         let bond: &crate::bond::Bond = context.instrument_as()?;
         let quotes = &bond.instrument_pricing_overrides.market_quotes;
-        let may_have_workout = bond.has_exercise_rights()
-            && (quotes.quoted_clean_price_pct.is_some()
-                || quotes.quoted_dirty_price_currency.is_some());
-        if !may_have_workout {
+        let has_workout_driver = quotes.quoted_clean_price_pct.is_some()
+            || quotes.quoted_dirty_price_currency.is_some()
+            || quotes.quoted_ytm.is_some()
+            || quotes.quoted_ytw.is_some()
+            || quotes.quoted_oas.is_some();
+        if !bond.has_exercise_rights() || !has_workout_driver {
             context.set_ext(WorkoutPathCache(None));
             return Ok(None);
         }
@@ -91,11 +93,28 @@ pub(crate) fn context_workout_path(
             context.as_of,
         )?;
         let flows = quote_ctx.entitled_flows(bond, &context.curves, context.as_of)?;
-        crate::bond::pricing::quote_conversions::quoted_workout_path(
+        let precomputed_dirty = if quotes.quoted_oas.is_some()
+            && quotes.quoted_clean_price_pct.is_none()
+            && quotes.quoted_dirty_price_currency.is_none()
+        {
+            // Reuse the context's already-evaluated base PV under the selected
+            // model rather than invoking a second tree/MC repricing.
+            Some(crate::bond::pricing::settlement::model_dirty_at_quote_date(
+                bond,
+                context.curves.as_ref(),
+                context.as_of,
+                quote_ctx.quote_date,
+                context.base_value.amount(),
+            )?)
+        } else {
+            None
+        };
+        crate::bond::pricing::quote_conversions::quoted_workout_path_with_dirty(
             bond,
             context.curves.as_ref(),
             context.as_of,
             &flows,
+            precomputed_dirty,
         )?
     };
     context.set_ext(WorkoutPathCache(path.clone()));
@@ -159,36 +178,60 @@ pub(crate) struct YieldRiskBasis {
 
 /// Build the yield basis once per instrument and pricing dispatch.
 ///
+/// Resolves `moosmuller_w` directly from the bond's contractual coupon schedule
+/// via [`crate::bond::pricing::quote_conversions::moosmuller_flow_times`] when
+/// Moosmüller compounding is active (rather than hardcoding `None`), and uses
+/// any price-driving quote for workout selection per VALUATIONS-BONDS-11 §1 &
+/// VALUATIONS-BONDS-14 §1.
+///
 /// # Arguments
 ///
-/// * `context` - Request holding the Street YTM, entitled cashflows and
-///   selected workout path, if one was quoted.
+/// * `context` - Request holding the computed yield, entitled cashflows and
+///   selected workout path, if applicable.
 pub(crate) fn yield_risk_basis(
     context: &mut MetricContext,
 ) -> finstack_quant_core::Result<YieldRiskBasis> {
     if let Some(basis) = context.ext::<YieldRiskBasis>() {
         return Ok(basis.clone());
     }
-    let ytm = context.computed_metric(&MetricId::Ytm)?;
+    let use_moosmuller = context.computed.contains_key(&MetricId::MoosmullerYtm);
+    let ytm = if use_moosmuller {
+        context.computed_metric(&MetricId::MoosmullerYtm)?
+    } else {
+        context.computed_metric(&MetricId::Ytm)?
+    };
     let workout = context_workout_path(context)?;
     let bond: &crate::bond::Bond = context.instrument_as()?;
     let frequency = bond.cashflow_spec.frequency();
     let quote_date = crate::bond::pricing::settlement::settlement_date(bond, context.as_of)?;
-    let (yield_rate, timed, compounding) = match workout {
-        Some(path) => {
-            let (timed, compounding) = street_flow_times(bond, &path.flows, quote_date)?;
-            (path.yield_rate, Arc::new(timed), compounding)
-        }
-        None => {
-            let timing = maturity_timing(context, quote_date)?;
-            (ytm, timing.timed, timing.compounding)
+    let (yield_rate, timed, compounding, moosmuller_w) = if use_moosmuller {
+        let flows = match workout {
+            Some(path) => path.flows,
+            None => context.require_cashflows()?.to_vec(),
+        };
+        let bond: &crate::bond::Bond = context.instrument_as()?;
+        let (timed, w) = crate::bond::pricing::quote_conversions::moosmuller_flow_times(
+            bond, &flows, quote_date,
+        )?;
+        (ytm, Arc::new(timed), YieldCompounding::Moosmuller, Some(w))
+    } else {
+        match workout {
+            Some(path) => {
+                let (timed, compounding) = street_flow_times(bond, &path.flows, quote_date)?;
+                (path.yield_rate, Arc::new(timed), compounding, None)
+            }
+            None => {
+                let timing = maturity_timing(context, quote_date)?;
+                (ytm, timing.timed, timing.compounding, None)
+            }
         }
     };
-    let price = crate::bond::pricing::quote_conversions::price_from_ytm_timed(
+    let price = crate::bond::pricing::quote_conversions::price_from_ytm_timed_with_anchor(
         &timed,
         frequency,
         yield_rate,
         compounding,
+        moosmuller_w,
     )?;
     if !price.is_finite() || price <= 0.0 {
         return Err(finstack_quant_core::Error::Validation(
@@ -200,7 +243,7 @@ pub(crate) fn yield_risk_basis(
         timed,
         compounding,
         price,
-        moosmuller_w: None,
+        moosmuller_w,
     };
     context.set_ext(basis.clone());
     Ok(basis)

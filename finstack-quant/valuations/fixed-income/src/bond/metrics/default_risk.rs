@@ -13,11 +13,15 @@
 
 use super::risk_view::{active_model_consumes_credit, with_bond_risk_view};
 use crate::bond::Bond;
+use crate::bond::pricing::tree::lsmc;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::types::CurveId;
-use finstack_quant_valuations_core::metrics::sensitivities::recovery01::hazard_recovery01;
-use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
+use finstack_quant_valuations_core::metrics::sensitivities::recovery01::{
+    hazard_recovery01, recovery_stencil,
+};
+use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, MetricId};
 use finstack_quant_valuations_core::pricer::ModelKey;
 
 /// The hazard curve of a hazard-priced bond, or the error saying it is not one.
@@ -52,6 +56,45 @@ fn reprice_on(
     }
 }
 
+/// Decompose raw holder value `H_0 = H_terminated + H_surviving` for immediate
+/// jump-to-default (VALUATIONS-BONDS-17 §6).
+///
+/// Promised default-contingent coupons, principal, and detached defaultable
+/// claims belong in `H_terminated` (terminated by immediate default). Legally
+/// default-independent rights (`CFKind::Fee` unconditional receipts present
+/// in the holder schedule after `as_of`, discounted risk-free) remain in
+/// `H_surviving` and survive into `H_default = R * N_rec + H_surviving`.
+fn decompose_jtd_holder_claim(
+    bond: &Bond,
+    schedule: &finstack_quant_cashflows::builder::CashFlowSchedule,
+    curves: &MarketContext,
+    as_of: Date,
+    h_total: f64,
+) -> finstack_quant_core::Result<(f64, f64)> {
+    use finstack_quant_core::cashflow::CFKind;
+
+    let mut h_surviving = finstack_quant_core::math::summation::NeumaierAccumulator::new();
+    let mut has_unconditional_fee = false;
+    for cf in schedule.get_flows() {
+        if cf.get_date() > as_of && cf.get_kind() == CFKind::Fee {
+            has_unconditional_fee = true;
+            break;
+        }
+    }
+    if has_unconditional_fee {
+        let disc = curves.get_discount(&bond.discount_curve_id)?;
+        for cf in schedule.get_flows() {
+            if cf.get_date() > as_of && cf.get_kind() == CFKind::Fee {
+                let df = disc.df_between_dates(as_of, cf.get_date())?;
+                h_surviving.add(cf.get_amount().amount() * df)?;
+            }
+        }
+    }
+    let surviving = h_surviving.get_total()?;
+    let terminated = h_total - surviving;
+    Ok((terminated, surviving))
+}
+
 /// `recovery01`: PV change in currency per +1% (0.01 absolute) move in the
 /// hazard curve's recovery rate, from the holder's perspective.
 ///
@@ -62,6 +105,9 @@ fn reprice_on(
 /// five-year bond on $1mm has 8.03, and a premium bond's figure is negative. A
 /// hand-built curve has no quotes to hold and is an error. A quoted bond is
 /// held at the spread that makes the default model match its quote, as for CS01.
+/// Under `RatesCredit`, captures paired LSMC estimators, enforces
+/// `mc_target_ci_half_width` when set, and publishes `recovery01_ci_half_width`
+/// (VALUATIONS-BONDS-17 §4).
 pub(super) struct BondRecovery01Calculator;
 
 impl MetricCalculator for BondRecovery01Calculator {
@@ -70,19 +116,81 @@ impl MetricCalculator for BondRecovery01Calculator {
             let bond: &Bond = context.instrument_as()?;
             hazard_curve_id(context, bond, "recovery01")?
         };
-        with_bond_risk_view(context, |context| {
+        let (sensitivity, ci_half_width) = with_bond_risk_view(context, |context| {
             let bond: &Bond = context.instrument_as()?;
             let model = super::active_model(context, bond);
             let as_of = context.as_of;
-            hazard_recovery01(
+            let target_ci = bond
+                .instrument_pricing_overrides
+                .model_config
+                .mc_target_ci_half_width;
+            let curve_recovery = context
+                .curves
+                .get_hazard(hazard_id.as_str())?
+                .recovery_rate();
+            let width_points = recovery_stencil([curve_recovery])?
+                .map(|(_, _, width)| width)
+                .unwrap_or(2.0);
+            let captured = std::cell::RefCell::new(Vec::<(f64, Option<Vec<f64>>)>::new());
+            let sensitivity = hazard_recovery01(
                 context,
                 hazard_id.as_str(),
                 bond.discount_curve_id.clone(),
                 None,
                 "Bond Recovery01",
-                |market, _| reprice_on(context, bond, model, market, as_of),
-            )
-        })
+                |market, _| {
+                    let (pv, est) = lsmc::capture_estimators(|| {
+                        reprice_on(context, bond, model, market, as_of)
+                    })?;
+                    captured.borrow_mut().push((pv, est));
+                    Ok(pv)
+                },
+            )?;
+            let legs = captured.into_inner();
+            let ci = if legs.len() == 2 {
+                let scale = 1.0 / width_points;
+                match (&legs[0].1, &legs[1].1) {
+                    (Some(up), Some(down)) => Some(
+                        lsmc::paired_difference(up, down, scale, target_ci, "bond_recovery01")?
+                            .ci_half_width,
+                    ),
+                    (Some(up), None) => {
+                        let down = vec![legs[1].0; up.len()];
+                        Some(
+                            lsmc::paired_difference(
+                                up,
+                                &down,
+                                scale,
+                                target_ci,
+                                "bond_recovery01",
+                            )?
+                            .ci_half_width,
+                        )
+                    }
+                    (None, Some(down)) => {
+                        let up = vec![legs[0].0; down.len()];
+                        Some(
+                            lsmc::paired_difference(
+                                &up,
+                                down,
+                                scale,
+                                target_ci,
+                                "bond_recovery01",
+                            )?
+                            .ci_half_width,
+                        )
+                    }
+                    (None, None) => None,
+                }
+            } else {
+                None
+            };
+            Ok((sensitivity, ci))
+        })?;
+        if let Some(ci) = ci_half_width {
+            context.insert_computed(MetricId::custom("recovery01_ci_half_width"), ci)?;
+        }
+        Ok(sensitivity)
     }
 }
 
@@ -90,13 +198,15 @@ impl MetricCalculator for BondRecovery01Calculator {
 /// for the whole notional, from the holder's perspective.
 ///
 /// ```text
-/// jump_to_default = R × outstanding principal(as_of) − PV(as_of)
+/// H_0 = H_terminated + H_surviving
+/// H_default = R × outstanding principal(as_of) + H_surviving
+/// jump_to_default = H_default − H_0 = R × outstanding principal(as_of) − H_terminated
 /// ```
 ///
 /// The value on default is what the hazard kernel pays: `R` of the curve times
-/// the outstanding principal after events on `as_of`, without accrued interest.
-/// `PV` is the current value, the quoted one on a quoted bond. Negative for a
-/// bond worth more than its recovery.
+/// the outstanding principal after events on `as_of`, without accrued interest,
+/// plus any default-independent surviving rights `H_surviving`
+/// (VALUATIONS-BONDS-17 §6).
 pub(super) struct BondJumpToDefaultCalculator;
 
 impl MetricCalculator for BondJumpToDefaultCalculator {
@@ -167,12 +277,19 @@ impl MetricCalculator for BondJumpToDefaultCalculator {
                     .balance,
             )
             .amount();
-            // Raw unrounded terminated holder claim value: exact quote carry
-            // when driven by a non-OAS quote, else raw model PV.
-            let h_terminated = match quote_center {
+            // Raw unrounded holder center `H_0 = H_terminated + H_surviving`
+            // (VALUATIONS-BONDS-17 §6).
+            let h_total = match quote_center {
                 Some(center) => center,
                 None => reprice_on(context, bond, model, &context.curves, context.as_of)?,
             };
+            let (h_terminated, _h_surviving) = decompose_jtd_holder_claim(
+                bond,
+                &schedule,
+                &context.curves,
+                context.as_of,
+                h_total,
+            )?;
             Ok((principal, h_terminated))
         })?;
         Ok(recovery * principal - h_terminated)

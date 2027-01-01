@@ -204,14 +204,86 @@ impl MetricCalculator for BondCs01Calculator {
 
         if uses_credit {
             require_credit_curve_replay(context, "quote-space CS01")?;
-            return with_bond_risk_view(context, |ctx| {
+            let (cs01, ci_half_width) = with_bond_risk_view(context, |ctx| {
                 let calc = finstack_quant_valuations_core::metrics::sensitivities::cs01::GenericParallelCs01;
                 if let Some((prepared, spread)) = resolve_prepared_hazard(ctx)? {
-                    calc.calculate_with_reval(ctx, |m| prepared.price_with_spread(m, spread))
-                } else {
-                    calc.calculate(ctx)
+                    return Ok((
+                        calc.calculate_with_reval(ctx, |m| prepared.price_with_spread(m, spread))?,
+                        None,
+                    ));
                 }
-            });
+                let bond: &Bond = ctx.instrument_as()?;
+                let model = super::active_model(ctx, bond);
+                let target_ci = bond
+                    .instrument_pricing_overrides
+                    .model_config
+                    .mc_target_ci_half_width;
+                if model == finstack_quant_valuations_core::pricer::ModelKey::RatesCredit {
+                    let bond_owned = bond.clone();
+                    let as_of = ctx.as_of;
+                    let dispatch = ctx.clone_pricer_dispatch();
+                    let has_explicit_model = ctx.pricing_model().is_some();
+                    let legs = std::cell::RefCell::new(Vec::<(f64, Option<Vec<f64>>)>::new());
+                    let cs01 = calc.calculate_with_reval(ctx, |m| {
+                        let (pv, est) =
+                            crate::bond::pricing::tree::lsmc::capture_estimators(|| {
+                                if has_explicit_model {
+                                    dispatch.price_raw(&bond_owned, m, as_of)
+                                } else {
+                                    bond_owned.price_for_model_raw(model, m, as_of)
+                                }
+                            })?;
+                        legs.borrow_mut().push((pv, est));
+                        Ok(pv)
+                    })?;
+                    let captured = legs.into_inner();
+                    let ci = if captured.len() == 2 {
+                        match (&captured[0].1, &captured[1].1) {
+                            (Some(up), Some(down)) => {
+                                let diff = crate::bond::pricing::tree::lsmc::paired_difference(
+                                    up,
+                                    down,
+                                    0.5,
+                                    target_ci,
+                                    "bond_cs01",
+                                )?;
+                                Some(diff.ci_half_width)
+                            }
+                            (Some(up), None) => {
+                                let down = vec![captured[1].0; up.len()];
+                                let diff = crate::bond::pricing::tree::lsmc::paired_difference(
+                                    up,
+                                    &down,
+                                    0.5,
+                                    target_ci,
+                                    "bond_cs01",
+                                )?;
+                                Some(diff.ci_half_width)
+                            }
+                            (None, Some(down)) => {
+                                let up = vec![captured[0].0; down.len()];
+                                let diff = crate::bond::pricing::tree::lsmc::paired_difference(
+                                    &up,
+                                    down,
+                                    0.5,
+                                    target_ci,
+                                    "bond_cs01",
+                                )?;
+                                Some(diff.ci_half_width)
+                            }
+                            (None, None) => None,
+                        }
+                    } else {
+                        None
+                    };
+                    return Ok((cs01, ci));
+                }
+                Ok((calc.calculate(ctx)?, None))
+            })?;
+            if let Some(ci) = ci_half_width {
+                context.insert_computed(MetricId::custom("cs01_ci_half_width"), ci)?;
+            }
+            return Ok(cs01);
         }
 
         let (inst_id, inst_key, has_options) = {

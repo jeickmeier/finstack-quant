@@ -10,7 +10,9 @@
 
 use crate::bond::Bond;
 use crate::bond::CashflowSpec;
-use crate::bond::pricing::quote_conversions::{build_asset_swap_terms, require_asw_principal};
+use crate::bond::pricing::quote_conversions::{
+    AswSwapLegSpec, build_asset_swap_terms, build_asset_swap_terms_with_spec, require_asw_principal,
+};
 use crate::bond::pricing::settlement::QuoteDateContext;
 use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
@@ -110,6 +112,127 @@ pub fn asw_par_with_forward(
         fixed_leg_day_count,
     )?;
     terms.par_spread(terms.settlement_face)
+}
+
+/// Compute buyer-side Par ASW at an explicit whole-position dirty settlement
+/// price using an explicit forward curve (VALUATIONS-BONDS-13 §2 & Decision #2 A1).
+///
+/// Unlike [`asw_par_with_forward`] (which evaluates at par `P = N_0`), this
+/// accepts any positive dirty settlement price `P`, supporting both bullet and
+/// amortizing bonds while refusing PIK bonds.
+///
+/// # Arguments
+///
+/// * `bond` - Bond whose entitled fixed coupons and principal repayments define
+///   the asset swap.
+/// * `market` - Market context providing the bond's discount curve and the
+///   named forward curve.
+/// * `as_of` - Valuation date used to derive settlement and select entitled
+///   cashflows.
+/// * `forward_curve_id` - Market-context identifier of the floating-leg forward
+///   curve.
+/// * `float_spread_bp` - Floating-leg contractual spread in basis points,
+///   added to projected forward coupons.
+/// * `dirty_price_currency` - Whole-position dirty settlement price in bond
+///   currency; must be finite and strictly positive.
+///
+/// # Errors
+///
+/// Returns a validation error when the bond pays in kind, `dirty_price_currency`
+/// is non-positive or non-finite, or principal/schedule checks fail.
+pub fn asw_par_at_price_with_forward(
+    bond: &Bond,
+    market: &MarketContext,
+    as_of: Date,
+    forward_curve_id: &str,
+    float_spread_bp: f64,
+    dirty_price_currency: f64,
+) -> finstack_quant_core::Result<f64> {
+    let (_, terms) =
+        build_terms_for_forward(bond, market, as_of, forward_curve_id, float_spread_bp, None)?;
+    terms.par_spread(dirty_price_currency)
+}
+
+/// Compute buyer-side Par ASW using an explicit multi-curve [`AswSwapLegSpec`]
+/// (distinct swap discount curve, floating-leg schedule, and forward projection)
+/// at `dirty_price_currency` (VALUATIONS-BONDS-13 §2, §4–§5 & Decision #2 A1).
+///
+/// # Arguments
+///
+/// * `bond` - Bond whose entitled fixed coupons and principal repayments define
+///   the asset swap.
+/// * `market` - Market context containing the swap discount curve and any
+///   configured forward projection curve or historical fixings.
+/// * `as_of` - Valuation date used to derive settlement and select entitled
+///   cashflows.
+/// * `dirty_price_currency` - Whole-position dirty settlement price in bond
+///   currency; must be finite and strictly positive.
+/// * `spec` - Explicit swap discount curve and floating-leg schedule terms.
+///
+/// # Errors
+///
+/// Returns a validation error for PIK bonds, non-positive prices or face,
+/// invalid floating schedules, or missing market curves.
+pub fn asw_par_with_spec(
+    bond: &Bond,
+    market: &MarketContext,
+    as_of: Date,
+    dirty_price_currency: f64,
+    spec: &AswSwapLegSpec,
+) -> finstack_quant_core::Result<f64> {
+    let quote_ctx = QuoteDateContext::new(bond, market, as_of)?;
+    let _ = require_asw_principal(bond, market, as_of, quote_ctx.quote_date)?;
+    let terms = build_asset_swap_terms_with_spec(
+        bond,
+        market,
+        quote_ctx.quote_date,
+        as_of,
+        spec,
+        None,
+        None,
+    )?;
+    terms.par_spread(dirty_price_currency)
+}
+
+/// Compute buyer-side Market (Proceeds) ASW using an explicit multi-curve
+/// [`AswSwapLegSpec`] at `dirty_price_currency`
+/// (VALUATIONS-BONDS-13 §2, §4–§5 & Decision #2 B1).
+///
+/// # Arguments
+///
+/// * `bond` - Bond whose entitled fixed coupons and principal repayments define
+///   the asset swap.
+/// * `market` - Market context containing the swap discount curve and any
+///   configured forward projection curve or historical fixings.
+/// * `as_of` - Valuation date used to derive settlement and select entitled
+///   cashflows.
+/// * `dirty_price_currency` - Whole-position dirty settlement price in bond
+///   currency; must be finite and strictly positive.
+/// * `spec` - Explicit swap discount curve and floating-leg schedule terms.
+///
+/// # Errors
+///
+/// Returns a validation error for PIK bonds, non-positive prices or face,
+/// invalid floating schedules, or missing market curves.
+pub fn asw_market_with_spec(
+    bond: &Bond,
+    market: &MarketContext,
+    as_of: Date,
+    dirty_price_currency: f64,
+    spec: &AswSwapLegSpec,
+) -> finstack_quant_core::Result<f64> {
+    let quote_ctx = QuoteDateContext::new(bond, market, as_of)?;
+    let _ = require_asw_principal(bond, market, as_of, quote_ctx.quote_date)?;
+    let terms = build_asset_swap_terms_with_spec(
+        bond,
+        market,
+        quote_ctx.quote_date,
+        as_of,
+        spec,
+        None,
+        None,
+    )?;
+    terms.market_spread(dirty_price_currency)
 }
 
 /// Compute buyer-side Market (Proceeds) ASW using an explicit forward curve.
@@ -218,9 +341,11 @@ fn prepare_metric_terms(
 
 impl MetricCalculator for AssetSwapParCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
-        let workout = crate::bond::metrics::context_workout_path(context)?;
+        // VALUATIONS-BONDS-13 §3: do not implicitly select an automatic
+        // lowest-yield workout path for ASW; price to scheduled maturity
+        // unless an explicit fixed exit was elected.
         let bond: &Bond = context.instrument_as()?;
-        let (quote_ctx, terms) = prepare_metric_terms(context, bond, workout.as_ref())?;
+        let (quote_ctx, terms) = prepare_metric_terms(context, bond, None)?;
         let dirty_at_settlement = super::quote_date_dirty_target(bond, context, &quote_ctx)?;
         terms.par_spread(dirty_at_settlement)
     }
@@ -228,9 +353,11 @@ impl MetricCalculator for AssetSwapParCalculator {
 
 impl MetricCalculator for AssetSwapMarketCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
-        let workout = crate::bond::metrics::context_workout_path(context)?;
+        // VALUATIONS-BONDS-13 §3: do not implicitly select an automatic
+        // lowest-yield workout path for ASW; price to scheduled maturity
+        // unless an explicit fixed exit was elected.
         let bond: &Bond = context.instrument_as()?;
-        let (quote_ctx, terms) = prepare_metric_terms(context, bond, workout.as_ref())?;
+        let (quote_ctx, terms) = prepare_metric_terms(context, bond, None)?;
         let dirty_at_settlement = super::quote_date_dirty_target(bond, context, &quote_ctx)?;
         terms.market_spread(dirty_at_settlement)
     }
