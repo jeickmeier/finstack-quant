@@ -20,6 +20,17 @@ pub struct MarketConditions {
     pub refi_rate: f64,
 }
 
+/// Provenance identifying the versioned starter assumption profile used to
+/// construct a deal via [`StructuredCredit::new_standard`] (Record 01 item 4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StarterProfileProvenance {
+    /// Starter profile identifier resolved in the embedded assumption registry.
+    pub profile_id: String,
+    /// Schema version of the embedded assumption registry document.
+    pub schema_version: String,
+}
+
 /// Deal metadata (counterparties and identifiers).
 #[derive(Debug, Clone, Default, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -79,6 +90,14 @@ pub struct CreditModelConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub correlation_structure: Option<CorrelationStructure>,
 
+    /// Explicit annual mean-reversion speed `κ >= 0` for the systematic
+    /// stochastic factor (`0.0` = persistent single-draw factor across the
+    /// horizon). Required when running stochastic rate/default/recovery models
+    /// whose specification does not itself carry a mean-reversion speed
+    /// (Record 15 item 3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub factor_mean_reversion: Option<f64>,
+
     /// Optional roll-rate delinquency model with servicer advancing and loan
     /// modification. Asset and rep-line pools only: the default model then
     /// feeds the first delinquency bucket and only the roll out of the last
@@ -106,6 +125,7 @@ pub(crate) struct CreditModelDraft {
     pub(crate) stochastic_default_spec: Option<StochasticDefaultSpec>,
     pub(crate) stochastic_recovery_spec: Option<finstack_quant_models::correlation::RecoverySpec>,
     pub(crate) correlation_structure: Option<CorrelationStructure>,
+    pub(crate) factor_mean_reversion: Option<f64>,
     pub(crate) delinquency: Option<DelinquencyModel>,
     pub(crate) card: Option<CardPortfolioSpec>,
 }
@@ -120,6 +140,7 @@ impl From<CreditModelConfig> for CreditModelDraft {
             stochastic_default_spec: config.stochastic_default_spec,
             stochastic_recovery_spec: config.stochastic_recovery_spec,
             correlation_structure: config.correlation_structure,
+            factor_mean_reversion: config.factor_mean_reversion,
             delinquency: config.delinquency,
             card: config.card,
         }
@@ -152,6 +173,7 @@ impl CreditModelDraft {
                 stochastic_default_spec: self.stochastic_default_spec,
                 stochastic_recovery_spec: self.stochastic_recovery_spec,
                 correlation_structure: self.correlation_structure,
+                factor_mean_reversion: self.factor_mean_reversion,
                 delinquency: self.delinquency,
                 card: self.card,
             });
@@ -289,6 +311,35 @@ pub struct StructuredCredit {
     #[builder(default)]
     #[serde(default)]
     pub deal_metadata: Metadata,
+
+    /// Provenance of the versioned starter profile when constructed via
+    /// [`StructuredCredit::new_standard`] (Record 01 item 4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub starter_profile: Option<StarterProfileProvenance>,
+
+    /// Explicit valuation-date cashflow entitlement cut (Record 01 item 5):
+    /// when `true`, cashflows payable on `as_of` are included in PV and
+    /// repayment life; when `false`, only cashflows strictly after `as_of` are
+    /// included.
+    #[builder(default)]
+    #[serde(default)]
+    pub include_same_day_cashflows: bool,
+
+    /// Explicit `u64` Philox RNG seed for stochastic Monte Carlo pricing
+    /// (Record 01 item 6, Record 15 item 5). Either `stochastic_seed` or
+    /// `instrument_pricing_overrides.model_config.mc_seed_scenario` must be
+    /// supplied for stochastic pricing; implicit ID/date FNV seeding is
+    /// retired.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stochastic_seed: Option<u64>,
+
+    /// Explicitly request matched reference-path draw spread attribution for
+    /// pools containing stochastic revolvers (Record 16 items 5–6). When
+    /// `false`, `draw_spread_attribution` is omitted (`None`) and no
+    /// counterfactual waterfall replay is run.
+    #[builder(default)]
+    #[serde(default)]
+    pub compute_draw_spread_attribution: bool,
 
     /// Interest rate swaps settled through the waterfall: net receipts join
     /// interest proceeds, net payments rank as senior or junior fees. See
@@ -450,6 +501,15 @@ pub struct StructuredCredit {
     /// - the waterfall's `currency` must match the pool currency.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waterfall: Option<Waterfall>,
+
+    /// Explicit opt-in to anchor registry CS01 / BucketedCs01 at zero Z-spread
+    /// when no external price quote is supplied (Record 21 item 3). When
+    /// `false` (default), registry CS01 requires a price quote (`quoted_clean_price_pct`
+    /// or `quoted_dirty_price_currency`) so an anchor spread is never silently
+    /// assumed.
+    #[builder(default)]
+    #[serde(default)]
+    pub zero_z_spread_cs01: bool,
 }
 
 /// Setters for single fields of the staged [`CreditModelConfig`].
@@ -597,6 +657,7 @@ mod builder_credit_model_tests {
             stochastic_prepay_spec: None,
             stochastic_default_spec: None,
             stochastic_recovery_spec: None,
+            factor_mean_reversion: None,
             correlation_structure: None,
             delinquency: None,
             card: None,

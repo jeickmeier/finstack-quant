@@ -1,6 +1,8 @@
 //! Preparation and bucketing of contractual instrument schedules onto legal periods.
 
-use super::super::exercise::{ExerciseTerms, ExerciseWindow, worst_call_period};
+use super::super::exercise::{
+    ExerciseTerms, ExerciseWindow, FixedCouponSchedule, WorstCallParams, worst_call_period,
+};
 use super::super::state::{SimulationState, WRITEDOWN_DE_MINIMIS};
 use super::super::*;
 use super::types::{
@@ -24,8 +26,7 @@ use finstack_quant_core::money::Money;
 use finstack_quant_models::monte_carlo::process::cir::CirProcess;
 use finstack_quant_valuations_fixed_income::bond::CashflowSpec;
 use finstack_quant_valuations_fixed_income::revolving_credit::{
-    CreditSpreadProcessSpec, DEFAULT_CREDIT_SPREAD_IMPLIED_VOL, DEFAULT_UTIL_CREDIT_CORR,
-    DrawRepaySpec, McConfig, RevolvingCredit, StochasticUtilizationSpec, UtilizationProcess,
+    DrawRepaySpec, RevolvingCredit, StochasticUtilizationSpec, UtilizationProcess,
     build_credit_spread_params,
 };
 use rust_decimal::prelude::ToPrimitive;
@@ -118,9 +119,9 @@ impl PreparedInstrumentSchedules {
         })
     }
 
-    /// Whether any revolver has simulated draws to value against its path's
-    /// fair spread.
-    pub(crate) fn has_draw_option_cost(&self) -> bool {
+    /// Whether any revolver has simulated draws eligible for draw spread
+    /// attribution against each reference path's fair spread.
+    pub(crate) fn has_draw_spread_attribution(&self) -> bool {
         self.schedules
             .iter()
             .any(|s| s.revolver.as_ref().is_some_and(|r| r.utilization.is_some()))
@@ -194,14 +195,10 @@ impl PreparedInstrumentSchedules {
         }
     }
 
-    /// Verify the contractual draw calendar can be funded period by period,
-    /// so a deterministic run never silently caps a draw.
-    ///
-    /// # Arguments
-    ///
-    /// * `reserve` - Opening reserve balance.
-    /// * `target` - Reserve target that revolver repayments replenish toward.
-    /// * `period_dates` - Payment date of each legal period.
+    /// Verify the contractual draw calendar can be funded chronologically by
+    /// event date inside each period (Record 08 item 6): a draw occurring on an
+    /// earlier event date cannot be funded by a repayment occurring on a later
+    /// event date within the same payment period.
     pub(in super::super) fn check_deterministic_funding(
         &self,
         reserve: f64,
@@ -211,44 +208,73 @@ impl PreparedInstrumentSchedules {
         let mut reserve = reserve.max(0.0);
         let mut balances: Vec<_> = self.schedules.iter().map(|s| s.opening_balance).collect();
         for (k, pay_date) in period_dates.iter().enumerate() {
-            let mut requested = 0.0;
-            let mut collections = 0.0;
-            let mut repaid_draws = 0.0;
-            let mut revolver_repayments = 0.0;
-            let mut drawing: Vec<&str> = Vec::new();
-            for (schedule, balance) in self.schedules.iter().zip(&mut balances) {
+            // Collect dated principal events across all instruments in period k.
+            // Tuple: (date, is_draw_phase, inst_idx, draw_amt, repay_amt)
+            // On the same date, repayments settle before/alongside draws (`is_draw_phase = 0` vs `1`),
+            // whereas strictly later repayments cannot fund earlier draws.
+            let mut events: Vec<(Date, u8, usize, f64, f64)> = Vec::new();
+            for (inst_idx, schedule) in self.schedules.iter().enumerate() {
                 let Some(bucket) = schedule.periods.get(k) else {
                     continue;
                 };
-                if bucket.draw > 0.0 {
-                    drawing.push(schedule.id.as_str());
-                }
-                requested += bucket.draw;
-                // Only repayments of opening balances are available to
-                // finance draws. Same-period draw returns are available
-                // for replenishment after the draw has actually been funded.
-                let opening_repayment = bucket.repayment.min(*balance);
-                collections += opening_repayment;
-                repaid_draws += (bucket.repayment - opening_repayment).min(bucket.draw);
-                *balance = (*balance + bucket.draw + bucket.pik - bucket.repayment).max(0.0);
-                if schedule.kind == CollateralKind::Revolver {
-                    revolver_repayments += bucket.repayment;
+                if bucket.dated_principal_events.is_empty() {
+                    if bucket.repayment > 0.0 {
+                        events.push((*pay_date, 0, inst_idx, 0.0, bucket.repayment));
+                    }
+                    if bucket.draw > 0.0 {
+                        events.push((*pay_date, 1, inst_idx, bucket.draw, 0.0));
+                    }
+                } else {
+                    for &(date, draw, repay) in &bucket.dated_principal_events {
+                        if repay > 0.0 {
+                            events.push((date, 0, inst_idx, 0.0, repay));
+                        }
+                        if draw > 0.0 {
+                            events.push((date, 1, inst_idx, draw, 0.0));
+                        }
+                    }
                 }
             }
-            let available = reserve + collections;
-            if requested > available + WRITEDOWN_DE_MINIMIS {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "collateral draws of {requested:.2} on {pay_date} by [{}] exceed the reserve \
-                     account ({reserve:.2}) plus that period's principal collections \
-                     ({collections:.2}); fund the reserve or reduce the commitments",
-                    drawing.join(", ")
-                )));
+            events.sort_by_key(|&(date, phase, inst_idx, _, _)| (date, phase, inst_idx));
+
+            let mut collections = 0.0_f64;
+            let mut revolver_repayments = 0.0_f64;
+            let mut period_from_principal = 0.0_f64;
+            for (event_date, _phase, inst_idx, draw, repay) in events {
+                let schedule = &self.schedules[inst_idx];
+                if repay > 0.0 {
+                    let opening_repayment = repay.min(balances[inst_idx]);
+                    collections += opening_repayment;
+                    balances[inst_idx] = (balances[inst_idx] - repay).max(0.0);
+                    if schedule.kind == CollateralKind::Revolver {
+                        revolver_repayments += repay;
+                    }
+                }
+                if draw > 0.0 {
+                    let available = reserve + (collections - period_from_principal).max(0.0);
+                    if draw > available + WRITEDOWN_DE_MINIMIS {
+                        return Err(finstack_quant_core::Error::Validation(format!(
+                            "collateral draw of {draw:.2} on {event_date} by [{}] exceeds the \
+                             reserve account ({reserve:.2}) plus principal collections available \
+                             as of that event date ({:.2}); fund the reserve or reduce the commitments",
+                            schedule.id,
+                            (collections - period_from_principal).max(0.0),
+                        )));
+                    }
+                    let from_reserve = draw.min(reserve);
+                    reserve -= from_reserve;
+                    let from_principal = draw - from_reserve;
+                    period_from_principal += from_principal;
+                    balances[inst_idx] += draw;
+                }
             }
-            let from_reserve = requested.min(reserve);
-            reserve -= from_reserve;
-            let from_principal = requested - from_reserve;
+            for (inst_idx, schedule) in self.schedules.iter().enumerate() {
+                if let Some(bucket) = schedule.periods.get(k) {
+                    balances[inst_idx] += bucket.pik;
+                }
+            }
             if let Some(target) = target {
-                let room = (collections + repaid_draws - from_principal).max(0.0);
+                let room = (collections - period_from_principal).max(0.0);
                 let top_up = revolver_repayments
                     .min(room)
                     .min((target - reserve).max(0.0));
@@ -347,7 +373,7 @@ fn build_schedule(
     };
     let fixed_coupon = match (held, held.loan_rate()) {
         (CollateralInstrument::Bond(bond), _) => fixed_coupon_of(&bond.cashflow_spec)?,
-        (_, Some(RateSpec::Fixed { rate })) => Some(rate.as_f64()),
+        (_, Some(RateSpec::Fixed { rate })) => Some(FixedCouponSchedule::Constant(rate.as_f64())),
         (_, _) => None,
     };
     let call_policy = collateral.call_policy_for(&id);
@@ -358,6 +384,27 @@ fn build_schedule(
                 "call policy 'worst' requires a quoted clean price on instrument '{id}'"
             ))
         })?;
+        let accrued = match held {
+            CollateralInstrument::Bond(bond) => {
+                finstack_quant_cashflows::accrual::accrued_interest(
+                    &schedule,
+                    as_of,
+                    bond.notional.currency(),
+                    &[],
+                )?
+                .amount()
+            }
+            CollateralInstrument::TermLoan(loan) => {
+                finstack_quant_cashflows::accrual::accrued_interest(
+                    &schedule,
+                    as_of,
+                    loan.notional_limit.currency(),
+                    &[],
+                )?
+                .amount()
+            }
+            CollateralInstrument::Revolver(_) => 0.0,
+        };
         let mut cash_by_period = Vec::with_capacity(periods.len());
         let mut balance_by_period = Vec::with_capacity(periods.len());
         let mut running = opening_balance;
@@ -366,15 +413,16 @@ fn build_schedule(
             running = (running - bucket.repayment + bucket.draw + bucket.pik).max(0.0);
             balance_by_period.push(running);
         }
-        worst_call_period(
+        worst_call_period(WorstCallParams {
             as_of,
             price,
+            accrued,
             opening_balance,
             period_dates,
-            &cash_by_period,
-            &balance_by_period,
-            &calls,
-        )?
+            cash_by_period: &cash_by_period,
+            balance_by_period: &balance_by_period,
+            calls: &calls,
+        })?
     } else {
         None
     };
@@ -454,10 +502,9 @@ fn build_schedule(
     })
 }
 
-/// Utilization and spread process terms of a stochastic revolver, mirroring
-/// the standalone facility pricer's configuration (including its synthesized
-/// market-anchored spread and utilization–credit correlation when the
-/// facility carries a hazard curve but no explicit `McConfig`).
+/// Utilization and spread process terms of a stochastic revolver (Record 16
+/// item 1). Requires explicit `spec.mc_config` and explicit `util_credit_corr`
+/// without synthesized defaults or `correlation_matrix[0][2]` extraction.
 fn utilization_terms(
     facility: &RevolvingCredit,
     spec: &StochasticUtilizationSpec,
@@ -471,31 +518,18 @@ fn utilization_terms(
         spread_sensitivity,
     } = &spec.utilization_process;
     let anchor = as_of.max(facility.issue_date);
-    let synthesized;
-    let mc_config: &McConfig = match &spec.mc_config {
-        Some(config) => config,
-        None => {
-            let (credit_spread_process, util_credit_corr) = match &facility.credit_curve_id {
-                Some(hazard_id) => (
-                    CreditSpreadProcessSpec::MarketAnchored {
-                        credit_curve_id: hazard_id.clone(),
-                        kappa: 0.1,
-                        implied_vol: DEFAULT_CREDIT_SPREAD_IMPLIED_VOL,
-                        tenor_years: None,
-                    },
-                    Some(DEFAULT_UTIL_CREDIT_CORR),
-                ),
-                None => (CreditSpreadProcessSpec::Constant(0.0), None),
-            };
-            synthesized = McConfig {
-                correlation_matrix: None,
-                credit_spread_process,
-                interest_rate_process: None,
-                util_credit_corr,
-            };
-            &synthesized
-        }
-    };
+    let mc_config = spec.mc_config.as_ref().ok_or_else(|| {
+        finstack_quant_core::Error::Validation(format!(
+            "stochastic revolver '{}' requires explicit mc_config (synthesized defaults are retired under Record 16 item 1)",
+            facility.id.as_str()
+        ))
+    })?;
+    if mc_config.correlation_matrix.is_some() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "stochastic revolver '{}' must specify util_credit_corr directly rather than correlation_matrix (Record 16 item 1)",
+            facility.id.as_str()
+        )));
+    }
     let params = build_credit_spread_params(mc_config, facility, context, anchor)?;
     let spread = match params.cir {
         Some(cir) => SpreadTerms::Cir {
@@ -509,12 +543,8 @@ fn utilization_terms(
             "spread-linked utilization requires a positive opening spread".into(),
         ));
     }
-    let util_credit_corr = mc_config
-        .correlation_matrix
-        .map(|m| m[0][2])
-        .or(mc_config.util_credit_corr)
-        .unwrap_or(0.0);
-    if !(-1.0..=1.0).contains(&util_credit_corr) {
+    let util_credit_corr = mc_config.util_credit_corr.unwrap_or(0.0);
+    if !util_credit_corr.is_finite() || !(-1.0..=1.0).contains(&util_credit_corr) {
         return Err(finstack_quant_core::Error::Validation(
             "invalid utilization-credit correlation".into(),
         ));
@@ -552,8 +582,9 @@ fn accrual_basis(cf: &CashFlow) -> f64 {
     }
 }
 
-/// Bucket a schedule's future flows by legal period `(pay_{k-1}, pay_k]`,
-/// with flows after the last payment date landing in the last bucket.
+/// Bucket a schedule's future flows by legal period `(pay_{k-1}, pay_k]`.
+/// Flows dated strictly after the deal's final payment date are NOT
+/// automatically accelerated into the last bucket (Record 08 item 2).
 fn bucket_flows(
     schedule: &CashFlowSchedule,
     as_of: Date,
@@ -569,10 +600,11 @@ fn bucket_flows(
         if cf.get_date() <= as_of {
             continue;
         }
-        let k = period_dates
-            .iter()
-            .position(|pay| *pay >= cf.get_date())
-            .unwrap_or(period_dates.len() - 1);
+        // Do not accelerate post-legal-final collateral cashflows into the
+        // deal's last payment period (Record 08 item 2).
+        let Some(k) = period_dates.iter().position(|pay| *pay >= cf.get_date()) else {
+            continue;
+        };
         let bucket = &mut periods[k];
         let amount = cf.get_amount().amount();
         match cf.get_kind() {
@@ -657,8 +689,14 @@ fn bucket_flows(
             | CFKind::RevolvingRepayment => {
                 if amount < 0.0 {
                     bucket.draw += -amount;
+                    bucket
+                        .dated_principal_events
+                        .push((cf.get_date(), -amount, 0.0));
                 } else {
                     bucket.repayment += amount;
+                    bucket
+                        .dated_principal_events
+                        .push((cf.get_date(), 0.0, amount));
                 }
             }
             CFKind::Pik => bucket.pik += pik_delta(cf)?,
@@ -668,22 +706,31 @@ fn bucket_flows(
     Ok(periods)
 }
 
-fn fixed_coupon_of(spec: &CashflowSpec) -> Result<Option<f64>> {
-    let decimal = match spec {
-        CashflowSpec::Fixed(fixed) => Some(fixed.rate),
-        CashflowSpec::StepUp(step_up) => Some(step_up.initial_rate),
-        CashflowSpec::Floating(_) => None,
-        CashflowSpec::Amortizing { base, .. } => return fixed_coupon_of(base),
-    };
-    decimal
-        .map(|d| {
-            d.to_f64().ok_or_else(|| {
-                finstack_quant_core::Error::Validation(format!(
-                    "coupon {d} cannot be represented as f64"
-                ))
-            })
+fn fixed_coupon_of(spec: &CashflowSpec) -> Result<Option<FixedCouponSchedule>> {
+    let to_f64 = |d: rust_decimal::Decimal| -> Result<f64> {
+        d.to_f64().ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "coupon {d} cannot be represented as f64"
+            ))
         })
-        .transpose()
+    };
+    match spec {
+        CashflowSpec::Fixed(fixed) => Ok(Some(FixedCouponSchedule::Constant(to_f64(fixed.rate)?))),
+        CashflowSpec::StepUp(step_up) => {
+            let initial_rate = to_f64(step_up.initial_rate)?;
+            let mut steps = Vec::with_capacity(step_up.step_schedule.len());
+            for &(date, rate) in &step_up.step_schedule {
+                steps.push((date, to_f64(rate)?));
+            }
+            steps.sort_by_key(|(date, _)| *date);
+            Ok(Some(FixedCouponSchedule::StepUp {
+                initial_rate,
+                steps,
+            }))
+        }
+        CashflowSpec::Floating(_) => Ok(None),
+        CashflowSpec::Amortizing { base, .. } => fixed_coupon_of(base),
+    }
 }
 
 fn floating_terms(spec: &CashflowSpec) -> Option<&FloatingRateSpec> {

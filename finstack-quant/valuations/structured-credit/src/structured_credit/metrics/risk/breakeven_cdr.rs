@@ -1,149 +1,209 @@
 //! Break-even CDR (break-even constant default rate) for structured-credit
-//! tranches.
+//! tranches (Record 21 item 6).
 //!
-//! The break-even CDR is the smallest constant annual default rate at which a
-//! tranche first takes a principal writedown, holding the deal's prepayment and
-//! recovery assumptions fixed. It is the standard credit-underwriting measure of
-//! how much collateral default a tranche can absorb before incurring a loss.
-//!
-//! Tranche writedown is monotonic non-decreasing in CDR, so the crossing is
-//! located by bisection on a single deterministic re-projection of the tranche
-//! cashflows per CDR.
-//!
-//! # Assumption
-//!
-//! The bisection assumes writedown is monotone in CDR. This holds for ordinary
-//! sequential/pro-rata structures. It can be violated by turbo or excess-spread
-//! mechanisms where a higher CDR diverts more cash to de-lever a tranche and so
-//! *reduces* its writedown over part of the range; for such deals the bisection
-//! returns one crossing of a possibly non-monotone curve and should be treated
-//! as indicative.
+//! Applies a constant annual CDR to deal-fallback exposures while preserving
+//! authoritative asset overrides, measures incremental post-cut tranche
+//! principal credit loss (strictly above an explicit native-currency `Money`
+//! threshold), and bisects on an explicit authored CDR interval `[min_cdr, max_cdr]`
+//! within an explicit coordinate tolerance and iteration budget.
 
 use crate::structured_credit::StructuredCredit;
 use finstack_quant_cashflows::builder::DefaultModelSpec;
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::instruments::Instrument;
+use serde::{Deserialize, Serialize};
 
-/// Upper bound of the CDR search (100% annual default rate).
-const MAX_CDR: f64 = 1.0;
+/// Explicit configuration for a tranche break-even CDR solve (Record 21 item 6).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BreakevenCdrConfig {
+    /// Native-currency incremental post-cut principal credit-loss threshold.
+    /// Breach occurs when incremental writedown is strictly greater than this
+    /// amount.
+    pub loss_threshold: Money,
+    /// Lower bound of the searched annual decimal CDR interval (in `[0, 1]`).
+    pub min_cdr: f64,
+    /// Upper bound of the searched annual decimal CDR interval (in `(min_cdr, 1]`).
+    pub max_cdr: f64,
+    /// Positive stopping width on the annual decimal CDR bracket (`hi - lo <= tolerance`).
+    pub tolerance: f64,
+    /// Maximum number of bisection steps permitted.
+    pub max_iterations: usize,
+}
 
-/// Bisection tolerance on the CDR axis (1e-5 = 0.1 bp of CDR).
-const CDR_TOL: f64 = 1e-5;
-
-/// Writedown treated as the first dollar of principal loss, as a FRACTION of
-/// the tranche's original balance.
-///
-/// This was an absolute `1.0` in currency units, which means different
-/// things at different scales — noise on a ¥10bn tranche, and material on a
-/// $2m equity strip, where 1.0 of writedown is a real impairment the search
-/// should detect. One basis point of the tranche's own face is scale-free and
-/// carries the same economic meaning everywhere.
-const WRITEDOWN_EPS_FRACTION: f64 = 1e-4;
+impl BreakevenCdrConfig {
+    /// Validate the break-even CDR search configuration against the deal currency.
+    ///
+    /// # Arguments
+    ///
+    /// * `expected_currency` - Native currency of the target tranche.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Error::CurrencyMismatch` if `loss_threshold` currency differs,
+    /// or `Error::Validation` when bounds, threshold, tolerance, or iteration
+    /// budget violate their domain.
+    pub fn validate(
+        &self,
+        expected_currency: finstack_quant_core::currency::Currency,
+    ) -> Result<()> {
+        if self.loss_threshold.currency() != expected_currency {
+            return Err(finstack_quant_core::Error::CurrencyMismatch {
+                expected: expected_currency,
+                actual: self.loss_threshold.currency(),
+            });
+        }
+        if !self.loss_threshold.amount().is_finite() || self.loss_threshold.amount() < 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "breakeven CDR loss_threshold ({}) must be finite and non-negative",
+                self.loss_threshold.amount()
+            )));
+        }
+        if !self.min_cdr.is_finite()
+            || !self.max_cdr.is_finite()
+            || self.min_cdr < 0.0
+            || self.max_cdr > 1.0
+            || self.min_cdr >= self.max_cdr
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "breakeven CDR interval [{}, {}] must satisfy 0 <= min_cdr < max_cdr <= 1",
+                self.min_cdr, self.max_cdr
+            )));
+        }
+        if !self.tolerance.is_finite() || self.tolerance <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "breakeven CDR tolerance ({}) must be finite and positive",
+                self.tolerance
+            )));
+        }
+        if self.max_iterations == 0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "breakeven CDR max_iterations must be positive".into(),
+            ));
+        }
+        Ok(())
+    }
+}
 
 /// Typed outcome of a tranche break-even constant default rate (CDR) solve.
-#[derive(
-    Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
 pub enum BreakevenCdrOutcome {
-    /// Interior crossing in decimal annual default rate (`0.0 < cdr <= 1.0`).
+    /// Interior crossing bracketed within `[safe_cdr, breached_cdr]`.
     Cdr {
-        /// Break-even constant annual default rate in decimal (e.g. `0.167` = 16.7%).
+        /// Breached upper endpoint (`breached_cdr`) in annual decimal CDR.
         cdr: f64,
+        /// Highest probed safe CDR where loss `<= loss_threshold`.
+        safe_cdr: f64,
+        /// Lowest probed breached CDR where loss `> loss_threshold`.
+        breached_cdr: f64,
     },
     /// Tranche incurred no principal writedown above threshold through `upper_bound`.
     LossRemoteAbove {
         /// Upper bound of the searched annual default rate range (decimal).
         upper_bound: f64,
     },
-    /// Tranche already exceeds the writedown threshold at zero defaults.
-    AlreadyImpaired,
+    /// Tranche already exceeds `loss_threshold` at `lower_bound`.
+    AlreadyImpaired {
+        /// Lower bound of the searched annual default rate range (decimal).
+        lower_bound: f64,
+    },
 }
 
 impl BreakevenCdrOutcome {
-    /// Return the interior break-even CDR when a crossing was bracketed.
+    /// Return the breached upper endpoint when a crossing was bracketed.
     #[must_use]
     pub const fn as_cdr(&self) -> Option<f64> {
         match self {
-            Self::Cdr { cdr } => Some(*cdr),
-            Self::LossRemoteAbove { .. } | Self::AlreadyImpaired => None,
+            Self::Cdr { cdr, .. } => Some(*cdr),
+            Self::LossRemoteAbove { .. } | Self::AlreadyImpaired { .. } => None,
         }
     }
 }
 
-/// Calculate the break-even CDR for a tranche.
+/// Calculate the break-even CDR for a tranche under an explicit
+/// [`BreakevenCdrConfig`].
 ///
 /// # Arguments
 ///
 /// * `deal` - The structured-credit deal owning the tranche.
 /// * `tranche_id` - Identifier of the tranche to solve for.
 /// * `market` - Market context for cashflow projection.
-/// * `as_of` - Valuation date used to project the tranche waterfall at each
-///   probed constant-default-rate assumption.
+/// * `as_of` - Valuation date cut; only incremental post-cut writedowns
+///   (`date >= as_of`) are counted against `config.loss_threshold`.
+/// * `config` - Explicit loss threshold, CDR interval, tolerance, and iteration
+///   budget.
 ///
 /// # Returns
 ///
-/// A [`BreakevenCdrOutcome`] distinguishing an interior break-even crossing
-/// (`Cdr`), a tranche that remains loss-remote across `[0, 1.0]`
-/// (`LossRemoteAbove`), and a tranche already impaired at zero defaults
-/// (`AlreadyImpaired`).
+/// A [`BreakevenCdrOutcome`] distinguishing a bracketed crossing (`Cdr` with
+/// both `safe_cdr` and `breached_cdr`), no breach up to `config.max_cdr`
+/// (`LossRemoteAbove`), and breach already at `config.min_cdr` (`AlreadyImpaired`).
 ///
 /// # Errors
 ///
-/// Returns an error if the tranche cashflows cannot be projected for a probed
-/// CDR.
+/// Returns an error if the deal or configuration fails validation, the tranche
+/// is missing, or cashflow projection fails at any probed CDR.
 pub fn tranche_breakeven_cdr(
     deal: &StructuredCredit,
     tranche_id: &str,
     market: &MarketContext,
     as_of: Date,
+    config: &BreakevenCdrConfig,
 ) -> Result<BreakevenCdrOutcome> {
     deal.validate_for_pricing()?;
     let deal = deal.resolved_for_pricing()?;
-
-    // Scale the "first dollar of loss" threshold to this tranche.
-    let original_balance = deal
+    let currency = deal
         .tranches
         .require(tranche_id)?
         .original_balance
-        .amount()
-        .abs();
-    // A zero-face tranche has no meaningful relative threshold; fall back to a
-    // currency unit so the search still terminates.
-    let writedown_eps = (original_balance * WRITEDOWN_EPS_FRACTION).max(1e-9);
+        .currency();
+    config.validate(currency)?;
 
+    let threshold = config.loss_threshold.amount();
     let writedown = |cdr: f64| -> Result<f64> {
         let mut bumped = deal.clone();
         bumped.credit_model.default_spec = DefaultModelSpec::constant_cdr(cdr)?;
-        Ok((bumped)
-            .tranche_cashflows(tranche_id, market, as_of)?
-            .total_writedown
-            .amount())
+        let flows = bumped.tranche_cashflows(tranche_id, market, as_of)?;
+        // Measure incremental post-cut credit writedowns on the accepted ledger.
+        let post_cut: f64 = flows
+            .writedown_flows
+            .iter()
+            .filter(|(date, _)| *date >= as_of)
+            .map(|(_, amt)| amt.amount())
+            .sum();
+        Ok(post_cut)
     };
 
-    // Loss-remote within the search range.
-    if writedown(MAX_CDR)? <= writedown_eps {
-        return Ok(BreakevenCdrOutcome::LossRemoteAbove {
-            upper_bound: MAX_CDR,
+    if writedown(config.min_cdr)? > threshold {
+        return Ok(BreakevenCdrOutcome::AlreadyImpaired {
+            lower_bound: config.min_cdr,
         });
     }
-    // Already impaired at zero defaults (e.g. pre-existing losses).
-    if writedown(0.0)? > writedown_eps {
-        return Ok(BreakevenCdrOutcome::AlreadyImpaired);
+    if writedown(config.max_cdr)? <= threshold {
+        return Ok(BreakevenCdrOutcome::LossRemoteAbove {
+            upper_bound: config.max_cdr,
+        });
     }
 
-    // Writedown is monotonic non-decreasing in CDR; bisect the crossing.
-    let mut lo = 0.0_f64;
-    let mut hi = MAX_CDR;
-    while hi - lo > CDR_TOL {
+    let mut lo = config.min_cdr;
+    let mut hi = config.max_cdr;
+    let mut iterations = 0usize;
+    while hi - lo > config.tolerance && iterations < config.max_iterations {
         let mid = 0.5 * (lo + hi);
-        if writedown(mid)? > writedown_eps {
+        if writedown(mid)? > threshold {
             hi = mid;
         } else {
             lo = mid;
         }
+        iterations += 1;
     }
-    Ok(BreakevenCdrOutcome::Cdr { cdr: hi })
+    Ok(BreakevenCdrOutcome::Cdr {
+        cdr: hi,
+        safe_cdr: lo,
+        breached_cdr: hi,
+    })
 }

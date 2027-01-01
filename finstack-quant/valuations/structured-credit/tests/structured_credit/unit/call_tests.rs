@@ -90,6 +90,7 @@ fn clo(cpr: f64) -> StructuredCredit {
                 forward_curve_id: None,
                 reset_lag_days: None,
                 all_in_floor_bp: None,
+                day_count: finstack_quant_core::dates::DayCount::Act360,
             },
         ),
     });
@@ -148,6 +149,9 @@ fn clo(cpr: f64) -> StructuredCredit {
         PrepaymentModelSpec::constant_cpr(cpr).expect("valid model");
     deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
     deal.credit_model.recovery_spec = RecoveryModelSpec::constant(0.4, 0).expect("valid model");
+    deal.credit_model.factor_mean_reversion = Some(0.0);
+    deal.stochastic_seed = Some(42);
+    deal.liquidation_price_pct = Some(100.0);
     deal
 }
 
@@ -271,8 +275,10 @@ fn tranche_call_truncates_only_the_named_class() {
     let a = metrics(&refinanced, "A");
     let b_wal_to_call = b.wal_to_call.expect("B is priced to its call");
     assert!(b_wal_to_call < b.wal.expect("positive repayments"));
-    // Single principal receipt on January 4, 2027, 1099 ACT/365F days.
-    assert!((b_wal_to_call - 3.010_958_904_109_589).abs() < 1e-12);
+    // Record 20 item 4: hypothetical tranche call truncates at the exact
+    // authored call.date (2027-01-01, 1096 ACT/365F days = 3.0027397260273973y)
+    // without snapping forward to the next payment date (2027-01-04).
+    assert!((b_wal_to_call - 3.002_739_726_027_397_3).abs() < 1e-12);
     assert_eq!(b.wal, metrics(&base, "B").wal);
     assert_eq!(a.wal_to_call, None);
     assert_eq!(a.z_spread_to_call_bp, None);
@@ -293,8 +299,15 @@ fn cleanup_call_needs_liquidation_proceeds_to_cover_the_notes() {
         deal
     };
 
-    let at_par = simulate(&cleanup(None, 0.0));
-    let with_reserve = simulate(&cleanup(None, 5_000_000.0));
+    // Record 14 item 4: omitting liquidation_price_pct on a cleanup call with
+    // remaining collateral returns a validation error (no implicit 100% par).
+    assert!(
+        cleanup(None, 0.0)
+            .run_simulation(&market_with_curves(close()), close())
+            .is_err()
+    );
+    let at_par = simulate(&cleanup(Some(100.0), 0.0));
+    let with_reserve = simulate(&cleanup(Some(100.0), 5_000_000.0));
     let at_half = simulate(&cleanup(Some(50.0), 0.0));
 
     // Offline ACT/360 cash projection. At the first eligible payment
@@ -374,7 +387,12 @@ fn capture_cleanup_records_the_evaluated_choice_and_only_exercised_redemptions()
     // on NYSE Following dates at 3% continuous ACT/360. The 50% case
     // carries the retained coupon forward until exercise in quarter 18.
     for (price, accepted, proceeds, pv) in [
-        (None, true, 26_501_522.173_763_383, 110_417_887.131_905_69),
+        (
+            Some(100.0),
+            true,
+            26_501_522.173_763_383,
+            110_417_887.131_905_69,
+        ),
         (
             Some(50.0),
             false,

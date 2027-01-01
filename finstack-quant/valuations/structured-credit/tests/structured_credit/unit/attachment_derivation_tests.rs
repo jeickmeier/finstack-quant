@@ -341,10 +341,8 @@ fn derived_structure_prices_like_the_declared_one() {
         deal.credit_model.stochastic_default_spec = Some(
             finstack_quant_models::credit::pool::StochasticDefaultSpec::gaussian_copula(0.02, 0.20),
         );
-        deal.credit_model.correlation_structure = Some(
-            finstack_quant_models::credit::pool::CorrelationStructure::flat(0.20)
-                .expect("valid correlation"),
-        );
+        deal.credit_model.factor_mean_reversion = Some(0.0);
+        deal.stochastic_seed = Some(42);
     };
     let mut declared_deal = deal(declared_structure);
     configure_stochastic(&mut declared_deal);
@@ -389,10 +387,13 @@ fn derived_structure_prices_like_the_declared_one() {
 /// declared thicknesses, so only the continuity rule separates the two cases.
 #[test]
 fn continuity_rule_rejects_a_gap_of_one_ten_millionth_of_a_point() {
+    // Record 02 item 6: authored attachment/detachment thickness must match
+    // exact balance shares (retiring the 0.5% tolerance); a 1e-4 point mismatch
+    // is rejected.
     let error = TrancheStructure::new(vec![
         declared(
             "A",
-            40.000_000_1,
+            40.000_1,
             100.0,
             TrancheSeniority::Senior,
             60_000_000.0,
@@ -400,12 +401,12 @@ fn continuity_rule_rejects_a_gap_of_one_ten_millionth_of_a_point() {
         ),
         declared("E", 0.0, 40.0, TrancheSeniority::Equity, 40_000_000.0, 0.0),
     ])
-    .expect_err("a 1e-7 point gap is discontinuous");
+    .expect_err("a thickness mismatch beyond exact balance share is rejected");
     assert!(
         matches!(error, finstack_quant_core::Error::Validation(_)),
         "{error:?}"
     );
-    assert!(error.to_string().contains("does not continue"), "{error}");
+    assert!(error.to_string().contains("balance shares"), "{error}");
 
     let structure = TrancheStructure::new(vec![
         declared(
@@ -440,7 +441,7 @@ fn senior_first_validation_rejects_gaps_and_overlaps_at_construction_and_pricing
             declared("E", 0.0, 40.0, TrancheSeniority::Equity, 40_000_000.0, 0.0),
         ])
         .expect_err("discontinuous structure");
-        assert!(error.to_string().contains("does not continue"), "{error}");
+        assert!(error.to_string().contains("balance shares"), "{error}");
 
         let structure = TrancheStructure::new(vec![
             note("A", TrancheSeniority::Senior, 60_000_000.0, 0.05),
@@ -448,6 +449,8 @@ fn senior_first_validation_rejects_gaps_and_overlaps_at_construction_and_pricing
         ])
         .expect("valid structure");
         let mut changed = deal(structure);
+        changed.credit_model.factor_mean_reversion = Some(0.0);
+        changed.stochastic_seed = Some(42);
         changed
             .instrument_pricing_overrides
             .model_config
@@ -462,10 +465,6 @@ fn senior_first_validation_rejects_gaps_and_overlaps_at_construction_and_pricing
         changed.credit_model.stochastic_default_spec = Some(
             finstack_quant_models::credit::pool::StochasticDefaultSpec::gaussian_copula(0.02, 0.20),
         );
-        changed.credit_model.correlation_structure = Some(
-            finstack_quant_models::credit::pool::CorrelationStructure::flat(0.20)
-                .expect("valid correlation"),
-        );
         changed.tranches.tranches[0].attach_pct = Some(attachment);
         let error = changed
             .price_stochastic_with_mode(
@@ -478,6 +477,6 @@ fn senior_first_validation_rejects_gaps_and_overlaps_at_construction_and_pricing
                 None,
             )
             .expect_err("recheck edited structure");
-        assert!(error.to_string().contains("does not continue"), "{error}");
+        assert!(error.to_string().contains("balance-derived"), "{error}");
     }
 }

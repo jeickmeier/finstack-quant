@@ -181,8 +181,9 @@ pub struct AssetBackedFacility {
     pub borrowing_base_rules: BorrowingBaseRules,
     /// Total commitment in the collateral currency.
     pub commitment: Money,
-    /// Amount drawn at closing, in the collateral currency; at most the
-    /// commitment and strictly below the collateral balance.
+    /// Amount drawn at closing, in the collateral currency; non-negative and
+    /// at most the commitment. Zero drawn principal is admitted against a
+    /// live positive commitment.
     pub drawn: Money,
     /// Facility coupon: a fixed all-in rate (decimal) or a floating index
     /// plus spread.
@@ -239,9 +240,18 @@ pub struct AssetBackedFacility {
     #[builder(default)]
     #[serde(default)]
     pub readvance_to_borrowing_base: bool,
+    /// Optional explicit reinvestment window while the facility revolves.
+    /// No reinvestment is synthesized implicitly from collateral type.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reinvestment: Option<crate::structured_credit::ReinvestmentPeriod>,
+    /// Optional explicit retained residual capital basis for residual IRR
+    /// reporting when distinct from `collateral − drawn`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub residual_capital: Option<Money>,
     /// Price the collateral realizes when the term-out ends and the
     /// remaining collateral is liquidated to repay the facility, as a percent
-    /// of par (`None` = par).
+    /// of par. Required whenever a term-out or early repayment liquidation
+    /// applies; automatic par liquidation is not assumed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub liquidation_price_pct: Option<f64>,
     /// Discount curve for the facility and residual cashflows.
@@ -388,6 +398,7 @@ impl AssetBackedFacility {
             .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
             .calendar_id("nyse".into())
             .term_out(TermOutSpec { months: 24 })
+            .liquidation_price_pct(100.0)
             .discount_curve_id(CurveId::new("USD-OIS".to_string()))
             .credit_model(deal.credit_model)
             .build()?;
@@ -450,14 +461,45 @@ impl AssetBackedFacility {
         })
     }
 
+    /// Borrowing-base cushion `(borrowing_base − drawn) / borrowing_base` in
+    /// percent, or `None` when the borrowing base is zero.
+    ///
+    /// # Errors
+    ///
+    /// Returns the borrowing-base evaluation error when the rules or
+    /// collateral fail validation.
+    pub fn borrowing_base_cushion(&self) -> finstack_quant_core::Result<Option<f64>> {
+        let base = self.borrowing_base()?.borrowing_base.amount();
+        if base <= 0.0 {
+            return Ok(None);
+        }
+        Ok(Some((base - self.drawn.amount()) / base * 100.0))
+    }
+
+    /// Advance-rate utilization `drawn / borrowing_base` as a decimal, or
+    /// `None` when the borrowing base is zero.
+    ///
+    /// # Errors
+    ///
+    /// Returns the borrowing-base evaluation error when the rules or
+    /// collateral fail validation.
+    pub fn advance_rate_utilization(&self) -> finstack_quant_core::Result<Option<f64>> {
+        let base = self.borrowing_base()?.borrowing_base.amount();
+        if base <= 0.0 {
+            return Ok(None);
+        }
+        Ok(Some(self.drawn.amount() / base))
+    }
+
     /// Validate amounts, rates, dates and the borrowing-base rules.
     ///
     /// # Errors
     ///
     /// Returns `Error::Validation` describing the first violated invariant:
-    /// commitment/drawn ordering and currency, drawn not below the collateral
-    /// balance, non-finite or negative rates, unordered dates, a zero
-    /// frequency or term-out, or malformed rules.
+    /// commitment/drawn ordering and currency, non-positive commitment,
+    /// non-finite or negative rates, unordered dates, a zero frequency or
+    /// term-out, duplicate trigger roles, missing term-out liquidation price,
+    /// or malformed rules.
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
         let invalid = |msg: String| finstack_quant_core::Error::Validation(msg);
         let currency = self.collateral.get_currency();
@@ -471,20 +513,32 @@ impl AssetBackedFacility {
                 },
             });
         }
-        if self.drawn.amount() <= 0.0 || self.drawn.amount() > self.commitment.amount() {
+        if self.commitment.amount() <= 0.0 {
             return Err(invalid(format!(
-                "drawn ({}) must be positive and at most the commitment ({})",
+                "commitment ({}) must be positive",
+                self.commitment.amount()
+            )));
+        }
+        if self.drawn.amount() < 0.0 || self.drawn.amount() > self.commitment.amount() {
+            return Err(invalid(format!(
+                "drawn ({}) must be non-negative and at most the commitment ({})",
                 self.drawn.amount(),
                 self.commitment.amount()
             )));
         }
-        let collateral = self.collateral.total_balance()?.amount();
-        if self.drawn.amount() >= collateral {
-            return Err(invalid(format!(
-                "drawn ({}) must be below the collateral balance ({}) so a residual class exists",
-                self.drawn.amount(),
-                collateral
-            )));
+        if let Some(capital) = self.residual_capital {
+            if capital.currency() != currency {
+                return Err(finstack_quant_core::Error::CurrencyMismatch {
+                    expected: currency,
+                    actual: capital.currency(),
+                });
+            }
+            if capital.amount() <= 0.0 {
+                return Err(invalid(format!(
+                    "residual_capital ({}) must be positive when supplied",
+                    capital.amount()
+                )));
+            }
         }
         match &self.rate {
             RateSpec::Fixed { rate } => {
@@ -523,16 +577,27 @@ impl AssetBackedFacility {
                 "liquidation_price_pct ({price}) must be a finite positive percent of par"
             )));
         }
+        let repayment_date = self.repayment_date()?;
+        if (repayment_date < self.maturity || self.term_out.is_some())
+            && self.liquidation_price_pct.is_none()
+        {
+            return Err(invalid(
+                "term-out or early-repayment liquidation requires an explicit \
+                 liquidation_price_pct; automatic liquidation at par is not assumed"
+                    .to_string(),
+            ));
+        }
         // Instrument collateral cannot take reinvestment (schedule-driven
         // instruments cannot absorb principal), so a draw's cash would join
         // principal proceeds and repay the note in the period it funds.
         if self.collateral.instruments.is_some()
-            && (!self.draws.is_empty() || self.readvance_to_borrowing_base)
+            && (!self.draws.is_empty()
+                || self.readvance_to_borrowing_base
+                || self.reinvestment.is_some())
         {
             return Err(invalid(
-                "draws and readvance_to_borrowing_base need asset or rep-line collateral: \
-                 instrument collateral cannot buy new collateral with the advance, so it \
-                 would repay the facility in the period it funds"
+                "draws, reinvestment and readvance_to_borrowing_base need asset or rep-line \
+                 collateral: instrument collateral cannot buy new collateral with the advance"
                     .to_string(),
             ));
         }
@@ -555,14 +620,36 @@ impl AssetBackedFacility {
             }
             previous_draw = Some(draw.date);
         }
+        let mut seen_cumulative_loss = false;
+        let mut seen_excess_spread = false;
         for event in &self.amortization_events {
             event.validate()?;
-            if let AmortizationEvent::Date { date } = event
-                && (*date <= self.closing_date || *date > self.maturity)
-            {
-                return Err(invalid(format!(
-                    "amortization event date {date} must lie inside (closing, maturity]"
-                )));
+            match event {
+                AmortizationEvent::Date { date } => {
+                    if *date <= self.closing_date || *date > self.maturity {
+                        return Err(invalid(format!(
+                            "amortization event date {date} must lie inside (closing, maturity]"
+                        )));
+                    }
+                }
+                AmortizationEvent::CumulativeLoss { .. } => {
+                    if seen_cumulative_loss {
+                        return Err(invalid(
+                            "duplicate cumulative_loss amortization_events are not allowed"
+                                .to_string(),
+                        ));
+                    }
+                    seen_cumulative_loss = true;
+                }
+                AmortizationEvent::ExcessSpread { .. } => {
+                    if seen_excess_spread {
+                        return Err(invalid(
+                            "duplicate excess_spread amortization_events are not allowed"
+                                .to_string(),
+                        ));
+                    }
+                    seen_excess_spread = true;
+                }
             }
         }
         self.borrowing_base_rules.validate()?;

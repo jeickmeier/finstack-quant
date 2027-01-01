@@ -818,8 +818,10 @@ impl TrancheStructure {
     }
 
     /// Balance-share boundaries per tranche in the input order: the most
-    /// junior note (highest `payment_priority`) attaches at 0 and each senior
-    /// note stacks on top; the most senior note detaches at exactly 100.
+    /// junior rank (highest `payment_priority`) attaches at 0 and each senior
+    /// rank stacks on top; the most senior rank detaches at exactly 100.
+    /// Pari-passu tranches sharing the same `payment_priority` share a single
+    /// combined `(attach_pct, detach_pct)` band (Record 02 item 6).
     fn derived_attachment_points(
         tranches: &[Tranche],
     ) -> finstack_quant_core::Result<Vec<(f64, f64)>> {
@@ -829,38 +831,70 @@ impl TrancheStructure {
                 "tranche structure needs a positive total original balance to derive attachment points".to_string(),
             ));
         }
-        let mut order: Vec<usize> = (0..tranches.len()).collect();
-        order.sort_by_key(|&i| std::cmp::Reverse(tranches[i].payment_priority));
+        let mut by_priority: std::collections::BTreeMap<std::cmp::Reverse<u32>, Vec<usize>> =
+            std::collections::BTreeMap::new();
+        for (idx, t) in tranches.iter().enumerate() {
+            by_priority
+                .entry(std::cmp::Reverse(t.payment_priority))
+                .or_default()
+                .push(idx);
+        }
         let mut points = vec![(0.0, 0.0); tranches.len()];
         let mut cumulative = 0.0;
-        let last = order.len() - 1;
-        for (rank, &index) in order.iter().enumerate() {
-            let share = tranches[index].original_balance.amount() / total * 100.0;
-            let detachment = if rank == last {
+        let group_count = by_priority.len();
+        for (rank, (_prio, indices)) in by_priority.into_iter().enumerate() {
+            let group_bal: f64 = indices
+                .iter()
+                .map(|&i| tranches[i].original_balance.amount())
+                .sum();
+            let share = group_bal / total * 100.0;
+            let detachment = if rank + 1 == group_count {
                 100.0
             } else {
                 cumulative + share
             };
-            points[index] = (cumulative, detachment);
+            for idx in indices {
+                points[idx] = (cumulative, detachment);
+            }
             cumulative = detachment;
         }
         Ok(points)
     }
 
-    /// Fill the attachment/detachment points of notes that were built
-    /// without them from the balance shares.
+    /// Derive authoritative attachment/detachment points from balance shares
+    /// and payment-priority ranks (Record 02 item 6). When a caller supplies
+    /// legacy `attach_pct`/`detach_pct` fields, their thickness is validated
+    /// to match the exact balance share (retiring `THICKNESS_TOLERANCE_PCT = 0.5`)
+    /// and the stored band is set to the canonical junior-to-senior derived band.
     fn resolve_attachment_points(tranches: &mut [Tranche]) -> finstack_quant_core::Result<()> {
-        if tranches
-            .iter()
-            .all(|t| t.attach_pct.is_some() && t.detach_pct.is_some())
-        {
-            return Ok(());
-        }
         let derived = Self::derived_attachment_points(tranches)?;
+        const EXACT_TOL: f64 = 1e-6;
         for (tranche, (attachment, detachment)) in tranches.iter_mut().zip(derived) {
-            if tranche.attach_pct.is_none() && tranche.detach_pct.is_none() {
-                tranche.attach_pct = Some(attachment);
-                tranche.detach_pct = Some(detachment);
+            let expected_thickness = detachment - attachment;
+            match (tranche.attach_pct, tranche.detach_pct) {
+                (Some(a), Some(d)) => {
+                    let authored_thickness = d - a;
+                    if (authored_thickness - expected_thickness).abs() > EXACT_TOL {
+                        return Err(finstack_quant_core::Error::Validation(format!(
+                            "tranche '{}' authored thickness {authored_thickness:.6}% \
+                             [{a}, {d}] conflicts with balance shares ({expected_thickness:.6}%, \
+                             derived band [{attachment:.6}, {detachment:.6}])",
+                            tranche.id
+                        )));
+                    }
+                    tranche.attach_pct = Some(attachment);
+                    tranche.detach_pct = Some(detachment);
+                }
+                (None, None) => {
+                    tranche.attach_pct = Some(attachment);
+                    tranche.detach_pct = Some(detachment);
+                }
+                _ => {
+                    return Err(finstack_quant_core::Error::Validation(
+                        "attach_pct and detach_pct must both be omitted or both match the derived balance band"
+                            .to_string(),
+                    ));
+                }
             }
         }
         Ok(())
@@ -892,13 +926,18 @@ impl TrancheStructure {
     ///
     /// After assignment the priorities are `1..=n`, distinct and contiguous.
     fn assign_priorities(tranches: &mut [Tranche]) {
+        // When every tranche carries a caller-supplied positive rank, preserve
+        // explicit pari-passu shared payment priorities (Record 02 item 6).
+        if tranches.iter().all(|t| t.payment_priority > 0) {
+            return;
+        }
         // Rank indices by seniority discriminant ascending, input index
-        // ascending as the tie-break for pari-passu notes.
+        // ascending as the tie-break for sequential same-seniority notes.
         let mut order: Vec<usize> = (0..tranches.len()).collect();
         order.sort_by(|&a, &b| {
             // `TrancheSeniority` derives `Ord` (Senior < Mezzanine <
             // Subordinated < Equity); the input-index tie-break orders
-            // genuinely pari-passu notes by the order the caller supplied them.
+            // genuinely sequential same-seniority notes by caller order.
             tranches[a]
                 .seniority
                 .cmp(&tranches[b].seniority)
@@ -931,61 +970,18 @@ impl TrancheStructure {
             )?;
         }
 
-        let mut sorted_tranches: Vec<_> = tranches.iter().collect();
-        sorted_tranches.sort_by(|a, b| {
-            a.effective_attach_pct()
-                .total_cmp(&b.effective_attach_pct())
-        });
-
-        let mut expected_attachment = 0.0;
-        const TOLERANCE: f64 = 1e-9;
-
-        for tranche in &sorted_tranches {
-            if (tranche.effective_attach_pct() - expected_attachment).abs() > TOLERANCE {
+        let derived = Self::derived_attachment_points(tranches)?;
+        const TOLERANCE: f64 = 1e-6;
+        for (tranche, (expected_attach, expected_detach)) in tranches.iter().zip(derived) {
+            if (tranche.effective_attach_pct() - expected_attach).abs() > TOLERANCE
+                || (tranche.effective_detach_pct() - expected_detach).abs() > TOLERANCE
+            {
                 return Err(finstack_quant_core::Error::Validation(format!(
-                    "tranche attachment {} does not continue from the previous detachment {expected_attachment}",
-                    tranche.effective_attach_pct()
-                )));
-            }
-            if tranche.effective_detach_pct() <= tranche.effective_attach_pct() {
-                return Err(finstack_quant_core::Error::Validation(
-                    "tranche detachment must exceed its attachment".to_string(),
-                ));
-            }
-            expected_attachment = tranche.effective_detach_pct();
-        }
-
-        // Should reach 100%
-        if (expected_attachment - 100.0).abs() > TOLERANCE {
-            return Err(finstack_quant_core::Error::Validation(
-                "tranche structure must detach at 100% of the capital structure".to_string(),
-            ));
-        }
-
-        // Reconcile declared tranche thickness against the actual balance
-        // share of the capital structure. The waterfall allocates cash and
-        // losses off balances while attachment/detachment points are consumed
-        // by the stochastic pricer's reporting (thickness, loss multiple), so
-        // a deal whose declared points do not match its balances would price
-        // and report inconsistently. The tolerance allows the rounded
-        // percentages deals quote (e.g. 63.5% for 63.478...%) while rejecting
-        // structurally inconsistent inputs.
-        const THICKNESS_TOLERANCE_PCT: f64 = 0.5;
-        let total_balance: f64 = tranches.iter().map(|t| t.original_balance.amount()).sum();
-        for tranche in tranches {
-            let balance_share_pct = tranche.original_balance.amount() / total_balance * 100.0;
-            let thickness_pct = tranche.thickness();
-            if (balance_share_pct - thickness_pct).abs() > THICKNESS_TOLERANCE_PCT {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "tranche '{}' declares attachment/detachment [{}, {}] \
-                         (thickness {:.4}%) but its balance is {:.4}% of the \
-                         capital structure; declared points must match balance \
-                         shares within {THICKNESS_TOLERANCE_PCT}%",
+                    "tranche '{}' attachment/detachment [{}, {}] does not match balance-derived \
+                     band [{expected_attach:.6}, {expected_detach:.6}]",
                     tranche.id,
                     tranche.effective_attach_pct(),
                     tranche.effective_detach_pct(),
-                    thickness_pct,
-                    balance_share_pct,
                 )));
             }
         }
@@ -1003,21 +999,27 @@ impl TrancheStructure {
         Ok(())
     }
 
-    /// Get tranches senior to a given tranche
-    pub fn senior_to(&self, tranche_id: &str) -> Vec<&Tranche> {
-        let target_tranche = self.tranches.iter().find(|t| t.id.as_str() == tranche_id);
-
-        if let Some(target) = target_tranche {
-            self.tranches
-                .iter()
-                .filter(|t| t.payment_priority < target.payment_priority)
-                .collect()
-        } else {
-            Vec::new()
-        }
+    /// Get tranches strictly senior to a given tranche.
+    ///
+    /// # Arguments
+    ///
+    /// * `tranche_id` - Identifier of the target tranche; must exist in the structure.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`finstack_quant_core::InputError::NotFound`] when `tranche_id`
+    /// is not in the structure (Record 02 item 7).
+    pub fn senior_to(&self, tranche_id: &str) -> finstack_quant_core::Result<Vec<&Tranche>> {
+        let target = self.require(tranche_id)?;
+        Ok(self
+            .tranches
+            .iter()
+            .filter(|t| t.payment_priority < target.payment_priority)
+            .collect())
     }
 
-    /// Get total balance of senior tranches, propagating currency or overflow errors.
+    /// Get total balance of senior tranches, propagating unknown-tranche,
+    /// currency, or overflow errors.
     ///
     /// # Arguments
     ///
@@ -1025,9 +1027,10 @@ impl TrancheStructure {
     ///
     /// # Errors
     ///
-    /// Returns an error if adding senior balances overflows or mixes currencies.
+    /// Returns `NotFound` when `tranche_id` is unknown, or an error if adding
+    /// senior balances overflows or mixes currencies.
     pub fn senior_balance(&self, tranche_id: &str) -> finstack_quant_core::Result<Money> {
-        self.senior_to(tranche_id)
+        self.senior_to(tranche_id)?
             .iter()
             .try_fold(Money::from((0_i64, self.currency)), |acc, t| {
                 acc.checked_add(t.current_balance)

@@ -25,9 +25,7 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
 use finstack_quant_models::credit::pool::StochasticPrepaySpec;
-use finstack_quant_models::credit::pool::{
-    CorrelationStructure, PoolGranularity, StochasticDefaultSpec,
-};
+use finstack_quant_models::credit::pool::{PoolGranularity, StochasticDefaultSpec};
 use finstack_quant_valuations_core::results::structured_credit::{
     StochasticPricingResult, StructuredCreditPricingMode, TrancheSeniority,
 };
@@ -149,8 +147,8 @@ fn clo_deal(
         correlation,
     ));
     sc.credit_model.stochastic_prepay_spec = Some(deterministic_prepay);
-    sc.credit_model.correlation_structure =
-        Some(CorrelationStructure::flat(correlation).expect("valid correlation"));
+    sc.credit_model.factor_mean_reversion = Some(0.0);
+    sc.stochastic_seed = Some(42);
     sc
 }
 

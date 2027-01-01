@@ -294,6 +294,7 @@ pub(in super::super) fn simulate_period(
                 .checked_add(state.undistributed_principal)?,
             defaulted_collateral_value,
         },
+        &opening_tranche_balances,
         context,
     )?;
 
@@ -674,6 +675,7 @@ fn record_period_diagnostics(
             diag.period_waterfall,
             &diag.waterfall_result.coverage_tests,
         )?;
+        let non_zero = |m: Money| (m.amount_decimal() > rust_decimal::Decimal::ZERO).then_some(m);
         let record = super::super::diagnostics::PeriodDiagnostics {
             interest_collections: diag.pool_flows.interest,
             principal_collections: diag
@@ -684,6 +686,10 @@ fn record_period_diagnostics(
             recoveries: diag.released_recoveries,
             reinvested_par: diag.reinvested_cash,
             fees_paid: Money::from_model_value(diag.fees_paid, state.currency)?,
+            unpaid_advance_residual: non_zero(diag.pool_flows.unpaid_advance_residual),
+            npl_gross_proceeds: non_zero(diag.pool_flows.npl_gross_proceeds),
+            npl_carry_costs: non_zero(diag.pool_flows.npl_carry_costs),
+            npl_net_shortfall: non_zero(diag.pool_flows.npl_net_shortfall),
             excess_spread: state
                 .excess_spread_history
                 .last()
@@ -749,11 +755,11 @@ pub(super) fn apply_tranche_draws(
                 .get(readvance.tranche_id.as_str())
                 .map_or(0.0, Money::amount);
             let headroom = readvance.commitment.amount().min(base) - balance;
-            if headroom > 1.0 {
-                draws.push((
-                    readvance.tranche_id.clone(),
-                    Money::from_model_value(headroom, state.currency)?,
-                ));
+            if headroom > 0.0 {
+                let draw_amount = Money::from_model_value(headroom, state.currency)?;
+                if draw_amount.amount() > 0.0 {
+                    draws.push((readvance.tranche_id.clone(), draw_amount));
+                }
             }
         }
     }

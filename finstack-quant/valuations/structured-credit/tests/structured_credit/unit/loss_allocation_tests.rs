@@ -146,17 +146,17 @@ fn clo_notes_keep_par_and_their_coupon_until_legal_final() {
         .expect("simulation");
     let d_note = &results["D"];
 
-    let final_date = results
-        .values()
-        .flat_map(|t| t.cashflows.iter().map(|(date, _)| *date))
-        .max()
-        .expect("cashflows");
+    // Record 14 item 5: par-preserving notes are only written down at legal
+    // discharge (adjusted legal final date 2032-01-02), never interim and not
+    // deferred past legal final onto lagged recovery settlements.
+    let legal_final = d(2032, 1, 2);
     assert!(
-        d_note
-            .writedown_flows
-            .iter()
-            .all(|(date, _)| *date >= final_date),
-        "a par-preserving note is only written down at legal final; got {:?}",
+        !d_note.writedown_flows.is_empty()
+            && d_note
+                .writedown_flows
+                .iter()
+                .all(|(date, _)| *date == legal_final),
+        "a par-preserving note is only written down at legal final ({legal_final}); got {:?}",
         d_note.writedown_flows.first()
     );
     assert!(
@@ -372,6 +372,7 @@ fn collateral_outstanding_at_legal_final_is_realized_not_written_off() {
         LossAllocationPolicy::WriteDown,
     ] {
         let (mut deal, as_of) = clo(Some(policy));
+        deal.liquidation_price_pct = Some(100.0);
         deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0).expect("valid model");
         for asset in &mut deal.pool.assets {
             asset.maturity = d(2034, 1, 1);

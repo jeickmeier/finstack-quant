@@ -494,10 +494,20 @@ fn test_cmbs_sequential_pay() {
     assert!(!result.had_diversions);
     assert_eq!(result.diverted_cash, usd(0.0));
     let principal = result.principal_distributions().expect("principal");
-    assert_eq!(principal.len(), 1);
+    // Record 11 item 2: sequential principal tier emits explicit zero-paid rows
+    // for unfunded junior tranches.
+    assert_eq!(principal.len(), 3);
     assert_eq!(
         principal[&RecipientType::Tranche("CLASS_A".into())],
         usd(15_000_000.0)
+    );
+    assert_eq!(
+        principal[&RecipientType::Tranche("CLASS_B".into())],
+        usd(0.0)
+    );
+    assert_eq!(
+        principal[&RecipientType::Tranche("CLASS_C".into())],
+        usd(0.0)
     );
     // January ACT/360 servicing and all three note coupons.
     assert!((result.tier_allocations[0].1.amount() - 107_638.888_888_889).abs() < CASH_TOLERANCE);

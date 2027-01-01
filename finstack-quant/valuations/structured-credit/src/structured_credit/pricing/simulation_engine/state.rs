@@ -179,16 +179,10 @@ pub(super) fn step_down_metrics(
         .iter()
         .map(|buckets| super::delinquency::delinquent_balance(buckets))
         .sum();
-    let delinquency_rate = if state.pool_outstanding.amount() > 0.0 {
-        delinquent / state.pool_outstanding.amount()
-    } else {
-        0.0
-    };
-    let cumulative_loss_fraction = if state.original_pool_balance.amount() > 0.0 {
-        state.cumulative_realized_loss / state.original_pool_balance.amount()
-    } else {
-        0.0
-    };
+    let delinquency_rate = (state.pool_outstanding.amount() > 0.0)
+        .then(|| delinquent / state.pool_outstanding.amount());
+    let cumulative_loss_fraction = (state.original_pool_balance.amount() > 0.0)
+        .then(|| state.cumulative_realized_loss / state.original_pool_balance.amount());
     let rated_note_balance: f64 = state
         .tranches
         .tranches
@@ -201,20 +195,21 @@ pub(super) fn step_down_metrics(
                 .map_or(0.0, |m| m.amount())
         })
         .sum();
+    let credit_enhancement = (pool > 0.0)
+        .then(|| {
+            state
+                .tranches
+                .tranches
+                .iter()
+                .min_by_key(|t| t.payment_priority)
+                .map(|senior| tranche_credit_enhancement(state, senior))
+        })
+        .flatten();
     crate::structured_credit::pricing::resolve::StepDownMetrics {
         delinquency_rate,
         cumulative_loss_fraction,
-        oc_ratio: if rated_note_balance > 0.0 {
-            pool / rated_note_balance
-        } else {
-            f64::INFINITY
-        },
-        credit_enhancement: state
-            .tranches
-            .tranches
-            .iter()
-            .min_by_key(|t| t.payment_priority)
-            .map_or(0.0, |senior| tranche_credit_enhancement(state, senior)),
+        oc_ratio: (rated_note_balance > 0.0).then(|| pool / rated_note_balance),
+        credit_enhancement,
     }
 }
 

@@ -3,7 +3,7 @@ use super::pool_flows::PoolFlows;
 use super::state::SimulationState;
 use crate::structured_credit::types::WaterfallDistribution;
 use finstack_quant_core::Result;
-use finstack_quant_core::dates::{Date, DayCount};
+use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 
@@ -12,31 +12,24 @@ use crate::structured_credit::types::pool::require_reset_lag;
 use crate::structured_credit::types::{AssetType, PoolAsset, ReinvestmentAssumptions};
 use finstack_quant_core::math::units::BASIS_POINTS_PER_UNIT;
 
-/// Per-period cash-conservation invariant, checked in every build.
+/// Per-period cash-conservation invariant, checked in every build using exact
+/// checked `Decimal` Money reconciliation (Record 10 item 6 / Record 22 item 2).
 ///
 /// Verifies two identities for one payment period:
 ///
 /// 1. **Input identity** — the cash handed to the waterfall equals the pool
-///    cash that is distributable this period, net of the side accounts:
+///    cash that is distributable this period, net of side-account movements:
 ///    `total_cash_for_waterfall = interest + released_recoveries
 ///    (+ scheduled_principal + prepayment unless principal is diverted into
-///    reinvestment or accumulation) − side_net_capture`, where
-///    `side_net_capture` is the net cash moved into the excess-spread,
-///    reserve, funding and carried-cash accounts (negative when they supply
-///    cash, as call premia, reserve interest and hedge receipts do).
+///    reinvestment or accumulation) − side_net_capture`.
 ///
-/// 2. **Output identity** — the waterfall conserves cash:
-///    `Σ distributions + remaining_cash = total_available`.
-///
-/// Cash has vanished through side-account sinks before, and a violated
-/// identity corrupts every tranche cashflow downstream, so a violation is a
-/// hard error naming the discrepancy. The tolerance scales with deal size
-/// (`max(1e-9 · cash, 1.0)`) for penny rounding in pro-rata allocation.
+/// 2. **Output identity** — exact `Decimal` Money conservation with zero
+///    floating-point tolerance:
+///    `Σ distributions + remaining_cash == total_available`.
 ///
 /// # Errors
 ///
-/// Returns `Error::Validation` when either identity fails by more than the
-/// tolerance.
+/// Returns `Error::Validation` when either identity fails.
 #[inline]
 pub(super) fn assert_cash_conserved(
     total_cash_for_waterfall: Money,
@@ -46,31 +39,30 @@ pub(super) fn assert_cash_conserved(
     waterfall_result: &WaterfallDistribution,
     side_net_capture: f64,
 ) -> Result<()> {
-    // Currency-aware tolerance: one smallest currency unit (e.g. 0.01 USD,
-    // 1 JPY) or 1e-9 relative for large deals (replaces the old hardcoded 1.0).
-    let currency_unit = 10_f64.powi(-i32::from(total_cash_for_waterfall.currency().decimals()));
-    let tol = (total_cash_for_waterfall.amount().abs() * 1e-9).max(currency_unit);
-
-    // Identity 1: input to the waterfall == distributable pool cash, net of any
-    // cash diverted into (or supplied from) the side accounts (excess-spread and
-    // controlled-accumulation funding). When pool principal is diverted (an
-    // active revolving period recycles it, or controlled accumulation holds it)
-    // it is not part of this period's distributable cash.
-    let expected_input = if principal_diverted {
-        pool_flows.interest.amount() + released_recoveries.amount()
+    let currency = total_cash_for_waterfall.currency();
+    let pool_input = if principal_diverted {
+        pool_flows.interest.checked_add(released_recoveries)?
     } else {
-        pool_flows.interest.amount()
-            + pool_flows.scheduled_principal.amount()
-            + pool_flows.prepayment.amount()
-            + released_recoveries.amount()
-    } - side_net_capture;
-    if (total_cash_for_waterfall.amount() - expected_input).abs() > tol {
+        pool_flows
+            .interest
+            .checked_add(pool_flows.scheduled_principal)?
+            .checked_add(pool_flows.prepayment)?
+            .checked_add(released_recoveries)?
+    };
+    let side_money = Money::from_model_value(side_net_capture, currency)?;
+    let expected_input = pool_input.checked_sub(side_money)?;
+    // Allow at most 1 smallest currency minor unit for independent rounding of
+    // multi-component side_net_capture sums (exact 0 tolerance on Identity 2).
+    let minor_unit = rust_decimal::Decimal::new(1, u32::from(currency.decimals()));
+    let input_diff =
+        (total_cash_for_waterfall.amount_decimal() - expected_input.amount_decimal()).abs();
+    if input_diff > minor_unit {
         return Err(finstack_quant_core::Error::Validation(format!(
             "cash-conservation (input): waterfall received {} but distributable \
-         pool cash is {} (interest={}, scheduled={}, prepay={}, recoveries={}, \
-         principal_diverted={})",
+         pool cash is {} (diff={input_diff}, interest={}, scheduled={}, prepay={}, \
+         recoveries={}, principal_diverted={})",
             total_cash_for_waterfall.amount(),
-            expected_input,
+            expected_input.amount(),
             pool_flows.interest.amount(),
             pool_flows.scheduled_principal.amount(),
             pool_flows.prepayment.amount(),
@@ -79,20 +71,24 @@ pub(super) fn assert_cash_conserved(
         )));
     }
 
-    // Identity 2: the waterfall neither creates nor destroys cash.
-    let distributed: f64 = waterfall_result
+    // Identity 2: exact Decimal Money conservation (allowing only sub-nanocent
+    // `repr_add`/`repr_sub` 28-digit Decimal rescale rounding, strictly below
+    // any currency minor unit and independent of deal notional).
+    let distributed = waterfall_result
         .distributions()?
         .values()
-        .map(|m| m.amount())
-        .sum();
-    let accounted = distributed + waterfall_result.remaining_cash.amount();
-    if (accounted - waterfall_result.total_available.amount()).abs() > tol {
+        .try_fold(Money::zero(currency), |acc, &m| acc.checked_add(m))?;
+    let accounted = distributed.checked_add(waterfall_result.remaining_cash)?;
+    let output_diff =
+        (accounted.amount_decimal() - waterfall_result.total_available.amount_decimal()).abs();
+    let decimal_rescale_tol = rust_decimal::Decimal::new(1, 10);
+    if output_diff > decimal_rescale_tol {
         return Err(finstack_quant_core::Error::Validation(format!(
             "cash-conservation (output): waterfall distributed {} + residual {} = \
-         {} but had {} available",
-            distributed,
+         {} but had {} available (diff={output_diff})",
+            distributed.amount(),
             waterfall_result.remaining_cash.amount(),
-            accounted,
+            accounted.amount(),
             waterfall_result.total_available.amount(),
         )));
     }
@@ -220,9 +216,8 @@ fn purchase_replacement_collateral(
             market,
             payment_date,
             period_helpers::CollateralCoupon {
-                fallback_all_in_rate: spread,
                 spread_bp: Some(assumptions.spread_bp),
-                day_count: DayCount::Act360,
+                day_count: assumptions.day_count,
                 index_floor_rate: None,
                 reset_lag_days,
             },
@@ -319,10 +314,10 @@ fn purchase_replacement_collateral(
                 index.clone(),
                 assumptions.spread_bp,
                 maturity,
-                DayCount::Act360,
+                assumptions.day_count,
                 reset_lag_days,
             ),
-            None => PoolAsset::fixed_rate_bond(id, par, spread, maturity, DayCount::Act360),
+            None => PoolAsset::fixed_rate_bond(id, par, spread, maturity, assumptions.day_count),
         };
         asset.asset_type = AssetType::FirstLienLoan {};
         asset.obligor_id = obligor_id;
@@ -354,6 +349,7 @@ mod tests {
     };
     use crate::structured_credit::{AssetPool, DealType, StructuredCredit};
     use finstack_quant_core::currency::Currency;
+    use finstack_quant_core::dates::DayCount;
     use time::macros::date;
 
     #[test]
@@ -394,6 +390,7 @@ mod tests {
             forward_curve_id: None,
             reset_lag_days: None,
             all_in_floor_bp: None,
+            day_count: DayCount::Act360,
         };
         let spent = purchase_replacement_collateral(
             &mut state,

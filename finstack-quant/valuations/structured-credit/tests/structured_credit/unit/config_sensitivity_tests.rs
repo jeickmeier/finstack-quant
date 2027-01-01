@@ -121,6 +121,8 @@ fn structured_credit() -> StructuredCredit {
     sc.credit_model.stochastic_prepay_spec = Some(StochasticPrepaySpec::Deterministic(
         sc.credit_model.prepayment_spec.clone(),
     ));
+    sc.credit_model.factor_mean_reversion = Some(0.0);
+    sc.stochastic_seed = Some(42);
     sc
 }
 
@@ -150,8 +152,6 @@ fn copula_correlation_widens_the_loss_distribution() {
         Some(finstack_quant_models::credit::pool::PoolGranularity::PerName);
     low.credit_model.stochastic_default_spec =
         Some(StochasticDefaultSpec::gaussian_copula(0.25, 0.05));
-    low.credit_model.correlation_structure =
-        Some(CorrelationStructure::flat(0.10).expect("valid correlation"));
 
     let mut high = low.clone();
     high.credit_model.stochastic_default_spec =
@@ -182,11 +182,11 @@ fn scalar_pool_rejects_sector_dependence() {
         },
         None,
     );
-    assert!(matches!(
-        result.expect_err("sector dependence cannot be reduced to one factor"),
-        finstack_quant_core::Error::Validation(message)
-            if message == "scalar pool pricing requires flat asset correlation"
-    ));
+    let err = result.expect_err("sector dependence cannot be reduced to one factor");
+    assert!(
+        matches!(err, finstack_quant_core::Error::Validation(_)),
+        "expected validation error for unused/sectored correlation_structure, got {err:?}"
+    );
 }
 
 /// The intensity-process mean reversion κ must reach the systematic factor:
@@ -199,6 +199,7 @@ fn intensity_mean_reversion_changes_the_loss_distribution() {
     let market = fixed_market();
 
     let mut persistent = structured_credit();
+    persistent.credit_model.factor_mean_reversion = None;
     persistent.credit_model.stochastic_default_spec =
         Some(StochasticDefaultSpec::lognormal_intensity(0.10, 0.5, 0.0).expect("valid intensity"));
 
@@ -387,6 +388,7 @@ fn reinvestment_window_moves_the_senior_paydown() {
                 forward_curve_id: None,
                 reset_lag_days: None,
                 all_in_floor_bp: None,
+                day_count: finstack_quant_core::dates::DayCount::Act360,
             },
         ),
     });

@@ -9,6 +9,7 @@ pub(crate) mod prepayment01;
 pub(crate) mod recovery01;
 pub(crate) mod severity01;
 pub(crate) mod spreads;
+pub(crate) mod stochastic_contrast;
 pub(crate) mod ytm;
 
 pub(crate) use convexity::ConvexityCalculator;

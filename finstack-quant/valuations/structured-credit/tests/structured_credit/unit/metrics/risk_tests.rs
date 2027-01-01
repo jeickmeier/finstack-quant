@@ -68,24 +68,16 @@ fn sample_cashflows() -> Vec<(Date, Money)> {
 #[test]
 fn test_tranche_duration_is_true_modified_duration() {
     let as_of = base_date();
-    let curve = flat_discount_curve(0.05);
     let flows = sample_cashflows();
 
-    // Offline reference for USD 60k at 1y and 40k at 2y, discounted
-    // continuously at 5%, with a one-sided 1 bp shift. Both are in years.
-    let expected_duration = 1.387_953_972_930_011_7;
-    let macaulay = 1.388_062_176_062_719_2;
-    let duration = calculate_tranche_duration(&flows, &curve, as_of, 1.0).unwrap();
+    // Offline 50-digit Decimal reference for USD 60k at 1y and 40k at 2y
+    // discounted at 5% semiannual ACT/365F nominal periodic yield.
+    let expected_duration = 1.354_349_440_619_239_4;
+    let duration = calculate_tranche_duration(&flows, as_of, 0.05, 2, DayCount::Act365F).unwrap();
 
     assert!(
-        (duration - expected_duration).abs() < 1e-10,
-        "Duration must equal the 1bp-bump modified duration; got {duration}, expected {expected_duration}"
-    );
-    // Sanity: for a 1bp continuous bump the modified duration is close to but
-    // not identical to Macaulay (second-order convexity effect).
-    assert!(
-        (duration - macaulay).abs() < 1e-3,
-        "modified duration {duration} should be near Macaulay {macaulay}"
+        (duration - expected_duration).abs() < 1e-12,
+        "Duration must equal exact modified duration; got {duration}, expected {expected_duration}"
     );
 }
 
@@ -131,19 +123,18 @@ fn test_cs01_negative_for_long_position() {
 #[test]
 fn test_tranche_convexity_matches_analytic() {
     let as_of = base_date();
-    let curve = flat_discount_curve(0.05);
     let flows = sample_cashflows();
 
-    // Analytical PV-weighted second moment in years squared, evaluated
-    // offline. The tolerance allows for the 10 bp finite difference.
-    let expected = 2.164_186_528_188_157_6;
-    let convexity = calculate_tranche_convexity(&flows, &curve, as_of, 10.0).unwrap();
+    // Offline 50-digit Decimal exact yield convexity in years squared for USD
+    // 60k at 1y and 40k at 2y at 5% semiannual ACT/365F.
+    let expected = 2.720_979_053_631_430_2;
+    let convexity = calculate_tranche_convexity(&flows, as_of, 0.05, 2, DayCount::Act365F).unwrap();
     assert!(
         convexity > 0.0,
         "convexity should be positive, got {convexity}"
     );
     assert!(
-        (convexity - expected).abs() < 1e-3,
+        (convexity - expected).abs() < 1e-12,
         "convexity {convexity} should match analytic {expected}"
     );
 }
@@ -411,10 +402,13 @@ mod discount_margin_tests {
         let mkt = market();
         let floater = tranche_metrics(&deal(true), "SR", &mkt, closing(), None, &[])
             .expect("floater metrics");
+        let floater_eff_dur = floater
+            .effective_duration
+            .expect("floater effective duration");
         assert!(
-            floater.effective_duration < 0.5,
+            floater_eff_dur < 0.5,
             "a quarterly floater resets with the curve: {}",
-            floater.effective_duration
+            floater_eff_dur
         );
         assert!(
             floater.spread_duration > 1.0,
@@ -433,21 +427,24 @@ mod discount_margin_tests {
         let fixed =
             tranche_metrics(&fixed_deal, "SR", &mkt, closing(), None, &[]).expect("fixed metrics");
         assert!(fixed.dm_bp.is_none());
+        let fixed_eff_dur = fixed.effective_duration.expect("fixed effective duration");
+        let fixed_eff_conv = fixed
+            .effective_convexity
+            .expect("fixed effective convexity");
         assert!(
-            (fixed.effective_duration - fixed.spread_duration).abs() < 0.02,
+            (fixed_eff_dur - fixed.spread_duration).abs() < 0.02,
             "rate-independent flows: effective {} vs spread {}",
-            fixed.effective_duration,
+            fixed_eff_dur,
             fixed.spread_duration
         );
-        assert!(fixed.effective_convexity > 0.0 && fixed.spread_convexity > 0.0);
+        assert!(fixed_eff_conv > 0.0 && fixed.spread_convexity > 0.0);
         assert!(
-            (fixed.effective_convexity - fixed.spread_convexity).abs()
-                < 0.05 * fixed.spread_convexity,
+            (fixed_eff_conv - fixed.spread_convexity).abs() < 0.05 * fixed.spread_convexity,
             "effective convexity {} vs spread convexity {}",
-            fixed.effective_convexity,
+            fixed_eff_conv,
             fixed.spread_convexity
         );
-        assert!(fixed.effective_duration > floater.effective_duration + 1.0);
+        assert!(fixed_eff_dur > floater_eff_dur + 1.0);
     }
 }
 
@@ -464,8 +461,8 @@ mod breakeven_cdr_tests {
     use finstack_quant_core::money::Money;
     use finstack_quant_valuations_core::results::structured_credit::TrancheSeniority;
     use finstack_quant_valuations_structured_credit::structured_credit::{
-        AssetPool, DealType, PoolAsset, StructuredCredit, Tranche, TrancheStructure,
-        tranche_breakeven_cdr,
+        AssetPool, BreakevenCdrConfig, DealType, PoolAsset, StructuredCredit, Tranche,
+        TrancheStructure, tranche_breakeven_cdr,
     };
     use time::Month;
 
@@ -569,7 +566,14 @@ mod breakeven_cdr_tests {
 
         let sc = deal();
         let mkt = market();
-        let be = tranche_breakeven_cdr(&sc, "SR", &mkt, closing())
+        let be_config = BreakevenCdrConfig {
+            loss_threshold: Money::from((80_i64, Currency::USD)),
+            min_cdr: 0.0,
+            max_cdr: 1.0,
+            tolerance: 1e-5,
+            max_iterations: 64,
+        };
+        let be = tranche_breakeven_cdr(&sc, "SR", &mkt, closing(), &be_config)
             .unwrap()
             .as_cdr()
             .expect("expected interior break-even CDR");

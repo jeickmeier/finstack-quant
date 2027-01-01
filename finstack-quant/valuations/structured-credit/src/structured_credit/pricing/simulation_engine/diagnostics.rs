@@ -195,6 +195,19 @@ pub struct PeriodDiagnostics {
     /// (`SpecialServicingSpec`) cuts the interest collected, it does not
     /// create advances.
     pub servicer_advances_outstanding: Money,
+    /// Unpaid non-recoverable servicer advance residual kept separate from
+    /// borrower arrears and reimbursable advance claims (Record 04 item 5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unpaid_advance_residual: Option<Money>,
+    /// Gross NPL liquidation proceeds before carry costs (Record 05 item 5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub npl_gross_proceeds: Option<Money>,
+    /// NPL workout carry costs deducted from gross proceeds (Record 05 item 5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub npl_carry_costs: Option<Money>,
+    /// Net NPL principal shortfall (`liquidated - net_recovery`, Record 05 item 5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub npl_net_shortfall: Option<Money>,
     /// Excess spread realized this period, annualized, as a decimal of the
     /// opening pool balance (`0.02` is 2% a year): `(I − D − F − L) ÷ P × 12 ÷ m`.
     /// `I` is `interest_collections`, `D` the debt coupons due this period, `F`
@@ -263,6 +276,10 @@ impl PeriodDiagnostics {
                 state.servicer_advances_outstanding(),
                 state.currency,
             )?,
+            unpaid_advance_residual: None,
+            npl_gross_proceeds: None,
+            npl_carry_costs: None,
+            npl_net_shortfall: None,
             excess_spread: 0.0,
             coverage_tests: Vec::new(),
             waterfall: WaterfallDistribution::empty(payment_date, state.currency),

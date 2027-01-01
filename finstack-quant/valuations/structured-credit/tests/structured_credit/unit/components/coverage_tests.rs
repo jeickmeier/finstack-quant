@@ -53,6 +53,7 @@ fn context_for_tranche<'a>(
         rules: None,
         market: None,
         tranche_balances: None,
+        opening_tranche_balances: None,
         payable_principal_tranche_ids: None,
         asset_balances: None,
         live_collateral: None,

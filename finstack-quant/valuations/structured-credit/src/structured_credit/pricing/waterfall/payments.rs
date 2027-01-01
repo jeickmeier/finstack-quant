@@ -409,8 +409,9 @@ pub(super) fn calculate_payment_amount(
                     let shortfall = history
                         .hurdle_shortfall(payment_date, total, *hurdle_irr)?
                         .amount();
+                    let avail = available.amount().max(0.0);
                     let excess = (total.amount() - shortfall.max(equity_paid_in_period.amount()))
-                        .clamp(0.0, available.amount());
+                        .clamp(0.0, avail);
                     excess * share
                 }
                 None => 0.0,

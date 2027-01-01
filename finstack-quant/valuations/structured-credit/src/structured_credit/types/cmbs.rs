@@ -2,7 +2,7 @@
 //! extend instead of paying, prepayment penalties that flow to the trust as
 //! interest, and special servicing with appraisal reductions.
 
-use finstack_quant_core::dates::{Date, DateExt};
+use finstack_quant_core::dates::{Date, DateExt, DayCount, DayCountContext};
 use finstack_quant_core::market_data::traits::Discounting;
 use serde::{Deserialize, Serialize};
 
@@ -178,6 +178,9 @@ pub enum PrepaymentPenalty {
         #[serde(default)]
         #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
         through: Option<Date>,
+        /// Day-count convention for the remaining protection horizon and
+        /// discounted lost-coupon accrual fractions.
+        day_count: DayCount,
     },
 }
 
@@ -203,6 +206,26 @@ impl PrepaymentPenalty {
                 discount_curve_id, ..
             } => discount_curve_id.as_ref(),
             _ => None,
+        }
+    }
+
+    /// Whether a yield-maintenance calculation actually consumes its discount
+    /// curve on `date` for a given `maturity`.
+    ///
+    /// # Arguments
+    ///
+    /// * `date` - Prepayment settlement date.
+    /// * `maturity` - Loan contractual maturity date.
+    #[must_use]
+    pub fn active_on(&self, date: Date, maturity: Date) -> bool {
+        match self {
+            Self::Lockout { .. } => false,
+            Self::Fixed { through, .. } => through.is_none_or(|t| date <= t),
+            Self::StepDown { schedule } => schedule.iter().any(|step| date <= step.through),
+            Self::YieldMaintenance { through, .. } => {
+                let horizon = through.map_or(maturity, |t| t.min(maturity));
+                date < horizon
+            }
         }
     }
 
@@ -255,16 +278,17 @@ impl PrepaymentPenalty {
                 reinvestment_rate,
                 floor_pct,
                 through,
+                day_count,
             } => {
-                if through.is_some_and(|through| date > through) || maturity <= date {
+                let horizon = through.map_or(maturity, |t| t.min(maturity));
+                if through.is_some_and(|t| date > t) || horizon <= date {
                     return Ok(0.0);
                 }
                 let floor = prepaid * floor_pct.unwrap_or(0.0) / 100.0;
-                let years = finstack_quant_core::dates::DayCount::Act365F.year_fraction(
-                    date,
-                    maturity,
-                    finstack_quant_core::dates::DayCountContext::default(),
-                )?;
+                let years = day_count.year_fraction(date, horizon, DayCountContext::default())?;
+                if !years.is_finite() || years <= 0.0 {
+                    return Ok(floor);
+                }
                 let curve = match (discount_curve_id, curve) {
                     (Some(id), None) => {
                         return Err(finstack_quant_core::Error::Validation(format!(
@@ -276,7 +300,15 @@ impl PrepaymentPenalty {
                 };
                 let reinvestment = match (reinvestment_rate, curve) {
                     (Some(rate), _) => *rate,
-                    (None, Some(curve)) => -curve.df_between_dates(date, maturity)?.ln() / years,
+                    (None, Some(curve)) => {
+                        let df = curve.df_between_dates(date, horizon)?;
+                        if !df.is_finite() || df <= 0.0 {
+                            return Err(finstack_quant_core::Error::Validation(format!(
+                                "yield maintenance requires positive discount factor to {horizon}, got {df}"
+                            )));
+                        }
+                        -df.ln() / years
+                    }
                     (None, None) => {
                         return Err(finstack_quant_core::Error::Validation(
                             "yield maintenance needs a reinvestment_rate or a discount_curve_id"
@@ -288,17 +320,20 @@ impl PrepaymentPenalty {
                 let premium = match curve {
                     None => lost_per_year * years,
                     Some(curve) => {
-                        // Annual lost-coupon installments on each anniversary
-                        // up to maturity, the stub prorated at maturity.
+                        // Weight lost coupon by actual dated accrual fractions
+                        // on `day_count` and relative discount factors across
+                        // annual anniversaries up to `horizon`, including any
+                        // genuine final stub.
                         let mut pv = 0.0;
-                        let whole_years = years.floor() as i32;
-                        for k in 1..=whole_years {
-                            let at = date.add_months(12 * k)?.min(maturity);
-                            pv += lost_per_year * curve.df_between_dates(date, at)?;
-                        }
-                        let stub = years - f64::from(whole_years);
-                        if stub > 0.0 {
-                            pv += lost_per_year * stub * curve.df_between_dates(date, maturity)?;
+                        let mut prev = date;
+                        let mut k = 1_i32;
+                        while prev < horizon {
+                            let next = date.add_months(12 * k)?.min(horizon);
+                            let accrual =
+                                day_count.year_fraction(prev, next, DayCountContext::default())?;
+                            pv += lost_per_year * accrual * curve.df_between_dates(date, next)?;
+                            prev = next;
+                            k += 1;
                         }
                         pv
                     }
@@ -343,6 +378,12 @@ impl PrepaymentPenalty {
                                 .into(),
                         ));
                     }
+                    if pair[1].pct > pair[0].pct {
+                        return Err(invalid(format!(
+                            "step-down prepayment penalty percentages must be non-increasing ({} -> {})",
+                            pair[0].pct, pair[1].pct
+                        )));
+                    }
                 }
                 schedule
                     .iter()
@@ -373,15 +414,10 @@ impl PrepaymentPenalty {
 
 /// Special-servicing state of a commercial mortgage.
 ///
-/// The appraisal reduction cuts the interest advanced on the loan
-/// (an appraisal subordinate entitlement reduction, ASER): the trust
-/// collects interest on `1 − appraisal_reduction_pct / 100` of the balance
-/// and the shortfall falls on the most junior classes first through the
-/// sequential interest waterfall. The special servicing fee accrues only on
-/// specially serviced balances. The reduction is applied to the interest
-/// collected; it is not booked as a servicer advance, so
-/// `servicer_advances_outstanding` stays zero unless the deal carries a
-/// delinquency model with principal-and-interest advancing.
+/// The appraisal reduction cuts eligible interest advances on delinquent
+/// loans (an appraisal subordinate entitlement reduction, ASER) without
+/// altering borrower contractual dues or gross par. The special servicing fee
+/// accrues only on specially serviced balances.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SpecialServicingSpec {
@@ -474,6 +510,8 @@ impl<'de> Deserialize<'de> for PrepaymentPenalty {
 
                 #[serde(default)]
                 through: Option<Date>,
+
+                day_count: DayCount,
             },
         }
         let value = Wire::deserialize(deserializer)?;

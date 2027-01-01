@@ -14,9 +14,8 @@ use serde::{Deserialize, Serialize};
 use super::types::{AmortizationEvent, AssetBackedFacility};
 use crate::structured_credit::{
     CallAssumption, CoverageRules, CoverageTestSpec, EarlyAmortizationSpec, LossAllocationPolicy,
-    LossRecognition, Metadata, ReinvestmentAssumptions, ReinvestmentCriteria, ReinvestmentPeriod,
-    SimulationDiagnostics, StructuredCredit, Tranche, TrancheCashflows, TrancheStructure,
-    WaterfallRules,
+    LossRecognition, Metadata, SimulationDiagnostics, StructuredCredit, Tranche, TrancheCashflows,
+    TrancheStructure, WaterfallRules,
 };
 use crate::structured_credit::{TrancheDraw, TrancheReadvance};
 use finstack_quant_cashflows::CashflowProvider;
@@ -115,72 +114,78 @@ impl AssetBackedFacility {
     /// or the synthetic deal fails the deal validation.
     pub fn synthesized_deal(&self) -> finstack_quant_core::Result<StructuredCredit> {
         self.validate()?;
-        let residual = self.collateral.total_balance()?.checked_sub(self.drawn)?;
+        let currency = self.collateral.get_currency();
+        let collateral_bal = self.collateral.total_balance()?;
+        let residual_balance = self.residual_capital.unwrap_or_else(|| {
+            let diff = (collateral_bal.amount() - self.drawn.amount()).max(0.0);
+            Money::from_model_value(diff, currency).unwrap_or_else(|_| Money::zero(currency))
+        });
         let repayment_date = self.repayment_date()?;
 
         let coupon = self.rate.clone();
+        // When closing drawn principal is zero against a live commitment, anchor
+        // the senior tranche's original capacity to `commitment` with current
+        // balance `0` so live draws and commitment fees operate on the shared
+        // waterfall without requiring positive closing drawn par.
+        let note_original = if self.drawn.amount() > 0.0 {
+            self.drawn
+        } else {
+            self.commitment
+        };
         let mut note = Tranche::from_balance(
             FACILITY_TRANCHE_ID,
             TrancheSeniority::Senior,
-            self.drawn,
+            note_original,
             coupon,
             self.maturity,
         )?;
+        note.current_balance = self.drawn;
         note.frequency = self.frequency;
         note.day_count = self.day_count;
-        let mut residual_class = Tranche::from_balance(
-            RESIDUAL_TRANCHE_ID,
-            TrancheSeniority::Equity,
-            residual,
-            RateSpec::Fixed {
-                rate: rust_decimal::Decimal::new(0, 1),
-            },
-            self.maturity,
-        )?;
-        residual_class.frequency = self.frequency;
-        residual_class.day_count = self.day_count;
+
+        let mut tranches_vec = Vec::with_capacity(2);
+        if residual_balance.amount() > 0.0 {
+            let mut residual_class = Tranche::from_balance(
+                RESIDUAL_TRANCHE_ID,
+                TrancheSeniority::Equity,
+                residual_balance,
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(0, 1),
+                },
+                self.maturity,
+            )?;
+            residual_class.frequency = self.frequency;
+            residual_class.day_count = self.day_count;
+            tranches_vec.push(residual_class);
+        } else {
+            // Represent a named residual entitlement with zero nominal face
+            // when drawn equals or exceeds closing collateral balance.
+            let mut residual_class = Tranche::from_balance(
+                RESIDUAL_TRANCHE_ID,
+                TrancheSeniority::Equity,
+                Money::from_model_value(1.0, currency)?,
+                RateSpec::Fixed {
+                    rate: rust_decimal::Decimal::new(0, 1),
+                },
+                self.maturity,
+            )?;
+            residual_class.current_balance = Money::zero(currency);
+            residual_class.frequency = self.frequency;
+            residual_class.day_count = self.day_count;
+            tranches_vec.push(residual_class);
+        }
+        tranches_vec.push(note);
         // Residual first: the stochastic validator wants the first-loss class
         // declared first.
-        let tranches = TrancheStructure::new(vec![residual_class, note])?;
+        let tranches = TrancheStructure::new(tranches_vec)?;
 
         let mut pool = self.collateral.clone();
-        pool.reinvestment_period = if pool.instruments.is_some() {
-            None
-        } else {
-            let total_bal = pool.total_balance()?.amount();
-            let weighted_rate = if total_bal > 0.0 {
-                pool.assets
-                    .iter()
-                    .map(|a| a.balance.amount() * a.rate)
-                    .sum::<f64>()
-                    / total_bal
-                    + pool
-                        .rep_lines
-                        .as_deref()
-                        .unwrap_or(&[])
-                        .iter()
-                        .map(|r| r.balance.amount() * r.rate)
-                        .sum::<f64>()
-                        / total_bal
-            } else {
-                0.0
-            };
-            let maturity_months = self.closing_date.months_until(self.maturity)?.max(1);
-            Some(ReinvestmentPeriod {
-                end: self.effective_revolving_end(),
-                is_active: true,
-                criteria: ReinvestmentCriteria::default(),
-                amortizing_tranches: Vec::new(),
-                assumptions: Some(ReinvestmentAssumptions {
-                    spread_bp: weighted_rate * BASIS_POINTS_PER_UNIT,
-                    price_pct: 100.0,
-                    maturity_months,
-                    forward_curve_id: None,
-                    reset_lag_days: None,
-                    all_in_floor_bp: None,
-                }),
-            })
-        };
+        // Do not synthesize a default reinvestment period from collateral type:
+        // honor the explicitly configured facility reinvestment (or existing
+        // pool reinvestment if authored on the pool).
+        if let Some(reinvestment) = &self.reinvestment {
+            pool.reinvestment_period = Some(reinvestment.clone());
+        }
 
         let max_loss = self
             .amortization_events
@@ -243,15 +248,20 @@ impl AssetBackedFacility {
             builder = builder.waterfall_rules(rules);
         }
         if repayment_date < self.maturity || self.term_out.is_some() {
+            let liquidation_price = self.liquidation_price_pct.ok_or_else(|| {
+                finstack_quant_core::Error::Validation(
+                    "term-out liquidation requires explicit liquidation_price_pct".to_string(),
+                )
+            })?;
             // The scheduled term-out end, or the same window from an
             // early-amortization event when that comes first.
-            let mut call = CallAssumption::new(repayment_date, 100.0);
+            let mut call = CallAssumption::new(repayment_date, liquidation_price);
             if let Some(term_out) = self.term_out {
                 call = call.with_after_early_amortization(term_out.months);
             }
             builder = builder.call_assumption(call);
-        }
-        if let Some(price) = self.liquidation_price_pct {
+            builder = builder.liquidation_price_pct(liquidation_price);
+        } else if let Some(price) = self.liquidation_price_pct {
             builder = builder.liquidation_price_pct(price);
         }
         if let Some(fees) = &self.fees {
@@ -337,9 +347,10 @@ impl AssetBackedFacility {
         })
     }
 
-    /// Commitment fee per accrual period of the note that starts before the
-    /// commitment ends (`commitment_end`) with a positive opening balance:
-    /// `(commitment − opening balance) × commitment_fee_bp × accrual`.
+    /// Commitment fee per accrual period that starts before `commitment_end`,
+    /// split at mid-period scheduled draws and balance changes so unused
+    /// commitment is integrated across actual sub-intervals (including
+    /// zero-drawn live commitments).
     fn commitment_fees(
         &self,
         facility: &TrancheCashflows,
@@ -359,18 +370,58 @@ impl AssetBackedFacility {
             if period.start >= commitment_end {
                 continue;
             }
-            let undrawn = (self.commitment.amount() - period.opening_balance.amount()).max(0.0);
-            if undrawn <= 0.0 {
+            let effective_end = period.end.min(commitment_end);
+            if effective_end <= period.start {
                 continue;
             }
-            let accrual = self.day_count.year_fraction(
-                period.start,
-                period.end.min(commitment_end),
-                DayCountContext::default(),
-            )?;
-            let fee = undrawn * fee_bp / BASIS_POINTS_PER_UNIT * accrual;
-            if fee > 0.0 {
-                fees.push((period.payment_date, Money::from_model_value(fee, currency)?));
+            // Collect mid-period balance deltas strictly inside (start, effective_end)
+            // from scheduled draws and detailed principal deltas.
+            let mut mid_changes: std::collections::BTreeMap<Date, f64> =
+                std::collections::BTreeMap::new();
+            for draw in &self.draws {
+                if draw.date > period.start && draw.date < effective_end {
+                    *mid_changes.entry(draw.date).or_insert(0.0) += draw.amount.amount();
+                }
+            }
+            for cf in &facility.detailed_flows {
+                if let (Some(delta), Some(bal_date)) =
+                    (cf.get_principal_delta(), cf.get_balance_date())
+                    && bal_date > period.start
+                    && bal_date < effective_end
+                {
+                    *mid_changes.entry(bal_date).or_insert(0.0) += delta.amount();
+                }
+            }
+            let mut sub_start = period.start;
+            let mut drawn_balance = period.opening_balance.amount().max(0.0);
+            let mut total_fee = 0.0_f64;
+            for (change_date, delta) in mid_changes {
+                let undrawn = (self.commitment.amount() - drawn_balance).max(0.0);
+                if undrawn > 0.0 {
+                    let accrual = self.day_count.year_fraction(
+                        sub_start,
+                        change_date,
+                        DayCountContext::default(),
+                    )?;
+                    total_fee += undrawn * fee_bp / BASIS_POINTS_PER_UNIT * accrual;
+                }
+                drawn_balance = (drawn_balance + delta).max(0.0);
+                sub_start = change_date;
+            }
+            let undrawn = (self.commitment.amount() - drawn_balance).max(0.0);
+            if undrawn > 0.0 && effective_end > sub_start {
+                let accrual = self.day_count.year_fraction(
+                    sub_start,
+                    effective_end,
+                    DayCountContext::default(),
+                )?;
+                total_fee += undrawn * fee_bp / BASIS_POINTS_PER_UNIT * accrual;
+            }
+            if total_fee > 0.0 {
+                fees.push((
+                    period.payment_date,
+                    Money::from_model_value(total_fee, currency)?,
+                ));
             }
         }
         Ok(fees)
@@ -379,7 +430,7 @@ impl AssetBackedFacility {
     /// Internal rate of return of the lender: XIRR of `−drawn` on `as_of`
     /// against [`FacilityProjection::lender_cashflows`], the projected
     /// interest, principal and fee receipts net of later draws (outflows),
-    /// summed per date.
+    /// summed per date, including entitled same-day fees/cash on `as_of`.
     ///
     /// A draw that exceeds the same date's receipts turns that date
     /// negative, so a facility with scheduled draws or re-advances usually
@@ -407,15 +458,21 @@ impl AssetBackedFacility {
         market: &MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<f64> {
+        if self.drawn.amount() <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "facility_irr requires positive drawn capital as the opening lender investment"
+                    .to_string(),
+            ));
+        }
         let projection = self.project(market, as_of)?;
-        let mut flows: Vec<(Date, f64)> = vec![(as_of, -self.drawn.amount())];
-        flows.extend(
-            projection
-                .lender_cashflows()?
-                .into_iter()
-                .filter(|(date, _)| *date > as_of)
-                .map(|(date, amount)| (date, amount.amount())),
-        );
+        let mut by_date: std::collections::BTreeMap<Date, f64> = std::collections::BTreeMap::new();
+        by_date.insert(as_of, -self.drawn.amount());
+        for (date, amount) in projection.lender_cashflows()? {
+            if date >= as_of {
+                *by_date.entry(date).or_insert(0.0) += amount.amount();
+            }
+        }
+        let flows: Vec<(Date, f64)> = by_date.into_iter().collect();
         finstack_quant_core::cashflow::xirr(&flows)
     }
 }

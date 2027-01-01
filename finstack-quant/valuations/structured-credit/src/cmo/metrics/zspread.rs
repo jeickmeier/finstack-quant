@@ -17,22 +17,30 @@ use finstack_quant_core::math::Compounding;
 use finstack_quant_core::math::solver::BrentSolver;
 use finstack_quant_valuations_fixed_income::mbs_passthrough::pricer::quote_basis_pool;
 
-/// Calculate the static semiannual Z-spread for a CMO tranche.
+/// Calculate the static Z-spread for a CMO tranche.
 ///
-/// Uses Brent's method on waterfall-generated tranche cashflows. The spread
-/// adds to each payment's semiannual zero rate, with time in 30/360 years.
+/// Uses checked Brent root-finding on waterfall-generated tranche cashflows.
+/// The spread adds to each payment's zero rate on the discount curve's native
+/// day-count convention (Decision #17 Option A) under the configured
+/// `oas_quote_compounding` (defaulting to semiannual compounding for US agency
+/// CMOs).
 ///
 /// # Errors
 ///
-/// Returns `Error::Validation` when no spread in the bracket reprices the
-/// tranche to the requested market price (non-convergence is propagated as
-/// an error rather than silently reported as a zero spread).
+/// Returns `Error::Validation` when the cashflow strip has non-positive spread
+/// exposure, negative cashflows, or no spread in the explicit bracket reprices
+/// the tranche within the native-currency residual gate.
 pub(crate) fn calculate_tranche_zspread(
     cmo: &AgencyCmo,
     market_price_pct: f64,
     market: &MarketContext,
     as_of: Date,
 ) -> Result<f64> {
+    if !market_price_pct.is_finite() || market_price_pct <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "CMO Z-spread requires a positive finite market_price_pct, got {market_price_pct}"
+        )));
+    }
     let tranche = cmo.reference_tranche()?;
 
     // The clean quote plus accrued buys the settlement-month accrual onward;
@@ -55,40 +63,82 @@ pub(crate) fn calculate_tranche_zspread(
 
     // Cache `(years, base_df, total)` outside the solver loop — none of them
     // depends on the spread. Uses the discount curve's native day count
-    // (Decision #17 Option A) with semiannual compounding (2026-12-22).
+    // (Decision #17 Option A) with `oas_quote_compounding` defaulting to
+    // semiannual compounding (2026-12-22).
+    let compounding = cmo
+        .instrument_pricing_overrides
+        .model_config
+        .oas_quote_compounding
+        .unwrap_or(Compounding::SEMI_ANNUAL);
     let discount_curve = market.get_discount(&cmo.discount_curve_id)?;
     let day_count = discount_curve.day_count();
     let cached_flows = tranche_cashflows_on(cmo, &collateral, as_of, None)?
         .iter()
         .map(|cf| -> Result<(f64, f64, f64)> {
-            let years =
-                day_count.year_fraction(as_of, cf.payment_date, DayCountContext::default())?;
-            let base_df = discount_curve.df_between_dates(as_of, cf.payment_date)?;
+            if !cf.total.is_finite() || cf.total < 0.0 {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "CMO Z-spread requires nonnegative finite cashflows, got {} on {}",
+                    cf.total, cf.payment_date
+                )));
+            }
+            let years = if cf.payment_date == as_of {
+                0.0
+            } else {
+                day_count.year_fraction(as_of, cf.payment_date, DayCountContext::default())?
+            };
+            let base_df = if cf.payment_date == as_of {
+                1.0
+            } else {
+                discount_curve.df_between_dates(as_of, cf.payment_date)?
+            };
             Ok((years, base_df, cf.total))
         })
         .collect::<Result<Vec<_>>>()?;
+
+    let same_day_cash: f64 = cached_flows
+        .iter()
+        .filter(|(years, _, _)| *years == 0.0)
+        .map(|(_, _, total)| *total)
+        .sum();
+    let positive_exposure = cached_flows
+        .iter()
+        .any(|(years, base_df, total)| *years > 0.0 && *base_df > 0.0 && *total > 0.0);
+    if !positive_exposure {
+        return Err(finstack_quant_core::Error::Validation(
+            "CMO Z-spread requires at least one positive future discounted cashflow".into(),
+        ));
+    }
+    if market_price <= same_day_cash {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "CMO dirty target ({market_price}) must exceed same-day cash ({same_day_cash})"
+        )));
+    }
 
     // Objective: model PV at `spread` minus the dirty market price.
     let objective = |spread: f64| -> Result<f64> {
         let mut pv = 0.0;
         for &(years, base_df, total) in &cached_flows {
-            pv +=
-                total * Compounding::SEMI_ANNUAL.spread_discount_factor(base_df, years, spread)?;
+            let df = if years == 0.0 {
+                1.0
+            } else {
+                compounding.spread_discount_factor(base_df, years, spread)?
+            };
+            pv += total * df;
         }
         Ok(pv - market_price)
     };
 
-    // `BrentSolver` returns `Err(SolverConvergenceFailed)` when no bracketing
-    // interval exists; that is propagated as an error rather than reporting a
-    // boundary (or a silent 0.0) as a converged spread.
+    // Explicit finite bracket with no hidden widening (Record 18 item 7).
+    const BRACKET_LOW: f64 = -0.95;
+    const BRACKET_HIGH: f64 = 10.0;
     const MAX_ITERATIONS: usize = 100;
-    let solver = BrentSolver::new(1e-8, MAX_ITERATIONS)?;
+    let solver = BrentSolver::new(1e-10, MAX_ITERATIONS)?;
 
     let spread = solver
-        .solve(objective, 0.0, -0.95, 10.0, 0.05, 40)
+        .solve_in_bracket(objective, BRACKET_LOW, BRACKET_HIGH)
         .map_err(|e| {
             finstack_quant_core::Error::Validation(format!(
-                "CMO tranche Z-spread solver failed to converge: {e}. \
+                "CMO tranche Z-spread solver failed to converge in [{BRACKET_LOW}, {BRACKET_HIGH}]: {e}. \
                  Check that market price {market_price_pct} pct is within the model's reachable PV range."
             ))
         })?;
@@ -228,6 +278,7 @@ mod production_mortgage_audit {
     fn cmo_zspread_is_stable_across_the_in_flight_payment_date() {
         let mut cmo = AgencyCmo::example().expect("cmo");
         cmo.issue_date = date!(2023 - 01 - 01);
+        cmo.collateral.issue_date = date!(2023 - 01 - 01);
         let quote = 99.6;
         let spread_at = |as_of: Date| {
             let market = MarketContext::new()

@@ -924,19 +924,18 @@ mod per_name_copula_tests {
         let deal = clo_deal(80, 1_250_000.0);
 
         // First monthly defaults in USD for 80 equal names, seed 42,
-        // factor Z=0. Independent Philox4x32-10 vectors for L0 through L79
-        // and offline inversion of the t4, chi-square(4) and normal CDFs. Path 0 has
-        // two Student-t defaults and one random-loading default.
+        // factor Z=0. Independent SplitMix64 + Philox4x32-10 vectors for L0..L79
+        // and offline inversion of the t4, chi-square(4) and normal CDFs (Rec 15).
         for (copula_spec, finite, conditional) in [
             (
                 CopulaSpec::student_t(4.0).unwrap(),
-                2_500_000.0,
-                2_462_117.366_570_802_4,
+                0.0,
+                681_272.792_227_299,
             ),
             (
                 CopulaSpec::random_factor_loading(0.2).unwrap(),
-                1_250_000.0,
-                1_665_271.758_033_041,
+                5_000_000.0,
+                1_290_816.863_214_447,
             ),
         ] {
             for (granularity, expected) in [
@@ -1299,6 +1298,7 @@ mod per_name_copula_tests {
     #[test]
     fn intensity_mean_reversion_drives_the_systematic_factor() {
         let mut deal = clo_deal(20, 5_000_000.0);
+        deal.stochastic_seed = Some(42);
         deal.credit_model.stochastic_default_spec = Some(
             StochasticDefaultSpec::lognormal_intensity(0.03, 0.32, 2.5).expect("valid intensity"),
         );

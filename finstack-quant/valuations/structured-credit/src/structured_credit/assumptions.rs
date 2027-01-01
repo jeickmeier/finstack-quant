@@ -33,7 +33,6 @@ pub(crate) struct StructuredCreditAssumptionRegistry {
 #[serde(deny_unknown_fields)]
 struct RegistryDocument {
     schema: String,
-    cmo_collateral_defaults: CmoCollateralDefaultsRecord,
     stochastic_calibrations: StochasticCalibrationsRecord,
     deal_profiles: Vec<DealProfileRecord>,
 }
@@ -43,16 +42,6 @@ impl StructuredCreditAssumptionRegistry {
         let registry = Self { document };
         registry.validate()?;
         Ok(registry)
-    }
-
-    pub(crate) fn cmo_collateral_defaults(&self) -> CmoCollateralDefaults {
-        CmoCollateralDefaults {
-            wac: self.document.cmo_collateral_defaults.wac,
-            wam_months: self.document.cmo_collateral_defaults.wam_months,
-            servicing_fee_bp: self.document.cmo_collateral_defaults.servicing_fee_bp,
-            guarantee_fee_bp: self.document.cmo_collateral_defaults.guarantee_fee_bp,
-            speed_multiplier: self.document.cmo_collateral_defaults.speed_multiplier,
-        }
     }
 
     #[cfg(test)]
@@ -155,26 +144,6 @@ impl StructuredCreditAssumptionRegistry {
                 self.document.schema
             )));
         }
-        finstack_quant_core::validation::validate_f64_unit_interval(
-            self.document.cmo_collateral_defaults.wac,
-            "CMO collateral WAC",
-        )?;
-        validate_nonzero_u32(
-            self.document.cmo_collateral_defaults.wam_months,
-            "CMO collateral WAM",
-        )?;
-        validate_nonnegative_finite(
-            self.document.cmo_collateral_defaults.servicing_fee_bp,
-            "cmo_collateral_defaults.servicing_fee_bp",
-        )?;
-        validate_nonnegative_finite(
-            self.document.cmo_collateral_defaults.guarantee_fee_bp,
-            "cmo_collateral_defaults.guarantee_fee_bp",
-        )?;
-        validate_nonnegative_finite(
-            self.document.cmo_collateral_defaults.speed_multiplier,
-            "CMO collateral PSA multiplier",
-        )?;
         finstack_quant_core::validation::validate_unique_ids(
             "structured-credit assumptions registry",
             "structured-credit deal profile",
@@ -234,25 +203,6 @@ pub(crate) struct ConstructorDefaults {
     pub(crate) prepayment_spec: PrepaymentModelSpec,
     pub(crate) default_spec: DefaultModelSpec,
     pub(crate) recovery_spec: RecoveryModelSpec,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct CmoCollateralDefaults {
-    pub(crate) wac: f64,
-    pub(crate) wam_months: u32,
-    pub(crate) servicing_fee_bp: f64,
-    pub(crate) guarantee_fee_bp: f64,
-    pub(crate) speed_multiplier: f64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct CmoCollateralDefaultsRecord {
-    wac: f64,
-    wam_months: u32,
-    servicing_fee_bp: f64,
-    guarantee_fee_bp: f64,
-    speed_multiplier: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -542,16 +492,6 @@ fn validate_constructor_record(record: &ConstructorRecord) -> Result<()> {
         "constructor recovery rate",
     )?;
     Ok(())
-}
-
-fn validate_nonzero_u32(value: u32, label: &str) -> Result<()> {
-    if value == 0 {
-        Err(Error::Validation(format!(
-            "structured-credit assumptions registry has invalid {label} {value}"
-        )))
-    } else {
-        Ok(())
-    }
 }
 
 fn validate_nonnegative_finite(value: f64, label: &str) -> Result<()> {

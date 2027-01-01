@@ -1,8 +1,8 @@
 //! Coverage test evaluator implementation.
 
 use crate::structured_credit::types::{
-    AssetPool, CoverageRules, CoverageTestSpec, CoverageTestType, LiveCollateral, PoolAsset,
-    Tranche, TrancheStructure,
+    AssetPool, CoverageRules, CoverageTestAction, CoverageTestSpec, CoverageTestType,
+    LiveCollateral, PoolAsset, Tranche, TrancheStructure,
 };
 use finstack_quant_core::Error;
 use finstack_quant_core::FxHashMap;
@@ -61,7 +61,7 @@ fn borrowing_base_test(spec: &CoverageTestSpec, context: &TestContext) -> Result
         .copied()
         .unwrap_or(tranche.current_balance);
     let senior_balance = if let Some(tb) = context.tranche_balances {
-        context.tranches.senior_to(tranche_id).iter().try_fold(
+        context.tranches.senior_to(tranche_id)?.iter().try_fold(
             Money::from((0_i64, tranche_balance.currency())),
             |acc, t| {
                 let bal = tb.get(t.id.as_str()).copied().unwrap_or(t.current_balance);
@@ -126,7 +126,7 @@ fn oc_test(spec: &CoverageTestSpec, context: &TestContext) -> Result<TestResult>
         .unwrap_or(tranche.current_balance);
 
     let senior_balance = if let Some(tb) = context.tranche_balances {
-        context.tranches.senior_to(tranche_id).iter().try_fold(
+        context.tranches.senior_to(tranche_id)?.iter().try_fold(
             Money::from((0_i64, tranche_balance.currency())),
             |acc, t| {
                 let bal = tb.get(t.id.as_str()).copied().unwrap_or(t.current_balance);
@@ -183,18 +183,28 @@ fn oc_test(spec: &CoverageTestSpec, context: &TestContext) -> Result<TestResult>
 
     let passing = ratio >= trigger_level;
 
-    // Note paydown needed to restore OC. The cure is paid from INTEREST
-    // proceeds (the executor diverts the interest ranked below the test
-    // position), which never enter the OC numerator, so the diversion
-    // only shrinks the denominator:
-    //   numerator / (denominator - X) >= trigger_level
-    //   => X >= denominator - numerator / trigger_level
-    // A diversion cannot retire more than the OC stack, so cap the cure at
-    // the denominator.
+    // Size the cure under the test's action and funding basis (Record 12 items 6-7):
+    // - `Reinvest`: retains interest as newly eligible collateral cash (adds X
+    //   to the OC numerator without shrinking debt), needing `T * D - N`.
+    // - `PayDownSenior` funded from interest (outside OC numerator): shrinks
+    //   debt only, needing `D - N / T` capped at `D`.
+    // - `PayDownSenior` funded from principal counted in the OC numerator at
+    //   par: shrinks both numerator and denominator by X, needing
+    //   `(T * D - N) / (T - 1)` when `T > 1`, else full debt `D`.
     let cure_amount = if !passing && trigger_level > 0.0 {
-        let paydown_needed = denominator.amount() - numerator.amount() / trigger_level;
-        let capped = paydown_needed.max(0.0).min(denominator.amount());
-        Some(Money::from_model_value(capped, denominator.currency())?)
+        let paydown_needed = match spec.action {
+            CoverageTestAction::Reinvest => {
+                (trigger_level * denominator.amount() - numerator.amount()).max(0.0)
+            }
+            CoverageTestAction::PayDownSenior => {
+                let raw = denominator.amount() - numerator.amount() / trigger_level;
+                raw.max(0.0).min(denominator.amount())
+            }
+        };
+        Some(Money::from_model_value(
+            paydown_needed,
+            denominator.currency(),
+        )?)
     } else {
         None
     };
@@ -218,9 +228,13 @@ fn ic_test(spec: &CoverageTestSpec, context: &TestContext) -> Result<TestResult>
     );
     let tranche = context.tranches.require(tranche_id)?;
 
-    // Coverage tests use live tranche balances when available.
-    let tranche_bal = context
-        .tranche_balances
+    // IC coupon entitlement uses opening pre-writedown tranche balances when
+    // supplied (matching Decision #15 Option A coupon accrual and Record 12
+    // item 4), falling back to live tranche_balances for static/direct calls.
+    let coupon_balances = context
+        .opening_tranche_balances
+        .or(context.tranche_balances);
+    let tranche_bal = coupon_balances
         .and_then(|b| b.get(tranche.id.as_str()))
         .copied()
         .unwrap_or(tranche.current_balance);
@@ -233,7 +247,7 @@ fn ic_test(spec: &CoverageTestSpec, context: &TestContext) -> Result<TestResult>
         tranche_bal.currency(),
     )?;
 
-    let senior_tranches = context.tranches.senior_to(tranche_id);
+    let senior_tranches = context.tranches.senior_to(tranche_id)?;
 
     let mut delevering_set = vec![tranche];
     delevering_set.extend(senior_tranches.iter().copied());
@@ -269,8 +283,7 @@ fn ic_test(spec: &CoverageTestSpec, context: &TestContext) -> Result<TestResult>
         Money::from((0_i64, interest_due.currency())),
         |acc, t| {
             let (rate, accrual) = rate_and_accrual(t, context)?;
-            let t_bal = context
-                .tranche_balances
+            let t_bal = coupon_balances
                 .and_then(|b| b.get(t.id.as_str()))
                 .copied()
                 .unwrap_or(t.current_balance);
@@ -466,6 +479,9 @@ pub struct TestContext<'a> {
     pub market: Option<&'a MarketContext>,
     /// Current tranche balances (overrides `tranche.current_balance` when present).
     pub tranche_balances: Option<&'a FxHashMap<String, Money>>,
+    /// Opening pre-writedown tranche balances for IC coupon claims (matching
+    /// Decision #15 Option A). When `None`, IC falls back to `tranche_balances`.
+    pub opening_tranche_balances: Option<&'a FxHashMap<String, Money>>,
     /// Ordered tranche IDs paid by the waterfall's coverage-diversion principal tier.
     ///
     /// Direct callers may omit this to use structural `payment_priority` order.
@@ -588,7 +604,8 @@ fn collateral_value(
     let mut total = 0.0_f64;
     let mut performing_par = 0.0_f64;
     let mut ccc_par = 0.0_f64;
-    let mut ccc_market_value = 0.0_f64;
+    // `(asset_index, balance, pre_ccc_unit_value, market_price_pct)` for CCC+ and below.
+    let mut ccc_positions: Vec<(usize, f64, f64, Option<f64>)> = Vec::new();
     for (index, asset) in pool.assets.iter().enumerate() {
         if asset.defaulted {
             continue;
@@ -626,30 +643,63 @@ fn collateral_value(
                 }
             }
         }
-        if ccc.is_some() && asset.rating.is_some_and(is_ccc_or_below) {
+        if ccc.is_some() && balance > 0.0 && asset.rating.is_some_and(is_ccc_or_below) {
             ccc_par += balance;
-            ccc_market_value += balance * asset.market_price_pct.unwrap_or(100.0) / 100.0;
+            let base_unit = carried / balance;
+            ccc_positions.push((index, balance, base_unit, asset.market_price_pct));
         }
         total += carried;
     }
 
-    // Excess CCC: the par above the bucket is carried at the CCC assets'
-    // average market price (or excluded), never above par.
+    // Excess CCC (Record 12 item 3): assign excess par starting from the
+    // lowest qualified current market prices with deterministic index ties and
+    // a fractional final slice. Each excess slice is carried once at the
+    // minimum of its pre-CCC value and its CCC excess value (never
+    // double-counting rating/discount haircuts and never defaulting a missing
+    // market price to 100%).
     if let Some(rule) = ccc {
         let allowed = performing_par * rule.threshold_pct / 100.0;
         let excess = (ccc_par - allowed).max(0.0);
         if excess > 0.0 {
-            let market_fraction = if ccc_par > 0.0 {
-                (ccc_market_value / ccc_par).clamp(0.0, 1.0)
-            } else {
-                1.0
-            };
-            let carried_fraction = if rule.carry_at_market_value {
-                market_fraction
-            } else {
-                0.0
-            };
-            total -= excess * (1.0 - carried_fraction);
+            let mut priced_positions: Vec<(usize, f64, f64, f64)> =
+                Vec::with_capacity(ccc_positions.len());
+            for (index, balance, base_unit, market_price_pct) in ccc_positions {
+                let market_pct = match market_price_pct {
+                    Some(p) if p.is_finite() && p >= 0.0 => p,
+                    Some(p) => {
+                        return Err(Error::Validation(format!(
+                            "CCC asset '{}' has invalid market_price_pct ({p})",
+                            pool.assets[index].id
+                        )));
+                    }
+                    None if rule.carry_at_market_value => {
+                        return Err(Error::Validation(format!(
+                            "excess CCC valuation requires explicit market_price_pct on asset '{}'",
+                            pool.assets[index].id
+                        )));
+                    }
+                    None => 0.0,
+                };
+                priced_positions.push((index, balance, base_unit, market_pct));
+            }
+            priced_positions.sort_by(|a, b| a.3.total_cmp(&b.3).then_with(|| a.0.cmp(&b.0)));
+
+            let mut remaining_excess = excess;
+            for (_index, balance, base_unit, market_pct) in priced_positions {
+                if remaining_excess <= 0.0 {
+                    break;
+                }
+                let slice = balance.min(remaining_excess);
+                let excess_unit = if rule.carry_at_market_value {
+                    (market_pct / 100.0).min(1.0)
+                } else {
+                    0.0
+                };
+                // Apply the lowest applicable carrying value once.
+                let additional_haircut = (base_unit - excess_unit).max(0.0);
+                total -= slice * additional_haircut;
+                remaining_excess -= slice;
+            }
         }
     }
 

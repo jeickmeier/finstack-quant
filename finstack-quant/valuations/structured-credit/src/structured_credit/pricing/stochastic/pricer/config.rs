@@ -27,6 +27,13 @@ pub(crate) struct StochasticPricerConfig {
 
     /// Required for copula defaults. Other default models leave this unset.
     pub pool_granularity: Option<PoolGranularity>,
+
+    /// Explicit valuation-date cashflow entitlement cut (Record 01 item 5).
+    pub include_same_day_cashflows: bool,
+
+    /// Explicitly request matched reference-path draw spread attribution
+    /// (Record 16 items 5–6).
+    pub compute_draw_spread_attribution: bool,
 }
 
 impl StochasticPricerConfig {
@@ -51,6 +58,8 @@ impl StochasticPricerConfig {
             pricing_mode,
             tree_config,
             pool_granularity: None,
+            include_same_day_cashflows: false,
+            compute_draw_spread_attribution: false,
         }
     }
 
@@ -105,30 +114,42 @@ pub(crate) struct ScenarioTreeConfig {
 }
 
 impl ScenarioTreeConfig {
-    /// Build the pricing horizon from the selected monthly laws and seed.
+    /// Build the pricing horizon from the selected monthly laws, explicit
+    /// annual factor mean reversion `factor_mean_reversion >= 0`, and seed.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Error::Validation` when `factor_mean_reversion` is non-finite
+    /// or negative.
     pub(crate) fn new(
         num_periods: usize,
+        factor_mean_reversion: f64,
         prepay_spec: StochasticPrepaySpec,
         default_spec: StochasticDefaultSpec,
         recovery_spec: RecoverySpec,
         seed: u64,
-    ) -> Self {
-        Self {
+    ) -> finstack_quant_core::Result<Self> {
+        finstack_quant_core::validation::validate_f64_non_negative(
+            factor_mean_reversion,
+            "factor mean reversion",
+        )?;
+        Ok(Self {
             num_periods: num_periods.max(1),
-            factor_mean_reversion: 0.0,
+            factor_mean_reversion,
             prepay_spec,
             default_spec,
             recovery_spec,
             seed,
             seasoning_months: 0,
             market_refi_rate: None,
-        }
+        })
     }
 
     #[cfg(test)]
     pub(super) fn psa_cdr_fixture(num_periods: usize) -> Self {
         Self::new(
             num_periods,
+            0.0,
             StochasticPrepaySpec::Deterministic(
                 finstack_quant_cashflows::builder::PrepaymentModelSpec::PSA_100,
             ),
@@ -138,6 +159,7 @@ impl ScenarioTreeConfig {
             RecoverySpec::constant(0.4).expect("explicit test recovery"),
             42,
         )
+        .expect("valid test fixture")
     }
 }
 

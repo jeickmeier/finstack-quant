@@ -2,43 +2,15 @@
 
 use finstack_quant_core::market_data::traits::Discounting;
 
-/// Time basis shared by every structured-credit risk metric.
-///
-/// Duration measured time with the DISCOUNT CURVE's day count while
-/// convexity, z-spread, CS01, discount margin, OAS and WAL all hardcoded
-/// Act/365F. On an Act/360 curve that is a 1.39% relative difference in `t`,
-/// so the second-order price expansion
-///
-/// ```text
-/// dP/P ~= -D*dy + 0.5*C*dy^2
-/// ```
-///
-/// mixed two clocks: `D` and `C` were not measured against the same yield
-/// unit, and combining them was internally inconsistent.
-///
-/// Act/365F is the right common basis here rather than the curve's own
-/// convention:
-///   * The bump metrics (z-spread, CS01, convexity) DEFINE their shocks in
-///     this basis, and duration is compared against them in the expansion.
-///   * A duration quoted "in years" conventionally means Act/365-style years.
-///
-/// Aligning duration to the majority also leaves nine of eleven call sites
-/// untouched, so pinned values move only where they were inconsistent.
-///
-/// Use this constant rather than naming a convention inline, so the metrics
-/// cannot drift apart again.
-pub(crate) const METRIC_TIME_BASIS: finstack_quant_core::dates::DayCount =
-    finstack_quant_core::dates::DayCount::Act365F;
-
-/// The flows after `settlement` as `(t, df, amount)`: the year fraction in
-/// [`METRIC_TIME_BASIS`], the discount factor from `settlement` and the
-/// cashflow amount. Every spread, duration and convexity metric folds over
-/// this list, so they measure time and discounting identically.
+/// The flows on or after `settlement` as `(t, df, amount)`: the native
+/// elapsed year fraction on `curve.day_count()`, the discount factor from
+/// `settlement`, and the cashflow amount. Entitled same-day settlement cash
+/// (`date == settlement`) carries `t = 0.0` and `df = 1.0`.
 ///
 /// # Arguments
 ///
-/// * `flows` - Dated cashflows; flows on or before `settlement` are dropped.
-/// * `curve` - Discount curve supplying `df_between_dates(settlement, date)`.
+/// * `flows` - Dated cashflows; flows strictly before `settlement` are dropped.
+/// * `curve` - Discount curve supplying `day_count()` and `df_between_dates(settlement, date)`.
 /// * `settlement` - Date the flows are discounted to and timed from.
 ///
 /// # Errors
@@ -52,11 +24,15 @@ pub(crate) fn discounted_flows(
     curve: &finstack_quant_core::market_data::term_structures::DiscountCurve,
     settlement: finstack_quant_core::dates::Date,
 ) -> finstack_quant_core::Result<Vec<(f64, f64, f64)>> {
+    let day_count = curve.day_count();
     flows
         .iter()
-        .filter(|(date, _)| *date > settlement)
+        .filter(|(date, _)| *date >= settlement)
         .map(|(date, amount)| {
-            let t = METRIC_TIME_BASIS.year_fraction(
+            if *date == settlement {
+                return Ok((0.0, 1.0, amount.amount()));
+            }
+            let t = day_count.year_fraction(
                 settlement,
                 *date,
                 finstack_quant_core::dates::DayCountContext::default(),

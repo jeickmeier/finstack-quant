@@ -18,32 +18,25 @@ use finstack_quant_valuations_core::results::structured_credit::{
 };
 
 impl StructuredCredit {
-    /// Monte Carlo stochastic pricing with optional estimator-count and
-    /// pairing overrides.
-    ///
-    /// This is the typed entry point bound by the Python and WASM hosts and
-    /// returns a `StochasticPricingResult`. Registry callers that want the
-    /// valuation envelope use
-    /// [`Instrument::price_with_metrics`]
-    /// with [`ModelKey::StructuredCreditStochastic`](finstack_quant_valuations_core::pricer::ModelKey::StructuredCreditStochastic);
-    /// [`Self::price_stochastic_with_mode`] forces an explicit estimator count.
+    /// Monte Carlo stochastic pricing with explicit estimator-count and
+    /// pairing configuration.
     ///
     /// # Arguments
     ///
     /// * `market` - Market context supplying the discount and forward curves.
     /// * `as_of` - Requested valuation date.
-    /// * `num_paths` - Number of independent estimators; `None` uses
-    ///   `model_config.mc_paths` (default 5,000).
-    /// * `antithetic` - Pair each estimator's path with its sign-flipped
-    ///   mirror, so the engine simulates `2 × num_paths` scenario paths;
-    ///   `None` uses `model_config.mc_antithetic` (default `true`).
+    /// * `num_paths` - Number of independent estimators; falls back only to an
+    ///   explicitly configured `model_config.mc_paths` (no hidden 5,000 default).
+    /// * `antithetic` - Explicit antithetic pairing flag; falls back only to an
+    ///   explicitly configured `model_config.mc_antithetic` (no hidden default).
     /// * `capture` - Optional physical path selection and diagnostic fields.
     ///   Omit to retain only the aggregate pricing results.
     ///
     /// # Errors
     ///
-    /// Returns the deal's validation error, or the Monte Carlo pricer's
-    /// error when a path cannot be simulated or discounted.
+    /// Returns the deal's validation error (including when `num_paths`,
+    /// `antithetic`, or the seed policy is omitted), or the Monte Carlo
+    /// pricer's error when a path cannot be simulated or discounted.
     pub fn price_stochastic(
         &self,
         market: &MarketContext,
@@ -52,12 +45,9 @@ impl StructuredCredit {
         antithetic: Option<bool>,
         capture: Option<&CaptureRequest>,
     ) -> finstack_quant_core::Result<StochasticPricingResult> {
-        self.price_stochastic_with_mode(
-            market,
-            as_of,
-            self.resolve_mc_mode(num_paths, antithetic),
-            capture,
-        )
+        self.validate_for_pricing()?;
+        let mode = self.resolve_mc_mode(num_paths, antithetic)?;
+        self.price_stochastic_with_mode(market, as_of, mode, capture)
     }
 
     /// Projected cashflows of one tranche from the deterministic simulation.
@@ -89,29 +79,35 @@ impl StructuredCredit {
             })
     }
 
-    fn resolve_mc_mode(
+    pub(crate) fn resolve_mc_mode(
         &self,
         num_paths: Option<usize>,
         antithetic: Option<bool>,
-    ) -> StructuredCreditPricingMode {
-        const DEFAULT_MC_PATHS: usize = 5_000;
-        const DEFAULT_MC_ANTITHETIC: bool = true;
+    ) -> Result<StructuredCreditPricingMode> {
         let model_config = &self.instrument_pricing_overrides.model_config;
-        StructuredCreditPricingMode::MonteCarlo {
-            num_paths: num_paths
-                .or(model_config.mc_paths)
-                .unwrap_or(DEFAULT_MC_PATHS),
-            antithetic: antithetic
-                .or(model_config.mc_antithetic)
-                .unwrap_or(DEFAULT_MC_ANTITHETIC),
+        let num_paths = num_paths.or(model_config.mc_paths).ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "structured-credit stochastic pricing requires explicit estimator count \
+                 (num_paths or model_config.mc_paths; automatic 5,000 default is retired)"
+                    .into(),
+            )
+        })?;
+        let antithetic = antithetic.or(model_config.mc_antithetic).ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "structured-credit stochastic pricing requires explicit antithetic pairing \
+                 (antithetic or model_config.mc_antithetic; automatic antithetic default is retired)"
+                    .into(),
+            )
+        })?;
+        if num_paths < 2 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "structured-credit stochastic pricing requires at least 2 independent estimators, got {num_paths}"
+            )));
         }
-    }
-
-    /// Monte Carlo with `model_config.mc_paths` independent estimators
-    /// (minimum two, default 5,000) and `model_config.mc_antithetic` pairing
-    /// (default on). Each antithetic pair counts as one estimator.
-    fn default_stochastic_pricing_mode(&self) -> StructuredCreditPricingMode {
-        self.resolve_mc_mode(None, None)
+        Ok(StructuredCreditPricingMode::MonteCarlo {
+            num_paths,
+            antithetic,
+        })
     }
 
     pub(crate) fn price_stochastic_base(
@@ -119,11 +115,8 @@ impl StructuredCredit {
         context: &MarketContext,
         effective_as_of: Date,
     ) -> finstack_quant_core::Result<StochasticPricingResult> {
-        self.price_stochastic_base_with_mode(
-            context,
-            effective_as_of,
-            self.default_stochastic_pricing_mode(),
-        )
+        let mode = self.resolve_mc_mode(None, None)?;
+        self.price_stochastic_base_with_mode(context, effective_as_of, mode)
     }
 
     /// Stochastic pricing with an explicit Monte Carlo mode.
@@ -169,14 +162,25 @@ impl StructuredCredit {
         effective_as_of: Date,
         pricing_mode: StructuredCreditPricingMode,
     ) -> finstack_quant_core::Result<StochasticPricingResult> {
-        let resolved = self.resolved_for_pricing()?;
-        let mut tree_config = resolved.build_scenario_tree_config(effective_as_of)?;
-        if let Some(tree_steps) = self.instrument_pricing_overrides.model_config.tree_steps {
-            tree_config.num_periods = tree_steps.max(1);
+        if self
+            .instrument_pricing_overrides
+            .model_config
+            .tree_steps
+            .is_some()
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "structured-credit stochastic pricing does not accept model_config.tree_steps \
+                 horizon overrides (Record 15 item 2)"
+                    .into(),
+            ));
         }
+        let resolved = self.resolved_for_pricing()?;
+        let tree_config = resolved.build_scenario_tree_config(effective_as_of)?;
         let discount_curve = context.get_discount(self.discount_curve_id.as_str())?;
         let mut config =
             StochasticPricerConfig::new(effective_as_of, discount_curve, tree_config, pricing_mode);
+        config.include_same_day_cashflows = self.include_same_day_cashflows;
+        config.compute_draw_spread_attribution = self.compute_draw_spread_attribution;
         if let Some(granularity) = self
             .instrument_pricing_overrides
             .model_config
@@ -218,14 +222,8 @@ impl StructuredCredit {
         config: StochasticPricerConfig,
         context: &MarketContext,
     ) -> finstack_quant_core::Result<StochasticPricingResult> {
-        let notional = self.pool.total_balance()?.amount();
-
-        if notional.abs() <= f64::EPSILON {
-            return Err(finstack_quant_core::Error::Validation(
-                "structured-credit stochastic pricing requires positive pool notional".to_string(),
-            ));
-        }
-
+        // Validate waterfall & capital structure directly without the retired
+        // positive-performing-balance shortcut (Record 15 item 2).
         self.tranches.validate_structure()?;
 
         let pricer = StochasticPricer::new(config);
@@ -259,24 +257,66 @@ impl StructuredCredit {
                     .map_err(|err| finstack_quant_core::Error::Validation(err.to_string()))?
             }
         };
+        let has_stochastic_channel = prepay.is_stochastic()
+            || default.is_stochastic()
+            || matches!(recovery, RecoverySpec::LogisticNormal { .. });
+        let factor_mean_reversion = match (
+            &default,
+            self.credit_model.factor_mean_reversion,
+            has_stochastic_channel,
+        ) {
+            (
+                StochasticDefaultSpec::LognormalIntensity { mean_reversion, .. },
+                Some(explicit),
+                _,
+            ) => {
+                if (explicit - *mean_reversion).abs() > 1e-12 {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "conflicting factor_mean_reversion ({explicit}) and LognormalIntensity mean_reversion ({mean_reversion})"
+                    )));
+                }
+                *mean_reversion
+            }
+            (StochasticDefaultSpec::LognormalIntensity { mean_reversion, .. }, None, _) => {
+                *mean_reversion
+            }
+            (_, Some(explicit), _) => explicit,
+            (_, None, true) => {
+                return Err(finstack_quant_core::Error::Validation(
+                    "stochastic pricing requires explicit credit_model.factor_mean_reversion \
+                     (>= 0.0; use 0.0 for a persistent single-draw factor)"
+                        .into(),
+                ));
+            }
+            (_, None, false) => 0.0,
+        };
+        // Reject unused/conflicting `credit_model.correlation_structure` on
+        // non-revolver statistical pools (Record 15 item 3).
+        let has_stochastic_revolver = self.pool.instruments.as_ref().is_some_and(|inst| {
+            inst.revolvers.iter().any(|r| {
+                matches!(
+                    r.draw_repay_spec,
+                    finstack_quant_valuations_fixed_income::revolving_credit::DrawRepaySpec::Stochastic(_)
+                )
+            })
+        });
+        if self.credit_model.correlation_structure.is_some() && !has_stochastic_revolver {
+            return Err(finstack_quant_core::Error::Validation(
+                "credit_model.correlation_structure is unused on pools without stochastic \
+                 revolvers; set asset correlation directly on the stochastic default copula"
+                    .into(),
+            ));
+        }
+
+        let seed = self.resolve_stochastic_seed()?;
         let mut tree_config = ScenarioTreeConfig::new(
             months_to_maturity,
+            factor_mean_reversion,
             prepay,
             default,
             recovery,
-            self.derive_seed(as_of),
-        );
-        // The product owns time dependence. The monthly intensity transform
-        // takes a stationary normal realization, persistent when κ = 0.
-        if let StochasticDefaultSpec::LognormalIntensity { mean_reversion, .. } =
-            &tree_config.default_spec
-        {
-            finstack_quant_core::validation::validate_f64_non_negative(
-                *mean_reversion,
-                "factor mean reversion",
-            )?;
-            tree_config.factor_mean_reversion = *mean_reversion;
-        }
+            seed,
+        )?;
 
         if matches!(
             &tree_config.prepay_spec,
@@ -305,22 +345,28 @@ impl StructuredCredit {
         Ok(tree_config)
     }
 
-    fn derive_seed(&self, as_of: Date) -> u64 {
-        // Use a simple deterministic mixing of the ID and date bytes to ensure reproducibility
-        // across different Rust versions/platforms (unlike DefaultHasher).
-        let mut seed: u64 = 0xcbf29ce484222325; // FNV offset basis
-
-        for byte in self.id.as_bytes() {
-            seed ^= *byte as u64;
-            seed = seed.wrapping_mul(0x100000001b3); // FNV prime
+    /// Resolve the explicit RNG seed for stochastic pricing (Record 01 item 6,
+    /// Record 15 item 5). Implicit ID/date FNV seeding is retired.
+    fn resolve_stochastic_seed(&self) -> Result<u64> {
+        let scenario_label = self
+            .instrument_pricing_overrides
+            .model_config
+            .mc_seed_scenario
+            .as_deref();
+        match (self.stochastic_seed, scenario_label) {
+            (Some(seed), None) => Ok(seed),
+            (None, Some(label)) => Ok(finstack_quant_models::monte_carlo::seed::derive_seed(
+                &self.id, label,
+            )),
+            (Some(_), Some(_)) => Err(finstack_quant_core::Error::Validation(
+                "specify either stochastic_seed or model_config.mc_seed_scenario, not both".into(),
+            )),
+            (None, None) => Err(finstack_quant_core::Error::Validation(
+                "stochastic pricing requires an explicit seed (stochastic_seed or \
+                 model_config.mc_seed_scenario; implicit ID/date FNV seeding is retired)"
+                    .into(),
+            )),
         }
-
-        // Mix in date
-        let date_val = as_of.to_julian_day() as u64;
-        seed ^= date_val;
-        seed = seed.wrapping_mul(0x100000001b3);
-
-        seed
     }
 
     fn effective_stochastic_specs(&self) -> Result<(StochasticPrepaySpec, StochasticDefaultSpec)> {
@@ -354,6 +400,25 @@ impl StructuredCredit {
             return Err(finstack_quant_core::Error::Validation(
                 "stochastic pricing does not model NPL resolution timelines; \
                  PoolAsset.liquidation is deterministic-only"
+                    .to_string(),
+            ));
+        }
+        if self.pool.assets.iter().any(|asset| {
+            !asset.defaulted
+                && asset
+                    .balloon
+                    .is_some_and(|b| b.extension_prob > 0.0 || b.loss_prob > 0.0)
+        }) {
+            return Err(finstack_quant_core::Error::Validation(
+                "stochastic pricing does not support unresolved modeled CMBS balloon splits \
+                 (Record 06 item 7)"
+                    .to_string(),
+            ));
+        }
+        if model.card.is_some() {
+            return Err(finstack_quant_core::Error::Validation(
+                "stochastic pricing does not support active card master-trust portfolios \
+                 (Record 07 item 7)"
                     .to_string(),
             ));
         }
@@ -428,11 +493,22 @@ impl StructuredCredit {
         as_of: Date,
     ) -> finstack_quant_core::Result<Money> {
         let disc = context.get_discount(&self.discount_curve_id)?;
+        let eligible = |date: Date| {
+            if self.include_same_day_cashflows {
+                date >= as_of
+            } else {
+                date > as_of
+            }
+        };
 
         let mut pv = Money::from((0_i64, self.pool.get_currency()));
         for (date, amount) in &cashflows.cashflows {
-            if *date > as_of {
-                let df = disc.df_between_dates(as_of, *date)?;
+            if eligible(*date) {
+                let df = if *date == as_of {
+                    1.0
+                } else {
+                    disc.df_between_dates(as_of, *date)?
+                };
                 let flow_pv = Money::from_model_value(amount.amount() * df, amount.currency())?;
                 pv = pv.checked_add(flow_pv)?;
             }
@@ -440,9 +516,13 @@ impl StructuredCredit {
         for flow in &cashflows.detailed_flows {
             if flow.get_kind() == finstack_quant_core::cashflow::CFKind::Notional
                 && flow.get_amount().amount() < 0.0
-                && flow.get_date() > as_of
+                && eligible(flow.get_date())
             {
-                let df = disc.df_between_dates(as_of, flow.get_date())?;
+                let df = if flow.get_date() == as_of {
+                    1.0
+                } else {
+                    disc.df_between_dates(as_of, flow.get_date())?
+                };
                 let flow_pv = Money::from_model_value(
                     flow.get_amount().amount() * df,
                     flow.get_amount().currency(),
@@ -464,6 +544,7 @@ mod production_structured_assumptions {
     #[test]
     fn production_structured_stochastic_uses_credit_model() {
         let mut deal = StructuredCredit::example().expect("example");
+        deal.stochastic_seed = Some(42);
         deal.credit_model.prepayment_spec =
             PrepaymentModelSpec::constant_cpr(0.23).expect("valid model");
         deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.12).expect("valid model");
@@ -493,6 +574,7 @@ mod production_structured_assumptions {
     #[test]
     fn production_structured_stochastic_includes_collateral_seasoning() {
         let mut deal = StructuredCredit::example().expect("example");
+        deal.stochastic_seed = Some(42);
         deal.pool.assets[0].acquisition_date = Some(date!(2022 - 01 - 01));
         let config = deal
             .build_scenario_tree_config(date!(2024 - 07 - 01))

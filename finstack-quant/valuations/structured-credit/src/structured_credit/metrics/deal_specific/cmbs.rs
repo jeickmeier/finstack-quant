@@ -58,7 +58,7 @@ fn loan_debt_service(
     if let Some(payment) = asset.contractual_payment.filter(|_| !interest_only) {
         return Ok(payment.amount() * periods_per_year);
     }
-    if interest_only || coupon <= 0.0 {
+    if interest_only {
         return Ok(asset.balance.amount() * coupon.max(0.0));
     }
     let months_to_maturity = if as_of < asset.maturity {
@@ -113,7 +113,7 @@ impl finstack_quant_valuations_core::metrics::MetricCalculator for CmbsDscrCalcu
         let mut pool_debt_service = 0.0_f64;
         let mut currency = None;
         for asset in &cmbs.pool.assets {
-            if asset.defaulted {
+            if asset.defaulted || asset.balance.amount() <= 0.0 {
                 continue;
             }
             let noi = asset.noi.ok_or_else(|| {

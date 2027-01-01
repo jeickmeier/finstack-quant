@@ -510,7 +510,7 @@ fn unfundable_draw_calendar_fails_at_preparation() {
         .expect_err("10M draw against a 1M reserve must fail");
     let message = err.to_string();
     assert!(
-        message.contains("exceed the reserve") && message.contains("2024-04-15"),
+        message.contains("exceeds the reserve") && message.contains("2024-04-15"),
         "{message}"
     );
 }

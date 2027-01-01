@@ -155,10 +155,6 @@ pub(super) fn allocate_sequential(
     let mut tier_total = Money::from((0_i64, currency));
 
     for recipient in recipients {
-        if available.amount() <= 0.0 {
-            break;
-        }
-
         let requested = calculate_payment_amount(
             ctx,
             &recipient.calculation,
@@ -174,7 +170,9 @@ pub(super) fn allocate_sequential(
             &output.principal_paid_in_period,
         )?;
 
-        let paid = if requested.amount_decimal() <= available.amount_decimal() {
+        let paid = if available.amount_decimal() <= rust_decimal::Decimal::ZERO {
+            Money::from((0_i64, currency))
+        } else if requested.amount_decimal() <= available.amount_decimal() {
             requested
         } else {
             available

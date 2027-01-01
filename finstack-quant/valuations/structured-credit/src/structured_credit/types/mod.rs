@@ -44,7 +44,9 @@ pub(crate) use collateral::{
     CallExercisePolicy, CollateralInstrument, InstrumentCollateral, PutExercisePolicy,
     ReserveInterestDestination,
 };
-pub(crate) use deal::{CreditModelConfig, CreditModelDraft, Metadata, StructuredCredit};
+pub(crate) use deal::{
+    CreditModelConfig, CreditModelDraft, Metadata, StarterProfileProvenance, StructuredCredit,
+};
 pub(crate) use delinquency::{AdvancingPolicy, DelinquencyModel};
 pub(crate) use draws::{TrancheDraw, TrancheReadvance};
 pub(crate) use enums::{
@@ -52,6 +54,7 @@ pub(crate) use enums::{
 };
 pub(crate) use finstack_quant_valuations_core::results::structured_credit::TrancheSeniority;
 pub(crate) use hedges::{HedgeSwap, SwapNotional, SwapPriority};
+pub(crate) use npl::NplResolutionAnchor;
 pub(crate) use pool::{AssetPool, PoolAsset, ReinvestmentAssumptions};
 #[cfg(test)]
 pub(crate) use pool::{ReinvestmentCriteria, ReinvestmentPeriod};

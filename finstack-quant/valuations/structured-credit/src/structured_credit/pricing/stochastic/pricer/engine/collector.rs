@@ -47,7 +47,7 @@ impl PathTrancheMetrics {
         discount_curve: &finstack_quant_core::market_data::term_structures::DiscountCurve,
         selected: Option<&mut super::capture::SelectedScenario<'_>>,
     ) -> Result<Self> {
-        Self::from_cashflows_and_draws(cashflows, as_of, discount_curve, selected, None)
+        Self::from_cashflows_and_draws(cashflows, as_of, discount_curve, selected, None, false)
     }
 
     pub(super) fn from_cashflows_and_draws(
@@ -56,13 +56,25 @@ impl PathTrancheMetrics {
         discount_curve: &finstack_quant_core::market_data::term_structures::DiscountCurve,
         mut selected: Option<&mut super::capture::SelectedScenario<'_>>,
         tranche_draws: Option<&[(String, Date, Money)]>,
+        include_same_day: bool,
     ) -> Result<Self> {
+        let eligible = |date: Date| {
+            if include_same_day {
+                date >= as_of
+            } else {
+                date > as_of
+            }
+        };
         let mut pv = 0.0;
         for (index, (date, amount)) in cashflows.cashflows.iter().enumerate() {
-            if *date <= as_of {
+            if !eligible(*date) {
                 continue;
             }
-            let df = discount_curve.df_between_dates(as_of, *date)?;
+            let df = if *date == as_of {
+                1.0
+            } else {
+                discount_curve.df_between_dates(as_of, *date)?
+            };
             if let Some(scenario) = &mut selected {
                 scenario.record_payment(&cashflows.tranche_id, Some(index), *date, *amount, df);
             }
@@ -72,9 +84,13 @@ impl PathTrancheMetrics {
             for (draw_tranche_id, date, amount) in draws {
                 if draw_tranche_id == &cashflows.tranche_id
                     && amount.amount_decimal() > rust_decimal::Decimal::ZERO
-                    && *date > as_of
+                    && eligible(*date)
                 {
-                    let df = discount_curve.df_between_dates(as_of, *date)?;
+                    let df = if *date == as_of {
+                        1.0
+                    } else {
+                        discount_curve.df_between_dates(as_of, *date)?
+                    };
                     pv -= amount.amount() * df;
                 }
             }
@@ -82,9 +98,13 @@ impl PathTrancheMetrics {
             for flow in &cashflows.detailed_flows {
                 if flow.get_kind() == finstack_quant_core::cashflow::CFKind::Notional
                     && flow.get_amount().amount() < 0.0
-                    && flow.get_date() > as_of
+                    && eligible(flow.get_date())
                 {
-                    let df = discount_curve.df_between_dates(as_of, flow.get_date())?;
+                    let df = if flow.get_date() == as_of {
+                        1.0
+                    } else {
+                        discount_curve.df_between_dates(as_of, flow.get_date())?
+                    };
                     if let Some(scenario) = &mut selected {
                         scenario.record_payment(
                             &cashflows.tranche_id,
@@ -99,9 +119,11 @@ impl PathTrancheMetrics {
             }
         }
 
-        // The stochastic price above selects strictly future payments.
+        // Repayment life matches the explicit same-day entitlement cut.
         let wal = crate::structured_credit::metrics::pricing::wal::tranche_repayment_life(
-            cashflows, as_of, false,
+            cashflows,
+            as_of,
+            include_same_day,
         )?;
 
         Ok(Self {
@@ -165,6 +187,7 @@ impl TrancheScenarioStats {
         mut self,
         currency: finstack_quant_core::currency::Currency,
         num_paths: usize,
+        track_option_cost: bool,
     ) -> Result<TranchePricingResult> {
         let mean_pv = self.pv_stats.get_mean()?.unwrap_or(0.0);
         let mean_loss = self.loss_stats.get_mean()?.unwrap_or(0.0);
@@ -193,7 +216,13 @@ impl TrancheScenarioStats {
             wal,
             paths_with_principal: self.paths_with_principal,
             total_paths: num_paths,
-            draw_spread_attribution: self.option_cost_stats.get_mean()?.unwrap_or(0.0),
+            draw_spread_attribution: track_option_cost.then(|| {
+                self.option_cost_stats
+                    .get_mean()
+                    .ok()
+                    .flatten()
+                    .unwrap_or(0.0)
+            }),
         })
     }
 }
@@ -347,10 +376,13 @@ impl ScenarioCollector {
             self.unfunded_paths as f64 / self.num_paths.max(1) as f64;
         result.expected_collateral_draws =
             Money::new(self.draw_stats.get_mean()?.unwrap_or(0.0), self.currency)?;
+        let track_option_cost = self.option_cost_sum.is_some();
         if let Some(sum) = self.option_cost_sum {
-            result.draw_spread_attribution =
-                Money::new(sum / self.num_paths as f64, self.currency)?;
-            result.draw_spread_attribution_std_error =
+            result.draw_spread_attribution = Some(Money::from_model_value(
+                sum / self.num_paths as f64,
+                self.currency,
+            )?);
+            result.draw_spread_attribution_std_error = Some(
                 independent_estimator_stats(&self.option_costs, self.antithetic)?
                     .get_stderr()?
                     .ok_or_else(|| {
@@ -358,12 +390,13 @@ impl ScenarioCollector {
                             "draw_spread_attribution standard error unavailable for stochastic run"
                                 .into(),
                         )
-                    })?;
+                    })?,
+            );
         }
         result.tranche_results = self
             .tranche_stats
             .into_iter()
-            .map(|stats| stats.finalize(self.currency, self.num_paths))
+            .map(|stats| stats.finalize(self.currency, self.num_paths, track_option_cost))
             .collect::<Result<Vec<_>>>()?;
 
         Ok(result)
@@ -406,7 +439,11 @@ impl ScenarioCollector {
         result.unfunded_draw_path_fraction = if output.unfunded_draws { 1.0 } else { 0.0 };
         result.expected_collateral_draws = Money::new(output.collateral_draws, currency)?;
         if track_option_cost {
-            result.draw_spread_attribution = Money::new(output.draw_spread_attribution, currency)?;
+            result.draw_spread_attribution = Some(Money::from_model_value(
+                output.draw_spread_attribution,
+                currency,
+            )?);
+            result.draw_spread_attribution_std_error = Some(0.0);
         }
 
         let mut by_idx = vec![PathTrancheMetrics::default(); instrument.tranches.tranches.len()];
@@ -437,7 +474,7 @@ impl ScenarioCollector {
                     wal,
                     paths_with_principal,
                     total_paths,
-                    draw_spread_attribution: metrics.option_cost,
+                    draw_spread_attribution: track_option_cost.then_some(metrics.option_cost),
                 })
             })
             .collect::<Result<Vec<_>>>()?;
@@ -460,12 +497,16 @@ struct TranchePricingBuildArgs {
     wal: Option<f64>,
     paths_with_principal: usize,
     total_paths: usize,
-    draw_spread_attribution: f64,
+    draw_spread_attribution: Option<f64>,
 }
 
 fn build_tranche_pricing_result(args: TranchePricingBuildArgs) -> Result<TranchePricingResult> {
     let price_pct =
         (args.current_balance > f64::EPSILON).then(|| args.mean_pv / args.current_balance * 100.0);
+    let draw_spread_attribution = args
+        .draw_spread_attribution
+        .map(|amount| Money::from_model_value(amount, args.currency))
+        .transpose()?;
     Ok(TranchePricingResult::new(
         args.tranche_id,
         args.seniority,
@@ -479,8 +520,7 @@ fn build_tranche_pricing_result(args: TranchePricingBuildArgs) -> Result<Tranche
         Money::new(args.es, args.currency)?,
     )
     .with_wal(args.wal, args.paths_with_principal, args.total_paths)?
-    .with_credit_duration(None)
-    .with_draw_spread_attribution(Money::new(args.draw_spread_attribution, args.currency)?))
+    .with_draw_spread_attribution(draw_spread_attribution))
 }
 
 /// Set deal-level dirty price percent per current note balance.

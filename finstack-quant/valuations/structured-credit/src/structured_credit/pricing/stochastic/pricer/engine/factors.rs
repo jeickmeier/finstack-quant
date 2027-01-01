@@ -87,64 +87,53 @@ impl StochasticPricer {
     ///   (canonical single-factor copula; Li 2000; Vasicek 2002)
     /// * `κ → ∞` → φ → 0 → independent monthly factors
     ///
-    /// Pair with [`Self::period_factor_scale`]: a persistent factor aggregated
+    /// Pair with [`Self::period_factor_scale_weighted`]: a persistent factor aggregated
     /// without renormalization would leave the period factor with variance
     /// other than 1 and de-calibrate the copula barrier `Φ⁻¹(PD)`.
     pub(super) fn factor_mean_reversion(&self) -> f64 {
         self.config.tree_config.factor_mean_reversion
     }
 
-    /// Normalizing divisor that keeps the aggregated period factor `N(0,1)`.
-    ///
-    /// The period-representative systematic factor is `Z_period = (Σ Zₘ)/s`.
-    /// The copula barrier `c = Φ⁻¹(PDₜ)` assumes a standard-normal factor, so
-    /// `s` must equal `sqrt(Var(Σ Zₘ))`.
-    ///
-    /// For the stationary AR(1) path from [`Self::evolved_factors`], marginal
-    /// variance is 1 and autocorrelation at lag `h` is `φ^h`:
+    /// Normalizing divisor that keeps the weighted aggregated period factor
+    /// `Z_period = (Σ wₘ Zₘ) / s` standard normal `N(0, 1)` under AR(1)
+    /// autocorrelation `φ = exp(−κ/12)` (Record 15 item 3).
     ///
     /// ```text
-    /// Var(Σ_{m=1..M} Zₘ) = Σ_i Σ_j φ^{|i−j|} = M + 2·Σ_{k=1..M−1} (M−k)·φ^k
+    /// Var(Σ wₘ Zₘ) = Σ_i Σ_j w_i w_j φ^{|i−j|}
     /// ```
-    ///
-    /// Limits: `φ = 0` ⇒ `s = √M` (independent months); `φ = 1` ⇒ `s = M`
-    /// (`Z_period = Z₁`, single-draw canonical copula).
-    pub(super) fn period_factor_scale(months: usize, phi: f64) -> f64 {
-        let m = months as f64;
-        if months <= 1 {
+    pub(super) fn period_factor_scale_weighted(weights: &[f64], phi: f64) -> f64 {
+        if weights.is_empty() {
             return 1.0;
         }
-        let mut variance = m;
-        let mut phi_k = 1.0;
-        for k in 1..months {
-            phi_k *= phi;
-            variance += 2.0 * (m - k as f64) * phi_k;
+        let mut variance = 0.0;
+        for (i, &wi) in weights.iter().enumerate() {
+            variance += wi * wi;
+            let mut phi_lag = 1.0;
+            for &wj in &weights[(i + 1)..] {
+                phi_lag *= phi;
+                variance += 2.0 * wi * wj * phi_lag;
+            }
         }
         variance.max(f64::MIN_POSITIVE).sqrt()
     }
 
+    /// Uniform-weight convenience over [`Self::period_factor_scale_weighted`].
+    #[cfg(test)]
+    pub(super) fn period_factor_scale(months: usize, phi: f64) -> f64 {
+        if months <= 1 {
+            return 1.0;
+        }
+        let weights = vec![1.0; months];
+        Self::period_factor_scale_weighted(&weights, phi)
+    }
+
     /// Evolve monthly factor innovations into a stationary AR(1)/OU path.
     ///
-    /// The raw draws `ε_m ~ N(0,1)` are treated as innovations of the exact
-    /// OU discretization with monthly step `Δt = 1/12`:
-    ///
-    /// ```text
-    /// Z_1 = ε_1,    Z_m = φ·Z_{m−1} + √(1−φ²)·ε_m,    φ = e^{−κΔt}
-    /// ```
-    ///
-    /// Each `Z_m` keeps the stationary `N(0,1)` marginal, so the conditional
-    /// MDR/SMM models and the copula barriers `Φ⁻¹(PD)` stay correctly
-    /// calibrated. The factor autocorrelation at lag `h` months is
-    /// `φ^h = e^{−κh/12}`; the effective correlation half-life is
-    /// `12·ln 2 / κ` months (e.g. κ = 0.5 → ≈ 16.6 months). κ → ∞ recovers
-    /// the previous i.i.d.-per-month behavior.
-    ///
-    /// The transform is linear in the innovations, so antithetic negation of
-    /// the raw draws negates the whole evolved path and the variance
-    /// reduction is preserved.
+    /// Uses `sqrt(−expm1(−κ/6))` (Record 15 item 3) for the innovation scale
+    /// so small `κ` avoids catastrophic cancellation in `1 − φ²`.
     pub(super) fn evolved_factors(innovations: &[f64], kappa: f64) -> Vec<f64> {
         let phi = (-kappa / 12.0).exp();
-        let innovation_scale = (1.0 - phi * phi).max(0.0).sqrt();
+        let innovation_scale = (-(-kappa / 6.0).exp_m1()).max(0.0).sqrt();
         let mut evolved = Vec::with_capacity(innovations.len());
         let mut state = 0.0;
         for (month, eps) in innovations.iter().enumerate() {
@@ -242,20 +231,26 @@ impl StochasticPricer {
         Ok(prepayment)
     }
 
-    /// Period systematic factor (item 10).
-    ///
-    /// Multi-month periods use `Z_period = (Σ Zₘ)/s` so the copula
-    /// conditions on the whole period (matching LHP/MDR aggregation).
-    /// `s = period_factor_scale` keeps `Z_period ~ N(0,1)` under the AR(1)
-    /// autocorrelation `φ`; `√M` is correct only for independent months.
-    /// Zero without stochastic credit.
-    pub(super) fn period_systematic_z(&self, prepared: &PreparedRun, factors: &[f64]) -> f64 {
-        if self.has_stochastic_rates() && !factors.is_empty() {
-            let sum: f64 = factors.iter().sum();
-            sum / Self::period_factor_scale(factors.len(), prepared.factor_phi)
+    /// Period systematic factor using fractional model-month exposure weights
+    /// `weights` (`Z_period = (Σ wₘ Zₘ) / s`, Record 15 item 3).
+    pub(super) fn period_systematic_z_weighted(
+        &self,
+        prepared: &PreparedRun,
+        factors: &[f64],
+        weights: &[f64],
+    ) -> f64 {
+        if self.has_stochastic_rates() && !factors.is_empty() && factors.len() == weights.len() {
+            let sum: f64 = factors.iter().zip(weights.iter()).map(|(z, w)| z * w).sum();
+            sum / Self::period_factor_scale_weighted(weights, prepared.factor_phi)
         } else {
             0.0
         }
+    }
+
+    /// Uniform-weight period systematic factor convenience.
+    pub(super) fn period_systematic_z(&self, prepared: &PreparedRun, factors: &[f64]) -> f64 {
+        let weights = vec![1.0; factors.len()];
+        self.period_systematic_z_weighted(prepared, factors, &weights)
     }
 
     pub(super) fn aggregate_monthly_shocks(

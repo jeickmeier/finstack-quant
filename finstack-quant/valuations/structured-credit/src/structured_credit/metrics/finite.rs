@@ -16,6 +16,7 @@ pub(crate) fn ensure_oas_finite(result: &OasResult) -> Result<()> {
             ("oas", result.oas),
             ("model_price", result.model_price),
             ("market_price", result.market_price),
+            ("residual", result.residual),
         ],
         "structured-credit tranche OAS",
     )?;
@@ -41,8 +42,14 @@ pub(crate) fn ensure_tranche_metrics_finite(metrics: &TrancheMetrics) -> Result<
             ("cs01", metrics.cs01),
             ("spread_duration", metrics.spread_duration),
             ("spread_convexity", metrics.spread_convexity),
-            ("effective_duration", metrics.effective_duration),
-            ("effective_convexity", metrics.effective_convexity),
+            (
+                "effective_duration",
+                metrics.effective_duration.unwrap_or(0.0),
+            ),
+            (
+                "effective_convexity",
+                metrics.effective_convexity.unwrap_or(0.0),
+            ),
             ("target_price_pct", metrics.target_price_pct.unwrap_or(0.0)),
         ],
         "structured-credit tranche metrics",
@@ -144,8 +151,8 @@ mod tests {
                 cs01: bad,
                 spread_duration: 4.0,
                 spread_convexity: 12.0,
-                effective_duration: 3.5,
-                effective_convexity: 12.0,
+                effective_duration: Some(3.5),
+                effective_convexity: Some(12.0),
                 target_price_pct: Some(98.0),
                 wal_to_call: None,
                 z_spread_to_call_bp: None,
@@ -222,6 +229,12 @@ mod tests {
             let table = ScenarioTable {
                 tranche_id: "A".to_string(),
                 currency: finstack_quant_core::currency::Currency::USD,
+                affected_exposure: crate::structured_credit::ScenarioExposureSummary {
+                    total_pool_balance: 100.0,
+                    cpr_affected_fraction: 1.0,
+                    cdr_affected_fraction: 1.0,
+                    severity_affected_fraction: 1.0,
+                },
                 cells: vec![cell],
             };
             let err = ensure_scenario_table_finite(&table)

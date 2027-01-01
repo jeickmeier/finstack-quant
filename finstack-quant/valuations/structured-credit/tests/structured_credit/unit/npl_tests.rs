@@ -45,6 +45,8 @@ fn market() -> MarketContext {
 fn workout() -> LiquidationSpec {
     LiquidationSpec {
         months_to_resolution: 24,
+        resolution_date: None,
+        anchor: Default::default(),
         proceeds_pct: 55.0,
         carry_cost_pct: 5.0,
         reperformance_prob: 0.2,

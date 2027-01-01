@@ -162,6 +162,7 @@ fn production_structured_line_preserves_rates_recovery_and_seasoning() {
 fn production_structured_zero_vol_stochastic_matches_deterministic_with_constant_rates() {
     use finstack_quant_valuations_core::results::structured_credit::StructuredCreditPricingMode;
     let mut deal = StructuredCredit::example().expect("example");
+    deal.stochastic_seed = Some(42);
     deal.credit_model.prepayment_spec =
         PrepaymentModelSpec::constant_cpr(0.1).expect("valid model");
     deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.05).expect("valid model");
@@ -227,6 +228,7 @@ fn production_waterfall_credit_enhancement_uses_current_collateral_and_cash() {
 #[test]
 fn production_structured_credit_model_matches_dated_distributions() {
     let mut deal = StructuredCredit::example().expect("example");
+    deal.stochastic_seed = Some(42);
     deal.credit_model.prepayment_spec =
         PrepaymentModelSpec::constant_cpr(0.23).expect("valid model");
     deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.12).expect("valid model");

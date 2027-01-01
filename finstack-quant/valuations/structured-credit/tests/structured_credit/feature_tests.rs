@@ -170,10 +170,11 @@ fn writedown_recorded_under_severe_stress() {
         .map(|run| run.tranches)
         .unwrap();
 
-    // The full USD 10m equity balance is lost in the terminal sweep
-    // after the six-month recovery tail.
+    // The full USD 10m equity balance is written down at legal final discharge
+    // (Record 14 item 5: discharge is dated at legal maturity, not after a
+    // post-maturity recovery tail).
     let eq = &results["EQ"];
-    let terminal = Date::from_calendar_date(2030, Month::July, 2).unwrap();
+    let terminal = Date::from_calendar_date(2030, Month::January, 2).unwrap();
     let par = Money::from((10_000_000_i64, Currency::USD));
     assert_eq!(eq.writedown_flows, [(terminal, par)]);
     assert_eq!(eq.total_writedown, par);
@@ -300,6 +301,7 @@ fn cleanup_call_triggers_when_pool_factor_below_threshold() {
     let market = flat_market();
     let mut clo = build_clo(0.40, 0.0, 0.40, 6); // Very high CPR
     clo.cleanup_call_decimal = Some(0.30); // Trigger at 30% pool factor
+    clo.liquidation_price_pct = Some(100.0);
 
     let results = clo
         .run_simulation(&market, as_of())
@@ -1736,6 +1738,7 @@ mod early_amortization_tests {
                     forward_curve_id: None,
                     reset_lag_days: None,
                     all_in_floor_bp: None,
+                    day_count: finstack_quant_core::dates::DayCount::Act360,
                 },
             ),
             criteria: ReinvestmentCriteria::default(),
@@ -1961,6 +1964,7 @@ mod controlled_accumulation_tests {
         let accum = deal(Some(ControlledAccumulationSpec {
             start: closing(),
             bullet_date: bullet(),
+            max_deposit_per_period: None,
         }));
         let controlled_flows = senior_principal_flows(&accum);
         let plain_flows = senior_principal_flows(&deal(None));
@@ -1997,6 +2001,7 @@ mod controlled_accumulation_tests {
         let mut accum = deal(Some(ControlledAccumulationSpec {
             start: closing(),
             bullet_date: bullet(),
+            max_deposit_per_period: None,
         }));
         // The deal is heavily over-collateralized, so any OC breach during
         // accumulation is spurious.
@@ -2035,6 +2040,7 @@ mod controlled_accumulation_tests {
             let mut sc = deal(Some(ControlledAccumulationSpec {
                 start: closing(),
                 bullet_date: bullet(),
+                max_deposit_per_period: None,
             }));
             let rules = sc
                 .waterfall_rules
@@ -2087,6 +2093,7 @@ mod controlled_accumulation_tests {
         let accum = deal(Some(ControlledAccumulationSpec {
             start: closing(),
             bullet_date: late_bullet,
+            max_deposit_per_period: None,
         }));
         let flows = senior_principal_flows(&accum);
         let terminal = Date::from_calendar_date(2030, Month::January, 2).unwrap();

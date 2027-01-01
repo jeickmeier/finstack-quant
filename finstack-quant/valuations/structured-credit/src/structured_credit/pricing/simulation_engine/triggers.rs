@@ -158,6 +158,7 @@ pub(super) fn advance(
     period: SimulationPeriod,
     period_start: Date,
     cash: TriggerCashInputs,
+    opening_tranche_balances: &finstack_quant_core::FxHashMap<String, Money>,
     market: &MarketContext,
 ) -> Result<TriggerActions> {
     let TriggerCashInputs {
@@ -234,6 +235,7 @@ pub(super) fn advance(
             interest_collections: interest,
             pool_balance,
             tranche_balances: Some(&state.tranche_balances),
+            opening_tranche_balances: Some(opening_tranche_balances),
             asset_balances: Some(&state.pool_state.balances),
             live_collateral: Some(state.live_collateral(&unresolved_npl)),
             deferred_interest: Some(&state.deferred_interest),

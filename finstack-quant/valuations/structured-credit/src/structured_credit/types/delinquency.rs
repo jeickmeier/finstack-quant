@@ -55,6 +55,12 @@ pub struct DelinquencyModel {
     /// current. Decimals in `[0, 1]`, same length as `roll_rates`, with
     /// `roll + cure ≤ 1` for every bucket.
     pub cure_rates: Vec<f64>,
+    /// Explicit monthly probability that a current loan enters the first
+    /// delinquency bucket, separate from the deal's default model (Record 04
+    /// item 1). When `None`, the conditional monthly default rate drives
+    /// bucket entry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry_rate: Option<f64>,
     /// Servicer advancing of the interest and scheduled principal that
     /// delinquent balances miss. Defaults to no advancing.
     #[serde(default)]
@@ -129,6 +135,7 @@ impl DelinquencyModel {
         Self {
             roll_rates,
             cure_rates,
+            entry_rate: None,
             advancing: AdvancingPolicy::None,
             modification: None,
         }
@@ -203,6 +210,13 @@ impl DelinquencyModel {
                     roll + cure
                 )));
             }
+        }
+        if let Some(entry_rate) = self.entry_rate
+            && (!entry_rate.is_finite() || !(0.0..=1.0).contains(&entry_rate))
+        {
+            return Err(invalid(format!(
+                "delinquency entry_rate ({entry_rate}) must be a decimal in [0, 1]"
+            )));
         }
         if let AdvancingPolicy::PrincipalAndInterest {
             recoverability_cap_pct,

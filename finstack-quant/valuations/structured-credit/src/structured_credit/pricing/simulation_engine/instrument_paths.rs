@@ -26,7 +26,7 @@
 //! follows the facility's CIR process (market-anchored on its hazard curve)
 //! with the QE step, and the utilization the exact OU step toward the
 //! spread-linked target `clamp(θ + β(s/s₀ − 1), 0, 1)`. Zero utilization
-//! volatility freezes the utilization, as in the standalone path generator.
+//! volatility retains deterministic OU mean reversion (Record 16 item 2).
 
 use super::pool_flows::PoolFlows;
 use finstack_quant_core::Result;
@@ -49,38 +49,27 @@ use finstack_quant_models::monte_carlo::discretization::qe_cir::QeCir;
 use finstack_quant_models::monte_carlo::traits::Discretization;
 use finstack_quant_valuations_fixed_income::revolving_credit::MC_CLOCK_DAY_COUNT;
 
-/// One funded draw of a stochastic revolver on a path, the forward loan the
-/// deal made at the contractual margin.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct DrawRecord {
-    /// Pool row of the revolver.
-    name: usize,
-    /// Legal period the draw was funded in.
-    period: usize,
-    /// Funded amount.
-    amount: f64,
-    /// Path's fair spread at the draw less the contractual margin
-    /// (`s_fair − s_K`, decimal).
-    spread_excess: f64,
-    /// Survival scale of the name when the draw was funded.
-    scale_at_draw: f64,
-}
-
 /// [`PoolFlowSource`] for one scenario path over instrument collateral.
 pub(crate) struct InstrumentPathFlowSource<'a, S: PeriodShockSource> {
     prepared: &'a PreparedInstrumentSchedules,
     names: Vec<NameState>,
     shocks: S,
-    /// Draws funded on this path, recorded on the actual run.
-    records: Vec<DrawRecord>,
-    /// Draws of the actual run whose interest this counterfactual run
-    /// accrues at the fair spread; `None` on the actual run.
-    counterfactual: Option<Vec<DrawRecord>>,
+    /// When `true`, this run is the reference-margin replay for draw spread
+    /// attribution (Record 16 items 5–6): it tags its OWN funded discretionary
+    /// draws `draw × (spread_at_funding − initial_spread)`, scales outstanding
+    /// tags by `(D − r) / D` on fungible principal retirements, and accrues
+    /// the held tag onto contractual interest each period.
+    reference_attribution: bool,
+    /// Per-name outstanding tagged spread exposure (`Σ draw_j × Δs_j` scaled
+    /// by `(D − r)/D` on principal retirements), used when
+    /// `reference_attribution` is `true`.
+    tagged_spread_exposure: Vec<f64>,
     /// Per-name copula engine; `None` when the deal default model is not a
     /// copula, in which case names follow their hazard curve or the period's
     /// realized pool-wide default rate.
     per_name: Option<PerNameDefaultEngine>,
-    /// Deal asset correlation `ρ` loading each name's spread shock on `Z`.
+    /// Deal asset correlation `ρ` loading each name's spread shock on fresh
+    /// common credit innovations `G`.
     asset_correlation: Option<f64>,
     /// Path-local stream for the revolver process draws.
     rng: PhiloxRng,
@@ -104,7 +93,7 @@ impl<'a, S: PeriodShockSource> InstrumentPathFlowSource<'a, S> {
     /// * `shocks` - Per-period scenario inputs of this path.
     /// * `per_name` - Per-name copula engine when the deal default model is a copula.
     /// * `asset_correlation` - Explicit spread correlation `ρ` in `[0, 1]` loading
-    ///   revolver spread shocks on the systematic factor.
+    ///   revolver spread shocks on fresh period credit innovations.
     /// * `rng` - Path-local stream for revolver process draws; antithetic
     ///   partners share their pair's stream.
     /// * `antithetic` - `true` for the second member of an antithetic pair.
@@ -121,8 +110,8 @@ impl<'a, S: PeriodShockSource> InstrumentPathFlowSource<'a, S> {
             prepared,
             names: prepared.initial_names(),
             shocks,
-            records: Vec::new(),
-            counterfactual: None,
+            reference_attribution: false,
+            tagged_spread_exposure: vec![0.0; n],
             per_name,
             asset_correlation,
             rng,
@@ -137,41 +126,27 @@ impl<'a, S: PeriodShockSource> InstrumentPathFlowSource<'a, S> {
         }
     }
 
-    /// Turn this source into the counterfactual replay of a path: the same
-    /// shocks and streams, with the interest of `records` (the actual run's
-    /// draws) accruing at each draw's fair spread instead of the margin.
-    ///
-    /// # Arguments
-    ///
-    /// * `records` - Draws taken from the actual run of the same path.
-    pub(crate) fn with_counterfactual(mut self, records: Vec<DrawRecord>) -> Self {
-        self.counterfactual = Some(records);
+    /// Turn this source into the reference-margin replay of a path (Record 16
+    /// items 5–6): identical streams and shocks, tagging each reference path's
+    /// own funded discretionary draws and scaling held tags by `(D − r)/D` on
+    /// principal retirements.
+    pub(crate) fn with_reference_attribution(mut self) -> Self {
+        self.reference_attribution = true;
         self
     }
 
-    /// Draws funded so far on the actual run, in period order.
-    pub(crate) fn take_draw_records(&mut self) -> Vec<DrawRecord> {
-        std::mem::take(&mut self.records)
-    }
-
-    /// Counterfactual interest add-on per name for period `k`: every earlier
-    /// draw of a live revolver accrues `amount · (s_fair − s_K)` over the
-    /// period, scaled by the survival realized since the draw.
-    fn apply_counterfactual_addons(
-        &mut self,
-        k: usize,
-        period_start: Date,
-        pay_date: Date,
-    ) -> Result<()> {
-        let Some(records) = self.counterfactual.as_ref() else {
+    /// Reference-path interest add-on per name for period `k`: each revolver's
+    /// held tagged spread exposure accrues over the contractual accrual slice
+    /// `[period_start, min(pay_date, maturity)]`.
+    fn apply_reference_addons(&mut self, period_start: Date, pay_date: Date) -> Result<()> {
+        if !self.reference_attribution {
             return Ok(());
-        };
-        for record in records {
-            if record.period >= k {
+        }
+        for (i, schedule) in self.prepared.schedules.iter().enumerate() {
+            let tag = self.tagged_spread_exposure[i];
+            if tag == 0.0 {
                 continue;
             }
-            let i = record.name;
-            let schedule = &self.prepared.schedules[i];
             let name = &self.names[i];
             if name.retired || period_start >= schedule.maturity {
                 continue;
@@ -187,30 +162,23 @@ impl<'a, S: PeriodShockSource> InstrumentPathFlowSource<'a, S> {
                 terms
                     .day_count
                     .year_fraction(period_start, end, DayCountContext::default())?;
-            let survival = if record.scale_at_draw > 0.0 {
-                (name.scale / record.scale_at_draw).clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
-            self.inputs[i].interest_addon +=
-                record.amount * record.spread_excess * accrual * survival;
+            self.inputs[i].interest_addon += tag * accrual;
         }
         Ok(())
     }
 
-    /// Record the draws funded this period on the actual run. The fair spread
-    /// is anchored to the contractual margin at the valuation date, so only
-    /// the spread change since then (`spread − initial spread`) is the excess
-    /// the draw was made at, whatever the margin.
-    fn record_draws(&mut self, k: usize) -> Result<()> {
-        if self.counterfactual.is_some() {
-            return Ok(());
+    /// Update each revolver's tagged spread exposure after period `k` settles
+    /// on the reference path (Record 16 item 5):
+    /// - On principal retirement `r` (repayment or default) from opening
+    ///   balance `D > 0`, scale outstanding tags by `(D − r)/D` (clearing
+    ///   exactly on full retirement).
+    /// - On each funded discretionary draw `draw > 0`, add
+    ///   `draw × (spread_at_funding − frozen_initial_spread)`.
+    fn update_reference_tags(&mut self, opening_balances: &[f64], ending_balances: &[f64]) {
+        if !self.reference_attribution {
+            return;
         }
         for (i, schedule) in self.prepared.schedules.iter().enumerate() {
-            let name = &self.names[i];
-            if name.period_draw <= 0.0 {
-                continue;
-            }
             let Some(utilization) = schedule
                 .revolver
                 .as_ref()
@@ -218,15 +186,27 @@ impl<'a, S: PeriodShockSource> InstrumentPathFlowSource<'a, S> {
             else {
                 continue;
             };
-            self.records.push(DrawRecord {
-                name: i,
-                period: k,
-                amount: name.period_draw,
-                spread_excess: name.spread - utilization.spread.initial(),
-                scale_at_draw: name.scale,
-            });
+            let name = &self.names[i];
+            let d_open = opening_balances[i].max(0.0);
+            let d_end = ending_balances[i].max(0.0);
+            let draw = name.period_draw.max(0.0);
+            if name.retired || d_end <= 0.0 {
+                self.tagged_spread_exposure[i] = 0.0;
+                continue;
+            }
+            // Principal retired this period = opening balance + funded draw - ending balance.
+            let retired = (d_open + draw - d_end).max(0.0);
+            if d_open > 0.0 && retired > 0.0 {
+                let remaining_ratio = ((d_open - retired).max(0.0)) / d_open;
+                self.tagged_spread_exposure[i] *= remaining_ratio;
+            } else if d_open <= 0.0 {
+                self.tagged_spread_exposure[i] = 0.0;
+            }
+            if draw > 0.0 {
+                let spread_excess = name.spread - utilization.spread.initial();
+                self.tagged_spread_exposure[i] += draw * spread_excess;
+            }
         }
-        Ok(())
     }
 
     /// One standard normal draw, negated on the antithetic partner.
@@ -236,13 +216,10 @@ impl<'a, S: PeriodShockSource> InstrumentPathFlowSource<'a, S> {
     }
 
     /// Advance every live stochastic revolver's spread and utilization over
-    /// `[period_start, pay_date]` and record its end-of-period utilization.
-    fn step_revolvers(
-        &mut self,
-        systematic_z: f64,
-        period_start: Date,
-        pay_date: Date,
-    ) -> Result<()> {
+    /// `[period_start, pay_date]` using fresh common credit innovations `G`
+    /// on each matching interval (Record 16 item 3) and record its
+    /// end-of-period utilization.
+    fn step_revolvers(&mut self, period_start: Date, pay_date: Date) -> Result<()> {
         if pay_date < period_start {
             return Err(finstack_quant_core::Error::Validation(
                 "reversed revolver accrual period".into(),
@@ -253,6 +230,10 @@ impl<'a, S: PeriodShockSource> InstrumentPathFlowSource<'a, S> {
         } else {
             0.0
         };
+        // Fresh common credit innovation `G ~ N(0, 1)` for this matching
+        // interval (Record 16 item 3: never reuse a horizon-persistent factor
+        // level Z, which alters the conditional innovation law).
+        let common_innovation = self.draw()?;
         for slot in 0..self.alive.len() {
             let i = self.alive[slot];
             let schedule = &self.prepared.schedules[i];
@@ -284,11 +265,11 @@ impl<'a, S: PeriodShockSource> InstrumentPathFlowSource<'a, S> {
                 spread_bop,
                 terms.spread.initial(),
             )?;
-            // Two draws per live revolver per period, always consumed so the
-            // stream stays order-stable whatever the states do.
+            // Two idiosyncratic draws per live revolver per period, always
+            // consumed so the stream stays order-stable whatever the states do.
             let eta_spread = self.draw()?;
             let eta_util = self.draw()?;
-            let spread_shock = -(rho.sqrt() * systematic_z + (1.0 - rho).sqrt() * eta_spread);
+            let spread_shock = -(rho.sqrt() * common_innovation + (1.0 - rho).sqrt() * eta_spread);
             let c = terms.util_credit_corr;
             let util_shock = c * spread_shock + ((1.0 - c) * (1.0 + c)).sqrt() * eta_util;
 
@@ -424,8 +405,14 @@ impl<S: PeriodShockSource> PoolFlowSource for InstrumentPathFlowSource<'_, S> {
         }
 
         let period_start = prev_date.max(self.prepared.as_of);
-        self.step_revolvers(shock.systematic_z, period_start, pay_date)?;
-        self.apply_counterfactual_addons(k, period_start, pay_date)?;
+        self.step_revolvers(period_start, pay_date)?;
+        self.apply_reference_addons(period_start, pay_date)?;
+
+        let opening_balances = if self.reference_attribution {
+            request.state.pool_state.balances.clone()
+        } else {
+            Vec::new()
+        };
 
         let discount_curve = self
             .prepared
@@ -448,7 +435,9 @@ impl<S: PeriodShockSource> PoolFlowSource for InstrumentPathFlowSource<'_, S> {
                 names: &self.inputs,
             },
         )?;
-        self.record_draws(k)?;
+        if self.reference_attribution {
+            self.update_reference_tags(&opening_balances, &request.state.pool_state.balances);
+        }
         Ok(flows)
     }
 }

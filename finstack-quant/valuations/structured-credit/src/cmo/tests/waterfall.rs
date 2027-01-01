@@ -9,7 +9,7 @@ fn pac_plan(amount: f64) -> crate::cmo::PacSchedule {
     PacSchedule {
         payments: vec![PacPayment {
             date: PAYMENT,
-            principal: amount,
+            planned_ending_balance: (50_000.0 - amount).max(0.0),
         }],
         collar: super::super::types::PacCollar::standard(),
     }
@@ -853,7 +853,7 @@ mod dated_pac_regressions {
             PacSchedule {
                 payments: vec![PacPayment {
                     date: date!(2025 - 02 - 25),
-                    principal,
+                    planned_ending_balance: (100.0 - principal).max(0.0),
                 }],
                 collar: PacCollar::standard(),
             },

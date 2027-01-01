@@ -130,6 +130,7 @@ pub(in super::super) fn run_period(
     let mut total_default = Money::zero(ccy);
     let mut total_recovery = Money::zero(ccy);
     let mut total_premium = 0.0;
+    let mut total_redemption_discount = 0.0;
     let mut requests: Vec<DrawRequest> = Vec::new();
     let mut revolver_repayments = 0.0;
 
@@ -249,16 +250,9 @@ pub(in super::super) fn run_period(
             let cash = par * redemption.price_pct.min(100.0) / 100.0;
             let premium = par * (redemption.price_pct - 100.0).max(0.0) / 100.0;
             total_premium += premium;
-            let discount_loss = (par - cash).max(0.0);
-            if discount_loss > 0.0 {
-                total_default =
-                    total_default.checked_add(Money::from_model_value(discount_loss, ccy)?)?;
-                flows.workout_claims.push((
-                    pay_date,
-                    Money::from((0_i64, ccy)),
-                    Money::from_model_value(discount_loss, ccy)?,
-                ));
-            }
+            // Below-par exercise is a redemption discount, kept separate from
+            // gross credit default and realized credit loss (Record 09 item 3).
+            total_redemption_discount += (par - cash).max(0.0);
             redeemed = cash;
             remaining = 0.0;
             name.retired = true;
@@ -356,6 +350,7 @@ pub(in super::super) fn run_period(
     flows.default = total_default;
     flows.recovery = total_recovery;
     flows.call_premium = Money::from_model_value(total_premium, ccy)?;
+    flows.redemption_discount = Money::from_model_value(total_redemption_discount, ccy)?;
     flows.draw_from_principal = funding.from_principal;
     flows.reserve_replenished = replenished;
     Ok(flows)

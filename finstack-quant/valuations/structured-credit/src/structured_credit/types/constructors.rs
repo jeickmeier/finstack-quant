@@ -241,11 +241,16 @@ impl StructuredCredit {
                 stochastic_default_spec: None,
                 stochastic_recovery_spec: None,
                 correlation_structure: None,
+                factor_mean_reversion: None,
                 delinquency: None,
                 card: None,
             },
             market_conditions: None,
             deal_metadata: config.deal_metadata,
+            starter_profile: None,
+            include_same_day_cashflows: false,
+            stochastic_seed: None,
+            compute_draw_spread_attribution: false,
             // Hedge swaps default to empty
             hedge_swaps: Vec::new(),
             cleanup_call_decimal: None,
@@ -274,6 +279,7 @@ impl StructuredCredit {
             waterfall_rules: None,
             // Template waterfall by default; custom via `waterfall`.
             waterfall: None,
+            zero_z_spread_cs01: false,
         }
     }
 
@@ -333,6 +339,18 @@ impl StructuredCredit {
                 pool.id, pool.deal_type
             )));
         }
+        // Auto ABS starter profile uses monthly ABS speed, which requires
+        // non-instrument asset/rep-line collateral compatible with ABS speed
+        // (Record 01 item 4).
+        if deal_type == DealType::Abs
+            && pool.deal_type == DealType::Auto
+            && pool.instruments.is_some()
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "auto ABS starter profile requires asset/rep-line collateral compatible with monthly ABS speed, not instrument collateral"
+                    .to_string(),
+            ));
+        }
         let mut deal = Self::new_with_deal_config(
             id,
             deal_type,
@@ -345,6 +363,10 @@ impl StructuredCredit {
             deal_config_from_registry(profile_id, closing_date)?,
             closing_date,
         );
+        deal.starter_profile = Some(super::StarterProfileProvenance {
+            profile_id: profile_id.to_string(),
+            schema_version: "finstack_quant.structured_credit_assumptions/1".to_string(),
+        });
         deal.calendar_id = calendar_id;
         deal.validate_for_pricing()?;
         Ok(deal)

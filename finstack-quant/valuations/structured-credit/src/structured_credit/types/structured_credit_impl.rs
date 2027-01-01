@@ -88,8 +88,23 @@ impl StructuredCredit {
         };
         let mut recipients = Vec::new();
 
-        fn bp_recipient(id: &str, name: &str, bp: f64) -> Option<Recipient> {
-            (bp > 0.0 && bp.is_finite()).then(|| {
+        fn bp_recipient(
+            id: &str,
+            name: &str,
+            bp: f64,
+            allow_zero: bool,
+        ) -> finstack_quant_core::Result<Option<Recipient>> {
+            if !bp.is_finite() || bp < 0.0 || (!allow_zero && bp <= 0.0) {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "fee '{id}' basis points must be finite and {} (got {bp})",
+                    if allow_zero {
+                        "non-negative"
+                    } else {
+                        "positive"
+                    }
+                )));
+            }
+            Ok((bp > 0.0).then(|| {
                 Recipient::new(
                     id,
                     RecipientType::ServiceProvider(name.to_string()),
@@ -100,14 +115,20 @@ impl StructuredCredit {
                         rounding: None,
                     },
                 )
-            })
+            }))
         }
 
         // Trustee fee first: a flat administrative charge senior to everything.
         let months_per_period = f64::from(self.frequency.months().unwrap_or(12).max(1));
         let periods_per_year = (12.0 / months_per_period).max(1.0);
+        if !fees.trustee_fee.amount().is_finite() || fees.trustee_fee.amount() < 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "trustee_fee must be finite and non-negative, got {}",
+                fees.trustee_fee.amount()
+            )));
+        }
         let trustee_period = fees.trustee_fee.amount() / periods_per_year;
-        if trustee_period > 0.0 && trustee_period.is_finite() {
+        if trustee_period > 0.0 {
             recipients.push(Recipient::new(
                 "trustee_fee",
                 RecipientType::ServiceProvider("Trustee".to_string()),
@@ -122,49 +143,64 @@ impl StructuredCredit {
             "senior_mgmt_fee",
             "Manager",
             fees.senior_mgmt_fee_bp,
-        ));
+            true,
+        )?);
         recipients.extend(bp_recipient(
             "servicing_fee",
             "Servicer",
             fees.servicing_fee_bp,
-        ));
+            true,
+        )?);
         if let Some(bp) = fees.master_servicer_fee_bp {
-            recipients.extend(bp_recipient("master_servicer_fee", "MasterServicer", bp));
+            recipients.extend(bp_recipient(
+                "master_servicer_fee",
+                "MasterServicer",
+                bp,
+                false,
+            )?);
         }
         if let Some(bp) = fees.special_servicer_fee_bp {
-            // Special servicing is paid on the specially serviced loans only.
-            if bp > 0.0 && bp.is_finite() {
-                recipients.push(Recipient::new(
-                    "special_servicer_fee",
-                    RecipientType::ServiceProvider("SpecialServicer".to_string()),
-                    PaymentCalculation::PercentageOfSpecialServiced {
-                        rate: bp / BASIS_POINTS_PER_UNIT,
-                        annualized: true,
-                        day_count: None,
-                        rounding: None,
-                    },
-                ));
+            if !bp.is_finite() || bp <= 0.0 {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "special_servicer_fee_bp must be finite and positive when set, got {bp}"
+                )));
             }
-        }
-
-        // The subordinated management fee ranks after every note coupon.
-        let junior = (fees.subordinated_mgmt_fee_bp > 0.0
-            && fees.subordinated_mgmt_fee_bp.is_finite())
-        .then(|| {
-            Recipient::new(
-                "subordinated_mgmt_fee",
-                RecipientType::ManagerFee(super::ManagementFeeType::Subordinated),
-                PaymentCalculation::PercentageOfCollateral {
-                    rate: fees.subordinated_mgmt_fee_bp / BASIS_POINTS_PER_UNIT,
+            // Special servicing is paid on the specially serviced loans only.
+            recipients.push(Recipient::new(
+                "special_servicer_fee",
+                RecipientType::ServiceProvider("SpecialServicer".to_string()),
+                PaymentCalculation::PercentageOfSpecialServiced {
+                    rate: bp / BASIS_POINTS_PER_UNIT,
                     annualized: true,
                     day_count: None,
                     rounding: None,
                 },
-            )
-        })
-        .into_iter()
-        .chain(reserve_replenishment)
-        .collect();
+            ));
+        }
+
+        // The subordinated management fee ranks after every note coupon.
+        if !fees.subordinated_mgmt_fee_bp.is_finite() || fees.subordinated_mgmt_fee_bp < 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "subordinated_mgmt_fee_bp must be finite and non-negative, got {}",
+                fees.subordinated_mgmt_fee_bp
+            )));
+        }
+        let junior = (fees.subordinated_mgmt_fee_bp > 0.0)
+            .then(|| {
+                Recipient::new(
+                    "subordinated_mgmt_fee",
+                    RecipientType::ManagerFee(super::ManagementFeeType::Subordinated),
+                    PaymentCalculation::PercentageOfCollateral {
+                        rate: fees.subordinated_mgmt_fee_bp / BASIS_POINTS_PER_UNIT,
+                        annualized: true,
+                        day_count: None,
+                        rounding: None,
+                    },
+                )
+            })
+            .into_iter()
+            .chain(reserve_replenishment)
+            .collect();
         if let Some(spec) = fees.incentive_fee
             && (!spec.share.is_finite() || !(0.0..=1.0).contains(&spec.share))
         {

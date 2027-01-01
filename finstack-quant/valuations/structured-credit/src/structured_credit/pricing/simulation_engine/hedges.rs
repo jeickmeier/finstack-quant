@@ -77,8 +77,9 @@ pub(super) struct PeriodHedgeFlows {
     pub(super) payments: Vec<(String, Money, SwapPriority)>,
 }
 
-/// Bucket the swap flows dated in `(period_start, pay_date]`, rescaled to
-/// the tracked notional at period start.
+/// Bucket the swap flows dated in `(period_start, pay_date]` preserving exact
+/// per-settlement-date netting without netting unrelated settlement dates
+/// against one another (Record 10 item 5).
 pub(super) fn period_hedge_flows(
     state: &SimulationState,
     period_start: Date,
@@ -100,21 +101,30 @@ pub(super) fn period_hedge_flows(
         } else {
             0.0
         };
-        let net: f64 = schedule
+        // Net only flows sharing the same contractual settlement date; distinct
+        // settlement dates inside a deal period keep their own receipt/payment
+        // direction instead of silently offsetting across dates.
+        for &(flow_date, amount) in schedule
             .flows
             .iter()
             .filter(|(date, _)| *date > period_start && *date <= pay_date)
-            .map(|(_, amount)| amount)
-            .sum::<f64>()
-            * scale;
-        if net > 0.0 {
-            receipts = receipts.checked_add(Money::from_model_value(net, state.currency)?)?;
-        } else if net < 0.0 {
-            payments.push((
-                schedule.id.clone(),
-                Money::from_model_value(-net, state.currency)?,
-                schedule.priority,
-            ));
+        {
+            let scaled = amount * scale;
+            if scaled > 0.0 {
+                receipts =
+                    receipts.checked_add(Money::from_model_value(scaled, state.currency)?)?;
+            } else if scaled < 0.0 {
+                let id = if flow_date == pay_date {
+                    schedule.id.clone()
+                } else {
+                    format!("{}_{}", schedule.id, flow_date)
+                };
+                payments.push((
+                    id,
+                    Money::from_model_value(-scaled, state.currency)?,
+                    schedule.priority,
+                ));
+            }
         }
     }
     Ok(PeriodHedgeFlows { receipts, payments })

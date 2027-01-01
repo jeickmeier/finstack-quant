@@ -14,12 +14,6 @@ pub const Z_SPREAD_SOLVER_TOLERANCE: f64 = 1e-12;
 
 /// Solver tolerance for YTM calculations (decimal yield).
 ///
-/// Solver tolerance: 0.01 bp = 1e-6 in decimal terms (0.1 bp = 1e-5).
-/// YTM is quoted in bp to 1 decimal place.
-pub const YTM_SOLVER_TOLERANCE: f64 = 1e-6;
-
-/// Initial bracket size for Z-spread solver (decimal spread).
-///
-/// ±500 bp is sufficient for most structured credit instruments.
-/// Extreme distressed securities may require wider brackets.
-pub const Z_SPREAD_INITIAL_BRACKET: f64 = 0.05; // ±500 bp
+/// Tight coordinate tolerance matching [`Z_SPREAD_SOLVER_TOLERANCE`] so the
+/// post-solve native-currency residual gate is cleared across all notionals.
+pub const YTM_SOLVER_TOLERANCE: f64 = 1e-12;

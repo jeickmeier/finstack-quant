@@ -1,13 +1,95 @@
 //! Recovery01 calculator for StructuredCredit.
 //!
 //! Computes Recovery01 (recovery rate sensitivity) using finite differences.
-//! Recovery01 measures the change in PV for a 1% (100bp) change in recovery rate.
+//! Recovery01 measures the change in PV for a 1% (0.01) absolute move in
+//! recovery rate (equivalently −0.01 in loss severity).
+//!
+//! Severity vectors are shifted by a common admissible amplitude across all
+//! entries (two-sided when both sides fit in `[0, 1]`, or one full admissible
+//! side against base when the opposite side crosses a bound), never entrywise
+//! clamped or normalized by unweighted averages (Record 21 item 5).
 
+use super::default01::shift_unit_interval_scalar;
+use finstack_quant_cashflows::builder::{RecoveryCurve, RecoveryModelSpec};
 use finstack_quant_core::Result;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 
-/// Standard recovery rate bump: 1% (0.01)
+/// Standard recovery rate bump: 1% (0.01).
 const RECOVERY_BUMP: f64 = 0.01;
+
+/// Build up/down recovery specs and the exact common recovery-rate width.
+///
+/// An upward recovery shock (`+step` recovery) reduces every severity entry by
+/// `step`; a downward recovery shock (`-step` recovery) raises every severity
+/// entry by `step`. Both sides are used when every coordinate stays in `[0, 1]`;
+/// otherwise one full admissible side is differenced against the unbumped base.
+pub(crate) fn bumped_recovery_specs(
+    base: &RecoveryModelSpec,
+    step: f64,
+) -> Result<(RecoveryModelSpec, RecoveryModelSpec, f64)> {
+    let (up, down, achieved) = match base.curve() {
+        RecoveryCurve::Constant { rate, lag_months } => {
+            let (rate_up, rate_down, width) =
+                shift_unit_interval_scalar(*rate, step, "Recovery01 constant")?;
+            (
+                RecoveryModelSpec::constant(rate_up, *lag_months)?,
+                RecoveryModelSpec::constant(rate_down, *lag_months)?,
+                width,
+            )
+        }
+        RecoveryCurve::Vector {
+            severity_by_month,
+            lag_months,
+        } => {
+            if severity_by_month.is_empty() || !step.is_finite() || step <= 0.0 {
+                return Err(finstack_quant_core::Error::Validation(
+                    "Recovery01 vector requires non-empty severity_by_month and positive step"
+                        .into(),
+                ));
+            }
+            // +recovery = -severity; -recovery = +severity.
+            let can_up_recovery = severity_by_month
+                .iter()
+                .all(|&sev| sev.is_finite() && sev - step >= 0.0);
+            let can_down_recovery = severity_by_month
+                .iter()
+                .all(|&sev| sev.is_finite() && sev + step <= 1.0);
+            let (sev_up_rec, sev_down_rec, width) = match (can_up_recovery, can_down_recovery) {
+                (true, true) => (
+                    severity_by_month.iter().map(|&s| s - step).collect(),
+                    severity_by_month.iter().map(|&s| s + step).collect(),
+                    2.0 * step,
+                ),
+                (true, false) => (
+                    severity_by_month.iter().map(|&s| s - step).collect(),
+                    severity_by_month.clone(),
+                    step,
+                ),
+                (false, true) => (
+                    severity_by_month.clone(),
+                    severity_by_month.iter().map(|&s| s + step).collect(),
+                    step,
+                ),
+                (false, false) => {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "Recovery01 vector has no common admissible bump of width {step} within [0, 1]"
+                    )));
+                }
+            };
+            (
+                RecoveryModelSpec::vector(sev_up_rec, *lag_months)?,
+                RecoveryModelSpec::vector(sev_down_rec, *lag_months)?,
+                width,
+            )
+        }
+    };
+    if !achieved.is_finite() || achieved <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(
+            "Recovery01 has no representable positive bump width".into(),
+        ));
+    }
+    Ok((up, down, achieved))
+}
 
 /// Recovery01 calculator for StructuredCredit.
 pub(crate) struct Recovery01Calculator;
@@ -18,31 +100,8 @@ impl MetricCalculator for Recovery01Calculator {
             crate::structured_credit::metrics::metric_deal(context)?.resolved_for_pricing()?;
         let as_of = context.as_of;
 
-        use finstack_quant_cashflows::builder::RecoveryModelSpec;
-
-        // Get current recovery spec and create bumped versions; a severity
-        // vector by month of default is bumped entry by entry.
-        let base = &instrument.credit_model.recovery_spec;
-        let bumped = |delta: f64| match base.curve() {
-            finstack_quant_cashflows::builder::RecoveryCurve::Constant { rate, lag_months } => {
-                RecoveryModelSpec::constant((rate + delta).clamp(0.0, 1.0), *lag_months)
-            }
-            finstack_quant_cashflows::builder::RecoveryCurve::Vector {
-                severity_by_month,
-                lag_months,
-            } => RecoveryModelSpec::vector(
-                severity_by_month
-                    .iter()
-                    .map(|severity| (severity - delta).clamp(0.0, 1.0))
-                    .collect(),
-                *lag_months,
-            ),
-        };
-        let recovery_up = bumped(RECOVERY_BUMP)?;
-        let recovery_down = bumped(-RECOVERY_BUMP)?;
-
-        let achieved_bump = effective_recovery(&recovery_up, &instrument.credit_model.default_spec)
-            - effective_recovery(&recovery_down, &instrument.credit_model.default_spec);
+        let (recovery_up, recovery_down, achieved_bump) =
+            bumped_recovery_specs(&instrument.credit_model.recovery_spec, RECOVERY_BUMP)?;
 
         let mut inst_up = instrument.clone();
         inst_up.credit_model.recovery_spec = recovery_up;
@@ -52,77 +111,39 @@ impl MetricCalculator for Recovery01Calculator {
         inst_down.credit_model.recovery_spec = recovery_down;
         let pv_down = super::super::reprice_in_scope(context, &inst_down, as_of)?;
 
-        // RECOVERY01 = slope × 1% — dollars per 1% (0.01) recovery move,
-        // matching the documented convention AND the CDS-side Recovery01
-        // producers (`slope * RECOVERY_BUMP`); the former per-unit figure was
-        // 100× larger, giving the same MetricId two units across producers
-        // (prior fix). Model-parameter attribution consumes this `$ per 1%`
-        // convention.
-        let recovery01 = if achieved_bump > 0.0 {
-            (pv_up - pv_down) / achieved_bump * 0.01
-        } else {
-            return Err(finstack_quant_core::Error::Validation(
-                "Recovery01 has no representable positive bump width".into(),
-            ));
-        };
-
+        let recovery01 = (pv_up - pv_down) / achieved_bump * 0.01;
         Ok(recovery01)
-    }
-}
-
-/// Recovery rate a bumped spec actually applies: the flat `rate`, or one
-/// minus the default-mass-weighted severity vector average when a monthly
-/// severity vector is configured. Falls back to equal weighting only when the
-/// default spec yields zero weight across the severity horizon.
-fn effective_recovery(
-    spec: &finstack_quant_cashflows::builder::RecoveryModelSpec,
-    default_spec: &finstack_quant_cashflows::builder::DefaultModelSpec,
-) -> f64 {
-    match spec.curve() {
-        finstack_quant_cashflows::builder::RecoveryCurve::Vector {
-            severity_by_month: severities,
-            ..
-        } => {
-            if severities.is_empty() {
-                return 0.0;
-            }
-            let mut weighted_sev = 0.0_f64;
-            let mut total_weight = 0.0_f64;
-            let mut survival = 1.0_f64;
-            for (idx, &severity) in severities.iter().enumerate() {
-                let month = u32::try_from(idx + 1).unwrap_or(u32::MAX);
-                let hazard = default_spec.mdr(month, None).unwrap_or(0.0).max(0.0);
-                let weight = survival * hazard;
-                weighted_sev += weight * severity;
-                total_weight += weight;
-                survival *= (1.0 - hazard).max(0.0);
-            }
-            if total_weight > 0.0 {
-                1.0 - weighted_sev / total_weight
-            } else {
-                1.0 - severities.iter().sum::<f64>() / severities.len() as f64
-            }
-        }
-        finstack_quant_cashflows::builder::RecoveryCurve::Constant { rate, .. } => *rate,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use finstack_quant_cashflows::builder::{DefaultModelSpec, RecoveryModelSpec};
 
+    /// Record 21 Independent Check #3:
+    /// Recovery entries `[0.0, 0.60]` (severities `[1.0, 0.40]`) with
+    /// discounted defaulted exposures `[10, 72]` give `0.82` per percentage
+    /// point under a common full upward move (not entrywise clamping `1.0267`).
     #[test]
-    fn effective_recovery_weights_severity_vector_by_default_mass() {
-        let spec = RecoveryModelSpec::vector(vec![0.2, 0.8], 0).expect("vector recovery");
-        let default_spec = DefaultModelSpec::constant_cdr(0.50).expect("cdr");
-        let actual = effective_recovery(&spec, &default_spec);
-        // Independent 58-digit Python Decimal: 1 - (w1*0.2 + w2*0.8)/(w1+w2)
-        // for mdr = 1 - 0.5^(1/12). Unweighted mean would be 0.5.
-        assert!(
-            (actual - 0.508_661_931_528_002_6).abs() < 1e-12,
-            "actual={actual}"
-        );
-        assert!((actual - 0.5).abs() > 0.008);
+    fn recovery_vector_uses_common_full_admissible_move() {
+        let base = RecoveryModelSpec::vector(vec![1.0, 0.40], 0).expect("vector recovery");
+        let (up, down, width) = bumped_recovery_specs(&base, 0.01).expect("bumped");
+        assert!((width - 0.01).abs() < 1e-15, "width={width}");
+        let exposures = [10.0, 72.0];
+        let pv = |spec: &RecoveryModelSpec| -> f64 {
+            let RecoveryCurve::Vector {
+                severity_by_month, ..
+            } = spec.curve()
+            else {
+                panic!("vector");
+            };
+            exposures
+                .iter()
+                .zip(severity_by_month)
+                .map(|(&exp, &sev)| exp * (1.0 - sev))
+                .sum()
+        };
+        let rec01 = (pv(&up) - pv(&down)) / width * 0.01;
+        assert!((rec01 - 0.82).abs() < 1e-12, "rec01={rec01}");
     }
 }

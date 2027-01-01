@@ -235,7 +235,7 @@ fn equity_return_includes_the_reserve_and_late_recoveries() {
     );
 
     let metrics = deal
-        .equity_metrics(&market(), close(), None)
+        .equity_metrics("E", &market(), close(), 100.0)
         .expect("equity metrics");
     // Offline 42-digit Decimal quarterly projection. The 2% annual
     // defaults are mid-period, with 40% recovered a year after each
@@ -248,7 +248,7 @@ fn equity_return_includes_the_reserve_and_late_recoveries() {
     assert!((equity.total_principal.amount() - 21_045_781.354_907).abs() < 0.01);
     assert!((metrics.irr.expect("irr") - 0.150_053_428_418_801).abs() < 1e-12);
     assert!((metrics.moic.expect("invested") - 2.042_746_812_461_376).abs() < 1e-12);
-    assert!((metrics.nav_pct - 155.497_648_450_350).abs() < 1e-9);
+    assert!((metrics.nav_pct.expect("nav_pct") - 155.497_648_450_350).abs() < 1e-9);
     assert_eq!(metrics.cash_on_cash.len(), 69);
     assert_eq!(metrics.cash_on_cash[0].0, d(2024, 4, 1));
     assert!(
@@ -259,7 +259,7 @@ fn equity_return_includes_the_reserve_and_late_recoveries() {
     assert!((metrics.cash_on_cash[68].1.expect("recovery") - 0.006_892_477_723_612).abs() < 1e-12);
 
     let at_discount = deal
-        .equity_metrics(&market(), close(), Some(80.0))
+        .equity_metrics("E", &market(), close(), 80.0)
         .expect("equity metrics");
     assert_eq!(at_discount.invested, 20_000_000.0);
     assert!((at_discount.irr.expect("irr") - 0.210_610_452_465_991).abs() < 1e-12);
@@ -278,13 +278,13 @@ fn equity_metrics_of_a_class_that_receives_nothing_have_no_irr() {
         }
     }
     let metrics = deal
-        .equity_metrics(&market(), close(), None)
+        .equity_metrics("E", &market(), close(), 100.0)
         .expect("equity metrics");
     assert_eq!(metrics.invested, 25_000_000.0);
     assert_eq!(metrics.irr, None);
     // Invested and paid nothing: a real multiple of zero, not a missing one.
     assert_eq!(metrics.moic, Some(0.0));
-    assert_eq!(metrics.nav_pct, 0.0);
+    assert_eq!(metrics.nav_pct, Some(0.0));
     assert!(metrics.cash_on_cash.is_empty());
 }
 
@@ -292,9 +292,11 @@ fn equity_metrics_of_a_class_that_receives_nothing_have_no_irr() {
 #[test]
 fn equity_metrics_at_a_zero_price_have_no_irr_and_keep_the_nav() {
     let deal = clo(0.02);
-    let at_par = deal.equity_metrics(&market(), close(), None).expect("par");
+    let at_par = deal
+        .equity_metrics("E", &market(), close(), 100.0)
+        .expect("par");
     let free = deal
-        .equity_metrics(&market(), close(), Some(0.0))
+        .equity_metrics("E", &market(), close(), 0.0)
         .expect("free");
     assert_eq!(free.invested, 0.0);
     assert_eq!(free.irr, None);
@@ -308,13 +310,14 @@ fn equity_metrics_at_a_zero_price_have_no_irr_and_keep_the_nav() {
 #[test]
 fn equity_metrics_reject_no_equity_class_and_a_negative_price() {
     let no_equity = StructuredCredit::example().expect("example");
+    let first_id = no_equity.tranches.tranches[0].id.clone();
     let error = no_equity
-        .equity_metrics(&market(), close(), None)
-        .expect_err("no equity tranche");
-    assert!(error.to_string().contains("deal has no equity tranche"));
+        .equity_metrics(&first_id, &market(), close(), 100.0)
+        .expect_err("non-equity tranche");
+    assert!(error.to_string().contains("equity"), "{error}");
     assert!(
         clo(0.02)
-            .equity_metrics(&market(), close(), Some(-1.0))
+            .equity_metrics("E", &market(), close(), -1.0)
             .is_err()
     );
 }
@@ -363,6 +366,10 @@ fn table_period(payment_date: Date, balance: f64) -> PeriodDiagnostics {
         funding_account: usd(10.0),
         delinquent_balance: usd(11.0),
         servicer_advances_outstanding: usd(12.0),
+        unpaid_advance_residual: None,
+        npl_gross_proceeds: None,
+        npl_carry_costs: None,
+        npl_net_shortfall: None,
         excess_spread: 0.02,
         coverage_tests: Vec::new(),
         waterfall: WaterfallDistribution {

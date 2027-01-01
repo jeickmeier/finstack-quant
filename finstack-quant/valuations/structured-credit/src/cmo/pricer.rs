@@ -11,18 +11,15 @@ use super::waterfall::execute_waterfall_with_principal_breakdown;
 use super::waterfall::{
     execute_validated_waterfall_with_principal_breakdown, validate_pac_schedules,
 };
-use crate::structured_credit::assumptions::embedded_registry;
-use finstack_quant_cashflows::builder::PrepaymentModelSpec;
 use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule};
 use finstack_quant_core::Result;
 use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
-use finstack_quant_core::dates::{Date, DateExt, DayCount};
+use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
-use finstack_quant_core::types::InstrumentId;
+use finstack_quant_valuations_fixed_income::mbs_passthrough::AgencyMbsPassthrough;
 use finstack_quant_valuations_fixed_income::mbs_passthrough::pricer::generate_cashflows;
-use finstack_quant_valuations_fixed_income::mbs_passthrough::{AgencyMbsPassthrough, PoolType};
 
 /// Tranche cashflow for a single period.
 #[derive(Debug, Clone)]
@@ -43,13 +40,9 @@ pub(crate) struct TrancheCashflow {
     pub(crate) ending_balance: f64,
 }
 
-/// Resolve the collateral pool used as the canonical source for tranche projection.
-pub(crate) fn resolve_collateral(cmo: &AgencyCmo, as_of: Date) -> Result<AgencyMbsPassthrough> {
-    if let Some(ref pool) = cmo.collateral {
-        Ok(pool.as_ref().clone())
-    } else {
-        create_assumed_collateral(cmo, as_of)
-    }
+/// Resolve the authoritative collateral pool supplied on the CMO.
+pub(crate) fn resolve_collateral(cmo: &AgencyCmo, _as_of: Date) -> Result<AgencyMbsPassthrough> {
+    Ok(cmo.collateral.as_ref().clone())
 }
 
 /// Generate the holder's cashflows for the reference tranche.
@@ -270,52 +263,6 @@ pub(crate) fn build_reference_tranche_schedule(
             maturity: None,
         },
     )
-}
-
-/// Create assumed collateral for CMO valuation.
-fn create_assumed_collateral(cmo: &AgencyCmo, as_of: Date) -> Result<AgencyMbsPassthrough> {
-    let defaults = embedded_registry()?.cmo_collateral_defaults();
-    let total_face = cmo.waterfall.total_current_face()?;
-    let original_face = Money::zero(total_face.currency()).checked_sum_exact(
-        cmo.waterfall
-            .tranches
-            .iter()
-            .filter(|tranche| tranche.receives_principal())
-            .map(|tranche| tranche.original_face),
-    )?;
-    let wac = cmo.collateral_wac.unwrap_or(defaults.wac);
-    let wam = cmo.collateral_wam_months.unwrap_or(defaults.wam_months);
-
-    // Standard fee assumptions (annual bp).
-    let servicing_fee = defaults.servicing_fee_bp;
-    let guarantee_fee = defaults.guarantee_fee_bp;
-    let pass_through = super::types::assumed_pass_through_coupon(wac, servicing_fee, guarantee_fee);
-
-    let maturity = as_of.add_months(i32::try_from(wam).map_err(|_| {
-        finstack_quant_core::Error::Validation(
-            "collateral WAM months exceed supported range".into(),
-        )
-    })?)?;
-
-    AgencyMbsPassthrough::builder()
-        .id(InstrumentId::new(format!("{}-COLLATERAL", cmo.id.as_str())))
-        .pool_id(format!("{}-POOL", cmo.deal_name).into())
-        .agency(cmo.agency)
-        .pool_type(PoolType::Generic)
-        .original_face(original_face)
-        .current_face(total_face)
-        .wac(wac)
-        .coupon(pass_through)
-        .servicing_fee_bp(servicing_fee)
-        .guarantee_fee_bp(guarantee_fee)
-        .wam_months(wam)
-        .issue_date(cmo.issue_date)
-        .issue_loan_age_months(cmo.generated_collateral_age()?)
-        .maturity(maturity)
-        .prepayment_spec(PrepaymentModelSpec::psa(defaults.speed_multiplier)?)
-        .discount_curve_id(cmo.discount_curve_id.clone())
-        .day_count(DayCount::Thirty360)
-        .build()
 }
 
 /// Price a CMO reference tranche.
