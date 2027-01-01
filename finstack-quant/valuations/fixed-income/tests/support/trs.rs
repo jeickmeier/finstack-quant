@@ -104,7 +104,9 @@ impl TestFIIndexTrsBuilder {
 
         let financing = FinancingLegSpec::new(
             self.discount_curve_id,
+            self.forward_curve_id.clone(),
             self.forward_curve_id,
+            2,
             Decimal::try_from(self.spread_bp).expect("valid spread_bp"),
             DayCount::Act360,
             finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,

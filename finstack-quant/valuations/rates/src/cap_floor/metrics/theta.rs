@@ -41,12 +41,12 @@ impl MetricCalculator for ThetaCalculator {
         } else {
             (0.0, 0.0)
         };
-        context.computed.insert(MetricId::ThetaCarry, cash);
-        context.computed.insert(MetricId::ThetaRollDown, roll_down);
-        context.computed.insert(
+        context.insert_computed(MetricId::ThetaCarry, cash)?;
+        context.insert_computed(MetricId::ThetaRollDown, roll_down)?;
+        context.insert_computed(
             MetricId::ThetaPeriodDays,
             (rolled_date - as_of).whole_days().max(0) as f64,
-        );
+        )?;
         Ok(cash + roll_down)
     }
 }

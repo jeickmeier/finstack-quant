@@ -843,7 +843,7 @@ impl MetricRegistry {
             if owner.calculator.dynamic_dependencies(context).is_empty() {
                 let value = Self::calculate_metric(owner, metric_id, context)?;
                 if store_single_in_context {
-                    context.computed.insert(metric_id.clone(), value);
+                    context.insert_computed(metric_id.clone(), value)?;
                 }
                 emit(metric_id.clone(), value);
                 return Ok(());
@@ -913,7 +913,7 @@ impl MetricRegistry {
             return Ok(());
         };
         let value = Self::calculate_metric(owner, metric_id.as_ref(), context)?;
-        context.computed.insert(metric_id.into_owned(), value);
+        context.insert_computed(metric_id.into_owned(), value)?;
         Ok(())
     }
 

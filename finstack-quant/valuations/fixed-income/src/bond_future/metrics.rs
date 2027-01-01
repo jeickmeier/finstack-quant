@@ -127,6 +127,8 @@ impl MetricCalculator for ThetaCalculator {
         )?;
         let (theta, horizon_days) = if rolled_date <= context.as_of {
             (0.0, 0)
+        } else if context.as_of > future.terms.settlement_date {
+            (0.0, (rolled_date - context.as_of).whole_days())
         } else {
             if rolled_date > future.terms.settlement_date {
                 return Err(Error::Validation(format!(
@@ -168,11 +170,9 @@ impl MetricCalculator for ThetaCalculator {
             )
         };
 
-        context.computed.insert(MetricId::ThetaCarry, 0.0);
-        context.computed.insert(MetricId::ThetaRollDown, theta);
-        context
-            .computed
-            .insert(MetricId::ThetaPeriodDays, horizon_days as f64);
+        context.insert_computed(MetricId::ThetaCarry, 0.0)?;
+        context.insert_computed(MetricId::ThetaRollDown, theta)?;
+        context.insert_computed(MetricId::ThetaPeriodDays, horizon_days as f64)?;
         Ok(theta)
     }
 }

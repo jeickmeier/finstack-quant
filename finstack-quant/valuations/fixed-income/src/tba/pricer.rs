@@ -370,7 +370,6 @@ mod tests {
                 PricingOptions::default(),
             )
             .expect("TBA breakeven");
-        assert_eq!(result.get_measures()["carry_decomposition_degenerate"], 1.0);
         assert_eq!(result.get_measures()["theta_period_days"], 7.0);
         // Offline ±1 bp SMM-space PSA-sensitive risk (matching mc_oas::rate_adjusted_smm)
         // and linear break-even in bp.

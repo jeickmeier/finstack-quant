@@ -5,10 +5,10 @@ use finstack_quant_cashflows::aggregation::{
 };
 use finstack_quant_cashflows::builder::{
     AmortizationSpec, CashFlowSchedule, CouponType, FeeAccrualBasis, FeeBase, FeeSpec,
-    FixedCouponSpec, FloatingCouponSpec, FloatingLegCompounding, FloatingRateSpec,
+    FixedCouponSpec, FloatingCouponSpec, FloatingLegCompounding, FloatingRateSpec, IcmaGrid,
     LevelPaymentResetPolicy, Notional, OvernightIndexConstraintApplication,
     PrepaymentApplicationOrder, PrincipalEventSpec, PrincipalExchange, RateSpec, ScheduleParams,
-    icma_grid_from_dates, icma_year_fraction, merge_cashflow_schedules,
+    icma_coupon_period, icma_year_fraction, merge_cashflow_schedules,
 };
 use finstack_quant_cashflows::fixings::roll_fixings;
 use finstack_quant_cashflows::sculpting::{
@@ -435,15 +435,23 @@ fn tier3_act_act_isma_stubs_with_accrual_index_and_ex_coupon() {
         "must span both cum- and ex-coupon regimes"
     );
 
-    // Verify icma_grid_from_dates & icma_year_fraction agree with emitted regular period.
-    let pay_dates: Vec<Date> = sched.coupons().map(|c| c.get_date()).collect();
-    let grid = icma_grid_from_dates(
-        DayCount::ActActIsma,
+    // Verify explicit IcmaGrid & icma_year_fraction agree with emitted regular period.
+    let mut pay_dates = sched.coupons().map(|c| c.get_date());
+    let first = pay_dates.next().expect("first coupon");
+    let second = pay_dates.next().expect("second coupon");
+    let coupon_period = icma_coupon_period(
+        first,
+        second,
         Tenor::semi_annual(),
-        pay_dates,
-        d(2025, Month::December, 15),
+        StubKind::None,
+        finstack_quant_core::dates::GridMode::Natural,
+        second,
     )
-    .expect("coupon grid");
+    .expect("coupon period");
+    let grid = IcmaGrid {
+        coupon_period,
+        anchor: second,
+    };
     let yf = icma_year_fraction(
         DayCount::ActActIsma,
         Some(Tenor::semi_annual()),

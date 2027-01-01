@@ -134,7 +134,7 @@ pub(crate) fn calculate_credit_dv01(
     context.store_bucketed_series(
         MetricId::composite(&MetricId::BucketedDv01, &[discount_id.as_str()]),
         series,
-    );
+    )?;
     Ok(total)
 }
 

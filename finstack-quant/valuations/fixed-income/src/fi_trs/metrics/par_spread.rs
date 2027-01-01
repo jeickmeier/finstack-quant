@@ -43,13 +43,16 @@ impl MetricCalculator for ParSpreadCalculator {
         let curves = context.curves.as_ref();
         let tr_pv = trs.pv_total_return_leg(curves, context.as_of)?;
         let spread_bp = TrsEngine::par_spread_bp(
-            tr_pv,
-            &trs.financing_leg,
-            &trs.schedule,
-            trs.notional,
-            curves,
-            context.as_of,
-            annuity,
+            finstack_quant_valuations_core::instruments::ParSpreadParams {
+                total_return_pv: tr_pv,
+                financing: &trs.financing_leg,
+                schedule: &trs.schedule,
+                notional: trs.notional,
+                market: curves,
+                as_of: context.as_of,
+                annuity,
+                include_today: finstack_quant_valuations_core::instruments::Instrument::includes_valuation_date_cashflows(trs),
+            },
         )?;
         // Verify the solved par spread reprices the swap to zero within a tight
         // native-currency residual tolerance (Rec 16 §4).

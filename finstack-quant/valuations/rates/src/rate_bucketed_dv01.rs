@@ -15,7 +15,9 @@ use finstack_quant_valuations_core::metrics::{
 use finstack_quant_valuations_core::recalibration::{QuoteBump, RateMarketRecalibrationRequest};
 use std::sync::Arc;
 
-pub(crate) struct RateDv01(pub(crate) bool);
+pub(crate) struct RateDv01 {
+    pub(crate) bucketed: bool,
+}
 
 struct ReplayCurves<'a> {
     discount_id: &'a CurveId,
@@ -49,8 +51,26 @@ fn replay_curves<'a>(
 }
 
 impl RateDv01 {
+    pub(crate) const fn direct_parallel() -> Self {
+        Self { bucketed: false }
+    }
+
+    pub(crate) const fn direct_bucketed() -> Self {
+        Self { bucketed: true }
+    }
+
+    fn use_quote_replay(
+        overrides: Option<
+            &finstack_quant_valuations_core::instruments::pricing_overrides::MetricPricingOverrides,
+        >,
+    ) -> bool {
+        overrides
+            .and_then(|o| o.bump_config.use_rate_quote_replay)
+            .unwrap_or(false)
+    }
+
     fn direct(&self, is_irs: bool) -> UnifiedDv01Calculator {
-        let calc = UnifiedDv01Calculator::new(if self.0 {
+        let calc = UnifiedDv01Calculator::new(if self.bucketed {
             Dv01CalculatorConfig::triangular_key_rate()
         } else {
             Dv01CalculatorConfig::parallel_combined()
@@ -67,25 +87,36 @@ impl MetricCalculator for RateDv01 {
     fn rate_shock_basis(
         &self,
         instrument: &dyn Instrument,
-        market: &MarketContext,
+        _market: &MarketContext,
     ) -> Option<ShockBasis> {
-        let is_irs =
-            instrument.key() == finstack_quant_valuations_core::pricer::InstrumentType::Irs;
-        let curves = self
-            .direct(is_irs)
-            .collect_curves(instrument, market)
-            .ok()?;
-        Some(if replay_curves(market, &curves).is_some() {
-            ShockBasis::RateQuote
-        } else {
-            ShockBasis::DirectRate
-        })
+        // Rec 09 Cl. 7-8: never auto-switch shock basis based on calibration
+        // recipe presence; report the explicitly configured experiment.
+        Some(
+            if Self::use_quote_replay(instrument.get_metric_pricing_overrides()) {
+                ShockBasis::RateQuote
+            } else {
+                ShockBasis::DirectRate
+            },
+        )
     }
 
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let is_irs =
             context.instrument.key() == finstack_quant_valuations_core::pricer::InstrumentType::Irs;
         let direct = self.direct(is_irs);
+        if !Self::use_quote_replay(
+            context
+                .get_metric_pricing_overrides()
+                .or_else(|| context.instrument.get_metric_pricing_overrides()),
+        ) {
+            if is_irs
+                && let Some(total) =
+                    crate::irs::pricer::try_analytical_rate_dv01(context, self.bucketed)?
+            {
+                return Ok(total);
+            }
+            return direct.calculate(context);
+        }
         let curves = direct.collect_curves(context.instrument.as_ref(), &context.curves)?;
         let Some(ReplayCurves {
             discount_id,
@@ -93,14 +124,16 @@ impl MetricCalculator for RateDv01 {
             forward,
         }) = replay_curves(&context.curves, &curves)
         else {
-            if is_irs
-                && let Some(total) = crate::irs::pricer::try_analytical_rate_dv01(context, self.0)?
-            {
-                return Ok(total);
-            }
-            return direct.calculate(context);
+            return Err(finstack_quant_core::Error::Validation(
+                "Rate quote replay was explicitly requested, but the active rate curves lack complete calibration recipes"
+                    .into(),
+            ));
         };
-        let metric_name = if self.0 { "bucketed_dv01" } else { "dv01" };
+        let metric_name = if self.bucketed {
+            "bucketed_dv01"
+        } else {
+            "dv01"
+        };
         let reprice = |bump| {
             let request = match &forward {
                 Some((forward_id, _)) => RateMarketRecalibrationRequest::LinkedDiscountForward {
@@ -120,7 +153,7 @@ impl MetricCalculator for RateDv01 {
             context.reprice_raw(&bumped, context.as_of)
         };
         let bump_bp = bump_config::resolve(context)?.rate_bump_bp;
-        if !self.0 {
+        if !self.bucketed {
             return sensitivity_central_diff(
                 reprice(QuoteBump::ParallelBp(bump_bp))?,
                 reprice(QuoteBump::ParallelBp(-bump_bp))?,
@@ -145,8 +178,66 @@ impl MetricCalculator for RateDv01 {
             context.store_bucketed_series(
                 MetricId::composite(&MetricId::BucketedDv01, &[id.as_str()]),
                 series,
-            );
+            )?;
         }
         Ok(total)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::irs::InterestRateSwap;
+    use finstack_quant_core::currency::Currency;
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_core::market_data::term_structures::DiscountCurve;
+    use finstack_quant_core::money::Money;
+    use time::macros::date;
+
+    #[test]
+    fn rate_dv01_requires_explicit_quote_replay_opt_in() {
+        let as_of = date!(2025 - 01 - 02);
+        let irs = InterestRateSwap::example().expect("example IRS");
+        let curve = DiscountCurve::flat("USD-OIS", as_of, 0.04, DayCount::Act365F).expect("curve");
+        let fwd = finstack_quant_core::market_data::term_structures::ForwardCurve::flat(
+            "USD-SOFR-3M",
+            as_of,
+            0.04,
+            DayCount::Act365F,
+        )
+        .expect("fwd");
+        let market = MarketContext::new()
+            .insert(curve)
+            .expect("insert disc")
+            .insert(fwd)
+            .expect("insert fwd");
+
+        let direct = RateDv01::direct_parallel();
+        assert_eq!(
+            direct.rate_shock_basis(&irs, &market),
+            Some(ShockBasis::DirectRate)
+        );
+        let mut opt_in_irs = irs;
+        opt_in_irs
+            .metric_pricing_overrides
+            .bump_config
+            .use_rate_quote_replay = Some(true);
+        assert_eq!(
+            direct.rate_shock_basis(&opt_in_irs, &market),
+            Some(ShockBasis::RateQuote)
+        );
+        let overrides = opt_in_irs.metric_pricing_overrides.clone();
+        let mut ctx = MetricContext::new(
+            Arc::new(opt_in_irs),
+            Arc::new(market),
+            as_of,
+            Money::zero(Currency::USD),
+            MetricContext::default_config(),
+        );
+        ctx.set_metric_pricing_overrides(Some(overrides));
+        let err = direct
+            .calculate(&mut ctx)
+            .expect_err("explicit quote replay without calibration recipes must error");
+        assert!(err.to_string().contains("calibration recipes"));
     }
 }

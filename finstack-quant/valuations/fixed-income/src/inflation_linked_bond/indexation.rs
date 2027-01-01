@@ -184,12 +184,36 @@ impl InflationLinkedBond {
     ///   require explicit expected releases strictly after the snapshot cutoff;
     ///   the index's own knowledge date is the snapshot cutoff.
     ///
+    /// # Arguments
+    ///
+    /// * `date` - Contractual indexation date.
+    /// * `market` - Market context holding the matching inflation index and curve.
+    ///
     /// # Errors
     ///
     /// Errors for unsupported conventions, unavailable reference inputs, or an
     /// invalid/unrepresentable contractual ratio.
     pub fn index_ratio_from_market(&self, date: Date, market: &MarketContext) -> Result<f64> {
-        self.checked_index_ratio(self.reference_inflation(date, market)?.value)
+        if self.indexation_method != IndexationMethod::Japanese {
+            self.reference_interpolation()?;
+        }
+        let index = market.get_inflation_index(self.inflation_index_id.as_str())?;
+        let knowledge_date = market
+            .get_fixings_known_through()
+            .unwrap_or_else(|| index.knowledge_date());
+        self.checked_index_ratio(
+            self.reference_inflation(date, market, knowledge_date)?
+                .value,
+        )
+    }
+
+    pub(super) fn index_ratio_at_as_of(
+        &self,
+        date: Date,
+        market: &MarketContext,
+        _as_of: Date,
+    ) -> Result<f64> {
+        self.index_ratio_from_market(date, market)
     }
 
     /// Resolve the contractual index ratio rounded under the issue's legal rule (Rec 04 §2).
@@ -206,7 +230,16 @@ impl InflationLinkedBond {
         date: Date,
         market: &MarketContext,
     ) -> Result<f64> {
-        let raw_ref = self.reference_inflation(date, market)?.value;
+        if self.indexation_method != IndexationMethod::Japanese {
+            self.reference_interpolation()?;
+        }
+        let index = market.get_inflation_index(self.inflation_index_id.as_str())?;
+        let knowledge_date = market
+            .get_fixings_known_through()
+            .unwrap_or_else(|| index.knowledge_date());
+        let raw_ref = self
+            .reference_inflation(date, market, knowledge_date)?
+            .value;
         let rounded_ref = round_reference_for_issue(self.indexation_method, self.lag, raw_ref)?;
         let raw_ratio = self.checked_index_ratio(rounded_ref)?;
         round_index_ratio_for_issue(self.indexation_method, self.lag, raw_ratio)
@@ -216,6 +249,7 @@ impl InflationLinkedBond {
         &self,
         date: Date,
         market: &MarketContext,
+        knowledge_date: Date,
     ) -> Result<
         finstack_quant_valuations_core::instruments::pricing::inflation::InflationReferenceValue,
     > {
@@ -237,7 +271,7 @@ impl InflationLinkedBond {
                 self.inflation_index_id.as_str(),
                 &self.inflation_series,
                 left_month,
-                index.knowledge_date(),
+                knowledge_date,
                 self.lag,
                 SeriesInterpolation::Step,
             )?;
@@ -249,7 +283,7 @@ impl InflationLinkedBond {
                 self.inflation_index_id.as_str(),
                 &self.inflation_series,
                 right_month,
-                index.knowledge_date(),
+                knowledge_date,
                 self.lag,
                 SeriesInterpolation::Step,
             )?;
@@ -276,7 +310,7 @@ impl InflationLinkedBond {
             self.inflation_index_id.as_str(),
             &self.inflation_series,
             date,
-            index.knowledge_date(),
+            knowledge_date,
             self.lag,
             interpolation,
         )
@@ -297,7 +331,14 @@ impl InflationLinkedBond {
     ) -> Result<f64> {
         use finstack_quant_valuations_core::instruments::pricing::inflation::InflationAnchor;
 
-        let reference = self.reference_inflation(date, market)?;
+        if self.indexation_method != IndexationMethod::Japanese {
+            self.reference_interpolation()?;
+        }
+        let index = market.get_inflation_index(self.inflation_index_id.as_str())?;
+        let knowledge_date = market
+            .get_fixings_known_through()
+            .unwrap_or_else(|| index.knowledge_date());
+        let reference = self.reference_inflation(date, market, knowledge_date)?;
         let forward = self.checked_index_ratio(reference.value)?;
         if !protected {
             return Ok(forward);

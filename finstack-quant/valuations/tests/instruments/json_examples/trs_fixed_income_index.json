@@ -7,6 +7,8 @@
         "day_count": "act_360",
         "discount_curve_id": "USD-OIS",
         "forward_curve_id": "USD-SOFR-3M",
+        "index_id": "USD-SOFR-3M",
+        "reset_lag_days": 2,
         "spread_bp": "100"
       },
       "id": "TRS-US-CORP-1Y",

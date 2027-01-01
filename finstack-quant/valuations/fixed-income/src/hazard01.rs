@@ -127,10 +127,10 @@ impl MetricCalculator for DirectHazardParallelHazard01 {
             let hazard01 = hazard_bump_sensitivity(context, &hazard, bump_bp, |curve, bp| {
                 curve.with_parallel_hazard_rate_bump_bp(bp)
             })?;
-            context.computed.insert(
+            context.insert_computed(
                 MetricId::composite(&MetricId::Hazard01, &[hazard_id.as_str()]),
                 hazard01,
-            );
+            )?;
             total.add(hazard01)?;
         }
         total.get_total()
@@ -157,7 +157,7 @@ impl MetricCalculator for DirectHazardBucketedHazard01 {
             context.store_bucketed_series(
                 MetricId::composite(&MetricId::BucketedHazard01, &[hazard_id.as_str()]),
                 series,
-            );
+            )?;
         }
         total.get_total()
     }

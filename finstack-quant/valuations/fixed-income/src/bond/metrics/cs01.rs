@@ -225,9 +225,7 @@ impl MetricCalculator for BondCs01Calculator {
             )));
         }
 
-        context
-            .computed
-            .insert(MetricId::composite(&MetricId::Cs01, &[&inst_id]), cs01);
+        context.insert_computed(MetricId::composite(&MetricId::Cs01, &[&inst_id]), cs01)?;
 
         Ok(cs01)
     }

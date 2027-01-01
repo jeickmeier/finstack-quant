@@ -299,22 +299,23 @@ fn test_fixed_leg_annuity_and_par_rate_discount_helpers_cover_edge_cases() {
 
     let short_schedule = vec![as_of];
     assert_eq!(
-        fixed_leg_annuity(&curve, DayCount::Act365F, None, &short_schedule).unwrap(),
+        fixed_leg_annuity(&curve, DayCount::Act365F, None, &short_schedule, None).unwrap(),
         0.0
     );
     assert_eq!(
-        par_rate_and_annuity_from_discount(&curve, DayCount::Act365F, None, &short_schedule)
+        par_rate_and_annuity_from_discount(&curve, DayCount::Act365F, None, &short_schedule, None)
             .unwrap(),
         (0.0, 0.0)
     );
 
     let end = Date::from_calendar_date(2025, time::Month::January, 1).unwrap();
     let schedule = vec![as_of, end];
-    let annuity = fixed_leg_annuity(&curve, DayCount::Act365F, None, &schedule).unwrap();
+    let annuity = fixed_leg_annuity(&curve, DayCount::Act365F, None, &schedule, None).unwrap();
     assert!((annuity - 1.002739726).abs() < 1e-9);
 
     let (par_rate, par_annuity) =
-        par_rate_and_annuity_from_discount(&curve, DayCount::Act365F, None, &schedule).unwrap();
+        par_rate_and_annuity_from_discount(&curve, DayCount::Act365F, None, &schedule, None)
+            .unwrap();
     assert_eq!(par_rate, 0.0);
     assert!((par_annuity - annuity).abs() < 1e-12);
 }

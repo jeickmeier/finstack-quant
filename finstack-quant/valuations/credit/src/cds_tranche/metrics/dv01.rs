@@ -121,7 +121,7 @@ impl MetricCalculator for CdsTrancheDv01Calculator {
                 ));
             };
             up.difference(*down, 2.0 * bp)?
-                .publish(context, &MetricId::Dv01);
+                .publish(context, &MetricId::Dv01)?;
         } else {
             let curve = context.curves.get_discount(id)?;
             let labels = if let Some(recipe) = curve.rate_calibration() {
@@ -140,7 +140,7 @@ impl MetricCalculator for CdsTrancheDv01Calculator {
             };
             let key = MetricId::composite(&MetricId::BucketedDv01, &[id.as_str()]);
             publish_buckets(context, &key, &labels, &endpoints, bp)?
-                .publish(context, &MetricId::BucketedDv01);
+                .publish(context, &MetricId::BucketedDv01)?;
         }
         Ok(value)
     }

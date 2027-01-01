@@ -13,13 +13,6 @@ use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::types::CurveId;
 
-/// Common random number seed scenario for MC greek calculations.
-///
-/// Using the same seed for all bump scenarios (up/down/base) ensures that
-/// Monte Carlo noise cancels in finite differences, providing stable greeks.
-/// This is the standard "common random numbers" (CRN) variance reduction technique.
-pub(super) const CRN_SEED_SCENARIO: &str = "greeks_crn";
-
 /// Validate that spot price is positive and finite.
 ///
 /// Returns an error if the spot is non-positive, NaN, or infinite.
@@ -109,7 +102,8 @@ pub(super) fn current_spot(market: &MarketContext, spot_id: &str, greek_name: &s
     Ok(spot)
 }
 
-// Whether the option has expired at `as_of`; its FD higher-order greeks are then zero.
+// Whether the option has expired at `as_of`; generic FD higher-order Greeks
+// are not applicable on or after expiry (Rec 11 Cl. 1).
 pub(super) fn is_expired(instrument: &dyn Instrument, as_of: Date) -> Result<bool> {
     let expiry = instrument.expiry().ok_or_else(|| {
         finstack_quant_core::Error::Validation(
@@ -135,24 +129,6 @@ pub(super) fn clone_with_crn_seed(instrument: &dyn Instrument) -> Result<Box<dyn
     // profiles, which reject `mc_seed_scenario`) and allow deterministic
     // instruments without mutable overrides.
     Ok(instrument.clone_box())
-}
-
-/// Clone of `instrument` seeded with the shared `"greeks_crn"` CRN seed label so base and bumped
-/// Monte Carlo reprices share random draws; any caller-set seed label is
-/// replaced. Instruments without pricing overrides cannot be Monte Carlo
-/// priced and are returned unchanged.
-///
-/// # Arguments
-///
-/// * `instrument` - Instrument cloned into a boxed trait object and seeded when
-///   pricing overrides are exposed.
-#[doc(hidden)]
-pub fn clone_with_crn_seed_if_supported(instrument: &dyn Instrument) -> Box<dyn Instrument> {
-    let mut seeded = instrument.clone_box();
-    if let Some(overrides) = seeded.get_instrument_pricing_overrides_mut() {
-        overrides.model_config.mc_seed_scenario = Some(CRN_SEED_SCENARIO.to_string());
-    }
-    seeded
 }
 
 pub(super) fn eval_raw_with_scratch_bumps(

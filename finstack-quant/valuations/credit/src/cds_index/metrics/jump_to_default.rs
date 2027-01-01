@@ -35,7 +35,7 @@ impl MetricCalculator for JumpToDefaultCalculator {
         let jumps = per_name(index, &context.curves, as_of, |cds, disc, surv| {
             jump_to_default(cds, disc, surv, as_of)
         })?;
-        Ok(jumps.publish(context, &MetricId::JumpToDefault))
+        jumps.publish(context, &MetricId::JumpToDefault)
     }
 }
 
@@ -49,7 +49,7 @@ impl MetricCalculator for DefaultPayoutCalculator {
         let payouts = per_name(index, &context.curves, as_of, |cds, _, _| {
             Ok(default_payout(cds, as_of))
         })?;
-        Ok(payouts.publish(context, &MetricId::DefaultPayout))
+        payouts.publish(context, &MetricId::DefaultPayout)
     }
 }
 

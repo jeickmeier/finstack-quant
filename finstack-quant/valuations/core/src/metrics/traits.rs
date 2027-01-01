@@ -153,6 +153,40 @@ pub trait MetricSeed: std::fmt::Debug + Send + Sync {
     fn seed(&self, context: &mut MetricContext);
 }
 
+/// Read-only view over previously computed metrics, preventing raw unguarded
+/// overwrites (`VALUATIONS-FRAMEWORK-08` Cl. 3 & 6). Writes must go through
+/// [`MetricContext::insert_computed`].
+#[derive(Debug, Default)]
+pub struct ComputedMetrics(finstack_quant_core::FxHashMap<MetricId, f64>);
+
+impl std::ops::Deref for ComputedMetrics {
+    type Target = finstack_quant_core::FxHashMap<MetricId, f64>;
+
+    #[inline]
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl std::ops::Index<&MetricId> for ComputedMetrics {
+    type Output = f64;
+
+    #[inline]
+    fn index(&self, index: &MetricId) -> &Self::Output {
+        &self.0[index]
+    }
+}
+
+impl<'a> IntoIterator for &'a ComputedMetrics {
+    type Item = (&'a MetricId, &'a f64);
+    type IntoIter = std::collections::hash_map::Iter<'a, MetricId, f64>;
+
+    #[inline]
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter()
+    }
+}
+
 /// Context containing all data needed for metric calculations.
 ///
 /// Provides access to the instrument, market data, base valuation,
@@ -177,8 +211,9 @@ pub struct MetricContext {
     /// Provider for quote-space curve recalibration.
     recalibration_provider: Option<Arc<dyn crate::recalibration::RecalibrationProvider>>,
 
-    /// Previously computed metrics (by ID).
-    pub computed: finstack_quant_core::FxHashMap<MetricId, f64>,
+    /// Previously computed metrics (by ID). Read access is exposed via `Deref`;
+    /// checked writes go through [`MetricContext::insert_computed`].
+    pub computed: ComputedMetrics,
 
     /// Cached cashflows for the instrument.
     pub cashflows: Option<Vec<(Date, Money)>>,
@@ -271,7 +306,7 @@ impl MetricContext {
             },
             market_scratch: None,
             recalibration_provider: None,
-            computed: finstack_quant_core::FxHashMap::default(),
+            computed: ComputedMetrics::default(),
             cashflows: None,
             tagged_cashflows: None,
             internal_schedule: None,
@@ -302,7 +337,7 @@ impl MetricContext {
             self.inputs.pricing_dispatch = dispatch;
         }
         self.market_scratch = None;
-        self.computed.clear();
+        self.clear_computed();
         self.cashflows = None;
         self.tagged_cashflows = None;
         self.internal_schedule = None;
@@ -537,7 +572,7 @@ impl MetricContext {
     pub fn set_instrument(&mut self, instrument: Arc<dyn Instrument>) {
         self.inputs.instrument = instrument;
         self.market_scratch = None;
-        self.computed.clear();
+        self.clear_computed();
         self.cashflows = None;
         self.tagged_cashflows = None;
         self.internal_schedule = None;
@@ -757,9 +792,82 @@ impl MetricContext {
         })
     }
 
+    /// Insert a finite computed metric, rejecting conflicting duplicate writes
+    /// even when the numerical value matches (`VALUATIONS-FRAMEWORK-08` Cl. 6).
+    ///
+    /// # Arguments
+    ///
+    /// * `key` - Canonical metric identifier being published.
+    /// * `value` - Finite metric value computed for this context.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if `value` is non-finite or `key` has already
+    /// been written into this context.
+    pub fn insert_computed(
+        &mut self,
+        key: MetricId,
+        value: f64,
+    ) -> finstack_quant_core::Result<()> {
+        if !value.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "non-finite value ({value}) cannot be stored for metric '{key}'"
+            )));
+        }
+        if self.computed.0.contains_key(&key) {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "conflicting duplicate write for metric '{key}' in MetricContext"
+            )));
+        }
+        self.computed.0.insert(key, value);
+        Ok(())
+    }
+
+    /// Insert a finite computed metric, or add `delta` to an existing value
+    /// for multi-leg outcome aggregation (checking finiteness on both input and
+    /// result).
+    pub fn accumulate_computed(
+        &mut self,
+        key: MetricId,
+        delta: f64,
+    ) -> finstack_quant_core::Result<()> {
+        if !delta.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "non-finite value ({delta}) cannot be accumulated for metric '{key}'"
+            )));
+        }
+        let next = self.computed.0.get(&key).copied().unwrap_or(0.0) + delta;
+        if !next.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "accumulated value ({next}) is non-finite for metric '{key}'"
+            )));
+        }
+        self.computed.0.insert(key, next);
+        Ok(())
+    }
+
+    /// Remove all cached metrics from this context.
+    #[inline]
+    pub(crate) fn clear_computed(&mut self) {
+        self.computed.0.clear();
+    }
+
+    /// Drain all computed metrics out of this context when finalizing a result.
+    #[inline]
+    pub(crate) fn drain_computed(
+        &mut self,
+    ) -> std::collections::hash_map::Drain<'_, MetricId, f64> {
+        self.computed.0.drain()
+    }
+
     /// Store a 1D bucketed series under `base_metric_id` in `computed` using
-    /// a stable composite key per bucket (`base::label`).
-    pub fn store_bucketed_series<I, K>(&mut self, base_metric_id: MetricId, series: I)
+    /// a stable composite key per bucket (`base::label`), rejecting duplicate
+    /// keys and non-finite values.
+    pub fn store_bucketed_series<I, K>(
+        &mut self,
+        base_metric_id: MetricId,
+        series: I,
+    ) -> finstack_quant_core::Result<()>
     where
         I: IntoIterator<Item = (K, f64)>,
         K: Into<String>,
@@ -767,8 +875,9 @@ impl MetricContext {
         for (label, value) in series {
             let label = label.into();
             let key = MetricId::composite(&base_metric_id, &[label.as_str()]);
-            self.computed.insert(key, value);
+            self.insert_computed(key, value)?;
         }
+        Ok(())
     }
 }
 
@@ -814,5 +923,66 @@ mod tests {
         assert_ne!(hyphen, underscore);
         assert_eq!(hyphen.as_str(), "bucketed_dv01::USD-OIS");
         assert_eq!(underscore.as_str(), "bucketed_dv01::USD_OIS");
+    }
+
+    #[test]
+    fn insert_computed_rejects_duplicate_and_non_finite_writes() {
+        #[derive(Clone)]
+        struct Stub(finstack_quant_core::types::Attributes);
+        crate::impl_empty_cashflow_provider!(
+            Stub,
+            finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
+        );
+        impl Instrument for Stub {
+            fn includes_valuation_date_cashflows(&self) -> bool {
+                false
+            }
+            fn id(&self) -> &str {
+                "stub"
+            }
+            fn key(&self) -> crate::pricer::InstrumentType {
+                crate::pricer::InstrumentType::Bond
+            }
+            fn as_any(&self) -> &dyn Any {
+                self
+            }
+            fn as_any_mut(&mut self) -> &mut dyn Any {
+                self
+            }
+            fn attributes(&self) -> &finstack_quant_core::types::Attributes {
+                &self.0
+            }
+            fn attributes_mut(&mut self) -> &mut finstack_quant_core::types::Attributes {
+                &mut self.0
+            }
+            fn market_dependencies(
+                &self,
+            ) -> finstack_quant_core::Result<crate::instruments::MarketDependencies> {
+                Ok(crate::instruments::MarketDependencies::new())
+            }
+            fn base_value(&self, _: &MarketContext, _: Date) -> finstack_quant_core::Result<Money> {
+                Ok(Money::zero(finstack_quant_core::currency::Currency::USD))
+            }
+            fn clone_box(&self) -> Box<dyn Instrument> {
+                Box::new(self.clone())
+            }
+        }
+        let mut ctx = MetricContext::new(
+            Arc::new(Stub(finstack_quant_core::types::Attributes::default())),
+            Arc::new(MarketContext::new()),
+            time::macros::date!(2025 - 01 - 01),
+            Money::zero(finstack_quant_core::currency::Currency::USD),
+            MetricContext::default_config(),
+        );
+        ctx.insert_computed(MetricId::Dv01, 12.5)
+            .expect("first write succeeds");
+        let dup = ctx
+            .insert_computed(MetricId::Dv01, 12.5)
+            .expect_err("duplicate write must fail even when value matches");
+        assert!(dup.to_string().contains("duplicate"));
+        let nan = ctx
+            .insert_computed(MetricId::Cs01, f64::NAN)
+            .expect_err("non-finite write must fail");
+        assert!(nan.to_string().contains("non-finite"));
     }
 }

@@ -27,10 +27,10 @@ impl MetricCalculator for GammaCalculator {
             return Err(Error::Validation("CDS option gamma is a CDX market delta change. Use spread_gamma for par-quote curvature".into()));
         }
         let estimate = cdx_gamma(option, &context.curves, context.as_of)?;
-        Ok(estimate.publish(
+        estimate.publish(
             context,
             &finstack_quant_valuations_core::metrics::MetricId::Gamma,
-        ))
+        )
     }
 }
 
@@ -43,10 +43,10 @@ impl MetricCalculator for SpreadGammaCalculator {
             context.get_recalibration_provider().as_deref(),
             bump_config::resolve(context)?.credit_spread_bump_bp,
         )?;
-        Ok(estimate.publish(
+        estimate.publish(
             context,
             &finstack_quant_valuations_core::metrics::MetricId::SpreadGamma,
-        ))
+        )
     }
 }
 

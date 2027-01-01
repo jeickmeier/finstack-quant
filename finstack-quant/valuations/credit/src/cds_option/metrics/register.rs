@@ -160,10 +160,8 @@ fn central_cs01(context: &mut MetricContext, bucketed: bool) -> Result<f64> {
                     &request,
                     revalue,
                 )?;
-                return Ok(
-                    Estimate::buckets(context, &id, &labels, &endpoints, bump, total)?
-                        .publish(context, &MetricId::BucketedCs01),
-                );
+                return Estimate::buckets(context, &id, &labels, &endpoints, bump, total)?
+                    .publish(context, &MetricId::BucketedCs01);
             }
             let total =
                 compute_parallel_cs01_with_context_raw(context, hazard_id, &request, revalue)?;
@@ -174,9 +172,9 @@ fn central_cs01(context: &mut MetricContext, bucketed: bool) -> Result<f64> {
             };
             let estimate = up.difference(*down, 2.0 * bump)?;
             let key = MetricId::composite(&MetricId::Cs01, &[hazard_id.as_str()]);
-            estimate.publish(context, &key);
-            estimate.publish(context, &MetricId::Cs01);
-            context.computed.insert(key, total);
+            estimate.publish(context, &key)?;
+            estimate.publish(context, &MetricId::Cs01)?;
+            context.insert_computed(key, total)?;
             Ok(total)
         },
     )
@@ -214,9 +212,9 @@ impl MetricCalculator for Cs01Calculator {
         };
         let estimate = hedge.upward_cs01()?;
         let key = MetricId::composite(&MetricId::Cs01, &[option.credit_curve_id.as_str()]);
-        let cs01 = estimate.publish(context, &MetricId::Cs01);
-        estimate.publish(context, &key);
-        context.computed.insert(key, cs01);
+        let cs01 = estimate.publish(context, &MetricId::Cs01)?;
+        estimate.publish(context, &key)?;
+        context.insert_computed(key, cs01)?;
         Ok(cs01)
     }
 }
@@ -248,10 +246,10 @@ impl MetricCalculator for ThetaCalculator {
         } else {
             0.0
         };
-        let theta = estimate.publish(context, &MetricId::Theta);
-        context.computed.insert(MetricId::ThetaCarry, 0.0);
-        context.computed.insert(MetricId::ThetaRollDown, theta);
-        context.computed.insert(MetricId::ThetaPeriodDays, days);
+        let theta = estimate.publish(context, &MetricId::Theta)?;
+        context.insert_computed(MetricId::ThetaCarry, 0.0)?;
+        context.insert_computed(MetricId::ThetaRollDown, theta)?;
+        context.insert_computed(MetricId::ThetaPeriodDays, days)?;
         Ok(theta)
     }
 }
@@ -267,7 +265,7 @@ impl MetricCalculator for VegaCalculator {
             context.as_of,
             bump_config::resolve_greek_bumps(context)?.vol_bump_decimal,
         )?;
-        Ok(estimate.publish(context, &MetricId::Vega))
+        estimate.publish(context, &MetricId::Vega)
     }
 }
 

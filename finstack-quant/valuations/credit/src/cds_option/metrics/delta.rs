@@ -29,10 +29,10 @@ impl MetricCalculator for DeltaCalculator {
             context.get_recalibration_provider().as_deref(),
             bump_config::resolve(context)?.credit_spread_bump_bp,
         )?;
-        Ok(estimate.publish(
+        estimate.publish(
             context,
             &finstack_quant_valuations_core::metrics::MetricId::Delta,
-        ))
+        )
     }
 }
 

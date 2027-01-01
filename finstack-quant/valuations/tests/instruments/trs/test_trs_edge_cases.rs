@@ -48,6 +48,8 @@ fn test_fi_index_trs_currency_mismatch_validation() {
         .financing_leg(FinancingLegSpec::new(
             "USD-OIS",
             "USD-SOFR-3M",
+            "USD-SOFR-3M",
+            2,
             Decimal::from(100),
             DayCount::Act360,
             finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
@@ -166,6 +168,8 @@ fn test_fi_index_trs_builder_validation() {
         .financing_leg(FinancingLegSpec::new(
             "USD-OIS",
             "USD-SOFR-3M",
+            "USD-SOFR-3M",
+            2,
             Decimal::from(100),
             DayCount::Act360,
             finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
@@ -417,6 +421,8 @@ fn test_equity_trs_with_past_start_date() {
         .financing_leg(FinancingLegSpec::new(
             "USD-OIS",
             "USD-SOFR-3M",
+            "USD-SOFR-3M",
+            2,
             Decimal::from(25),
             DayCount::Act360,
             finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
@@ -459,6 +465,8 @@ fn test_equity_trs_with_very_short_tenor_1_day() {
         .financing_leg(FinancingLegSpec::new(
             "USD-OIS",
             "USD-SOFR-3M",
+            "USD-SOFR-3M",
+            2,
             Decimal::from(25),
             DayCount::Act360,
             finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
@@ -501,6 +509,8 @@ fn test_fi_index_trs_maturity_equals_valuation_date() {
         .financing_leg(FinancingLegSpec::new(
             "USD-OIS",
             "USD-SOFR-3M",
+            "USD-SOFR-3M",
+            2,
             Decimal::from(100),
             DayCount::Act360,
             finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,

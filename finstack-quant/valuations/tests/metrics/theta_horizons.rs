@@ -36,12 +36,7 @@ const EXPECTED_FAILURES: &[ExpectedFailure] = &[
     (
         "pin/bond_future/ust_ty_10y_front_month",
         &["6M"],
-        "requires settlement_price after last_trading_date 2026-06-19",
-    ),
-    (
-        "pin/equity_future/spx_es_3m",
-        &["6M"],
-        "requires settlement_price after last_trading_date 2026-07-29",
+        "BondFuture theta horizon passes delivery window end on 2026-06-30",
     ),
     (
         "pin/equity_option/bs_short_dated_1m",

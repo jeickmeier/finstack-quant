@@ -92,21 +92,33 @@ fn reference_anchors(
 ///
 /// * `index` - Monthly CPI observation and release snapshot at the selected information cut.
 /// * `date` - Contractual reference date before applying lag.
+/// * `knowledge_date` - Inclusive information cutoff; must match `index.knowledge_date()`.
 /// * `lag` - Contractual shift in calendar months or days.
 /// * `interpolation` - Step or daily linear rule determining which monthly prints contribute.
 ///
 /// # Errors
-/// Returns an error for missing or overdue release information or invalid dates.
+/// Returns an error for a mismatched knowledge cutoff, missing or overdue release information, or invalid dates.
 pub fn projected_reference_months(
     index: &InflationIndex,
     date: Date,
+    knowledge_date: Date,
     lag: InflationLag,
     interpolation: SeriesInterpolation,
 ) -> finstack_quant_core::Result<Vec<Date>> {
+    if index.knowledge_date() != knowledge_date {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "inflation index '{}' snapshot cutoff {} does not match requested knowledge date {knowledge_date}",
+            index.id(),
+            index.knowledge_date()
+        )));
+    }
     let (first, right) = reference_anchors(date, lag, interpolation)?;
     let mut projected = Vec::new();
     for month in std::iter::once(first).chain(right.map(|(month, _)| month)) {
-        if matches!(monthly_source(index, month)?, InflationAnchor::Projected(_)) {
+        if matches!(
+            monthly_source(index, month, knowledge_date)?,
+            InflationAnchor::Projected(_)
+        ) {
             projected.push(month);
         }
     }
@@ -116,6 +128,7 @@ pub fn projected_reference_months(
 fn monthly_source(
     index: &InflationIndex,
     month: Date,
+    knowledge_date: Date,
 ) -> finstack_quant_core::Result<InflationAnchor> {
     match index.get_observation(month) {
         Ok(observation) => Ok(InflationAnchor::Observed(observation)),
@@ -128,11 +141,10 @@ fn monthly_source(
                     index.id()
                 ))
             })?;
-            if release.expected_release <= index.knowledge_date() {
+            if release.expected_release <= knowledge_date {
                 return Err(finstack_quant_core::Error::Validation(format!(
-                    "inflation index '{}' fixing for {month} is overdue on {}",
+                    "inflation index '{}' fixing for {month} is overdue on {knowledge_date}",
                     index.id(),
-                    index.knowledge_date()
                 )));
             }
             Ok(InflationAnchor::Projected(release))
@@ -190,7 +202,7 @@ pub fn resolve_reference_inflation(
     }
     let (first, right) = reference_anchors(date, lag, interpolation)?;
     let resolve = |reference_month| -> finstack_quant_core::Result<(f64, InflationAnchor)> {
-        let source = monthly_source(&index, reference_month)?;
+        let source = monthly_source(&index, reference_month, knowledge_date)?;
         let level = match source {
             InflationAnchor::Observed(observation) => observation.value,
             InflationAnchor::Projected(_) => {

@@ -103,7 +103,11 @@ impl Estimate {
         }
     }
 
-    pub(in crate::cds_tranche) fn publish(self, context: &mut MetricContext, id: &MetricId) -> f64 {
+    pub(in crate::cds_tranche) fn publish(
+        self,
+        context: &mut MetricContext,
+        id: &MetricId,
+    ) -> Result<f64> {
         if let Some((lower, upper)) = self.allowance {
             let unresolved =
                 (lower > 0.0 || upper > 0.0) && self.value <= lower && self.value >= -upper;
@@ -114,11 +118,10 @@ impl Estimate {
                 ("unresolved", if unresolved { 1.0 } else { 0.0 }),
             ] {
                 context
-                    .computed
-                    .insert(MetricId::composite(&base, &[label, id.as_str()]), value);
+                    .insert_computed(MetricId::composite(&base, &[label, id.as_str()]), value)?;
             }
         }
-        self.value
+        Ok(self.value)
     }
 
     pub(super) fn scenario(tranche: &CdsTranche, pv: f64, allowance: f64) -> Result<Self> {
@@ -172,7 +175,7 @@ pub(super) fn publish_buckets(
                 "unmatched tranche risk endpoint for {key}"
             )));
         }
-        risk.publish(context, &key);
+        risk.publish(context, &key)?;
         buckets.push(risk);
     }
     Estimate::sum(buckets)
@@ -201,11 +204,11 @@ impl DefaultRisk {
         Ok(Self { average, by_name })
     }
 
-    pub(super) fn publish(self, context: &mut MetricContext, id: &MetricId) -> f64 {
+    pub(super) fn publish(self, context: &mut MetricContext, id: &MetricId) -> Result<f64> {
         for (name, risk) in self.by_name {
             let key = MetricId::composite(id, &[&name]);
-            let value = risk.publish(context, &key);
-            context.computed.insert(key, value);
+            let value = risk.publish(context, &key)?;
+            context.insert_computed(key, value)?;
         }
         self.average.publish(context, id)
     }

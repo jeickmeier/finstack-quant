@@ -94,7 +94,8 @@ pub use dependencies::{
     FxPair, InstrumentCurves, MarketDependencies, RatesCurveKind, VolatilityDependency,
 };
 pub use pricing::trs::engine::{
-    FinancingLegFlows, PeriodReturnInputs, TotalReturnLegParams, TrsEngine, TrsReturnModel,
+    FinancingLegFlows, ParSpreadParams, PeriodReturnInputs, TotalReturnLegParams, TrsEngine,
+    TrsReturnModel,
 };
 pub use traits::instrument::{
     CreditIndexTrancheContract, HorizonHold, Instrument, MetricsEquivalent, SingleNameCdsBinding,

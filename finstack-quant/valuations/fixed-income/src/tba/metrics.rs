@@ -54,11 +54,9 @@ impl MetricCalculator for ThetaCalculator {
                 (rolled - context.as_of).whole_days(),
             )
         };
-        context.computed.insert(MetricId::ThetaCarry, 0.0);
-        context.computed.insert(MetricId::ThetaRollDown, change);
-        context
-            .computed
-            .insert(MetricId::ThetaPeriodDays, days as f64);
+        context.insert_computed(MetricId::ThetaCarry, 0.0)?;
+        context.insert_computed(MetricId::ThetaRollDown, change)?;
+        context.insert_computed(MetricId::ThetaPeriodDays, days as f64)?;
         Ok(change)
     }
 }

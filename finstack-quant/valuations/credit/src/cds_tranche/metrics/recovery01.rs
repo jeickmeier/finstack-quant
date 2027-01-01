@@ -200,7 +200,7 @@ impl MetricCalculator for Recovery01Calculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let tranche = context.instrument_as::<CdsTranche>()?.clone();
         if super::residual_ended(&tranche, context.as_of)? {
-            return Ok(Estimate::bounded(0.0, 0.0, 0.0)?.publish(context, &MetricId::Recovery01));
+            return Estimate::bounded(0.0, 0.0, 0.0)?.publish(context, &MetricId::Recovery01);
         }
         let original_index =
             crate::cds_tranche::CdsTranchePricer::for_tranche(&tranche, &context.curves)?
@@ -221,9 +221,9 @@ impl MetricCalculator for Recovery01Calculator {
                 )
             })?;
             let key = MetricId::composite(&MetricId::Recovery01, &[hazard.id().as_str()]);
-            let value = risk.publish(context, &key);
-            context.computed.insert(key, value);
-            return Ok(risk.publish(context, &MetricId::Recovery01));
+            let value = risk.publish(context, &key)?;
+            context.insert_computed(key, value)?;
+            return risk.publish(context, &MetricId::Recovery01);
         }
 
         let groups = issuer_curves(original_index.as_ref(), &tranche);
@@ -258,10 +258,10 @@ impl MetricCalculator for Recovery01Calculator {
             })
             .collect::<Result<Vec<_>>>()?;
         for (key, risk) in components {
-            let value = risk.publish(context, &key);
-            context.computed.insert(key, value);
+            let value = risk.publish(context, &key)?;
+            context.insert_computed(key, value)?;
         }
-        Ok(total.publish(context, &MetricId::Recovery01))
+        total.publish(context, &MetricId::Recovery01)
     }
 }
 

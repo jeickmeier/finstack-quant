@@ -153,7 +153,7 @@ impl CdsOptionOutcome {
             .map_err(|err| Error::Validation(format!("Delivered CDS risk failed: {err}")))?;
         for (key, value) in result.get_measures() {
             if key.decode_components(&metric).is_some() {
-                *context.computed.entry(key.clone()).or_default() += value;
+                context.accumulate_computed(key.clone(), *value)?;
             }
         }
         result

@@ -1020,6 +1020,8 @@ fn seasoned_fi_trs(
         .financing_leg(FinancingLegSpec::new(
             "USD-FLAT",
             "USD-SOFR-3M",
+            "USD-SOFR-3M",
+            2,
             Decimal::ZERO,
             DayCount::Act360,
             finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,

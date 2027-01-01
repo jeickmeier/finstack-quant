@@ -2,7 +2,6 @@ use super::{
     FinancingLegContext, TotalReturnLegParams, TrsEngine, TrsReturnModel,
     financing_period_projection, financing_period_rate,
 };
-use crate::constants::ANNUITY_EPSILON;
 use crate::instruments::FinancingLegSpec;
 use crate::instruments::TrsScheduleSpec;
 use finstack_quant_cashflows::builder::FloatingLegCompounding;
@@ -147,18 +146,22 @@ fn act365l_financing_coupons_preserve_actual_periods_and_the_pv_spread_identity(
             let financing = FinancingLegSpec {
                 discount_curve_id: CurveId::new("DISC"),
                 forward_curve_id: CurveId::new("TERM"),
+                index_id: finstack_quant_core::types::IndexId::new("TERM"),
+                reset_lag_days: 0,
                 spread_bp: Decimal::from(100),
                 day_count: DayCount::Act365L,
                 compounding,
             };
-            let annuity =
-                TrsEngine::financing_annuity(&financing, &schedule, notional, &market, as_of)
-                    .expect("ACT/365L annuity");
-            let float_pv =
-                TrsEngine::pv_financing_float_only(&financing, &schedule, notional, &market, as_of)
-                    .expect("ACT/365L floating PV");
+            let annuity = TrsEngine::financing_annuity(
+                &financing, &schedule, notional, &market, as_of, false,
+            )
+            .expect("ACT/365L annuity");
+            let float_pv = TrsEngine::pv_financing_float_only(
+                &financing, &schedule, notional, &market, as_of, false,
+            )
+            .expect("ACT/365L floating PV");
             let total_pv =
-                TrsEngine::pv_financing_leg(&financing, &schedule, notional, &market, as_of)
+                TrsEngine::pv_financing_leg(&financing, &schedule, notional, &market, as_of, false)
                     .expect("ACT/365L financing PV");
             // Original annuity tolerance in USD. Allow sub-microdollar
             // rounding of the daily factors in both financing prices.
@@ -205,22 +208,6 @@ impl TrsReturnModel for SequencedReturnModel {
 }
 
 #[test]
-fn test_trs_annuity_epsilon_is_reasonable() {
-    // Verify the threshold catches near-zero but allows reasonable values
-    let eps = ANNUITY_EPSILON;
-    assert!(eps > 0.0, "ANNUITY_EPSILON should be positive");
-    assert!(eps < 1e-10, "ANNUITY_EPSILON should be small");
-
-    // A typical annuity for a 1-year quarterly swap with $1M notional would be
-    // roughly 0.25 * 4 * 1M * 0.95 = 950,000, which is well above epsilon
-    let typical_annuity = 950_000.0;
-    assert!(
-        typical_annuity > eps,
-        "Typical annuity should be above threshold"
-    );
-}
-
-#[test]
 fn trs_total_return_leg_preserves_small_residual_after_large_cancelling_periods() {
     let as_of = date(2025, 1, 1);
     let end = date(2025, 4, 1);
@@ -256,6 +243,7 @@ fn trs_total_return_leg_preserves_small_residual_after_large_cancelling_periods(
         schedule: &schedule,
         notional: Money::from((1_i64, Currency::USD)),
         discount_curve_id: "DISC",
+        include_today: false,
     };
     let model = SequencedReturnModel {
         returns: [1e16, 1.0, -1e16],
@@ -304,6 +292,7 @@ fn trs_total_return_leg_uses_curve_df_between_dates() {
         schedule: &schedule,
         notional: Money::from((1_000_000_i64, Currency::USD)),
         discount_curve_id: "DISC",
+        include_today: false,
     };
     let model = FlatReturnModel { rate: 0.05 };
 
@@ -364,6 +353,8 @@ fn trs_financing_leg_uses_curve_clock_and_contractual_accrual() {
     let financing = FinancingLegSpec {
         discount_curve_id: CurveId::new("DISC"),
         forward_curve_id: CurveId::new("FWD"),
+        index_id: finstack_quant_core::types::IndexId::new("FWD"),
+        reset_lag_days: 0,
         spread_bp: Decimal::ZERO,
         day_count: DayCount::Act365F,
         compounding: FloatingLegCompounding::Simple,
@@ -375,6 +366,7 @@ fn trs_financing_leg_uses_curve_clock_and_contractual_accrual() {
         Money::from((1_000_000_i64, Currency::USD)),
         &ctx,
         as_of,
+        false,
     )
     .expect("pv");
 
@@ -464,14 +456,17 @@ fn trs_financing_leg_ois_in_progress_splices_realized_and_projected() {
     let financing = FinancingLegSpec {
         discount_curve_id: CurveId::new("DISC"),
         forward_curve_id: CurveId::new("SOFR"),
+        index_id: finstack_quant_core::types::IndexId::new("SOFR"),
+        reset_lag_days: 0,
         spread_bp: Decimal::ZERO,
         day_count: DayCount::Act360,
         compounding: FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
     };
 
     let notional = Money::from((1_000_000_i64, Currency::USD));
-    let pv_spliced = TrsEngine::pv_financing_leg(&financing, &schedule, notional, &ctx, as_of)
-        .expect("pv_spliced");
+    let pv_spliced =
+        TrsEngine::pv_financing_leg(&financing, &schedule, notional, &ctx, as_of, false)
+            .expect("pv_spliced");
 
     // At the January 20 cutoff, January 16 is the last published value date.
     // Subsequent funding factors telescope along the flat 5% continuous curve.
@@ -494,8 +489,14 @@ fn trs_financing_leg_ois_in_progress_splices_realized_and_projected() {
         .expect("insert market curve")
         .insert(fwd)
         .expect("insert market curve");
-    let pv_all_projected =
-        TrsEngine::pv_financing_leg(&financing, &schedule, notional, &ctx_no_fixings, as_of);
+    let pv_all_projected = TrsEngine::pv_financing_leg(
+        &financing,
+        &schedule,
+        notional,
+        &ctx_no_fixings,
+        as_of,
+        false,
+    );
     // The spliced PV must match the hand-computed expected value.
     let diff = (pv_spliced.amount() - expected_pv).abs();
     assert!(
@@ -535,6 +536,8 @@ fn trs_term_rate_started_period_requires_exact_reset_fixing() {
     let financing = FinancingLegSpec {
         discount_curve_id: CurveId::new("DISC"),
         forward_curve_id: CurveId::new("USD-TERM-3M"),
+        index_id: finstack_quant_core::types::IndexId::new("USD-TERM-3M"),
+        reset_lag_days: 0,
         spread_bp: Decimal::ZERO,
         day_count: DayCount::Act360,
         compounding: FloatingLegCompounding::Simple,
@@ -607,6 +610,8 @@ fn trs_term_rate_period_resetting_on_valuation_date_uses_published_fixing_or_pro
     let financing = FinancingLegSpec {
         discount_curve_id: CurveId::new("DISC"),
         forward_curve_id: CurveId::new("USD-TERM-3M"),
+        index_id: finstack_quant_core::types::IndexId::new("USD-TERM-3M"),
+        reset_lag_days: 0,
         spread_bp: Decimal::ZERO,
         day_count: DayCount::Act360,
         compounding: FloatingLegCompounding::Simple,
@@ -667,6 +672,8 @@ fn trs_registered_term_financing_fixes_its_reset_lag_early_and_projects_from_per
     let financing = FinancingLegSpec {
         discount_curve_id: CurveId::new("DISC"),
         forward_curve_id: CurveId::new("USD-SOFR-3M"),
+        index_id: finstack_quant_core::types::IndexId::new("USD-SOFR-3M"),
+        reset_lag_days: 2,
         spread_bp: Decimal::ZERO,
         day_count: DayCount::Act360,
         compounding: FloatingLegCompounding::Simple,
@@ -747,6 +754,8 @@ fn trs_unshifted_overnight_matches_term_and_exceeds_lookback_on_upward_curve() {
     let term = FinancingLegSpec::new(
         "DISC",
         "FWD",
+        "FWD",
+        0,
         Decimal::ZERO,
         DayCount::Act365F,
         FloatingLegCompounding::Simple,
@@ -759,12 +768,13 @@ fn trs_unshifted_overnight_matches_term_and_exceeds_lookback_on_upward_curve() {
         .clone()
         .with_compounding(FloatingLegCompounding::CompoundedInArrears { lookback_days: 5 });
 
-    let pv_term = TrsEngine::pv_financing_leg(&term, &schedule, notional, &ctx, as_of)
+    let pv_term = TrsEngine::pv_financing_leg(&term, &schedule, notional, &ctx, as_of, false)
         .expect("term-rate financing pv");
-    let pv_ois = TrsEngine::pv_financing_leg(&ois, &schedule, notional, &ctx, as_of)
+    let pv_ois = TrsEngine::pv_financing_leg(&ois, &schedule, notional, &ctx, as_of, false)
         .expect("OIS financing pv");
-    let pv_lookback = TrsEngine::pv_financing_leg(&ois_lookback, &schedule, notional, &ctx, as_of)
-        .expect("OIS lookback financing pv");
+    let pv_lookback =
+        TrsEngine::pv_financing_leg(&ois_lookback, &schedule, notional, &ctx, as_of, false)
+            .expect("OIS lookback financing pv");
 
     assert!(
         (pv_ois.amount() - pv_term.amount()).abs() < 1e-6,
@@ -794,6 +804,8 @@ fn overnight_compounded_rate_and_coupon_use_adjusted_dates() {
     let financing = FinancingLegSpec {
         discount_curve_id: CurveId::new("USD-OIS"),
         forward_curve_id: CurveId::new("USD-SOFR-OIS"),
+        index_id: finstack_quant_core::types::IndexId::new("USD-SOFR-OIS"),
+        reset_lag_days: 0,
         spread_bp: Decimal::ZERO,
         day_count: DayCount::Act360,
         compounding: FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
@@ -876,6 +888,8 @@ fn overnight_spread_accrues_on_contractual_fraction_and_par_spread_removes_epsil
     let financing = FinancingLegSpec {
         discount_curve_id: CurveId::new("DISC"),
         forward_curve_id: CurveId::new("USD-SOFR"),
+        index_id: finstack_quant_core::types::IndexId::new("USD-SOFR"),
+        reset_lag_days: 0,
         spread_bp: Decimal::from(20),
         day_count: DayCount::Act360,
         compounding: FloatingLegCompounding::CompoundedWithObservationShift { shift_days: 5 },
@@ -924,6 +938,7 @@ fn overnight_spread_accrues_on_contractual_fraction_and_par_spread_removes_epsil
         Money::from((1_000_000_i64, Currency::USD)),
         &disc_market,
         as_of,
+        false,
     )
     .expect("expired schedule yields Ok(0.0) without forward curve");
     assert_eq!(zero_annuity, 0.0);
@@ -949,6 +964,7 @@ fn overnight_spread_accrues_on_contractual_fraction_and_par_spread_removes_epsil
         Money::from((1_000_000_i64, Currency::USD)),
         &disc_market,
         as_of,
+        false,
     )
     .expect("annuity without forward curve");
     assert!(pos_annuity > 0.0);
@@ -961,15 +977,16 @@ fn overnight_spread_accrues_on_contractual_fraction_and_par_spread_removes_epsil
         .expect("d")
         .insert(tiny_fwd)
         .expect("f");
-    let zero_ann_err = TrsEngine::par_spread_bp(
-        Money::from((0_i64, Currency::USD)),
-        &financing,
-        &future_schedule,
-        Money::from((1_000_000_i64, Currency::USD)),
-        &tiny_market,
+    let zero_ann_err = TrsEngine::par_spread_bp(super::ParSpreadParams {
+        total_return_pv: Money::from((0_i64, Currency::USD)),
+        financing: &financing,
+        schedule: &future_schedule,
+        notional: Money::from((1_000_000_i64, Currency::USD)),
+        market: &tiny_market,
         as_of,
-        0.0,
-    );
+        annuity: 0.0,
+        include_today: false,
+    });
     assert!(
         zero_ann_err.is_err(),
         "exact zero annuity has no par spread"
@@ -1008,19 +1025,22 @@ fn par_spread_bp_rejects_currency_mismatch() {
     let financing = FinancingLegSpec {
         discount_curve_id: CurveId::new("USD-OIS"),
         forward_curve_id: CurveId::new("USD-SOFR-3M"),
+        index_id: finstack_quant_core::types::IndexId::new("USD-SOFR-3M"),
+        reset_lag_days: 2,
         spread_bp: Decimal::ZERO,
         day_count: DayCount::Act360,
         compounding: FloatingLegCompounding::Simple,
     };
-    let err = TrsEngine::par_spread_bp(
-        Money::from((10_000_i64, Currency::EUR)),
-        &financing,
-        &schedule,
-        Money::from((1_000_000_i64, Currency::USD)),
-        &MarketContext::new(),
+    let err = TrsEngine::par_spread_bp(super::ParSpreadParams {
+        total_return_pv: Money::from((10_000_i64, Currency::EUR)),
+        financing: &financing,
+        schedule: &schedule,
+        notional: Money::from((1_000_000_i64, Currency::USD)),
+        market: &MarketContext::new(),
         as_of,
-        250_000.0,
-    )
+        annuity: 250_000.0,
+        include_today: false,
+    })
     .expect_err("EUR total return PV vs USD notional must reject");
     assert!(matches!(
         err,
@@ -1029,4 +1049,134 @@ fn par_spread_bp_rejects_currency_mismatch() {
             actual: Currency::EUR,
         }
     ));
+}
+
+#[test]
+fn trs_include_today_includes_same_day_payment_at_unit_df() {
+    let start = date(2025, 1, 2);
+    let end = date(2025, 4, 2);
+    let as_of = end;
+    let schedule = TrsScheduleSpec::from_params(
+        start,
+        end,
+        ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
+            frequency: Tenor::quarterly(),
+            day_count: DayCount::Act360,
+            business_day_convention: BusinessDayConvention::Unadjusted,
+            calendar_id: Some("weekends_only".into()),
+            stub: StubKind::None,
+            grid: finstack_quant_core::dates::GridMode::Natural,
+            payment_lag_days: 0,
+            adjust_accrual_dates: false,
+        })
+        .expect("valid schedule conventions"),
+    );
+    // Curve anchored on `as_of` with steep discount factors: same-day payment MUST use DF = 1.0.
+    let disc = DiscountCurve::builder(CurveId::new("DISC"))
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .knots([(0.0, 1.0), (1.0, 0.5)])
+        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .expect("discount curve");
+    let ctx = MarketContext::new().insert(disc).expect("insert curve");
+    let model = FlatReturnModel { rate: 0.05 };
+    let notional = Money::from((1_000_000_i64, Currency::USD));
+
+    let excluded = TrsEngine::pv_total_return_leg_with_model(
+        TotalReturnLegParams {
+            schedule: &schedule,
+            notional,
+            discount_curve_id: "DISC",
+            include_today: false,
+        },
+        &ctx,
+        as_of,
+        &model,
+    )
+    .expect("excluded pv");
+    assert_eq!(excluded.amount(), 0.0);
+
+    let included = TrsEngine::pv_total_return_leg_with_model(
+        TotalReturnLegParams {
+            schedule: &schedule,
+            notional,
+            discount_curve_id: "DISC",
+            include_today: true,
+        },
+        &ctx,
+        as_of,
+        &model,
+    )
+    .expect("included pv");
+    assert!(
+        (included.amount() - 50_000.0).abs() < 1e-8,
+        "expected exact 50,000 at unit DF, got {}",
+        included.amount()
+    );
+}
+
+#[test]
+fn trs_financing_uses_explicit_index_id_and_reset_lag_days() {
+    let start = date(2025, 1, 2);
+    let end = date(2025, 4, 2);
+    let as_of = date(2025, 2, 1);
+    let schedule = TrsScheduleSpec::from_params(
+        start,
+        end,
+        ScheduleParams::new(finstack_quant_cashflows::builder::ScheduleParamsInput {
+            frequency: Tenor::quarterly(),
+            day_count: DayCount::Act360,
+            business_day_convention: BusinessDayConvention::Unadjusted,
+            calendar_id: Some("weekends_only".into()),
+            stub: StubKind::None,
+            grid: finstack_quant_core::dates::GridMode::Natural,
+            payment_lag_days: 0,
+            adjust_accrual_dates: false,
+        })
+        .expect("valid schedule conventions"),
+    );
+    let disc = DiscountCurve::flat("USD-OIS", as_of, 0.04, DayCount::Act365F).expect("disc");
+    let fwd = ForwardCurve::flat("USD-SOFR-3M", as_of, 0.04, DayCount::Act360).expect("fwd");
+    // Seasoned fixing stored under explicit `index_id` ("CUSTOM-IDX"), NOT `forward_curve_id`.
+    let fixing = ScalarTimeSeries::new(
+        "FIXING:CUSTOM-IDX",
+        vec![(start, 0.08)],
+        None,
+        finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
+        finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
+    )
+    .expect("series");
+    let market = MarketContext::new()
+        .insert(disc)
+        .expect("insert disc")
+        .insert(fwd)
+        .expect("insert fwd")
+        .insert_series(fixing);
+    let financing = FinancingLegSpec {
+        discount_curve_id: CurveId::new("USD-OIS"),
+        forward_curve_id: CurveId::new("USD-SOFR-3M"),
+        index_id: finstack_quant_core::types::IndexId::new("CUSTOM-IDX"),
+        reset_lag_days: 0,
+        spread_bp: Decimal::ZERO,
+        day_count: DayCount::Act360,
+        compounding: FloatingLegCompounding::Simple,
+    };
+    let fin_pv = TrsEngine::pv_financing_leg(
+        &financing,
+        &schedule,
+        Money::from((1_000_000_i64, Currency::USD)),
+        &market,
+        as_of,
+        false,
+    )
+    .expect("financing pv using explicit index_id");
+    // Independently computed offline: 1_000_000 * 0.08 * (90/360) * exp(-0.04 * 60 / 365)
+    let expected = 19_868.924_555_906_78;
+    assert!(
+        (fin_pv.amount() - expected).abs() < 1e-6,
+        "expected {expected} from explicit index_id fixing 0.08, got {}",
+        fin_pv.amount()
+    );
 }

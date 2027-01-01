@@ -358,23 +358,27 @@ pub fn aggregate_metrics(valuation: &PortfolioValuation) -> Result<PortfolioMetr
                 continue;
             };
             let horizon = if basis.aggregation == MetricAggregation::ThetaPeriodMoney {
-                let stamp_id = if matches!(
+                let is_carry = matches!(
                     id.as_str(),
                     "carry_total" | "coupon_income" | "pull_to_par" | "roll_down" | "funding_cost"
-                ) {
+                );
+                let stamp_id = if is_carry {
                     &MetricId::CarryPeriodDays
                 } else {
                     &MetricId::ThetaPeriodDays
                 };
-                Some(
-                    theta_horizon(
-                        result.get_measures().get(stamp_id).copied(),
-                        raw,
-                        id,
-                        position_id,
-                    )?
-                    .to_bits(),
-                )
+                match result.get_measures().get(stamp_id).copied() {
+                    Some(days) => Some(theta_horizon(Some(days), raw, id, position_id)?.to_bits()),
+                    None if !is_carry => {
+                        // Analytic/local diffusion theta publishes no `ThetaPeriodDays`
+                        // (Rec 11 Cl. 9 / Rec 13 Cl. 6 & 11) and must never be summed
+                        // into an elapsed-horizon theta total or crash mixed portfolios.
+                        unaggregated.insert(id.as_str());
+                        missing.entry(id).or_default().push(position_id);
+                        continue;
+                    }
+                    None => Some(theta_horizon(None, raw, id, position_id)?.to_bits()),
+                }
             } else {
                 None
             };
@@ -1061,6 +1065,27 @@ mod tests {
                 .unwrap(),
         )
         .retain_measures(|id| *id != MetricId::ThetaPeriodDays);
+        let mixed = aggregate_metrics(&value).expect("mixed analytic/horizon theta succeeds");
+        assert_eq!(mixed.get_total("theta"), None);
+        assert!(mixed.unaggregated_metrics.iter().any(|m| m == "theta"));
+        assert_eq!(mixed.subtotals["theta"].len(), 1);
+        assert_eq!(mixed.subtotals["theta"][0].theta_period_days, Some(1.0));
+        assert_eq!(mixed.subtotals["theta"][0].total, 10.0);
+        assert_eq!(
+            mixed.subtotals["theta"][0].missing_positions,
+            vec![PositionId::new("P1")]
+        );
+        assert_eq!(mixed.by_position["P1"].metrics.get("theta"), Some(&10.0));
+
+        // Invalid explicit horizon stamps still error.
+        Arc::make_mut(
+            value.position_values["P1"]
+                .valuation_result
+                .as_mut()
+                .unwrap(),
+        )
+        .set_measure(MetricId::ThetaPeriodDays, -1.0)
+        .expect("finite measure");
         assert!(aggregate_metrics(&value).is_err());
     }
 }

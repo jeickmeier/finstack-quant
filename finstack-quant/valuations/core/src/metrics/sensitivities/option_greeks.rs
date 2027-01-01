@@ -135,7 +135,7 @@ where
         if self.kind == OptionGreekKind::Theta
             && let Some(days) = theta_period_days
         {
-            context.computed.insert(MetricId::ThetaPeriodDays, days);
+            context.insert_computed(MetricId::ThetaPeriodDays, days)?;
         }
         Ok(value)
     }

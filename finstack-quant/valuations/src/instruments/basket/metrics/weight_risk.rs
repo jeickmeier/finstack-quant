@@ -87,7 +87,7 @@ impl MetricCalculator for WeightRiskCalculator {
             series.push((constituent.id.clone(), risk));
         }
 
-        context.store_bucketed_series(MetricId::WeightRisk, series);
+        context.store_bucketed_series(MetricId::WeightRisk, series)?;
 
         // Separate reallocation directions are not summed into a scalar total_risk;
         // read per-direction sensitivities from `weight_risk::<constituent_id>`.

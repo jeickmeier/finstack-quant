@@ -64,6 +64,8 @@ pub enum TrsDividendSettlement {
 ///     .financing_leg(FinancingLegSpec::new(
 ///         "USD-OIS",
 ///         "USD-SOFR-3M",
+///         "USD-SOFR-3M",
+///         2,
 ///         Decimal::from(50),
 ///         DayCount::Act360,
 ///         finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
@@ -234,6 +236,8 @@ impl EquityTotalReturnSwap {
             .financing_leg(FinancingLegSpec::new(
                 "USD-OIS",
                 "USD-SOFR-3M",
+                "USD-SOFR-3M",
+                2,
                 Decimal::from(75),
                 DayCount::Act360,
                 finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
@@ -383,6 +387,7 @@ impl EquityTotalReturnSwap {
             self.notional,
             market,
             as_of,
+            finstack_quant_valuations_core::instruments::Instrument::includes_valuation_date_cashflows(self),
         )
     }
 
@@ -403,6 +408,7 @@ impl EquityTotalReturnSwap {
             self.notional,
             market,
             as_of,
+            finstack_quant_valuations_core::instruments::Instrument::includes_valuation_date_cashflows(self),
         )
     }
 }

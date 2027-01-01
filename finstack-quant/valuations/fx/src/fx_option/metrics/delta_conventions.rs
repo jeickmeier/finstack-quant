@@ -260,6 +260,11 @@ mod tests {
         let as_of = date!(2025 - 01 - 01);
         let mut changed = option.clone();
         changed.strike = 1.3;
+        changed
+            .instrument_pricing_overrides
+            .model_config
+            .vol_surface_extrapolation =
+            finstack_quant_valuations_core::instruments::pricing_overrides::VolSurfaceExtrapolation::Clamp;
         let expected = compute_greeks(&changed, &market, as_of).expect("changed greeks");
         let mut context = MetricContext::new(
             Arc::new(option),

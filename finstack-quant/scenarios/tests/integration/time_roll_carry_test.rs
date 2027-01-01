@@ -316,7 +316,8 @@ fn option_expiring_inside_the_roll_is_valued_at_expiry() {
             120.0,
             date!(2025 - 01 - 04),
             true,
-        ),
+        )
+        .with_discharged(true),
     );
     let report = roll_1w(&mut market, as_of, Box::new(option));
     let expected = -0.01639616681222833;

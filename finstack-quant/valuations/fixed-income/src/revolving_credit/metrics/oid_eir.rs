@@ -46,7 +46,10 @@ pub(crate) struct EffectiveInterestAdjustmentCalculator;
 impl MetricCalculator for EffectiveInterestAdjustmentCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let eir = origination_schedule(context)?;
-        eir.record(context);
+        eir.record(
+            context,
+            finstack_quant_valuations_core::metrics::MetricId::EffectiveInterestAdjustment,
+        )?;
         Ok(eir.total_amortization())
     }
 }
@@ -61,7 +64,10 @@ pub(crate) struct OidEirRateCalculator;
 impl MetricCalculator for OidEirRateCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let eir = origination_schedule(context)?;
-        eir.record(context);
+        eir.record(
+            context,
+            finstack_quant_valuations_core::metrics::MetricId::OidEirRate,
+        )?;
         Ok(eir.effective_rate)
     }
 }

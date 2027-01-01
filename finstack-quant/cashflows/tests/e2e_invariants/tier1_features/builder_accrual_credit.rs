@@ -7,12 +7,12 @@ use finstack_quant_cashflows::accrual::{AccrualIndex, accrued_interest};
 use finstack_quant_cashflows::builder::{
     AmortizationSpec, BuildPeriodsParams, CashFlowSchedule, CouponType, DefaultModelSpec,
     FeeAccrualBasis, FeeBase, FeeSpec, FeeTier, FixedCouponSpec, FloatingCouponSpec,
-    FloatingRateSpec, LevelPaymentResetPolicy, PSA_RAMP_MONTHS, PSA_TERMINAL_CPR,
+    FloatingRateSpec, IcmaGrid, LevelPaymentResetPolicy, PSA_RAMP_MONTHS, PSA_TERMINAL_CPR,
     PrepaymentApplicationOrder, PrepaymentModelSpec, PrincipalEventSpec, PrincipalExchange,
     RateControls, RecoveryModelSpec, SDA_PEAK_CDR, ScheduleParams, StepUpCouponSpec, abs_to_smm,
     annual_to_monthly, build_periods, build_single_period, calculate_floating_rate,
-    contractual_accrual, evaluate_fee_tiers, icma_coupon_period, icma_grid_from_dates,
-    icma_year_fraction, monthly_to_annual,
+    contractual_accrual, evaluate_fee_tiers, icma_coupon_period, icma_year_fraction,
+    monthly_to_annual,
 };
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
@@ -580,7 +580,7 @@ fn tier1_builder_periods_and_day_counts_act_act_isma_and_bus252() {
         multi[0].get_accrual_year_fraction().to_bits()
     );
 
-    // ICMA helpers: icma_coupon_period, icma_grid_from_dates, icma_year_fraction.
+    // ICMA helpers: icma_coupon_period, IcmaGrid, icma_year_fraction.
     let ref_period = icma_coupon_period(
         s1,
         e1,
@@ -591,14 +591,10 @@ fn tier1_builder_periods_and_day_counts_act_act_isma_and_bus252() {
     )
     .expect("icma_coupon_period");
     assert_eq!(ref_period, (s1, e1));
-    let pay_dates = [e1, d(2026, Month::March, 31)];
-    let grid = icma_grid_from_dates(
-        DayCount::ActActIsma,
-        Tenor::semi_annual(),
-        pay_dates,
-        d(2025, Month::June, 15),
-    );
-    assert_eq!(grid.map(|grid| grid.coupon_period), Some(ref_period));
+    let grid = Some(IcmaGrid {
+        coupon_period: ref_period,
+        anchor: e1,
+    });
     let yf_isma = icma_year_fraction(
         DayCount::ActActIsma,
         Some(Tenor::semi_annual()),

@@ -274,6 +274,7 @@ pub(crate) fn pv_total_return_leg(
         schedule: &trs.schedule,
         notional: trs.notional,
         discount_curve_id: trs.financing_leg.discount_curve_id.as_str(),
+        include_today: finstack_quant_valuations_core::instruments::Instrument::includes_valuation_date_cashflows(trs),
     };
     let model = FiIndexReturnModel { trs };
     TrsEngine::pv_total_return_leg_with_model(params, context, as_of, &model)
@@ -303,6 +304,7 @@ pub(crate) fn leg_cashflows(
         schedule: &trs.schedule,
         notional: trs.notional,
         discount_curve_id: trs.financing_leg.discount_curve_id.as_str(),
+        include_today: finstack_quant_valuations_core::instruments::Instrument::includes_valuation_date_cashflows(trs),
     };
     let ret_flows =
         TrsEngine::cashflows_total_return_leg_with_model(params, context, as_of, &model)?;
@@ -312,6 +314,9 @@ pub(crate) fn leg_cashflows(
         trs.notional,
         context,
         as_of,
+        finstack_quant_valuations_core::instruments::Instrument::includes_valuation_date_cashflows(
+            trs,
+        ),
     )?;
     let sign = match trs.side {
         finstack_quant_valuations_core::instruments::PayReceive::Receive => 1.0,

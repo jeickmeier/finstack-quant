@@ -103,7 +103,7 @@ impl MetricCalculator for IndexCs01Calculator {
             signed_duration_risk(trs, duration)?
         };
         let key = MetricId::composite(&MetricId::Cs01, &[trs.underlying.index_id.as_str()]);
-        context.computed.insert(key, cs01);
+        context.insert_computed(key, cs01)?;
         Ok(cs01)
     }
 }

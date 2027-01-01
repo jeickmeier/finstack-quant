@@ -898,7 +898,7 @@ fn try_analytical_fixed_bond_dv01(
     let metric_id =
         MetricId::composite(&MetricId::BucketedDv01, &[fixed.discount_curve_id.as_str()]);
     if buckets.is_empty() {
-        context.store_bucketed_series(metric_id, Vec::<(String, f64)>::new());
+        context.store_bucketed_series(metric_id, Vec::<(String, f64)>::new())?;
         return Ok(Some(0.0));
     }
     let (series, total) = analytical_disc_series(
@@ -909,7 +909,7 @@ fn try_analytical_fixed_bond_dv01(
         buckets,
         bump_bp,
     )?;
-    context.store_bucketed_series(metric_id, series);
+    context.store_bucketed_series(metric_id, series)?;
     Ok(Some(total))
 }
 
@@ -996,8 +996,8 @@ fn try_fast_float_bond_bucketed_dv01(
         &[compiled.forward_curve_id.as_str()],
     );
     if buckets.is_empty() {
-        context.store_bucketed_series(disc_metric_id, Vec::<(String, f64)>::new());
-        context.store_bucketed_series(fwd_metric_id, Vec::<(String, f64)>::new());
+        context.store_bucketed_series(disc_metric_id, Vec::<(String, f64)>::new())?;
+        context.store_bucketed_series(fwd_metric_id, Vec::<(String, f64)>::new())?;
         return Ok(Some(0.0));
     }
 
@@ -1073,8 +1073,8 @@ fn try_fast_float_bond_bucketed_dv01(
             .chain(fwd_series.iter())
             .map(|(_, value)| *value),
     )?;
-    context.store_bucketed_series(disc_metric_id, disc_series);
-    context.store_bucketed_series(fwd_metric_id, fwd_series);
+    context.store_bucketed_series(disc_metric_id, disc_series)?;
+    context.store_bucketed_series(fwd_metric_id, fwd_series)?;
     Ok(Some(total))
 }
 

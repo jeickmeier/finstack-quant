@@ -184,8 +184,9 @@ mod tests {
             Money::new(100.492_610_837_438_43, Currency::USD).expect("money"),
             MetricContext::default_config(),
         );
-        ctx1.computed.insert(MetricId::Ytm, 0.06);
-        ctx1.computed.insert(MetricId::DurationMac, 0.25);
+        ctx1.insert_computed(MetricId::Ytm, 0.06).expect("insert");
+        ctx1.insert_computed(MetricId::DurationMac, 0.25)
+            .expect("insert");
         ctx1.set_ext(YieldRiskBasis {
             price: 100.492_610_837_438_43,
             yield_rate: 0.06,
@@ -216,8 +217,9 @@ mod tests {
             Money::new(101.477_832_512_315_29, Currency::USD).expect("money"),
             MetricContext::default_config(),
         );
-        ctx2.computed.insert(MetricId::Ytm, 0.06);
-        ctx2.computed.insert(MetricId::DurationMac, 0.74);
+        ctx2.insert_computed(MetricId::Ytm, 0.06).expect("insert");
+        ctx2.insert_computed(MetricId::DurationMac, 0.74)
+            .expect("insert");
         ctx2.set_ext(YieldRiskBasis {
             price: 101.477_832_512_315_29,
             yield_rate: 0.06,

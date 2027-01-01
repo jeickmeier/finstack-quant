@@ -40,10 +40,10 @@ impl MetricCalculator for BasketMarkShockCalculator {
             total = total.checked_add(contribution)?;
         }
         for ((kind, id), amount) in groups {
-            context.computed.insert(
+            context.insert_computed(
                 MetricId::composite(&MetricId::BasketMarkShock, &[kind, &id]),
                 amount.amount(),
-            );
+            )?;
         }
         Ok(total.amount())
     }

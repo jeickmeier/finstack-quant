@@ -317,30 +317,34 @@ impl OidEirSchedule {
     pub(crate) fn record(
         &self,
         context: &mut finstack_quant_valuations_core::metrics::MetricContext,
-    ) {
+        current: finstack_quant_valuations_core::metrics::MetricId,
+    ) -> finstack_quant_core::Result<()> {
         use finstack_quant_valuations_core::metrics::MetricId;
 
-        context
-            .computed
-            .insert(MetricId::OidEirRate, self.effective_rate);
-        context.computed.insert(
-            MetricId::EffectiveInterestAdjustment,
-            self.total_amortization(),
-        );
+        if current != MetricId::OidEirRate {
+            context.insert_computed(MetricId::OidEirRate, self.effective_rate)?;
+        }
+        if current != MetricId::EffectiveInterestAdjustment {
+            context.insert_computed(
+                MetricId::EffectiveInterestAdjustment,
+                self.total_amortization(),
+            )?;
+        }
         if !self.periods.is_empty() {
             context.store_bucketed_series(
                 MetricId::EffectiveInterestAdjustment,
                 self.periods
                     .iter()
                     .map(|p| (p.date.to_string(), p.oid_amortization.amount())),
-            );
+            )?;
             context.store_bucketed_series(
                 MetricId::custom("oid_eir_carrying_value"),
                 self.periods
                     .iter()
                     .map(|p| (p.date.to_string(), p.closing_balance.amount())),
-            );
+            )?;
         }
+        Ok(())
     }
 
     /// Total OID amortization over all periods, in the schedule currency.

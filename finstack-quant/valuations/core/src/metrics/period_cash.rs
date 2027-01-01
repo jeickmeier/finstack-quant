@@ -183,7 +183,14 @@ pub fn collect_period_cash(
     end_date: Date,
     base_currency: Currency,
 ) -> Result<PeriodCash> {
-    if let Some(cash) = unscheduled_cash(instrument, curves, start_date, end_date, base_currency)? {
+    if let Some(cash) = unscheduled_cash(
+        instrument,
+        curves,
+        start_date,
+        end_date,
+        base_currency,
+        None,
+    )? {
         return Ok(cash);
     }
     let schedule = instrument.cashflow_schedule(curves, start_date)?;
@@ -193,6 +200,7 @@ pub fn collect_period_cash(
         curves,
         (start_date, end_date),
         base_currency,
+        None,
     )
 }
 
@@ -203,14 +211,15 @@ fn unscheduled_cash(
     start: Date,
     end: Date,
     currency: Currency,
+    dispatch: Option<&crate::pricer::PricingDispatch>,
 ) -> Result<Option<PeriodCash>> {
     if let Some(cash) = instrument.period_cash_override(curves, start, end, currency)? {
         return Ok(Some(cash));
     }
     if instrument.has_only_terminal_payment() {
-        return scheduled_cash(instrument, &[], curves, (start, end), currency).map(Some);
+        return scheduled_cash(instrument, &[], curves, (start, end), currency, dispatch).map(Some);
     }
-    component_cash(instrument, curves, start, end, currency)
+    component_cash(instrument, curves, start, end, currency, dispatch)
 }
 
 /// Cash the schedule lists in the window, or the terminal settlement of a
@@ -221,9 +230,10 @@ fn scheduled_cash(
     curves: &MarketContext,
     (start, end): (Date, Date),
     currency: Currency,
+    dispatch: Option<&crate::pricer::PricingDispatch>,
 ) -> Result<PeriodCash> {
     if flows.is_empty() {
-        let settled = terminal_settlement(instrument, curves, (start, end), currency)?;
+        let settled = terminal_settlement(instrument, curves, (start, end), currency, dispatch)?;
         let mut cash = PeriodCash::zero(currency);
         if let Some((_, amount)) = settled {
             cash.total = amount;
@@ -241,6 +251,7 @@ fn terminal_settlement(
     curves: &MarketContext,
     (start, end): (Date, Date),
     currency: Currency,
+    dispatch: Option<&crate::pricer::PricingDispatch>,
 ) -> Result<Option<(Date, finstack_quant_core::money::Money)>> {
     let dates = receipt_dates(instrument, start, end)?;
     let Some(due) = instrument
@@ -256,6 +267,9 @@ fn terminal_settlement(
             instrument.id()
         )));
     }
+    let model = dispatch
+        .and_then(|d| d.model())
+        .unwrap_or_else(|| instrument.default_model());
     let known = curves
         .get_fixings_known_through()
         .is_some_and(|known| known >= due);
@@ -263,7 +277,7 @@ fn terminal_settlement(
     let held = if due == start {
         None
     } else if !known {
-        instrument.theta_observed_state(curves, start, end, instrument.default_model())?
+        instrument.theta_observed_state(curves, start, end, model)?
     } else if instrument.has_settlement_record() {
         None
     } else {
@@ -286,9 +300,30 @@ fn terminal_settlement(
     let after = due.next_day().ok_or_else(|| {
         finstack_quant_core::Error::Validation(format!("payment date {due} is out of range"))
     })?;
-    let paid = settled
-        .value(&curves.condition_from(start, due)?, due)?
-        .checked_sub(settled.value(&curves.condition_from(start, after)?, after)?)?;
+    let due_market = curves.condition_from(start, due)?;
+    let after_market = curves.condition_from(start, after)?;
+    let (pv_due, pv_after) = if let Some(d) = dispatch {
+        (
+            d.price_money(
+                settled,
+                &due_market,
+                due,
+                crate::instruments::PricingOptions::default(),
+            )?,
+            d.price_money(
+                settled,
+                &after_market,
+                after,
+                crate::instruments::PricingOptions::default(),
+            )?,
+        )
+    } else {
+        (
+            settled.value(&due_market, due)?,
+            settled.value(&after_market, after)?,
+        )
+    };
+    let paid = pv_due.checked_sub(pv_after)?;
     convert_payment(paid, curves, due, currency).map(|amount| Some((due, amount)))
 }
 
@@ -300,6 +335,7 @@ fn component_cash(
     start: Date,
     end: Date,
     currency: Currency,
+    dispatch: Option<&crate::pricer::PricingDispatch>,
 ) -> Result<Option<PeriodCash>> {
     let components = instrument.period_cash_components();
     if components.is_empty() {
@@ -307,7 +343,20 @@ fn component_cash(
     }
     let mut net = PeriodCash::zero(currency);
     for (leg, weight) in components {
-        let cash = collect_period_cash(leg, curves, start, end, currency)?;
+        let cash =
+            if let Some(cash) = unscheduled_cash(leg, curves, start, end, currency, dispatch)? {
+                cash
+            } else {
+                let schedule = leg.cashflow_schedule(curves, start)?;
+                scheduled_cash(
+                    leg,
+                    schedule.get_flows(),
+                    curves,
+                    (start, end),
+                    currency,
+                    dispatch,
+                )?
+            };
         net = net.checked_add(PeriodCash {
             total: cash.total.checked_mul_f64(weight)?,
             income: cash.income.checked_mul_f64(weight)?,
@@ -324,12 +373,14 @@ pub(crate) fn collect_period_cash_cached(
 ) -> Result<PeriodCash> {
     let curves = std::sync::Arc::clone(&context.curves);
     let instrument = std::sync::Arc::clone(&context.instrument);
+    let dispatch = context.clone_pricer_dispatch();
     if let Some(cash) = unscheduled_cash(
         instrument.as_ref(),
         &curves,
         start_date,
         end_date,
         base_currency,
+        Some(&dispatch),
     )? {
         return Ok(cash);
     }
@@ -339,6 +390,7 @@ pub(crate) fn collect_period_cash_cached(
         &curves,
         (start_date, end_date),
         base_currency,
+        Some(&dispatch),
     )
 }
 
@@ -350,10 +402,12 @@ pub(crate) fn period_cash_by_date_cached(
     context: &mut crate::metrics::MetricContext,
     end_date: Date,
 ) -> Result<Vec<(Date, f64)>> {
+    let dispatch = context.clone_pricer_dispatch();
     let mut ledger = DatedCash {
         curves: std::sync::Arc::clone(&context.curves),
         window: (context.as_of, end_date),
         currency: context.base_value.currency(),
+        dispatch: Some(dispatch),
         payments: Vec::new(),
     };
     let instrument = std::sync::Arc::clone(&context.instrument);
@@ -368,6 +422,7 @@ struct DatedCash {
     curves: std::sync::Arc<MarketContext>,
     window: (Date, Date),
     currency: Currency,
+    dispatch: Option<crate::pricer::PricingDispatch>,
     payments: Vec<(Date, f64)>,
 }
 
@@ -404,8 +459,13 @@ impl DatedCash {
     ) -> Result<()> {
         let (start, end) = self.window;
         if flows.is_empty() {
-            let settled =
-                terminal_settlement(instrument, &self.curves, (start, end), self.currency)?;
+            let settled = terminal_settlement(
+                instrument,
+                &self.curves,
+                (start, end),
+                self.currency,
+                self.dispatch.as_ref(),
+            )?;
             self.payments
                 .extend(settled.map(|(due, amount)| (due, weight * amount.amount())));
             return Ok(());

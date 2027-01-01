@@ -26,7 +26,7 @@ pub(crate) fn register_cap_floor_metrics(
             (Gamma, GammaCalculator),
             (Vega, super::vega::VegaCalculator),
             (HwSigmaVega, super::vega::HwSigmaVegaCalculator),
-            (Dv01, crate::rate_bucketed_dv01::RateDv01(false)),
+            (Dv01, crate::rate_bucketed_dv01::RateDv01::direct_parallel()),
             (Pv01, UnifiedDv01Calculator::new(
                 Dv01CalculatorConfig::parallel_per_curve()
                     .with_series_id(finstack_quant_valuations_core::metrics::MetricId::Pv01),
@@ -34,7 +34,7 @@ pub(crate) fn register_cap_floor_metrics(
             (Theta, super::theta::ThetaCalculator),
             (ImpliedVol, super::implied_vol::ImpliedVolCalculator),
             (ForwardPv01, ForwardPv01Calculator),
-            (BucketedDv01, crate::rate_bucketed_dv01::RateDv01(true)),
+            (BucketedDv01, crate::rate_bucketed_dv01::RateDv01::direct_bucketed()),
         ]
     }
     Ok(())

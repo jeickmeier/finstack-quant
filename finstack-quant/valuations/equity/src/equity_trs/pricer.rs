@@ -439,6 +439,7 @@ fn total_return_leg<'a>(
         schedule: &trs.schedule,
         notional: trs.notional,
         discount_curve_id: trs.financing_leg.discount_curve_id.as_str(),
+        include_today: finstack_quant_valuations_core::instruments::Instrument::includes_valuation_date_cashflows(trs),
     };
 
     Ok((params, model))

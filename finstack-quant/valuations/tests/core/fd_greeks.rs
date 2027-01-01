@@ -103,24 +103,13 @@ fn provider_returns_requested_sparse_greek() {
 
 #[test]
 fn seed_scenario_lives_in_model_config() {
-    use finstack_quant_valuations_core::metrics::clone_with_crn_seed_if_supported;
     let option = call();
-    let seeded = clone_with_crn_seed_if_supported(&option);
     assert!(
         option
             .instrument_pricing_overrides
             .model_config
             .mc_seed_scenario
             .is_none()
-    );
-    assert_eq!(
-        seeded
-            .get_instrument_pricing_overrides()
-            .expect("seeded settings")
-            .model_config
-            .mc_seed_scenario
-            .as_deref(),
-        Some("greeks_crn")
     );
 }
 
@@ -270,8 +259,14 @@ fn expired_second_order_greeks_do_not_read_live_inputs() {
             Money::zero(Currency::USD),
             MetricContext::default_config(),
         );
-        assert_eq!(GenericFdVanna.calculate(&mut ctx).expect("vanna"), 0.0);
-        assert_eq!(GenericFdVolga.calculate(&mut ctx).expect("volga"), 0.0);
+        assert!(matches!(
+            GenericFdVanna.calculate(&mut ctx),
+            Err(finstack_quant_core::Error::MetricNotApplicable { .. })
+        ));
+        assert!(matches!(
+            GenericFdVolga.calculate(&mut ctx),
+            Err(finstack_quant_core::Error::MetricNotApplicable { .. })
+        ));
     }
 }
 
@@ -300,8 +295,14 @@ fn expired_first_and_second_order_greeks_are_zero_against_live_market() {
     );
     assert_eq!(GenericFdDelta.calculate(&mut ctx).expect("delta"), 0.0);
     assert_eq!(GenericFdGamma.calculate(&mut ctx).expect("gamma"), 0.0);
-    assert_eq!(GenericFdVanna.calculate(&mut ctx).expect("vanna"), 0.0);
-    assert_eq!(GenericFdVolga.calculate(&mut ctx).expect("volga"), 0.0);
+    assert!(matches!(
+        GenericFdVanna.calculate(&mut ctx),
+        Err(finstack_quant_core::Error::MetricNotApplicable { .. })
+    ));
+    assert!(matches!(
+        GenericFdVolga.calculate(&mut ctx),
+        Err(finstack_quant_core::Error::MetricNotApplicable { .. })
+    ));
 }
 
 #[test]
@@ -511,7 +512,6 @@ mod asian {
         VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
     };
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
-    use finstack_quant_core::money::Money;
     use finstack_quant_models::monte_carlo::payoff::asian::AveragingMethod;
     use finstack_quant_models::types::OptionType;
     use finstack_quant_valuations::instruments::exotics::asian_option::AsianOption;
@@ -630,7 +630,7 @@ mod asian {
         let registry = STANDARD.pricers();
 
         for as_of in [option.expiry, date!(2026 - 01 - 02)] {
-            let result = registry
+            let err = registry
                 .price_with_metrics(
                     &option,
                     ModelKey::MonteCarloGBM,
@@ -639,10 +639,13 @@ mod asian {
                     &metrics,
                     PricingOptions::default(),
                 )
-                .expect("expired Asian Greeks must not require live spot or volatility");
-            assert_eq!(result.value, Money::from((1_000_i64, Currency::USD)));
-            assert_eq!(result.get_measures().get(&MetricId::Vanna), Some(&0.0));
-            assert_eq!(result.get_measures().get(&MetricId::Volga), Some(&0.0));
+                .expect_err(
+                    "expired second-order Greeks return MetricNotApplicable without live inputs",
+                );
+            assert!(
+                err.to_string().contains("not applicable"),
+                "unexpected error: {err}"
+            );
         }
 
         option.past_fixings.pop();

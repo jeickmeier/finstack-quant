@@ -258,6 +258,8 @@ fn equity_trs(tenor_years: i32) -> EquityTotalReturnSwap {
     let financing = FinancingLegSpec::new(
         "USD-OIS",
         "USD-SOFR-3M",
+        "USD-SOFR-3M",
+        2,
         Decimal::try_from(25.0).expect("spread bp"),
         DayCount::Act360,
         finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,

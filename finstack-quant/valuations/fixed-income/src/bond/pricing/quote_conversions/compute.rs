@@ -217,7 +217,7 @@ pub fn compute_quotes(
     bond_for_metrics.seed_metric_context(&mut ctx, market, as_of);
 
     // Pre-populate accrued since we've already computed it.
-    ctx.computed.insert(MetricId::Accrued, accrued_currency);
+    ctx.insert_computed(MetricId::Accrued, accrued_currency)?;
 
     // Request the core price/yield/spread metrics.
     let metric_ids = [

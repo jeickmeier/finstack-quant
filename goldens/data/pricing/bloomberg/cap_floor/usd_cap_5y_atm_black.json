@@ -1334,6 +1334,11 @@
             "bloomberg_market_normal_vol_vega_per_1pct": "265946.0",
             "legacy_fixture_name": "usd_cap_5y_atm_black"
           }
+        },
+        "metric_pricing_overrides": {
+          "bump_config": {
+            "use_rate_quote_replay": true
+          }
         }
       }
     }

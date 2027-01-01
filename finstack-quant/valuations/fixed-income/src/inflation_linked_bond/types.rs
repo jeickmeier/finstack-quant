@@ -1138,14 +1138,35 @@ impl finstack_quant_valuations_core::instruments::Instrument for InflationLinked
         contractual_by_payment.insert(self.principal_payment_date()?, self.maturity);
 
         // Propagate index ratio lookup failures instead of silently exporting empty cells.
-        let mut ratios = std::collections::HashMap::with_capacity(terms.schedule.get_flows().len());
+        // Store row-aligned ratios so same-day raw coupon and floored principal rows stay distinct.
+        let mut ratios = Vec::with_capacity(terms.schedule.get_flows().len());
         for flow in terms.schedule.get_flows() {
             let reference_date = contractual_by_payment
                 .get(&flow.get_date())
                 .copied()
                 .unwrap_or_else(|| flow.get_date());
-            let ratio = self.index_ratio_from_market(reference_date, market)?;
-            ratios.insert(flow.get_date(), ratio);
+            let raw_ratio = self.index_ratio_at_as_of(reference_date, market, as_of)?;
+            let is_floored = match self.deflation_protection {
+                DeflationProtection::None => false,
+                DeflationProtection::MaturityOnly => {
+                    matches!(
+                        flow.get_kind(),
+                        finstack_quant_core::cashflow::CFKind::Notional
+                    )
+                }
+                DeflationProtection::AllPayments => matches!(
+                    flow.get_kind(),
+                    finstack_quant_core::cashflow::CFKind::Notional
+                        | finstack_quant_core::cashflow::CFKind::Fixed
+                        | finstack_quant_core::cashflow::CFKind::Stub
+                ),
+            };
+            let ratio = if is_floored {
+                raw_ratio.max(1.0)
+            } else {
+                raw_ratio
+            };
+            ratios.push(Some(ratio));
         }
         terms.index_ratios = Some(ratios);
         Ok(terms)

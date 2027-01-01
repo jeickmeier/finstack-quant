@@ -454,19 +454,22 @@ fn icma_eom_requires_a_month_end_reference_anchor() {
     }
 }
 
-/// June 30 is on both a 30th and a 31st roll. The other coupons tell them apart.
+/// Explicit nominal anchor disambiguates June 30 on a 30th vs 31st roll.
 #[test]
-fn icma_grid_keeps_the_roll_day_of_the_coupon_dates() {
-    use finstack_quant_cashflows::builder::{icma_grid_from_dates, icma_year_fraction};
+fn icma_grid_keeps_the_roll_day_of_the_explicit_anchor() {
+    use finstack_quant_cashflows::builder::{IcmaGrid, icma_coupon_period, icma_year_fraction};
+    use finstack_quant_core::dates::GridMode;
 
     let semi_annual = Tenor::semi_annual();
     let quarterly = Tenor::quarterly();
     // Days are counted by hand: 31 March days over twice a 182- or 181-day coupon.
-    for (frequency, as_of, coupons, previous, (start, end), expected) in [
+    for (frequency, as_of, first_end, anchor, stub, previous, (start, end), expected) in [
         (
             semi_annual,
             d(2026, 3, 1),
-            vec![d(2026, 6, 30), d(2026, 12, 30)],
+            d(2026, 6, 30),
+            d(2026, 12, 30),
+            StubKind::ShortFront,
             d(2025, 12, 30),
             (d(2026, 3, 1), d(2026, 4, 1)),
             0.085_164_835_164_835_17,
@@ -474,7 +477,9 @@ fn icma_grid_keeps_the_roll_day_of_the_coupon_dates() {
         (
             semi_annual,
             d(2026, 3, 1),
-            vec![d(2026, 6, 30), d(2026, 12, 31)],
+            d(2026, 6, 30),
+            d(2026, 12, 31),
+            StubKind::ShortFront,
             d(2025, 12, 31),
             (d(2026, 3, 1), d(2026, 4, 1)),
             0.085_635_359_116_022_1,
@@ -483,7 +488,9 @@ fn icma_grid_keeps_the_roll_day_of_the_coupon_dates() {
         (
             semi_annual,
             d(2025, 12, 1),
-            vec![d(2026, 2, 28), d(2026, 8, 30)],
+            d(2026, 2, 28),
+            d(2026, 8, 30),
+            StubKind::ShortFront,
             d(2025, 8, 30),
             (d(2025, 8, 30), d(2026, 8, 30)),
             1.0,
@@ -492,7 +499,9 @@ fn icma_grid_keeps_the_roll_day_of_the_coupon_dates() {
         (
             quarterly,
             d(2026, 7, 15),
-            vec![d(2026, 9, 30), d(2026, 12, 30)],
+            d(2026, 9, 30),
+            d(2026, 12, 30),
+            StubKind::ShortFront,
             d(2026, 6, 30),
             (d(2026, 6, 30), d(2026, 12, 30)),
             0.5,
@@ -501,16 +510,22 @@ fn icma_grid_keeps_the_roll_day_of_the_coupon_dates() {
         (
             semi_annual,
             d(2026, 3, 1),
-            vec![d(2026, 6, 15), d(2026, 12, 15), d(2027, 1, 31)],
+            d(2026, 6, 15),
+            d(2026, 12, 15),
+            StubKind::ShortFront,
             d(2025, 12, 15),
             (d(2025, 12, 15), d(2026, 12, 15)),
             1.0,
         ),
     ] {
-        let next = coupons[0];
-        let grid = icma_grid_from_dates(DayCount::ActActIsma, frequency, coupons, as_of)
-            .expect("coupon grid");
-        assert_eq!(grid.coupon_period, (previous, next));
+        let coupon_period =
+            icma_coupon_period(as_of, first_end, frequency, stub, GridMode::Natural, anchor)
+                .expect("coupon period");
+        let grid = IcmaGrid {
+            coupon_period,
+            anchor,
+        };
+        assert_eq!(grid.coupon_period, (previous, first_end));
         let years = icma_year_fraction(
             DayCount::ActActIsma,
             Some(frequency),
@@ -519,6 +534,6 @@ fn icma_grid_keeps_the_roll_day_of_the_coupon_dates() {
             end,
         )
         .expect("year fraction");
-        assert!((years - expected).abs() < 1e-15, "{next}: {years}");
+        assert!((years - expected).abs() < 1e-15, "{first_end}: {years}");
     }
 }

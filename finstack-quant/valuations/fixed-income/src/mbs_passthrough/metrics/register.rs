@@ -24,16 +24,19 @@ use finstack_quant_valuations_core::metrics::{
 /// store both in `context.computed`, so a request for both metrics reprices
 /// the pool three times, not six (the registry skips a metric that is already
 /// computed).
-fn duration_and_convexity(context: &mut MetricContext) -> finstack_quant_core::Result<(f64, f64)> {
+fn duration_and_convexity(
+    context: &mut MetricContext,
+    current: MetricId,
+) -> finstack_quant_core::Result<(f64, f64)> {
     let mbs: &AgencyMbsPassthrough = context.instrument_as()?;
     let result =
         super::duration::duration_convexity(mbs, context.curves.as_ref(), context.as_of, None)?;
-    context
-        .computed
-        .insert(MetricId::EffectiveDuration, result.duration);
-    context
-        .computed
-        .insert(MetricId::EffectiveConvexity, result.convexity);
+    if current != MetricId::EffectiveDuration {
+        context.insert_computed(MetricId::EffectiveDuration, result.duration)?;
+    }
+    if current != MetricId::EffectiveConvexity {
+        context.insert_computed(MetricId::EffectiveConvexity, result.convexity)?;
+    }
     Ok((result.duration, result.convexity))
 }
 
@@ -83,7 +86,7 @@ pub(crate) struct EffectiveDurationCalculator;
 
 impl MetricCalculator for EffectiveDurationCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
-        Ok(duration_and_convexity(context)?.0)
+        Ok(duration_and_convexity(context, MetricId::EffectiveDuration)?.0)
     }
 }
 
@@ -92,7 +95,7 @@ pub(crate) struct EffectiveConvexityCalculator;
 
 impl MetricCalculator for EffectiveConvexityCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
-        Ok(duration_and_convexity(context)?.1)
+        Ok(duration_and_convexity(context, MetricId::EffectiveConvexity)?.1)
     }
 }
 

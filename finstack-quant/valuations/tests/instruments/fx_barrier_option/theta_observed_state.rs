@@ -124,6 +124,11 @@ fn touch(market_as_of: Date, barrier: f64, direction: BarrierDirection) -> FxTou
     option.expiry = market_as_of + time::Duration::days(91);
     option.vol_surface_id = CurveId::new("EURUSD-BARRIER-VOL-QL");
     option
+        .instrument_pricing_overrides
+        .model_config
+        .vol_surface_extrapolation =
+        finstack_quant_valuations::instruments::pricing_overrides::VolSurfaceExtrapolation::Clamp;
+    option
 }
 
 #[test]

@@ -636,7 +636,7 @@ impl Pricer for BermudanSwaptionPricer {
             if self.method == BermudanPricingMethod::HullWhiteTree
                 && metrics.contains(&exercise_metric)
             {
-                context.computed.insert(exercise_metric, 0.0);
+                context.insert_computed(exercise_metric, 0.0)?;
             }
             return Ok(());
         }
@@ -694,7 +694,7 @@ impl Pricer for BermudanSwaptionPricer {
             let expected =
                 crate::swaption::metrics::bermudan_greeks::expected_exercise_time(&valuator)?;
             context.set_instrument(Arc::new(swaption));
-            context.computed.insert(exercise_metric, expected);
+            context.insert_computed(exercise_metric, expected)?;
         } else {
             context.set_instrument(Arc::new(swaption));
         }

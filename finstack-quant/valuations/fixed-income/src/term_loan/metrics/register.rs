@@ -190,7 +190,7 @@ impl MetricCalculator for EffectiveInterestAdjustmentCalculator {
 
         let schedule =
             crate::term_loan::cashflows::build_oid_eir_schedule(loan, market, context.as_of)?;
-        schedule.record(context);
+        schedule.record(context, MetricId::EffectiveInterestAdjustment)?;
         Ok(schedule.total_amortization())
     }
 }
@@ -208,7 +208,7 @@ impl MetricCalculator for OidEirRateCalculator {
 
         let schedule =
             crate::term_loan::cashflows::build_oid_eir_schedule(loan, market, context.as_of)?;
-        schedule.record(context);
+        schedule.record(context, MetricId::OidEirRate)?;
         Ok(schedule.effective_rate)
     }
 }
