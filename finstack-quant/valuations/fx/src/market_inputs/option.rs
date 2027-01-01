@@ -287,6 +287,10 @@ pub(crate) fn collect_fx_option_inputs_at_spot(
                 model_time: no_vol.t,
                 strike,
                 forward,
+                extrapolation: request
+                    .instrument_pricing_overrides
+                    .model_config
+                    .vol_surface_extrapolation,
             },
         )?
     } else {

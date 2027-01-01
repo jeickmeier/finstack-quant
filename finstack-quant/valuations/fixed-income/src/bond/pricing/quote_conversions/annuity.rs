@@ -31,11 +31,11 @@ use finstack_quant_valuations_core::market::conventions::{ConventionRegistry, Ra
 /// * `frequency` - Optional coupon frequency required by conventions such as
 ///   ACT/ACT (ICMA) and ACT/365L; `None` is valid for conventions without it.
 /// * `schedule` - Ordered coupon boundary/payment dates; adjacent pairs form
-///   accrual periods and the first date anchors the leg. For ICMA, one
-///   quasi-coupon grid runs through the first coupon for the entire leg, with
-///   the roll day of the later coupons and both front and back stubs.
-///   For ACT/365L, every adjacent pair must be a full contractual coupon;
-///   rate or balance subintervals cannot replace its original boundaries.
+///   accrual periods and the first date anchors the leg. For ACT/365L, every
+///   adjacent pair must be a full contractual coupon; rate or balance
+///   subintervals cannot replace its original boundaries.
+/// * `icma_grid` - Explicit contractual [`IcmaGrid`](finstack_quant_cashflows::builder::IcmaGrid)
+///   required for [`DayCount::ActActIsma`]; never inferred from payment dates.
 ///
 /// # Returns
 ///
@@ -43,25 +43,25 @@ use finstack_quant_valuations_core::market::conventions::{ConventionRegistry, Ra
 ///
 /// # Errors
 ///
-/// Returns an error if any year_fraction calculation fails (e.g., invalid dates).
+/// Returns an error if any year_fraction calculation fails (e.g., invalid dates)
+/// or if ACT/ACT (ICMA) is requested without an explicit `icma_grid`.
 pub fn fixed_leg_annuity(
     disc: &DiscountCurve,
     day_count: finstack_quant_core::dates::DayCount,
     frequency: Option<finstack_quant_core::dates::Tenor>,
     schedule: &[Date],
+    icma_grid: Option<finstack_quant_cashflows::builder::IcmaGrid>,
 ) -> finstack_quant_core::Result<f64> {
     if schedule.len() < 2 {
         return Ok(0.0);
     }
 
-    let grid = frequency.and_then(|frequency| {
-        finstack_quant_cashflows::builder::icma_grid_from_dates(
-            day_count,
-            frequency,
-            schedule.iter().copied(),
-            schedule[0],
-        )
-    });
+    if day_count == DayCount::ActActIsma && icma_grid.is_none() {
+        return Err(finstack_quant_core::Error::Validation(
+            "ACT/ACT (ICMA) annuity requires an explicit contractual IcmaGrid; date inference is disallowed"
+                .into(),
+        ));
+    }
     let mut ann = 0.0;
     let mut prev = schedule[0];
     for &d in &schedule[1..] {
@@ -77,7 +77,7 @@ pub fn fixed_leg_annuity(
             )?
         } else {
             finstack_quant_cashflows::builder::icma_year_fraction(
-                day_count, frequency, grid, prev, d,
+                day_count, frequency, icma_grid, prev, d,
             )?
         };
         let p = disc.df_on_date(d)?;
@@ -106,6 +106,8 @@ pub fn fixed_leg_annuity(
 ///   ACT/ACT (ICMA) and ACT/365L; `None` is valid for conventions without it.
 /// * `schedule` - Ordered coupon boundary/payment dates; the first and last
 ///   dates define the discount-ratio numerator.
+/// * `icma_grid` - Explicit contractual [`IcmaGrid`](finstack_quant_cashflows::builder::IcmaGrid)
+///   required for [`DayCount::ActActIsma`].
 ///
 /// # Returns
 ///
@@ -121,12 +123,13 @@ pub fn par_rate_and_annuity_from_discount(
     day_count: finstack_quant_core::dates::DayCount,
     frequency: Option<finstack_quant_core::dates::Tenor>,
     schedule: &[Date],
+    icma_grid: Option<finstack_quant_cashflows::builder::IcmaGrid>,
 ) -> finstack_quant_core::Result<(f64, f64)> {
     if schedule.len() < 2 {
         return Ok((0.0, 0.0));
     }
 
-    let ann = fixed_leg_annuity(disc, day_count, frequency, schedule)?;
+    let ann = fixed_leg_annuity(disc, day_count, frequency, schedule, icma_grid)?;
     // Use epsilon check to avoid division by near-zero values that could amplify numerical noise
     if ann.abs() < 1e-12 {
         return Ok((0.0, 0.0));
@@ -186,7 +189,7 @@ pub fn asset_swap_forward_components(
     schedule: &[Date],
     float_spread_bp: f64,
 ) -> finstack_quant_core::Result<(f64, f64, f64)> {
-    let fixed_ann = fixed_leg_annuity(disc, fixed_day_count, fixed_frequency, schedule)?;
+    let fixed_ann = fixed_leg_annuity(disc, fixed_day_count, fixed_frequency, schedule, None)?;
 
     let (float_pv, float_ann) =
         floating_leg_pv_and_annuity(disc, fwd, float_day_count, schedule, float_spread_bp, None)?;
@@ -335,12 +338,29 @@ pub(crate) fn curve_par_rate(
         .build()?
         .into_iter()
         .collect();
+    let icma_grid = if day_count == DayCount::ActActIsma && dates.len() >= 2 {
+        let coupon_period = finstack_quant_cashflows::builder::icma_coupon_period(
+            dates[0],
+            dates[1],
+            frequency,
+            StubKind::ShortFront,
+            finstack_quant_core::dates::GridMode::Natural,
+            horizon,
+        )?;
+        Some(finstack_quant_cashflows::builder::IcmaGrid {
+            coupon_period,
+            anchor: horizon,
+        })
+    } else {
+        None
+    };
     let (par_swap_rate, annuity) =
         crate::bond::pricing::quote_conversions::par_rate_and_annuity_from_discount(
             disc,
             day_count,
             Some(frequency),
             &dates,
+            icma_grid,
         )?;
     if annuity.abs() < 1e-12 {
         return Err(finstack_quant_core::Error::Validation(
@@ -971,12 +991,22 @@ pub(crate) fn build_asset_swap_terms(
     let mut float_pv = finstack_quant_core::math::summation::NeumaierAccumulator::new();
     let mut float_ann = finstack_quant_core::math::summation::NeumaierAccumulator::new();
     let spread = float_spread_bp * 1e-4;
-    let icma_grid = finstack_quant_cashflows::builder::icma_grid_from_dates(
-        float_day_count,
-        float_frequency,
-        float_schedule.iter().copied(),
-        float_schedule[0],
-    );
+    let icma_grid = if float_day_count == DayCount::ActActIsma {
+        let coupon_period = finstack_quant_cashflows::builder::icma_coupon_period(
+            float_schedule[0],
+            float_schedule[1],
+            float_frequency,
+            StubKind::ShortBack,
+            finstack_quant_core::dates::GridMode::Natural,
+            leg_start,
+        )?;
+        Some(finstack_quant_cashflows::builder::IcmaGrid {
+            coupon_period,
+            anchor: leg_start,
+        })
+    } else {
+        None
+    };
     let mut prev = float_schedule[0];
     for &d in &float_schedule[1..] {
         let period_notional = principal.outstanding_after(prev);
@@ -1189,8 +1219,14 @@ mod tests {
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
             .expect("discount curve");
-        let annuity = fixed_leg_annuity(&disc, DayCount::Act365L, Some(Tenor::annual()), &schedule)
-            .expect("annual ACT/365L annuity");
+        let annuity = fixed_leg_annuity(
+            &disc,
+            DayCount::Act365L,
+            Some(Tenor::annual()),
+            &schedule,
+            None,
+        )
+        .expect("annual ACT/365L annuity");
         assert!((annuity - 1.90).abs() < 1e-14);
 
         // The first slice is 92 days in each contract year, followed
@@ -1227,7 +1263,7 @@ mod tests {
         }
         // ACT/365L takes its denominator from each coupon's end year; no
         // frequency is needed.
-        let without_frequency = fixed_leg_annuity(&disc, DayCount::Act365L, None, &schedule)
+        let without_frequency = fixed_leg_annuity(&disc, DayCount::Act365L, None, &schedule, None)
             .expect("ACT/365L annuity without a frequency");
         assert!((without_frequency - annuity).abs() < 1e-14);
     }
@@ -1263,9 +1299,14 @@ mod tests {
                 .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
                 .build()
                 .expect("flat curve");
-            let annuity =
-                fixed_leg_annuity(&disc, DayCount::Act365L, Some(frequency), &[start, end])
-                    .expect("ACT/365L annuity");
+            let annuity = fixed_leg_annuity(
+                &disc,
+                DayCount::Act365L,
+                Some(frequency),
+                &[start, end],
+                None,
+            )
+            .expect("ACT/365L annuity");
             assert!((annuity - expected).abs() < 1e-14, "{start} -> {end}");
         }
     }

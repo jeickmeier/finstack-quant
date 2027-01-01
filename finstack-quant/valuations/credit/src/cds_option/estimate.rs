@@ -55,18 +55,16 @@ impl Estimate {
         )
     }
 
-    pub(super) fn publish(self, context: &mut MetricContext, id: &MetricId) -> f64 {
+    pub(super) fn publish(self, context: &mut MetricContext, id: &MetricId) -> Result<f64> {
         let prefix = MetricId::custom("cds_option_allowance");
         let unresolved = self.allowance > 0.0 && self.value.abs() <= self.allowance;
         for (kind, amount) in [
             ("absolute", self.allowance),
             ("unresolved", if unresolved { 1.0 } else { 0.0 }),
         ] {
-            context
-                .computed
-                .insert(MetricId::composite(&prefix, &[kind, id.as_str()]), amount);
+            context.insert_computed(MetricId::composite(&prefix, &[kind, id.as_str()]), amount)?;
         }
-        self.value
+        Ok(self.value)
     }
 
     /// Shared rate and spread engines reprice each bucket up then down.
@@ -92,7 +90,7 @@ impl Estimate {
                     "Unmatched CDS option bucket {key}"
                 )));
             }
-            estimate.publish(context, &key);
+            estimate.publish(context, &key)?;
             allowance += estimate.allowance + 4.0 * f64::EPSILON * estimate.value.abs();
         }
         Self::new(total, allowance)

@@ -35,8 +35,8 @@ fn tree_greek(context: &mut MetricContext, requested: MetricId) -> Result<f64> {
     for (id, value) in values {
         if id == requested {
             result = Some(value);
-        } else {
-            context.computed.entry(id).or_insert(value);
+        } else if !context.computed.contains_key(&id) {
+            context.insert_computed(id, value)?;
         }
     }
     result

@@ -1,7 +1,7 @@
 //! Shared leg specification types for total-return and multi-family swaps.
 
 use finstack_quant_core::dates::DayCount;
-use finstack_quant_core::types::CurveId;
+use finstack_quant_core::types::{CurveId, IndexId};
 use rust_decimal::Decimal;
 
 use serde::{Deserialize, Serialize};
@@ -59,6 +59,10 @@ pub struct FinancingLegSpec {
     pub discount_curve_id: CurveId,
     /// Forward curve identifier (e.g., USD-SOFR-3M)
     pub forward_curve_id: CurveId,
+    /// Contractual financing index identifier used for reset-lag and fixing lookup.
+    pub index_id: IndexId,
+    /// Contractual business-day reset lag prior to accrual start (non-negative).
+    pub reset_lag_days: i32,
     /// Spread in basis points over the floating rate (e.g., 50 = 50bp = 0.5%)
     #[serde(with = "finstack_quant_core::wire::decimal")]
     #[schemars(with = "finstack_quant_core::wire::DecimalWire")]
@@ -79,12 +83,16 @@ impl FinancingLegSpec {
     ///
     /// * `discount_curve_id` - Discount curve used to PV financing coupons.
     /// * `forward_curve_id` - Term or overnight financing index / forward curve.
+    /// * `index_id` - Contractual financing index identifier for fixings and conventions.
+    /// * `reset_lag_days` - Contractual business-day reset lag before period start (`>= 0`).
     /// * `spread_bp` - Contractual financing spread in basis points.
     /// * `day_count` - Accrual day-count for the financing coupon.
     /// * `compounding` - Explicit term-rate or overnight-compounded convention.
     pub fn new(
         discount_curve_id: impl Into<CurveId>,
         forward_curve_id: impl Into<CurveId>,
+        index_id: impl Into<IndexId>,
+        reset_lag_days: i32,
         spread_bp: Decimal,
         day_count: DayCount,
         compounding: finstack_quant_cashflows::builder::FloatingLegCompounding,
@@ -92,6 +100,8 @@ impl FinancingLegSpec {
         Self {
             discount_curve_id: discount_curve_id.into(),
             forward_curve_id: forward_curve_id.into(),
+            index_id: index_id.into(),
+            reset_lag_days,
             spread_bp,
             day_count,
             compounding,
@@ -128,13 +138,24 @@ impl FinancingLegSpec {
                 "{context} requires a non-empty financing forward_curve_id"
             )));
         }
+        if self.index_id.as_str().trim().is_empty() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "{context} requires a non-empty financing index_id"
+            )));
+        }
+        if self.reset_lag_days < 0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "{context} financing reset_lag_days must be non-negative, got {}",
+                self.reset_lag_days
+            )));
+        }
         if self.compounding
             == finstack_quant_cashflows::builder::FloatingLegCompounding::SimpleAverage
         {
             return Err(Self::simple_average_unsupported(context));
         }
         crate::instruments::pricing::overnight_conventions::reject_simple_overnight(
-            self.forward_curve_id.as_str(),
+            self.index_id.as_str(),
             &self.compounding,
         )?;
         Ok(())
@@ -188,6 +209,8 @@ mod tests {
         let ois = FinancingLegSpec::new(
             "USD-OIS",
             "USD-SOFR-OIS",
+            "USD-SOFR-OIS",
+            0,
             Decimal::ZERO,
             DayCount::Act360,
             finstack_quant_cashflows::builder::FloatingLegCompounding::CompoundedInArrears {
@@ -203,6 +226,8 @@ mod tests {
         let term = FinancingLegSpec::new(
             "USD-OIS",
             "USD-SOFR-3M",
+            "USD-SOFR-3M",
+            2,
             Decimal::ZERO,
             DayCount::Act360,
             finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
@@ -218,12 +243,26 @@ mod tests {
         let raw = serde_json::json!({
             "discount_curve_id": "USD-OIS",
             "forward_curve_id": "USD-SOFR-3M",
+            "index_id": "USD-SOFR-3M",
+            "reset_lag_days": 2,
             "spread_bp": "0",
             "day_count": "act_360"
         });
         assert!(
             serde_json::from_value::<FinancingLegSpec>(raw).is_err(),
             "omitted compounding must be rejected on deserialization"
+        );
+        let missing_index = serde_json::json!({
+            "discount_curve_id": "USD-OIS",
+            "forward_curve_id": "USD-SOFR-3M",
+            "reset_lag_days": 2,
+            "spread_bp": "0",
+            "day_count": "act_360",
+            "compounding": "simple"
+        });
+        assert!(
+            serde_json::from_value::<FinancingLegSpec>(missing_index).is_err(),
+            "omitted index_id must be rejected on deserialization"
         );
     }
 
@@ -232,6 +271,8 @@ mod tests {
         let spec = FinancingLegSpec {
             discount_curve_id: CurveId::new("USD-OIS"),
             forward_curve_id: CurveId::new("USD-SOFR-OIS"),
+            index_id: IndexId::new("USD-SOFR-OIS"),
+            reset_lag_days: 0,
             spread_bp: Decimal::ZERO,
             day_count: DayCount::Act360,
             compounding: finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
@@ -242,6 +283,19 @@ mod tests {
         assert!(
             format!("{err}").contains("Overnight RFR"),
             "expected overnight/simple rejection, got {err}"
+        );
+        let bad_lag = FinancingLegSpec::new(
+            "USD-OIS",
+            "USD-SOFR-3M",
+            "USD-SOFR-3M",
+            -1,
+            Decimal::ZERO,
+            DayCount::Act360,
+            finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
+        );
+        assert!(
+            bad_lag.validate("TRS").is_err(),
+            "negative reset_lag_days must fail"
         );
     }
 }

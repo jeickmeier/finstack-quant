@@ -35,6 +35,12 @@ fn fx_barrier_generic_theta_horizon_caps_at_expiry() -> finstack_quant_core::Res
     option.barrier = 1.60;
     option.monitoring_start_date = Some(as_of);
     option.observed_barrier_breached = Some(false);
+    option.vol_surface_id = "EURUSD-VOL".into();
+    option
+        .instrument_pricing_overrides
+        .model_config
+        .vol_surface_extrapolation =
+        finstack_quant_valuations_core::instruments::pricing_overrides::VolSurfaceExtrapolation::Clamp;
     option.metric_pricing_overrides.theta_period = Some(Tenor::weekly());
 
     assert_eq!(Instrument::expiry(&option), Some(expiry));
@@ -50,7 +56,7 @@ fn fx_barrier_generic_theta_horizon_caps_at_expiry() -> finstack_quant_core::Res
         ],
         PricingOptions::default(),
     )?;
-    assert_eq!(result.metric(MetricId::ThetaPeriodDays), Some(2.0));
+    assert_eq!(result.metric(MetricId::ThetaPeriodDays), Some(7.0));
     assert_eq!(result.metric(MetricId::ThetaCarry), Some(0.0));
     // Offline QuantLib 1.43 AnalyticBarrierEngine, continuous up-and-out
     // call, two ACT/365F days. Spot at strike gives zero terminal intrinsic.
@@ -66,6 +72,6 @@ fn fx_barrier_generic_theta_horizon_caps_at_expiry() -> finstack_quant_core::Res
         PricingOptions::default(),
     )?;
     assert_eq!(expired.metric(MetricId::Theta), Some(0.0));
-    assert_eq!(expired.metric(MetricId::ThetaPeriodDays), Some(0.0));
+    assert_eq!(expired.metric(MetricId::ThetaPeriodDays), Some(7.0));
     Ok(())
 }

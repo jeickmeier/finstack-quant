@@ -26,107 +26,165 @@ fn add_cross_factor_term(
     by_pair.insert(label.to_string(), money);
 }
 
+const PARALLEL_DIRECTION_TOL: f64 = 1e-6;
+
+/// Verify that a family's measured shift reflects a uniform parallel move
+/// matching the opening cross-gamma experiment's scalar direction (Rec 12 Cl. 8).
+fn rate_direction_is_parallel(inputs: &MetricsContext<'_>) -> bool {
+    if inputs.shifts.rate_curves_measured != inputs.rates_curves.len() {
+        return false;
+    }
+    let Some(avg) = inputs.shifts.avg_rate_shift_bp else {
+        return false;
+    };
+    for buckets in inputs.rate_keyrates.values() {
+        let scale = avg.abs().max(1.0);
+        if buckets
+            .iter()
+            .any(|(_, _, movement)| (movement - avg).abs() > PARALLEL_DIRECTION_TOL * scale)
+        {
+            return false;
+        }
+    }
+    true
+}
+
+fn credit_direction_is_parallel(inputs: &MetricsContext<'_>) -> bool {
+    let expected = inputs.market_deps.curves.credit_curves.len();
+    if expected == 0 || inputs.shifts.credit_curves_measured != expected {
+        return false;
+    }
+    let Some(avg) = inputs.shifts.avg_credit_shift_bp else {
+        return false;
+    };
+    for buckets in inputs.credit_keyrates.values() {
+        let scale = avg.abs().max(1.0);
+        if buckets
+            .iter()
+            .any(|bucket| (bucket.move_bp - avg).abs() > PARALLEL_DIRECTION_TOL * scale)
+        {
+            return false;
+        }
+    }
+    true
+}
+
+fn fx_direction_matches_experiment(inputs: &MetricsContext<'_>) -> bool {
+    inputs.shifts.fx_shift_pct.is_some() && inputs.market_deps.fx_pairs.len() <= 1
+}
+
+fn spot_direction_matches_experiment(inputs: &MetricsContext<'_>) -> bool {
+    inputs.shifts.avg_spot_shift_pct.is_some() && inputs.market_deps.market_scalar_ids.len() <= 1
+}
+
 pub(super) fn apply(
     inputs: &MetricsContext<'_>,
     attribution: &mut PnlAttribution,
     non_finite_detected: &mut bool,
 ) {
-    // Cross-factor terms.
+    // Cross-factor terms (Rec 12 Cl. 8).
     //
-    // The parallel attribution's pairs (see
-    // [`crate::parallel::attribute_pnl_parallel`]
-    // for the economic justification of the selection) that have a
-    // cross-gamma metric: Rates×Credit, Spot×Vol, Spot×Credit, FX×Vol,
-    // FX×Rates and Credit×Vol (the convertible pair). No instrument computes
-    // a rates×vol cross-gamma, so that pair stays in the residual here. Each multiplies a
-    // mixed second-partial (`CrossGamma_X_Y` metric) by the two observed
-    // moves; the result enters `cross_factor_pnl` instead of either
-    // factor's univariate P&L. Pairs not listed flow into the residual
-    // bucket and may be material for books loaded on inflation /
-    // structured / non-standard cross-effects — for those, prefer
-    // parallel/waterfall attribution.
+    // Supports all seven canonical mixed second-partial families:
+    // Rates×Credit, Rates×Vol, Spot×Vol, Spot×Credit, FX×Vol, FX×Rates and
+    // Credit×Vol. Each term is counted once as `cross_gamma * move_x * move_y`
+    // only when both coordinates are verified to match the opening experiment's
+    // parallel direction; twisted curves, partial coverage, or multi-pair FX
+    // proxies leave the interaction unresolved in residual with an explicit note.
     //
     // UNIT CONTRACT for Spot cross-gamma metrics:
-    // `CrossGammaSpotVol` and `CrossGammaSpotCredit` are produced by
-    // `CrossFactorCalculator` using percentage-point–normalised finite
-    // differences: the spot bump denominator is `spot_bump_decimal × 100`
-    // (e.g. 1.0 for a 1 % bump) and the vol/credit denominator is
-    // similarly in percentage-point units.  Therefore the attribution
-    // below must multiply by `avg_spot_shift_pct` (percentage-point spot
-    // move), `avg_vol_shift_abs` (vol points) and `avg_credit_shift_bp`
-    // (basis points) — each matching its cross-gamma metric's convention.
-    //
-    // WARNING: Do NOT substitute `MetricId::Vanna` here as a fallback for
-    // `CrossGammaSpotVol`.  `Vanna` is defined as ∂²V/(∂S_abs × ∂σ)
-    // — per unit spot, per vol point — and differs from
-    // `CrossGammaSpotVol` by a factor of S₀ / 100 (the spot axes differ:
-    // per unit spot vs per 1 pct-pt spot move).  Using `Vanna` with
-    // percentage-point moves would mis-scale the cross P&L by 100/S₀.
-    //
-    // TWIST LIMITATION: the rate/credit cross terms below multiply the
-    // mixed second-partial by the *signed average* shifts
-    // (`avg_rate_shift_bp`, `avg_credit_shift_bp`). For a twisted curve
-    // those averages collapse toward zero, so the cross P&L is understated
-    // — the same caveat the rates/credit convexity blocks already emit a
-    // twist note for. Prefer parallel/waterfall attribution when curves are
-    // twisted and cross-gamma materiality matters.
+    // `CrossGammaSpotVol` and `CrossGammaSpotCredit` are normalized to
+    // percentage-point spot moves (matching `avg_spot_shift_pct`), vol points
+    // (`avg_vol_shift_abs`), and basis points (`avg_credit_shift_bp`). Never
+    // substitute `MetricId::Vanna`, which differs by `S₀ / 100`.
     let mut cross_total = 0.0;
     let mut cross_by_pair = IndexMap::new();
     let currency = inputs.ccy;
+
+    let rate_ok = rate_direction_is_parallel(inputs);
+    let credit_ok = credit_direction_is_parallel(inputs);
+    let fx_ok = fx_direction_matches_experiment(inputs);
+    let spot_ok = spot_direction_matches_experiment(inputs);
 
     let pairs = [
         (
             MetricId::CrossGammaRatesCredit,
             "Rates×Credit",
             inputs.shifts.avg_rate_shift_bp,
+            rate_ok,
             inputs.shifts.avg_credit_shift_bp,
+            credit_ok,
+        ),
+        (
+            MetricId::CrossGammaRatesVol,
+            "Rates×Vol",
+            inputs.shifts.avg_rate_shift_bp,
+            rate_ok,
+            inputs.shifts.avg_vol_shift_abs,
+            inputs.shifts.avg_vol_shift_abs.is_some(),
         ),
         (
             MetricId::CrossGammaSpotVol,
             "Spot×Vol",
             inputs.shifts.avg_spot_shift_pct,
+            spot_ok,
             inputs.shifts.avg_vol_shift_abs,
+            inputs.shifts.avg_vol_shift_abs.is_some(),
         ),
         (
             MetricId::CrossGammaSpotCredit,
             "Spot×Credit",
             inputs.shifts.avg_spot_shift_pct,
+            spot_ok,
             inputs.shifts.avg_credit_shift_bp,
+            credit_ok,
         ),
         (
             MetricId::CrossGammaFxVol,
             "FX×Vol",
             inputs.shifts.fx_shift_pct,
+            fx_ok,
             inputs.shifts.avg_vol_shift_abs,
+            inputs.shifts.avg_vol_shift_abs.is_some(),
         ),
         (
             MetricId::CrossGammaFxRates,
             "FX×Rates",
             inputs.shifts.fx_shift_pct,
+            fx_ok,
             inputs.shifts.avg_rate_shift_bp,
+            rate_ok,
         ),
         (
             MetricId::CrossGammaCreditVol,
             "Credit×Vol",
             inputs.shifts.avg_credit_shift_bp,
+            credit_ok,
             inputs.shifts.avg_vol_shift_abs,
+            inputs.shifts.avg_vol_shift_abs.is_some(),
         ),
     ];
-    for (metric, label, first_move, second_move) in pairs {
-        if let (Some(cross_gamma), Some(first_move), Some(second_move)) = (
-            inputs.val_t0.get_measures().get(metric.as_str()).copied(),
-            first_move,
-            second_move,
-        ) {
-            add_cross_factor_term(
-                &mut cross_by_pair,
-                &mut cross_total,
-                label,
-                cross_gamma * first_move * second_move,
-                currency,
-                &mut attribution.meta.notes,
-                non_finite_detected,
-            );
+    for (metric, label, first_move, first_ok, second_move, second_ok) in pairs {
+        let Some(cross_gamma) = inputs.val_t0.get_measures().get(metric.as_str()).copied() else {
+            continue;
+        };
+        match (first_move, first_ok, second_move, second_ok) {
+            (Some(first_move), true, Some(second_move), true) => {
+                add_cross_factor_term(
+                    &mut cross_by_pair,
+                    &mut cross_total,
+                    label,
+                    cross_gamma * first_move * second_move,
+                    currency,
+                    &mut attribution.meta.notes,
+                    non_finite_detected,
+                );
+            }
+            (Some(_), false, _, _) | (_, _, Some(_), false) => {
+                attribution.meta.notes.push(format!(
+                    "{label} cross-gamma left in residual: observed market move did not match the uniform opening-experiment direction"
+                ));
+            }
+            _ => {}
         }
     }
 
@@ -142,5 +200,119 @@ pub(super) fn apply(
             total: attribution.cross_factor_pnl,
             by_pair: cross_by_pair,
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::metrics_based::context::{MarketShifts, MetricsContext};
+    use crate::metrics_based::shifts::{CreditKeyRateBucket, RateCurveFamily};
+    use finstack_quant_core::FxHashMap;
+    use finstack_quant_core::currency::Currency;
+    use finstack_quant_core::market_data::context::MarketContext;
+    use finstack_quant_core::money::Money;
+    use finstack_quant_core::types::CurveId;
+    use finstack_quant_valuations::instruments::{Instrument, MarketDependencies};
+    use finstack_quant_valuations::results::ValuationResult;
+    use std::sync::Arc;
+    use time::macros::date;
+
+    fn base_attribution() -> PnlAttribution {
+        PnlAttribution::new(
+            Money::zero(Currency::USD),
+            "TEST",
+            date!(2025 - 01 - 01),
+            date!(2025 - 01 - 02),
+            crate::AttributionMethod::MetricsBased,
+        )
+    }
+
+    fn val_with_cross_gamma(cross_gamma: f64) -> ValuationResult {
+        let mut res =
+            ValuationResult::stamped("TEST", date!(2025 - 01 - 01), Money::zero(Currency::USD));
+        res.set_measure(MetricId::CrossGammaRatesVol, cross_gamma)
+            .expect("finite");
+        res
+    }
+
+    #[test]
+    fn cross_gamma_rates_vol_applies_on_parallel_shift_and_defers_on_twist() {
+        let disc = CurveId::new("USD-OIS");
+        let rates_curves = vec![(disc.clone(), RateCurveFamily::Discount)];
+        let rates_curve_ids = vec![disc.clone()];
+        let instrument: Arc<dyn Instrument> = Arc::new(
+            finstack_quant_valuations::instruments::equity::equity_option::EquityOption::example()
+                .expect("example equity option"),
+        );
+        let deps = MarketDependencies::new();
+        let market = MarketContext::new();
+        let val_t0 = val_with_cross_gamma(2.5);
+        let mut rate_keyrates: FxHashMap<CurveId, Vec<(f64, f64, f64)>> = FxHashMap::default();
+        let credit_keyrates: FxHashMap<CurveId, Vec<CreditKeyRateBucket>> = FxHashMap::default();
+
+        // Parallel: both buckets move +10 bp, vol moves +0.02 -> 2.5 * 10 * 0.02 = 0.5.
+        rate_keyrates.insert(disc.clone(), vec![(2.0, 2.0, 10.0), (10.0, 10.0, 10.0)]);
+        let shifts = MarketShifts {
+            avg_rate_shift_bp: Some(10.0),
+            rate_curves_measured: 1,
+            avg_credit_shift_bp: None,
+            credit_curves_measured: 0,
+            unmeasured_hazard_moved: false,
+            avg_vol_shift_abs: Some(0.02),
+            vol_shift_error: None,
+            fx_shift_pct: None,
+            fx_spot_diff: None,
+            avg_spot_shift_pct: None,
+        };
+        let mut attr = base_attribution();
+        let mut non_finite = false;
+        let ctx = MetricsContext {
+            instrument: &instrument,
+            market_t0: &market,
+            market_t0_rolled: market.clone(),
+            market_t1: &market,
+            val_t0: &val_t0,
+            time_period_days: 1.0,
+            as_of_t0: date!(2025 - 01 - 01),
+            as_of_t1: date!(2025 - 01 - 02),
+            ccy: Currency::USD,
+            market_deps: deps,
+            rates_curve_ids,
+            rates_curves,
+            rate_keyrates,
+            credit_keyrates,
+            shifts,
+        };
+        apply(&ctx, &mut attr, &mut non_finite);
+        assert!(!non_finite);
+        assert!((attr.cross_factor_pnl.amount() - 0.5).abs() < 1e-12);
+        assert_eq!(
+            attr.cross_factor_detail
+                .as_ref()
+                .and_then(|d| d.by_pair.get("Rates×Vol"))
+                .map(Money::amount),
+            Some(0.5)
+        );
+
+        // Twisted: buckets move +5 bp and +15 bp (avg +10 bp) -> left in residual with note.
+        let mut twisted_keyrates: FxHashMap<CurveId, Vec<(f64, f64, f64)>> = FxHashMap::default();
+        twisted_keyrates.insert(disc, vec![(2.0, 2.0, 5.0), (10.0, 10.0, 15.0)]);
+        let mut twisted_attr = base_attribution();
+        let twisted_ctx = MetricsContext {
+            rate_keyrates: twisted_keyrates,
+            ..ctx
+        };
+        apply(&twisted_ctx, &mut twisted_attr, &mut non_finite);
+        assert!(!non_finite);
+        assert_eq!(twisted_attr.cross_factor_pnl.amount(), 0.0);
+        assert!(twisted_attr.cross_factor_detail.is_none());
+        assert!(
+            twisted_attr
+                .meta
+                .notes
+                .iter()
+                .any(|n| n.contains("Rates×Vol") && n.contains("uniform opening-experiment"))
+        );
     }
 }

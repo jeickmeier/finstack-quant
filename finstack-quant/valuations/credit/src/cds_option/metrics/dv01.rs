@@ -118,7 +118,7 @@ impl MetricCalculator for CdsOptionDv01Calculator {
             } else {
                 exercise.reprice(&option, &cds, &context.curves, context.as_of)?
             };
-            return Ok(up.difference(base, bp)?.publish(context, &MetricId::Dv01));
+            return up.difference(base, bp)?.publish(context, &MetricId::Dv01);
         }
         let mut endpoints = Vec::new();
         let total = calculate_credit_dv01(context, &discount_id, self.0, |ctx, shock| {
@@ -144,18 +144,15 @@ impl MetricCalculator for CdsOptionDv01Calculator {
                     .collect()
             };
             let id = MetricId::composite(&MetricId::BucketedDv01, &[discount_id.as_str()]);
-            return Ok(
-                Estimate::buckets(context, &id, &labels, &endpoints, bp, total)?
-                    .publish(context, &MetricId::BucketedDv01),
-            );
+            return Estimate::buckets(context, &id, &labels, &endpoints, bp, total)?
+                .publish(context, &MetricId::BucketedDv01);
         }
         let [up, down] = endpoints.as_slice() else {
             return Err(finstack_quant_core::Error::Internal(
                 "Missing CDS option DV01 repricings".into(),
             ));
         };
-        Ok(up
-            .difference(*down, 2.0 * bp)?
-            .publish(context, &MetricId::Dv01))
+        up.difference(*down, 2.0 * bp)?
+            .publish(context, &MetricId::Dv01)
     }
 }

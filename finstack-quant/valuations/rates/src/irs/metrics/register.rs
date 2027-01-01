@@ -2,7 +2,6 @@
 
 use crate::irs::InterestRateSwap;
 use crate::irs::pricer::LegValues;
-use finstack_quant_valuations_core::constants::ANNUITY_EPSILON;
 use finstack_quant_valuations_core::metrics::MetricCalculator;
 use finstack_quant_valuations_core::metrics::MetricContext;
 use finstack_quant_valuations_core::metrics::MetricId;
@@ -19,14 +18,14 @@ pub(crate) fn register_irs_metrics(
             (Annuity, super::annuity::AnnuityCalculator),
             (ParRate, ParRateCalculator),
 
-            (Dv01, crate::rate_bucketed_dv01::RateDv01(false)),
+            (Dv01, crate::rate_bucketed_dv01::RateDv01::direct_parallel()),
 
             // PV01 per-curve: bump each rate curve individually, store as pv01::{curve}
             (Pv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_per_curve()
                 .with_series_id(finstack_quant_valuations_core::metrics::MetricId::Pv01))
                 .with_reprice(crate::irs::pricer::reprice_irs_rate_risk)),
 
-            (BucketedDv01, crate::rate_bucketed_dv01::RateDv01(true)),
+            (BucketedDv01, crate::rate_bucketed_dv01::RateDv01::direct_bucketed()),
 
             (PvFixed, FixedLegPvCalculator),
             (PvFloat, FloatLegPvCalculator),
@@ -50,18 +49,22 @@ impl MetricCalculator for ParRateCalculator {
         let irs: &InterestRateSwap = context.instrument_as()?;
         let annuity = context.computed_metric(&MetricId::Annuity)?;
 
-        if annuity.abs() < ANNUITY_EPSILON {
+        if !annuity.is_finite() || annuity == 0.0 {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "Par rate calculation failed: annuity ({:.2e}) is below numerical stability \
-             threshold ({:.2e}).",
-                annuity, ANNUITY_EPSILON
+                "Par rate calculation failed: annuity ({annuity:.2e}) must be finite and non-zero."
             )));
         }
 
         let pv_float = context.computed_metric(&MetricId::PvFloat)?;
 
         // Par rate = float_pv / (notional * annuity)
-        Ok(pv_float / (irs.notional.amount() * annuity))
+        let par_rate = pv_float / (irs.notional.amount() * annuity);
+        if !par_rate.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Par rate calculation produced non-finite value ({par_rate}) for annuity {annuity:.2e}."
+            )));
+        }
+        Ok(par_rate)
     }
 }
 

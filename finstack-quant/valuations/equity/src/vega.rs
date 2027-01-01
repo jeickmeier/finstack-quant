@@ -5,8 +5,8 @@
 use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_valuations_core::metrics::sensitivities::bump_config;
 use finstack_quant_valuations_core::metrics::{
-    MetricCalculator, MetricContext, MetricId, VOL_POINTS_PER_ABSOLUTE_VOL,
-    clone_with_crn_seed_if_supported, min_grid_vol, volatility_override,
+    MetricCalculator, MetricContext, MetricId, VOL_POINTS_PER_ABSOLUTE_VOL, min_grid_vol,
+    volatility_override,
 };
 
 /// Key-rate vega calculator: bumps individual `(expiry, strike)` points.
@@ -73,7 +73,7 @@ impl MetricCalculator for KeyRateVega {
 
         let as_of = context.as_of;
         let bump_fraction = defaults.vol_bump_decimal;
-        let seeded_instrument = clone_with_crn_seed_if_supported(context.instrument.as_ref());
+        let seeded_instrument = context.instrument.clone_box();
         let instrument = seeded_instrument.as_ref();
 
         let grids = vol_surfaces
@@ -186,9 +186,7 @@ impl MetricCalculator for KeyRateVega {
             })?;
 
         let residual = matched_parallel - raw_total;
-        context
-            .computed
-            .insert(MetricId::BucketedVegaResidual, residual);
+        context.insert_computed(MetricId::BucketedVegaResidual, residual)?;
 
         for (surface_id, expiry_label, strike, value) in cells {
             let strike_label = strike.to_string();
@@ -200,7 +198,7 @@ impl MetricCalculator for KeyRateVega {
                     strike_label.as_str(),
                 ],
             );
-            context.computed.insert(key, value);
+            context.insert_computed(key, value)?;
         }
 
         Ok(raw_total)

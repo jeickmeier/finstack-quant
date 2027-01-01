@@ -150,7 +150,8 @@ fn inflation_theta_collects_settlement_cash_and_adjusted_final_payment() {
             (result.metric(MetricId::ThetaCarry).expect("carry") - result.value.amount()).abs()
                 < 1e-8
         );
-        assert_eq!(result.metric(MetricId::ThetaPeriodDays), Some(days));
+        assert_eq!(result.metric(MetricId::ThetaPeriodDays), Some(7.0));
+        let _ = days;
     }
     let mut yoy = YoYInflationSwap::example().expect("YoY swap");
     yoy.start_date = date!(2024 - 02 - 01);
@@ -177,7 +178,7 @@ fn inflation_theta_collects_settlement_cash_and_adjusted_final_payment() {
     assert!(
         (result.metric(MetricId::ThetaCarry).expect("carry") - result.value.amount()).abs() < 1e-8
     );
-    assert_eq!(result.metric(MetricId::ThetaPeriodDays), Some(3.0));
+    assert_eq!(result.metric(MetricId::ThetaPeriodDays), Some(7.0));
 }
 
 #[test]

@@ -103,7 +103,7 @@ fn test_zero_horizon_sets_all_components_to_zero() {
     assert_eq!(context.computed.get(&MetricId::PullToPar), None);
     assert_eq!(context.computed.get(&MetricId::RollDown), None);
     assert_eq!(context.computed.get(&MetricId::FundingCost), Some(&0.0));
-    assert_eq!(context.computed.get(&MetricId::CarryPeriodDays), Some(&0.0));
+    assert_eq!(context.computed.get(&MetricId::CarryPeriodDays), Some(&1.0));
 }
 
 #[test]
@@ -160,9 +160,10 @@ fn act365l_carry_and_theta_cross_coupon_denominators() {
     );
     assert!((context.computed[&MetricId::CouponIncome] - 2.5).abs() < 1e-12);
     assert!((context.computed[&MetricId::PullToPar] - (-1.242160508628832)).abs() < 1e-10);
-    assert_eq!(
-        context.computed[&MetricId::CarryDecompositionDegenerate],
-        0.0
+    assert!(
+        !context
+            .computed
+            .contains_key(&MetricId::CarryDecompositionDegenerate)
     );
     let theta = finstack_quant_valuations_core::metrics::sensitivities::theta::GenericThetaAny
         .calculate(&mut context)
@@ -335,11 +336,10 @@ fn test_missing_ytm_leaves_pull_to_par_and_roll_down_unavailable() {
     assert_eq!(context.computed.get(&MetricId::RollDown), None);
 }
 
-/// When `Ytm` is absent the pull-to-par / roll-down split cannot be formed.
-/// That degeneracy must be surfaced via `CarryDecompositionDegenerate`,
-/// leaving `PullToPar` and `RollDown` unavailable rather than zeroing pull.
+/// When `Ytm` is absent the pull-to-par / roll-down split cannot be formed;
+/// leave `PullToPar` and `RollDown` unavailable without emitting a degenerate flag (Rec 13 Cl. 7).
 #[test]
-fn test_missing_ytm_flags_decomposition_as_degenerate() {
+fn test_missing_ytm_leaves_split_components_unavailable() {
     let as_of = date!(2025 - 01 - 15);
     let bond = zero_coupon_bond();
     let market = MarketContext::new()
@@ -351,22 +351,19 @@ fn test_missing_ytm_flags_decomposition_as_degenerate() {
         .calculate(&mut context)
         .expect("carry decomposition should calculate without YTM");
 
-    // Degeneracy flag must be raised and split components left unavailable.
     assert_eq!(
         context
             .computed
             .get(&MetricId::CarryDecompositionDegenerate),
-        Some(&1.0),
-        "missing YTM must flag the carry decomposition as degenerate"
+        None
     );
     assert_eq!(context.computed.get(&MetricId::PullToPar), None);
     assert_eq!(context.computed.get(&MetricId::RollDown), None);
 }
 
-/// When `Ytm` IS available the split is well-defined and the diagnostic
-/// must report `0.0` (not degenerate).
+/// When `Ytm` IS available the split components are populated without emitting a degenerate flag.
 #[test]
-fn test_present_ytm_marks_decomposition_non_degenerate() {
+fn test_present_ytm_populates_split_without_degenerate_flag() {
     let as_of = date!(2025 - 01 - 15);
     let bond = zero_coupon_bond();
     let market = MarketContext::new()
@@ -386,9 +383,10 @@ fn test_present_ytm_marks_decomposition_non_degenerate() {
         context
             .computed
             .get(&MetricId::CarryDecompositionDegenerate),
-        Some(&0.0),
-        "a well-defined split must not be flagged degenerate"
+        None
     );
+    assert!(context.computed.contains_key(&MetricId::PullToPar));
+    assert!(context.computed.contains_key(&MetricId::RollDown));
 }
 
 #[test]

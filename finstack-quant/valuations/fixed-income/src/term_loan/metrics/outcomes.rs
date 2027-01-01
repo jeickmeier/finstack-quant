@@ -33,6 +33,7 @@ impl MetricCalculator for OutcomeCalculator {
         } else {
             outcomes(context)?
         };
+        let mut requested = None;
         for (id, value) in [
             (MetricId::CallProbability, Some(outcomes.call)),
             (MetricId::DefaultProbability, Some(outcomes.default)),
@@ -41,10 +42,14 @@ impl MetricCalculator for OutcomeCalculator {
             (MetricId::ExpectedLife, Some(outcomes.life)),
         ] {
             if let Some(value) = value {
-                context.computed.insert(id, value);
+                if id == self.0 {
+                    requested = Some(value);
+                } else {
+                    context.insert_computed(id, value)?;
+                }
             }
         }
-        context.computed.get(&self.0).copied().ok_or_else(|| {
+        requested.ok_or_else(|| {
             Error::Validation(format!(
                 "{} is unavailable because the borrower never calls the loan",
                 self.0

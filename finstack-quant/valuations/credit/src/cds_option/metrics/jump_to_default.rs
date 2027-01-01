@@ -49,7 +49,7 @@ impl MetricCalculator for JumpToDefaultCalculator {
         let base = exercise.reprice(option, &cds, &context.curves, as_of)?;
         if !option.underlying_is_index {
             if option.knockout || option.option_type != OptionType::Call {
-                return Ok(base.scale(-1.0)?.publish(context, &MetricId::JumpToDefault));
+                return base.scale(-1.0)?.publish(context, &MetricId::JumpToDefault);
             }
             let settlement = option.exercise_settlement_date.unwrap_or(option.expiry);
             let df = context
@@ -57,9 +57,9 @@ impl MetricCalculator for JumpToDefaultCalculator {
                 .get_discount(&option.discount_curve_id)?
                 .df_between_dates(as_of, settlement)?;
             let value = (1.0 - option.recovery_rate) * option.notional.amount() * df;
-            return Ok(Estimate::new(value, 8.0 * f64::EPSILON * value.abs())?
+            return Estimate::new(value, 8.0 * f64::EPSILON * value.abs())?
                 .difference(base, 1.0)?
-                .publish(context, &MetricId::JumpToDefault));
+                .publish(context, &MetricId::JumpToDefault);
         }
         let names = option.num_constituents.ok_or_else(|| {
             Error::Validation(format!(
@@ -86,8 +86,8 @@ impl MetricCalculator for JumpToDefaultCalculator {
             &context.curves,
             as_of,
         )?;
-        Ok(after
+        after
             .difference(base, 1.0)?
-            .publish(context, &MetricId::JumpToDefault))
+            .publish(context, &MetricId::JumpToDefault)
     }
 }

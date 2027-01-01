@@ -118,6 +118,10 @@ pub(super) fn collect_quanto_inputs(
                 model_time: t,
                 strike: atm_fwd_fx,
                 forward: atm_fwd_fx,
+                extrapolation: inst
+                    .instrument_pricing_overrides
+                    .model_config
+                    .vol_surface_extrapolation,
             },
         )?
     } else {

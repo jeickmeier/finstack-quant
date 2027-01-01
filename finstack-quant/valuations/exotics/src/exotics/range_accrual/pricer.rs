@@ -127,6 +127,10 @@ fn quanto_yield(
         model_time: t,
         strike: fx_forward,
         forward: fx_forward,
+        extrapolation: inst
+            .instrument_pricing_overrides
+            .model_config
+            .vol_surface_extrapolation,
     })?;
     Ok(quanto.correlation * sigma * sigma_fx)
 }

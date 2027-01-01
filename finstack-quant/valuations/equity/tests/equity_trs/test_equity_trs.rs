@@ -135,6 +135,8 @@ fn completed_period_remains_valued_until_lagged_payment_date() {
         .financing_leg(FinancingLegSpec::new(
             "USD-OIS",
             "USD-SOFR-3M",
+            "USD-SOFR-3M",
+            2,
             Decimal::ZERO,
             DayCount::Act360,
             finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,

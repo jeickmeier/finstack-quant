@@ -78,6 +78,8 @@ use rust_decimal::Decimal;
 ///     .financing_leg(FinancingLegSpec::new(
 ///         "USD-OIS",
 ///         "USD-SOFR-3M",
+///         "USD-SOFR-3M",
+///         2,
 ///         Decimal::from(35),
 ///         DayCount::Act360,
 ///         finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
@@ -248,6 +250,8 @@ impl FiIndexTotalReturnSwap {
         let financing = FinancingLegSpec::new(
             "USD-OIS",
             "USD-SOFR-3M",
+            "USD-SOFR-3M",
+            2,
             Decimal::from(100),
             DayCount::Act360,
             finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
@@ -308,6 +312,7 @@ impl FiIndexTotalReturnSwap {
             self.notional,
             market,
             as_of,
+            finstack_quant_valuations_core::instruments::Instrument::includes_valuation_date_cashflows(self),
         )
     }
 
@@ -328,6 +333,7 @@ impl FiIndexTotalReturnSwap {
             self.notional,
             market,
             as_of,
+            finstack_quant_valuations_core::instruments::Instrument::includes_valuation_date_cashflows(self),
         )
     }
 }

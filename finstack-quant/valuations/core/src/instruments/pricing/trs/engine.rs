@@ -136,21 +136,8 @@ pub(super) fn financing_period_projection(
             Err(FinancingLegSpec::simple_average_unsupported("TRS"))
         }
         FloatingLegCompounding::Simple => {
-            let index_id = financing.forward_curve_id.as_str();
-            // Fix the benchmark's contractual lag before the period so its
-            // spot-starting deposit begins on the period start.
-            // TODO(VALUATIONS-FRAMEWORK-06/16): `FinancingLegSpec` carries no explicit
-            // `index_id` or `reset_lag_days` yet; preserve unregistered curve-id behavior
-            // here so `ConventionRegistry::term_reset_lag_days` stays strict.
-            let reset_lag = match crate::market::conventions::ConventionRegistry::try_global()?
-                .term_reset_lag_days(&finstack_quant_core::types::IndexId::new(index_id))
-            {
-                Ok(lag) => lag,
-                Err(finstack_quant_core::Error::Input(
-                    finstack_quant_core::InputError::NotFound { .. },
-                )) => 0,
-                Err(err) => return Err(err),
-            };
+            let index_id = financing.index_id.as_str();
+            let reset_lag = financing.reset_lag_days;
             let fixing = finstack_quant_cashflows::builder::term_reset_date(
                 index_id,
                 period_start,
@@ -191,7 +178,7 @@ pub(super) fn financing_period_projection(
             )?;
             if collect_fixings && is_projected {
                 projection.fixings.push(ProjectedFixing::new(
-                    financing.forward_curve_id.as_str(),
+                    index_id,
                     fixing,
                     rate,
                     as_of,
@@ -277,18 +264,51 @@ pub(super) fn financing_period_projection(
 /// splicing realized `FIXING:{forward_curve_id}` observations into
 /// in-progress periods. The fixing series is optional here; a missing fixing
 /// errors only when an in-progress period needs it.
+#[inline]
+fn payment_is_eligible(payment_date: Date, as_of: Date, include_today: bool) -> bool {
+    if include_today {
+        payment_date >= as_of
+    } else {
+        payment_date > as_of
+    }
+}
+
+#[inline]
+fn payment_discount_factor(
+    disc: &dyn Discounting,
+    as_of: Date,
+    payment_date: Date,
+) -> finstack_quant_core::Result<f64> {
+    if payment_date == as_of {
+        // Rec 06 Cl. 3: included current cash has factor one and no curve lookup.
+        Ok(1.0)
+    } else {
+        disc.df_between_dates(as_of, payment_date)
+    }
+}
+
+struct FinancingPeriodVisit {
+    currency: Currency,
+    include_today: bool,
+    collect_fixings: bool,
+}
+
 fn for_each_financing_period(
     financing: &FinancingLegSpec,
     schedule: &TrsScheduleSpec,
     market: &MarketContext,
     as_of: Date,
-    currency: Currency,
-    collect_fixings: bool,
+    options: FinancingPeriodVisit,
     mut visit: impl FnMut(Date, FinancingPeriodProjection) -> finstack_quant_core::Result<()>,
 ) -> finstack_quant_core::Result<()> {
+    let FinancingPeriodVisit {
+        currency,
+        include_today,
+        collect_fixings,
+    } = options;
     let fwd = market.get_forward(financing.forward_curve_id.as_str())?;
     let index_id = finstack_quant_core::market_data::fixings::validate_fixing_index_id(
-        financing.forward_curve_id.as_str(),
+        financing.index_id.as_str(),
     )?;
     let fixing_id = fixing_series_id(index_id);
     let fixings = match market.get_series(&fixing_id) {
@@ -306,7 +326,7 @@ fn for_each_financing_period(
             BusinessDayConvention::ModifiedFollowing
         };
     let leg = FinancingLegContext {
-        published_today: market.get_fixing_published(financing.forward_curve_id.as_str(), as_of),
+        published_today: market.get_fixing_published(financing.index_id.as_str(), as_of),
         financing,
         fwd: fwd.as_ref(),
         fixings,
@@ -328,7 +348,7 @@ fn for_each_financing_period(
         let (period_start, period_end) = (window[0], window[1]);
         let payment_date = schedule.payment_date_for(period_end)?;
 
-        if payment_date <= as_of {
+        if !payment_is_eligible(payment_date, as_of, include_today) {
             continue;
         }
 
@@ -385,6 +405,8 @@ pub struct TotalReturnLegParams<'a> {
     pub notional: Money,
     /// Discount curve identifier.
     pub discount_curve_id: &'a str,
+    /// Whether payments due exactly on `as_of` are included at discount factor `1.0`.
+    pub include_today: bool,
 }
 
 /// Trait for underlying-specific total return models.
@@ -475,7 +497,7 @@ impl TrsEngine {
         let currency = params.notional.currency();
         let mut pv = NeumaierAccumulator::new();
         for_each_total_return_period(params, market, as_of, model, |date, payment| {
-            pv.add(payment * disc.as_ref().df_between_dates(as_of, date)?)
+            pv.add(payment * payment_discount_factor(disc.as_ref(), as_of, date)?)
         })?;
         Money::new(pv.get_total()?, currency)
     }
@@ -527,8 +549,9 @@ impl TrsEngine {
     /// * `schedule` — Schedule specification for payment periods
     /// * `notional` — Notional amount for the leg
     /// * `market` — Market context containing curves and market data
-    /// * `as_of` — Valuation date; financing cashflows on or before this date
-    ///   are excluded from the present value
+    /// * `as_of` — Valuation date.
+    /// * `include_today` — Whether payments due exactly on `as_of` are included
+    ///   at discount factor `1.0` without curve lookup.
     ///
     /// # Returns
     /// Present value of the financing leg in the instrument's currency.
@@ -538,6 +561,7 @@ impl TrsEngine {
         notional: Money,
         market: &MarketContext,
         as_of: Date,
+        include_today: bool,
     ) -> finstack_quant_core::Result<Money> {
         let spread_decimal = financing_spread_decimal(financing)?;
         let disc = market.get_discount(financing.discount_curve_id.as_str())?;
@@ -548,12 +572,15 @@ impl TrsEngine {
             schedule,
             market,
             as_of,
-            currency,
-            false,
+            FinancingPeriodVisit {
+                currency,
+                include_today,
+                collect_fixings: false,
+            },
             |payment_date, projected| {
                 let amount = projected.unsigned_coupon(notional.amount(), spread_decimal);
                 // A completed accrual remains in PV until its lagged payment date.
-                pv.add(amount * disc.as_ref().df_between_dates(as_of, payment_date)?)
+                pv.add(amount * payment_discount_factor(disc.as_ref(), as_of, payment_date)?)
             },
         )?;
         Money::new(pv.get_total()?, currency)
@@ -568,11 +595,12 @@ impl TrsEngine {
     /// * `schedule` — Payment periods, calendar and payment lag.
     /// * `notional` — Currency amount the coupons accrue on.
     /// * `market` — Must contain `financing.forward_curve_id`; in-progress
-    ///   periods also read realized `FIXING:{forward_curve_id}` observations.
-    /// * `as_of` — Valuation date; periods paid on or before it are excluded.
+    ///   periods also read realized `FIXING:{index_id}` observations.
+    /// * `as_of` — Valuation date.
+    /// * `include_today` — Whether payments due exactly on `as_of` are included.
     ///
     /// # Returns
-    /// The `(payment_date, amount)` flows and the `FIXING:{forward_curve_id}`
+    /// The `(payment_date, amount)` flows and the `FIXING:{index_id}`
     /// observations projected at `as_of`: each future term reset for `simple`
     /// legs, each overnight observation for compounded legs.
     pub fn cashflows_financing_leg_with_fixings(
@@ -581,6 +609,7 @@ impl TrsEngine {
         notional: Money,
         market: &MarketContext,
         as_of: Date,
+        include_today: bool,
     ) -> finstack_quant_core::Result<FinancingLegFlows> {
         let spread_decimal = financing_spread_decimal(financing)?;
         let currency = notional.currency();
@@ -591,8 +620,11 @@ impl TrsEngine {
             schedule,
             market,
             as_of,
-            currency,
-            true,
+            FinancingPeriodVisit {
+                currency,
+                include_today,
+                collect_fixings: true,
+            },
             |payment_date, projected| {
                 let payment = projected.unsigned_coupon(notional.amount(), spread_decimal);
                 // A completed accrual remains in PV until its lagged payment date.
@@ -635,6 +667,7 @@ impl TrsEngine {
     ) -> finstack_quant_core::Result<FinancingLegFlows> {
         let schedule = params.schedule;
         let notional = params.notional;
+        let include_today = params.include_today;
         let sign = side.sign();
         let mut flows = std::collections::BTreeMap::<Date, f64>::new();
         // Net unrounded leg cashflows before applying final Money rounding once.
@@ -649,8 +682,11 @@ impl TrsEngine {
             schedule,
             market,
             as_of,
-            notional.currency(),
-            true,
+            FinancingPeriodVisit {
+                currency: notional.currency(),
+                include_today,
+                collect_fixings: true,
+            },
             |payment_date, projected| {
                 let payment = projected.unsigned_coupon(notional.amount(), spread_decimal);
                 *flows.entry(payment_date).or_default() -= sign * payment;
@@ -680,8 +716,11 @@ impl TrsEngine {
     ///   period's accrual fraction.
     /// * `notional` — Scale of the annuity (currency amount, not percent of par).
     /// * `market` — Must contain `financing.discount_curve_id`.
-    /// * `as_of` — Valuation date; periods paid on or before this date are
-    ///   excluded.
+    /// * `as_of` — Valuation date.
+    /// * `include_today` — Whether payments due exactly on `as_of` are included
+    ///   at discount factor `1.0` without curve lookup.
+    /// * `annuity` — Financing annuity from [`Self::financing_annuity`]
+    ///   (currency amount per unit of spread).
     ///
     /// # Returns
     /// Financing annuity (sum of discounted contractual accrual fractions × notional).
@@ -696,6 +735,7 @@ impl TrsEngine {
         notional: Money,
         market: &MarketContext,
         as_of: Date,
+        include_today: bool,
     ) -> finstack_quant_core::Result<f64> {
         let disc = market.get_discount(financing.discount_curve_id.as_str())?;
         let accrual_dates = schedule.accrual_dates()?;
@@ -703,7 +743,7 @@ impl TrsEngine {
         for window in accrual_dates.windows(2) {
             let (period_start, period_end) = (window[0], window[1]);
             let payment_date = schedule.payment_date_for(period_end)?;
-            if payment_date <= as_of {
+            if !payment_is_eligible(payment_date, as_of, include_today) {
                 continue;
             }
             let ctx = DayCountContext {
@@ -715,7 +755,7 @@ impl TrsEngine {
             let yf = financing
                 .day_count
                 .year_fraction(period_start, period_end, ctx)?;
-            let df = disc.as_ref().df_between_dates(as_of, payment_date)?;
+            let df = payment_discount_factor(disc.as_ref(), as_of, payment_date)?;
             annuity.add(df * yf)?;
         }
 
@@ -734,6 +774,7 @@ impl TrsEngine {
         notional: Money,
         market: &MarketContext,
         as_of: Date,
+        include_today: bool,
     ) -> finstack_quant_core::Result<f64> {
         let disc = market.get_discount(financing.discount_curve_id.as_str())?;
         let mut total_pv = NeumaierAccumulator::new();
@@ -742,11 +783,14 @@ impl TrsEngine {
             schedule,
             market,
             as_of,
-            notional.currency(),
-            false,
+            FinancingPeriodVisit {
+                currency: notional.currency(),
+                include_today,
+                collect_fixings: false,
+            },
             |payment_date, projected| {
                 let payment = projected.unsigned_coupon(notional.amount(), 0.0);
-                let df = disc.as_ref().df_between_dates(as_of, payment_date)?;
+                let df = payment_discount_factor(disc.as_ref(), as_of, payment_date)?;
                 total_pv.add(payment * df)?;
                 Ok(())
             },
@@ -798,7 +842,7 @@ impl TrsEngine {
         annuity: f64,
     ) -> finstack_quant_core::Result<f64> {
         let float_pv_hint =
-            Self::pv_financing_float_only(financing, schedule, notional, market, as_of);
+            Self::pv_financing_float_only(financing, schedule, notional, market, as_of, false);
         let scale = match &float_pv_hint {
             Ok(float_pv) => (total_return_pv.amount().abs() + float_pv.abs())
                 .max(notional.amount().abs())
@@ -874,7 +918,9 @@ fn for_each_total_return_period(
         let payment_date = params.schedule.payment_date_for(period_end)?;
 
         // Two boundaries moved to one reset date hold no return.
-        if payment_date <= as_of || period_start == period_end {
+        if !payment_is_eligible(payment_date, as_of, params.include_today)
+            || period_start == period_end
+        {
             continue;
         }
 

@@ -1058,9 +1058,10 @@ pub struct CashflowExportTerms {
     pub reporting_currency: Option<Currency>,
     /// Pool paydown state per payment date for prepaying pools.
     pub pool_states: Option<HashMap<Date, CashflowPoolState>>,
-    /// Inflation index ratio per flow date for index-linked flows; a date
-    /// without a ratio exports an empty cell.
-    pub index_ratios: Option<HashMap<Date, f64>>,
+    /// Row-aligned inflation index ratio for each exported flow (same length as
+    /// `schedule.get_flows()`). Distinguishes same-day raw coupon ratios from
+    /// floored principal ratios; `None` entries export an empty cell.
+    pub index_ratios: Option<Vec<Option<f64>>>,
 }
 
 impl CashflowExportTerms {
@@ -1183,6 +1184,15 @@ fn envelope_for_priced(
             "{instrument_id}: native discount assignments must match the source row count"
         )));
     }
+    if terms
+        .index_ratios
+        .as_ref()
+        .is_some_and(|ratios| ratios.len() != schedule.get_flows().len())
+    {
+        return Err(Error::Validation(format!(
+            "{instrument_id}: index ratios must match the source row count"
+        )));
+    }
     let mut rows = Vec::with_capacity(schedule.get_flows().len());
     let balances = closing_balances(&schedule)?;
     let mut reporting_values = Vec::with_capacity(schedule.get_flows().len());
@@ -1268,7 +1278,7 @@ fn envelope_for_priced(
         let inflation_index_ratio = terms
             .index_ratios
             .as_ref()
-            .and_then(|ratios| ratios.get(&flow.get_date()).copied());
+            .and_then(|ratios| ratios.get(row_index).copied().flatten());
 
         rows.push(CashflowRow {
             date: flow.get_date(),

@@ -204,14 +204,20 @@ impl InflationSwap {
                 "InflationSwap requires explicit reference interpolation".into(),
             )
         })?;
+        // Rec 17 Cl. 3: honor explicit caller/request knowledge cutoff when
+        // supplied; otherwise stay on the immutable snapshot cutoff without
+        // conflating valuation date with publication knowledge date.
         let index = curves.get_inflation_index(self.inflation_index_id.as_str())?;
+        let knowledge_date = curves
+            .get_fixings_known_through()
+            .unwrap_or_else(|| index.knowledge_date());
         Ok(
             finstack_quant_valuations_core::instruments::pricing::inflation::resolve_reference_inflation(
                 curves,
                 self.inflation_index_id.as_str(),
                 &self.inflation_series,
                 date,
-                index.knowledge_date(),
+                knowledge_date,
                 lag,
                 interpolation,
             )?

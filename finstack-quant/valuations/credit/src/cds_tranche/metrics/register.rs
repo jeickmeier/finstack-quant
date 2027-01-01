@@ -50,7 +50,7 @@ impl MetricCalculator for Correlation01Calculator {
             &context.curves,
             context.as_of,
         )?;
-        Ok(risk.publish(context, &MetricId::Correlation01))
+        risk.publish(context, &MetricId::Correlation01)
     }
 }
 
@@ -65,10 +65,10 @@ impl MetricCalculator for BucketedCorrelation01Calculator {
         let total = Estimate::sum(buckets.iter().map(|(_, _, v)| *v))?;
         for (curve, strike, risk) in buckets {
             let key = MetricId::composite(&MetricId::BucketedCorrelation01, &[&curve, &strike]);
-            let value = risk.publish(context, &key);
-            context.computed.insert(key, value);
+            let value = risk.publish(context, &key)?;
+            context.insert_computed(key, value)?;
         }
-        Ok(total.publish(context, &MetricId::BucketedCorrelation01))
+        total.publish(context, &MetricId::BucketedCorrelation01)
     }
 }
 
@@ -98,7 +98,7 @@ impl MetricCalculator for ExpectedLossCalculator {
                 (value, bound)
             };
         let risk = Estimate::bounded(value, allowance.min(value), allowance)?;
-        Ok(risk.publish(context, &MetricId::ExpectedLoss))
+        risk.publish(context, &MetricId::ExpectedLoss)
     }
 }
 
@@ -118,7 +118,7 @@ impl MetricCalculator for JumpToDefaultCalculator {
             context.as_of,
             context.ext(),
         )?;
-        Ok(jumps.publish(context, &MetricId::JumpToDefault))
+        jumps.publish(context, &MetricId::JumpToDefault)
     }
 }
 
@@ -136,7 +136,7 @@ impl MetricCalculator for DefaultPayoutCalculator {
             &context.curves,
             context.as_of,
         )?;
-        Ok(payouts.publish(context, &MetricId::DefaultPayout))
+        payouts.publish(context, &MetricId::DefaultPayout)
     }
 }
 
@@ -154,7 +154,7 @@ impl MetricCalculator for ParSpreadCalculator {
             &context.curves,
             context.as_of,
         )?;
-        Ok(risk.publish(context, &MetricId::ParSpread))
+        risk.publish(context, &MetricId::ParSpread)
     }
 }
 
@@ -175,6 +175,6 @@ impl MetricCalculator for RiskyPv01Calculator {
             &context.curves,
             context.as_of,
         )?;
-        Ok(risk.publish(context, &MetricId::RiskyPv01))
+        risk.publish(context, &MetricId::RiskyPv01)
     }
 }

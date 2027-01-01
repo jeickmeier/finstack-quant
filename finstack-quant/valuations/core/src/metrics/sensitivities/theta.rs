@@ -105,8 +105,9 @@ pub fn theta_period(context: &crate::metrics::MetricContext) -> Tenor {
 
 /// Calculate the rolled forward date for theta calculation.
 ///
-/// Advances the base date by the specified period, but caps at the expiry date if the
-/// instrument expires before the period ends.
+/// Advances the base date by the specified period without silently clamping
+/// past `expiry_date` (Rec 13 Cl. 1). Callers requiring an explicit expiry
+/// bound (such as pre-delivery futures or TBAs) enforce it themselves.
 ///
 /// Notes:
 /// - Day and week tenors are fixed day increments.
@@ -115,10 +116,11 @@ pub fn theta_period(context: &crate::metrics::MetricContext) -> Tenor {
 /// # Arguments
 /// * `base_date` - Starting valuation date
 /// * `period` - Theta horizon (`metric_pricing_overrides.theta_period`), e.g. 1D, 1W, 1M
-/// * `expiry_date` - Optional instrument expiry date
+/// * `_expiry_date` - Optional instrument expiry or termination date (retained
+///   in the signature for callers; never used to silently clamp the horizon)
 ///
 /// # Returns
-/// The rolled forward date, capped at expiry if applicable
+/// The unadjusted rolled forward date.
 ///
 /// # Calendar vs. Day Rolling
 ///
@@ -131,20 +133,19 @@ pub fn theta_period(context: &crate::metrics::MetricContext) -> Tenor {
 ///
 /// # Errors
 ///
-/// Returns an error when a month or year count cannot be represented for
-/// date arithmetic.
+/// Returns an error when date arithmetic fails or the period does not advance
+/// strictly past `base_date`.
 pub fn calculate_theta_date(
     base_date: Date,
     period: Tenor,
-    expiry_date: Option<Date>,
+    _expiry_date: Option<Date>,
 ) -> Result<Date> {
     let rolled_date = period.add_to_date(base_date, None, BusinessDayConvention::Unadjusted)?;
 
-    // Cap at expiry if instrument expires before the rolled date
-    if let Some(expiry) = expiry_date
-        && rolled_date > expiry
-    {
-        return Ok(expiry);
+    if rolled_date <= base_date {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "theta horizon '{period}' must advance strictly past base date {base_date}, got {rolled_date}"
+        )));
     }
 
     Ok(rolled_date)
@@ -270,6 +271,20 @@ fn compute_theta_breakdown(context: &mut crate::metrics::MetricContext) -> Resul
     let base_currency = context.base_value.currency();
 
     let horizon_days = (rolled_date - context.as_of).whole_days();
+    if expiry_date.is_some_and(|expiry| {
+        context.as_of > expiry
+            || (context.as_of == expiry && !context.instrument.includes_valuation_date_cashflows())
+    }) {
+        // Past last economic payment/termination with no remaining same-day claim:
+        // opening PV, closing PV, and period cash are all zero while preserving the
+        // requested unclamped horizon length (Rec 13 Cl. 1).
+        return Ok(ThetaBreakdown {
+            total: 0.0,
+            carry: 0.0,
+            roll_down: 0.0,
+            horizon_days: horizon_days as f64,
+        });
+    }
     // Coupon fixings the roll crosses are projected from the pre-roll schedule
     // and written into the market before its curves condition onto `rolled_date`.
     let rolled_market = context
@@ -308,19 +323,18 @@ fn compute_theta_breakdown(context: &mut crate::metrics::MetricContext) -> Resul
     })
 }
 
-fn store_theta_breakdown(context: &mut crate::metrics::MetricContext, breakdown: ThetaBreakdown) {
-    context
-        .computed
-        .insert(crate::metrics::MetricId::ThetaCarry, breakdown.carry);
-    context
-        .computed
-        .insert(crate::metrics::MetricId::ThetaRollDown, breakdown.roll_down);
+fn store_theta_breakdown(
+    context: &mut crate::metrics::MetricContext,
+    breakdown: ThetaBreakdown,
+) -> Result<()> {
+    context.insert_computed(crate::metrics::MetricId::ThetaCarry, breakdown.carry)?;
+    context.insert_computed(crate::metrics::MetricId::ThetaRollDown, breakdown.roll_down)?;
     // Stamp the realized horizon so consumers rescaling these period totals
     // (e.g. P&L attribution) can normalize instead of assuming 1 day.
-    context.computed.insert(
+    context.insert_computed(
         crate::metrics::MetricId::ThetaPeriodDays,
         breakdown.horizon_days,
-    );
+    )
 }
 
 /// Universal theta calculator that works with any instrument via the Instrument trait.
@@ -341,7 +355,7 @@ pub struct GenericThetaAny;
 impl crate::metrics::MetricCalculator for GenericThetaAny {
     fn calculate(&self, context: &mut crate::metrics::MetricContext) -> Result<f64> {
         let breakdown = compute_theta_breakdown(context)?;
-        store_theta_breakdown(context, breakdown);
+        store_theta_breakdown(context, breakdown)?;
         Ok(breakdown.total)
     }
 }
@@ -389,12 +403,14 @@ mod tests {
     }
 
     #[test]
-    fn calculate_theta_date_with_expiry_cap() {
+    fn calculate_theta_date_does_not_clamp_past_expiry() {
         let base = test_date();
         let expiry = Date::from_calendar_date(2025, Month::January, 5).expect("expiry date");
 
-        let rolled = calculate_theta_date(base, tenor("1W"), Some(expiry)).expect("roll 1W");
-        assert_eq!(rolled, expiry);
+        let rolled = calculate_theta_date(base, tenor("1W"), Some(expiry))
+            .expect("rolled_date > expiry must not be silently clamped");
+        let expected = Date::from_calendar_date(2025, Month::January, 8).expect("expected date");
+        assert_eq!(rolled, expected);
     }
 
     #[test]
@@ -421,8 +437,12 @@ mod tests {
         let base = Date::from_calendar_date(2025, Month::February, 1).expect("base date");
         let expiry = test_date();
 
-        let rolled = calculate_theta_date(base, tenor("1D"), Some(expiry)).expect("roll 1D");
-        assert_eq!(rolled, expiry);
+        let rolled = calculate_theta_date(base, tenor("1D"), Some(expiry))
+            .expect("base past expiry rolls forward without clamping backwards");
+        assert_eq!(
+            rolled,
+            Date::from_calendar_date(2025, Month::February, 2).expect("expected date")
+        );
     }
 
     #[test]
@@ -443,7 +463,7 @@ mod tests {
     }
 
     #[test]
-    fn theta_workflow_short_dated_expiry_capped() {
+    fn theta_workflow_short_dated_expiry_rolls_without_clamp() {
         let base = test_date();
         let expiry = Date::from_calendar_date(2025, Month::January, 6).expect("expiry date");
 
@@ -454,6 +474,9 @@ mod tests {
         );
 
         let theta_date_1w = calculate_theta_date(base, tenor("1W"), Some(expiry)).expect("roll 1W");
-        assert_eq!(theta_date_1w, expiry);
+        assert_eq!(
+            theta_date_1w,
+            Date::from_calendar_date(2025, Month::January, 8).expect("expected date")
+        );
     }
 }

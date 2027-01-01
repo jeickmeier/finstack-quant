@@ -179,6 +179,8 @@ pub struct FxVolatilityRequest<'a> {
     pub forward: f64,
     /// Relative error limit in (0,1) for the smaller forward-delta tail when inverting smile pillars.
     pub delta_rel_tol: f64,
+    /// Boundary policy applied when `(expiry, strike)` or `(expiry, delta)` falls outside the surface grid.
+    pub extrapolation: VolSurfaceExtrapolation,
 }
 
 fn resolve_clocked_fx_sigma(
@@ -227,7 +229,7 @@ fn fx_sigma(source: &VolSource, request: &FxVolatilityRequest<'_>, expiry: f64) 
         }
     };
     let quote = source
-        .quote(point, VolBoundary::Flat)?
+        .quote(point, vol_boundary(request.extrapolation))?
         .require_convention(VolatilityConvention::Lognormal)?;
     validate_sigma(quote.sigma)
 }
@@ -597,6 +599,7 @@ mod tests {
                 model_time: 0.082_191_780_821_917_8,
                 strike: 1.10,
                 forward: 1.10,
+                extrapolation: VolSurfaceExtrapolation::Error,
             })
             .is_err()
         );
@@ -621,6 +624,7 @@ mod tests {
                 model_time: 0.082_191_780_821_917_8,
                 strike: 1.10,
                 forward: 1.10,
+                extrapolation: VolSurfaceExtrapolation::Error,
             })
             .is_err()
         );
@@ -655,6 +659,7 @@ mod tests {
                 model_time: 0.082_191_780_821_917_8,
                 strike: 1.10,
                 forward: 1.10,
+                extrapolation: VolSurfaceExtrapolation::Error,
             })
             .is_err()
         );
@@ -682,6 +687,7 @@ mod tests {
             model_time,
             strike: 1.10,
             forward: 1.10,
+            extrapolation: VolSurfaceExtrapolation::Error,
         })
         .expect("bridged sigma");
         // Equal 30-day variance at 20% ACT/365F, quoted as ACT/360 volatility.
@@ -706,6 +712,7 @@ mod tests {
             model_time,
             strike: 1.10,
             forward: 1.10,
+            extrapolation: VolSurfaceExtrapolation::Error,
         })
         .expect("scalar override must not inspect unused FxDeltaVolSurface");
         assert_eq!(overridden, 0.18);
@@ -745,6 +752,7 @@ mod tests {
             model_time,
             strike: 1.10,
             forward: 1.10,
+            extrapolation: VolSurfaceExtrapolation::Error,
         })
         .expect_err("clock reference_date mismatch must fail");
         assert!(err.to_string().contains("reference_date"));
@@ -773,10 +781,62 @@ mod tests {
             model_time,
             strike: 1.10,
             forward: 1.10,
+            extrapolation: VolSurfaceExtrapolation::Error,
         })
         .expect("variance-bridged surface vol");
         // Equal 30-day variance at 20% ACT/365F, quoted as ACT/360 volatility.
         let expected = 0.198_625_413_264_568_3;
         assert!((bridged - expected).abs() < 1e-12);
+    }
+
+    #[test]
+    fn fx_sigma_honors_explicit_extrapolation_policy() {
+        let as_of = date!(2025 - 01 - 02);
+        let expiry = date!(2025 - 02 - 01); // 30 days
+        let pair = CurrencyPair::new(Currency::USD, Currency::EUR).expect("pair");
+        let surface = VolSurface::builder("EURUSD-BOUND")
+            .expiries(&[0.5, 1.0])
+            .secondary_values(&[1.05, 1.15])
+            .secondary_axis(VolSurfaceAxis::Strike)
+            .quote_type(VolQuoteType::BlackLognormal)
+            .interpolation_mode(VolInterpolationMode::Vol)
+            .row(&[0.18, 0.22])
+            .row(&[0.19, 0.23])
+            .build()
+            .expect("surface");
+        let market = MarketContext::new().insert_surface(surface);
+
+        assert!(
+            resolve_fx_sigma(FxVolatilityRequest {
+                delta_rel_tol: 1e-3,
+                overrides: &MarketQuoteOverrides::default(),
+                curves: &market,
+                vol_surface_id: "EURUSD-BOUND",
+                pair,
+                as_of,
+                expiry,
+                model_time: 0.25, // below min expiry 0.5
+                strike: 1.10,
+                forward: 1.10,
+                extrapolation: VolSurfaceExtrapolation::Error,
+            })
+            .is_err(),
+            "Error extrapolation must reject out-of-range expiry"
+        );
+        let clamped = resolve_fx_sigma(FxVolatilityRequest {
+            delta_rel_tol: 1e-3,
+            overrides: &MarketQuoteOverrides::default(),
+            curves: &market,
+            vol_surface_id: "EURUSD-BOUND",
+            pair,
+            as_of,
+            expiry,
+            model_time: 0.25,
+            strike: 1.10,
+            forward: 1.10,
+            extrapolation: VolSurfaceExtrapolation::Clamp,
+        })
+        .expect("Clamp extrapolation must accept out-of-range expiry");
+        assert!((clamped - 0.20).abs() < 1e-12);
     }
 }

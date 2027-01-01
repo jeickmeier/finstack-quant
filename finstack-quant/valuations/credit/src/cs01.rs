@@ -234,10 +234,10 @@ where
                     reval,
                 )?
             };
-            context.computed.insert(
+            context.insert_computed(
                 MetricId::composite(&MetricId::Cs01, &[prepared.hazard_id.as_str()]),
                 cs01,
-            );
+            )?;
             Ok(cs01)
         })
     }

@@ -197,7 +197,7 @@ impl InflationCurveTarget {
         let mut final_month = None;
         for date in reference_dates {
             for month in finstack_quant_valuations_core::instruments::pricing::inflation::projected_reference_months(
-                &index, date, lag, conventions.interpolation,
+                &index, date, base_date, lag, conventions.interpolation,
             )? {
                 if month < self.params.source_base_date {
                     return Err(finstack_quant_core::Error::Validation(format!(

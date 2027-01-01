@@ -570,6 +570,10 @@ mod delegation_tests {
         let mut put = build_option(date!(2026 - 01 - 01));
         put.option_type = OptionType::Put;
         put.strike = 0.30;
+        put.instrument_pricing_overrides
+            .model_config
+            .vol_surface_extrapolation =
+            finstack_quant_valuations_core::instruments::pricing_overrides::VolSurfaceExtrapolation::Clamp;
         let market = build_market(as_of);
         let quote = compute_greeks(&put, &market, as_of).unwrap();
         put.delta_convention = FxDeltaConvention::new(Currency::EUR);

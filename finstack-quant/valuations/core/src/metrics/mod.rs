@@ -102,5 +102,3 @@ pub use finite_difference::{
     scaled_central_diff_by_width, sensitivity_central_diff, unequal_three_node_curvature,
     unequal_three_node_derivative, volatility_override,
 };
-#[doc(hidden)]
-pub use sensitivities::fd_greeks::bump::clone_with_crn_seed_if_supported;

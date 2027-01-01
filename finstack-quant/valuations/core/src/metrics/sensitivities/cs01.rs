@@ -1382,10 +1382,10 @@ impl GenericParallelCs01 {
             let request = Cs01Request::generic(bump_bp, discount_id);
             let cs01 =
                 compute_parallel_cs01_with_context_raw(context, &hazard_id, &request, &mut reval)?;
-            context.computed.insert(
+            context.insert_computed(
                 MetricId::composite(&MetricId::Cs01, &[hazard_id.as_str()]),
                 cs01,
-            );
+            )?;
             total.add(cs01)?;
         }
 

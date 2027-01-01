@@ -80,7 +80,7 @@ pub use credit_rates::{
     PSA_RAMP_MONTHS, PSA_TERMINAL_CPR, SDA_PEAK_CDR, abs_to_smm, annual_to_monthly,
     monthly_to_annual,
 };
-pub use date_generation::{IcmaGrid, icma_coupon_period, icma_grid_from_dates, icma_year_fraction};
+pub use date_generation::{IcmaGrid, icma_coupon_period, icma_year_fraction};
 pub(crate) use emission::{
     GENERATED_PRINCIPAL_SCALE, ProjectedFeeSegment, ProjectedPeriodRate, generated_principal,
     post_modelled_principal,

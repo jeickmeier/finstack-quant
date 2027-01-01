@@ -335,7 +335,7 @@ fn analytical_pricer_handles_zero_vol_knock_in_rebate_end_to_end() {
     let as_of = Date::from_calendar_date(2024, Month::January, 1).expect("valid date");
     let expiry = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
 
-    let option = FxBarrierOption::builder()
+    let mut option = FxBarrierOption::builder()
         .id("FXBAR-ZERO-VOL-UPIN".into())
         .strike(1.10)
         .barrier(1.20)
@@ -357,6 +357,11 @@ fn analytical_pricer_handles_zero_vol_knock_in_rebate_end_to_end() {
         .attributes(finstack_quant_core::types::Attributes::new())
         .build()
         .expect("fx barrier option");
+    option
+        .instrument_pricing_overrides
+        .model_config
+        .vol_surface_extrapolation =
+        finstack_quant_valuations_core::instruments::pricing_overrides::VolSurfaceExtrapolation::Clamp;
 
     let market = MarketContext::new()
         .insert(
@@ -614,7 +619,7 @@ fn mc_barrier_put_honours_option_type() {
     // spot is well below strike => put is deep ITM.
     // barrier=0.80 is far below spot=1.10 => very unlikely to knock out.
     // We use a moderate vol so the MC path stays active.
-    let mc_option = FxBarrierOption::builder()
+    let mut mc_option = FxBarrierOption::builder()
         .id("FXBAR-MC-PUT-BUG".into())
         .strike(1.30)
         .barrier(0.80)
@@ -637,9 +642,14 @@ fn mc_barrier_put_honours_option_type() {
         .attributes(finstack_quant_core::types::Attributes::new())
         .build()
         .expect("mc put option");
+    mc_option
+        .instrument_pricing_overrides
+        .model_config
+        .vol_surface_extrapolation =
+        finstack_quant_valuations_core::instruments::pricing_overrides::VolSurfaceExtrapolation::Clamp;
 
     // Matching continuous-monitoring analytical option.
-    let analytical_option = FxBarrierOption::builder()
+    let mut analytical_option = FxBarrierOption::builder()
         .id("FXBAR-ANAL-PUT-BUG".into())
         .strike(1.30)
         .barrier(0.80)
@@ -660,6 +670,11 @@ fn mc_barrier_put_honours_option_type() {
         .attributes(finstack_quant_core::types::Attributes::new())
         .build()
         .expect("analytical put option");
+    analytical_option
+        .instrument_pricing_overrides
+        .model_config
+        .vol_surface_extrapolation =
+        finstack_quant_valuations_core::instruments::pricing_overrides::VolSurfaceExtrapolation::Clamp;
 
     let market = MarketContext::new()
         .insert(
@@ -791,7 +806,7 @@ fn mc_inputs_pass_domestic_discount_factor_not_year_fraction() {
     let as_of = Date::from_calendar_date(2024, Month::January, 1).expect("valid date");
     let expiry = Date::from_calendar_date(2026, Month::January, 1).expect("valid date");
 
-    let option = FxBarrierOption::builder()
+    let mut option = FxBarrierOption::builder()
         .id("FXBAR-MC-DF".into())
         .strike(1.10)
         .barrier(1.30)
@@ -814,6 +829,11 @@ fn mc_inputs_pass_domestic_discount_factor_not_year_fraction() {
         .attributes(finstack_quant_core::types::Attributes::new())
         .build()
         .expect("fx barrier option");
+    option
+        .instrument_pricing_overrides
+        .model_config
+        .vol_surface_extrapolation =
+        finstack_quant_valuations_core::instruments::pricing_overrides::VolSurfaceExtrapolation::Clamp;
 
     let domestic_df_at_two_years = 0.941_764_533_584_248_7;
     let market = MarketContext::new()

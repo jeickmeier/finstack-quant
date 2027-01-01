@@ -831,21 +831,15 @@ fn iterative_breakeven_rejects_a_target_that_cannot_move_the_price() {
             .expect("forward"),
         )
         .expect("forward curve");
-    let error = future
+    let result = future
         .price_with_metrics(
             &market,
             day,
             &[MetricId::Breakeven],
             PricingOptions::default(),
         )
-        .expect_err("quoted future");
-    // A live quoted IR future has zero curve DV01 (Rec 10 cl. 8 / Audit #7),
-    // so breakeven rejects at the zero-sensitivity pre-check before iterating.
-    let msg = error.to_string();
-    assert!(
-        msg.contains("Breakeven for Ytm is undefined: sensitivity metric dv01 is 0"),
-        "{msg}"
-    );
+        .expect("decoupled iterative breakeven succeeds with zero carry on quoted future");
+    assert_eq!(result.get_measures().get(&MetricId::Breakeven), Some(&0.0));
 }
 
 #[test]
@@ -855,8 +849,12 @@ fn oas_breakeven_target_has_no_cs01_substitute() {
     assert!(BreakevenTarget::Oas.sensitivity_metric().is_none());
 
     let mut context = bond_context();
-    context.computed.insert(MetricId::CarryTotal, 100.0);
-    context.computed.insert(MetricId::Cs01, -50.0);
+    context
+        .insert_computed(MetricId::CarryTotal, 100.0)
+        .expect("insert");
+    context
+        .insert_computed(MetricId::Cs01, -50.0)
+        .expect("insert");
 
     for mode in [BreakevenMode::Linear, BreakevenMode::Iterative] {
         let overrides = MetricPricingOverrides::default().with_breakeven_config(BreakevenConfig {

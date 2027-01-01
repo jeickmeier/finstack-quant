@@ -30,12 +30,14 @@ impl PerName {
     }
 
     /// Store the values under `id::<name>` and return the average.
-    pub(crate) fn publish(self, context: &mut MetricContext, id: &MetricId) -> f64 {
-        context.computed.extend(
-            self.by_name
-                .iter()
-                .map(|(name, value)| (MetricId::composite(id, &[name]), *value)),
-        );
-        self.average
+    pub(crate) fn publish(
+        self,
+        context: &mut MetricContext,
+        id: &MetricId,
+    ) -> finstack_quant_core::Result<f64> {
+        for (name, value) in &self.by_name {
+            context.insert_computed(MetricId::composite(id, &[name]), *value)?;
+        }
+        Ok(self.average)
     }
 }

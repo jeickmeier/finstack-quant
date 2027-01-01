@@ -73,10 +73,10 @@ impl MetricCalculator for DeltaCalculator {
             equity.quantity.unwrap_or(1.0)
         };
 
-        context.computed.insert(
+        context.insert_computed(
             MetricId::composite(&MetricId::Delta, &[equity.ticker.as_str()]),
             delta,
-        );
+        )?;
 
         Ok(delta)
     }

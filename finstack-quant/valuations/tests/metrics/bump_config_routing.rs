@@ -498,7 +498,7 @@ fn quanto_market() -> MarketContext {
 }
 
 fn quanto_option() -> QuantoOption {
-    QuantoOption::builder()
+    let mut option = QuantoOption::builder()
         .id(InstrumentId::new("QUANTO-ROUTING"))
         .underlying_ticker("NKY".to_string())
         .strike(35_000.0)
@@ -520,7 +520,13 @@ fn quanto_option() -> QuantoOption {
         .fx_vol_surface_id_opt(Some(CurveId::new("JPYUSD-VOL")))
         .attributes(Attributes::new())
         .build()
-        .expect("quanto option")
+        .expect("quanto option");
+    option
+        .instrument_pricing_overrides
+        .model_config
+        .vol_surface_extrapolation =
+        finstack_quant_valuations::instruments::pricing_overrides::VolSurfaceExtrapolation::Clamp;
+    option
 }
 
 #[test]

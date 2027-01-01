@@ -578,7 +578,9 @@ mod tests {
             Money::new(100.0, Currency::USD).expect("money"),
             MetricContext::default_config(),
         );
-        context.computed.insert(MetricId::Dv01, 42.0);
+        context
+            .insert_computed(MetricId::Dv01, 42.0)
+            .expect("insert");
         context.cashflows = Some(Vec::new());
         context.tagged_cashflows = Some(Vec::new());
         context.discount_curve_id = Some(finstack_quant_core::types::CurveId::new("USD-OIS"));
@@ -608,7 +610,9 @@ mod tests {
             MetricContext::default_config(),
         );
         context.set_ext(NativeSeed);
-        context.computed.insert(MetricId::Dv01, 42.0);
+        context
+            .insert_computed(MetricId::Dv01, 42.0)
+            .expect("insert");
         context
             .with_instrument(Arc::new(Probe::default()), |ctx| {
                 assert!(ctx.ext::<NativeSeed>().is_none());

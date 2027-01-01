@@ -92,16 +92,11 @@ impl MetricCalculator for CarryDecompositionCalculator {
 
         let rolled_date = calculate_theta_date(context.as_of, period, expiry_date)?;
         let period_days = (rolled_date - context.as_of).whole_days().max(0) as f64;
-        context
-            .computed
-            .insert(MetricId::CarryPeriodDays, period_days);
+        context.insert_computed(MetricId::CarryPeriodDays, period_days)?;
 
         if rolled_date <= context.as_of {
-            context.computed.insert(MetricId::CouponIncome, 0.0);
-            context.computed.insert(MetricId::FundingCost, 0.0);
-            context
-                .computed
-                .insert(MetricId::CarryDecompositionDegenerate, 0.0);
+            context.insert_computed(MetricId::CouponIncome, 0.0)?;
+            context.insert_computed(MetricId::FundingCost, 0.0)?;
             return Ok(0.0);
         }
 
@@ -137,10 +132,8 @@ impl MetricCalculator for CarryDecompositionCalculator {
         let funding_cost = compute_funding_cost(context, rolled_date)?;
         let carry_total = gross_carry - funding_cost;
 
-        context
-            .computed
-            .insert(MetricId::CouponIncome, coupon_income);
-        context.computed.insert(MetricId::FundingCost, funding_cost);
+        context.insert_computed(MetricId::CouponIncome, coupon_income)?;
+        context.insert_computed(MetricId::FundingCost, funding_cost)?;
 
         if let (Some(clock), Some(&ytm)) = (&self.clock, context.computed.get(&MetricId::Ytm)) {
             let accretion = clock.accretion_factor(context, ytm, rolled_date)?;
@@ -153,19 +146,12 @@ impl MetricCalculator for CarryDecompositionCalculator {
             }
             let pull_to_par = base_pv * (accretion - 1.0) - coupon_income - intermediate_accretion;
             let roll_down = total_pv_change + principal_cash - pull_to_par;
-            context.computed.insert(MetricId::PullToPar, pull_to_par);
-            context.computed.insert(MetricId::RollDown, roll_down);
-            context
-                .computed
-                .insert(MetricId::CarryDecompositionDegenerate, 0.0);
-        } else {
-            // Explicitly unpartitioned: leave `PullToPar` and `RollDown`
-            // unavailable rather than inventing a synthetic yield clock or
-            // zero pull-to-par.
-            context
-                .computed
-                .insert(MetricId::CarryDecompositionDegenerate, 1.0);
+            context.insert_computed(MetricId::PullToPar, pull_to_par)?;
+            context.insert_computed(MetricId::RollDown, roll_down)?;
         }
+        // When no yield clock or YTM is available, leave `PullToPar` and
+        // `RollDown` absent rather than inventing a synthetic yield clock or
+        // emitting a degenerate flag (Rec 13 Cl. 7).
 
         Ok(carry_total)
     }

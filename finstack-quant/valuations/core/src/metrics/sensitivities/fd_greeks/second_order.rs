@@ -83,11 +83,13 @@ impl MetricCalculator for GenericFdVolga {
         let as_of = context.as_of;
         let defaults = bump_config::resolve_greek_bumps(context)?;
 
-        // If expired, volga is zero — mirror vanna's guard. On an expired
-        // option, vega ≈ 0, so volga = (vega(σ+h) - vega(σ-h))/h^2 amplifies
-        // near-zero noise into NaN/garbage.
+        // Rec 11 Cl. 1: remove generic expiry-date zero returns; expired contracts
+        // do not have a live finite-difference volga on this route.
         if is_expired(context.instrument.as_ref(), as_of)? {
-            return Ok(0.0);
+            return Err(finstack_quant_core::Error::MetricNotApplicable {
+                metric_id: crate::metrics::MetricId::Volga.to_string(),
+                instrument_type: context.instrument.key().to_string(),
+            });
         }
 
         let setup = cached_spot_and_surfaces(context, false, true, "volga")?;
@@ -128,9 +130,13 @@ impl MetricCalculator for GenericFdVanna {
         let as_of = context.as_of;
         let defaults = bump_config::resolve_greek_bumps(context)?;
 
-        // If expired, vanna is zero (avoid bumping / repricing beyond expiry).
+        // Rec 11 Cl. 1: remove generic expiry-date zero returns; expired contracts
+        // do not have a live finite-difference vanna on this route.
         if is_expired(context.instrument.as_ref(), as_of)? {
-            return Ok(0.0);
+            return Err(finstack_quant_core::Error::MetricNotApplicable {
+                metric_id: crate::metrics::MetricId::Vanna.to_string(),
+                instrument_type: context.instrument.key().to_string(),
+            });
         }
 
         let setup = cached_spot_and_surfaces(context, true, true, "vanna")?;
@@ -198,5 +204,88 @@ impl MetricCalculator for GenericFdVanna {
         )?;
 
         ensure_finite(vanna, "fd_vanna")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::instruments::{Instrument, MarketDependencies};
+    use crate::pricer::InstrumentType;
+    use finstack_quant_core::currency::Currency;
+    use finstack_quant_core::dates::Date;
+    use finstack_quant_core::market_data::context::MarketContext;
+    use finstack_quant_core::money::Money;
+    use finstack_quant_core::types::Attributes;
+    use std::sync::Arc;
+    use time::macros::date;
+
+    #[derive(Clone)]
+    struct ExpiredOptionStub {
+        attrs: Attributes,
+        expiry: Date,
+    }
+    crate::impl_empty_cashflow_provider!(
+        ExpiredOptionStub,
+        finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
+    );
+    impl Instrument for ExpiredOptionStub {
+        fn includes_valuation_date_cashflows(&self) -> bool {
+            false
+        }
+        fn id(&self) -> &str {
+            "expired-opt"
+        }
+        fn key(&self) -> InstrumentType {
+            InstrumentType::EquityOption
+        }
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+        fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+            self
+        }
+        fn attributes(&self) -> &Attributes {
+            &self.attrs
+        }
+        fn attributes_mut(&mut self) -> &mut Attributes {
+            &mut self.attrs
+        }
+        fn market_dependencies(&self) -> Result<MarketDependencies> {
+            Ok(MarketDependencies::new())
+        }
+        fn expiry(&self) -> Option<Date> {
+            Some(self.expiry)
+        }
+        fn base_value(&self, _: &MarketContext, _: Date) -> Result<Money> {
+            Ok(Money::zero(Currency::USD))
+        }
+        fn clone_box(&self) -> Box<dyn Instrument> {
+            Box::new(self.clone())
+        }
+    }
+
+    #[test]
+    fn expired_option_returns_metric_not_applicable_for_volga_and_vanna() {
+        let as_of = date!(2025 - 01 - 01);
+        let inst = Arc::new(ExpiredOptionStub {
+            attrs: Attributes::default(),
+            expiry: as_of,
+        });
+        let mut ctx = MetricContext::new(
+            inst,
+            Arc::new(MarketContext::new()),
+            as_of,
+            Money::zero(Currency::USD),
+            MetricContext::default_config(),
+        );
+        assert!(matches!(
+            GenericFdVolga.calculate(&mut ctx),
+            Err(finstack_quant_core::Error::MetricNotApplicable { .. })
+        ));
+        assert!(matches!(
+            GenericFdVanna.calculate(&mut ctx),
+            Err(finstack_quant_core::Error::MetricNotApplicable { .. })
+        ));
     }
 }

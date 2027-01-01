@@ -31,7 +31,7 @@ impl MetricCalculator for CdsTrancheCs01Calculator {
             ));
         }
         if super::residual_ended(&tranche, context.as_of)? {
-            return Ok(Estimate::bounded(0.0, 0.0, 0.0)?.publish(context, &MetricId::Cs01));
+            return Estimate::bounded(0.0, 0.0, 0.0)?.publish(context, &MetricId::Cs01);
         }
         let index = crate::cds_tranche::CdsTranchePricer::for_tranche(&tranche, &context.curves)?
             .resolve_index(&tranche, &context.curves, context.as_of)?;
@@ -69,10 +69,10 @@ impl MetricCalculator for CdsTrancheCs01Calculator {
             })
             .collect::<finstack_quant_core::Result<Vec<_>>>()?;
         for (id, risk) in components {
-            let value = risk.publish(context, &id);
-            context.computed.insert(id, value);
+            let value = risk.publish(context, &id)?;
+            context.insert_computed(id, value)?;
         }
-        Ok(total.publish(context, &MetricId::Cs01))
+        total.publish(context, &MetricId::Cs01)
     }
 }
 
@@ -88,7 +88,7 @@ impl MetricCalculator for CdsTrancheBucketedCs01Calculator {
             ));
         }
         if super::residual_ended(&tranche, context.as_of)? {
-            return Ok(Estimate::bounded(0.0, 0.0, 0.0)?.publish(context, &MetricId::BucketedCs01));
+            return Estimate::bounded(0.0, 0.0, 0.0)?.publish(context, &MetricId::BucketedCs01);
         }
         let index = crate::cds_tranche::CdsTranchePricer::for_tranche(&tranche, &context.curves)?
             .resolve_index(&tranche, &context.curves, context.as_of)?;
@@ -126,7 +126,7 @@ impl MetricCalculator for CdsTrancheBucketedCs01Calculator {
                 context, &series_id, &labels, &endpoints, bump,
             )?);
         }
-        Estimate::sum(reports)?.publish(context, &MetricId::BucketedCs01);
+        Estimate::sum(reports)?.publish(context, &MetricId::BucketedCs01)?;
         total.get_total()
     }
 }

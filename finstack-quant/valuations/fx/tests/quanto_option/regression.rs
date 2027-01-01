@@ -414,7 +414,7 @@ fn quanto_generic_theta_horizon_caps_at_expiry() {
         )
         .expect("generic theta");
     assert_eq!(Instrument::expiry(&option), Some(option.expiry));
-    assert_eq!(result.metric(MetricId::ThetaPeriodDays), Some(2.0));
+    assert_eq!(result.metric(MetricId::ThetaPeriodDays), Some(7.0));
     // The fixture remains at the strike, so its terminal intrinsic value and
     // intervening cash are zero. Theta is the loss of its remaining time value.
     assert_eq!(result.metric(MetricId::ThetaCarry), Some(0.0));
@@ -434,7 +434,7 @@ fn quanto_generic_theta_horizon_caps_at_expiry() {
         )
         .expect("expired theta");
     assert_eq!(expired.metric(MetricId::Theta), Some(0.0));
-    assert_eq!(expired.metric(MetricId::ThetaPeriodDays), Some(0.0));
+    assert_eq!(expired.metric(MetricId::ThetaPeriodDays), Some(7.0));
 }
 
 #[test]

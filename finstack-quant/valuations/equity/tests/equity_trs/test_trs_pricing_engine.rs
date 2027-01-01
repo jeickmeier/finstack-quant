@@ -27,6 +27,7 @@ fn test_financing_leg_pv_increases_with_spread() {
         trs_low.notional,
         &market,
         as_of,
+        false,
     )
     .unwrap();
 
@@ -36,6 +37,7 @@ fn test_financing_leg_pv_increases_with_spread() {
         trs_high.notional,
         &market,
         as_of,
+        false,
     )
     .unwrap();
 
@@ -67,6 +69,7 @@ fn test_financing_leg_pv_scales_with_notional() {
         trs_1m.notional,
         &market,
         as_of,
+        false,
     )
     .unwrap();
 
@@ -76,6 +79,7 @@ fn test_financing_leg_pv_scales_with_notional() {
         trs_5m.notional,
         &market,
         as_of,
+        false,
     )
     .unwrap();
 
@@ -102,6 +106,7 @@ fn test_financing_leg_pv_increases_with_tenor() {
         trs_6m.notional,
         &market,
         as_of,
+        false,
     )
     .unwrap();
 
@@ -111,6 +116,7 @@ fn test_financing_leg_pv_increases_with_tenor() {
         trs_24m.notional,
         &market,
         as_of,
+        false,
     )
     .unwrap();
 
@@ -144,6 +150,7 @@ fn test_financing_annuity_scales_with_notional() {
         trs_1m.notional,
         &market,
         as_of,
+        false,
     )
     .unwrap();
 
@@ -153,6 +160,7 @@ fn test_financing_annuity_scales_with_notional() {
         trs_10m.notional,
         &market,
         as_of,
+        false,
     )
     .unwrap();
 
@@ -188,6 +196,7 @@ fn test_financing_annuity_independent_of_spread() {
         trs_low.notional,
         &market,
         as_of,
+        false,
     )
     .unwrap();
 
@@ -197,6 +206,7 @@ fn test_financing_annuity_independent_of_spread() {
         trs_high.notional,
         &market,
         as_of,
+        false,
     )
     .unwrap();
 
@@ -228,6 +238,7 @@ fn test_financing_annuity_increases_with_tenor() {
         trs_3m.notional,
         &market,
         as_of,
+        false,
     )
     .unwrap();
 
@@ -237,6 +248,7 @@ fn test_financing_annuity_increases_with_tenor() {
         trs_12m.notional,
         &market,
         as_of,
+        false,
     )
     .unwrap();
 
@@ -246,6 +258,7 @@ fn test_financing_annuity_increases_with_tenor() {
         trs_36m.notional,
         &market,
         as_of,
+        false,
     )
     .unwrap();
 
@@ -280,6 +293,7 @@ fn test_financing_leg_pv_equals_annuity_times_rate_plus_spread() {
         trs.notional,
         &market,
         as_of,
+        false,
     )
     .unwrap();
 
@@ -289,6 +303,7 @@ fn test_financing_leg_pv_equals_annuity_times_rate_plus_spread() {
         trs.notional,
         &market,
         as_of,
+        false,
     )
     .unwrap();
 
@@ -301,6 +316,7 @@ fn test_financing_leg_pv_equals_annuity_times_rate_plus_spread() {
         trs_zero.notional,
         &market,
         as_of,
+        false,
     )
     .unwrap();
 
@@ -341,6 +357,7 @@ fn test_financing_leg_with_very_small_notional() {
         trs.notional,
         &market,
         as_of,
+        false,
     )
     .unwrap();
 
@@ -368,6 +385,7 @@ fn test_financing_leg_with_large_notional() {
         trs.notional,
         &market,
         as_of,
+        false,
     )
     .unwrap();
 
@@ -393,6 +411,7 @@ fn test_financing_annuity_with_short_tenor() {
         trs.notional,
         &market,
         as_of,
+        false,
     )
     .unwrap();
 
@@ -417,6 +436,7 @@ fn test_financing_annuity_with_long_tenor() {
         trs.notional,
         &market,
         as_of,
+        false,
     )
     .unwrap();
 

@@ -321,7 +321,7 @@ pub(crate) fn compute_metrics_in_context(
     for (metric_id, value) in pricer_measures {
         if !metric_id.is_custom() {
             seeded_pricer_keys.insert(metric_id.clone());
-            context.computed.insert(metric_id, value);
+            context.insert_computed(metric_id, value)?;
         }
     }
 
@@ -340,7 +340,7 @@ pub(crate) fn compute_metrics_in_context(
     if !context.computed.is_empty() {
         let mut single_extra: Option<(crate::metrics::MetricId, f64)> = None;
         let mut extras: Vec<(crate::metrics::MetricId, f64)> = Vec::new();
-        for (metric_id, value) in context.computed.drain() {
+        for (metric_id, value) in context.drain_computed() {
             if (metric_id.is_custom() || MetricId::SIDE_OUTPUT_METRICS.contains(&metric_id))
                 && !measures.contains_key(&metric_id)
             {

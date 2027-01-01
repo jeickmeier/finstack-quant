@@ -350,9 +350,7 @@ where
             sensitivity_central_diff(pv_up, pv_down, bump_bp)?
         };
 
-        context
-            .computed
-            .insert(MetricId::composite(&MetricId::Cs01, &[inst_id]), cs01);
+        context.insert_computed(MetricId::composite(&MetricId::Cs01, &[inst_id]), cs01)?;
         Ok(cs01)
     }
 }

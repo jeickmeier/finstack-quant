@@ -811,6 +811,11 @@ mod tests {
             .instrument_pricing_overrides
             .market_quotes
             .implied_volatility = Some(0.0);
+        option
+            .instrument_pricing_overrides
+            .model_config
+            .vol_surface_extrapolation =
+            finstack_quant_valuations_core::instruments::pricing_overrides::VolSurfaceExtrapolation::Clamp;
 
         let res = option
             .price_with_metrics(

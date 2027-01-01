@@ -100,7 +100,9 @@ mod tests {
             Money::new(notional, Currency::USD).expect("valid money fixture"),
             MetricContext::default_config(),
         );
-        context.computed.insert(MetricId::ZSpread, 0.0);
+        context
+            .insert_computed(MetricId::ZSpread, 0.0)
+            .expect("insert");
         context
     }
 
@@ -131,7 +133,9 @@ mod tests {
             Money::zero(Currency::USD),
             MetricContext::default_config(),
         );
-        zero_ctx.computed.insert(MetricId::ZSpread, 0.0);
+        zero_ctx
+            .insert_computed(MetricId::ZSpread, 0.0)
+            .expect("insert");
         let err = BondSpreadDurationCalculator
             .calculate(&mut zero_ctx)
             .expect_err("zero base PV must fail closed");
@@ -146,13 +150,12 @@ mod tests {
     #[test]
     fn rejects_nonfinite_z_spread_input() {
         let mut context = context(100.0);
-        context.computed.insert(MetricId::ZSpread, f64::NAN);
-        let err = BondSpreadDurationCalculator
-            .calculate(&mut context)
-            .expect_err("non-finite Z-spread must fail closed");
+        let err = context
+            .insert_computed(MetricId::ZSpread, f64::NAN)
+            .expect_err("non-finite Z-spread must be rejected at write boundary");
         assert!(
-            err.to_string().contains("finite") && err.to_string().contains("Z-spread"),
-            "error must identify the non-finite Z-spread; got: {err}"
+            err.to_string().contains("non-finite"),
+            "error must identify the non-finite value; got: {err}"
         );
     }
 }

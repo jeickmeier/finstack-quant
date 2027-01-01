@@ -318,7 +318,6 @@ fn pre_delivery_carry_embeds_ctd_financing_without_receiving_its_coupon() {
     );
     assert_eq!(metrics["roll_down"], metrics["theta"]);
     assert_eq!(metrics["theta_period_days"], 2.0);
-    assert_eq!(metrics["carry_decomposition_degenerate"], 1.0);
     for name in ["coupon_income", "funding_cost", "pull_to_par"] {
         assert_eq!(metrics[name], 0.0, "{name}");
     }
@@ -386,12 +385,8 @@ fn theta_is_zero_after_final_settlement() {
     let future = future(Position::Long);
     let result = theta_result(&future, &market(as_of), as_of).expect("settled theta");
     assert_eq!(result.value.amount(), 0.0);
-    for metric in [
-        "theta",
-        "theta_carry",
-        "theta_roll_down",
-        "theta_period_days",
-    ] {
+    for metric in ["theta", "theta_carry", "theta_roll_down"] {
         assert_eq!(result.get_measures()[metric], 0.0);
     }
+    assert_eq!(result.get_measures()["theta_period_days"], 1.0);
 }

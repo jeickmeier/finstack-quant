@@ -129,7 +129,7 @@ pub fn build_market_context(as_of: Date, params: MarketParams) -> MarketContext 
 
 /// Build a standard European call option.
 pub fn build_call_option(_as_of: Date, expiry: Date, strike: f64, notional: f64) -> FxOption {
-    FxOption::builder()
+    let mut option = FxOption::builder()
         .spot_basis(finstack_quant_valuations_fx::FxSpotBasis::Cash)
         .delivery(finstack_quant_valuations_fx::fx_option::FxOptionDelivery::CashAtExpiry)
         .id(InstrumentId::new("FX_CALL_TEST"))
@@ -146,12 +146,18 @@ pub fn build_call_option(_as_of: Date, expiry: Date, strike: f64, notional: f64)
         .vol_surface_id(CurveId::new(VOL_ID))
         .attributes(Attributes::new())
         .build()
-        .unwrap()
+        .unwrap();
+    option
+        .instrument_pricing_overrides
+        .model_config
+        .vol_surface_extrapolation =
+        finstack_quant_valuations_core::instruments::pricing_overrides::VolSurfaceExtrapolation::Clamp;
+    option
 }
 
 /// Build a standard European put option.
 pub fn build_put_option(_as_of: Date, expiry: Date, strike: f64, notional: f64) -> FxOption {
-    FxOption::builder()
+    let mut option = FxOption::builder()
         .spot_basis(finstack_quant_valuations_fx::FxSpotBasis::Cash)
         .delivery(finstack_quant_valuations_fx::fx_option::FxOptionDelivery::CashAtExpiry)
         .id(InstrumentId::new("FX_PUT_TEST"))
@@ -168,7 +174,13 @@ pub fn build_put_option(_as_of: Date, expiry: Date, strike: f64, notional: f64) 
         .vol_surface_id(CurveId::new(VOL_ID))
         .attributes(Attributes::new())
         .build()
-        .unwrap()
+        .unwrap();
+    option
+        .instrument_pricing_overrides
+        .model_config
+        .vol_surface_extrapolation =
+        finstack_quant_valuations_core::instruments::pricing_overrides::VolSurfaceExtrapolation::Clamp;
+    option
 }
 
 /// USD per EUR 1m from QuantLib 1.43 BlackCalculator, strike and spot 1.20,

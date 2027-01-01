@@ -152,7 +152,7 @@ impl MetricCalculator for Cs01Calculator {
             deal.quote_compounding,
         )?;
         let component = MetricId::composite(&MetricId::Cs01, &[context.instrument.id()]);
-        context.computed.insert(component, cs01);
+        context.insert_computed(component, cs01)?;
         Ok(cs01)
     }
 
@@ -622,7 +622,9 @@ mod zspread_quote_tests {
         context.notional = Some(Money::from((100_i64, Currency::USD)));
         // No principal event settles on or before the valuation date.
         context.tagged_cashflows = Some(Vec::new());
-        context.computed.insert(MetricId::DirtyPrice, 95.0);
+        context
+            .insert_computed(MetricId::DirtyPrice, 95.0)
+            .expect("insert");
         context
     }
 
@@ -732,7 +734,9 @@ mod zspread_quote_tests {
     fn spread_duration_rejects_zero_near_zero_and_nonfinite_quote_targets() {
         for quoted_price_pct in [0.0, 1e-13, f64::NAN, f64::INFINITY] {
             let mut context = context_with_quote(quoted_price_pct);
-            context.computed.insert(MetricId::Cs01, -0.01);
+            context
+                .insert_computed(MetricId::Cs01, -0.01)
+                .expect("insert");
 
             let err = SpreadDurationCalculator
                 .calculate(&mut context)
@@ -749,14 +753,12 @@ mod zspread_quote_tests {
     fn spread_duration_rejects_nonfinite_cs01_and_result() {
         for cs01 in [f64::NAN, f64::INFINITY] {
             let mut context = context_with_quote(95.0);
-            context.computed.insert(MetricId::Cs01, cs01);
-
-            let err = SpreadDurationCalculator
-                .calculate(&mut context)
-                .expect_err("non-finite CS01 must fail closed");
+            let err = context
+                .insert_computed(MetricId::Cs01, cs01)
+                .expect_err("non-finite CS01 must be rejected at write boundary");
             assert!(
-                err.to_string().contains("CS01"),
-                "error must identify non-finite CS01; got: {err}"
+                err.to_string().contains("non-finite"),
+                "error must identify non-finite value; got: {err}"
             );
         }
     }

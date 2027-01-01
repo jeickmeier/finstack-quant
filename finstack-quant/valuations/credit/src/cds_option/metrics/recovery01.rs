@@ -73,9 +73,9 @@ impl MetricCalculator for Recovery01Calculator {
             exercise.reprice(&bumped_option, &bumped_cds, &market, as_of)
         };
         let risk = endpoint(up)?.difference(endpoint(down)?, width)?;
-        Ok(risk.publish(
+        risk.publish(
             context,
             &finstack_quant_valuations_core::metrics::MetricId::Recovery01,
-        ))
+        )
     }
 }

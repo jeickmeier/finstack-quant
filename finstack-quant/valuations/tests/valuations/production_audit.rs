@@ -186,11 +186,16 @@ fn b11_icma_annuity_uses_quasi_coupon_periods_for_eom_stub() {
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
         .expect("curve");
+    let grid = finstack_quant_cashflows::builder::IcmaGrid {
+        coupon_period: (date!(2023 - 08 - 31), date!(2024 - 02 - 29)),
+        anchor: date!(2024 - 08 - 31),
+    };
     let annuity = fixed_leg_annuity(
         &curve,
         DayCount::ActActIsma,
         Some(Tenor::semi_annual()),
         &dates,
+        Some(grid),
     )
     .expect("ICMA annuity");
     // First stub: 29 days over the Aug-31/Feb-29 reference's 182 days.
@@ -213,11 +218,16 @@ fn b11_icma_annuity_retains_regular_grid_for_back_stub() {
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
         .expect("curve");
+    let grid = finstack_quant_cashflows::builder::IcmaGrid {
+        coupon_period: (date!(2024 - 02 - 29), date!(2024 - 08 - 31)),
+        anchor: date!(2024 - 08 - 31),
+    };
     let value = fixed_leg_annuity(
         &curve,
         DayCount::ActActIsma,
         Some(Tenor::semi_annual()),
         &dates,
+        Some(grid),
     )
     .expect("ICMA annuity");
     // Half-year coupon and 91-day stub against a 181-day reference period.
