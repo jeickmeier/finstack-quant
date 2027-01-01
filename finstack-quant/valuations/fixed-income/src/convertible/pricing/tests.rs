@@ -315,7 +315,7 @@ fn dividend_protection_restores_parity_independent_of_yield() {
 #[test]
 fn test_convertible_bond_parity() {
     let bond = create_test_bond();
-    let parity = calculate_parity(&bond, 150.0).expect("parity");
+    let parity = calculate_parity(&bond, 150.0, bond.issue_date).expect("parity");
     assert!((parity - 1.5).abs() < 1e-9);
 }
 
@@ -536,7 +536,14 @@ fn theta_rolls_the_discount_curve() {
             MarketScalar::unitless(0.02).expect("valid scalar"),
         );
 
-    let bond = with_tree_steps(&bond, 80);
+    let mut bond = with_tree_steps(&bond, 80);
+    // Without an explicit `theta_period`, direct Greeks do not run an implicit
+    // 1-day roll (Rec 03 §7).
+    let no_theta =
+        calculate_convertible_greeks(&bond, &market, GreekBumps::default(), as_of).expect("greeks");
+    assert_eq!(no_theta.theta, 0.0);
+
+    bond.metric_pricing_overrides.theta_period = Some(Tenor::daily());
     let greeks =
         calculate_convertible_greeks(&bond, &market, GreekBumps::default(), as_of).expect("greeks");
     assert!(greeks.theta.is_finite(), "theta must be finite");
@@ -946,7 +953,16 @@ fn theta_propagates_market_roll_failure() {
         "fixture must fail to condition"
     );
 
-    let result = calculate_convertible_greeks(&bond, &market, GreekBumps::default(), as_of);
+    // Rec 03 §7: without an explicit `theta_period`, unrelated Greeks must not
+    // fail due to an implicit 1-day roll.
+    let no_theta = calculate_convertible_greeks(&bond, &market, GreekBumps::default(), as_of)
+        .expect("unrelated Greeks must succeed without theta_period");
+    assert_eq!(no_theta.theta, 0.0);
+
+    // With an explicit `theta_period`, theta must propagate the market roll failure.
+    let mut with_theta = bond;
+    with_theta.metric_pricing_overrides.theta_period = Some(Tenor::daily());
+    let result = calculate_convertible_greeks(&with_theta, &market, GreekBumps::default(), as_of);
     assert!(result.is_err(), "theta hid a roll failure: {result:?}");
 }
 
@@ -976,7 +992,11 @@ fn daily_conversion_tree_preserves_deep_out_of_money_cash_risk() -> finstack_qua
             MarketScalar::price(Money::from((45_i64, Currency::USD))),
         )
         .insert_price("TECH-VOL", MarketScalar::unitless(0.30)?);
-    let greeks = ConvertibleBond::example()?.greeks(&market, date!(2024 - 06 - 20))?;
+    let mut example = ConvertibleBond::example()?;
+    let default_greeks = example.greeks(&market, date!(2024 - 06 - 20))?;
+    assert_eq!(default_greeks.theta, 0.0);
+    example.metric_pricing_overrides.theta_period = Some(Tenor::daily());
+    let greeks = example.greeks(&market, date!(2024 - 06 - 20))?;
     // Independent 54-digit Decimal discounting of ten USD 10,000 payments
     // on Following dates and USD 1m redemption. The contract recovers zero.
     // Even at 31% volatility, delivery of 25 shares at spot 45 needs an
@@ -2674,7 +2694,11 @@ fn tf_feature_variants() -> Vec<(&'static str, ConvertibleBond)> {
 
     let mut soft_call = base.clone();
     soft_call.call_put = Some(whole_life_call);
-    soft_call.soft_call_trigger = Some(PriceTrigger::default());
+    soft_call.soft_call_trigger = Some(PriceTrigger {
+        threshold_pct: 130.0,
+        observation_days: 1,
+        required_days_above: 1,
+    });
 
     let mut dividend_protected = base.clone();
     dividend_protected.conversion.dividend_adjustment = DividendAdjustment::AdjustRatio;
@@ -2892,19 +2916,16 @@ fn h22_and_h1_bond_floor_maturity_and_serde_validation() {
 }
 
 #[test]
-fn soft_call_needing_more_days_above_the_trigger_is_worth_more_to_the_holder() {
+fn rolling_count_soft_call_fails_admission_while_single_observation_is_bounded() {
     use crate::PriceTrigger;
     use crate::bond::{CallPut, CallPutSchedule};
 
     let issue = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
     let maturity = Date::from_calendar_date(2030, Month::January, 1).expect("valid date");
-    // Spot 100 is at the conversion price, well below the 130% trigger, so
-    // the value depends on how often the trigger lets the issuer call.
     let market = create_test_market_context()
         .insert_price("AAPL", MarketScalar::unitless(100.0).expect("valid scalar"));
     let price_with = |trigger: Option<PriceTrigger>| {
         let mut bond = create_test_bond();
-        // Callable at par for the whole life.
         bond.call_put = Some(CallPutSchedule {
             calls: vec![CallPut {
                 start: issue,
@@ -2916,31 +2937,232 @@ fn soft_call_needing_more_days_above_the_trigger_is_worth_more_to_the_holder() {
         });
         bond.soft_call_trigger = trigger;
         price_convertible_bond(&bond, &market, issue)
-            .expect("should price")
-            .amount()
-    };
-    let rule = |required_days_above| {
-        Some(PriceTrigger {
-            threshold_pct: 130.0,
-            observation_days: 30,
-            required_days_above,
-        })
     };
 
-    let hard_call = price_with(None);
-    let prices = [rule(10), rule(20), rule(30)].map(price_with);
+    // Rec 02 §5: unresolved rolling-count soft-call triggers fail model admission.
+    for (required, obs) in [(20, 30), (10, 30), (1, 2)] {
+        let err = price_with(Some(PriceTrigger {
+            threshold_pct: 130.0,
+            observation_days: obs,
+            required_days_above: required,
+        }))
+        .expect_err("rolling-count soft-call must fail admission");
+        assert!(err.to_string().contains("rolling-count"), "{err}");
+    }
+
+    // Single-observation (1-of-1) soft call is admitted deterministically and
+    // sits between hard call and no call; a higher threshold caps less.
+    let hard_call = price_with(None).expect("hard call").amount();
+    let soft_130 = price_with(Some(PriceTrigger {
+        threshold_pct: 130.0,
+        observation_days: 1,
+        required_days_above: 1,
+    }))
+    .expect("1-of-1 soft call 130%")
+    .amount();
+    let soft_160 = price_with(Some(PriceTrigger {
+        threshold_pct: 160.0,
+        observation_days: 1,
+        required_days_above: 1,
+    }))
+    .expect("1-of-1 soft call 160%")
+    .amount();
     let no_call = {
         let mut bond = create_test_bond();
         bond.call_put = None;
         price_convertible_bond(&bond, &market, issue)
-            .expect("should price")
+            .expect("no call")
             .amount()
     };
 
-    // A harder trigger leaves the issuer fewer chances to call.
-    assert!(hard_call < prices[0], "{hard_call} vs {prices:?}");
-    assert!(prices[0] < prices[1] && prices[1] < prices[2], "{prices:?}");
-    assert!(prices[2] <= no_call + 1e-9, "{prices:?} vs {no_call}");
+    assert!(hard_call < soft_130, "{hard_call} vs {soft_130}");
+    assert!(soft_130 < soft_160, "{soft_130} vs {soft_160}");
+    assert!(soft_160 <= no_call + 1e-9, "{soft_160} vs {no_call}");
+}
+
+/// Rec 02 §3 vs Rec 17 §4: `ModelKey::Tree` removes diagnostic terminal
+/// cash/equity split smoothing, whereas `ModelKey::TsiveriotisFernandes`
+/// retains one-cell terminal split smoothing.
+#[test]
+fn tree_removes_terminal_split_smoothing_while_tf_retains_it() {
+    use super::{ConvertibleModel, price_convertible_bond_with_model};
+    use finstack_quant_models::capture::{CaptureRequest, TreeWindow, with_capture};
+
+    let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("date");
+    let mut bond = with_tree_steps(&create_test_bond(), 10);
+    bond.maturity = Date::from_calendar_date(2026, Month::January, 1).expect("date");
+    bond.cashflow_spec = crate::bond::CashflowSpec::fixed(0.0, Tenor::annual(), DayCount::Act365F)
+        .expect("zero coupon");
+    // Spot = 100 = conversion price => terminal center node sits right on the
+    // conversion/redemption boundary (conversion_value == cash_level == 1000).
+    let market = create_test_market_context()
+        .insert_price("AAPL", MarketScalar::unitless(100.0).expect("spot"));
+    let request = CaptureRequest {
+        paths: None,
+        tree: Some(TreeWindow {
+            start_step: 10,
+            levels: 1,
+            ..Default::default()
+        }),
+    };
+
+    let (_, tree_cap) = with_capture(Some(&request), || {
+        price_convertible_bond_with_model(
+            &bond,
+            &market,
+            as_of,
+            ConvertibleModel::DefaultableEquity,
+        )
+    })
+    .expect("tree");
+    let tree_center = tree_cap
+        .expect("capture")
+        .tree
+        .expect("tree")
+        .nodes
+        .into_iter()
+        .find(|n| n.step == 10 && n.index == 5)
+        .expect("center node");
+    // Exact unsmoothed split at tie (conversion_value == cash_level): all cash = 1000.0.
+    assert_eq!(tree_center.cash_value, Some(1_000.0));
+
+    let (_, tf_cap) = with_capture(Some(&request), || {
+        price_convertible_bond_with_model(
+            &bond,
+            &market,
+            as_of,
+            ConvertibleModel::TsiveriotisFernandes,
+        )
+    })
+    .expect("tf");
+    let tf_center = tf_cap
+        .expect("capture")
+        .tree
+        .expect("tree")
+        .nodes
+        .into_iter()
+        .find(|n| n.step == 10 && n.index == 5)
+        .expect("center node");
+    // Smoothed split across one cell at tie (log_distance = 0): equity_weight = 0.5 => cash = 500.0.
+    assert!(
+        (tf_center.cash_value.expect("cash") - 500.0).abs() < 1e-12,
+        "{:?}",
+        tf_center.cash_value
+    );
+}
+
+/// Rec 03 §§1–2: explicit ex-coupon accrued `C * [f(S) - 1_{X <= S}]`
+/// (independent arithmetic: coupon 6, f(S) = 5/6 on first-ex date -> -1.0),
+/// detached coupon payable after settlement in `settlement_dirty_price`, and
+/// rejection of unmodeled intervening call/put windows across (as_of, settle].
+#[test]
+fn ex_coupon_accrued_and_settlement_dirty_price_follow_rec03() {
+    use crate::bond::{CallPut, CallPutSchedule};
+    use finstack_quant_core::dates::Date;
+
+    let issue = Date::from_calendar_date(2025, Month::January, 1).expect("date");
+    let maturity = Date::from_calendar_date(2025, Month::July, 1).expect("date"); // 181 days
+    // 180-day 30/360 period with annual rate 12% on notional 100 => coupon C = 6.0.
+    let mut bond = create_test_bond();
+    bond.notional = Money::from((100_i64, Currency::USD));
+    bond.conversion.ratio = Some(1.0);
+    bond.issue_date = issue;
+    bond.maturity = maturity;
+    bond.cashflow_spec = crate::bond::CashflowSpec::Fixed(FixedCouponSpec {
+        coupon_type: CouponType::Cash,
+        rate: rust_decimal::Decimal::new(12, 2),
+        schedule: finstack_quant_cashflows::builder::ScheduleParams::new(
+            finstack_quant_cashflows::builder::ScheduleParamsInput {
+                frequency: Tenor::semi_annual(),
+                day_count: DayCount::Thirty360,
+                business_day_convention: BusinessDayConvention::Unadjusted,
+                calendar_id: Some("weekends_only".into()),
+                stub: StubKind::None,
+                grid: finstack_quant_core::dates::GridMode::Natural,
+                payment_lag_days: 0,
+                adjust_accrual_dates: false,
+            },
+        )
+        .expect("schedule"),
+    });
+
+    // 2025-06-01 is 150/180 = 5/6 through the 30/360 period [2025-01-01, 2025-07-01].
+    // With first-ex date X = 2025-06-01, C * (5/6 - 1) = 6 * (-1/6) = -1.0 exact!
+    let ex_date = Date::from_calendar_date(2025, Month::June, 1).expect("date");
+    let accrued_ex = super::calculate_accrued_interest_with_ex_dates(
+        &bond,
+        &MarketContext::new(),
+        ex_date,
+        &[Some(ex_date)],
+    )
+    .expect("ex-coupon accrued");
+    assert!(
+        (accrued_ex - (-1.0)).abs() < 1e-12,
+        "expected -1.0, got {accrued_ex}"
+    );
+
+    // Cum-coupon (before X): 6 * 5/6 = +5.0 exact!
+    let accrued_cum = super::calculate_accrued_interest_with_ex_dates(
+        &bond,
+        &MarketContext::new(),
+        ex_date,
+        &[None],
+    )
+    .expect("cum accrued");
+    assert!(
+        (accrued_cum - 5.0).abs() < 1e-12,
+        "expected +5.0, got {accrued_cum}"
+    );
+
+    // Settlement dirty price: detached coupon payable AFTER settlement is
+    // subtracted from H before dividing by financing factor (Rec 03 §2).
+    // Equal dates with a detached coupon worth 6 * DF(ex_date, maturity):
+    let disc = DiscountCurve::flat("USD-OIS", ex_date, 0.0, DayCount::Act365F).expect("disc");
+    let mkt = MarketContext::new()
+        .insert(disc)
+        .expect("disc")
+        .insert_price("AAPL", MarketScalar::unitless(100.0).expect("spot"))
+        .insert_price("AAPL-VOL", MarketScalar::unitless(0.25).expect("vol"))
+        .insert_price("AAPL-DIVYIELD", MarketScalar::unitless(0.0).expect("div"));
+    let dirty_ex = super::engine::settlement_dirty_price_with_ex_dates(
+        &bond,
+        &mkt,
+        ex_date,
+        107.0,
+        super::ConvertibleModel::DefaultableEquity,
+        &[Some(ex_date)],
+    )
+    .expect("dirty ex");
+    // Zero rate => coupon PV = 6.0, financing = 1.0 => buyer dirty = 107 - 6 = 101.0.
+    assert!(
+        (dirty_ex - 101.0).abs() < 1e-12,
+        "expected 101.0, got {dirty_ex}"
+    );
+
+    // Intervening call window overlapping (as_of, settle] must be rejected (Rec 03 §2).
+    let mut callable = bond;
+    callable.settlement_days = Some(2);
+    callable.call_put = Some(CallPutSchedule {
+        calls: vec![CallPut {
+            start: ex_date,
+            end: maturity,
+            price_pct_of_par: 100.0,
+            make_whole: None,
+        }],
+        puts: vec![],
+    });
+    let err = super::settlement_dirty_price(
+        &callable,
+        &mkt,
+        ex_date,
+        107.0,
+        super::ConvertibleModel::DefaultableEquity,
+    )
+    .expect_err("intervening call across settlement window must fail");
+    assert!(
+        err.to_string().contains("call or put window is live"),
+        "{err}"
+    );
 }
 
 #[test]
