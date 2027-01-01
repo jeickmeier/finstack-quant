@@ -43,7 +43,7 @@ impl CompositeLegSpec {
     ///
     /// `score` is the resolved quantity under [`WeightingMethod::FixedQuantity`]
     /// and the signed target score for every dynamic method. Validation requires
-    /// a finite value with absolute magnitude greater than `1e-12`.
+    /// a finite non-zero value.
     ///
     /// # Arguments
     ///
@@ -606,10 +606,10 @@ pub(crate) fn cashflows_between(
     start: Date,
     end: Date,
 ) -> Result<f64> {
-    let cashflows = instrument.get_settlements(market, start, start, false)?;
+    let cashflows = instrument.get_settlements(market, start, end, true)?;
     let amounts = cashflows
         .into_iter()
-        .filter(|(date, _)| *date <= end)
+        .filter(|(date, _)| *date > start && *date <= end)
         .map(|(date, amount)| {
             convert_amount(
                 market,

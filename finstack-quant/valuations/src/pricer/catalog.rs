@@ -227,22 +227,20 @@ pub fn metric_metadata(keys: &[String]) -> finstack_quant_core::Result<Vec<Metri
             let bucketed = (base == MetricId::BucketedDv01 || base == MetricId::BucketedCs01)
                 && components.len() == 2
                 && components.iter().all(|component| !component.is_empty());
+            let numeric_axis =
+                |index: usize| (bucketed && index == 1) || base == MetricId::BucketedVega;
             let convention = id.convention();
             let coordinates = components
                 .iter()
                 .enumerate()
                 .map(|(index, label)| {
-                    if (bucketed && index == 0)
-                        || base == MetricId::Pv01
-                        || base == MetricId::Dv01
-                        || base == MetricId::Cs01
-                    {
+                    if numeric_axis(index) {
+                        MetricCoordinate::from_label(label)
+                    } else {
                         MetricCoordinate {
                             group: label.to_string(),
                             value: None,
                         }
-                    } else {
-                        MetricCoordinate::from_label(label)
                     }
                 })
                 .collect();
@@ -587,5 +585,40 @@ mod tests {
 
         assert!(metric_metadata(&[]).expect("empty").is_empty());
         assert!(metric_metadata(&["pv01::USD_x2dOIS".to_string()]).is_err());
+
+        // Non-numeric axes must remain text even when shaped like tenors or numbers.
+        let non_numeric = metric_metadata(&[
+            "delta::10y".to_string(),
+            "weight_risk::100".to_string(),
+            "bucketed_dv01::10y::3m".to_string(),
+        ])
+        .expect("metadata");
+        assert_eq!(
+            non_numeric[0].coordinates,
+            vec![MetricCoordinate {
+                group: "10y".to_string(),
+                value: None
+            }]
+        );
+        assert_eq!(
+            non_numeric[1].coordinates,
+            vec![MetricCoordinate {
+                group: "100".to_string(),
+                value: None
+            }]
+        );
+        assert_eq!(
+            non_numeric[2].coordinates,
+            vec![
+                MetricCoordinate {
+                    group: "10y".to_string(),
+                    value: None
+                },
+                MetricCoordinate {
+                    group: String::new(),
+                    value: Some(0.25)
+                },
+            ]
+        );
     }
 }

@@ -149,6 +149,9 @@ fn m13_implied_vol_uses_exercise_engine_and_model_clock() {
         option.exercise_style = style;
         option.day_count = DayCount::Act360;
         option.exercise_dates = Some(vec![date(2025, 7, 3), expiry]);
+        if style == ExerciseStyle::European {
+            option.div_yield_id = None;
+        }
         option.discrete_dividends = vec![
             finstack_quant_core::market_data::dividends::DividendEvent::new(
                 "div-0",
@@ -363,6 +366,7 @@ fn discrete_vs_continuous_pricing_comparison() {
     // Create a discrete dividend option with roughly equivalent total yield
     // 2% annual on $100 over ~6 months ≈ $1 total dividends
     let mut discrete_option = base_option(expiry);
+    discrete_option.div_yield_id = None;
     discrete_option.discrete_dividends = vec![
         finstack_quant_core::market_data::dividends::DividendEvent::new(
             "div-0",

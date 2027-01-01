@@ -38,7 +38,7 @@ pub(crate) fn register_equity_option_metrics(
             (BucketedVega, crate::vega::KeyRateVega::default()),
             (Dv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::parallel_combined())),
             (BucketedDv01, finstack_quant_valuations_core::metrics::sensitivities::dv01::UnifiedDv01Calculator::new(finstack_quant_valuations_core::metrics::sensitivities::dv01::Dv01CalculatorConfig::triangular_key_rate())),
-            (Theta, finstack_quant_valuations_core::metrics::sensitivities::option_greeks::OptionGreekCalculator::<crate::equity_option::EquityOption>::theta()),
+            (Theta, EquityThetaCalculator),
             (Rho, finstack_quant_valuations_core::metrics::sensitivities::option_greeks::OptionGreekCalculator::<crate::equity_option::EquityOption>::rho()),
             (ImpliedVol, ImpliedVolCalculator),
             (Vanna, EquitySecondOrderGreek::Vanna),
@@ -52,6 +52,23 @@ pub(crate) fn register_equity_option_metrics(
         ]
     }
     Ok(())
+}
+
+struct EquityThetaCalculator;
+
+impl MetricCalculator for EquityThetaCalculator {
+    fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
+        let model = context
+            .pricing_model()
+            .unwrap_or_else(|| context.instrument.default_model());
+        if super::selected_model::is_stochastic_vol_model(model) {
+            return super::selected_model::selected_equity_theta(context);
+        }
+        finstack_quant_valuations_core::metrics::sensitivities::option_greeks::OptionGreekCalculator::<
+            crate::equity_option::EquityOption,
+        >::theta()
+        .calculate(context)
+    }
 }
 
 enum EquitySecondOrderGreek {

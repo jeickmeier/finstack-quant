@@ -66,6 +66,16 @@ impl EquityOptionRoughHestonMcPricer {
         .model(finstack_quant_valuations_core::pricer::ModelKey::MonteCarloRoughHeston);
 
         // Source production rough-Heston parameters from the scoped market block.
+        finstack_quant_valuations_core::instruments::pricing::heston_market::validate_stochastic_vol_clock(
+            market,
+            finstack_quant_core::market_data::context::StochasticVolModelKind::RoughHeston,
+            &equity_option.underlying_ticker,
+            as_of,
+            equity_option.day_count,
+        )
+        .map_err(|e| {
+            finstack_quant_valuations_core::pricer::PricingError::from_core(e, err_ctx.clone())
+        })?;
         let s = super::rough_heston_market::RoughHestonScalars::from_market_strict(
             market,
             &equity_option.underlying_ticker,

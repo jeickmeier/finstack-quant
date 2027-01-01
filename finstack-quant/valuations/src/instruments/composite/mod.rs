@@ -16,7 +16,7 @@
 //!   contain at most 64 (`MAX_COMPOSITE_LEGS`) nodes.
 //! - `capital` is a positive amount in `reporting_currency` and is the return
 //!   denominator for one composite unit.
-//! - Every resolved quantity is finite and non-zero (`|q| > 1e-12`).
+//! - Every resolved quantity is finite and non-zero (`q != 0.0`).
 //!
 //! # Weighting
 //!

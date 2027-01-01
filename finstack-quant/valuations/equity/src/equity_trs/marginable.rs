@@ -50,10 +50,13 @@ impl Marginable for EquityTotalReturnSwap {
             }
         }
 
-        let curves = [
+        let mut curves = vec![
             self.financing_leg.discount_curve_id.clone(),
             self.financing_leg.forward_curve_id.clone(),
         ];
+        if let Some(carry_curve_id) = &self.carry_curve_id {
+            curves.push(carry_curve_id.clone());
+        }
         for (curve_id, vertex, dv01) in simm_ir_subcurve_deltas(self, market, as_of, &curves)? {
             sens.add_ir_subcurve_delta(currency, curve_id.as_str(), vertex, dv01);
         }
@@ -217,5 +220,25 @@ mod tests {
         )
         .expect("unique subcurve deltas");
         assert_eq!(deduped, expected);
+    }
+
+    #[test]
+    fn simm_sensitivities_include_distinct_carry_curve_id() {
+        let mut trs = EquityTotalReturnSwap::example().expect("example");
+        trs.carry_curve_id = Some(finstack_quant_core::types::CurveId::new("USD-CARRY"));
+        let as_of = trs.schedule.start;
+        let carry =
+            DiscountCurve::flat("USD-CARRY", as_of, 0.05, DayCount::Act365F).expect("carry curve");
+        let market = simm_market(as_of).insert(carry).expect("insert carry");
+        let sens = trs.simm_sensitivities(&market, as_of).expect("simm");
+        let subcurves: std::collections::BTreeSet<&str> = sens
+            .ir_subcurve_delta
+            .keys()
+            .map(|(_, sc, _)| sc.as_str())
+            .collect();
+        assert!(
+            subcurves.contains("USD-CARRY"),
+            "distinct carry_curve_id must appear in IR subcurve deltas, got {subcurves:?}"
+        );
     }
 }

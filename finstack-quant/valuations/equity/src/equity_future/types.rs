@@ -100,6 +100,18 @@ impl EquityFuture {
             self.underlying_currency,
             &format!("EquityFuture '{}'", self.id),
         )?;
+        if self.div_yield_id.is_some() && !self.discrete_dividends.is_empty() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "EquityFuture '{}' cannot combine continuous div_yield_id with discrete_dividends; elect exactly one carry mode",
+                self.id
+            )));
+        }
+        if self.quanto.is_some() && !self.discrete_dividends.is_empty() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "EquityFuture '{}' quanto pricing does not support discrete_dividends; use no distributions or continuous div_yield_id",
+                self.id
+            )));
+        }
         for event in &self.discrete_dividends {
             if event.get_amount().amount() <= 0.0
                 || event.get_ex_date() > self.terms.settlement_date
@@ -791,6 +803,35 @@ mod tests {
             .fair_price(&market, as_of)
             .expect_err("money-valued dividend yield must fail");
         assert!(error.to_string().contains("unitless"));
+    }
+
+    #[test]
+    fn validate_rejects_discrete_dividends_with_quanto_or_div_yield() {
+        let mut with_div_yield = EquityFuture::example().expect("example future");
+        with_div_yield.discrete_dividends = vec![
+            finstack_quant_core::market_data::dividends::DividendEvent::new(
+                "div-0",
+                date!(2026 - 06 - 01),
+                date!(2026 - 06 - 01),
+                Money::new(2.0, Currency::EUR).expect("money"),
+            )
+            .expect("div"),
+        ];
+        assert!(
+            with_div_yield
+                .validate()
+                .expect_err("cannot combine div_yield_id and discrete_dividends")
+                .to_string()
+                .contains("cannot combine")
+        );
+        with_div_yield.div_yield_id = None;
+        assert!(
+            with_div_yield
+                .validate()
+                .expect_err("quanto cannot use discrete_dividends")
+                .to_string()
+                .contains("quanto")
+        );
     }
 
     #[test]

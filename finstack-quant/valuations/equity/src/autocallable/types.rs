@@ -39,7 +39,6 @@ use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CurveId, InstrumentId, PriceId};
 use finstack_quant_models::monte_carlo::payoff::autocallable::TriggerConvention::ContractDecimal;
 use finstack_quant_valuations_core::impl_instrument_base;
-use finstack_quant_valuations_core::instruments::pricing::observations::hold_observations;
 use time::macros::date;
 
 pub(crate) use finstack_quant_models::monte_carlo::payoff::autocallable::FinalPayoffType;
@@ -301,35 +300,6 @@ impl Autocallable {
             .attributes(Attributes::new())
             .build()
     }
-
-    /// Copy that observes the opening spot on every date a roll passes.
-    pub(crate) fn held_over(
-        &self,
-        market: &finstack_quant_core::market_data::context::MarketContext,
-        as_of: Date,
-        rolled_date: Date,
-    ) -> finstack_quant_core::Result<Option<Self>> {
-        let crossed = self
-            .observations
-            .iter()
-            .map(|row| row.date)
-            .filter(|date| *date > as_of && *date <= rolled_date);
-        let spot = || {
-            finstack_quant_valuations_core::instruments::pricing::market_inputs::scalar_price_amount(
-                market.get_price(&self.spot_id)?,
-                self.notional.currency(),
-            )
-        };
-        let mut observed = self.clone();
-        let mut changed =
-            hold_observations(&mut observed.past_fixings, crossed, as_of, |_| spot())?;
-        if self.initial_level.is_none() && self.strike_setting_date == Some(as_of) {
-            observed.initial_level = Some(spot()?);
-            changed = true;
-        }
-        changed |= super::pricer::settle_roll(&mut observed, as_of, rolled_date)?;
-        Ok(changed.then_some(observed))
-    }
 }
 
 impl finstack_quant_valuations_core::instruments::Instrument for Autocallable {
@@ -440,36 +410,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for Autocallable {
         curves: &finstack_quant_core::market_data::context::MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
-        let mut flows = Vec::new();
-        if as_of <= self.expiry {
-            use finstack_quant_core::market_data::traits::Discounting;
-            use finstack_quant_valuations_core::instruments::Instrument;
-            let pv = self.base_value(curves, as_of)?;
-            if pv.amount() != 0.0 {
-                let disc = curves.get_discount(self.discount_curve_id.as_str())?;
-                let df = disc.as_ref().df_between_dates(as_of, self.expiry)?;
-                let expected = if df > 0.0 {
-                    pv.amount() / df
-                } else {
-                    pv.amount()
-                };
-                flows.push((
-                    self.expiry,
-                    finstack_quant_core::money::Money::from_model_value(
-                        expected,
-                        self.notional.currency(),
-                    )?,
-                ));
-            }
-        }
-        finstack_quant_cashflows::schedule_from_dated_flows(
-            flows,
-            finstack_quant_core::cashflow::CFKind::Fixed,
-            None,
-            finstack_quant_cashflows::builder::CashFlowMeta::new(
-                finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
-            ),
-        )
+        super::pricer::confirmed_cashflow_schedule(self, curves, as_of)
     }
 }
 

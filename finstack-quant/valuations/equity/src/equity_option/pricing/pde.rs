@@ -47,6 +47,7 @@ pub(crate) struct SolvedGrid {
     solution: PdeSolution,
     premium: f64,
     parity_spot: f64,
+    payment_scale: f64,
     spot: f64,
     quantity: f64,
 }
@@ -66,7 +67,10 @@ impl SolvedGrid {
         let (first, second) = self.solution.derivatives(self.spot.ln())?;
         Ok(PdeGreeks::from_log_spot(
             self.unit_price(),
-            (first + self.parity_spot, second + self.parity_spot),
+            (
+                first * self.payment_scale + self.parity_spot,
+                second * self.payment_scale + self.parity_spot,
+            ),
             self.spot,
             self.quantity,
         ))
@@ -347,6 +351,7 @@ impl EquityOptionPdePricer {
         Ok(PdeOutcome::Solved(SolvedGrid {
             premium: premium * payment_scale,
             parity_spot: parity_spot * payment_scale,
+            payment_scale,
             solution,
             spot,
             quantity: inst.quantity,
@@ -542,5 +547,62 @@ mod tests {
             (price - reference).abs() < 1e-2,
             "price={price}, reference={reference}"
         );
+    }
+
+    #[test]
+    fn pde1d_greeks_scale_by_payment_date_discount_ratio() {
+        let as_of = date!(2025 - 01 - 06);
+        let expiry = as_of + Duration::days(365);
+        let payment_date = expiry + Duration::days(365);
+        let mut at_expiry = EquityOption::example().unwrap();
+        at_expiry.expiry = expiry;
+        at_expiry.strike = 100.0;
+        at_expiry.quantity = 100.0;
+        at_expiry.div_yield_id = None;
+        at_expiry.instrument_pricing_overrides = at_expiry
+            .instrument_pricing_overrides
+            .with_implied_volatility(0.20);
+        let mut delayed = at_expiry.clone();
+        delayed.payment_date = Some(payment_date);
+
+        // Flat 10% continuous rate: D(V,P)/D(V,E) = exp(-0.10) = 0.9048374180359595.
+        let payment_scale = 0.904_837_418_035_959_5_f64;
+        let curve = DiscountCurve::builder(at_expiry.discount_curve_id.clone())
+            .base_date(as_of)
+            .knots([
+                (0.0, 1.0),
+                (1.0, 0.904_837_418_035_959_5),
+                (2.0, 0.818_730_753_077_981_8),
+            ])
+            .day_count(finstack_quant_core::dates::DayCount::Act365F)
+            .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .unwrap();
+        let market = MarketContext::new()
+            .insert(curve)
+            .expect("insert market curve")
+            .insert_price(
+                at_expiry.spot_id.as_str(),
+                MarketScalar::unitless(100.0).expect("valid scalar"),
+            );
+
+        let pricer = EquityOptionPdePricer::default();
+        let g_exp = pricer
+            .solve_grid(&at_expiry, &market, as_of, None)
+            .unwrap()
+            .unwrap()
+            .greeks()
+            .unwrap();
+        let g_del = pricer
+            .solve_grid(&delayed, &market, as_of, None)
+            .unwrap()
+            .unwrap()
+            .greeks()
+            .unwrap();
+
+        assert!((g_del.price / g_exp.price - payment_scale).abs() < 1e-12);
+        assert!((g_del.delta / g_exp.delta - payment_scale).abs() < 1e-12);
+        assert!((g_del.gamma / g_exp.gamma - payment_scale).abs() < 1e-12);
     }
 }

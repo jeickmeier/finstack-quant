@@ -116,6 +116,12 @@ impl Equity {
             self.currency,
             &format!("Equity '{}'", self.id),
         )?;
+        if self.div_yield_id.is_some() && !self.discrete_dividends.is_empty() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Equity '{}' cannot combine continuous div_yield_id with discrete_dividends; elect exactly one carry mode",
+                self.id
+            )));
+        }
         Ok(())
     }
 
@@ -268,46 +274,36 @@ impl Equity {
         )
     }
 
-    /// Calculate forward price per share using continuous-compound approximation
+    /// Calculate the dated forward price per share to `delivery_date`.
+    ///
+    /// # Arguments
+    ///
+    /// * `market` - Market context supplying spot, discount curve, and continuous yield (if elected).
+    /// * `as_of` - Valuation date.
+    /// * `delivery_date` - Contractual forward delivery date (`delivery_date >= as_of`).
     pub fn forward_price_per_share(
         &self,
         market: &MarketContext,
         as_of: finstack_quant_core::dates::Date,
-        t: f64,
+        delivery_date: finstack_quant_core::dates::Date,
     ) -> finstack_quant_core::Result<Money> {
         let s0 = self.price_per_share(market, as_of)?;
         let disc = market.get_discount(self.discount_curve_id.as_str())?;
-        if !t.is_finite() || t < 0.0 {
+        if delivery_date < as_of {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "Equity '{}' forward horizon must be finite and non-negative, got {t}",
+                "Equity '{}' forward delivery_date ({delivery_date}) must be on or after as_of ({as_of})",
                 self.id
             )));
         }
 
-        // `t` is a horizon from `as_of`, while `DiscountCurve::df(t)` is
-        // anchored at the curve base date. Rebase the terminal discount factor
-        // explicitly so a seasoned valuation is invariant to how the same term
-        // structure is dated.
-        let curve_time_to_as_of = disc.day_count().year_fraction(
-            disc.base_date(),
-            as_of,
-            finstack_quant_core::dates::DayCountContext::default(),
-        )?;
-        let df_as_of = disc.df(curve_time_to_as_of)?;
-        let df_terminal = disc.df(curve_time_to_as_of + t)?;
-        if !df_as_of.is_finite()
-            || df_as_of <= 0.0
-            || !df_terminal.is_finite()
-            || df_terminal <= 0.0
-        {
+        let df_horizon = disc.df_between_dates(as_of, delivery_date)?;
+        if !df_horizon.is_finite() || df_horizon <= 0.0 {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "Equity '{}' discount curve returned invalid rebased discount factors",
+                "Equity '{}' discount curve returned invalid forward discount factor {df_horizon}",
                 self.id
             )));
         }
-        let df_horizon = df_terminal / df_as_of;
         let dy = self.dividend_yield(market)?;
-        let delivery_date = as_of + time::Duration::days((t * 365.0).round() as i64);
         let t_act365f = finstack_quant_core::dates::DayCount::Act365F.year_fraction(
             as_of,
             delivery_date,
@@ -694,7 +690,11 @@ mod lifecycle_tests {
             .expect("div event"),
         ];
         let fwd = equity
-            .forward_price_per_share(&market, as_of, 0.5)
+            .forward_price_per_share(
+                &market,
+                as_of,
+                create_date(2025, Month::September, 1).expect("valid"),
+            )
             .expect("forward skips historical dividend");
         assert!(fwd.amount().is_finite() && fwd.amount() > 0.0);
     }

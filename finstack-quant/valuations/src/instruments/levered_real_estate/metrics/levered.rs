@@ -133,10 +133,9 @@ fn min_dscr(
             }
         }
 
-        if debt_service <= 0.0 {
-            return Err(Error::Validation(format!(
-                "{metric_name}: missing qualifying scheduled debt service in period ({prev}, {d}]"
-            )));
+        if debt_service == 0.0 {
+            prev = d;
+            continue;
         }
         min_dscr = min_dscr.min(noi_amt / debt_service);
         prev = d;
@@ -144,7 +143,7 @@ fn min_dscr(
 
     if !min_dscr.is_finite() {
         return Err(Error::Validation(format!(
-            "{metric_name}: could not compute (no qualifying debt service)"
+            "{metric_name}: could not compute (no qualifying positive debt service period)"
         )));
     }
     Ok(min_dscr)
@@ -194,26 +193,36 @@ impl MetricCalculator for LoanToValueAtOrigination {
 
         let schedules =
             levered_pricer::financing_schedules_supported(inst, &context.curves, context.as_of)?;
-        // Origination draw = documented acquisition advances dated on as_of.
+        // Origination draw = each financing's initial documented acquisition advance
+        // (earliest draw date), excluding later redraws and refinancings.
+        let is_draw = |cf: &finstack_quant_core::cashflow::CashFlow| {
+            matches!(
+                cf.get_kind(),
+                finstack_quant_core::cashflow::CFKind::Notional
+                    | finstack_quant_core::cashflow::CFKind::RevolvingDraw
+            ) && cf.get_amount().amount() < 0.0
+        };
         let mut drawn = 0.0;
         for sched in &schedules {
+            let Some(first_draw_date) = sched
+                .get_flows()
+                .iter()
+                .filter(|cf| is_draw(cf))
+                .map(|cf| cf.get_date())
+                .min()
+            else {
+                continue;
+            };
             drawn += sched
                 .get_flows()
                 .iter()
-                .filter(|cf| cf.get_date() == context.as_of)
-                .filter(|cf| {
-                    matches!(
-                        cf.get_kind(),
-                        finstack_quant_core::cashflow::CFKind::Notional
-                            | finstack_quant_core::cashflow::CFKind::RevolvingDraw
-                    ) && cf.get_amount().amount() < 0.0
-                })
+                .filter(|cf| cf.get_date() == first_draw_date && is_draw(cf))
                 .map(|cf| -cf.get_amount().amount())
                 .sum::<f64>();
         }
         if drawn <= 0.0 {
             return Err(Error::Validation(
-                "LoanToValueAtOrigination: no documented acquisition advance found on as_of".into(),
+                "LoanToValueAtOrigination: no documented acquisition advance found".into(),
             ));
         }
 

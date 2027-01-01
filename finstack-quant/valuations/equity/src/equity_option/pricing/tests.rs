@@ -245,6 +245,7 @@ fn american_discrete_dividend_preserves_pre_exercise_spot() {
     let as_of = date(2025, 1, 2);
     let expiry = date(2026, 1, 2);
     let mut american = option(expiry, OptionType::Call, ExerciseStyle::American);
+    american.div_yield_id = None;
     american.strike = 50.0;
     american.discrete_dividends = vec![
         finstack_quant_core::market_data::dividends::DividendEvent::new(
@@ -352,6 +353,7 @@ fn escrowed_dividend_rho_includes_spot_rate_sensitivity() {
     let as_of = date(2025, 1, 1);
     let expiry = date(2026, 1, 1); // ~1y
     let mut opt = option(expiry, OptionType::Call, ExerciseStyle::European);
+    opt.div_yield_id = None;
     // A sizeable dividend mid-life makes ∂S*/∂r materially non-zero.
     opt.discrete_dividends = vec![
         finstack_quant_core::market_data::dividends::DividendEvent::new(
@@ -733,6 +735,7 @@ fn equity_surface_requires_dated_calibration_positive_source_time_and_pathwise_c
             .expect_err("intermediate exercise clock");
         assert!(error.to_string().contains("matching"), "{error}");
     }
+    call.div_yield_id = None;
     call.discrete_dividends = vec![
         finstack_quant_core::market_data::dividends::DividendEvent::new(
             "div-0",

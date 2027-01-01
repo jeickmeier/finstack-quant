@@ -337,8 +337,10 @@ impl EquityOption {
             }
         }
         if let Some(exercise) = self.exercise {
-            validation::validate_f64_finite(exercise.spot, "equity option exercise spot")?;
-            validation::validate_f64_positive(exercise.spot, "equity option exercise spot")?;
+            if exercise.exercised && self.settlement == SettlementType::Cash {
+                validation::validate_f64_finite(exercise.spot, "equity option exercise spot")?;
+                validation::validate_f64_positive(exercise.spot, "equity option exercise spot")?;
+            }
             if exercise.date > self.expiry {
                 return Err(finstack_quant_core::Error::Validation(format!(
                     "Equity option exercise date {} is after expiry {}",
@@ -536,6 +538,13 @@ impl EquityOption {
         }
         // Convert observed payment-date premium back to expiry-date Black-Scholes premium.
         let target_fixing = target_unit / payment_scale;
+        let scaled_controls = finstack_quant_models::closed_form::IvControls::new(
+            controls.get_max_vol(),
+            controls.get_vol_tol(),
+            controls.get_max_iterations(),
+            controls.get_price_abs_tol() / payment_scale,
+            controls.get_price_rel_tol(),
+        )?;
         let model = OptionModel::BlackScholes {
             spot: inputs.spot,
             strike: self.strike,
@@ -544,7 +553,7 @@ impl EquityOption {
             expiry: inputs.t_vol,
             is_call: self.option_type == OptionType::Call,
         };
-        solve_iv(&model, target_fixing, controls)
+        solve_iv(&model, target_fixing, &scaled_controls)
     }
 }
 
@@ -872,20 +881,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for EquityOption {
             && let Some(existing) = self.exercise
             && existing.date > as_of
         {
-            let spot =
-                finstack_quant_valuations_core::instruments::pricing::market_inputs::scalar_price_amount(
-                    market.get_price(&self.spot_id)?,
-                    self.currency,
-                )?;
-            let in_the_money = match self.option_type {
-                OptionType::Call => spot > self.strike,
-                OptionType::Put => spot < self.strike,
-            };
-            let settlement_date = existing.settlement_date.max(self.expiry);
-            held.exercise = Some(
-                EquityOptionExercise::new(self.expiry, spot, settlement_date, in_the_money)
-                    .with_discharged(existing.discharged),
-            );
+            held.exercise = None;
             return Ok(Some(Box::new(held)));
         }
         Ok(None)
@@ -894,7 +890,56 @@ impl finstack_quant_valuations_core::instruments::Instrument for EquityOption {
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 
-impl finstack_quant_cashflows::CashflowScheduleSource for EquityOption {}
+impl finstack_quant_cashflows::CashflowScheduleSource for EquityOption {
+    fn raw_cashflow_schedule(
+        &self,
+        _curves: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
+        self.validate()?;
+        let mut flows = Vec::new();
+        let repr = if let Some(exercise) = self.exercise
+            && as_of >= exercise.date
+            && exercise.exercised
+            && self.settlement == SettlementType::Cash
+        {
+            if as_of > exercise.settlement_date {
+                if !exercise.discharged {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "EquityOption '{}' exercised settlement {} is past due on {as_of} without discharge proof (set exercise.discharged = true)",
+                        self.id, exercise.settlement_date
+                    )));
+                }
+                finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
+            } else if exercise.discharged {
+                finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
+            } else {
+                let intrinsic = match self.option_type {
+                    OptionType::Call => exercise.spot - self.strike,
+                    OptionType::Put => self.strike - exercise.spot,
+                };
+                let amount = intrinsic * self.quantity;
+                if amount != 0.0 {
+                    flows.push((
+                        exercise.settlement_date,
+                        finstack_quant_core::money::Money::from_model_value(amount, self.currency)?,
+                    ));
+                    finstack_quant_cashflows::builder::CashflowRepresentation::Contractual
+                } else {
+                    finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
+                }
+            }
+        } else {
+            finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
+        };
+        finstack_quant_cashflows::schedule_from_dated_flows(
+            flows,
+            finstack_quant_core::cashflow::CFKind::Fixed,
+            None,
+            finstack_quant_cashflows::builder::CashFlowMeta::new(repr),
+        )
+    }
+}
 
 #[cfg(test)]
 #[path = "tests/types.rs"]

@@ -317,7 +317,17 @@ fn discrete_dividends_adjusts_spot_and_zeroes_yield() {
 
     let curves = build_market_context(as_of, 100.0, 0.25, 0.05, 0.02);
 
-    // Verify inputs reflect spot adjustment and q=0
+    // Combining continuous div_yield_id with future discrete dividends is rejected.
+    let err = pricing::collect_inputs(&option, &curves, as_of)
+        .expect_err("combining div_yield_id and discrete_dividends must fail");
+    assert!(
+        err.to_string()
+            .contains("cannot combine continuous div_yield_id"),
+        "unexpected error: {err}"
+    );
+
+    // With div_yield_id cleared, spot is adjusted and q is 0.0.
+    option.div_yield_id = None;
     let pricing::inputs::EquityOptionInputs {
         spot,
         q,
@@ -331,8 +341,8 @@ fn discrete_dividends_adjusts_spot_and_zeroes_yield() {
         spot
     );
     assert!(
-        (q - 0.02).abs() < 1e-12,
-        "Dividend yield must not be suppressed when discrete dividends are present, got {}",
+        q.abs() < 1e-12,
+        "Expected zero continuous yield for discrete-only option, got {}",
         q
     );
     // PV of two $1.50 dividends at 5% rate should reduce spot by ~$2.97
@@ -484,6 +494,7 @@ fn discrete_dividend_greeks_are_computed() {
     let expiry = date(2025, 7, 3);
 
     let mut option = base_option(expiry);
+    option.div_yield_id = None;
     option.discrete_dividends = vec![
         finstack_quant_core::market_data::dividends::DividendEvent::new(
             "div-0",
@@ -507,6 +518,45 @@ fn discrete_dividend_greeks_are_computed() {
     assert!(greeks.delta > 0.0, "Delta should be positive for ITM call");
     assert!(greeks.gamma > 0.0, "Gamma should be positive");
     assert!(greeks.vega > 0.0, "Vega should be positive");
+}
+
+#[test]
+fn cashflow_schedule_honors_discharged_and_overdue_exercise() {
+    use finstack_quant_cashflows::CashflowScheduleSource;
+
+    let expiry = date(2025, 7, 3);
+    let settle = date(2025, 7, 7);
+    let mut option = base_option(expiry);
+    option.strike = 100.0;
+    option.quantity = 10.0;
+    option.exercise = Some(EquityOptionExercise::new(expiry, 112.0, settle, true));
+    let market = MarketContext::new();
+
+    // Unpaid exercise exports the contractual cash settlement.
+    let unpaid = option
+        .raw_cashflow_schedule(&market, expiry)
+        .expect("unpaid schedule");
+    assert_eq!(unpaid.get_flows().len(), 1);
+    assert_eq!(unpaid.get_flows()[0].get_date(), settle);
+    assert_eq!(unpaid.get_flows()[0].get_amount().amount(), 120.0);
+
+    // Overdue without discharge proof must error.
+    let overdue_err = option
+        .raw_cashflow_schedule(&market, date(2025, 7, 8))
+        .expect_err("overdue undischarge must fail");
+    assert!(overdue_err.to_string().contains("discharge proof"));
+
+    // Discharged exercise emits no remaining cashflow on or after settlement.
+    option.exercise =
+        Some(EquityOptionExercise::new(expiry, 112.0, settle, true).with_discharged(true));
+    let discharged = option
+        .raw_cashflow_schedule(&market, expiry)
+        .expect("discharged schedule");
+    assert!(discharged.get_flows().is_empty());
+    let after = option
+        .raw_cashflow_schedule(&market, date(2025, 7, 8))
+        .expect("discharged post-settlement schedule");
+    assert!(after.get_flows().is_empty());
 }
 
 #[test]

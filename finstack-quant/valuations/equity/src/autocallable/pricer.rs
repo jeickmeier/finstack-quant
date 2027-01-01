@@ -127,43 +127,101 @@ fn observed_history(
     Ok(history)
 }
 
-/// Discharge only the legs included in the held-spot roll's cash ledger.
-pub(super) fn settle_roll(inst: &mut Autocallable, start: Date, end: Date) -> Result<bool> {
-    let history = observed_history(inst, inst.initial_level, end)?;
-    let mut changed = false;
-    for &(row, date, _) in &history.coupons {
-        if date > start && date <= end {
-            inst.observations[row].coupon_status = Some(PaymentDisposition::Discharged);
-            changed = true;
+/// Build the cashflow schedule with separate dated confirmed coupon and
+/// principal legs rather than collapsing earned intermediate coupons to expiry.
+pub(super) fn confirmed_cashflow_schedule(
+    inst: &Autocallable,
+    curves: &MarketContext,
+    as_of: Date,
+) -> Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
+    use finstack_quant_core::market_data::traits::Discounting;
+    use finstack_quant_valuations_core::instruments::Instrument;
+
+    inst.validate()?;
+    let mut flows = Vec::new();
+    let history = observed_history(inst, inst.initial_level, as_of)?;
+    for row in &inst.observations[history.observed..] {
+        if let (Some(status), Some(due)) = (row.coupon_status, row.payment_date) {
+            PaymentDisposition::payable(Some(status), due, as_of)?;
         }
     }
-    let due = history.called.unwrap_or(inst.expiry);
-    if due > start && due <= end {
-        inst.principal_status = Some(PaymentDisposition::Discharged);
-        changed = true;
+    let redemption = history.redemption_ratio(inst, inst.initial_level)?;
+    let fully_observed = history.called.is_some() || redemption.is_some();
+    let principal_date = history.called.unwrap_or(inst.expiry);
+    let principal_due = PaymentDisposition::payable(inst.principal_status, principal_date, as_of)?;
+
+    let factor_on = |date: Date| {
+        if date == as_of {
+            Ok(1.0)
+        } else {
+            curves
+                .get_discount(inst.discount_curve_id.as_str())?
+                .df_between_dates(as_of, date)
+        }
+    };
+    let ccy = inst.notional.currency();
+    let mut known_pv = 0.0;
+
+    for &(idx, pay_date, coupon) in &history.coupons {
+        let status = inst.observations[idx].coupon_status;
+        if PaymentDisposition::payable(status, pay_date, as_of)? {
+            let amt = inst.notional.checked_mul(coupon)?;
+            if amt.amount() != 0.0 {
+                if !fully_observed {
+                    known_pv += amt.amount() * factor_on(pay_date)?;
+                }
+                flows.push((pay_date, amt));
+            }
+        }
     }
-    Ok(changed)
+
+    if fully_observed && principal_due {
+        let amt = inst.notional.checked_mul_f64(redemption.unwrap_or(1.0))?;
+        if amt.amount() != 0.0 {
+            flows.push((principal_date, amt));
+        }
+    }
+
+    let repr = if fully_observed {
+        if flows.is_empty() {
+            finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
+        } else {
+            finstack_quant_cashflows::builder::CashflowRepresentation::Contractual
+        }
+    } else {
+        let total_pv = inst.base_value_raw(curves, as_of)?;
+        let residual_pv = total_pv - known_pv;
+        if residual_pv != 0.0 {
+            let df = factor_on(inst.expiry)?;
+            let expected = if df > 0.0 {
+                residual_pv / df
+            } else {
+                residual_pv
+            };
+            flows.push((inst.expiry, Money::from_model_value(expected, ccy)?));
+        }
+        finstack_quant_cashflows::builder::CashflowRepresentation::Projected
+    };
+
+    flows.sort_by_key(|(date, _)| *date);
+    finstack_quant_cashflows::schedule_from_dated_flows(
+        flows,
+        finstack_quant_core::cashflow::CFKind::Fixed,
+        None,
+        finstack_quant_cashflows::builder::CashFlowMeta::new(repr),
+    )
 }
 
-/// Coupons and redemption paid in `(start, end]`.
+/// Coupons and redemption paid in `(start, end]` from recorded fixings.
 ///
-/// A market that knows the window's end uses the recorded levels. Otherwise
-/// the observations still to come take the opening spot.
+/// Does not fabricate missing fixings from held opening spot (consistent with
+/// `theta_observed_state` returning `Ok(None)`).
 pub(crate) fn paid_cash(
     inst: &Autocallable,
     market: &MarketContext,
     (start, end): (Date, Date),
     base_currency: finstack_quant_core::currency::Currency,
 ) -> Result<PeriodCash> {
-    let known = market
-        .get_fixings_known_through()
-        .is_some_and(|known| known >= end);
-    let held = if known {
-        None
-    } else {
-        inst.held_over(market, start, end)?
-    };
-    let inst = held.as_ref().unwrap_or(inst);
     let mut cash = PeriodCash::zero(base_currency);
     let mut pay = |date: Date, paid: Money, is_income: bool| -> Result<()> {
         if date > start && date <= end {

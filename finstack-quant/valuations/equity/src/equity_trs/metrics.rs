@@ -86,9 +86,21 @@ impl MetricCalculator for EquityDeltaCalculator {
 
         let up = bump_scalar_price(context.curves.as_ref(), &trs.underlying.spot_id, spot_bump)?;
         let down = bump_scalar_price(context.curves.as_ref(), &trs.underlying.spot_id, -spot_bump)?;
-        let pv_up = trs.value(&up, context.as_of)?.amount();
-        let pv_down = trs.value(&down, context.as_of)?.amount();
-        Ok((pv_up - pv_down) / (2.0 * spot * spot_bump))
+        let s_up = finstack_quant_valuations_core::metrics::scalar_numeric_value(
+            up.get_price(&trs.underlying.spot_id)?,
+        );
+        let s_down = finstack_quant_valuations_core::metrics::scalar_numeric_value(
+            down.get_price(&trs.underlying.spot_id)?,
+        );
+        if !(s_up.is_finite() && s_down.is_finite() && s_up > spot && spot > s_down && s_down > 0.0)
+        {
+            return Err(Error::Validation(format!(
+                "Equity TRS delta spot stencil must be positive and strictly ordered (got [{s_down}, {spot}, {s_up}])"
+            )));
+        }
+        let pv_up = trs.value_raw(&up, context.as_of)?;
+        let pv_down = trs.value_raw(&down, context.as_of)?;
+        Ok((pv_up - pv_down) / (s_up - s_down))
     }
 }
 

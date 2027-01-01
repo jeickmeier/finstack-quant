@@ -352,13 +352,6 @@ pub fn sale_proceeds_at(
     Ok(Some((horizon, net)))
 }
 
-pub(crate) fn first_noi(asset: &RealEstateAsset, as_of: Date) -> finstack_quant_core::Result<f64> {
-    future_noi_flows(asset, as_of)?
-        .first()
-        .map(|(_, amount)| *amount)
-        .ok_or_else(|| Error::Validation("NOI schedule is empty".into()))
-}
-
 pub(crate) fn last_noi(
     asset: &RealEstateAsset,
     as_of: Date,

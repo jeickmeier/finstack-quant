@@ -36,28 +36,30 @@ pub(crate) struct DividendYieldCalculator;
 impl MetricCalculator for DividendYieldCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let equity: &Equity = context.instrument_as()?;
+        if equity.div_yield_id.is_none() && !equity.discrete_dividends.is_empty() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Equity '{}' EquityDividendYield is unavailable for discrete-only dividend schedules",
+                equity.id
+            )));
+        }
         equity.dividend_yield(&context.curves)
     }
 }
 
-/// Computes the forward price per share over a horizon in years.
+/// Forward price per share metric.
 ///
-/// Requires `MarketContext::price("{ticker}-FWD_T")` as a unitless scalar (years).
+/// The ticker-derived `{ticker}-FWD_T` scalar horizon has been retired; callers
+/// must request a dated forward directly via
+/// [`Equity::forward_price_per_share`].
 pub(crate) struct ForwardPricePerShareCalculator;
 
 impl MetricCalculator for ForwardPricePerShareCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let equity: &Equity = context.instrument_as()?;
-        let key = format!("{}-FWD_T", equity.ticker);
-        let scalar = context.curves.get_price(&key)?;
-        let t = scalar.get_unitless().ok_or_else(|| {
-            finstack_quant_core::Error::Validation(format!(
-                "Forward horizon scalar '{key}' must be a unitless number of years, \
-                 not a monetary price"
-            ))
-        })?;
-        let money = equity.forward_price_per_share(&context.curves, context.as_of, t)?;
-        Ok(money.amount())
+        Err(finstack_quant_core::Error::Validation(format!(
+            "Equity '{}' forward price requires an explicit dated delivery_date; the ticker-derived '{}-FWD_T' scalar has been retired",
+            equity.id, equity.ticker
+        )))
     }
 }
 
@@ -73,10 +75,11 @@ impl MetricCalculator for DeltaCalculator {
             equity.quantity.unwrap_or(1.0)
         };
 
-        context.insert_computed(
-            MetricId::composite(&MetricId::Delta, &[equity.ticker.as_str()]),
-            delta,
-        )?;
+        let key = equity
+            .spot_id
+            .as_ref()
+            .map_or(equity.ticker.as_str(), |id| id.as_str());
+        context.insert_computed(MetricId::composite(&MetricId::Delta, &[key]), delta)?;
 
         Ok(delta)
     }
@@ -109,10 +112,8 @@ mod tests {
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::dates::{Date, DayCount};
     use finstack_quant_core::market_data::context::MarketContext;
-    use finstack_quant_core::market_data::scalars::MarketScalar;
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
     use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
-    use finstack_quant_core::money::Money;
     use finstack_quant_valuations_core::instruments::Instrument;
     use std::sync::Arc;
     use time::Month;
@@ -154,41 +155,23 @@ mod tests {
     }
 
     #[test]
-    fn forward_price_rejects_missing_horizon_key() {
+    fn forward_price_metric_rejects_retired_ticker_horizon() {
         let (equity, market, as_of) = test_equity_and_market();
         let err = eval_forward_price(&equity, market, as_of)
-            .expect_err("absent FWD_T must return NotFound error");
-        assert_eq!(err.kind(), finstack_quant_core::ErrorKind::NotFound);
+            .expect_err("retired FWD_T metric must return Validation error");
+        assert!(matches!(err, finstack_quant_core::Error::Validation(_)));
+        assert!(err.to_string().contains("delivery_date"));
     }
 
     #[test]
-    fn forward_price_uses_unitless_horizon_scalar() {
+    fn dated_forward_price_matches_one_year_continuous_carry() {
         let (equity, market, as_of) = test_equity_and_market();
-        let market = market.insert_price("AAPL-FWD_T", MarketScalar::unitless(1.0).expect("1y"));
-        let fwd = eval_forward_price(&equity, market, as_of).expect("unitless FWD_T");
+        let delivery = Date::from_calendar_date(2026, Month::January, 15).expect("date");
+        let fwd = equity
+            .forward_price_per_share(&market, as_of, delivery)
+            .expect("dated forward");
         let expected = 105.127_109_637_602_42; // One year at continuous 5%.
-        assert!((fwd - expected).abs() < 1e-9);
-    }
-
-    #[test]
-    fn forward_price_rejects_monetary_horizon_scalar() {
-        let (equity, market, as_of) = test_equity_and_market();
-        let market = market.insert_price(
-            "AAPL-FWD_T",
-            MarketScalar::price(Money::from((1_i64, Currency::USD))),
-        );
-        let err = eval_forward_price(&equity, market, as_of)
-            .expect_err("monetary scalar must be rejected, not defaulted to 0.0");
-        assert!(matches!(err, finstack_quant_core::Error::Validation(_)));
-    }
-
-    #[test]
-    fn forward_price_rejects_negative_unitless_horizon() {
-        let (equity, market, as_of) = test_equity_and_market();
-        let market = market.insert_price("AAPL-FWD_T", MarketScalar::unitless(-0.5).expect("neg"));
-        let err = eval_forward_price(&equity, market, as_of)
-            .expect_err("negative horizon must propagate Validation error");
-        assert!(matches!(err, finstack_quant_core::Error::Validation(_)));
+        assert!((fwd.amount() - expected).abs() < 1e-9);
     }
 
     #[test]

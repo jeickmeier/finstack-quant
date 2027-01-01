@@ -179,8 +179,8 @@ pub struct EquityTotalReturnSwap {
     pub dividend_settlement: TrsDividendSettlement,
     /// Optional explicit discrete cash dividend events for the underlying.
     ///
-    /// Both `underlying.div_yield_id` (if set) and `discrete_dividends` are
-    /// applied independently without suppressing either source.
+    /// Mutually exclusive with `underlying.div_yield_id`: validation rejects
+    /// setting both simultaneously.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[builder(default)]
     pub discrete_dividends: Vec<finstack_quant_core::market_data::dividends::DividendEvent>,
@@ -320,6 +320,12 @@ impl EquityTotalReturnSwap {
             self.underlying.currency,
             &format!("EquityTRS '{}'", self.id.as_str()),
         )?;
+        if self.underlying.div_yield_id.is_some() && !self.discrete_dividends.is_empty() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "EquityTRS '{}' cannot combine continuous underlying.div_yield_id with discrete_dividends; elect exactly one carry mode",
+                self.id.as_str()
+            )));
+        }
         crate::past_fixings::validate_positive_fixings(
             &format_args!("EquityTRS '{}'", self.id.as_str()),
             &self.past_fixings,
