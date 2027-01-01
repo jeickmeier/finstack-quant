@@ -606,7 +606,7 @@ pub(crate) fn cashflows_between(
     start: Date,
     end: Date,
 ) -> Result<f64> {
-    let cashflows = instrument.get_settlements(market, start, end, true)?;
+    let cashflows = instrument.get_settlements(market, start, start, false)?;
     let amounts = cashflows
         .into_iter()
         .filter(|(date, _)| *date > start && *date <= end)
@@ -622,4 +622,48 @@ pub(crate) fn cashflows_between(
         })
         .collect::<Result<Vec<_>>>()?;
     neumaier_sum(amounts)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_core::types::{Attributes, InstrumentId};
+    use finstack_quant_valuations_equity::real_estate::{
+        RealEstateAsset, RealEstateValuationMethod,
+    };
+    use time::macros::date;
+
+    #[test]
+    fn cashflows_between_captures_intermediate_and_endpoint_dates() {
+        let start = date!(2025 - 01 - 01);
+        let mid1 = date!(2025 - 03 - 15);
+        let mid2 = date!(2025 - 06 - 15);
+        let end = date!(2025 - 09 - 15);
+        let after = date!(2025 - 12 - 15);
+
+        let asset = RealEstateAsset::builder()
+            .id(InstrumentId::new("RE-INTERMEDIATE-CF"))
+            .currency(Currency::USD)
+            .valuation_method(RealEstateValuationMethod::Dcf)
+            .noi_schedule(vec![
+                (start, 50.0),
+                (mid1, 100.0),
+                (mid2, 200.0),
+                (end, 300.0),
+                (after, 400.0),
+            ])
+            .discount_rate_opt(Some(0.05))
+            .day_count(DayCount::Act365F)
+            .attributes(Attributes::new())
+            .build()
+            .expect("asset");
+        let market = MarketContext::new();
+
+        let total = cashflows_between(&asset, 2.0, Currency::USD, &market, start, end)
+            .expect("cashflows_between");
+        // Includes mid1 (100), mid2 (200), and end (300); excludes start (50) and after (400).
+        // Scaled by quantity 2.0 -> 2.0 * 600.0 = 1200.0.
+        assert!((total - 1_200.0).abs() < 1e-12, "got {total}");
+    }
 }

@@ -9,9 +9,11 @@ use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_models::types::ExerciseStyle;
 use finstack_quant_models::types::{OptionMarketParams, OptionType};
-use finstack_quant_models::volatility::{VolBoundary, VolPoint, VolSource, VolatilityConvention};
+use finstack_quant_models::volatility::{VolPoint, VolSource, VolatilityConvention};
 use finstack_quant_valuations_core::instruments::SettlementType;
-use finstack_quant_valuations_core::instruments::pricing::volatility::validate_sigma;
+use finstack_quant_valuations_core::instruments::pricing::volatility::{
+    validate_sigma, vol_boundary,
+};
 use finstack_quant_valuations_core::pricer::{ModelKey, PricingError, PricingErrorContext};
 
 pub(crate) fn require_european(inst: &EquityOption, model: &str) -> Result<()> {
@@ -60,6 +62,9 @@ pub(crate) fn resolve_lifecycle_value_raw(
         }
         return Ok(Some(0.0));
     }
+    if exercise.discharged {
+        return Ok(Some(0.0));
+    }
 
     let discount_curve = market.get_discount(inst.discount_curve_id.as_str())?;
     let settlement_df = discount_curve.df_between_dates(as_of, exercise.settlement_date)?;
@@ -88,6 +93,12 @@ pub(crate) fn resolve_lifecycle_value_raw(
                     event.get_ex_date() > as_of && event.get_ex_date() <= exercise.settlement_date
                 })
                 .collect::<Vec<_>>();
+            if !future_dividends.is_empty() && inst.div_yield_id.is_some() {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "EquityOption '{}' physical delivery cannot combine continuous div_yield_id with future discrete_dividends; elect exactly one carry mode",
+                    inst.id
+                )));
+            }
             let q = finstack_quant_valuations_core::instruments::pricing::market_inputs::resolve_optional_dividend_yield(
                 market,
                 inst.div_yield_id.as_ref(),
@@ -321,7 +332,8 @@ pub(crate) fn future_dividends(
 /// For European expiry, when `discrete_dividends` contains future dividends (ex-date > as_of
 /// and ex-date <= expiry), the escrowed dividend model is applied:
 /// - Spot is adjusted: `S* = S - Σ D_i × e^{-r × t_i}`
-/// - Dividend yield `q` is set to 0.0 (dividends are already priced into S*)
+/// - Combining `div_yield_id` with future `discrete_dividends` is rejected; callers must
+///   elect a single carry mode.
 ///
 /// This is the QuantLib-standard approach for discrete dividends in Black-Scholes.
 fn collect_base_inputs_detailed(
@@ -526,6 +538,11 @@ pub(crate) fn collect_detailed_inputs(
             inst.expiry
         )));
     }
+    let boundary = vol_boundary(
+        inst.instrument_pricing_overrides
+            .model_config
+            .vol_surface_extrapolation,
+    );
     let source_sigma = validate_sigma(
         VolSource::Surface(std::sync::Arc::clone(&surface))
             .quote(
@@ -533,7 +550,7 @@ pub(crate) fn collect_detailed_inputs(
                     expiry: source_time,
                     strike: inst.strike,
                 },
-                VolBoundary::Flat,
+                boundary,
             )?
             .require_convention(VolatilityConvention::Lognormal)?
             .sigma,

@@ -386,13 +386,13 @@ impl finstack_quant_cashflows::CashflowScheduleSource for PrivateMarketsFund {
         as_of: Date,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
         let mut flows = self.lp_cashflows()?;
-        if let Some(nav) = self.unrealized_nav {
-            flows.retain(|(d, _)| *d > as_of);
-            if nav.amount() != 0.0 {
-                flows.push((as_of, nav));
-            }
-            flows.sort_by_key(|(d, _)| *d);
+        flows.retain(|(d, _)| *d > as_of);
+        if let Some(nav) = self.unrealized_nav
+            && nav.amount() != 0.0
+        {
+            flows.push((as_of, nav));
         }
+        flows.sort_by_key(|(d, _)| *d);
         finstack_quant_cashflows::schedule_from_dated_flows(
             flows,
             finstack_quant_core::cashflow::CFKind::Fixed,

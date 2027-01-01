@@ -356,8 +356,10 @@ impl Instrument for LeveredRealEstateEquity {
         market: &MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<(f64, Currency)> {
-        let pv = levered_pricer::compute_pv(self, market, as_of)?;
-        Ok((pv.amount(), pv.currency()))
+        Ok((
+            levered_pricer::compute_pv_raw(self, market, as_of)?,
+            self.currency,
+        ))
     }
 
     crate::impl_focused_pricing_overrides!();

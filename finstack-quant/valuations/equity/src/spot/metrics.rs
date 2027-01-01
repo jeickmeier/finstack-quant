@@ -69,16 +69,35 @@ pub(crate) struct DeltaCalculator;
 impl MetricCalculator for DeltaCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let equity: &Equity = context.instrument_as()?;
-        let delta = if equity.quoted_spot.is_some() {
-            0.0
-        } else {
-            equity.quantity.unwrap_or(1.0)
-        };
-
         let key = equity
             .spot_id
             .as_ref()
             .map_or(equity.ticker.as_str(), |id| id.as_str());
+        let delta = if equity.quoted_spot.is_some() {
+            0.0
+        } else {
+            let shares = equity.effective_quantity();
+            let fx_rate = if let Some(price) = context.curves.get_price(key)?.get_price()
+                && price.currency() != equity.currency
+            {
+                let fx_matrix = context.curves.fx().ok_or_else(|| {
+                    finstack_quant_core::Error::Input(finstack_quant_core::InputError::NotFound {
+                        id: format!("fx_matrix for {}->{}", price.currency(), equity.currency),
+                    })
+                })?;
+                let query = finstack_quant_core::money::fx::FxQuery::new(
+                    price.currency(),
+                    equity.currency,
+                    context.as_of,
+                    finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
+                );
+                fx_matrix.rate(query)?.rate
+            } else {
+                1.0
+            };
+            shares * fx_rate
+        };
+
         context.insert_computed(MetricId::composite(&MetricId::Delta, &[key]), delta)?;
 
         Ok(delta)
@@ -187,5 +206,38 @@ mod tests {
             MetricContext::default_config(),
         );
         assert_eq!(DeltaCalculator.calculate(&mut ctx).expect("delta"), 0.0);
+    }
+
+    #[test]
+    fn delta_converts_foreign_currency_price_quote_via_fx_rate() {
+        use finstack_quant_core::market_data::scalars::MarketScalar;
+        use finstack_quant_core::money::Money;
+        use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
+
+        let as_of = Date::from_calendar_date(2025, Month::January, 15).expect("date");
+        let provider = SimpleFxProvider::new();
+        provider
+            .set_quotes(&[(Currency::EUR, Currency::USD, 1.25)])
+            .expect("fx quote");
+        let fx = FxMatrix::new(Arc::new(provider), Some(Currency::USD));
+        let market = MarketContext::new().insert_fx(fx).insert_price(
+            "ASML-EUR",
+            MarketScalar::price(Money::new(100.0, Currency::EUR).expect("eur price")),
+        );
+        let equity = Equity::new("EQ-ASML-USD", "ASML", Currency::USD, "USD")
+            .with_spot_id("ASML-EUR")
+            .with_quantity(10.0);
+        let base_value = equity.value(&market, as_of).expect("pv");
+        assert!((base_value.amount() - 1_250.0).abs() < 1e-12);
+        let mut ctx = MetricContext::new(
+            Arc::new(equity),
+            Arc::new(market),
+            as_of,
+            base_value,
+            MetricContext::default_config(),
+        );
+        let delta = DeltaCalculator.calculate(&mut ctx).expect("delta");
+        // 10 shares * 1.25 USD/EUR = 12.5 USD per 1 EUR move in ASML-EUR.
+        assert!((delta - 12.5).abs() < 1e-12, "got {delta}");
     }
 }

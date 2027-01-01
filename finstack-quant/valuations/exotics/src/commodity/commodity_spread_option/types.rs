@@ -350,8 +350,12 @@ impl CommoditySpreadOption {
 }
 
 impl Instrument for CommoditySpreadOption {
+    fn cashflow_discount_curve(&self) -> Option<&finstack_quant_core::types::CurveId> {
+        Some(&self.discount_curve_id)
+    }
+
     fn includes_valuation_date_cashflows(&self) -> bool {
-        true
+        self.payment_status != Some(PaymentDisposition::Discharged)
     }
     impl_instrument_base!(
         finstack_quant_valuations_core::pricer::InstrumentType::CommoditySpreadOption,

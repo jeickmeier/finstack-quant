@@ -10,17 +10,50 @@ use finstack_quant_core::money::Money;
 use finstack_quant_valuations_equity::real_estate::pricer as asset_pricer;
 use std::collections::BTreeMap;
 
+pub(crate) fn compute_pv_raw(
+    inst: &LeveredRealEstateEquity,
+    market: &MarketContext,
+    as_of: Date,
+) -> finstack_quant_core::Result<f64> {
+    validate_currency(inst)?;
+    let (asset_pv, asset_currency) = inst.asset.base_value_raw_with_currency(market, as_of)?;
+    if asset_currency != inst.currency {
+        return Err(Error::CurrencyMismatch {
+            expected: inst.currency,
+            actual: asset_currency,
+        });
+    }
+    Ok(asset_pv - financing_pv_raw(inst, market, as_of)?)
+}
+
 pub(crate) fn compute_pv(
     inst: &LeveredRealEstateEquity,
     market: &MarketContext,
     as_of: Date,
 ) -> finstack_quant_core::Result<Money> {
-    validate_currency(inst)?;
-    let asset_pv = inst.asset.value(market, as_of)?;
-    Money::from_model_value(
-        asset_pv.amount() - financing_pv(inst, market, as_of)?,
-        inst.currency,
-    )
+    Money::from_model_value(compute_pv_raw(inst, market, as_of)?, inst.currency)
+}
+
+/// Unrounded total PV of the financing instruments, in the equity currency.
+pub(crate) fn financing_pv_raw(
+    inst: &LeveredRealEstateEquity,
+    market: &MarketContext,
+    as_of: Date,
+) -> finstack_quant_core::Result<f64> {
+    let mut total = finstack_quant_core::math::summation::NeumaierAccumulator::new();
+    for financing in &inst.financing {
+        let (amount, currency) = financing
+            .as_instrument()
+            .base_value_raw_with_currency(market, as_of)?;
+        if currency != inst.currency {
+            return Err(Error::CurrencyMismatch {
+                expected: inst.currency,
+                actual: currency,
+            });
+        }
+        total.add(amount)?;
+    }
+    total.get_total()
 }
 
 /// Total PV of the financing instruments, in the equity currency.
@@ -29,18 +62,7 @@ pub(crate) fn financing_pv(
     market: &MarketContext,
     as_of: Date,
 ) -> finstack_quant_core::Result<f64> {
-    let mut total = 0.0;
-    for financing in &inst.financing {
-        let pv = financing.as_instrument().value(market, as_of)?;
-        if pv.currency() != inst.currency {
-            return Err(Error::CurrencyMismatch {
-                expected: inst.currency,
-                actual: pv.currency(),
-            });
-        }
-        total += pv.amount();
-    }
-    Ok(total)
+    financing_pv_raw(inst, market, as_of)
 }
 
 /// Gross liability PV of the financing instruments (summing only positive

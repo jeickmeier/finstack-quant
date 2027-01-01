@@ -483,7 +483,19 @@ impl finstack_quant_valuations_core::instruments::Instrument for CommoditySwap {
     }
 
     fn includes_valuation_date_cashflows(&self) -> bool {
-        true
+        self.payment_dispositions.is_empty()
+            || self
+                .payment_dispositions
+                .iter()
+                .any(|(_, status)| *status != PaymentDisposition::Discharged)
+    }
+
+    fn includes_cashflows_on(&self, as_of: Date) -> Result<bool> {
+        Ok(self
+            .payment_dispositions
+            .iter()
+            .find_map(|(date, status)| (*date == as_of).then_some(*status))
+            != Some(PaymentDisposition::Discharged))
     }
     impl_instrument_base!(
         finstack_quant_valuations_core::pricer::InstrumentType::CommoditySwap,

@@ -121,12 +121,6 @@ fn min_dscr(
                 if cf.get_date() <= prev || cf.get_date() > d || cf.get_amount().amount() <= 0.0 {
                     continue;
                 }
-                // Maturity balloon principal is separated from scheduled debt service.
-                if cf.get_date() == exit
-                    && cf.get_kind() == finstack_quant_core::cashflow::CFKind::Amortization
-                {
-                    continue;
-                }
                 if is_scheduled_debt_service(cf.get_kind(), interest_only) {
                     debt_service += cf.get_amount().amount();
                 }

@@ -479,11 +479,12 @@ impl finstack_quant_valuations_core::instruments::Instrument for EquityTotalRetu
         as_of: Date,
     ) -> Result<(f64, finstack_quant_core::currency::Currency)> {
         self.validate()?;
-        let total_return_pv = self.pv_total_return_leg(curves, as_of)?;
-        let financing_pv = self.pv_financing_leg(curves, as_of)?;
+        let total_return_pv =
+            crate::equity_trs::pricer::pv_total_return_leg_raw(self, curves, as_of)?;
+        let financing_pv = self.pv_financing_leg(curves, as_of)?.amount();
         let raw = match self.side {
-            PayReceive::Receive => total_return_pv.amount() - financing_pv.amount(),
-            PayReceive::Pay => financing_pv.amount() - total_return_pv.amount(),
+            PayReceive::Receive => total_return_pv - financing_pv,
+            PayReceive::Pay => financing_pv - total_return_pv,
         };
         Ok((raw, self.notional.currency()))
     }

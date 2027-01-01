@@ -451,6 +451,10 @@ impl QuantoOption {
 }
 
 impl finstack_quant_valuations_core::instruments::Instrument for QuantoOption {
+    fn cashflow_discount_curve(&self) -> Option<&CurveId> {
+        Some(&self.domestic_discount_curve_id)
+    }
+
     fn includes_valuation_date_cashflows(&self) -> bool {
         self.payment_status == Some(PaymentDisposition::Pending)
     }

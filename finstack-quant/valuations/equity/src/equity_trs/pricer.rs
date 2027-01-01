@@ -377,6 +377,61 @@ pub(crate) fn pv_total_return_leg(
     TrsEngine::pv_total_return_leg_with_model(params, context, as_of, &model)
 }
 
+/// Calculates the unrounded present value of the total return leg in `f64`
+/// without intermediate `Money` conversion.
+pub(crate) fn pv_total_return_leg_raw(
+    trs: &EquityTotalReturnSwap,
+    context: &MarketContext,
+    as_of: Date,
+) -> Result<f64> {
+    use finstack_quant_core::dates::DayCountContext;
+    use finstack_quant_core::math::summation::NeumaierAccumulator;
+
+    let (params, model) = total_return_leg(trs, context, as_of)?;
+    let disc = context.get_discount(params.discount_curve_id)?;
+    let resets = params.schedule.reset_dates()?;
+    let day_count = params.schedule.params.get_day_count();
+    let mut pv = NeumaierAccumulator::new();
+    for window in resets.windows(2) {
+        let (period_start, period_end) = (window[0], window[1]);
+        let payment_date = params.schedule.payment_date_for(period_end)?;
+        let eligible = if params.include_today {
+            payment_date >= as_of
+        } else {
+            payment_date > as_of
+        };
+        if !eligible || period_start == period_end {
+            continue;
+        }
+        let t_start =
+            day_count.signed_year_fraction(as_of, period_start, DayCountContext::default())?;
+        let t_end =
+            day_count.signed_year_fraction(as_of, period_end, DayCountContext::default())?;
+        let total_return = model.period_return(
+            &PeriodReturnInputs {
+                as_of,
+                period_start,
+                period_end,
+                t_start,
+                t_end,
+            },
+            context,
+        )?;
+        if !total_return.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "TRS return model produced non-finite return ({total_return}) for period {period_start} to {period_end}"
+            )));
+        }
+        let df = if payment_date == as_of {
+            1.0
+        } else {
+            disc.as_ref().df_between_dates(as_of, payment_date)?
+        };
+        pv.add(params.notional.amount() * total_return * df)?;
+    }
+    pv.get_total()
+}
+
 /// Project both legs with the same period calculations as present value,
 /// netted per payment date and signed by `side` (receive the total return,
 /// pay financing for `Receive`), with the financing-index fixings they project.

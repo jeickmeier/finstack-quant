@@ -471,6 +471,35 @@ impl FxOption {
 }
 
 impl finstack_quant_valuations_core::instruments::Instrument for FxOption {
+    fn cashflow_export_terms(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<
+        finstack_quant_valuations_core::instruments::cashflow_export::CashflowExportTerms,
+    > {
+        use finstack_quant_cashflows::CashflowProvider;
+        use finstack_quant_valuations_core::instruments::cashflow_export::CashflowExportTerms;
+
+        let schedule = self.cashflow_schedule(market, as_of)?;
+        let mut terms = CashflowExportTerms::from_schedule(schedule);
+        terms
+            .currency_discount_curves
+            .insert(self.quote_currency, self.domestic_discount_curve_id.clone());
+        terms
+            .currency_discount_curves
+            .insert(self.base_currency, self.foreign_discount_curve_id.clone());
+        terms.discount_curve_id = Some(self.domestic_discount_curve_id.clone());
+        terms.reporting_currency = Some(self.quote_currency);
+        if terms.schedule.get_flows().iter().any(|flow| {
+            flow.get_amount().currency() == self.base_currency && flow.get_date() >= as_of
+        }) {
+            let (cash_fx, _, _) = pricer::expiry_spot(self, market, as_of)?;
+            terms.reporting_fx_rates.insert(self.base_currency, cash_fx);
+        }
+        Ok(terms)
+    }
+
     fn includes_valuation_date_cashflows(&self) -> bool {
         use finstack_quant_valuations_core::instruments::PaymentDisposition;
         self.delivery.payment_status() == Some(PaymentDisposition::Pending)
@@ -1183,5 +1212,72 @@ mod validation_tests {
         assert_eq!(exchange_flows[1].get_kind(), CFKind::Notional);
         assert_eq!(exchange_flows[1].get_amount().currency(), Currency::USD);
         assert_eq!(exchange_flows[1].get_amount().amount(), -1_100_000.0);
+    }
+
+    #[test]
+    fn post_expiry_deferred_cash_at_expiry_computes_dated_theta_and_cashflow_export_terms() {
+        use finstack_quant_core::dates::DayCount;
+        use finstack_quant_core::market_data::context::MarketContext;
+        use finstack_quant_core::market_data::term_structures::DiscountCurve;
+        use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
+        use finstack_quant_valuations_core::metrics::MetricId;
+
+        let mut option = FxOption::example().expect("example");
+        let expiry = option.expiry;
+        let pay_date = expiry + time::Duration::days(5);
+        option.delivery = FxOptionDelivery::CashAtExpiry {
+            position: FxOptionPosition::Long,
+            payment_date: Some(pay_date),
+            observed_fixing: Some(1.20),
+            payment_status: None,
+        };
+        let disc_dom = DiscountCurve::flat(
+            option.domestic_discount_curve_id.clone(),
+            expiry,
+            0.05,
+            DayCount::Act365F,
+        )
+        .expect("dom curve");
+        let disc_for = DiscountCurve::flat(
+            option.foreign_discount_curve_id.clone(),
+            expiry,
+            0.02,
+            DayCount::Act365F,
+        )
+        .expect("for curve");
+        let market = MarketContext::new()
+            .insert(disc_dom)
+            .expect("insert dom")
+            .insert(disc_for)
+            .expect("insert for");
+
+        // Deferred CashAtExpiry theta must route through GenericThetaAny (not metric_not_found).
+        let res = option
+            .price_with_metrics(
+                &market,
+                expiry,
+                &[MetricId::Theta],
+                PricingOptions::default(),
+            )
+            .expect("post-expiry deferred CashAtExpiry theta must succeed");
+        let theta = res.metric(MetricId::Theta).expect("theta present");
+        // Offline 60-digit Decimal 1-day carry on (1.20 - 1.12) * 1_000_000 = 80,000 USD
+        // discounted 5d -> 4d at 5% continuous ACT/365F:
+        // 80_000 * (exp(-0.05 * 4 / 365) - exp(-0.05 * 5 / 365)) = 10.952150711061127...
+        assert!(
+            (theta - 10.952_150_711_061_127).abs() < 1e-9,
+            "unexpected deferred CashAtExpiry theta: {theta}"
+        );
+
+        // Cashflow export terms must carry both discount curves and reporting currency.
+        let terms = option
+            .cashflow_export_terms(&market, expiry)
+            .expect("cashflow_export_terms");
+        assert_eq!(terms.reporting_currency, Some(option.quote_currency));
+        assert_eq!(
+            terms.discount_curve_id,
+            Some(option.domestic_discount_curve_id)
+        );
+        assert_eq!(terms.schedule.get_flows().len(), 1);
     }
 }

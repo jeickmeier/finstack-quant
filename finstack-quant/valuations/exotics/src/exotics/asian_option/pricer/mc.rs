@@ -29,6 +29,12 @@ pub struct AsianOptionMcPricer {
     pub(super) config: PathDependentPricerConfig,
 }
 
+struct AsianMcComputed {
+    estimate: Option<finstack_quant_models::monte_carlo::results::MoneyEstimate>,
+    diagnostics: Option<[(&'static str, f64); 4]>,
+    mean: finstack_quant_core::money::Money,
+}
+
 impl AsianOptionMcPricer {
     /// Create a new Asian option MC pricer with default config.
     pub fn new() -> Self {
@@ -50,17 +56,21 @@ impl AsianOptionMcPricer {
         Ok(self.price_result(inst, curves, as_of)?.value)
     }
 
-    fn price_result(
+    fn compute_estimate(
         &self,
         inst: &AsianOption,
         curves: &MarketContext,
         as_of: Date,
-    ) -> Result<ValuationResult> {
+    ) -> Result<AsianMcComputed> {
         let overrides = &inst.instrument_pricing_overrides;
         let model = &overrides.model_config;
         model.validate()?;
         if let Some(value) = fixed_value(inst, curves, as_of, self.key().model)? {
-            return Ok(ValuationResult::stamped(inst.id(), as_of, value));
+            return Ok(AsianMcComputed {
+                estimate: None,
+                diagnostics: None,
+                mean: value,
+            });
         }
         let (bs, params) = live_inputs(inst, curves, as_of)?;
         let known = curves.get_information_date(as_of);
@@ -153,9 +163,26 @@ impl AsianOptionMcPricer {
             estimate.validate()?;
         }
         check_mc_precision(&estimate, model.mc_target_ci_half_width)?;
-        let mut result = ValuationResult::stamped(inst.id(), as_of, estimate.mean);
-        attach_mc_diagnostics(&mut result, &estimate)?;
-        if let Some(terms) = diagnostics {
+        let mean = estimate.mean;
+        Ok(AsianMcComputed {
+            estimate: Some(estimate),
+            diagnostics,
+            mean,
+        })
+    }
+
+    fn price_result(
+        &self,
+        inst: &AsianOption,
+        curves: &MarketContext,
+        as_of: Date,
+    ) -> Result<ValuationResult> {
+        let computed = self.compute_estimate(inst, curves, as_of)?;
+        let mut result = ValuationResult::stamped(inst.id(), as_of, computed.mean);
+        if let Some(estimate) = computed.estimate {
+            attach_mc_diagnostics(&mut result, &estimate)?;
+        }
+        if let Some(terms) = computed.diagnostics {
             for (name, value) in terms {
                 result.set_measure(MetricId::custom(name), value)?;
             }
@@ -204,7 +231,14 @@ impl Pricer for AsianOptionMcPricer {
         market: &MarketContext,
         as_of: Date,
     ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
-        let result = self.price_dyn(instrument, market, as_of)?;
-        Ok((result.value.amount(), result.value.currency()))
+        let asian = expect_inst::<AsianOption>(instrument, InstrumentType::AsianOption)?;
+        let computed = self.compute_estimate(asian, market, as_of).map_err(|e| {
+            PricingError::from_core(
+                e,
+                finstack_quant_valuations_core::pricer::PricingErrorContext::from_instrument(asian)
+                    .model(self.key().model),
+            )
+        })?;
+        Ok((computed.mean.amount(), computed.mean.currency()))
     }
 }

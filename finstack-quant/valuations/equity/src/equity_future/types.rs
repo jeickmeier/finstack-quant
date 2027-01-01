@@ -520,21 +520,30 @@ impl finstack_quant_cashflows::CashflowScheduleSource for EquityFuture {
         curves: &MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
-        let repr = if self.terms.settlement_price.is_some() {
+        self.validate()?;
+        if (as_of <= self.terms.last_trading_date && self.terms.settlement_price.is_none())
+            || as_of > self.terms.settlement_date
+        {
+            return finstack_quant_cashflows::schedule_from_dated_flows(
+                Vec::new(),
+                finstack_quant_core::cashflow::CFKind::Fixed,
+                None,
+                finstack_quant_cashflows::builder::CashFlowMeta::new(
+                    finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual,
+                ),
+            );
+        }
+        let mut flows = Vec::new();
+        let npv = self.npv_raw(curves, as_of)?;
+        let repr = if npv != 0.0 {
+            flows.push((
+                self.terms.settlement_date,
+                Money::from_model_value(npv, self.terms.currency)?,
+            ));
             finstack_quant_cashflows::builder::CashflowRepresentation::Contractual
         } else {
-            finstack_quant_cashflows::builder::CashflowRepresentation::Projected
+            finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
         };
-        let mut flows = Vec::new();
-        if as_of <= self.terms.settlement_date {
-            let npv = self.npv_raw(curves, as_of)?;
-            if npv != 0.0 {
-                flows.push((
-                    self.terms.settlement_date,
-                    Money::from_model_value(npv, self.terms.currency)?,
-                ));
-            }
-        }
         finstack_quant_cashflows::schedule_from_dated_flows(
             flows,
             finstack_quant_core::cashflow::CFKind::Fixed,

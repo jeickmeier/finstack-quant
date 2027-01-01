@@ -635,6 +635,10 @@ impl Tarn {
 }
 
 impl finstack_quant_valuations_core::instruments::Instrument for Tarn {
+    fn cashflow_discount_curve(&self) -> Option<&CurveId> {
+        Some(&self.discount_curve_id)
+    }
+
     fn includes_valuation_date_cashflows(&self) -> bool {
         if self.principal_status == Some(PaymentDisposition::Pending) {
             return true;

@@ -279,6 +279,10 @@ impl VolatilityIndexFuture {
 }
 
 impl finstack_quant_valuations_core::instruments::Instrument for VolatilityIndexFuture {
+    fn cashflow_discount_curve(&self) -> Option<&CurveId> {
+        self.discount_curve_id.as_ref()
+    }
+
     fn includes_valuation_date_cashflows(&self) -> bool {
         true
     }
@@ -339,6 +343,16 @@ impl finstack_quant_valuations_core::instruments::Instrument for VolatilityIndex
         Some(self.terms.settlement_date)
     }
 
+    fn last_payment_date(
+        &self,
+        _curves: &MarketContext,
+        _as_of: Date,
+    ) -> finstack_quant_core::Result<Option<Date>> {
+        Ok(Some(
+            self.payment_date.unwrap_or(self.terms.settlement_date),
+        ))
+    }
+
     fn has_settlement_record(&self) -> bool {
         self.terms.settlement_price.is_some()
     }
@@ -377,19 +391,34 @@ impl finstack_quant_cashflows::CashflowScheduleSource for VolatilityIndexFuture 
         curves: &MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
+        self.validate()?;
         let pay_date = self.payment_date.unwrap_or(self.terms.settlement_date);
-        let repr = if self.terms.settlement_price.is_some() {
+        // Daily-margined live futures carry no contractual future cashflow schedule
+        // prior to final settlement; settled futures past payment carry no residual.
+        if (as_of < self.terms.settlement_date && self.terms.settlement_price.is_none())
+            || as_of > pay_date
+        {
+            return finstack_quant_cashflows::schedule_from_dated_flows(
+                Vec::new(),
+                finstack_quant_core::cashflow::CFKind::Fixed,
+                None,
+                finstack_quant_cashflows::builder::CashFlowMeta::new(
+                    finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual,
+                ),
+            );
+        }
+        // Emit undiscounted variation cash at pay_date so cashflow_export discounts once.
+        let variation = self.terms.mark_to_market(self.mark_price(curves, as_of)?)?;
+        let mut flows = Vec::new();
+        let repr = if variation != 0.0 {
+            flows.push((
+                pay_date,
+                Money::from_model_value(variation, self.terms.currency)?,
+            ));
             finstack_quant_cashflows::builder::CashflowRepresentation::Contractual
         } else {
-            finstack_quant_cashflows::builder::CashflowRepresentation::Projected
+            finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
         };
-        let mut flows = Vec::new();
-        if as_of <= pay_date {
-            let npv = self.npv_raw(curves, as_of)?;
-            if npv != 0.0 {
-                flows.push((pay_date, Money::from_model_value(npv, self.terms.currency)?));
-            }
-        }
         finstack_quant_cashflows::schedule_from_dated_flows(
             flows,
             finstack_quant_core::cashflow::CFKind::Fixed,
@@ -709,5 +738,29 @@ mod tests {
                 .expect("on payment date"),
             2_500.0
         );
+        // Reconciled cashflow export on settlement_date must NOT double-discount (D^2):
+        // nominal flow at pay_date is 2,500.0 and single-discounted PV matches 2,497.5.
+        let sched_on_soq = discounted
+            .raw_cashflow_schedule(&disc_market, settlement)
+            .expect("schedule on settlement date");
+        assert_eq!(sched_on_soq.get_flows().len(), 1);
+        assert_eq!(sched_on_soq.get_flows()[0].get_date(), pay_date);
+        assert!(
+            (sched_on_soq.get_flows()[0].get_amount().amount() - 2_500.0).abs() < 1e-12,
+            "nominal flow must be undiscounted 2500.0, got {}",
+            sched_on_soq.get_flows()[0].get_amount().amount()
+        );
+        let exported =
+            finstack_quant_valuations_core::instruments::cashflow_export::instrument_cashflows(
+                &discounted,
+                &disc_market,
+                "2025-03-19",
+                "discounting",
+            )
+            .expect("reconciled cashflow export");
+        assert!(exported.reconciles_with_base_value);
+        assert_eq!(exported.flows.len(), 1);
+        assert!((exported.flows[0].amount - 2_500.0).abs() < 1e-12);
+        assert!((exported.total_pv - 2_497.5).abs() < 1e-9);
     }
 }

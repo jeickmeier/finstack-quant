@@ -57,6 +57,10 @@ impl finstack_quant_valuations_core::metrics::MetricCalculator for FxOptionTheta
             && matches!(
                 option.delivery,
                 crate::fx_option::FxOptionDelivery::Physical { .. }
+                    | crate::fx_option::FxOptionDelivery::CashAtExpiry {
+                        payment_date: Some(_),
+                        ..
+                    }
             )
         {
             GenericThetaAny.calculate(context)

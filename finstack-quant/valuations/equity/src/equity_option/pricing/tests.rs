@@ -247,6 +247,11 @@ fn american_discrete_dividend_preserves_pre_exercise_spot() {
     let mut american = option(expiry, OptionType::Call, ExerciseStyle::American);
     american.div_yield_id = None;
     american.strike = 50.0;
+    american
+        .instrument_pricing_overrides
+        .model_config
+        .vol_surface_extrapolation =
+        finstack_quant_valuations_core::instruments::pricing_overrides::VolSurfaceExtrapolation::Clamp;
     american.discrete_dividends = vec![
         finstack_quant_core::market_data::dividends::DividendEvent::new(
             "div-0",
@@ -423,7 +428,16 @@ fn short_dated_tree_gamma_is_well_conditioned() {
     let as_of = date(2025, 1, 1);
     // ~3-week expiry: short enough that a 1%-of-spot bump is noise-prone.
     let expiry = date(2025, 1, 22);
-    let american = option(expiry, OptionType::Call, ExerciseStyle::American);
+    let mut american = option(expiry, OptionType::Call, ExerciseStyle::American);
+    american
+        .instrument_pricing_overrides
+        .model_config
+        .vol_surface_extrapolation =
+        finstack_quant_valuations_core::instruments::pricing_overrides::VolSurfaceExtrapolation::Clamp;
+    american
+        .metric_pricing_overrides
+        .bump_config
+        .spot_bump_decimal = Some(0.02);
     // Zero dividend yield => American call == European call.
     let curves = market(as_of, 100.0, 0.20, 0.03, 0.0);
 
@@ -451,7 +465,16 @@ fn test_american_call_tree_path_prices_above_european() {
     let as_of = date(2025, 1, 1);
     let expiry = date(2025, 7, 1);
     let european = option(expiry, OptionType::Call, ExerciseStyle::European);
-    let american = option(expiry, OptionType::Call, ExerciseStyle::American);
+    let mut american = option(expiry, OptionType::Call, ExerciseStyle::American);
+    american
+        .instrument_pricing_overrides
+        .model_config
+        .vol_surface_extrapolation =
+        finstack_quant_valuations_core::instruments::pricing_overrides::VolSurfaceExtrapolation::Clamp;
+    american
+        .metric_pricing_overrides
+        .bump_config
+        .spot_bump_decimal = Some(0.02);
     let curves = market(as_of, 105.0, 0.22, 0.03, 0.01);
 
     let european_pv = compute_pv(&european, &curves, as_of).expect("european pv");
@@ -922,6 +945,10 @@ fn tree_greeks_match_quantlib_leisen_reimer_references() {
         ),
     ] {
         let mut opt = option(expiry, OptionType::Put, style);
+        opt.instrument_pricing_overrides
+            .model_config
+            .vol_surface_extrapolation =
+            finstack_quant_valuations_core::instruments::pricing_overrides::VolSurfaceExtrapolation::Clamp;
         opt.exercise_dates = exercise_dates;
         opt.discrete_dividends = vec![
             finstack_quant_core::market_data::dividends::DividendEvent::new(
@@ -1227,6 +1254,7 @@ fn exercised_thirty360_month_end_greeks_are_finite() {
     let mut opt = option(as_of, OptionType::Call, ExerciseStyle::European);
     opt.day_count = DayCount::Thirty360;
     opt.settlement = SettlementType::Physical;
+    opt.div_yield_id = None;
     opt.quantity = 10.0;
     opt.discrete_dividends = vec![
         finstack_quant_core::market_data::dividends::DividendEvent::new(
@@ -1327,18 +1355,22 @@ fn equity_option_dispatch_enforces_black_scholes_and_tree_with_lattice_method() 
 }
 
 #[test]
-fn exercised_physical_delivery_greeks_preserve_both_q_and_discrete_dividends() {
+fn exercised_physical_delivery_greeks_match_fd_for_each_carry_mode() {
     let as_of = date(2025, 1, 1);
     let settle = date(2025, 4, 1);
     let div_date = date(2025, 2, 15);
     let r = 0.05;
     let q = 0.03;
     let spot = 110.0;
-    let mut opt = option(as_of, OptionType::Call, ExerciseStyle::European);
-    opt.settlement = SettlementType::Physical;
-    opt.quantity = 100.0;
-    opt.exercise = Some(EquityOptionExercise::new(as_of, spot, settle, true));
-    opt.discrete_dividends = vec![
+
+    let mut continuous = option(as_of, OptionType::Call, ExerciseStyle::European);
+    continuous.settlement = SettlementType::Physical;
+    continuous.quantity = 100.0;
+    continuous.exercise = Some(EquityOptionExercise::new(as_of, spot, settle, true));
+
+    let mut discrete = continuous.clone();
+    discrete.div_yield_id = None;
+    discrete.discrete_dividends = vec![
         finstack_quant_core::market_data::dividends::DividendEvent::new(
             "div-phys",
             div_date,
@@ -1351,48 +1383,56 @@ fn exercised_physical_delivery_greeks_preserve_both_q_and_discrete_dividends() {
         )
         .expect("div event"),
     ];
-    let base_mkt = market(as_of, spot, 0.20, r, q);
-    let g = compute_greeks(&opt, &base_mkt, as_of).expect("exercised physical greeks");
 
-    let ds = 0.01;
-    let pv_sp = compute_pv(&opt, &market(as_of, spot + ds, 0.20, r, q), as_of)
-        .expect("pv s+")
-        .amount();
-    let pv_sm = compute_pv(&opt, &market(as_of, spot - ds, 0.20, r, q), as_of)
-        .expect("pv s-")
-        .amount();
-    let fd_delta = (pv_sp - pv_sm) / (2.0 * ds);
-    assert!(
-        (g.delta - fd_delta).abs() < 1e-6,
-        "delta={} fd_delta={fd_delta}",
-        g.delta
-    );
+    for opt in [&continuous, &discrete] {
+        let base_mkt = market(as_of, spot, 0.20, r, q);
+        let g = compute_greeks(opt, &base_mkt, as_of).expect("exercised physical greeks");
 
-    let dr = 1e-4;
-    let pv_rp = compute_pv(&opt, &market(as_of, spot, 0.20, r + dr, q), as_of)
-        .expect("pv r+")
-        .amount();
-    let pv_rm = compute_pv(&opt, &market(as_of, spot, 0.20, r - dr, q), as_of)
-        .expect("pv r-")
-        .amount();
-    let fd_rho = (pv_rp - pv_rm) / 2.0;
-    assert!(
-        (g.rho - fd_rho).abs() < 1e-6,
-        "rho={} fd_rho={fd_rho}",
-        g.rho
-    );
+        let ds = 0.01;
+        let pv_sp = compute_pv(opt, &market(as_of, spot + ds, 0.20, r, q), as_of)
+            .expect("pv s+")
+            .amount();
+        let pv_sm = compute_pv(opt, &market(as_of, spot - ds, 0.20, r, q), as_of)
+            .expect("pv s-")
+            .amount();
+        let fd_delta = (pv_sp - pv_sm) / (2.0 * ds);
+        assert!(
+            (g.delta - fd_delta).abs() < 1e-6,
+            "delta={} fd_delta={fd_delta}",
+            g.delta
+        );
 
-    let tomorrow = as_of + time::Duration::days(1);
-    let pv0 = compute_pv(&opt, &base_mkt, as_of).expect("pv0").amount();
-    let pv1 = compute_pv(&opt, &market(tomorrow, spot, 0.20, r, q), tomorrow)
-        .expect("pv1")
-        .amount();
-    let fd_theta = pv1 - pv0;
-    assert!(
-        (g.theta - fd_theta).abs() < 1e-2,
-        "theta={} fd_theta={fd_theta}",
-        g.theta
-    );
+        let dr = 1e-4;
+        let pv_rp = compute_pv(opt, &market(as_of, spot, 0.20, r + dr, q), as_of)
+            .expect("pv r+")
+            .amount();
+        let pv_rm = compute_pv(opt, &market(as_of, spot, 0.20, r - dr, q), as_of)
+            .expect("pv r-")
+            .amount();
+        let fd_rho = (pv_rp - pv_rm) / 2.0;
+        assert!(
+            (g.rho - fd_rho).abs() < 1e-6,
+            "rho={} fd_rho={fd_rho}",
+            g.rho
+        );
+
+        let tomorrow = as_of + time::Duration::days(1);
+        let pv0 = compute_pv(opt, &base_mkt, as_of).expect("pv0").amount();
+        let pv1 = compute_pv(opt, &market(tomorrow, spot, 0.20, r, q), tomorrow)
+            .expect("pv1")
+            .amount();
+        let fd_theta = pv1 - pv0;
+        assert!(
+            (g.theta - fd_theta).abs() < 1e-2,
+            "theta={} fd_theta={fd_theta}",
+            g.theta
+        );
+    }
+
+    // Combining div_yield_id with future discrete_dividends must be rejected.
+    let mut combined = discrete;
+    combined.div_yield_id = Some(PriceId::new("SPX-DIV"));
+    assert!(compute_greeks(&combined, &market(as_of, spot, 0.20, r, q), as_of).is_err());
 }
 
 #[test]
@@ -1501,4 +1541,98 @@ fn european_payment_date_after_expiry_greeks_and_implied_vol_match_fd() {
         .implied_vol(&mkt_360, as_of, pv_360.amount(), &controls)
         .expect("iv round trip");
     assert!((iv - vol).abs() < 1e-8, "iv={iv} expected={vol}");
+}
+
+#[test]
+fn discharged_exercise_before_or_on_settlement_zeros_both_pv_and_schedule() {
+    use finstack_quant_cashflows::CashflowScheduleSource;
+    use finstack_quant_cashflows::builder::CashflowRepresentation;
+    use finstack_quant_valuations_core::instruments::SettlementType;
+
+    let expiry = date(2025, 6, 15);
+    let settle = date(2025, 6, 18);
+    let mut opt = option(expiry, OptionType::Call, ExerciseStyle::European);
+    opt.settlement = SettlementType::Cash;
+    opt.exercise = Some(
+        crate::equity_option::EquityOptionExercise::new(expiry, 115.0, settle, true)
+            .with_discharged(true),
+    );
+    let mkt = market(expiry, 115.0, 0.20, 0.04, 0.0);
+
+    for check_date in [expiry, date(2025, 6, 16), settle] {
+        let pv = compute_pv_raw(&opt, &mkt, check_date).expect("discharged pv");
+        assert_eq!(pv, 0.0, "discharged PV must be 0.0 on {check_date}");
+        let sched = opt
+            .raw_cashflow_schedule(&mkt, check_date)
+            .expect("discharged schedule");
+        assert!(sched.get_flows().is_empty());
+        assert_eq!(
+            sched.get_meta().representation,
+            CashflowRepresentation::NoResidual
+        );
+    }
+}
+
+#[test]
+fn physical_exercised_option_rejects_cash_only_schedule_and_double_dividends() {
+    use finstack_quant_cashflows::CashflowScheduleSource;
+    use finstack_quant_valuations_core::instruments::SettlementType;
+
+    let expiry = date(2025, 6, 15);
+    let settle = date(2025, 6, 20);
+    let mut opt = option(expiry, OptionType::Call, ExerciseStyle::European);
+    opt.settlement = SettlementType::Physical;
+    opt.exercise = Some(crate::equity_option::EquityOptionExercise::new(
+        expiry, 115.0, settle, true,
+    ));
+    let mkt = market(expiry, 115.0, 0.20, 0.04, 0.02);
+
+    // Cash-only schedule is unavailable for open physical delivery.
+    let sched_err = opt
+        .raw_cashflow_schedule(&mkt, expiry)
+        .expect_err("physical delivery cannot emit cash-only schedule");
+    assert!(sched_err.to_string().contains("physical delivery"));
+
+    // Physical delivery rejects combining continuous div_yield_id with future discrete_dividends.
+    opt.discrete_dividends = vec![
+        finstack_quant_core::market_data::dividends::DividendEvent::new(
+            "div-phys",
+            date(2025, 6, 18),
+            date(2025, 6, 18),
+            finstack_quant_core::money::Money::new(
+                1.0,
+                finstack_quant_core::currency::Currency::USD,
+            )
+            .expect("money"),
+        )
+        .expect("div"),
+    ];
+    let div_err = compute_pv_raw(&opt, &mkt, expiry)
+        .expect_err("physical delivery must reject combining div_yield_id and discrete_dividends");
+    assert!(div_err.to_string().contains("cannot combine"));
+}
+
+#[test]
+fn equity_option_honors_vol_surface_extrapolation_policy() {
+    use finstack_quant_valuations_core::instruments::pricing_overrides::VolSurfaceExtrapolation;
+
+    let as_of = date(2025, 1, 1);
+    let expiry = date(2026, 1, 1);
+    let mut opt = option(expiry, OptionType::Call, ExerciseStyle::European);
+    // Strike 500 is outside the fixture surface's [80, 120] strike range.
+    opt.strike = 500.0;
+    let mkt = market(as_of, 100.0, 0.20, 0.04, 0.0);
+
+    // Default policy is Error: must reject out-of-bounds strike.
+    assert!(
+        compute_pv_raw(&opt, &mkt, as_of).is_err(),
+        "default VolSurfaceExtrapolation::Error must reject out-of-bounds strike"
+    );
+
+    // Explicit Clamp policy succeeds.
+    opt.instrument_pricing_overrides
+        .model_config
+        .vol_surface_extrapolation = VolSurfaceExtrapolation::Clamp;
+    let pv = compute_pv_raw(&opt, &mkt, as_of).expect("Clamp extrapolation succeeds");
+    assert!(pv >= 0.0 && pv.is_finite());
 }

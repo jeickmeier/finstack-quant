@@ -986,11 +986,12 @@ fn elapsed_call_state_lifecycle_pricing_and_cashflow_export() {
     assert_eq!(est.num_paths, 0);
     assert!(est.stderr.is_none());
 
-    // Coupon: 1,000,000 * 0.06 * (546/365) * (1/3) = 29,917.80821917808
-    // Redemption: 1,020,000.0; discounted 2 days at 2% continuous: exp(-0.02 * 2 / 365).
+    // Offline 60-digit Decimal reference:
+    // coupon = 1_000_000 * 0.06 * (546 / 365) * (1 / 3) = 29_917.808219178082...
+    // redemption = 1_020_000; df = exp(-0.02 * 2 / 365) = 0.999890416963563723...
+    // pv = (coupon + redemption) * df = 1_049_802.755037744904...
     let expected_coupon = 29_917.808_219_178_08;
-    let expected_df = (-0.02_f64 * 2.0 / 365.0).exp();
-    let expected_pv = (expected_coupon + 1_020_000.0) * expected_df;
+    let expected_pv = 1_049_802.755_037_745;
     assert!((est.mean.amount() - expected_pv).abs() < 1e-6);
 
     // Cashflow export: Floating coupon + PrePayment with retired par = -1,000,000 on call_date.
@@ -1080,4 +1081,40 @@ fn elapsed_call_state_lifecycle_pricing_and_cashflow_export() {
             .map(|m| m.amount()),
         Some(-1_000_000.0)
     );
+
+    // period_cash_override: Short called note with same-day Pending on due == start captures
+    // negated coupon (income) + negated call redemption (principal) without dropping same-day Pending.
+    use finstack_quant_valuations_core::instruments::Instrument;
+    let mut short_called = test_callable(vec![call_date], None, 0.06);
+    short_called.call_provision.price_pct_of_par = 102.0;
+    short_called.position = finstack_quant_valuations_core::instruments::Position::Short;
+    short_called.range_accrual.total_past_observations = Some(1);
+    short_called.range_accrual.past_observations_in_range = Some(1);
+    short_called.call_state = Some(IssuerCallState::Called {
+        call_date,
+        settlement_date: Some(settle_date),
+    });
+    short_called.payment_status = Some(PaymentDisposition::Pending);
+
+    let next_day = settle_date.next_day().expect("next day");
+    let pc = short_called
+        .period_cash_override(&empty_market, settle_date, next_day, Currency::USD)
+        .expect("period_cash_override")
+        .expect("some period cash");
+    assert!(
+        (pc.income.amount() - (-expected_coupon)).abs() < 1e-6,
+        "short called income must be negated coupon: got {}",
+        pc.income.amount()
+    );
+    assert!(
+        (pc.total.amount() - (-(expected_coupon + 1_020_000.0))).abs() < 1e-6,
+        "short called total must include negated coupon + call redemption: got {}",
+        pc.total.amount()
+    );
+
+    // cashflow_export_terms succeeds on called note via cashflow_discount_curve.
+    let export_terms = short_called
+        .cashflow_export_terms(&curves, as_of)
+        .expect("callable range accrual cashflow_export_terms");
+    assert_eq!(export_terms.schedule.get_flows().len(), 2);
 }

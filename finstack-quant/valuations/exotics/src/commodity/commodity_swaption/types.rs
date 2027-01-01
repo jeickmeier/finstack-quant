@@ -581,10 +581,9 @@ impl CommoditySwaption {
     /// where `annuity = Σ DF_i`, so the fair swap rate must be averaged with
     /// the same `DF_i` weights. The underlying swap pays `quantity × price`
     /// per period with **no** year-fraction accrual, so the weights carry no
-    /// `τ_i` factor . The rate reduces to the
-    /// equal-weighted mean when `DF_i` is constant across periods. If the
-    /// annuity denominator is zero (degenerate schedule), the equal-weighted
-    /// mean is returned.
+    /// `τ_i` factor. The rate reduces to the equal-weighted mean when `DF_i`
+    /// is constant across periods. A non-positive or non-finite annuity
+    /// denominator returns a validation error.
     ///
     /// A forward-curve coverage failure on any observation date is propagated
     /// as a hard error — never silently substituted with spot (W-11 policy,
@@ -779,8 +778,12 @@ impl CommoditySwaption {
 }
 
 impl finstack_quant_valuations_core::instruments::Instrument for CommoditySwaption {
+    fn cashflow_discount_curve(&self) -> Option<&finstack_quant_core::types::CurveId> {
+        Some(&self.discount_curve_id)
+    }
+
     fn includes_valuation_date_cashflows(&self) -> bool {
-        true
+        self.payment_status != Some(PaymentDisposition::Discharged)
     }
     impl_instrument_base!(
         finstack_quant_valuations_core::pricer::InstrumentType::CommoditySwaption,

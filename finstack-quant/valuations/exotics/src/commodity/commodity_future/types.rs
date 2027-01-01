@@ -507,8 +507,12 @@ impl CommodityFuture {
 }
 
 impl finstack_quant_valuations_core::instruments::Instrument for CommodityFuture {
+    fn cashflow_discount_curve(&self) -> Option<&finstack_quant_core::types::CurveId> {
+        self.discount_curve_id.as_ref()
+    }
+
     fn includes_valuation_date_cashflows(&self) -> bool {
-        true
+        self.variation_margin_status != Some(PaymentDisposition::Discharged)
     }
     impl_instrument_base!(
         finstack_quant_valuations_core::pricer::InstrumentType::CommodityFuture,

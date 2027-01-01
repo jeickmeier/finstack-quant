@@ -356,6 +356,49 @@ impl FxFuture {
 }
 
 impl finstack_quant_valuations_core::instruments::Instrument for FxFuture {
+    fn cashflow_export_terms(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<
+        finstack_quant_valuations_core::instruments::cashflow_export::CashflowExportTerms,
+    > {
+        use finstack_quant_cashflows::CashflowProvider;
+        use finstack_quant_valuations_core::instruments::cashflow_export::CashflowExportTerms;
+
+        let schedule = self.cashflow_schedule(market, as_of)?;
+        let mut terms = CashflowExportTerms::from_schedule(schedule);
+        terms.currency_discount_curves.insert(
+            self.quote_currency(),
+            self.domestic_discount_curve_id.clone(),
+        );
+        terms
+            .currency_discount_curves
+            .insert(self.base_currency, self.foreign_discount_curve_id.clone());
+        terms.discount_curve_id = Some(self.domestic_discount_curve_id.clone());
+        terms.reporting_currency = Some(self.quote_currency());
+        if terms.schedule.get_flows().iter().any(|flow| {
+            flow.get_amount().currency() == self.base_currency && flow.get_date() >= as_of
+        }) {
+            let inputs = collect_fx_forward_inputs(FxForwardRateRequest {
+                market,
+                as_of,
+                maturity: self.terms.settlement_date,
+                base_currency: self.base_currency,
+                quote_currency: self.quote_currency(),
+                domestic_discount_curve_id: &self.domestic_discount_curve_id,
+                foreign_discount_curve_id: &self.foreign_discount_curve_id,
+                quoted_spot: self.quoted_spot,
+                spot_basis: self.spot_basis,
+                context: "FxFuture cashflow export",
+            })?;
+            terms
+                .reporting_fx_rates
+                .insert(self.base_currency, inputs.spot);
+        }
+        Ok(terms)
+    }
+
     fn includes_valuation_date_cashflows(&self) -> bool {
         self.variation_margin_status == Some(PaymentDisposition::Pending)
             || self.delivery_payment_status == Some(PaymentDisposition::Pending)

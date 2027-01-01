@@ -43,10 +43,11 @@ enum SpotGreek {
     Gamma,
 }
 
-/// One-day forward difference of `greek`, per year on the option's `day_count`.
+/// Forward difference of `greek` across `theta_period(context)`, annualized on
+/// the option's `day_count`.
 ///
-/// Returns `0.0` at or within two days of expiry, where the one-day time bump
-/// would cross expiry.
+/// Returns `0.0` at or after expiry/exercise, and returns a validation error
+/// when the configured roll approaches or crosses expiry (`t < 2 * h_years`).
 fn spot_greek_decay(context: &MetricContext, greek: SpotGreek) -> Result<f64> {
     let option: &EquityOption = context.instrument_as()?;
     if option
@@ -74,7 +75,12 @@ fn spot_greek_decay(context: &MetricContext, greek: SpotGreek) -> Result<f64> {
 
     let bump_fraction = super::spot_bump_decimal(context, option, current_spot)?;
 
-    let rolled_date = as_of + time::Duration::days(1);
+    let period =
+        finstack_quant_valuations_core::metrics::sensitivities::theta::theta_period(context);
+    let rolled_date =
+        finstack_quant_valuations_core::metrics::sensitivities::theta::calculate_theta_date(
+            as_of, period, None,
+        )?;
     let h_years = option.day_count.year_fraction(
         as_of,
         rolled_date,
@@ -82,7 +88,7 @@ fn spot_greek_decay(context: &MetricContext, greek: SpotGreek) -> Result<f64> {
     )?;
     if h_years <= 0.0 || t < 2.0 * h_years {
         return Err(finstack_quant_core::Error::Validation(format!(
-            "charm/color unavailable: one-day roll ({h_years:.6}y) crosses or approaches expiry (t={t:.6}y)"
+            "charm/color unavailable: theta roll ({h_years:.6}y) crosses or approaches expiry (t={t:.6}y)"
         )));
     }
 

@@ -38,8 +38,13 @@ pub(super) fn implied_carry(spot: f64, forward: f64, r: f64, t: f64) -> Result<f
 }
 
 impl Instrument for CommoditySpotOption {
+    fn cashflow_discount_curve(&self) -> Option<&finstack_quant_core::types::CurveId> {
+        Some(&self.discount_curve_id)
+    }
+
     fn includes_valuation_date_cashflows(&self) -> bool {
-        true
+        self.payment_status
+            != Some(finstack_quant_valuations_core::instruments::PaymentDisposition::Discharged)
     }
     impl_instrument_base!(
         finstack_quant_valuations_core::pricer::InstrumentType::CommoditySpotOption,

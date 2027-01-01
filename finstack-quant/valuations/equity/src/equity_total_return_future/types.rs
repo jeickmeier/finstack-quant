@@ -197,8 +197,18 @@ impl EquityTotalReturnFuture {
                     self.id, self.spread_settlement_lag_days
                 ))
             })?;
-            let start = as_of.add_business_days(lag, cal)?;
-            let end = self.terms.settlement_date.add_business_days(lag, cal)?;
+            let adj_start = finstack_quant_core::dates::adjust(
+                as_of,
+                self.spread_business_day_convention,
+                cal,
+            )?;
+            let adj_end = finstack_quant_core::dates::adjust(
+                self.terms.settlement_date,
+                self.spread_business_day_convention,
+                cal,
+            )?;
+            let start = adj_start.add_business_days(lag, cal)?;
+            let end = adj_end.add_business_days(lag, cal)?;
             (start, end)
         } else {
             (
@@ -388,21 +398,30 @@ impl finstack_quant_cashflows::CashflowScheduleSource for EquityTotalReturnFutur
         curves: &MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
-        let repr = if self.terms.settlement_price.is_some() {
+        self.validate()?;
+        if (as_of <= self.terms.last_trading_date && self.terms.settlement_price.is_none())
+            || as_of > self.terms.settlement_date
+        {
+            return finstack_quant_cashflows::schedule_from_dated_flows(
+                Vec::new(),
+                finstack_quant_core::cashflow::CFKind::Fixed,
+                None,
+                finstack_quant_cashflows::builder::CashFlowMeta::new(
+                    finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual,
+                ),
+            );
+        }
+        let mut flows = Vec::new();
+        let npv = self.npv_raw(curves, as_of)?;
+        let repr = if npv != 0.0 {
+            flows.push((
+                self.terms.settlement_date,
+                Money::from_model_value(npv, self.terms.currency)?,
+            ));
             finstack_quant_cashflows::builder::CashflowRepresentation::Contractual
         } else {
-            finstack_quant_cashflows::builder::CashflowRepresentation::Projected
+            finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
         };
-        let mut flows = Vec::new();
-        if as_of <= self.terms.settlement_date {
-            let npv = self.npv_raw(curves, as_of)?;
-            if npv != 0.0 {
-                flows.push((
-                    self.terms.settlement_date,
-                    Money::from_model_value(npv, self.terms.currency)?,
-                ));
-            }
-        }
         finstack_quant_cashflows::schedule_from_dated_flows(
             flows,
             finstack_quant_core::cashflow::CFKind::Fixed,
@@ -561,5 +580,59 @@ mod tests {
             .fair_price(&no_spread, settlement)
             .expect("zero fraction skips spread lookup");
         assert_eq!(fair_settle, 360.0);
+    }
+
+    #[test]
+    fn spread_clock_honors_business_day_convention_on_weekend_with_zero_lag() {
+        use finstack_quant_core::dates::BusinessDayConvention;
+        // Saturday 2026-12-12 adjusts Following -> Monday 2026-12-14, Preceding -> Friday 2026-12-11.
+        // Settlement Friday 2026-12-18 (already business day).
+        let saturday = date!(2026 - 12 - 12);
+        let settlement = date!(2026 - 12 - 18);
+        let build = |convention: BusinessDayConvention| {
+            EquityTotalReturnFuture::builder()
+                .id(InstrumentId::new("TESX-BDC"))
+                .underlying_ticker("SX5E".to_string())
+                .terms(
+                    ListedFutureTerms::new(
+                        1.0,
+                        10.0,
+                        Currency::EUR,
+                        100.0,
+                        settlement,
+                        settlement,
+                        Position::Long,
+                    )
+                    .expect("terms"),
+                )
+                .spot_id(PriceId::new("SPOT"))
+                .accrued_distributions_id(PriceId::new("DIST"))
+                .accrued_funding_id(PriceId::new("FUND"))
+                .spread_bp_id(PriceId::new("SPREAD"))
+                .spread_day_count(DayCount::Act360)
+                .spread_calendar_id_opt(Some("weekends_only".into()))
+                .spread_business_day_convention(convention)
+                .spread_settlement_lag_days(0)
+                .attributes(Attributes::new())
+                .build()
+                .expect("future")
+        };
+        let market = MarketContext::new()
+            .insert_price("SPOT", MarketScalar::unitless(360.0).expect("spot"))
+            .insert_price("DIST", MarketScalar::unitless(0.0).expect("dist"))
+            .insert_price("FUND", MarketScalar::unitless(0.0).expect("fund"))
+            .insert_price("SPREAD", MarketScalar::unitless(100.0).expect("spread"));
+
+        // Following: 2026-12-14 -> 2026-12-18 = 4 days -> 360 * 0.01 * (4/360) = 0.04.
+        let following = build(BusinessDayConvention::Following)
+            .fair_price(&market, saturday)
+            .expect("following");
+        assert!((following - 360.04).abs() < 1e-12, "got {following}");
+
+        // Preceding: 2026-12-11 -> 2026-12-18 = 7 days -> 360 * 0.01 * (7/360) = 0.07.
+        let preceding = build(BusinessDayConvention::Preceding)
+            .fair_price(&market, saturday)
+            .expect("preceding");
+        assert!((preceding - 360.07).abs() < 1e-12, "got {preceding}");
     }
 }

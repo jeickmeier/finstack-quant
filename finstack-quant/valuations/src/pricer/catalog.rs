@@ -227,8 +227,10 @@ pub fn metric_metadata(keys: &[String]) -> finstack_quant_core::Result<Vec<Metri
             let bucketed = (base == MetricId::BucketedDv01 || base == MetricId::BucketedCs01)
                 && components.len() == 2
                 && components.iter().all(|component| !component.is_empty());
-            let numeric_axis =
-                |index: usize| (bucketed && index == 1) || base == MetricId::BucketedVega;
+            let numeric_axis = |index: usize| {
+                (bucketed && index == 1)
+                    || (base == MetricId::BucketedVega && (components.len() < 3 || index > 0))
+            };
             let convention = id.convention();
             let coordinates = components
                 .iter()
@@ -591,6 +593,7 @@ mod tests {
             "delta::10y".to_string(),
             "weight_risk::100".to_string(),
             "bucketed_dv01::10y::3m".to_string(),
+            "bucketed_vega::10y::1y::100".to_string(),
         ])
         .expect("metadata");
         assert_eq!(
@@ -617,6 +620,23 @@ mod tests {
                 MetricCoordinate {
                     group: String::new(),
                     value: Some(0.25)
+                },
+            ]
+        );
+        assert_eq!(
+            non_numeric[3].coordinates,
+            vec![
+                MetricCoordinate {
+                    group: "10y".to_string(),
+                    value: None
+                },
+                MetricCoordinate {
+                    group: String::new(),
+                    value: Some(1.0)
+                },
+                MetricCoordinate {
+                    group: String::new(),
+                    value: Some(100.0)
                 },
             ]
         );

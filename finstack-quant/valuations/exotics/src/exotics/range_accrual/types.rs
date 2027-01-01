@@ -680,7 +680,9 @@ impl RangeAccrualTerms {
         }
     }
 
-    /// Coupon paid in `(start, end]` as period cash, zero when none is due.
+    /// Coupon paid across `(start, end]` (or `[start, end]` when `include_start`
+    /// is true for a same-day `PaymentDisposition::Pending` claim) as period cash,
+    /// zero when none is due.
     ///
     /// A market that knows the payment date uses the recorded counts. Otherwise
     /// the opening market counts the observations still to come.
@@ -690,19 +692,24 @@ impl RangeAccrualTerms {
         id: &InstrumentId,
         market: &finstack_quant_core::market_data::context::MarketContext,
         (start, end): (Date, Date),
+        include_start: bool,
         base_currency: finstack_quant_core::currency::Currency,
     ) -> finstack_quant_core::Result<finstack_quant_valuations_core::metrics::PeriodCash> {
         use finstack_quant_valuations_core::metrics::PeriodCash;
+        if end <= start {
+            return Ok(PeriodCash::zero(base_currency));
+        }
         let Some(due) = self
             .payment_date
             .or_else(|| self.observation_dates.last().copied())
-            .filter(|due| *due > start && *due <= end)
+            .filter(|due| (*due > start || (include_start && *due == start)) && *due <= end)
         else {
             return Ok(PeriodCash::zero(base_currency));
         };
-        let known = market
-            .get_fixings_known_through()
-            .is_some_and(|known| known >= due);
+        let known = due == start
+            || market
+                .get_fixings_known_through()
+                .is_some_and(|known| known >= due);
         let rolled = if known {
             None
         } else {
@@ -762,6 +769,10 @@ impl RangeAccrualTerms {
 }
 
 impl finstack_quant_valuations_core::instruments::Instrument for RangeAccrual {
+    fn cashflow_discount_curve(&self) -> Option<&CurveId> {
+        Some(&self.terms.discount_curve_id)
+    }
+
     fn includes_valuation_date_cashflows(&self) -> bool {
         self.payment_status
             == Some(finstack_quant_valuations_core::instruments::PaymentDisposition::Pending)
@@ -832,11 +843,14 @@ impl finstack_quant_valuations_core::instruments::Instrument for RangeAccrual {
         let terms =
             self.terms
                 .rolled_for_theta(market, as_of, rolled_date, "RangeAccrual", &self.id)?;
+        let include_start = self.includes_cashflows_on(as_of)?;
         let paid = self
             .terms
             .payment_date
             .or_else(|| self.terms.observation_dates.last().copied())
-            .is_some_and(|due| due > as_of && due <= rolled_date);
+            .is_some_and(|due| {
+                (due > as_of || (include_start && due == as_of)) && due <= rolled_date
+            });
         if terms.is_none() && !paid {
             return Ok(None);
         }
@@ -866,11 +880,13 @@ impl finstack_quant_valuations_core::instruments::Instrument for RangeAccrual {
         base_currency: finstack_quant_core::currency::Currency,
     ) -> finstack_quant_core::Result<Option<finstack_quant_valuations_core::metrics::PeriodCash>>
     {
+        let include_start = self.includes_cashflows_on(start_date)?;
         let mut period_cash = self.terms.paid_coupon(
             "RangeAccrual",
             &self.id,
             market,
             (start_date, end_date),
+            include_start,
             base_currency,
         )?;
         if self.position == Position::Short {

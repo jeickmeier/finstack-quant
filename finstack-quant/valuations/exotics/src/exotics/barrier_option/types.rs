@@ -296,6 +296,10 @@ impl BarrierOption {
 }
 
 impl finstack_quant_valuations_core::instruments::Instrument for BarrierOption {
+    fn cashflow_discount_curve(&self) -> Option<&CurveId> {
+        Some(&self.discount_curve_id)
+    }
+
     fn includes_valuation_date_cashflows(&self) -> bool {
         self.at_hit_payment
             .is_some_and(|payment| matches!(payment, AtHitPayment::Unpaid { .. }))

@@ -202,7 +202,9 @@ pub(crate) fn compute_greeks(
         }
         let delta = match (inst.exercise, inst.settlement) {
             (Some(exercise), SettlementType::Physical)
-                if exercise.exercised && as_of <= exercise.settlement_date =>
+                if exercise.exercised
+                    && !exercise.discharged
+                    && as_of <= exercise.settlement_date =>
             {
                 let q = finstack_quant_valuations_core::instruments::pricing::market_inputs::resolve_optional_dividend_yield(
                     curves,
@@ -226,7 +228,7 @@ pub(crate) fn compute_greeks(
         let mut theta = 0.0;
         if let Some(exercise) = inst
             .exercise
-            .filter(|e| e.exercised && as_of < e.settlement_date)
+            .filter(|e| e.exercised && !e.discharged && as_of < e.settlement_date)
         {
             let t = inst.day_count.year_fraction(
                 as_of,
@@ -300,16 +302,17 @@ pub(crate) fn compute_greeks(
                 let state = TreeValuation::new(inst, curves, as_of)?;
                 let bumps = &inst.metric_pricing_overrides.bump_config;
                 let spot_bump = bumps.spot_bump_decimal.unwrap_or(0.01);
-                let gamma_bump = bumps
-                    .spot_bump_decimal
-                    .unwrap_or_else(|| state.default_gamma_spot_bump());
                 let vol_bump = bumps.vol_bump_decimal.unwrap_or(0.01);
                 let rate_bump = bumps.rate_bump_bp.unwrap_or(100.0) * 1e-4;
+                let theta_period = inst
+                    .metric_pricing_overrides
+                    .theta_period
+                    .unwrap_or_else(finstack_quant_core::dates::Tenor::daily);
                 Ok(EquityOptionGreeks {
                     delta: state.delta(spot_bump)? * inst.quantity,
-                    gamma: state.gamma(gamma_bump)? * inst.quantity,
+                    gamma: state.gamma(spot_bump)? * inst.quantity,
                     vega: state.vega(inst, as_of, vol_bump)? * inst.quantity,
-                    theta: state.theta(inst, as_of)? * inst.quantity,
+                    theta: state.theta(inst, as_of, theta_period)? * inst.quantity,
                     rho: state.rho(rate_bump)? * inst.quantity,
                 })
             })
@@ -926,25 +929,26 @@ impl TreeValuation {
         inst: &EquityOption,
         as_of: Date,
         kind: OptionGreekKind,
+        bumps: &finstack_quant_valuations_core::instruments::pricing_overrides::BumpConfig,
+        theta_period: finstack_quant_core::dates::Tenor,
     ) -> Result<OptionGreeks> {
         let mut result = OptionGreeks::default();
-        let bumps = &inst.metric_pricing_overrides.bump_config;
         match kind {
             OptionGreekKind::Delta => {
                 let frac = bumps.spot_bump_decimal.unwrap_or(0.01);
                 result.delta = Some(self.delta(frac)? * inst.quantity);
             }
             OptionGreekKind::Gamma => {
-                let frac = bumps
-                    .spot_bump_decimal
-                    .unwrap_or_else(|| self.default_gamma_spot_bump());
+                let frac = bumps.spot_bump_decimal.unwrap_or(0.01);
                 result.gamma = Some(self.gamma(frac)? * inst.quantity);
             }
             OptionGreekKind::Vega => {
                 let dv = bumps.vol_bump_decimal.unwrap_or(0.01);
                 result.vega = Some(self.vega(inst, as_of, dv)? * inst.quantity);
             }
-            OptionGreekKind::Theta => result.theta = Some(self.theta(inst, as_of)? * inst.quantity),
+            OptionGreekKind::Theta => {
+                result.theta = Some(self.theta(inst, as_of, theta_period)? * inst.quantity);
+            }
             OptionGreekKind::Rho => {
                 let dr = bumps.rate_bump_bp.unwrap_or(100.0) * 1e-4;
                 result.rho_bp = Some(self.rho(dr)? * inst.quantity);
@@ -957,11 +961,6 @@ impl TreeValuation {
             }
         }
         Ok(result)
-    }
-
-    fn default_gamma_spot_bump(&self) -> f64 {
-        let vol_t = self.params.volatility * self.params.time_to_expiry.sqrt();
-        (0.1 * vol_t).clamp(0.02, 0.05)
     }
 
     fn spot_pair(&self, h: f64) -> Result<(f64, f64)> {
@@ -1037,10 +1036,24 @@ impl TreeValuation {
         Ok((up - down) / (2.0 * rate_bump_decimal) * 1e-4)
     }
 
-    fn theta(&self, inst: &EquityOption, as_of: Date) -> Result<f64> {
-        let rolled = as_of.next_day().ok_or_else(|| {
-            finstack_quant_core::Error::Validation("equity theta roll exceeds calendar".into())
-        })?;
+    fn theta(
+        &self,
+        inst: &EquityOption,
+        as_of: Date,
+        theta_period: finstack_quant_core::dates::Tenor,
+    ) -> Result<f64> {
+        let rolled =
+            finstack_quant_valuations_core::metrics::sensitivities::theta::calculate_theta_date(
+                as_of,
+                theta_period,
+                None,
+            )?;
+        if rolled > inst.expiry {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "equity tree theta roll ({rolled}) exceeds option expiry ({})",
+                inst.expiry
+            )));
+        }
         let cash: f64 = future_discrete_dividends(inst, as_of)
             .filter(|event| event.get_ex_date() <= rolled)
             .map(|event| event.get_amount().amount())

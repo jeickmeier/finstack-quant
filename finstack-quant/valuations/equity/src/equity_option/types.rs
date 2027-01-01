@@ -202,8 +202,9 @@ pub struct EquityOption {
     ///   (typically ~2% yield) callers should set `div_yield_id` explicitly.
     ///
     /// With live cash distributions, American and Bermudan lattices require
-    /// this yield to exclude the scheduled cash. European Black pricing uses
-    /// the discounted-cash adjustment and sets the yield to zero.
+    /// this yield to exclude the scheduled cash. European Black pricing and
+    /// physical exercise delivery reject combining `div_yield_id` with future
+    /// `discrete_dividends`; callers must elect a single carry mode.
     pub div_yield_id: Option<PriceId>,
     /// Optional explicit discrete cash dividend events (`event_id`, `ex_date`, `pay_date`, `amount`).
     ///
@@ -542,7 +543,7 @@ impl EquityOption {
             controls.get_max_vol(),
             controls.get_vol_tol(),
             controls.get_max_iterations(),
-            controls.get_price_abs_tol() / payment_scale,
+            controls.get_price_abs_tol() / (quantity.abs() * payment_scale),
             controls.get_price_rel_tol(),
         )?;
         let model = OptionModel::BlackScholes {
@@ -571,12 +572,19 @@ impl OptionGreeksProvider for EquityOption {
         context: &finstack_quant_valuations_core::metrics::MetricContext,
         request: &OptionGreeksRequest,
     ) -> finstack_quant_core::Result<OptionGreeks> {
+        let overrides = context.get_metric_pricing_overrides();
+        let theta_period =
+            finstack_quant_valuations_core::metrics::sensitivities::theta::theta_period(context);
         self.native_greeks(
             &context.curves,
             context.as_of,
             request,
-            context.ext(),
-            context.ext(),
+            NativeGreeksSeeds {
+                tree: context.ext(),
+                european: context.ext(),
+                context_overrides: overrides,
+                theta_period: Some(theta_period),
+            },
         )
     }
 
@@ -586,8 +594,18 @@ impl OptionGreeksProvider for EquityOption {
         as_of: Date,
         request: &OptionGreeksRequest,
     ) -> finstack_quant_core::Result<OptionGreeks> {
-        self.native_greeks(market, as_of, request, None, None)
+        self.native_greeks(market, as_of, request, NativeGreeksSeeds::default())
     }
+}
+
+#[derive(Default)]
+struct NativeGreeksSeeds<'a> {
+    tree: Option<&'a super::pricing::TreeValuation>,
+    european: Option<&'a super::pricing::EuropeanValuation>,
+    context_overrides: Option<
+        &'a finstack_quant_valuations_core::instruments::pricing_overrides::MetricPricingOverrides,
+    >,
+    theta_period: Option<finstack_quant_core::dates::Tenor>,
 }
 
 impl EquityOption {
@@ -596,11 +614,22 @@ impl EquityOption {
         market: &finstack_quant_core::market_data::context::MarketContext,
         as_of: Date,
         request: &OptionGreeksRequest,
-        tree: Option<&super::pricing::TreeValuation>,
-        european: Option<&super::pricing::EuropeanValuation>,
+        seeds: NativeGreeksSeeds<'_>,
     ) -> finstack_quant_core::Result<OptionGreeks> {
         use crate::equity_option::pricing;
+        let NativeGreeksSeeds {
+            tree,
+            european,
+            context_overrides,
+            theta_period,
+        } = seeds;
         let mut greeks = OptionGreeks::default();
+        let tree_bumps = context_overrides
+            .map(|o| &o.bump_config)
+            .unwrap_or(&self.metric_pricing_overrides.bump_config);
+        let tree_theta_period = theta_period
+            .or(self.metric_pricing_overrides.theta_period)
+            .unwrap_or_else(finstack_quant_core::dates::Tenor::daily);
         match request.greek {
             OptionGreekKind::Delta
             | OptionGreekKind::Gamma
@@ -608,7 +637,7 @@ impl EquityOption {
             | OptionGreekKind::Theta
             | OptionGreekKind::Rho => {
                 if let Some(state) = tree {
-                    return state.greek(self, as_of, request.greek);
+                    return state.greek(self, as_of, request.greek, tree_bumps, tree_theta_period);
                 }
                 if self.exercise_style != ExerciseStyle::European
                     && as_of < self.expiry
@@ -618,6 +647,8 @@ impl EquityOption {
                         self,
                         as_of,
                         request.greek,
+                        tree_bumps,
+                        tree_theta_period,
                     );
                 }
                 let computed = if let Some(seed) = european {
@@ -795,10 +826,10 @@ impl finstack_quant_valuations_core::instruments::Instrument for EquityOption {
         _curves: &finstack_quant_core::market_data::context::MarketContext,
         _as_of: Date,
     ) -> finstack_quant_core::Result<Option<Date>> {
-        Ok(Some(
-            self.exercise
-                .map_or(self.expiry, |state| state.settlement_date),
-        ))
+        Ok(Some(self.exercise.map_or_else(
+            || self.payment_date.unwrap_or(self.expiry),
+            |state| state.settlement_date,
+        )))
     }
 
     /// Physical delivery is worth the spot on the delivery date, which the
@@ -901,7 +932,6 @@ impl finstack_quant_cashflows::CashflowScheduleSource for EquityOption {
         let repr = if let Some(exercise) = self.exercise
             && as_of >= exercise.date
             && exercise.exercised
-            && self.settlement == SettlementType::Cash
         {
             if as_of > exercise.settlement_date {
                 if !exercise.discharged {
@@ -913,6 +943,11 @@ impl finstack_quant_cashflows::CashflowScheduleSource for EquityOption {
                 finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
             } else if exercise.discharged {
                 finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
+            } else if self.settlement == SettlementType::Physical {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "EquityOption '{}' exercised physical delivery on {} cannot be represented as a cash-only schedule before discharge",
+                    self.id, exercise.settlement_date
+                )));
             } else {
                 let intrinsic = match self.option_type {
                     OptionType::Call => exercise.spot - self.strike,

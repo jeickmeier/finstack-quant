@@ -485,11 +485,12 @@ impl CommodityForward {
 
 impl finstack_quant_valuations_core::instruments::Instrument for CommodityForward {
     fn cashflow_discount_curve(&self) -> Option<&finstack_quant_core::types::CurveId> {
-        (self.settlement == SettlementType::Cash).then_some(&self.discount_curve_id)
+        (self.settlement == SettlementType::Cash || self.delivery_fulfilled)
+            .then_some(&self.discount_curve_id)
     }
 
     fn includes_valuation_date_cashflows(&self) -> bool {
-        true
+        self.payment_status != Some(PaymentDisposition::Discharged)
     }
     impl_instrument_base!(
         finstack_quant_valuations_core::pricer::InstrumentType::CommodityForward,

@@ -402,6 +402,10 @@ impl CallableRangeAccrual {
 }
 
 impl finstack_quant_valuations_core::instruments::Instrument for CallableRangeAccrual {
+    fn cashflow_discount_curve(&self) -> Option<&CurveId> {
+        Some(&self.range_accrual.discount_curve_id)
+    }
+
     fn includes_valuation_date_cashflows(&self) -> bool {
         self.payment_status == Some(PaymentDisposition::Pending)
     }
@@ -468,7 +472,10 @@ impl finstack_quant_valuations_core::instruments::Instrument for CallableRangeAc
             }) => Some(settlement_date.unwrap_or(call_date)),
             _ => self.final_payment_date().ok(),
         };
-        let paid = paid_date.is_some_and(|due| due > as_of && due <= rolled_date);
+        let include_start = self.includes_cashflows_on(as_of)?;
+        let paid = paid_date.is_some_and(|due| {
+            (due > as_of || (include_start && due == as_of)) && due <= rolled_date
+        });
         if terms.is_none() && !paid {
             return Ok(None);
         }
@@ -482,7 +489,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for CallableRangeAc
         Ok(Some(Box::new(observed)))
     }
 
-    /// Coupon the note pays when it is held to its payment date.
+    /// Coupon and principal/call redemption the note pays across the period.
     fn period_cash_override(
         &self,
         market: &finstack_quant_core::market_data::context::MarketContext,
@@ -490,15 +497,68 @@ impl finstack_quant_valuations_core::instruments::Instrument for CallableRangeAc
         end_date: Date,
         base_currency: finstack_quant_core::currency::Currency,
     ) -> Result<Option<finstack_quant_valuations_core::metrics::PeriodCash>> {
-        self.range_accrual
-            .paid_coupon(
-                "CallableRangeAccrual",
-                &self.id,
+        use finstack_quant_valuations_core::metrics::PeriodCash;
+
+        if end_date <= start_date {
+            return Ok(Some(PeriodCash::zero(base_currency)));
+        }
+        let include_start = self.includes_cashflows_on(start_date)?;
+
+        if let Some(IssuerCallState::Called {
+            call_date,
+            settlement_date,
+        }) = self.call_state
+        {
+            let due = settlement_date.unwrap_or(call_date);
+            let in_window =
+                (due > start_date || (include_start && due == start_date)) && due <= end_date;
+            if !in_window {
+                return Ok(Some(PeriodCash::zero(base_currency)));
+            }
+            let (coupon, redemption, _, _) = self.fixed_call_coupon_and_redemption(call_date)?;
+            let coupon_cash = PeriodCash::paid_on(
+                signed_money(coupon, self.position),
+                true,
                 market,
-                (start_date, end_date),
+                due,
                 base_currency,
-            )
-            .map(Some)
+            )?;
+            let redemption_cash = PeriodCash::paid_on(
+                signed_money(redemption, self.position),
+                false,
+                market,
+                due,
+                base_currency,
+            )?;
+            return coupon_cash.checked_add(redemption_cash).map(Some);
+        }
+
+        let due = self.final_payment_date()?;
+        let in_window =
+            (due > start_date || (include_start && due == start_date)) && due <= end_date;
+        if !in_window {
+            return Ok(Some(PeriodCash::zero(base_currency)));
+        }
+        let mut coupon_cash = self.range_accrual.paid_coupon(
+            "CallableRangeAccrual",
+            &self.id,
+            market,
+            (start_date, end_date),
+            include_start,
+            base_currency,
+        )?;
+        if self.position == Position::Short {
+            coupon_cash.total = coupon_cash.total.checked_mul_f64(-1.0)?;
+            coupon_cash.income = coupon_cash.income.checked_mul_f64(-1.0)?;
+        }
+        let redemption_cash = PeriodCash::paid_on(
+            signed_money(self.range_accrual.notional, self.position),
+            false,
+            market,
+            due,
+            base_currency,
+        )?;
+        coupon_cash.checked_add(redemption_cash).map(Some)
     }
 
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();

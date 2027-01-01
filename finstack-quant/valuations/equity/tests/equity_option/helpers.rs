@@ -66,6 +66,12 @@ pub fn build_smile_vol_surface(base_date: Date, vol_surface_id: &str) -> VolSurf
 
 /// Create a standard European call option
 pub fn create_call(_as_of: Date, expiry: Date, strike: f64) -> EquityOption {
+    let mut instrument_pricing_overrides =
+        finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default();
+    instrument_pricing_overrides
+        .model_config
+        .vol_surface_extrapolation =
+        finstack_quant_valuations_core::instruments::pricing_overrides::VolSurfaceExtrapolation::Clamp;
     EquityOption {
         id: "EQ_CALL_TEST".into(),
         underlying_ticker: SPOT_ID.into(),
@@ -84,7 +90,7 @@ pub fn create_call(_as_of: Date, expiry: Date, strike: f64) -> EquityOption {
         vol_surface_id: VOL_ID.into(),
         div_yield_id: Some(DIV_ID.into()),
         discrete_dividends: Vec::new(),
-        instrument_pricing_overrides: Default::default(),
+        instrument_pricing_overrides,
         metric_pricing_overrides: Default::default(),
         scenario_pricing_overrides: Default::default(),
         exercise_dates: None,
@@ -94,6 +100,12 @@ pub fn create_call(_as_of: Date, expiry: Date, strike: f64) -> EquityOption {
 
 /// Create a standard European put option
 pub fn create_put(_as_of: Date, expiry: Date, strike: f64) -> EquityOption {
+    let mut instrument_pricing_overrides =
+        finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default();
+    instrument_pricing_overrides
+        .model_config
+        .vol_surface_extrapolation =
+        finstack_quant_valuations_core::instruments::pricing_overrides::VolSurfaceExtrapolation::Clamp;
     EquityOption {
         id: "EQ_PUT_TEST".into(),
         underlying_ticker: SPOT_ID.into(),
@@ -112,7 +124,7 @@ pub fn create_put(_as_of: Date, expiry: Date, strike: f64) -> EquityOption {
         vol_surface_id: VOL_ID.into(),
         div_yield_id: Some(DIV_ID.into()),
         discrete_dividends: Vec::new(),
-        instrument_pricing_overrides: Default::default(),
+        instrument_pricing_overrides,
         metric_pricing_overrides: Default::default(),
         scenario_pricing_overrides: Default::default(),
         exercise_dates: None,
