@@ -85,8 +85,8 @@ fn context_for(
 
 #[test]
 fn test_zero_horizon_sets_all_components_to_zero() {
-    // Valued on its maturity date, the horizon is capped at expiry and
-    // no time elapses.
+    // Valued on its maturity date, the 1D horizon rolls past maturity
+    // without clamping, yielding zero carry over a 1-day period.
     let as_of = date!(2026 - 01 - 15);
     let bond = zero_coupon_bond();
     let market = MarketContext::new()

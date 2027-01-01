@@ -970,11 +970,11 @@ pub(crate) fn try_analytical_rate_dv01(
     context.store_bucketed_series(
         MetricId::composite(&MetricId::BucketedDv01, &[view.discount_curve_id.as_str()]),
         disc_series,
-    );
+    )?;
     context.store_bucketed_series(
         MetricId::composite(&MetricId::BucketedDv01, &[view.forward_curve_id.as_str()]),
         fwd_series,
-    );
+    )?;
     Ok(Some(total))
 }
 

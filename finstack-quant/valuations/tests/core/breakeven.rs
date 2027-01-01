@@ -831,15 +831,16 @@ fn iterative_breakeven_rejects_a_target_that_cannot_move_the_price() {
             .expect("forward"),
         )
         .expect("forward curve");
-    let result = future
+    let error = future
         .price_with_metrics(
             &market,
             day,
             &[MetricId::Breakeven],
             PricingOptions::default(),
         )
-        .expect("decoupled iterative breakeven succeeds with zero carry on quoted future");
-    assert_eq!(result.get_measures().get(&MetricId::Breakeven), Some(&0.0));
+        .expect_err("quoted future");
+    let msg = error.to_string();
+    assert!(msg.contains("cannot move Ytm"), "unexpected error: {msg}");
 }
 
 #[test]

@@ -213,17 +213,7 @@ impl InflationLinkedBond {
         market: &MarketContext,
         _as_of: Date,
     ) -> Result<f64> {
-        if self.indexation_method != IndexationMethod::Japanese {
-            self.reference_interpolation()?;
-        }
-        let index = market.get_inflation_index(self.inflation_index_id.as_str())?;
-        let knowledge_date = market
-            .get_fixings_known_through()
-            .unwrap_or_else(|| index.knowledge_date());
-        self.checked_index_ratio(
-            self.reference_inflation(date, market, knowledge_date)?
-                .value,
-        )
+        self.index_ratio_from_market(date, market)
     }
 
     /// Resolve the contractual index ratio rounded under the issue's legal rule (Rec 04 §2).

@@ -863,24 +863,7 @@ impl MetricContext {
     /// Store a 1D bucketed series under `base_metric_id` in `computed` using
     /// a stable composite key per bucket (`base::label`), rejecting duplicate
     /// keys and non-finite values.
-    pub fn store_bucketed_series<I, K>(&mut self, base_metric_id: MetricId, series: I)
-    where
-        I: IntoIterator<Item = (K, f64)>,
-        K: Into<String>,
-    {
-        for (label, value) in series {
-            let label = label.into();
-            let key = MetricId::composite(&base_metric_id, &[label.as_str()]);
-            if !value.is_finite() || self.computed.0.contains_key(&key) {
-                continue;
-            }
-            self.computed.0.insert(key, value);
-        }
-    }
-
-    /// Checked variant of [`Self::store_bucketed_series`] that rejects duplicate
-    /// bucket labels and non-finite values.
-    pub fn try_store_bucketed_series<I, K>(
+    pub fn store_bucketed_series<I, K>(
         &mut self,
         base_metric_id: MetricId,
         series: I,

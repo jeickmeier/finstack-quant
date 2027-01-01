@@ -522,7 +522,12 @@
           }
         },
         "adjust_fixed_accrual_dates": true,
-        "adjust_float_accrual_dates": true
+        "adjust_float_accrual_dates": true,
+        "metric_pricing_overrides": {
+          "bump_config": {
+            "use_rate_quote_replay": true
+          }
+        }
       }
     }
   },

@@ -157,7 +157,7 @@ impl MetricCalculator for DirectHazardBucketedHazard01 {
             context.store_bucketed_series(
                 MetricId::composite(&MetricId::BucketedHazard01, &[hazard_id.as_str()]),
                 series,
-            );
+            )?;
         }
         total.get_total()
     }

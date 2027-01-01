@@ -396,6 +396,45 @@ pub fn try_horizon_slope(context: &MetricContext, target: BreakevenTarget) -> Re
 /// The context's instrument is repriced as it stands. A family whose quote
 /// pins the price registers this calculator, and carry, on the view its
 /// sensitivities use (the spread the quote implies, held fixed).
+/// Verify the configured target is admissible and can actually move the
+/// instrument's horizon PV before returning a zero-carry `0.0` or solving.
+///
+/// Decoupled from opening sensitivity so smooth convex payoffs with zero
+/// opening delta still pass (Rec 13 Cl. 10), while authored vol overrides and
+/// quoted/fixed-mark instruments fail upfront (2026-12-21 amendment).
+fn validate_target_reachable(
+    context: &MetricContext,
+    held_market: &MarketContext,
+    base_pv_at_horizon: f64,
+    target: BreakevenTarget,
+    reprice_observed: &dyn Fn(&MarketContext) -> Result<f64>,
+) -> Result<()> {
+    let probe = 1.0;
+    let pv_up = reprice_observed(&bump_market_for_target(
+        context,
+        held_market,
+        probe,
+        target,
+    )?)?;
+    if pv_up.to_bits() != base_pv_at_horizon.to_bits() {
+        return Ok(());
+    }
+    let pv_dn = reprice_observed(&bump_market_for_target(
+        context,
+        held_market,
+        -probe,
+        target,
+    )?)?;
+    if pv_dn.to_bits() != base_pv_at_horizon.to_bits() {
+        return Ok(());
+    }
+    Err(finstack_quant_core::Error::Validation(format!(
+        "BreakevenMode::Iterative cannot move {target:?} for '{}': shifting the target by \
+         ±{probe} leaves the horizon PV unchanged ({base_pv_at_horizon}).",
+        context.instrument.id(),
+    )))
+}
+
 fn iterative_breakeven(
     context: &MetricContext,
     carry_total: f64,
@@ -464,6 +503,13 @@ fn iterative_breakeven(
     };
     // Base PV at the horizon with unrounded raw pricing (no cent quantization).
     let base_pv_at_horizon = reprice_observed(&held_market)?;
+    validate_target_reachable(
+        context,
+        &held_market,
+        base_pv_at_horizon,
+        config.target,
+        &reprice_observed,
+    )?;
     if carry_total == 0.0 {
         return Ok(0.0);
     }
@@ -877,7 +923,7 @@ mod tests {
         ctx.insert_computed(MetricId::CarryTotal, -1.0)?;
         // Explicitly do NOT insert MetricId::Vega (or insert 0.0) — Iterative must still solve.
         let root = BreakevenCalculator.calculate(&mut ctx)?;
-        let expected = 10.0_f64.sqrt();
+        let expected = 3.162_277_660_168_379_5;
         assert!(
             (root.abs() - expected).abs() < 1e-8,
             "expected |root| == sqrt(10) = {expected}, got {root}"

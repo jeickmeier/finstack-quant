@@ -412,6 +412,11 @@
             "forward_calibration"
           ],
           "meta": {}
+        },
+        "metric_pricing_overrides": {
+          "bump_config": {
+            "use_rate_quote_replay": true
+          }
         }
       }
     }

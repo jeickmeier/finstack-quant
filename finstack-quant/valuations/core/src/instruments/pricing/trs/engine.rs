@@ -472,6 +472,26 @@ pub struct PeriodReturnInputs {
 /// and other common pricing operations shared between equity and fixed income TRS.
 pub struct TrsEngine;
 
+/// Parameters for solving a TRS financing-leg par spread.
+pub struct ParSpreadParams<'a> {
+    /// Present value of the total-return leg in the TRS currency.
+    pub total_return_pv: Money,
+    /// Financing leg specification defining curves, index, reset lag, and day count.
+    pub financing: &'a FinancingLegSpec,
+    /// TRS schedule defining coupon/payment boundaries.
+    pub schedule: &'a TrsScheduleSpec,
+    /// TRS notional amount in the swap currency.
+    pub notional: Money,
+    /// Market context supplying discount/forward curves and fixings.
+    pub market: &'a MarketContext,
+    /// Valuation date.
+    pub as_of: Date,
+    /// Financing leg annuity (currency amount per unit of spread).
+    pub annuity: f64,
+    /// Whether cashflows paying on `as_of` are included in the swap PV.
+    pub include_today: bool,
+}
+
 impl TrsEngine {
     /// Calculates the present value of a total return leg using shared logic.
     ///
@@ -832,17 +852,25 @@ impl TrsEngine {
     /// `Error::Validation` when `annuity` is non-finite or non-positive, the
     /// result is not finite, or the repricing residual exceeds the tolerance,
     /// and propagates financing-leg projection errors.
-    pub fn par_spread_bp(
-        total_return_pv: Money,
-        financing: &FinancingLegSpec,
-        schedule: &TrsScheduleSpec,
-        notional: Money,
-        market: &MarketContext,
-        as_of: Date,
-        annuity: f64,
-    ) -> finstack_quant_core::Result<f64> {
-        let float_pv_hint =
-            Self::pv_financing_float_only(financing, schedule, notional, market, as_of, false);
+    pub fn par_spread_bp(params: ParSpreadParams<'_>) -> finstack_quant_core::Result<f64> {
+        let ParSpreadParams {
+            total_return_pv,
+            financing,
+            schedule,
+            notional,
+            market,
+            as_of,
+            annuity,
+            include_today,
+        } = params;
+        let float_pv_hint = Self::pv_financing_float_only(
+            financing,
+            schedule,
+            notional,
+            market,
+            as_of,
+            include_today,
+        );
         let scale = match &float_pv_hint {
             Ok(float_pv) => (total_return_pv.amount().abs() + float_pv.abs())
                 .max(notional.amount().abs())

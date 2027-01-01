@@ -462,7 +462,7 @@ impl UnifiedDv01Calculator {
         })?;
 
         let total_dv01 = super::bucket_total(&series)?;
-        context.store_bucketed_series(self.config.series_id.clone(), series);
+        context.store_bucketed_series(self.config.series_id.clone(), series)?;
         Ok(total_dv01)
     }
 
@@ -590,7 +590,7 @@ impl UnifiedDv01Calculator {
         }
 
         let total: f64 = super::bucket_total(&series)?;
-        context.store_bucketed_series(metric_id, series);
+        context.store_bucketed_series(metric_id, series)?;
         Ok(total)
     }
 }

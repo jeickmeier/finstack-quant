@@ -574,7 +574,7 @@ impl MetricCalculator for BucketedCs01Calculator {
         context.store_bucketed_series(
             MetricId::composite(&MetricId::BucketedCs01, &[context.instrument.id()]),
             series,
-        );
+        )?;
         Ok(total)
     }
 

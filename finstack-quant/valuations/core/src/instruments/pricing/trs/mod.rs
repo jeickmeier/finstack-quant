@@ -44,6 +44,6 @@ mod tests;
 
 #[cfg(test)]
 use engine::{
-    FinancingLegContext, PeriodReturnInputs, TotalReturnLegParams, TrsEngine, TrsReturnModel,
-    financing_period_projection, financing_period_rate,
+    FinancingLegContext, ParSpreadParams, PeriodReturnInputs, TotalReturnLegParams, TrsEngine,
+    TrsReturnModel, financing_period_projection, financing_period_rate,
 };

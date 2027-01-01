@@ -578,7 +578,8 @@
         "settlement": "cash",
         "metric_pricing_overrides": {
           "bump_config": {
-            "rate_bump_bp": 10.0
+            "rate_bump_bp": 10.0,
+            "use_rate_quote_replay": true
           }
         }
       }

@@ -1260,7 +1260,7 @@ where
     })?;
 
     let total = super::bucket_total(&series)?;
-    context.store_bucketed_series(series_id, series);
+    context.store_bucketed_series(series_id, series)?;
     Ok(total)
 }
 

@@ -44,6 +44,12 @@ pub struct BumpConfig {
     /// Used by CS01 calculations that bump par spreads / hazard calibration quotes.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub credit_spread_bump_bp: Option<f64>,
+    /// Explicit opt-in for quote-replay rate DV01 (`ShockBasis::RateQuote`) on
+    /// calibrated rate curves. `None` or `Some(false)` uses direct zero-rate
+    /// shocks (`ShockBasis::DirectRate`) without auto-switching on recipe
+    /// presence (Rec 09 Cl. 7-8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub use_rate_quote_replay: Option<bool>,
 }
 
 impl BumpConfig {
@@ -169,6 +175,7 @@ impl MetricPricingOverrides {
                     vol_bump_decimal,
                     rate_bump_bp,
                     credit_spread_bump_bp,
+                    use_rate_quote_replay,
                 },
             theta_period,
             breakeven_config,
@@ -182,6 +189,7 @@ impl MetricPricingOverrides {
         bump.vol_bump_decimal = bump.vol_bump_decimal.or(*vol_bump_decimal);
         bump.rate_bump_bp = bump.rate_bump_bp.or(*rate_bump_bp);
         bump.credit_spread_bump_bp = bump.credit_spread_bump_bp.or(*credit_spread_bump_bp);
+        bump.use_rate_quote_replay = bump.use_rate_quote_replay.or(*use_rate_quote_replay);
         self.theta_period = self.theta_period.or(*theta_period);
         if self.breakeven_config.is_none() {
             self.breakeven_config.clone_from(breakeven_config);

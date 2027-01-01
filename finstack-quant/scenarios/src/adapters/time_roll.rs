@@ -8,7 +8,6 @@ use crate::TimeRollMode;
 use crate::context::ExecutionContext;
 use crate::error::Result;
 use crate::report::application::RollForwardReport;
-use finstack_quant_core::FxHashMap;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{
     BusinessDayConvention, Date, HolidayCalendar, Tenor, WEEKENDS_ONLY,
@@ -19,7 +18,7 @@ use finstack_quant_valuations::instruments::{Instrument, PricingOptions};
 use finstack_quant_valuations::pricer::{Family, PricingError};
 use indexmap::IndexMap;
 use indexmap::map::Entry;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 /// Resolve the canonical forward-roll target before projecting fixings.
 pub(crate) fn resolve_roll_dates(
@@ -191,12 +190,8 @@ pub(crate) fn apply_time_roll_forward(
         if let Some(instruments) = ctx.instruments.as_ref() {
             let markets = RollMarkets {
                 opening: ctx.market,
-                projected: &projected_market,
                 rolled: &rolled_market,
-                hazard_rolls: &hazard_rolls,
-                provider,
                 pricing_options,
-                capped_cache: Mutex::new(FxHashMap::default()),
             };
             calculate_instrument_pnl(instruments, &markets, old_date, new_date)
         } else {
@@ -265,54 +260,10 @@ fn replay_hazard_rolls(
 struct RollMarkets<'a> {
     /// Unrolled market at `old_date`: PV(t0), observation state and period cash.
     opening: &'a MarketContext,
-    /// Opening market with the crossed coupon fixings materialized, before
-    /// its curves are conditioned. Conditioned onto an instrument's last
-    /// payment date when that falls inside the roll.
-    projected: &'a MarketContext,
     /// Fully rolled market at `new_date`.
     rolled: &'a MarketContext,
-    /// Hazard/discount pairs replayed on capped-expiry markets.
-    hazard_rolls: &'a [(
-        finstack_quant_core::types::CurveId,
-        finstack_quant_core::types::CurveId,
-    )],
-    /// Quote-recalibration service used for capped-expiry hazard replay.
-    provider: &'a dyn finstack_quant_valuations::recalibration::RecalibrationProvider,
     /// Pricing options carrying the engine configuration and recalibration provider.
     pricing_options: &'a PricingOptions,
-    /// Conditioned markets for capped expiry dates shared across instruments.
-    capped_cache: Mutex<FxHashMap<Date, Arc<MarketContext>>>,
-}
-
-impl RollMarkets<'_> {
-    fn capped_market(
-        &self,
-        old_date: Date,
-        end: Date,
-    ) -> std::result::Result<Arc<MarketContext>, String> {
-        {
-            let cache = self
-                .capped_cache
-                .lock()
-                .map_err(|_| "capped market cache poisoned".to_string())?;
-            if let Some(cached) = cache.get(&end) {
-                return Ok(Arc::clone(cached));
-            }
-        }
-        let mut capped = self
-            .projected
-            .condition_from(old_date, end)
-            .map_err(|err| format!("market roll to last payment failed: {err}"))?;
-        replay_hazard_rolls(self.provider, self.opening, &mut capped, self.hazard_rolls)
-            .map_err(|err| format!("hazard replay to last payment failed: {err}"))?;
-        let mut cache = self
-            .capped_cache
-            .lock()
-            .map_err(|_| "capped market cache poisoned".to_string())?;
-        Ok(Arc::clone(
-            cache.entry(end).or_insert_with(|| Arc::new(capped)),
-        ))
-    }
 }
 
 fn price_for_carry(
@@ -346,8 +297,7 @@ fn one_instrument_pnl(
     }
 }
 
-/// `PV(end) - PV(t0) + period cash`, in the PV currency, where `end` is
-/// `new_date` capped at the instrument's last payment date.
+/// `PV(new_date) - PV(t0) + period cash`, in the PV currency.
 fn instrument_carry(
     instrument: &dyn Instrument,
     markets: &RollMarkets<'_>,
@@ -361,24 +311,19 @@ fn instrument_carry(
         markets.pricing_options,
     )
     .map_err(|err| format!("t0 valuation failed: {err}"))?;
-    let end = match instrument
+    let last_payment = instrument
         .last_payment_date(markets.opening, old_date)
-        .map_err(|err| format!("last payment date failed: {err}"))?
+        .map_err(|err| format!("last payment date failed: {err}"))?;
+    if new_date <= old_date
+        || last_payment.is_some_and(|last| {
+            old_date > last || (old_date == last && !instrument.includes_valuation_date_cashflows())
+        })
     {
-        Some(last) if last < new_date => last,
-        _ => new_date,
-    };
-    if end <= old_date {
-        // Nothing is left to roll, as in theta.
+        // Nothing is left to roll, matching unclamped horizon theta (Rec 13 Cl. 1).
         return Money::new(0.0, pv_old.currency()).map_err(|err| err.to_string());
     }
-    let capped_arc;
-    let rolled = if end < new_date {
-        capped_arc = markets.capped_market(old_date, end)?;
-        &*capped_arc
-    } else {
-        markets.rolled
-    };
+    let end = new_date;
+    let rolled = markets.rolled;
     let price = |priced: &dyn Instrument, market: &MarketContext, as_of: Date| {
         price_for_carry(priced, market, as_of, markets.pricing_options)
     };

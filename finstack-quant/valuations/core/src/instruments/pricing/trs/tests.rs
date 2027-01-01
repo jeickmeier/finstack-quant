@@ -977,15 +977,16 @@ fn overnight_spread_accrues_on_contractual_fraction_and_par_spread_removes_epsil
         .expect("d")
         .insert(tiny_fwd)
         .expect("f");
-    let zero_ann_err = TrsEngine::par_spread_bp(
-        Money::from((0_i64, Currency::USD)),
-        &financing,
-        &future_schedule,
-        Money::from((1_000_000_i64, Currency::USD)),
-        &tiny_market,
+    let zero_ann_err = TrsEngine::par_spread_bp(super::ParSpreadParams {
+        total_return_pv: Money::from((0_i64, Currency::USD)),
+        financing: &financing,
+        schedule: &future_schedule,
+        notional: Money::from((1_000_000_i64, Currency::USD)),
+        market: &tiny_market,
         as_of,
-        0.0,
-    );
+        annuity: 0.0,
+        include_today: false,
+    });
     assert!(
         zero_ann_err.is_err(),
         "exact zero annuity has no par spread"
@@ -1030,15 +1031,16 @@ fn par_spread_bp_rejects_currency_mismatch() {
         day_count: DayCount::Act360,
         compounding: FloatingLegCompounding::Simple,
     };
-    let err = TrsEngine::par_spread_bp(
-        Money::from((10_000_i64, Currency::EUR)),
-        &financing,
-        &schedule,
-        Money::from((1_000_000_i64, Currency::USD)),
-        &MarketContext::new(),
+    let err = TrsEngine::par_spread_bp(super::ParSpreadParams {
+        total_return_pv: Money::from((10_000_i64, Currency::EUR)),
+        financing: &financing,
+        schedule: &schedule,
+        notional: Money::from((1_000_000_i64, Currency::USD)),
+        market: &MarketContext::new(),
         as_of,
-        250_000.0,
-    )
+        annuity: 250_000.0,
+        include_today: false,
+    })
     .expect_err("EUR total return PV vs USD notional must reject");
     assert!(matches!(
         err,
@@ -1170,13 +1172,8 @@ fn trs_financing_uses_explicit_index_id_and_reset_lag_days() {
         false,
     )
     .expect("financing pv using explicit index_id");
-    use finstack_quant_core::market_data::traits::Discounting;
-    let df = market
-        .get_discount("USD-OIS")
-        .expect("disc")
-        .df_between_dates(as_of, end)
-        .expect("df");
-    let expected = 1_000_000.0 * 0.08 * (90.0 / 360.0) * df;
+    // Independently computed offline: 1_000_000 * 0.08 * (90/360) * exp(-0.04 * 60 / 365)
+    let expected = 19_868.924_555_906_78;
     assert!(
         (fin_pv.amount() - expected).abs() < 1e-6,
         "expected {expected} from explicit index_id fixing 0.08, got {}",

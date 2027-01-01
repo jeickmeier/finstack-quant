@@ -422,7 +422,7 @@ where
                 .iter()
                 .map(|&b| (std::borrow::Cow::Owned(format_key_rate_label(b)), 0.0))
                 .collect();
-            context.store_bucketed_series(series_id, zero_series);
+            context.store_bucketed_series(series_id, zero_series)?;
             return Ok(0.0);
         }
 
@@ -452,7 +452,7 @@ where
             total.add(cs01)?;
         }
 
-        context.store_bucketed_series(series_id, series);
+        context.store_bucketed_series(series_id, series)?;
         total.get_total()
     }
 }

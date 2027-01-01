@@ -336,13 +336,13 @@ impl OidEirSchedule {
                 self.periods
                     .iter()
                     .map(|p| (p.date.to_string(), p.oid_amortization.amount())),
-            );
+            )?;
             context.store_bucketed_series(
                 MetricId::custom("oid_eir_carrying_value"),
                 self.periods
                     .iter()
                     .map(|p| (p.date.to_string(), p.closing_balance.amount())),
-            );
+            )?;
         }
         Ok(())
     }
