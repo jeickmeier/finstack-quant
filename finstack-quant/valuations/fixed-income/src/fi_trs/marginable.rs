@@ -56,7 +56,35 @@ impl Marginable for FiIndexTotalReturnSwap {
     }
 
     fn mtm_for_vm(&self, market: &MarketContext, as_of: Date) -> Result<Money> {
-        self.value(market, as_of)
+        self.validate()?;
+        let currency = self.notional.currency();
+        if as_of >= self.schedule.payment_date_for(self.schedule.end)? {
+            return Ok(Money::zero(currency));
+        }
+        let mark_id = self.vm_mark_id.as_deref().ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "FiIndexTotalReturnSwap '{}': carry-only PV cannot be selected automatically \
+                 for variation margin; supply an authorized VM mark via vm_mark_id",
+                self.id.as_str()
+            ))
+        })?;
+        let scalar = market.get_price(mark_id).map_err(|_| {
+            finstack_quant_core::Error::Validation(format!(
+                "FiIndexTotalReturnSwap '{}': authorized VM mark '{mark_id}' is missing from market context",
+                self.id.as_str()
+            ))
+        })?;
+        let amount =
+            finstack_quant_valuations_core::instruments::pricing::market_inputs::scalar_price_amount(
+                scalar, currency,
+            )?;
+        if !amount.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "FiIndexTotalReturnSwap '{}': authorized VM mark '{mark_id}' must be finite, got {amount}",
+                self.id.as_str()
+            )));
+        }
+        Money::from_model_value(amount, currency)
     }
     /// Regulatory notional for schedule IM: the trade notional in its own
     /// currency.

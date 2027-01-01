@@ -167,7 +167,7 @@ fn inflation_linked_bond_analytics(c: &mut Criterion) {
             b,
             || {
                 tips_5y
-                    .real_duration(black_box(as_of), 1.0)
+                    .real_duration(black_box(as_of))
                     .expect("TIPS real duration should calculate successfully")
             },
             |value| assert!(value.is_finite() && *value > 0.0),

@@ -446,12 +446,31 @@ impl HeldBond {
             &bond.first_ex_dates(&schedule)?,
         )?
         .amount();
+        let ex_coupon = bond.ex_terms();
+        // Phase-aware retained claims (Rec 01 §4): exact difference between what
+        // the buyer settling at `settlement` receives and what the futures receiver
+        // taking delivery at `delivery` receives (handles same-day boundaries and
+        // ex-dividend coupons paid after delivery that remain with the seller).
+        let receipts = if delivery > settlement {
+            let mut retained = Vec::new();
+            for cf in schedule.get_flows() {
+                let buyer_at_settlement = cf.get_date() > settlement
+                    && Bond::entitled_cashflow(cf, ex_coupon, settlement)?;
+                let buyer_at_delivery =
+                    cf.get_date() > delivery && Bond::entitled_cashflow(cf, ex_coupon, delivery)?;
+                if buyer_at_settlement && !buyer_at_delivery {
+                    retained.push((cf.get_date(), cf.get_amount().amount() * per_100));
+                }
+            }
+            retained
+        } else {
+            Vec::new()
+        };
         let cached_bond = bond
             .custom_cashflows
             .is_none()
             .then(|| bond.clone().with_custom_cashflows(schedule));
         let flow_bond = cached_bond.as_ref().unwrap_or(bond);
-        let flows = flow_bond.pricing_dated_cashflows_at(market, as_of, settlement)?;
         let dirty = match settlement_dirty_from_quote_overrides(
             bond,
             market,
@@ -481,11 +500,7 @@ impl HeldBond {
             clean: (dirty - quote.accrued_at_quote_date()?) * per_100,
             dirty: dirty * per_100,
             accrued_at_delivery: accrued_at_delivery * per_100,
-            receipts: flows
-                .iter()
-                .filter(|(date, _)| *date > settlement && *date <= delivery)
-                .map(|(date, amount)| (*date, amount.amount() * per_100))
-                .collect(),
+            receipts,
         })
     }
 
@@ -516,7 +531,7 @@ impl HeldBond {
         Ok(forward_dirty - self.accrued_at_delivery)
     }
 
-    fn implied_repo(
+    pub(super) fn implied_repo(
         &self,
         invoice: f64,
         delivery: Date,
@@ -525,12 +540,18 @@ impl HeldBond {
         if delivery <= self.settlement {
             return Ok(None);
         }
-        let years = |start| day_count.year_fraction(start, delivery, DayCountContext::default());
+        let signed_years_to_delivery = |start: Date| -> Result<f64> {
+            if start <= delivery {
+                day_count.year_fraction(start, delivery, DayCountContext::default())
+            } else {
+                Ok(-day_count.year_fraction(delivery, start, DayCountContext::default())?)
+            }
+        };
         let mut gain = invoice - self.dirty;
-        let mut financed = self.dirty * years(self.settlement)?;
+        let mut financed = self.dirty * signed_years_to_delivery(self.settlement)?;
         for (date, amount) in &self.receipts {
             gain += amount;
-            financed -= amount * years(*date)?;
+            financed -= amount * signed_years_to_delivery(*date)?;
         }
         if !financed.is_finite() || financed <= 0.0 {
             return Ok(None);

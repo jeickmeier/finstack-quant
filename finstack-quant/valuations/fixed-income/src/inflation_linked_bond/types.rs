@@ -16,6 +16,58 @@ use rust_decimal::prelude::ToPrimitive;
 
 use finstack_quant_valuations_core::impl_instrument_base;
 
+/// Explicit solver bracket, tolerance, and iteration controls for non-Street
+/// real-yield inversion (Rec 05 §3).
+#[derive(
+    Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(deny_unknown_fields)]
+pub struct RealYieldSolverControls {
+    /// Lower real-yield bound in decimal (finite, strictly less than `upper_bound`).
+    pub lower_bound: f64,
+    /// Upper real-yield bound in decimal (finite, strictly greater than `lower_bound`).
+    pub upper_bound: f64,
+    /// Positive finite yield coordinate tolerance for Brent root finding.
+    pub yield_tolerance: f64,
+    /// Positive finite absolute native real dirty-price residual tolerance before display rounding.
+    pub price_residual_tolerance: f64,
+    /// Maximum Brent iterations (strictly positive).
+    pub max_iterations: usize,
+}
+
+impl RealYieldSolverControls {
+    /// Validate explicit solver bounds, tolerances, and iteration budget.
+    pub fn validate(&self) -> Result<()> {
+        if !self.lower_bound.is_finite()
+            || !self.upper_bound.is_finite()
+            || self.lower_bound >= self.upper_bound
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "real yield solver requires finite lower_bound < upper_bound, got [{}, {}]",
+                self.lower_bound, self.upper_bound
+            )));
+        }
+        if !self.yield_tolerance.is_finite() || self.yield_tolerance <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "real yield solver yield_tolerance must be positive and finite, got {}",
+                self.yield_tolerance
+            )));
+        }
+        if !self.price_residual_tolerance.is_finite() || self.price_residual_tolerance <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "real yield solver price_residual_tolerance must be positive and finite, got {}",
+                self.price_residual_tolerance
+            )));
+        }
+        if self.max_iterations == 0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "real yield solver max_iterations must be positive".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
 /// Real-yield quote convention (Rec 05 §2).
 #[derive(
     Debug,
@@ -160,7 +212,6 @@ impl std::str::FromStr for DeflationProtection {
 
 /// Inflation-Linked Bond instrument
 #[derive(
-    PartialEq,
     Clone,
     Debug,
     finstack_quant_valuations_macros::FinancialBuilder,
@@ -225,6 +276,24 @@ pub struct InflationLinkedBond {
     pub inflation_index_id: CurveId,
     /// Contractual monthly publication, index base, seasonal basis, currency and release version.
     pub inflation_series: finstack_quant_core::market_data::scalars::InflationSeries,
+    /// Elected real-yield quote convention honored by registered `RealYield` and
+    /// `RealDuration` metrics (Rec 05 §2).
+    #[builder(default)]
+    #[serde(default)]
+    pub real_yield_convention: RealYieldConvention,
+    /// Explicit solver bounds and tolerances for non-Street real-yield conventions
+    /// (`TipsAuction`, `UkDmo3Month`, `FrenchCnoAnnual`) per Rec 05 §3.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub real_yield_solver_controls: Option<RealYieldSolverControls>,
+    /// Comparable nominal coupon bond used by registered `BreakevenInflation`
+    /// metric per Rec 05 §4 (must carry its own quoted clean price and matching currency).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nominal_benchmark_bond: Option<Box<crate::bond::Bond>>,
+    /// Explicit contractual or settlement reference date for the registered
+    /// `IndexRatio` metric (Rec 05 §5), decoupled from the valuation/information cutoff.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
+    pub index_ratio_reference_date: Option<Date>,
     /// Instrument-owned pricing inputs.
     #[builder(default)]
     #[serde(
@@ -338,6 +407,42 @@ impl InflationLinkedBond {
                 "{context} UK linkers require a 3-month modern or 8-month legacy lag"
             )));
         }
+        // Rec 04 §2 & §5: enforce deflation-protection agreement with named issue profiles.
+        match self.indexation_method {
+            IndexationMethod::Canadian | IndexationMethod::Uk
+                if self.deflation_protection != DeflationProtection::None =>
+            {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "{context} {:?} issue profile does not admit deflation protection ({})",
+                    self.indexation_method, self.deflation_protection
+                )));
+            }
+            IndexationMethod::Japanese
+                if self.deflation_protection != DeflationProtection::None
+                    && self.issue_date
+                        < Date::from_calendar_date(2013, time::Month::October, 1).map_err(
+                            |e| finstack_quant_core::Error::Validation(e.to_string()),
+                        )? =>
+            {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "{context} Japanese JGBi issued before 2013-10-01 has no maturity deflation guarantee"
+                )));
+            }
+            _ => {}
+        }
+        if let Some(controls) = &self.real_yield_solver_controls {
+            controls.validate()?;
+        }
+        if let Some(benchmark) = &self.nominal_benchmark_bond {
+            benchmark.validate()?;
+            if benchmark.notional.currency() != self.notional.currency() {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "{context} nominal_benchmark_bond currency ({}) must match ILB currency ({})",
+                    benchmark.notional.currency(),
+                    self.notional.currency()
+                )));
+            }
+        }
         finstack_quant_core::dates::calendar_by_id_strict(self.schedule_calendar_id())?;
         let periods = self.periods()?;
         if periods.is_empty() {
@@ -389,6 +494,10 @@ impl InflationLinkedBond {
                 finstack_quant_core::currency::Currency::USD,
                 "first",
             ),
+            real_yield_convention: RealYieldConvention::Street,
+            real_yield_solver_controls: None,
+            nominal_benchmark_bond: None,
+            index_ratio_reference_date: None,
             instrument_pricing_overrides: Default::default(),
             metric_pricing_overrides: Default::default(),
             scenario_pricing_overrides: Default::default(),
@@ -675,7 +784,14 @@ impl InflationLinkedBond {
         solve_ytm_timed(&flows, target_price, spec)
     }
 
-    /// Calculate real yield under an explicit dated quote convention (Rec 05 §2).
+    /// Calculate real yield under an explicit dated quote convention and explicit
+    /// solver controls (Rec 05 §2, §3).
+    ///
+    /// Includes same-day entitled cash `C0` (`t == 0`) in `P(y) = C0 + Σ_{t>0} C_i D_i(y)`,
+    /// uses the exact checked one-factor inverse when all positive-time flows share one
+    /// factor coordinate, and otherwise solves via Brent strictly inside
+    /// `[controls.lower_bound, controls.upper_bound]` with an explicit native dirty-price
+    /// residual check.
     ///
     /// # Arguments
     ///
@@ -683,17 +799,18 @@ impl InflationLinkedBond {
     /// * `as_of` - Settlement date for real accrued interest and yield timing.
     /// * `convention` - Elected real-yield formula (`Street`, `TipsAuction`,
     ///   `UkDmo3Month`, or `FrenchCnoAnnual`).
+    /// * `controls` - Explicit yield bracket, yield tolerance, native dirty-price
+    ///   residual tolerance, and iteration budget.
     pub fn real_yield_with_convention(
         &self,
         clean_price: f64,
         as_of: Date,
         convention: RealYieldConvention,
+        controls: RealYieldSolverControls,
     ) -> Result<f64> {
         use finstack_quant_core::math::solver::BrentSolver;
 
-        if convention == RealYieldConvention::Street {
-            return self.real_yield(clean_price, as_of);
-        }
+        controls.validate()?;
         if !clean_price.is_finite() || clean_price <= 0.0 {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "clean price must be finite and positive, got {clean_price}"
@@ -701,80 +818,116 @@ impl InflationLinkedBond {
         }
         let schedule = self.real_cashflow_schedule()?;
         let flows = self.real_flow_times(&schedule, as_of)?;
+        if flows.iter().any(|(_, t, _)| !t.is_finite() || *t < 0.0) {
+            return Err(finstack_quant_core::Error::Validation(
+                "real yield cashflow times must be finite and non-negative".into(),
+            ));
+        }
         if !flows.iter().any(|(_, time, _)| *time > 0.0) {
             return Err(finstack_quant_core::InputError::TooFewPoints.into());
         }
+        if flows
+            .iter()
+            .any(|(_, t, amt)| *t > 0.0 && (!amt.amount().is_finite() || amt.amount() < 0.0))
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "positive-time real cashflows must be finite and non-negative".into(),
+            ));
+        }
+        let c0: f64 = flows
+            .iter()
+            .filter(|(_, t, _)| *t == 0.0)
+            .map(|(_, _, amt)| amt.amount())
+            .sum();
         let target_dirty = (clean_price / 100.0 * self.notional.amount())
             + self.real_accrued_from(&schedule, as_of)?;
+        let target_future = target_dirty - c0;
+        if !target_dirty.is_finite()
+            || target_dirty <= 0.0
+            || !target_future.is_finite()
+            || target_future <= 0.0
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "real yield requires finite positive target dirty ({target_dirty}) strictly above \
+                 same-day cash C0 ({c0})"
+            )));
+        }
+        if convention == RealYieldConvention::Street && c0 == 0.0 {
+            return self.real_yield(clean_price, as_of);
+        }
 
         let (f_first, full_offsets) =
-            self.validate_and_semi_annual_offsets(convention, &schedule, as_of, &flows)?;
-        let price_fn = |y: f64| -> Result<f64> {
-            let mut sum = 0.0;
-            for ((_, t, amt), k) in flows.iter().zip(&full_offsets) {
-                if *t <= 0.0 {
-                    continue;
+            self.validate_and_quote_geometry(convention, &schedule, as_of, &flows)?;
+
+        // Check if all positive-time flows share a single yield coordinate -> exact 1-factor inverse (Rec 05 §3).
+        let positive_flows: Vec<(f64, f64, f64)> = flows
+            .iter()
+            .zip(&full_offsets)
+            .filter(|((_, t, _), _)| *t > 0.0)
+            .map(|((_, t, amt), k)| (*t, *k, amt.amount()))
+            .collect();
+        if let Some(&(t0, k0, _)) = positive_flows.first()
+            && positive_flows
+                .iter()
+                .all(|&(t, k, _)| (t - t0).abs() <= 1e-12 && (k - k0).abs() <= 1e-12)
+        {
+            let c1: f64 = positive_flows.iter().map(|(_, _, a)| *a).sum();
+            if c1 <= 0.0 {
+                return Err(finstack_quant_core::InputError::TooFewPoints.into());
+            }
+            let ratio = c1 / target_future;
+            let exact_y = match convention {
+                RealYieldConvention::TipsAuction if k0 == 0.0 => {
+                    if f_first <= 0.0 {
+                        return Err(finstack_quant_core::Error::Validation(
+                            "TIPS auction one-factor inverse requires positive f_first".into(),
+                        ));
+                    }
+                    (2.0 / f_first) * (ratio - 1.0)
                 }
-                let df = match convention {
-                    RealYieldConvention::TipsAuction => {
-                        let base1 = 1.0 + y * f_first / 2.0;
-                        let base2 = 1.0 + y / 2.0;
-                        if !base1.is_finite() || base1 <= 0.0 || !base2.is_finite() || base2 <= 0.0
-                        {
-                            return Err(finstack_quant_core::Error::Validation(format!(
-                                "TIPS auction yield {y} leaves compounding domain (1+yf/2={base1}, 1+y/2={base2})"
-                            )));
-                        }
-                        1.0 / (base1 * base2.powf(*k))
+                RealYieldConvention::UkDmo3Month => {
+                    let exp = f_first + k0;
+                    if exp <= 0.0 {
+                        return Err(finstack_quant_core::Error::Validation(
+                            "UK DMO 3-month one-factor inverse requires positive exponent".into(),
+                        ));
                     }
-                    RealYieldConvention::UkDmo3Month => {
-                        let base = 1.0 + y / 2.0;
-                        if !base.is_finite() || base <= 0.0 {
-                            return Err(finstack_quant_core::Error::Validation(format!(
-                                "UK DMO 3-month yield {y} leaves compounding domain (1+y/2={base})"
-                            )));
-                        }
-                        base.powf(-(f_first + *k))
-                    }
-                    RealYieldConvention::FrenchCnoAnnual => {
-                        let base = 1.0 + y;
-                        if !base.is_finite() || base <= 0.0 {
-                            return Err(finstack_quant_core::Error::Validation(format!(
-                                "French CNO annual yield {y} leaves compounding domain (1+y={base})"
-                            )));
-                        }
-                        base.powf(-*t)
-                    }
-                    RealYieldConvention::Street => {
-                        let m = self.frequency.payments_per_year()?;
-                        let base = 1.0 + y / m;
-                        if !base.is_finite() || base <= 0.0 {
-                            return Err(finstack_quant_core::Error::Validation(format!(
-                                "Street yield {y} leaves compounding domain (1+y/m={base})"
-                            )));
-                        }
-                        base.powf(-m * *t)
-                    }
-                };
-                sum += amt.amount() * df;
+                    2.0 * (ratio.powf(1.0 / exp) - 1.0)
+                }
+                RealYieldConvention::FrenchCnoAnnual => ratio.powf(1.0 / t0) - 1.0,
+                RealYieldConvention::Street => {
+                    let m = self.frequency.payments_per_year()?;
+                    m * (ratio.powf(1.0 / (m * t0)) - 1.0)
+                }
+                RealYieldConvention::TipsAuction => f64::NAN,
+            };
+            if exact_y.is_finite() {
+                let repriced = self.real_dirty_price_at_yield(
+                    exact_y,
+                    convention,
+                    &flows,
+                    f_first,
+                    &full_offsets,
+                )?;
+                if (repriced - target_dirty).abs() <= controls.price_residual_tolerance {
+                    return Ok(exact_y);
+                }
             }
-            if !sum.is_finite() {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "non-finite real bond price at yield {y}"
-                )));
-            }
-            Ok(sum)
+        }
+
+        let price_fn = |y: f64| -> Result<f64> {
+            self.real_dirty_price_at_yield(y, convention, &flows, f_first, &full_offsets)
         };
 
-        let solver = BrentSolver::new(1e-12, 200)?;
-        let lo = -0.50;
-        let hi = 1.00;
+        let solver = BrentSolver::new(controls.yield_tolerance, controls.max_iterations)?;
+        let lo = controls.lower_bound;
+        let hi = controls.upper_bound;
         let f_lo = price_fn(lo)? - target_dirty;
         let f_hi = price_fn(hi)? - target_dirty;
-        if f_lo.abs() <= 1e-10 * self.notional.amount().max(1.0) {
+        if f_lo.abs() <= controls.price_residual_tolerance {
             return Ok(lo);
         }
-        if f_hi.abs() <= 1e-10 * self.notional.amount().max(1.0) {
+        if f_hi.abs() <= controls.price_residual_tolerance {
             return Ok(hi);
         }
         if f_lo.signum() == f_hi.signum() {
@@ -784,37 +937,161 @@ impl InflationLinkedBond {
         }
         let y = solver.solve_in_bracket(|r| Ok(price_fn(r)? - target_dirty), lo, hi)?;
         let residual = (price_fn(y)? - target_dirty).abs();
-        let tol = 1e-6 * self.notional.amount().max(1.0);
-        if !residual.is_finite() || residual > tol {
+        if !residual.is_finite() || residual > controls.price_residual_tolerance {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "real yield ({convention:?}) residual check failed: |P(y) - P_target| = {residual} > {tol}"
+                "real yield ({convention:?}) residual check failed: |P(y) - P_target| = {residual} > {}",
+                controls.price_residual_tolerance
             )));
         }
         Ok(y)
     }
 
+    /// Market-aware real-yield calculation under an explicit convention and controls.
+    ///
+    /// In addition to [`Self::real_yield_with_convention`], rejects the UK DMO
+    /// 3-month real branch once the redemption-determining RPI has published
+    /// (Rec 05 §2: post-fixing DMO gilts quote nominal yield on fixed indexed cash).
+    ///
+    /// # Arguments
+    ///
+    /// * `clean_price` - Unindexed real clean price as percentage of par (positive, finite).
+    /// * `as_of` - Settlement date for real accrued interest and yield timing.
+    /// * `convention` - Elected real-yield formula.
+    /// * `controls` - Explicit solver bounds, tolerances, and iteration budget.
+    /// * `market` - Market context used to verify UK DMO pre-fixing eligibility.
+    pub fn real_yield_with_convention_in_market(
+        &self,
+        clean_price: f64,
+        as_of: Date,
+        convention: RealYieldConvention,
+        controls: RealYieldSolverControls,
+        market: &MarketContext,
+    ) -> Result<f64> {
+        if convention == RealYieldConvention::UkDmo3Month
+            && self.is_redemption_index_known(market)?
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "InflationLinkedBond '{}': UK DMO 3-month gilt is past its redemption-determining \
+                 RPI fixing; post-fixing DMO quotes are nominal and do not supply a market real yield",
+                self.id
+            )));
+        }
+        self.real_yield_with_convention(clean_price, as_of, convention, controls)
+    }
+
+    fn real_dirty_price_at_yield(
+        &self,
+        y: f64,
+        convention: RealYieldConvention,
+        flows: &[(Date, f64, Money)],
+        f_first: f64,
+        full_offsets: &[f64],
+    ) -> Result<f64> {
+        let mut sum = finstack_quant_core::math::summation::NeumaierAccumulator::new();
+        for ((_, t, amt), k) in flows.iter().zip(full_offsets) {
+            if *t == 0.0 {
+                sum.add(amt.amount())?;
+                continue;
+            }
+            let df = match convention {
+                RealYieldConvention::TipsAuction => {
+                    let base1 = 1.0 + y * f_first / 2.0;
+                    let base2 = 1.0 + y / 2.0;
+                    if !base1.is_finite() || base1 <= 0.0 || !base2.is_finite() || base2 <= 0.0 {
+                        return Err(finstack_quant_core::Error::Validation(format!(
+                            "TIPS auction yield {y} leaves compounding domain (1+yf/2={base1}, 1+y/2={base2})"
+                        )));
+                    }
+                    1.0 / (base1 * base2.powf(*k))
+                }
+                RealYieldConvention::UkDmo3Month => {
+                    let base = 1.0 + y / 2.0;
+                    if !base.is_finite() || base <= 0.0 {
+                        return Err(finstack_quant_core::Error::Validation(format!(
+                            "UK DMO 3-month yield {y} leaves compounding domain (1+y/2={base})"
+                        )));
+                    }
+                    base.powf(-(f_first + *k))
+                }
+                RealYieldConvention::FrenchCnoAnnual => {
+                    let base = 1.0 + y;
+                    if !base.is_finite() || base <= 0.0 {
+                        return Err(finstack_quant_core::Error::Validation(format!(
+                            "French CNO annual yield {y} leaves compounding domain (1+y={base})"
+                        )));
+                    }
+                    base.powf(-*t)
+                }
+                RealYieldConvention::Street => {
+                    let m = self.frequency.payments_per_year()?;
+                    let base = 1.0 + y / m;
+                    if !base.is_finite() || base <= 0.0 {
+                        return Err(finstack_quant_core::Error::Validation(format!(
+                            "Street yield {y} leaves compounding domain (1+y/m={base})"
+                        )));
+                    }
+                    base.powf(-m * *t)
+                }
+            };
+            sum.add(amt.amount() * df)?;
+        }
+        let total = sum.get_total()?;
+        if !total.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "non-finite real bond price at yield {y}"
+            )));
+        }
+        Ok(total)
+    }
+
     /// Analytic modified real duration under an explicit dated quote convention (Rec 05 §3).
     ///
     /// Returns `-P'(y) / P(y)` in years using the exact derivative of each
-    /// convention's discount factor.
+    /// convention's discount factor, keeping same-day entitled cash `C0` in the
+    /// denominator with zero derivative.
+    ///
+    /// # Arguments
+    ///
+    /// * `as_of` - Settlement date for real yield inversion and duration timing.
+    /// * `convention` - Elected real-yield formula.
+    /// * `controls` - Required explicit solver controls for non-Street conventions
+    ///   (or when same-day cash `C0` is present); ignored for pure Street without `C0`.
     pub fn real_duration_with_convention(
         &self,
         as_of: Date,
         convention: RealYieldConvention,
+        controls: Option<RealYieldSolverControls>,
     ) -> Result<f64> {
-        if convention == RealYieldConvention::Street {
-            return self.real_duration(as_of, 1.0);
-        }
         let clean = self.quoted_clean_price_pct("Real duration")?;
-        let y = self.real_yield_with_convention(clean, as_of, convention)?;
+        let y = match convention {
+            RealYieldConvention::Street => {
+                if let Some(ctrl) = controls {
+                    self.real_yield_with_convention(clean, as_of, convention, ctrl)?
+                } else {
+                    self.real_yield(clean, as_of)?
+                }
+            }
+            _ => {
+                let ctrl = controls.ok_or_else(|| {
+                    finstack_quant_core::Error::Validation(format!(
+                        "InflationLinkedBond '{}': real_duration_with_convention ({convention:?}) \
+                         requires explicit RealYieldSolverControls",
+                        self.id
+                    ))
+                })?;
+                self.real_yield_with_convention(clean, as_of, convention, ctrl)?
+            }
+        };
         let schedule = self.real_cashflow_schedule()?;
         let flows = self.real_flow_times(&schedule, as_of)?;
         let (f_first, full_offsets) =
-            self.validate_and_semi_annual_offsets(convention, &schedule, as_of, &flows)?;
+            self.validate_and_quote_geometry(convention, &schedule, as_of, &flows)?;
         let mut pv = finstack_quant_core::math::summation::NeumaierAccumulator::new();
         let mut weighted = finstack_quant_core::math::summation::NeumaierAccumulator::new();
         for ((_, t, amt), k) in flows.iter().zip(&full_offsets) {
-            if *t <= 0.0 {
+            if *t == 0.0 {
+                // Same-day entitled cash stays in the denominator with zero derivative (Rec 05 §3).
+                pv.add(amt.amount())?;
                 continue;
             }
             let (df, g) = match convention {
@@ -837,6 +1114,11 @@ impl InflationLinkedBond {
                 RealYieldConvention::Street => {
                     let m = self.frequency.payments_per_year()?;
                     let b = 1.0 + y / m;
+                    if !b.is_finite() || b <= 0.0 {
+                        return Err(finstack_quant_core::Error::Validation(format!(
+                            "real duration compounding factor (1 + y/m) must be positive and finite, got {b}"
+                        )));
+                    }
                     (b.powf(-m * *t), *t / b)
                 }
             };
@@ -853,10 +1135,10 @@ impl InflationLinkedBond {
         Ok(weighted.get_total()? / p0)
     }
 
-    /// Validate convention preconditions and extract exact ICMA `Act/Act`
+    /// Validate convention/issue preconditions and extract exact ICMA `Act/Act`
     /// fractional first period `f = r / s` plus integer subsequent full-period
     /// offsets `k >= 0` (Rec 05 §2).
-    fn validate_and_semi_annual_offsets(
+    fn validate_and_quote_geometry(
         &self,
         convention: RealYieldConvention,
         schedule: &finstack_quant_cashflows::builder::CashFlowSchedule,
@@ -867,6 +1149,12 @@ impl InflationLinkedBond {
 
         match convention {
             RealYieldConvention::TipsAuction => {
+                if self.indexation_method != IndexationMethod::Tips {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "TIPS auction real yield requires IndexationMethod::Tips, got {:?}",
+                        self.indexation_method
+                    )));
+                }
                 if self.frequency != Tenor::semi_annual() {
                     return Err(finstack_quant_core::Error::Validation(format!(
                         "TIPS auction real yield requires semi-annual frequency, got {}",
@@ -875,6 +1163,12 @@ impl InflationLinkedBond {
                 }
             }
             RealYieldConvention::UkDmo3Month => {
+                if self.indexation_method != IndexationMethod::Uk {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "UK DMO 3-month real yield requires IndexationMethod::Uk, got {:?}",
+                        self.indexation_method
+                    )));
+                }
                 if self.frequency != Tenor::semi_annual() {
                     return Err(finstack_quant_core::Error::Validation(format!(
                         "UK DMO 3-month real yield requires semi-annual frequency, got {}",
@@ -888,7 +1182,30 @@ impl InflationLinkedBond {
                     )));
                 }
             }
-            RealYieldConvention::FrenchCnoAnnual | RealYieldConvention::Street => {
+            RealYieldConvention::FrenchCnoAnnual => {
+                if self.indexation_method != IndexationMethod::French {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "French CNO annual real yield requires IndexationMethod::French, got {:?}",
+                        self.indexation_method
+                    )));
+                }
+                if self.frequency != Tenor::annual() {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "French CNO annual real yield requires annual frequency, got {}",
+                        self.frequency
+                    )));
+                }
+                if self.day_count != DayCount::ActActIsma {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "French CNO annual real yield requires ActActIsma theoretical quote time, got {:?}",
+                        self.day_count
+                    )));
+                }
+                let raw_flows = Self::real_flows_from(schedule, as_of);
+                let _ = IcmaClock::new(self.period_params())?.flow_times(&raw_flows, as_of)?;
+                return Ok((0.0, vec![0.0; flows.len()]));
+            }
+            RealYieldConvention::Street => {
                 return Ok((0.0, vec![0.0; flows.len()]));
             }
         }
@@ -918,15 +1235,16 @@ impl InflationLinkedBond {
     /// Calculate breakeven inflation against an explicitly identified comparable
     /// nominal coupon bond (Rec 05 §4).
     ///
-    /// Computes the nominal bond's YTM on its own quoted convention, converts both
-    /// nominal and real yields to continuous log-growth, and returns
-    /// `expm1(g_nominal - g_real)` as an effective annual decimal.
+    /// Computes the nominal bond's YTM on its own quoted convention, solves this
+    /// bond's real yield under its elected [`Self::real_yield_convention`], converts
+    /// both yields to continuous log-growth, and returns `expm1(g_nominal - g_real)`
+    /// as an effective annual decimal.
     ///
     /// # Arguments
     ///
     /// * `nominal_bond` - Comparable nominal coupon bond in the same currency.
     /// * `nominal_clean_price_pct` - Clean quote of the nominal bond (% of par).
-    /// * `market` - Market context used to resolve the nominal bond's YTM.
+    /// * `market` - Market context used to resolve the nominal bond's YTM and UK DMO pre-fixing state.
     /// * `as_of` - Common valuation/quote date.
     pub fn breakeven_inflation_vs_bond(
         &self,
@@ -972,19 +1290,62 @@ impl InflationLinkedBond {
                 .quote_compounding
                 .convert_rate(nom_ytm, t, &Compounding::Continuous)?;
         let real_clean = self.quoted_clean_price_pct("Breakeven inflation")?;
-        let real_y = self.real_yield(real_clean, as_of)?;
-        let periods = self
-            .frequency
-            .months()
-            .filter(|&months| 12_u32.is_multiple_of(months))
-            .and_then(|months| NonZeroU32::new(12 / months))
-            .ok_or_else(|| {
-                finstack_quant_core::Error::Validation(
-                    "breakeven inflation requires integral Street periods per year".into(),
+        let (real_y, real_compounding) = match self.real_yield_convention {
+            RealYieldConvention::Street => {
+                let periods = self
+                    .frequency
+                    .months()
+                    .filter(|&months| 12_u32.is_multiple_of(months))
+                    .and_then(|months| NonZeroU32::new(12 / months))
+                    .ok_or_else(|| {
+                        finstack_quant_core::Error::Validation(
+                            "breakeven inflation requires integral Street periods per year".into(),
+                        )
+                    })?;
+                (
+                    self.real_yield(real_clean, as_of)?,
+                    Compounding::Periodic(periods),
                 )
-            })?;
-        let g_real =
-            Compounding::Periodic(periods).convert_rate(real_y, t, &Compounding::Continuous)?;
+            }
+            RealYieldConvention::TipsAuction | RealYieldConvention::UkDmo3Month => {
+                let ctrl = self.real_yield_solver_controls.ok_or_else(|| {
+                    finstack_quant_core::Error::Validation(format!(
+                        "InflationLinkedBond '{}': breakeven_inflation_vs_bond ({:?}) requires \
+                         explicit real_yield_solver_controls",
+                        self.id, self.real_yield_convention
+                    ))
+                })?;
+                (
+                    self.real_yield_with_convention_in_market(
+                        real_clean,
+                        as_of,
+                        self.real_yield_convention,
+                        ctrl,
+                        market,
+                    )?,
+                    Compounding::SEMI_ANNUAL,
+                )
+            }
+            RealYieldConvention::FrenchCnoAnnual => {
+                let ctrl = self.real_yield_solver_controls.ok_or_else(|| {
+                    finstack_quant_core::Error::Validation(format!(
+                        "InflationLinkedBond '{}': breakeven_inflation_vs_bond (FrenchCnoAnnual) \
+                         requires explicit real_yield_solver_controls",
+                        self.id
+                    ))
+                })?;
+                (
+                    self.real_yield_with_convention(
+                        real_clean,
+                        as_of,
+                        RealYieldConvention::FrenchCnoAnnual,
+                        ctrl,
+                    )?,
+                    Compounding::ANNUAL,
+                )
+            }
+        };
+        let g_real = real_compounding.convert_rate(real_y, t, &Compounding::Continuous)?;
         let breakeven = finstack_quant_core::math::elementary::expm1(g_nom - g_real);
         if !breakeven.is_finite() || breakeven <= -1.0 {
             return Err(finstack_quant_core::Error::Computation(
@@ -1064,51 +1425,155 @@ impl InflationLinkedBond {
 
     /// Calculate inflation-adjusted duration (Real Duration)
     ///
-    /// Computes the exact analytic modified duration of the bond based on its
-    /// real (unadjusted) cashflows under Street compounding:
-    /// `D_mod = -P'(y) / P(y) = (Σ t_i CF_i DF_i) / ((1 + y/m) Σ CF_i DF_i)`.
+    /// Computes the exact analytic modified duration `-P'(y) / P(y)` of the bond
+    /// based on its real (unadjusted) cashflows under [`Self::real_yield_convention`]
+    /// (Rec 05 §3).
     ///
     /// # Arguments
     ///
-    /// * `as_of` - Valuation date; the real yield is solved from
+    /// * `as_of` - Valuation/settlement date; the real yield is solved from
     ///   `instrument_pricing_overrides.market_quotes.quoted_clean_price_pct` at
     ///   this date.
-    /// * `ytm_bump_bp` - Positive finite basis-point scale retained on the
-    ///   signature for API compatibility; analytic duration does not depend on
-    ///   bump size.
-    pub fn real_duration(&self, as_of: Date, ytm_bump_bp: f64) -> Result<f64> {
-        let base_clean = self.quoted_clean_price_pct("Real duration")?;
-        if !ytm_bump_bp.is_finite() || ytm_bump_bp <= 0.0 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "real duration ytm_bump_bp must be finite and positive, got {ytm_bump_bp}"
-            )));
+    pub fn real_duration(&self, as_of: Date) -> Result<f64> {
+        self.real_duration_with_convention(
+            as_of,
+            self.real_yield_convention,
+            self.real_yield_solver_controls,
+        )
+    }
+
+    /// Build the nominal cashflow schedule and row-aligned prepared ratio
+    /// decomposition in one pass (Rec 04 §5, §8).
+    ///
+    /// Applies issue-specific legal reference/ratio rounding and per-100 cash
+    /// rounding (UK DMO 3m 6-dp half-up / 8m 4-dp truncation) to known payments,
+    /// while projected payments retain unrounded forward ratios and Black floor
+    /// time value.
+    ///
+    /// # Arguments
+    ///
+    /// * `curves` - Market context with inflation index, projection curve, and
+    ///   optional floor volatility surface.
+    /// * `as_of` - Valuation date for publication-expiry option timing.
+    pub fn prepared_nominal_schedule(
+        &self,
+        curves: &MarketContext,
+        as_of: Date,
+    ) -> Result<(
+        finstack_quant_cashflows::builder::CashFlowSchedule,
+        Vec<super::indexation::PreparedPaymentRatio>,
+    )> {
+        if self.issue_date >= self.maturity {
+            let empty = finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
+                Vec::new(),
+                None,
+                finstack_quant_cashflows::builder::CashFlowMeta::new(
+                    finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+                ),
+            )?;
+            return Ok((empty, Vec::new()));
         }
-        let y0 = self.real_yield(base_clean, as_of)?;
-        let m = self.frequency.payments_per_year()?;
-        let denom = 1.0 + y0 / m;
-        if !denom.is_finite() || denom <= 0.0 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "real duration compounding factor (1 + y/m) must be positive and finite, got {denom}"
-            )));
+        let periods = self.periods()?;
+        let coupon_rate = self.real_coupon_rate()?;
+        let notional_amt = self.notional.amount();
+        let scale_from_per_100 = notional_amt / 100.0;
+
+        let mut detailed_flows = Vec::with_capacity(periods.len() + 1);
+        let mut prepared_ratios = Vec::with_capacity(periods.len() + 1);
+        for period in &periods {
+            let accrual_factor = period.get_accrual_year_fraction().max(0.0);
+            let detail = self.payment_index_ratio_detail(
+                period.get_unadjusted_end(),
+                curves,
+                as_of,
+                self.deflation_protection == DeflationProtection::AllPayments,
+            )?;
+            let nominal_amount = if detail.is_known {
+                let cash_per_100 = 100.0 * coupon_rate * accrual_factor * detail.applied_multiplier;
+                let rounded_per_100 = super::indexation::round_cash_per_100_for_issue(
+                    self.indexation_method,
+                    self.lag,
+                    cash_per_100,
+                )?;
+                rounded_per_100 * scale_from_per_100
+            } else {
+                notional_amt * coupon_rate * accrual_factor * detail.applied_multiplier
+            };
+            detailed_flows.push(
+                finstack_quant_core::cashflow::CashFlowParams::new(
+                    period.get_payment_date(),
+                    None,
+                    Money::from_model_value(nominal_amount, self.notional.currency())?,
+                    finstack_quant_core::cashflow::CFKind::InflationCoupon,
+                    accrual_factor,
+                    Some(coupon_rate),
+                )
+                .with_accrual(period.accrual(
+                    period.get_accrual_start(),
+                    period.get_accrual_end(),
+                    None,
+                )?)
+                .build()?,
+            );
+            prepared_ratios.push(detail);
         }
-        let flows = self.real_flow_times(&self.real_cashflow_schedule()?, as_of)?;
-        let mut pv = finstack_quant_core::math::summation::NeumaierAccumulator::new();
-        let mut weighted = finstack_quant_core::math::summation::NeumaierAccumulator::new();
-        for &(_, t, amount) in &flows {
-            if t > 0.0 {
-                let df = denom.powf(-m * t);
-                let cf_pv = amount.amount() * df;
-                pv.add(cf_pv)?;
-                weighted.add(t * cf_pv)?;
-            }
+
+        let principal_date = self.principal_payment_date()?;
+        {
+            let detail = self.payment_index_ratio_detail(
+                self.maturity,
+                curves,
+                as_of,
+                self.deflation_protection != DeflationProtection::None,
+            )?;
+            // Indexed cash settles the redemption of the bond's real face.
+            let cash = if detail.is_known {
+                let cash_per_100 = 100.0 * detail.applied_multiplier;
+                let rounded_per_100 = super::indexation::round_cash_per_100_for_issue(
+                    self.indexation_method,
+                    self.lag,
+                    cash_per_100,
+                )?;
+                Money::from_model_value(
+                    rounded_per_100 * scale_from_per_100,
+                    self.notional.currency(),
+                )?
+            } else {
+                self.notional.checked_mul_f64(detail.applied_multiplier)?
+            };
+            detailed_flows.push(
+                finstack_quant_core::cashflow::CashFlowParams::new(
+                    principal_date,
+                    None,
+                    cash,
+                    finstack_quant_core::cashflow::CFKind::Notional,
+                    0.0,
+                    None,
+                )
+                .with_principal(self.notional.checked_neg(), principal_date)
+                .build()?,
+            );
+            prepared_ratios.push(detail);
         }
-        let p0 = pv.get_total()?;
-        if !p0.is_finite() || p0 <= 0.0 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "real duration requires positive finite dirty real PV, got {p0}"
-            )));
-        }
-        Ok(weighted.get_total()? / (p0 * denom))
+
+        let schedule = finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
+            detailed_flows,
+            Some(finstack_quant_cashflows::builder::Opening {
+                opening_date: self.issue_date,
+                balance: self.notional,
+                through_date: principal_date.max(self.maturity),
+            }),
+            finstack_quant_cashflows::builder::CashFlowMeta {
+                issue_date: Some(self.issue_date),
+                maturity: Some(self.maturity),
+                representation:
+                    finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
+                ..finstack_quant_cashflows::builder::CashFlowMeta::new(
+                    finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+                )
+            },
+        )?;
+        Ok((schedule, prepared_ratios))
     }
 }
 
@@ -1125,48 +1590,16 @@ impl finstack_quant_valuations_core::instruments::Instrument for InflationLinked
     ) -> finstack_quant_core::Result<
         finstack_quant_valuations_core::instruments::cashflow_export::CashflowExportTerms,
     > {
-        let mut terms = finstack_quant_valuations_core::instruments::cashflow_export::CashflowExportTerms::from_schedule(
-            finstack_quant_cashflows::CashflowProvider::cashflow_schedule(self, market, as_of)?,
+        // Single-pass prepared decomposition (Rec 04 §8): no second index lookup
+        // by payment date; exports the exact applied multiplier used by PV.
+        let (schedule, prepared_ratios) = self.prepared_nominal_schedule(market, as_of)?;
+        let mut terms = finstack_quant_valuations_core::instruments::cashflow_export::CashflowExportTerms::from_schedule(schedule);
+        terms.index_ratios = Some(
+            prepared_ratios
+                .into_iter()
+                .map(|r| Some(r.applied_multiplier))
+                .collect(),
         );
-        let mut contractual_by_payment: finstack_quant_core::FxHashMap<Date, Date> = self
-            .periods()?
-            .into_iter()
-            .map(|period| (period.get_payment_date(), period.get_unadjusted_end()))
-            .collect();
-        contractual_by_payment.insert(self.principal_payment_date()?, self.maturity);
-
-        // Propagate index ratio lookup failures instead of silently exporting empty cells.
-        // Store row-aligned ratios so same-day raw coupon and floored principal rows stay distinct.
-        let mut ratios = Vec::with_capacity(terms.schedule.get_flows().len());
-        for flow in terms.schedule.get_flows() {
-            let reference_date = contractual_by_payment
-                .get(&flow.get_date())
-                .copied()
-                .unwrap_or_else(|| flow.get_date());
-            let raw_ratio = self.index_ratio_at_as_of(reference_date, market, as_of)?;
-            let is_floored = match self.deflation_protection {
-                DeflationProtection::None => false,
-                DeflationProtection::MaturityOnly => {
-                    matches!(
-                        flow.get_kind(),
-                        finstack_quant_core::cashflow::CFKind::Notional
-                    )
-                }
-                DeflationProtection::AllPayments => matches!(
-                    flow.get_kind(),
-                    finstack_quant_core::cashflow::CFKind::Notional
-                        | finstack_quant_core::cashflow::CFKind::Fixed
-                        | finstack_quant_core::cashflow::CFKind::Stub
-                ),
-            };
-            let ratio = if is_floored {
-                raw_ratio.max(1.0)
-            } else {
-                raw_ratio
-            };
-            ratios.push(Some(ratio));
-        }
-        terms.index_ratios = Some(ratios);
         Ok(terms)
     }
 
@@ -1267,86 +1700,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for InflationLinkedBond {
         curves: &MarketContext,
         as_of: Date,
     ) -> Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
-        if self.issue_date >= self.maturity {
-            return finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
-                Vec::new(),
-                None,
-                finstack_quant_cashflows::builder::CashFlowMeta::new(
-                    finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
-                ),
-            );
-        }
-        let periods = self.periods()?;
-        let coupon_rate = self.real_coupon_rate()?;
-
-        let mut detailed_flows = Vec::with_capacity(periods.len() + 1);
-        for period in &periods {
-            let accrual_factor = period.get_accrual_year_fraction().max(0.0);
-            let base_amount = self.notional.amount() * coupon_rate * accrual_factor;
-            let ratio = self.payment_index_ratio(
-                period.get_unadjusted_end(),
-                curves,
-                as_of,
-                self.deflation_protection == DeflationProtection::AllPayments,
-            )?;
-            detailed_flows.push(
-                finstack_quant_core::cashflow::CashFlowParams::new(
-                    period.get_payment_date(),
-                    None,
-                    Money::from_model_value(base_amount * ratio, self.notional.currency())?,
-                    finstack_quant_core::cashflow::CFKind::InflationCoupon,
-                    accrual_factor,
-                    Some(coupon_rate),
-                )
-                .with_accrual(period.accrual(
-                    period.get_accrual_start(),
-                    period.get_accrual_end(),
-                    None,
-                )?)
-                .build()?,
-            );
-        }
-
-        let principal_date = self.principal_payment_date()?;
-        {
-            let principal_ratio = self.payment_index_ratio(
-                self.maturity,
-                curves,
-                as_of,
-                self.deflation_protection != DeflationProtection::None,
-            )?;
-            detailed_flows.push({
-                // Indexed cash settles the redemption of the bond's real face.
-                let cash = self.notional.checked_mul_f64(principal_ratio)?;
-                finstack_quant_core::cashflow::CashFlowParams::new(
-                    principal_date,
-                    None,
-                    cash,
-                    finstack_quant_core::cashflow::CFKind::Notional,
-                    0.0,
-                    None,
-                )
-                .with_principal(self.notional.checked_neg(), principal_date)
-                .build()?
-            });
-        }
-
-        finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
-            detailed_flows,
-            Some(finstack_quant_cashflows::builder::Opening {
-                opening_date: self.issue_date,
-                balance: self.notional,
-                through_date: principal_date.max(self.maturity),
-            }),
-            finstack_quant_cashflows::builder::CashFlowMeta {
-                issue_date: Some(self.issue_date),
-                maturity: Some(self.maturity),
-                representation:
-                    finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
-                ..finstack_quant_cashflows::builder::CashFlowMeta::new(
-                    finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
-                )
-            },
-        )
+        self.prepared_nominal_schedule(curves, as_of)
+            .map(|(schedule, _)| schedule)
     }
 }

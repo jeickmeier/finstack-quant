@@ -272,6 +272,7 @@ fn test_various_currencies() {
             .discount_curve_id(CurveId::new(format!("{ccy}-REAL")))
             .inflation_index_id(CurveId::new(series_id))
             .inflation_series(series)
+            .nominal_benchmark_bond_opt(None)
             .build()
             .unwrap();
         assert_eq!(bond.notional.currency(), ccy);

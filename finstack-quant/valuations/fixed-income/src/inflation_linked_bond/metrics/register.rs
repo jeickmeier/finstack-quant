@@ -2,17 +2,14 @@
 
 use super::Inflation01Calculator;
 use super::inflation01::bumped_inflation_market;
-use crate::inflation_linked_bond::InflationLinkedBond;
-use finstack_quant_core::Result;
+use crate::inflation_linked_bond::{InflationLinkedBond, RealYieldConvention};
 use finstack_quant_core::market_data::bumps::BumpSpec;
-use finstack_quant_core::market_data::traits::Discounting;
-use finstack_quant_core::math::Compounding;
 use finstack_quant_core::math::units::ONE_BASIS_POINT;
+use finstack_quant_core::{Error, Result};
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::MetricCalculator;
 use finstack_quant_valuations_core::metrics::MetricContext;
 use finstack_quant_valuations_core::metrics::MetricRegistry;
-use finstack_quant_valuations_core::metrics::sensitivities::bump_config;
 
 /// Register all ILB metrics with the registry
 pub(crate) fn register_ilb_metrics(
@@ -39,43 +36,63 @@ pub(crate) fn register_ilb_metrics(
     Ok(())
 }
 
-/// Breakeven inflation calculator for ILB.
+/// Breakeven inflation calculator for ILB (Rec 05 §4).
 ///
-/// Derives the nominal-yield leg of the Fisher identity from the bond's
-/// `discount_curve_id`. That field is a **nominal** curve by contract (see the
-/// `InflationLinkedBond::discount_curve_id` field docs), so the annually
-/// compounded zero rate read off it at the bond's maturity is a genuine nominal
-/// yield and the Fisher computation is correct. If a real curve is wired in
-/// despite the contract, the breakeven collapses toward zero; callers needing a
-/// different nominal-yield source should use
-/// [`InflationLinkedBond::breakeven_inflation`] directly with an explicit nominal yield.
+/// Requires an explicitly identified comparable nominal coupon bond via
+/// `InflationLinkedBond::nominal_benchmark_bond` carrying its own clean quote
+/// (`quoted_clean_price_pct`). Never extracts a nominal curve zero rate to
+/// maturity as a proxy.
 pub(crate) struct BreakevenInflationCalculator;
 
 impl MetricCalculator for BreakevenInflationCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let ilb: &InflationLinkedBond = context.instrument_as()?;
-        let curves = context.curves.as_ref();
-        let disc_curve = curves.get_discount(ilb.discount_curve_id.as_str())?;
-
-        let t = disc_curve.time_between_dates(context.as_of, ilb.maturity)?;
-        let df = disc_curve.df_between_dates(context.as_of, ilb.maturity)?;
-        let nominal_yield = Compounding::ANNUAL.rate_from_df(df, t)?;
-
-        ilb.breakeven_inflation(nominal_yield, context.as_of)
+        let benchmark = ilb.nominal_benchmark_bond.as_deref().ok_or_else(|| {
+            Error::Validation(format!(
+                "InflationLinkedBond '{}': breakeven_inflation metric requires an explicitly \
+                 identified comparable nominal coupon bond in nominal_benchmark_bond (Rec 05 §4)",
+                ilb.id
+            ))
+        })?;
+        let nominal_clean = benchmark
+            .instrument_pricing_overrides
+            .market_quotes
+            .quoted_clean_price_pct
+            .ok_or_else(|| {
+                Error::Validation(format!(
+                    "InflationLinkedBond '{}': nominal_benchmark_bond '{}' requires \
+                     quoted_clean_price_pct for breakeven_inflation",
+                    ilb.id, benchmark.id
+                ))
+            })?;
+        ilb.breakeven_inflation_vs_bond(
+            benchmark,
+            nominal_clean,
+            context.curves.as_ref(),
+            context.as_of,
+        )
     }
 }
 
-/// Index ratio calculator for ILB.
+/// Index ratio calculator for ILB (Rec 05 §5).
 ///
-/// Uses `context.as_of` as the contractual reference date while snapshot cutoff
-/// is resolved independently from `index.knowledge_date()` inside
-/// `InflationLinkedBond::index_ratio_from_market`.
+/// Requires an explicit contractual or settlement reference date via
+/// `InflationLinkedBond::index_ratio_reference_date` (decoupled from `as_of`
+/// and the fixing-snapshot knowledge cutoff). Observed anchors apply legal
+/// issue precision; projected anchors return the unrounded projection ratio.
 pub(crate) struct IndexRatioCalculator;
 
 impl MetricCalculator for IndexRatioCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let ilb: &InflationLinkedBond = context.instrument_as()?;
-        ilb.index_ratio_from_market(context.as_of, context.curves.as_ref())
+        let reference_date = ilb.index_ratio_reference_date.ok_or_else(|| {
+            Error::Validation(format!(
+                "InflationLinkedBond '{}': index_ratio metric requires an explicit \
+                 index_ratio_reference_date (decoupled from valuation as_of / knowledge cut, Rec 05 §5)",
+                ilb.id
+            ))
+        })?;
+        ilb.index_ratio_for_metric(reference_date, context.curves.as_ref())
     }
 }
 
@@ -122,32 +139,67 @@ impl MetricCalculator for InflationConvexityCalculator {
     }
 }
 
-/// Default real-yield shock for the central difference: 1bp.
-const DEFAULT_YTM_BUMP_BP: f64 = 1.0;
-
-/// Real duration calculator for ILB.
+/// Real duration calculator for ILB (Rec 05 §2, §3).
 ///
-/// Shocks the real yield by `metric_pricing_overrides.bump_config.ytm_bump_bp`
-/// when set, otherwise by 1bp.
+/// Computes exact analytic `-P'(y) / P(y)` under `ilb.real_yield_convention`
+/// without any finite-difference bump step or price floor.
 pub(crate) struct RealDurationCalculator;
 
 impl MetricCalculator for RealDurationCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
-        let bump_bp = bump_config::resolve(context)?
-            .ytm_bump_bp
-            .unwrap_or(DEFAULT_YTM_BUMP_BP);
         let ilb: &InflationLinkedBond = context.instrument_as()?;
-        ilb.real_duration(context.as_of, bump_bp)
+        if ilb.real_yield_convention == RealYieldConvention::UkDmo3Month
+            && ilb.is_redemption_index_known(context.curves.as_ref())?
+        {
+            return Err(Error::Validation(format!(
+                "InflationLinkedBond '{}': UK DMO 3-month gilt is past its redemption-determining \
+                 RPI fixing; post-fixing DMO quotes do not supply a market real duration",
+                ilb.id
+            )));
+        }
+        ilb.real_duration(context.as_of)
     }
 }
 
-/// Real yield calculator for ILB
+/// Real yield calculator for ILB (Rec 05 §2, §3).
+///
+/// Honors `ilb.real_yield_convention` and validates UK DMO 3-month pre-fixing
+/// eligibility against the active market snapshot.
 pub(crate) struct RealYieldCalculator;
 
 impl MetricCalculator for RealYieldCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let ilb: &InflationLinkedBond = context.instrument_as()?;
         let clean_price = ilb.quoted_clean_price_pct("Real yield")?;
-        ilb.real_yield(clean_price, context.as_of)
+        match ilb.real_yield_convention {
+            RealYieldConvention::Street => {
+                if let Some(controls) = ilb.real_yield_solver_controls {
+                    ilb.real_yield_with_convention(
+                        clean_price,
+                        context.as_of,
+                        RealYieldConvention::Street,
+                        controls,
+                    )
+                } else {
+                    ilb.real_yield(clean_price, context.as_of)
+                }
+            }
+            convention => {
+                let controls = ilb.real_yield_solver_controls.ok_or_else(|| {
+                    Error::Validation(format!(
+                        "InflationLinkedBond '{}': RealYield ({convention:?}) requires explicit \
+                         real_yield_solver_controls",
+                        ilb.id
+                    ))
+                })?;
+                ilb.real_yield_with_convention_in_market(
+                    clean_price,
+                    context.as_of,
+                    convention,
+                    controls,
+                    context.curves.as_ref(),
+                )
+            }
+        }
     }
 }

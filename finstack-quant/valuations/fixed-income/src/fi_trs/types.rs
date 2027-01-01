@@ -151,6 +151,14 @@ pub struct FiIndexTotalReturnSwap {
     /// Fixed income index TRS use duration-based margin calculations.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub margin_spec: Option<OtcMarginSpec>,
+    /// Optional market scalar identifier for an authorized variation-margin (VM) mark.
+    ///
+    /// Carry-only PV omits underlying index mark-to-market and cannot be selected
+    /// automatically for VM (Rec 16 §5). Supply an authorized VM mark in the
+    /// market context (in the swap's currency or unitless currency amount) via
+    /// this identifier to enable [`Marginable::mtm_for_vm`] on live trades.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vm_mark_id: Option<String>,
     /// Instrument-owned pricing inputs.
     #[builder(default)]
     #[serde(
@@ -389,6 +397,9 @@ impl finstack_quant_valuations_core::instruments::Instrument for FiIndexTotalRet
         }
         if let Some(id) = &self.fixing_series_id {
             deps.add_series_id(id);
+        }
+        if let Some(id) = &self.vm_mark_id {
+            deps.add_market_scalar_id(id);
         }
         if self.initial_level.is_some() || self.fixing_series_id.is_some() {
             // Seasoned trades read the live index level for the period in progress.

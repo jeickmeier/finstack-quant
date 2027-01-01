@@ -189,6 +189,10 @@ fn breakeven_inflation_uses_consistent_annual_compounding_c8() {
         discount_curve_id: CurveId::new("USD-NOM"),
         inflation_index_id: CurveId::new("US-CPI"),
         inflation_series: finstack_quant_valuations_test_support::inflation::usd_cpi_series(),
+        real_yield_convention: super::types::RealYieldConvention::Street,
+        real_yield_solver_controls: None,
+        nominal_benchmark_bond: None,
+        index_ratio_reference_date: None,
         // par → real yield == coupon (4 % semi-annual)
         instrument_pricing_overrides:
             finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
@@ -325,6 +329,10 @@ fn real_duration_uses_dirty_model_price_denominator() {
         discount_curve_id: CurveId::new("USD-OIS"),
         inflation_index_id: CurveId::new("US-CPI"),
         inflation_series: finstack_quant_valuations_test_support::inflation::usd_cpi_series(),
+        real_yield_convention: super::types::RealYieldConvention::Street,
+        real_yield_solver_controls: None,
+        nominal_benchmark_bond: None,
+        index_ratio_reference_date: None,
         instrument_pricing_overrides:
             finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
                 .with_quoted_clean_price_pct(100.0),
@@ -332,7 +340,7 @@ fn real_duration_uses_dirty_model_price_denominator() {
         scenario_pricing_overrides: Default::default(),
         attributes: Attributes::new(),
     };
-    let duration = bond.real_duration(as_of, 1.0).expect("real duration");
+    let duration = bond.real_duration(as_of).expect("real duration");
     // Independent 50-digit Decimal analytic modified duration -P'(y)/P(y) at
     // 101 dirty, using the 20 semiannual 30/360 payments adjusted following.
     // The 1e-10 year budget covers binary rounding.
@@ -444,7 +452,7 @@ fn act365l_real_yield_and_duration_retain_coupon_periods() {
         let repriced = price_from_ytm_timed(&timed, frequency, solved, YieldCompounding::Street)
             .expect("real yield price");
         assert!((repriced - dirty_price).abs() < 1e-6);
-        let duration = bond.real_duration(as_of, 1.0).expect("real duration");
+        let duration = bond.real_duration(as_of).expect("real duration");
         assert!((duration - expected_duration).abs() < 1e-7);
     }
 }
@@ -516,6 +524,10 @@ fn sample_bond(deflation_protection: DeflationProtection) -> InflationLinkedBond
         discount_curve_id: CurveId::new("USD-OIS"),
         inflation_index_id: CurveId::new("US-CPI"),
         inflation_series: finstack_quant_valuations_test_support::inflation::usd_cpi_series(),
+        real_yield_convention: super::types::RealYieldConvention::Street,
+        real_yield_solver_controls: None,
+        nominal_benchmark_bond: None,
+        index_ratio_reference_date: None,
         instrument_pricing_overrides: Default::default(),
         metric_pricing_overrides: Default::default(),
         scenario_pricing_overrides: Default::default(),
@@ -808,7 +820,7 @@ fn uk_step_lag_reads_first_of_month_from_curve_and_hybrid() {
 #[test]
 fn uk_gilt_non_standard_lag_returns_err() {
     let as_of = d(2024, Month::January, 15);
-    let mut bond = sample_bond(DeflationProtection::AllPayments);
+    let mut bond = sample_bond(DeflationProtection::None);
     bond.indexation_method = IndexationMethod::Uk;
     bond.lag = InflationLag::months(5); // non-standard
 
@@ -842,7 +854,7 @@ fn uk_gilt_non_standard_lag_returns_err() {
 #[test]
 fn uk_gilt_standard_lags_pass_validation() {
     let as_of = d(2024, Month::January, 15);
-    let mut bond = sample_bond(DeflationProtection::AllPayments);
+    let mut bond = sample_bond(DeflationProtection::None);
     bond.indexation_method = IndexationMethod::Uk;
     bond.lag = InflationLag::months(3); // modern UK standard
 
@@ -1058,8 +1070,20 @@ fn real_yield_conventions_and_breakeven_vs_bond() -> Result<()> {
         .market_quotes
         .quoted_clean_price_pct = Some(100.0);
 
-    let y_tips = tips.real_yield_with_convention(100.0, as_of, RealYieldConvention::TipsAuction)?;
-    let d_tips = tips.real_duration_with_convention(as_of, RealYieldConvention::TipsAuction)?;
+    let controls = super::types::RealYieldSolverControls {
+        lower_bound: -0.20,
+        upper_bound: 0.50,
+        yield_tolerance: 1e-12,
+        price_residual_tolerance: 1e-6 * tips.notional.amount(),
+        max_iterations: 200,
+    };
+    let y_tips =
+        tips.real_yield_with_convention(100.0, as_of, RealYieldConvention::TipsAuction, controls)?;
+    let d_tips = tips.real_duration_with_convention(
+        as_of,
+        RealYieldConvention::TipsAuction,
+        Some(controls),
+    )?;
     assert!((y_tips - 0.04).abs() < 1e-10, "y_tips={y_tips}");
     assert!(
         (d_tips - 4.491_292_503_121_118).abs() < 1e-9,
@@ -1068,21 +1092,32 @@ fn real_yield_conventions_and_breakeven_vs_bond() -> Result<()> {
 
     let mut uk8 = tips.clone();
     uk8.indexation_method = IndexationMethod::Uk;
+    uk8.deflation_protection = DeflationProtection::None;
     uk8.lag = InflationLag::months(8);
     assert!(
-        uk8.real_yield_with_convention(100.0, as_of, RealYieldConvention::UkDmo3Month)
+        uk8.real_yield_with_convention(100.0, as_of, RealYieldConvention::UkDmo3Month, controls)
             .is_err()
     );
 
     let mut fr = tips.clone();
+    fr.indexation_method = IndexationMethod::French;
     fr.frequency = Tenor::annual();
     fr.day_count = DayCount::ActActIsma;
     assert!(
-        fr.real_yield_with_convention(100.0, as_of, RealYieldConvention::TipsAuction)
+        fr.real_yield_with_convention(100.0, as_of, RealYieldConvention::TipsAuction, controls)
             .is_err()
     );
-    let y_fr = fr.real_yield_with_convention(100.0, as_of, RealYieldConvention::FrenchCnoAnnual)?;
-    let d_fr = fr.real_duration_with_convention(as_of, RealYieldConvention::FrenchCnoAnnual)?;
+    let y_fr = fr.real_yield_with_convention(
+        100.0,
+        as_of,
+        RealYieldConvention::FrenchCnoAnnual,
+        controls,
+    )?;
+    let d_fr = fr.real_duration_with_convention(
+        as_of,
+        RealYieldConvention::FrenchCnoAnnual,
+        Some(controls),
+    )?;
     assert!((y_fr - 0.04).abs() < 1e-10, "y_fr={y_fr}");
     assert!((d_fr - 4.451_822_331_016_206).abs() < 1e-9, "d_fr={d_fr}");
 
@@ -1110,5 +1145,219 @@ fn real_yield_conventions_and_breakeven_vs_bond() -> Result<()> {
         as_of,
     )?;
     assert!((bei - 0.019_703_960_015_379).abs() < 1e-9, "bei={bei}");
+    Ok(())
+}
+
+/// Rec 04 §2 & §5: Canada 6-dp carry vs TIPS 6-dp truncation, UK DMO per-100
+/// 6-dp/4-dp cash rounding, pre-April-2016 JGBi 3-dp coefficient, floor-vs-issue
+/// validation, and single-pass cashflow_export_terms consistency.
+#[test]
+fn rec04_issue_rounding_validation_and_single_pass_export() -> Result<()> {
+    use super::indexation::{
+        round_cash_per_100_for_issue, round_index_ratio_for_issue,
+        round_index_ratio_for_issue_dated, round_reference_for_issue,
+    };
+
+    // Canada 6-dp carry then 5-dp half-up vs TIPS 6-dp truncate then 5-dp half-up:
+    // 1.0000046 -> Canada: carry to 1.000005 -> round to 1.00001;
+    // TIPS: truncate to 1.000004 -> round to 1.00000.
+    let lag3 = InflationLag::months(3);
+    assert_eq!(
+        round_reference_for_issue(IndexationMethod::Canadian, lag3, 1.000_004_6)?,
+        1.000_01
+    );
+    assert_eq!(
+        round_reference_for_issue(IndexationMethod::Tips, lag3, 1.000_004_6)?,
+        1.000_00
+    );
+    assert_eq!(
+        round_index_ratio_for_issue(IndexationMethod::Canadian, lag3, 1.000_004_6)?,
+        1.000_01
+    );
+
+    // UK DMO worked examples (Rec 04 §2):
+    // 3-month gilt: 1.25 * 1.10503 = 1.3812875 -> 1.381288 per 100.
+    assert_eq!(
+        round_cash_per_100_for_issue(IndexationMethod::Uk, lag3, 1.25 * 1.105_03)?,
+        1.381_288
+    );
+    // 8-month gilt: 2.39539 -> truncated to 2.3953 per 100.
+    assert_eq!(
+        round_cash_per_100_for_issue(IndexationMethod::Uk, InflationLag::months(8), 2.395_39)?,
+        2.395_3
+    );
+
+    // Pre-April-2016 JGBi rounds ratio to 3 dp; post-March-2016 rounds to 5 dp.
+    assert_eq!(
+        round_index_ratio_for_issue_dated(
+            IndexationMethod::Japanese,
+            lag3,
+            d(2015, Month::March, 10),
+            1.021_29
+        )?,
+        1.021
+    );
+    assert_eq!(
+        round_index_ratio_for_issue_dated(
+            IndexationMethod::Japanese,
+            lag3,
+            d(2016, Month::September, 10),
+            1.021_29
+        )?,
+        1.021_29
+    );
+
+    // Floor-vs-issue validation rejects protection on UK, Canada, and pre-Oct-2013 JGBi.
+    let mut ca = InflationLinkedBond::example()?;
+    ca.indexation_method = IndexationMethod::Canadian;
+    ca.deflation_protection = DeflationProtection::MaturityOnly;
+    assert!(ca.validate().is_err());
+    ca.deflation_protection = DeflationProtection::None;
+    ca.validate()?;
+
+    let mut uk = InflationLinkedBond::example()?;
+    uk.indexation_method = IndexationMethod::Uk;
+    uk.lag = lag3;
+    uk.deflation_protection = DeflationProtection::MaturityOnly;
+    assert!(uk.validate().is_err());
+
+    let mut old_jgbi = InflationLinkedBond::example()?;
+    old_jgbi.indexation_method = IndexationMethod::Japanese;
+    old_jgbi.issue_date = d(2012, Month::March, 10);
+    old_jgbi.base_date = d(2012, Month::March, 10);
+    old_jgbi.deflation_protection = DeflationProtection::MaturityOnly;
+    assert!(old_jgbi.validate().is_err());
+
+    // Single-pass cashflow_export_terms matches prepared_nominal_schedule (including AllPayments floor).
+    use finstack_quant_valuations_core::instruments::Instrument;
+    let as_of = d(2024, Month::January, 15);
+    let bond = sample_bond(DeflationProtection::AllPayments);
+    let market = market_with_deflation(as_of);
+    let (_, prepared) = bond.prepared_nominal_schedule(&market, as_of)?;
+    let terms = bond.cashflow_export_terms(&market, as_of)?;
+    let exported = terms.index_ratios.expect("exported index ratios");
+    assert_eq!(exported.len(), prepared.len());
+    for (exp, prep) in exported.iter().zip(&prepared) {
+        assert_eq!(*exp, Some(prep.applied_multiplier));
+        assert!(prep.applied_multiplier >= 1.0);
+    }
+    Ok(())
+}
+
+/// Rec 05 §2 & §3: registered `RealYield`/`RealDuration` honor `real_yield_convention`,
+/// exact one-factor inverse reproduces Rec 05 worked example (101 due in 0.25y at 4%),
+/// FrenchCnoAnnual rejects non-ICMA day count, and UkDmo3Month rejects post-fixing branch.
+#[test]
+fn rec05_registered_convention_one_factor_and_uk_post_fixing_rejection() -> Result<()> {
+    use super::types::{RealYieldConvention, RealYieldSolverControls};
+    use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
+    use finstack_quant_valuations_core::metrics::MetricId;
+
+    let as_of = d(2025, Month::January, 15);
+    let maturity = d(2030, Month::January, 15);
+    let controls = RealYieldSolverControls {
+        lower_bound: -0.20,
+        upper_bound: 0.50,
+        yield_tolerance: 1e-12,
+        price_residual_tolerance: 1e-6 * 1_000_000.0,
+        max_iterations: 200,
+    };
+
+    // Registered RealYield/RealDuration honor TipsAuction and require explicit controls.
+    let mut tips = InflationLinkedBond::example()?;
+    tips.issue_date = as_of;
+    tips.maturity = maturity;
+    tips.base_date = as_of;
+    tips.real_coupon = Decimal::new(4, 2);
+    tips.lag = InflationLag::None;
+    tips.deflation_protection = DeflationProtection::None;
+    tips.real_yield_convention = RealYieldConvention::TipsAuction;
+    tips.instrument_pricing_overrides
+        .market_quotes
+        .quoted_clean_price_pct = Some(100.0);
+
+    let market = market_with_deflation(as_of);
+    assert!(
+        tips.price_with_metrics(
+            &market,
+            as_of,
+            &[MetricId::RealYield],
+            PricingOptions::default()
+        )
+        .is_err(),
+        "non-Street convention without explicit controls must error"
+    );
+
+    tips.real_yield_solver_controls = Some(controls);
+    let res = tips.price_with_metrics(
+        &market,
+        as_of,
+        &[MetricId::RealYield, MetricId::RealDuration],
+        PricingOptions::default(),
+    )?;
+    assert!((res.get_measures()[MetricId::RealYield.as_str()] - 0.04).abs() < 1e-10);
+    assert!(
+        (res.get_measures()[MetricId::RealDuration.as_str()] - 4.491_292_503_121_118).abs() < 1e-9
+    );
+
+    // FrenchCnoAnnual rejects non-ICMA day count.
+    let mut fr_bad = tips;
+    fr_bad.indexation_method = IndexationMethod::French;
+    fr_bad.frequency = Tenor::annual();
+    fr_bad.day_count = DayCount::Act365F;
+    assert!(
+        fr_bad
+            .real_yield_with_convention(
+                100.0,
+                as_of,
+                RealYieldConvention::FrenchCnoAnnual,
+                controls
+            )
+            .is_err()
+    );
+
+    // UK DMO 3-month rejects post-redemption-fixing nominal branch.
+    let uk_maturity = d(2025, Month::March, 15);
+    let mut uk = InflationLinkedBond::example()?;
+    uk.issue_date = d(2024, Month::March, 15);
+    uk.maturity = uk_maturity;
+    uk.base_date = d(2024, Month::March, 15);
+    uk.indexation_method = IndexationMethod::Uk;
+    uk.lag = InflationLag::months(3);
+    uk.deflation_protection = DeflationProtection::None;
+    uk.real_yield_convention = RealYieldConvention::UkDmo3Month;
+    uk.real_yield_solver_controls = Some(controls);
+    uk.instrument_pricing_overrides
+        .market_quotes
+        .quoted_clean_price_pct = Some(100.0);
+    // Publish both Dec 2024 and Jan 2025 anchors before cutoff -> maturity RPI is known.
+    let uk_index = InflationIndex::new(
+        "US-CPI",
+        vec![
+            InflationObservation {
+                reference_month: d(2024, Month::December, 1),
+                value: 101.0,
+                available_on: d(2025, Month::January, 15),
+            },
+            InflationObservation {
+                reference_month: d(2025, Month::January, 1),
+                value: 101.5,
+                available_on: d(2025, Month::February, 15),
+            },
+        ],
+        finstack_quant_valuations_test_support::inflation::usd_cpi_series(),
+        d(2025, Month::February, 20),
+    )?;
+    let post_fix_market = MarketContext::new().insert_inflation_index(uk_index);
+    let err = uk
+        .real_yield_with_convention_in_market(
+            100.0,
+            d(2025, Month::February, 20),
+            RealYieldConvention::UkDmo3Month,
+            controls,
+            &post_fix_market,
+        )
+        .expect_err("post-redemption-fixing UK DMO 3-month must error");
+    assert!(err.to_string().contains("redemption-determining"), "{err}");
     Ok(())
 }

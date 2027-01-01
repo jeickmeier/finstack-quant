@@ -100,8 +100,11 @@ pub(crate) mod metrics;
 mod tests;
 mod types;
 
-pub use indexation::{round_index_ratio_for_issue, round_reference_for_issue};
+pub use indexation::{
+    PreparedPaymentRatio, round_cash_per_100_for_issue, round_index_ratio_for_issue,
+    round_index_ratio_for_issue_dated, round_reference_for_issue,
+};
 pub use types::{
     DeflationProtection, IndexationMethod, InflationLinkedBond, InflationLinkedBondBuilder,
-    RealYieldConvention,
+    RealYieldConvention, RealYieldSolverControls,
 };
