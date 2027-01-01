@@ -85,7 +85,7 @@ fn fixed(coupon_percent: f64, issue: Date, maturity: Date) -> Bond {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -150,6 +150,7 @@ fn xirr_buys_at_the_invoice_price_on_the_settlement_date() {
     );
     bond.settlement_convention = Some(BondSettlementConvention {
         settlement_days: 1,
+        settlement_calendar_id: Some("usny".into()),
         ..Default::default()
     });
     assert_rate(
@@ -173,6 +174,7 @@ fn xirr_excludes_a_coupon_the_buyer_settles_ex() {
     bond.settlement_convention = Some(BondSettlementConvention {
         settlement_days: 1,
         ex_coupon_days: 7,
+        settlement_calendar_id: Some("usny".into()),
         ..Default::default()
     });
     assert_rate(
@@ -188,6 +190,7 @@ fn xirr_without_a_quote_uses_the_model_price() {
     let mut bond = fixed(5.5, date!(2024 - 01 - 15), date!(2030 - 01 - 15));
     bond.settlement_convention = Some(BondSettlementConvention {
         settlement_days: 2,
+        settlement_calendar_id: Some("usny".into()),
         ..Default::default()
     });
     assert_rate(
@@ -211,7 +214,11 @@ fn xirr_to_worst_takes_the_call_below_the_maturity_return() {
         call,
         102.0,
     );
-    bond.settlement_convention = Some(BondSettlementConvention::default());
+    bond.settlement_convention = Some(BondSettlementConvention {
+        settlement_days: 0,
+        settlement_calendar_id: Some("weekends_only".into()),
+        ..Default::default()
+    });
     assert_rate(
         metric(&bond, as_of, MetricId::Xirr),
         0.065_349_029_785_753_19,
@@ -238,7 +245,11 @@ fn xirr_to_worst_handles_a_call_on_the_settlement_date() {
             as_of,
             price,
         );
-        bond.settlement_convention = Some(BondSettlementConvention::default());
+        bond.settlement_convention = Some(BondSettlementConvention {
+            settlement_days: 0,
+            settlement_calendar_id: Some("weekends_only".into()),
+            ..Default::default()
+        });
         bond
     };
     assert_rate(

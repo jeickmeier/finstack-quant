@@ -191,6 +191,7 @@
                 "meta": {}
               },
               "settlement_days": 1,
+              "settlement_calendar_id": "nyse",
               "ex_coupon_days": 0
             },
             "conversion_factor": 0.8234

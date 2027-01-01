@@ -8,6 +8,33 @@ use finstack_quant_core::types::{CurveId, InstrumentId};
 
 use super::CashflowSpec;
 
+/// One dated settled cash receipt in a [`SettledCashHistory`] ledger.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SettledCashflow {
+    /// Actual cash settlement date of the receipt.
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
+    pub date: Date,
+    /// Signed settled cash amount in the bond's native currency.
+    pub amount: Money,
+}
+
+/// Authoritative frozen ledger of settled cash receipts through `through_date`
+/// (VALUATIONS-BONDS-05 §4 & VALUATIONS-BONDS-20 §2).
+///
+/// Empty `flows` with a valid `through_date >= as_of` explicitly documents
+/// zero settled receipts through the valuation cut.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SettledCashHistory {
+    /// Inclusive date through which settled cash receipts are covered.
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
+    pub through_date: Date,
+    /// Authoritative dated settled cash receipts on or before `through_date`.
+    #[serde(default)]
+    pub flows: Vec<SettledCashflow>,
+}
+
 /// Bond settlement and ex-coupon conventions.
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -120,10 +147,40 @@ pub struct Bond {
     /// and balance path.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub return_floor: Option<super::return_floor::ReturnFloorSpec>,
-    /// Optional pre-built cashflow schedule. If provided, this will be used instead of
-    /// generating cashflows from the cashflow_spec.
+    /// Explicit original issue investment binding for issue-to-exit return
+    /// metrics (`MetricId::Moic`, `MetricId::MoicToWorst`; VALUATIONS-BONDS-20 §1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub custom_cashflows: Option<CashFlowSchedule>,
+    pub issue_price: Option<super::return_floor::IssuePrice>,
+    /// Authoritative frozen ledger of covered settled cash receipts through
+    /// `through_date` for seasoned return-floor lowering and lifetime MOIC
+    /// metrics (VALUATIONS-BONDS-05 §4 & VALUATIONS-BONDS-20 §2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settled_history: Option<SettledCashHistory>,
+    /// Optional explicit quoted-yield compounding basis elected for registered
+    /// yield-risk metrics (`DurationMac`, `DurationMod`, `Convexity`, `YieldDv01`)
+    /// and constant-yield carry repricing (VALUATIONS-BONDS-14 & -19).
+    ///
+    /// When `None`, registered yield-risk metrics use the bond's canonical
+    /// Street basis (`YieldCompounding::Street`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub yield_risk_compounding: Option<crate::bond::YieldCompounding>,
+    /// Optional explicit `(down_shock_bp, up_shock_bp)` asymmetric rate-bump
+    /// widths in basis points for `EffectiveDuration` and `EffectiveConvexity`
+    /// three-node unequal-grid stencils (VALUATIONS-BONDS-15 §6).
+    ///
+    /// Both widths must be finite and strictly positive. When `None`, symmetric
+    /// bumps from `BumpConfig.rate_bump_bp` are used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effective_shocks_bp: Option<(f64, f64)>,
+    /// Optional rates-only lattice grid admission policy (VALUATIONS-BONDS-04 §4
+    /// & Owner Decision #29).
+    ///
+    /// Defaults to [`TreeGridPolicy::ExactNodes`] (strict `N * d = j * D` on
+    /// uniform BDT/BK grids, no snapping or cash splitting). Set
+    /// [`TreeGridPolicy::SnappedSteps`] explicitly only for legacy fixed-step
+    /// vendor screens.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tree_grid_policy: Option<TreeGridPolicy>,
     /// Attributes for scenario selection and tagging.
     #[builder(default)]
     #[serde(default)]
@@ -131,6 +188,12 @@ pub struct Bond {
     /// Settlement and ex-coupon conventions.
     #[serde(flatten, default, skip_serializing_if = "Option::is_none")]
     pub settlement_convention: Option<BondSettlementConvention>,
+    /// Internal pre-projected schedule cache for multi-bump repricing. Never
+    /// serialized or exposed on the public builder.
+    #[builder(skip)]
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub(crate) cached_schedule: Option<CashFlowSchedule>,
     /// Continuously compounded spread, as a decimal, at which the default model
     /// (`hazard_rate` or `rates_credit`) reproduces the bond's quote. Risk
     /// calculations set it on their own copy of the bond, in place of the quote,
@@ -152,7 +215,7 @@ impl<'de> serde::Deserialize<'de> for Bond {
         struct BondHelper {
             id: InstrumentId,
             notional: Money,
-            issue_date: Option<Date>,
+            issue_date: Date,
             maturity: Date,
             cashflow_spec: CashflowSpec,
             quote_compounding: finstack_quant_core::math::Compounding,
@@ -175,7 +238,15 @@ impl<'de> serde::Deserialize<'de> for Bond {
             #[serde(default)]
             return_floor: Option<super::return_floor::ReturnFloorSpec>,
             #[serde(default)]
-            custom_cashflows: Option<CashFlowSchedule>,
+            issue_price: Option<super::return_floor::IssuePrice>,
+            #[serde(default)]
+            settled_history: Option<SettledCashHistory>,
+            #[serde(default)]
+            yield_risk_compounding: Option<crate::bond::YieldCompounding>,
+            #[serde(default)]
+            effective_shocks_bp: Option<(f64, f64)>,
+            #[serde(default)]
+            tree_grid_policy: Option<TreeGridPolicy>,
             attributes: Attributes,
             settlement_days: Option<u32>,
             settlement_calendar_id: Option<finstack_quant_core::types::CalendarId>,
@@ -185,22 +256,6 @@ impl<'de> serde::Deserialize<'de> for Bond {
         }
 
         let helper = BondHelper::deserialize(deserializer)?;
-        let issue_date = if let Some(issue) = helper.issue_date {
-            issue
-        } else if let Some(ref sched) = helper.custom_cashflows {
-            // Infer issue date from the first date in the custom cashflow schedule.
-            let dates = sched.dates();
-            if dates.is_empty() {
-                return Err(serde::de::Error::custom(
-                    "Bond requires `issue_date` (custom_cashflows schedule has no dates to infer from)",
-                ));
-            }
-            dates[0]
-        } else {
-            return Err(serde::de::Error::custom(
-                "Bond requires `issue_date` unless `custom_cashflows` is provided",
-            ));
-        };
 
         let settlement_convention = if helper.settlement_days.is_some()
             || helper.settlement_calendar_id.is_some()
@@ -222,7 +277,7 @@ impl<'de> serde::Deserialize<'de> for Bond {
         let bond = Bond {
             id: helper.id,
             notional: helper.notional,
-            issue_date,
+            issue_date: helper.issue_date,
             maturity: helper.maturity,
             cashflow_spec: helper.cashflow_spec,
             quote_compounding: helper.quote_compounding,
@@ -235,14 +290,51 @@ impl<'de> serde::Deserialize<'de> for Bond {
             merton_mc_config: helper.merton_mc_config,
             call_put: helper.call_put,
             return_floor: helper.return_floor,
-            custom_cashflows: helper.custom_cashflows,
+            issue_price: helper.issue_price,
+            settled_history: helper.settled_history,
+            yield_risk_compounding: helper.yield_risk_compounding,
+            effective_shocks_bp: helper.effective_shocks_bp,
+            tree_grid_policy: helper.tree_grid_policy,
             attributes: helper.attributes,
             settlement_convention,
+            cached_schedule: None,
             curve_fit_spread: None,
         };
         bond.validate().map_err(serde::de::Error::custom)?;
         Ok(bond)
     }
+}
+
+/// Lattice time-grid admission policy for rates-only bond trees
+/// (VALUATIONS-BONDS-04 §4 & Owner Decision #29).
+///
+/// - [`Self::ExactNodes`] (default): enforces exact integer uniform-grid
+///   event placement `N * d = j * D` on BDT/BK lattices and rejects off-grid
+///   cashflow or exercise nodes with no snapping, splitting, or compensating
+///   discount adjustments.
+/// - [`Self::SnappedSteps`]: explicit opt-in exclusively for legacy fixed-step
+///   vendor screens (such as 200-step Bloomberg BDT OAS displays) whose
+///   contractual dates do not divide the uniform horizon evenly.
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    Default,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum TreeGridPolicy {
+    /// Default: exact lattice nodes only (`N * d = j * D` on uniform grids).
+    #[default]
+    ExactNodes,
+    /// Explicit opt-in for legacy fixed-step vendor screens permitting snapped
+    /// exercise nodes and split off-grid cashflows with `event_df / step_df`.
+    SnappedSteps,
 }
 
 /// Call or put option on a bond.
@@ -426,7 +518,7 @@ fn validate_call_put_entries(
 
 #[cfg(test)]
 mod return_floor_field_tests {
-    use crate::bond::types::return_floor::ReturnFloorSpec;
+    use crate::bond::types::return_floor::{IssuePrice, ProtectionWindow, ReturnFloorSpec};
 
     #[test]
     fn bond_roundtrips_return_floor_via_serde() {
@@ -441,11 +533,12 @@ mod return_floor_field_tests {
             }],
             puts: Vec::new(),
         });
-        bond.return_floor = Some(ReturnFloorSpec::moic(1.25));
+        let floor = ReturnFloorSpec::moic(1.25, IssuePrice::Par, ProtectionWindow::Full);
+        bond.return_floor = Some(floor.clone());
         let json = serde_json::to_string(&bond).unwrap();
         assert!(json.contains("return_floor"));
         let back: crate::bond::Bond = serde_json::from_str(&json).unwrap();
-        assert_eq!(back.return_floor, Some(ReturnFloorSpec::moic(1.25)));
+        assert_eq!(back.return_floor, Some(floor));
     }
 
     #[test]

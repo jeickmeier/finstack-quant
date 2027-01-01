@@ -114,7 +114,14 @@ impl BondValuator {
             }
         }
 
-        // Pre-allocate vectors for O(1) access during backward induction
+        // Pre-allocate vectors for O(1) access during backward induction.
+        // Default (`ExactNodes`): every contractual cashflow and exercise event
+        // must sit on an exact lattice node (VALUATIONS-BONDS-04 §4).
+        // Explicit opt-in (`SnappedSteps`, Owner Decision #29): permits legacy
+        // fixed-step vendor screens to snap exercises and linearly split cash
+        // with `event_df / step_df` timing compensation.
+        let allow_snapped =
+            bond.tree_grid_policy == Some(crate::bond::TreeGridPolicy::SnappedSteps);
         let mut cashflow_vec = vec![0.0; num_steps];
         let mut cashflow_components = vec![Vec::new(); num_steps];
         let scale_to_step = |step: usize, event_df: f64| -> Result<f64> {
@@ -136,36 +143,37 @@ impl BondValuator {
                                  amount: f64,
                                  time_frac: f64|
          -> Result<()> {
+            if !allow_snapped {
+                let step = Self::exact_step(&time_steps, time_frac, date)?;
+                vec[step] += amount;
+                components[step].push((amount, 0.0, 1.0));
+                return Ok(());
+            }
             let raw_clamped = Self::fractional_step(&time_steps, time_frac);
             let event_df = discount_curve.df_between_dates(as_of, date)?;
             if exercise_dates.binary_search(&date).is_ok() {
                 let step = Self::nearest_step(&time_steps, time_frac);
-                let adjusted = amount * scale_to_step(step, event_df)?;
+                let scale = scale_to_step(step, event_df)?;
+                let adjusted = amount * scale;
                 vec[step] += adjusted;
-                components[step].push((
-                    adjusted,
-                    time_frac - time_steps[step],
-                    scale_to_step(step, event_df)?,
-                ));
+                components[step].push((adjusted, time_frac - time_steps[step], scale));
             } else {
                 let step_idx = raw_clamped.floor() as usize;
                 let weight = raw_clamped - step_idx as f64;
                 if step_idx < num_steps {
-                    let adjusted = amount * (1.0 - weight) * scale_to_step(step_idx, event_df)?;
+                    let scale = scale_to_step(step_idx, event_df)?;
+                    let adjusted = amount * (1.0 - weight) * scale;
                     vec[step_idx] += adjusted;
-                    components[step_idx].push((
-                        adjusted,
-                        time_frac - time_steps[step_idx],
-                        scale_to_step(step_idx, event_df)?,
-                    ));
+                    components[step_idx].push((adjusted, time_frac - time_steps[step_idx], scale));
                 }
                 if step_idx + 1 < num_steps {
-                    let adjusted = amount * weight * scale_to_step(step_idx + 1, event_df)?;
+                    let scale = scale_to_step(step_idx + 1, event_df)?;
+                    let adjusted = amount * weight * scale;
                     vec[step_idx + 1] += adjusted;
                     components[step_idx + 1].push((
                         adjusted,
                         time_frac - time_steps[step_idx + 1],
-                        scale_to_step(step_idx + 1, event_df)?,
+                        scale,
                     ));
                 }
             }
@@ -261,16 +269,24 @@ impl BondValuator {
                     .as_ref()
                     .map(|spec| market_context.get_discount(&spec.reference_curve_id))
                     .transpose()?;
-                for exercise_date in
-                    Self::right_exercise_dates(call, as_of, bond.maturity, &event_dates)
-                {
+                for exercise_date in Self::right_exercise_dates_for_policy(
+                    call,
+                    as_of,
+                    bond.maturity,
+                    &event_dates,
+                    allow_snapped,
+                ) {
                     let settlement_date = Self::exercise_settlement(&bond, exercise_date)?;
                     let exercise_time = grid_day_count.year_fraction(
                         as_of,
                         settlement_date,
                         DayCountContext::default(),
                     )?;
-                    let step = Self::nearest_step(&time_steps, exercise_time);
+                    let step = if allow_snapped {
+                        Self::nearest_step(&time_steps, exercise_time)
+                    } else {
+                        Self::exact_step(&time_steps, exercise_time, settlement_date)?
+                    };
                     let outstanding = exercise_outstanding(exercise_date);
                     let floor_price = outstanding * (call.price_pct_of_par / 100.0);
                     // Interest accrues to the contractual date; a coupon paid by the
@@ -297,37 +313,42 @@ impl BondValuator {
                         .entry(settlement_date)
                         .and_modify(|existing| *existing = existing.min(dirty_call_price))
                         .or_insert(dirty_call_price);
-                    let call_price = Self::value_at_step_time(
-                        dirty_call_price,
-                        settlement_date,
-                        step,
-                        &step_discount_factors,
-                        discount_curve.as_ref(),
-                        as_of,
-                    )?;
-                    // Several dates can map to one step of a uniform (BDT /
-                    // Ho-Lee) grid; the node keeps the cheapest call among
-                    // them. Measured against pricing each step at its nearest
-                    // date (5y 5% bond, 4y American call at par, BDT 20%):
-                    // 0.045 per 100 at 25 steps, 0.007 at 50, 0.003 at 100,
-                    // 0.002 at 400. Hull-White grids pass through every
-                    // exercise date, so no bucket is shared there.
+                    let call_price = if allow_snapped {
+                        Self::value_at_step_time(
+                            dirty_call_price,
+                            settlement_date,
+                            step,
+                            &step_discount_factors,
+                            discount_curve.as_ref(),
+                            as_of,
+                        )?
+                    } else {
+                        dirty_call_price
+                    };
                     call_vec[step] = Some(
                         call_vec[step].map_or(call_price, |existing| existing.min(call_price)),
                     );
                 }
             }
             for put in &call_put.puts {
-                for exercise_date in
-                    Self::right_exercise_dates(put, as_of, bond.maturity, &event_dates)
-                {
+                for exercise_date in Self::right_exercise_dates_for_policy(
+                    put,
+                    as_of,
+                    bond.maturity,
+                    &event_dates,
+                    allow_snapped,
+                ) {
                     let settlement_date = Self::exercise_settlement(&bond, exercise_date)?;
                     let exercise_time = grid_day_count.year_fraction(
                         as_of,
                         settlement_date,
                         DayCountContext::default(),
                     )?;
-                    let step = Self::nearest_step(&time_steps, exercise_time);
+                    let step = if allow_snapped {
+                        Self::nearest_step(&time_steps, exercise_time)
+                    } else {
+                        Self::exact_step(&time_steps, exercise_time, settlement_date)?
+                    };
                     // Use outstanding principal at exercise step, not original notional
                     let outstanding = exercise_outstanding(exercise_date);
                     let clean_put_price = outstanding * (put.price_pct_of_par / 100.0);
@@ -341,14 +362,18 @@ impl BondValuator {
                         .entry(settlement_date)
                         .and_modify(|existing| *existing = existing.max(dirty_put_price))
                         .or_insert(dirty_put_price);
-                    let put_price = Self::value_at_step_time(
-                        dirty_put_price,
-                        settlement_date,
-                        step,
-                        &step_discount_factors,
-                        discount_curve.as_ref(),
-                        as_of,
-                    )?;
+                    let put_price = if allow_snapped {
+                        Self::value_at_step_time(
+                            dirty_put_price,
+                            settlement_date,
+                            step,
+                            &step_discount_factors,
+                            discount_curve.as_ref(),
+                            as_of,
+                        )?
+                    } else {
+                        dirty_put_price
+                    };
                     put_vec[step] =
                         Some(put_vec[step].map_or(put_price, |existing| existing.max(put_price)));
                 }

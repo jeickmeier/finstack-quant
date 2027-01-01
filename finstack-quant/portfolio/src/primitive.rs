@@ -997,6 +997,10 @@ mod tests {
             .tree_model = Some(
             finstack_quant_valuations::instruments::pricing_overrides::ShortRateTreeModel::HullWhite,
         );
+        quoted_bond
+            .instrument_pricing_overrides
+            .model_config
+            .tree_steps = Some(100);
         let mixed_basis_comp = CompositeSpec::new(
             "COMP-MIXED-BASIS",
             Currency::USD,

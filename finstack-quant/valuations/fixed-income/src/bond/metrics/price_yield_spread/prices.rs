@@ -3,27 +3,29 @@
 use crate::bond::Bond;
 use crate::bond::pricing::quote_conversions::settlement_dirty_from_quote_overrides;
 use crate::bond::pricing::settlement::{
-    QuoteDateContext, model_dirty_at_quote_date, settlement_date,
+    QuoteDateContext, model_dirty_at_quote_date_for_model, settlement_date,
 };
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, MetricId};
 
 /// Full settlement dirty value in currency: the configured quote driver
 /// normalized at the quote date, otherwise the model NPV forward-valued from
-/// `as_of` after removing any detached cashflows.
+/// `as_of` through the selected model's buyer-claim bridge.
 pub(crate) fn settlement_dirty(context: &MetricContext) -> finstack_quant_core::Result<f64> {
     let bond: &Bond = context.instrument_as()?;
+    let model = crate::bond::metrics::active_model(context, bond);
     let pricing_dispatch = context.clone_pricer_dispatch();
     if let Some(dirty) = settlement_dirty_from_quote_overrides(
         bond,
         &context.curves,
         context.as_of,
-        crate::bond::metrics::active_model(context, bond),
+        model,
         Some(&pricing_dispatch),
     )? {
         return Ok(dirty);
     }
-    model_dirty_at_quote_date(
+    model_dirty_at_quote_date_for_model(
         bond,
+        model,
         &context.curves,
         context.as_of,
         settlement_date(bond, context.as_of)?,

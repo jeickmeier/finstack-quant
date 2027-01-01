@@ -147,6 +147,7 @@ fn quantlib_parity_metrics_based_bond_attribution() {
         .settlement_convention(
             finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
+                settlement_calendar_id: Some("usny".into()),
                 ..Default::default()
             },
         )

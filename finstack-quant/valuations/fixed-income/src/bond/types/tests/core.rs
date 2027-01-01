@@ -93,11 +93,11 @@ fn test_bond_with_custom_cashflows() {
             .notional(__notional)
             .issue_date(__issue)
             .maturity(__maturity)
-            .cashflow_spec(__spec)
+            .cashflow_spec(crate::bond::CashflowSpec::custom_with_conventions(__schedule, __spec.try_schedule().cloned().expect("schedule")))
             .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
             .discount_curve_id("USD-OIS".into())
             .instrument_pricing_overrides(__overrides)
-            .custom_cashflows_opt(Some(__schedule))
+
             .build()
     })
 }
@@ -114,7 +114,7 @@ fn test_bond_with_custom_cashflows() {
     );
     assert_eq!(bond.issue_date, issue);
     assert_eq!(bond.maturity, maturity);
-    assert!(bond.custom_cashflows.is_some());
+    assert!(bond.has_custom_cashflows());
 
     // Create curves for pricing
     let disc_curve = DiscountCurve::builder("USD-OIS")
@@ -197,16 +197,8 @@ fn test_bond_builder_with_custom_cashflows() {
         .notional(Money::from((1_000_000_i64, Currency::USD)))
         .issue_date(issue)
         .maturity(maturity)
-        .cashflow_spec(
-            CashflowSpec::fixed(
-                0.0,
-                finstack_quant_core::dates::Tenor::semi_annual(),
-                finstack_quant_core::dates::DayCount::Thirty360,
-            )
-            .expect("valid zero coupon"),
-        )
+        .cashflow_spec(CashflowSpec::custom(custom_schedule))
         .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
-        .custom_cashflows_opt(Some(custom_schedule))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .instrument_pricing_overrides(
             InstrumentPricingOverrides::default().with_quoted_clean_price_pct(99.0),
@@ -223,7 +215,7 @@ fn test_bond_builder_with_custom_cashflows() {
             .quoted_clean_price_pct,
         Some(99.0)
     );
-    assert!(bond.custom_cashflows.is_some());
+    assert!(bond.has_custom_cashflows());
     assert_eq!(bond.notional.currency(), Currency::USD);
 }
 
@@ -247,7 +239,6 @@ fn test_bond_with_cashflows_method() {
         .credit_curve_id_opt(None)
         .instrument_pricing_overrides(InstrumentPricingOverrides::default())
         .call_put_opt(None)
-        .custom_cashflows_opt(None)
         .attributes(Attributes::new())
         .settlement_convention_opt(None)
         .build()
@@ -288,11 +279,10 @@ fn test_bond_with_cashflows_method() {
         .build(None, None)
         .expect("CashFlowSchedule builder should succeed with valid test data");
 
-    // Apply custom cashflows
-    bond.custom_cashflows = Some(custom_schedule);
+    // Apply custom cashflows via single tagged CashflowSpec::Custom
+    bond.cashflow_spec = CashflowSpec::custom(custom_schedule);
 
-    assert!(bond.custom_cashflows.is_some());
-    // The original cashflow_spec is preserved but custom_cashflows takes precedence
+    assert!(bond.has_custom_cashflows());
 }
 
 #[test]
@@ -317,7 +307,6 @@ fn test_custom_cashflows_override_regular_generation() {
         .credit_curve_id_opt(None)
         .instrument_pricing_overrides(InstrumentPricingOverrides::default())
         .call_put_opt(None)
-        .custom_cashflows_opt(None)
         .attributes(Attributes::new())
         .settlement_convention_opt(None)
         .build()
@@ -360,7 +349,7 @@ fn test_custom_cashflows_override_regular_generation() {
         .expect("CashFlowSchedule builder should succeed with valid test data");
 
     let mut custom_bond = regular_bond.clone();
-    custom_bond.custom_cashflows = Some(custom_schedule);
+    custom_bond.cashflow_spec = CashflowSpec::custom(custom_schedule);
 
     // Create curves
     let disc_curve = DiscountCurve::builder("USD-OIS")
@@ -535,6 +524,7 @@ fn test_bond_frn_ex_coupon_accrual_negative_in_window() {
     .unwrap();
     bond.settlement_convention = Some(BondSettlementConvention {
         ex_coupon_days: 5,
+        settlement_calendar_id: Some("usny".into()),
         ..Default::default()
     });
 
@@ -659,6 +649,7 @@ fn test_amortizing_bond_ex_coupon_accrual_negative_in_window() {
 
     bond.settlement_convention = Some(BondSettlementConvention {
         ex_coupon_days: 7,
+        settlement_calendar_id: Some("usny".into()),
         ..Default::default()
     });
 

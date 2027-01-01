@@ -106,7 +106,7 @@ fn test_tree_calibrates_to_curve() {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -115,6 +115,9 @@ fn test_tree_calibrates_to_curve() {
     })
 }
         .unwrap();
+        let mut zero = zero;
+        zero.tree_grid_policy =
+            Some(finstack_quant_valuations_fixed_income::bond::TreeGridPolicy::SnappedSteps);
         let valuator = BondValuator::new(zero, &market, as_of, t, 100).unwrap();
         let tree_df = tree
             .price(LatticeSpread::continuous(0.0), &valuator)
@@ -187,7 +190,7 @@ fn test_callable_bond_tree_pricing_reasonable() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -245,7 +248,7 @@ fn test_callable_bond_tree_pricing_reasonable() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -279,6 +282,10 @@ fn test_callable_bond_tree_pricing_reasonable() {
         .instrument_pricing_overrides
         .model_config
         .hw1f_mean_reversion = Some(0.03);
+    callable_bond
+        .instrument_pricing_overrides
+        .model_config
+        .tree_steps = Some(100);
     callable_bond.call_put = Some(call_schedule);
 
     let curve = create_flat_curve(as_of, 0.04, "USD-OIS");
@@ -359,7 +366,7 @@ fn test_tree_convergence_with_steps() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -393,6 +400,10 @@ fn test_tree_convergence_with_steps() {
         .instrument_pricing_overrides
         .model_config
         .hw1f_mean_reversion = Some(0.03);
+    callable_bond
+        .instrument_pricing_overrides
+        .model_config
+        .tree_steps = Some(100);
     callable_bond.call_put = Some(call_schedule);
 
     let curve = create_flat_curve(as_of, 0.05, "USD-OIS");
@@ -468,7 +479,7 @@ fn test_putable_bond_tree_pricing_reasonable() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -525,7 +536,7 @@ fn test_putable_bond_tree_pricing_reasonable() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -558,6 +569,10 @@ fn test_putable_bond_tree_pricing_reasonable() {
         .instrument_pricing_overrides
         .model_config
         .hw1f_mean_reversion = Some(0.03);
+    putable_bond
+        .instrument_pricing_overrides
+        .model_config
+        .tree_steps = Some(100);
     putable_bond.call_put = Some(put_schedule);
 
     let curve = create_flat_curve(as_of, 0.07, "USD-OIS");

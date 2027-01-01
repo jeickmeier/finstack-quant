@@ -85,6 +85,7 @@ fn with_short_rate_model(mut loan: Bond) -> Bond {
             .with_hw1f_sigma(0.01);
     loan.instrument_pricing_overrides.model_config.tree_model =
         Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
+    loan.instrument_pricing_overrides.model_config.tree_steps = Some(100);
     loan
 }
 
@@ -145,7 +146,7 @@ fn build_floored_loan() -> Bond {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -155,7 +156,15 @@ fn build_floored_loan() -> Bond {
         })
     }
     .expect("loan construction should succeed")
-    .with_return_floor(ReturnFloorSpec::moic(1.25).window(ProtectionWindow::From(nc2_end)));
+    .with_issue_price(finstack_quant_valuations_fixed_income::bond::IssuePrice::Par)
+    .with_return_floor(
+        ReturnFloorSpec::moic(
+            1.25,
+            finstack_quant_valuations_fixed_income::bond::IssuePrice::Par,
+            finstack_quant_valuations_fixed_income::bond::ProtectionWindow::Full,
+        )
+        .window(ProtectionWindow::From(nc2_end)),
+    );
     // Separately authorized contractual issuer call (VALUATIONS-BONDS-05 §1).
     loan.call_put = Some(CallPutSchedule {
         calls: vec![CallPut {
@@ -306,7 +315,7 @@ fn min_moic_shortcut_equivalent_to_explicit_full_window_spec() {
         .insert(flat_curve("USD-OIS", 0.06, as_of))
         .expect("insert market curve");
 
-    // Shortcut: .min_moic(1.25) → ProtectionWindow::Full
+    // Shortcut: .with_return_floor(finstack_quant_valuations_fixed_income::bond::ReturnFloorSpec::moic(1.25, finstack_quant_valuations_fixed_income::bond::IssuePrice::Par, finstack_quant_valuations_fixed_income::bond::ProtectionWindow::Full)) → ProtectionWindow::Full
     let mut loan_shortcut = {
         let __issue = issue;
         let __maturity = maturity;
@@ -352,7 +361,7 @@ fn min_moic_shortcut_equivalent_to_explicit_full_window_spec() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -362,7 +371,13 @@ fn min_moic_shortcut_equivalent_to_explicit_full_window_spec() {
         })
     }
     .unwrap()
-    .min_moic(1.25);
+    .with_return_floor(
+        finstack_quant_valuations_fixed_income::bond::ReturnFloorSpec::moic(
+            1.25,
+            finstack_quant_valuations_fixed_income::bond::IssuePrice::Par,
+            finstack_quant_valuations_fixed_income::bond::ProtectionWindow::Full,
+        ),
+    );
     let auth_call = CallPutSchedule {
         calls: vec![CallPut {
             start: date!(2027 - 01 - 01),
@@ -374,7 +389,7 @@ fn min_moic_shortcut_equivalent_to_explicit_full_window_spec() {
     };
     loan_shortcut.call_put = Some(auth_call.clone());
 
-    // Explicit: ReturnFloorSpec::moic(1.25) with Full window
+    // Explicit: ReturnFloorSpec::moic(1.25, finstack_quant_valuations_fixed_income::bond::IssuePrice::Par, finstack_quant_valuations_fixed_income::bond::ProtectionWindow::Full) with Full window
     let mut loan_explicit = {
         let __issue = issue;
         let __maturity = maturity;
@@ -420,7 +435,7 @@ fn min_moic_shortcut_equivalent_to_explicit_full_window_spec() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -430,7 +445,11 @@ fn min_moic_shortcut_equivalent_to_explicit_full_window_spec() {
         })
     }
     .unwrap()
-    .with_return_floor(ReturnFloorSpec::moic(1.25));
+    .with_return_floor(ReturnFloorSpec::moic(
+        1.25,
+        finstack_quant_valuations_fixed_income::bond::IssuePrice::Par,
+        finstack_quant_valuations_fixed_income::bond::ProtectionWindow::Full,
+    ));
     loan_explicit.call_put = Some(auth_call);
 
     let pv_shortcut = with_short_rate_model(loan_shortcut)

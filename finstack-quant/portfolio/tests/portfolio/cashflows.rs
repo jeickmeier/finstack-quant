@@ -178,7 +178,7 @@ fn aggregate_full_cashflows_bond_ladder_has_usd_flows_and_contractual_summary() 
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -530,7 +530,7 @@ fn aggregate_full_cashflows_preserves_kinds_and_position_detail() {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -921,7 +921,7 @@ fn aggregate_full_cashflows_keeps_scale_value_failures_fatal_when_allow_partial_
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -1049,7 +1049,7 @@ fn aggregate_full_cashflows_allow_partial_keeps_schedule_issues_but_aborts_on_ov
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -1706,7 +1706,7 @@ fn aggregate_full_cashflows_by_date_is_order_invariant_and_handles_offsetting_ov
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),

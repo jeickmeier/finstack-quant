@@ -340,7 +340,7 @@ fn discount_only_bond_does_not_use_unused_book_families() {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -421,7 +421,7 @@ fn reprice_funding_cost_uses_repo_curve_when_configured() {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -566,7 +566,7 @@ fn instrument_at_t0_without_params_reuses_the_instrument() {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),

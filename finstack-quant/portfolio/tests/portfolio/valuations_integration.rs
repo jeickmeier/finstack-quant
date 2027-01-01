@@ -56,7 +56,7 @@ fn bond_position_from_json_spec_matches_typed_pricing() {
             .discount_curve_id("USD".into())
             .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -153,7 +153,7 @@ fn portfolio_valuation_does_not_claim_unapplied_rounding() {
             .discount_curve_id("USD".into())
             .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),

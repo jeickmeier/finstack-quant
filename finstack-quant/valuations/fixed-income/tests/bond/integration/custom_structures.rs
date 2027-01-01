@@ -100,11 +100,11 @@ fn test_pik_bond() {
             .notional(__notional)
             .issue_date(__issue)
             .maturity(__maturity)
-            .cashflow_spec(__spec)
+            .cashflow_spec(finstack_quant_valuations_fixed_income::bond::CashflowSpec::custom_with_conventions(__schedule, __spec.try_schedule().cloned().expect("schedule")))
             .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
             .discount_curve_id("USD-OIS".into())
             .instrument_pricing_overrides(__overrides)
-            .custom_cashflows_opt(Some(__schedule))
+
             .build()
     })
 }
@@ -185,11 +185,11 @@ fn test_step_up_bond() {
             .notional(__notional)
             .issue_date(__issue)
             .maturity(__maturity)
-            .cashflow_spec(__spec)
+            .cashflow_spec(finstack_quant_valuations_fixed_income::bond::CashflowSpec::custom_with_conventions(__schedule, __spec.try_schedule().cloned().expect("schedule")))
             .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
             .discount_curve_id("USD-OIS".into())
             .instrument_pricing_overrides(__overrides)
-            .custom_cashflows_opt(Some(__schedule))
+
             .build()
     })
 }

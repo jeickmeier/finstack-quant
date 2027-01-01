@@ -342,8 +342,11 @@ pub(crate) struct MertonBondTerms<'a> {
     /// Remaining coupons as `(payment time, accrual year fraction, coupon rate)`,
     /// ascending, with every payment time in `(0, maturity_years]`.
     pub(crate) coupons: Vec<(f64, f64, f64)>,
-    /// Accrued interest at the valuation date in currency units.
-    pub(crate) accrued: f64,
+    /// Qualified same-day settlement accrued interest in currency units when
+    /// the simulated holder claim coincides with a settlement quote view
+    /// (`settlement_date == as_of`), or `None` when no settlement clean/accrued
+    /// bridge applies (VALUATIONS-BONDS-08 §8).
+    pub(crate) settlement_clean_accrued: Option<f64>,
     /// Compounding of the reported effective spread.
     pub(crate) quote_compounding: Compounding,
 }
@@ -512,15 +515,12 @@ impl MertonMcEngine {
         let coupons: Vec<_> = Self::coupon_schedule(maturity_years, coupon_frequency)?
             .map(|(t, accrual)| (t, accrual, coupon_rate))
             .collect();
-        let elapsed = coupons
-            .first()
-            .map_or(0.0, |&(first, period, _)| (period - first).max(0.0));
         let terms = MertonBondTerms {
             calendar: None,
             notional,
             maturity_years,
             coupons,
-            accrued: notional * coupon_rate * elapsed,
+            settlement_clean_accrued: None,
             quote_compounding: Compounding::SEMI_ANNUAL,
         };
         Self::price_terms(&terms, config, run, discount_rate)
@@ -904,20 +904,22 @@ impl MertonMcEngine {
         };
         let mean_pv = stats::mean(&agg.path_pvs)?.ok_or_else(missing_sample)?;
         let dirty_price_pct = mean_pv / notional * 100.0;
-        let clean_price_pct = dirty_price_pct - terms.accrued / notional * 100.0;
+        let clean_price_pct = if options.buyer_claim_cutoff_time.is_none() {
+            terms
+                .settlement_clean_accrued
+                .map(|accrued| dirty_price_pct - accrued / notional * 100.0)
+        } else {
+            None
+        };
         let std_dev = stats::std_dev(&agg.path_pvs)?.ok_or_else(missing_sample)?;
         let path_pv_dispersion_fraction = std_dev / notional;
         let estimator_stats = independent_estimator_stats(&agg.path_pvs, run.antithetic)?;
         let standard_error =
             estimator_stats.get_stderr()?.ok_or_else(missing_sample)? / notional * 100.0;
-        if [
-            dirty_price_pct,
-            clean_price_pct,
-            path_pv_dispersion_fraction,
-            standard_error,
-        ]
-        .iter()
-        .any(|x| !x.is_finite())
+        if [dirty_price_pct, path_pv_dispersion_fraction, standard_error]
+            .iter()
+            .any(|x| !x.is_finite())
+            || clean_price_pct.is_some_and(|x| !x.is_finite())
         {
             return Err(finstack_quant_core::Error::Internal(
                 "Merton price or dispersion is outside the finite binary64 range".into(),
@@ -930,8 +932,13 @@ impl MertonMcEngine {
                 let pv = exact::rational(reference.pv)?;
                 let relative = exact::rational_to_f64(&((&pv - exact::rational(mean_pv)?) / pv))?;
                 let tail = Self::tail_loss_95(&mut agg.path_pvs, reference.pv, notional)?;
-                let spread = Self::solve_effective_spread(terms, mean_pv, &reference)?;
-                (Some(relative), Some(tail), Some(spread))
+                let spread = match config.effective_spread_bracket {
+                    Some(bracket) => Some(Self::solve_effective_spread(
+                        terms, mean_pv, &reference, bracket,
+                    )?),
+                    None => None,
+                };
+                (Some(relative), Some(tail), spread)
             } else {
                 (None, None, None)
             };
@@ -961,10 +968,14 @@ impl MertonMcEngine {
             effective_spread_bp,
             path_statistics: PathStatistics {
                 default_rate,
+                defaulted_paths: agg.total_defaults,
+                surviving_paths: agg.surviving_paths,
                 avg_default_time,
                 avg_terminal_notional,
                 avg_recovery_rate,
                 pik_exercise_rate: average_pik_fraction,
+                pik_event_count: agg.total_pik_elections,
+                eligible_coupon_event_count: agg.total_coupon_periods,
             },
             num_paths,
             standard_error,
@@ -1499,18 +1510,26 @@ impl MertonMcEngine {
     }
 
     /// Fit the spread in bp, in the terms' quote compounding, to the frozen
-    /// no-default payments.
+    /// no-default payments inside an explicit caller-supplied decimal bracket
+    /// `(lo, hi)` (VALUATIONS-BONDS-08 §10: no auto-expanding bracket).
     fn solve_effective_spread(
         terms: &MertonBondTerms<'_>,
         target_pv: f64,
         reference: &Benchmark,
+        bracket: (f64, f64),
     ) -> Result<f64> {
         let (notional, maturity_years) = (terms.notional, terms.maturity_years);
+        let (lo, hi) = bracket;
         let rf_pv = reference.pv;
-        if !target_pv.is_finite() || !rf_pv.is_finite() {
+        if !target_pv.is_finite() || !rf_pv.is_finite() || !lo.is_finite() || !hi.is_finite() {
             return Err(finstack_quant_core::Error::Validation(
-                "Merton effective spread inputs must be finite".into(),
+                "Merton effective spread inputs and bracket must be finite".into(),
             ));
+        }
+        if lo >= hi {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Merton effective spread requires bracket lo < hi (got lo={lo}, hi={hi})"
+            )));
         }
         if target_pv <= 0.0 || maturity_years <= 0.0 {
             return Err(finstack_quant_core::Error::Validation(format!(
@@ -1526,87 +1545,26 @@ impl MertonMcEngine {
             pv.get_total()
         };
         let objective = |s: f64| pv_at(s).map(|pv| pv - target_pv);
-        let f_zero = objective(0.0)?;
-        if !f_zero.is_finite() {
+        let f_lo = objective(lo)?;
+        let f_hi = objective(hi)?;
+        if !f_lo.is_finite() || !f_hi.is_finite() {
             return Err(finstack_quant_core::Error::Validation(
-                "Merton effective spread objective is non-finite at zero spread".into(),
+                "Merton effective spread objective is non-finite at explicit bracket endpoints"
+                    .into(),
             ));
         }
-        if f_zero == 0.0 {
-            return Ok(0.0);
+        if f_lo == 0.0 {
+            return Ok(lo * 10_000.0);
         }
-
-        // Bracket symmetrically for signed effective spreads (positive when
-        // target_pv < rf_pv, negative when target_pv > rf_pv).
-        let (lo, hi) = if f_zero > 0.0 {
-            let mut hi = ((rf_pv / target_pv).ln() / maturity_years).max(0.01);
-            if !hi.is_finite() {
-                return Err(finstack_quant_core::Error::Validation(
-                    "Merton effective spread initial upper bound is non-finite".into(),
-                ));
-            }
-            let mut f_hi = objective(hi)?;
-            for _ in 0..32 {
-                if !f_hi.is_finite() {
-                    return Err(finstack_quant_core::Error::Validation(
-                        "Merton effective spread objective is non-finite while bracketing".into(),
-                    ));
-                }
-                if f_hi <= 0.0 {
-                    break;
-                }
-                hi *= 2.0;
-                if !hi.is_finite() {
-                    return Err(finstack_quant_core::Error::Validation(
-                        "Merton effective spread could not bracket the target PV".into(),
-                    ));
-                }
-                f_hi = objective(hi)?;
-            }
-            if f_hi > 0.0 {
-                return Err(finstack_quant_core::Error::Validation(
-                    "Merton effective spread could not bracket the target PV".into(),
-                ));
-            }
-            if f_hi == 0.0 {
-                return Ok(hi * 10_000.0);
-            }
-            (0.0, hi)
-        } else {
-            let mut lo = ((rf_pv / target_pv).ln() / maturity_years).min(-0.01);
-            if !lo.is_finite() {
-                return Err(finstack_quant_core::Error::Validation(
-                    "Merton effective spread initial lower bound is non-finite".into(),
-                ));
-            }
-            let mut f_lo = objective(lo)?;
-            for _ in 0..32 {
-                if !f_lo.is_finite() {
-                    return Err(finstack_quant_core::Error::Validation(
-                        "Merton effective spread objective is non-finite while bracketing".into(),
-                    ));
-                }
-                if f_lo >= 0.0 {
-                    break;
-                }
-                lo *= 2.0;
-                if !lo.is_finite() {
-                    return Err(finstack_quant_core::Error::Validation(
-                        "Merton effective spread could not bracket the negative target PV".into(),
-                    ));
-                }
-                f_lo = objective(lo)?;
-            }
-            if f_lo < 0.0 {
-                return Err(finstack_quant_core::Error::Validation(
-                    "Merton effective spread could not bracket the negative target PV".into(),
-                ));
-            }
-            if f_lo == 0.0 {
-                return Ok(lo * 10_000.0);
-            }
-            (lo, 0.0)
-        };
+        if f_hi == 0.0 {
+            return Ok(hi * 10_000.0);
+        }
+        if (f_lo > 0.0 && f_hi > 0.0) || (f_lo < 0.0 && f_hi < 0.0) {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Merton effective spread explicit bracket ({lo}, {hi}) does not bracket target PV \
+                 (f(lo)={f_lo:.6e}, f(hi)={f_hi:.6e})"
+            )));
+        }
 
         let spread = finstack_quant_core::math::solver::BrentSolver::new(1e-12, 100)?
             .solve_in_bracket(objective, lo, hi)?;

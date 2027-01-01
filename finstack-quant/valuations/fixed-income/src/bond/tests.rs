@@ -106,7 +106,7 @@ fn test_bond_fixed_factory() {
                 .discount_curve_id("USD-TREASURY".into())
                 .settlement_convention(crate::bond::BondSettlementConvention {
                     settlement_days: 1,
-                    settlement_calendar_id: None,
+                    settlement_calendar_id: Some("usny".into()),
                     ex_coupon_days: 0,
                     ex_coupon_after_record: false,
                     ex_coupon_calendar_id: Some("usny".into()),
@@ -180,7 +180,7 @@ fn fixed_constructor_preserves_every_stub_policy() {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(crate::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -356,7 +356,10 @@ fn treasury_coupons_follow_the_dated_security_roll() {
                             settlement_calendar_id: match __conv {
                                 crate::BondConvention::UsTreasury
                                 | crate::BondConvention::UsAgency => Some("ficc_gsd".into()),
-                                _ => None,
+                                _ => __conv
+                                    .calendar_id()
+                                    .map(Into::into)
+                                    .or_else(|| Some("weekends_only".into())),
                             },
                             ex_coupon_days: __conv.ex_coupon_days().unwrap_or(0),
                             ex_coupon_after_record: __conv == crate::BondConvention::UkGilt,
@@ -608,6 +611,7 @@ fn test_bond_with_settlement_convention() {
         .settlement_convention_opt(Some(BondSettlementConvention {
             settlement_days: 2,
             ex_coupon_days: 7,
+            settlement_calendar_id: Some("usny".into()),
             ..Default::default()
         }))
         .attributes(Attributes::new())
@@ -922,7 +926,7 @@ fn test_bond_instrument_trait() {
                 .discount_curve_id("USD-OIS".into())
                 .settlement_convention(crate::bond::BondSettlementConvention {
                     settlement_days: 1,
-                    settlement_calendar_id: None,
+                    settlement_calendar_id: Some("usny".into()),
                     ex_coupon_days: 0,
                     ex_coupon_after_record: false,
                     ex_coupon_calendar_id: Some("usny".into()),
@@ -982,7 +986,7 @@ fn test_bond_clone_and_equality() {
                 .discount_curve_id("USD-OIS".into())
                 .settlement_convention(crate::bond::BondSettlementConvention {
                     settlement_days: 1,
-                    settlement_calendar_id: None,
+                    settlement_calendar_id: Some("usny".into()),
                     ex_coupon_days: 0,
                     ex_coupon_after_record: false,
                     ex_coupon_calendar_id: Some("usny".into()),
@@ -1046,7 +1050,7 @@ fn test_bond_near_maturity() {
                 .discount_curve_id("USD-OIS".into())
                 .settlement_convention(crate::bond::BondSettlementConvention {
                     settlement_days: 1,
-                    settlement_calendar_id: None,
+                    settlement_calendar_id: Some("usny".into()),
                     ex_coupon_days: 0,
                     ex_coupon_after_record: false,
                     ex_coupon_calendar_id: Some("usny".into()),
@@ -1108,7 +1112,7 @@ fn test_bond_long_maturity() {
                 .discount_curve_id("USD-OIS".into())
                 .settlement_convention(crate::bond::BondSettlementConvention {
                     settlement_days: 1,
-                    settlement_calendar_id: None,
+                    settlement_calendar_id: Some("usny".into()),
                     ex_coupon_days: 0,
                     ex_coupon_after_record: false,
                     ex_coupon_calendar_id: Some("usny".into()),
@@ -1275,6 +1279,13 @@ fn build_test_bond(overrides: InstrumentPricingOverrides) -> Bond {
         .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
         .discount_curve_id("USD-OIS".into())
         .instrument_pricing_overrides(overrides)
+        .settlement_convention(BondSettlementConvention {
+            settlement_days: 0,
+            settlement_calendar_id: Some("weekends_only".into()),
+            ex_coupon_days: 0,
+            ex_coupon_after_record: false,
+            ex_coupon_calendar_id: None,
+        })
         .attributes(Attributes::new())
         .build()
         .expect("bond should build")
@@ -1335,6 +1346,7 @@ fn quoted_dirty_value_is_carried_back_to_as_of() {
     let mut bond = build_test_bond(overrides);
     bond.settlement_convention = Some(BondSettlementConvention {
         settlement_days: 2,
+        settlement_calendar_id: Some("usny".into()),
         ..Default::default()
     });
     let as_of = date!(2025 - 01 - 01);

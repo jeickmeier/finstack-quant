@@ -71,7 +71,7 @@ fn test_callable_bond_basic() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -91,6 +91,7 @@ fn test_callable_bond_basic() {
     });
     bond.instrument_pricing_overrides.model_config.tree_model =
         Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
+    bond.instrument_pricing_overrides.model_config.tree_steps = Some(100);
     bond.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
     bond.instrument_pricing_overrides
         .model_config
@@ -152,7 +153,7 @@ fn test_putable_bond_basic() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -172,6 +173,7 @@ fn test_putable_bond_basic() {
     });
     bond.instrument_pricing_overrides.model_config.tree_model =
         Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
+    bond.instrument_pricing_overrides.model_config.tree_steps = Some(100);
     bond.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
     bond.instrument_pricing_overrides
         .model_config

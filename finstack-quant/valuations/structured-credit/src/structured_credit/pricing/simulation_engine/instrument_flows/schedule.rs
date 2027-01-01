@@ -728,7 +728,8 @@ fn fixed_coupon_of(spec: &CashflowSpec) -> Result<Option<FixedCouponSchedule>> {
                 steps,
             }))
         }
-        CashflowSpec::Floating(_) => Ok(None),
+        CashflowSpec::Floating(_) | CashflowSpec::Custom(_) => Ok(None),
+        CashflowSpec::ZeroCoupon(_) => Ok(Some(FixedCouponSchedule::Constant(0.0))),
         CashflowSpec::Amortizing { base, .. } => fixed_coupon_of(base),
     }
 }
@@ -737,6 +738,9 @@ fn floating_terms(spec: &CashflowSpec) -> Option<&FloatingRateSpec> {
     match spec {
         CashflowSpec::Floating(floating) => Some(&floating.rate_spec),
         CashflowSpec::Amortizing { base, .. } => floating_terms(base),
-        CashflowSpec::Fixed(_) | CashflowSpec::StepUp(_) => None,
+        CashflowSpec::Fixed(_)
+        | CashflowSpec::StepUp(_)
+        | CashflowSpec::ZeroCoupon(_)
+        | CashflowSpec::Custom(_) => None,
     }
 }

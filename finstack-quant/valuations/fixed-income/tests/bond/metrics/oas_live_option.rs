@@ -49,11 +49,27 @@ fn bond(rights: CallPutSchedule, model_config: ModelConfig) -> Bond {
         .discount_curve_id("USD-OIS".into())
         .credit_curve_id_opt(None)
         .call_put_opt(Some(rights))
-        .custom_cashflows_opt(None)
+        .settlement_convention(
+            finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+                settlement_days: 0,
+                settlement_calendar_id: Some("weekends_only".into()),
+                ex_coupon_days: 0,
+                ex_coupon_after_record: false,
+                ex_coupon_calendar_id: None,
+            },
+        )
         .attributes(Default::default())
         .build()
         .expect("bond fixture");
     bond.instrument_pricing_overrides.model_config = model_config;
+    if bond
+        .instrument_pricing_overrides
+        .model_config
+        .tree_steps
+        .is_none()
+    {
+        bond.instrument_pricing_overrides.model_config.tree_steps = Some(100);
+    }
     bond
 }
 
@@ -146,6 +162,8 @@ fn a_quote_at_todays_strike_has_the_oas_of_the_bond_held() {
                     hazard_sigma: Some(hazard_sigma),
                     hazard_mean_reversion: Some(0.0),
                     mc_paths: Some(500),
+                    mc_antithetic: Some(true),
+                    mc_seed_scenario: Some("oas_live_option".to_string()),
                     ..Default::default()
                 },
             );

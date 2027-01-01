@@ -19,121 +19,6 @@ use crate::bond::{
 use finstack_quant_core::cashflow::CFKind;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// One candidate redemption date with the cash paid at it and the running state.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct DistPoint {
-    /// Coupon / candidate date (strictly after the issue `anchor`).
-    pub date: Date,
-    /// Cash distribution paid AT this date (cash coupons + any amortization).
-    /// `PIK`, final `Notional` redemptions, fees, and margin flows are excluded.
-    pub coupon: f64,
-    /// Cumulative cash distributions paid strictly BEFORE this date, since issue.
-    pub cum_before: f64,
-    /// Outstanding principal after all same-date balance events are replayed.
-    pub outstanding: f64,
-}
-
-/// Walk the bond's full cashflow schedule and reconstruct, per coupon date after
-/// the issue `anchor`, the cash paid at the date, the cumulative cash before it
-/// (since issue), and the outstanding principal.
-///
-/// # Cash classification
-///
-/// | CFKind                    | Treatment              |
-/// |---------------------------|------------------------|
-/// | `Fixed`, `Floating`, `Stub` | Cash coupon (counted) |
-/// | `Amortization`            | Cash; reduces outstanding |
-/// | `Notional`                | Excluded from cash; draws/repayments change outstanding |
-/// | `PIK`                     | Excluded from cash; increases outstanding |
-/// | Everything else           | Excluded from cash and balance |
-///
-/// Holder distributions remain limited to standard cash coupons and
-/// amortization. Principal is independently sourced from the schedule's
-/// canonical balance replay, so historical PIK, draws, and repayments are all
-/// reflected even when they are not holder cash distributions.
-///
-/// The floor is an issuer-side term, so `anchor` should be the bond's issue
-/// date. Floating coupons are forward-projected via `full_cashflow_schedule`.
-///
-/// # Errors
-///
-/// Propagates any error from [`Bond::full_cashflow_schedule`].
-pub(crate) fn realized_distributions(
-    bond: &Bond,
-    curves: &MarketContext,
-    anchor: Date,
-    as_of: Date,
-) -> finstack_quant_core::Result<Vec<DistPoint>> {
-    let schedule = bond.full_cashflow_schedule(curves, as_of)?;
-    let outstanding_by_date = schedule.outstanding_by_date()?;
-    let initial = bond.notional.amount();
-
-    // `schedule` is an owned local not used after this point, so move `flows`
-    // instead of cloning. Flows are already date-ordered by `CashFlowSchedule`.
-    let flows = schedule.into_flows();
-
-    let mut points: Vec<DistPoint> = Vec::new();
-    // Cash paid strictly before the current date group, since `anchor`.
-    let mut cum_before = 0.0_f64;
-    let mut outstanding = initial;
-    let mut outstanding_index = 0;
-
-    let mut i = 0;
-    while i < flows.len() {
-        let d = flows[i].get_date();
-
-        // Aggregate all cashflows on this date into coupon and amortization buckets.
-        let mut coupon_at_d = 0.0_f64;
-        let mut amort_at_d = 0.0_f64;
-        let mut j = i;
-        while j < flows.len() && flows[j].get_date() == d {
-            let cf = &flows[j];
-            match cf.get_kind() {
-                CFKind::Fixed | CFKind::Floating | CFKind::Stub => {
-                    coupon_at_d += cf.get_amount().amount().max(0.0);
-                }
-                CFKind::Amortization => {
-                    amort_at_d += cf.get_amount().amount().max(0.0);
-                }
-                // Notional redemptions (initial or final), PIK (non-cash),
-                // fees, margin flows, etc. — excluded from distributions.
-                _ => {}
-            }
-            j += 1;
-        }
-
-        let outstanding_before = outstanding;
-        while outstanding_index < outstanding_by_date.len()
-            && outstanding_by_date[outstanding_index].0 <= d
-        {
-            outstanding = outstanding_by_date[outstanding_index].1.amount();
-            outstanding_index += 1;
-        }
-        let balance_changed = (outstanding - outstanding_before).abs() > f64::EPSILON;
-
-        // Record cash-distribution dates and non-cash balance events. Pure PIK
-        // dates therefore carry the seasoned outstanding state with zero cash.
-        let cash_at_d = coupon_at_d + amort_at_d;
-        if d > anchor && (cash_at_d > 0.0 || balance_changed) {
-            points.push(DistPoint {
-                date: d,
-                coupon: cash_at_d,
-                cum_before,
-                outstanding,
-            });
-        }
-
-        // Advance running state (applies even if d <= anchor so that
-        // amortization before the observation window is tracked correctly).
-        if d > anchor {
-            cum_before += cash_at_d;
-        }
-        i = j;
-    }
-
-    Ok(points)
-}
-
 /// Protection window clipped to the bond's life: from the day after issue to
 /// the day before maturity (the floor binds only on early redemption).
 ///
@@ -214,13 +99,83 @@ pub(crate) fn protection_window_bounds(
 ///
 /// Returns `Err` if the spec fails validation, cashflow generation fails, date
 /// arithmetic fails, or the XIRR day-count calculation fails.
+/// Extract positive paid-through settled distributions from `bond.settled_history`
+/// when `as_of > bond.issue_date` (VALUATIONS-BONDS-05 §4).
+///
+/// Returns `Ok(Vec::new())` when `as_of <= bond.issue_date` (no past issue-to-cut
+/// interval exists) or when the floor is proved inactive. Errors when a seasoned
+/// active return floor lacks an authoritative settled ledger covering `as_of`.
+pub(crate) fn require_return_floor_settled_history(
+    bond: &Bond,
+    as_of: Date,
+) -> finstack_quant_core::Result<Vec<(Date, f64)>> {
+    if as_of <= bond.issue_date {
+        return Ok(Vec::new());
+    }
+    let history = bond.settled_history.as_ref().ok_or_else(|| {
+        finstack_quant_core::Error::Validation(format!(
+            "seasoned return_floor on bond '{}' at {as_of} (> issue_date {}) requires an explicit \
+             covered settled_history ledger (VALUATIONS-BONDS-05 §4)",
+            bond.id.as_str(),
+            bond.issue_date
+        ))
+    })?;
+    if history.through_date < as_of {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "return_floor settled_history on bond '{}' covers through {}, which precedes as_of {as_of}",
+            bond.id.as_str(),
+            history.through_date
+        )));
+    }
+    let mut entries = Vec::with_capacity(history.flows.len());
+    for flow in &history.flows {
+        if flow.amount.currency() != bond.notional.currency() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "return_floor settled_history currency ({}) does not match bond notional currency ({})",
+                flow.amount.currency(),
+                bond.notional.currency()
+            )));
+        }
+        let amt = flow.amount.amount();
+        if !amt.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "return_floor settled_history amount on {} must be finite",
+                flow.date
+            )));
+        }
+        if flow.date > bond.issue_date && flow.date <= as_of && amt > 0.0 {
+            entries.push((flow.date, amt));
+        }
+    }
+    Ok(entries)
+}
+
 pub(crate) fn lower_return_floor(
     bond: &Bond,
     spec: &ReturnFloorSpec,
     curves: &MarketContext,
     as_of: Date,
 ) -> finstack_quant_core::Result<CallPutSchedule> {
-    lower_return_floor_with_settled_history(bond, spec, curves, as_of, None)
+    spec.validate()?;
+    let (window_start, window_end) =
+        protection_window_bounds(spec.window, bond.issue_date, bond.maturity)?;
+    let candidate_start = window_start.max(as_of);
+    let has_active_call_overlap = candidate_start <= window_end
+        && bond.call_put.as_ref().is_some_and(|cp| {
+            cp.calls.iter().any(|call| {
+                let c_start = call.start.max(as_of);
+                let c_end = call.end.min(bond.maturity);
+                c_start <= c_end && c_start <= window_end && c_end >= candidate_start
+            })
+        });
+    if !has_active_call_overlap {
+        // Inactive floor (VALUATIONS-BONDS-05 §1 & §4): validate terms and leave
+        // contractual calls/puts untouched without requiring settled history.
+        let _ = spec.issue_price.resolve(bond.notional)?;
+        return Ok(bond.call_put.clone().unwrap_or_default());
+    }
+    let settled = require_return_floor_settled_history(bond, as_of)?;
+    lower_return_floor_with_settled_history(bond, spec, curves, as_of, Some(&settled))
 }
 
 /// Lower a [`ReturnFloorSpec`] into a [`CallPutSchedule`], optionally anchored

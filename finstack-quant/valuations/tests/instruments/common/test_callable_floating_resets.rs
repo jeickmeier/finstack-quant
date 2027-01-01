@@ -76,6 +76,7 @@ fn credit_frn(id: &str, maturity: Date, reset_lag_days: Option<i32>) -> Bond {
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .settlement_convention(BondSettlementConvention {
             settlement_days: 1,
+            settlement_calendar_id: Some("usny".into()),
             ex_coupon_calendar_id: Some("usny".into()),
             ..Default::default()
         })
@@ -139,6 +140,11 @@ fn valuation(
     bond.instrument_pricing_overrides
         .model_config
         .substeps_per_day = Some(1);
+    bond.instrument_pricing_overrides.model_config.mc_paths = Some(20_000);
+    bond.instrument_pricing_overrides.model_config.mc_antithetic = Some(true);
+    bond.instrument_pricing_overrides
+        .model_config
+        .mc_seed_scenario = Some("bond_hazard_lsmc".to_string());
     finstack_quant_valuations::pricer::STANDARD
         .pricers()
         .price_with_metrics(

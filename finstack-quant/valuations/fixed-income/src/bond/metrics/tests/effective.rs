@@ -50,6 +50,13 @@ fn bullet_bond(as_of: finstack_quant_core::dates::Date) -> Bond {
         .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
         .discount_curve_id(CurveId::new("USD-OIS"))
         .instrument_pricing_overrides(InstrumentPricingOverrides::default())
+        .settlement_convention(crate::bond::BondSettlementConvention {
+            settlement_days: 0,
+            settlement_calendar_id: Some("weekends_only".into()),
+            ex_coupon_days: 0,
+            ex_coupon_after_record: false,
+            ex_coupon_calendar_id: None,
+        })
         .attributes(Default::default())
         .build()
         .expect("valid bond")
@@ -70,6 +77,13 @@ fn callable_bond(as_of: finstack_quant_core::dates::Date) -> Bond {
         .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
         .discount_curve_id(CurveId::new("USD-OIS"))
         .instrument_pricing_overrides(InstrumentPricingOverrides::default())
+        .settlement_convention(crate::bond::BondSettlementConvention {
+            settlement_days: 0,
+            settlement_calendar_id: Some("weekends_only".into()),
+            ex_coupon_days: 0,
+            ex_coupon_after_record: false,
+            ex_coupon_calendar_id: None,
+        })
         .attributes(Default::default())
         .build()
         .expect("valid bond");
@@ -83,6 +97,7 @@ fn callable_bond(as_of: finstack_quant_core::dates::Date) -> Bond {
     });
     bond.instrument_pricing_overrides.model_config.tree_model =
         Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
+    bond.instrument_pricing_overrides.model_config.tree_steps = Some(100);
     bond.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
     bond.instrument_pricing_overrides
         .model_config
@@ -183,6 +198,7 @@ fn effective_duration_uses_single_valuation_date() {
         )
         .settlement_convention_opt(Some(BondSettlementConvention {
             settlement_days: 2,
+            settlement_calendar_id: Some("usny".into()),
             ..Default::default()
         }))
         .attributes(Default::default())
@@ -197,6 +213,7 @@ fn effective_duration_uses_single_valuation_date() {
     });
     bond.instrument_pricing_overrides.model_config.tree_model =
         Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
+    bond.instrument_pricing_overrides.model_config.tree_steps = Some(100);
     bond.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
     bond.instrument_pricing_overrides
         .model_config
@@ -234,6 +251,7 @@ fn effective_duration_uses_single_valuation_date_oas_quote() {
         .instrument_pricing_overrides(InstrumentPricingOverrides::default().with_quoted_oas(0.005))
         .settlement_convention_opt(Some(BondSettlementConvention {
             settlement_days: 2,
+            settlement_calendar_id: Some("usny".into()),
             ..Default::default()
         }))
         .attributes(Default::default())
@@ -248,6 +266,7 @@ fn effective_duration_uses_single_valuation_date_oas_quote() {
     });
     bond.instrument_pricing_overrides.model_config.tree_model =
         Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
+    bond.instrument_pricing_overrides.model_config.tree_steps = Some(100);
     bond.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
     bond.instrument_pricing_overrides
         .model_config
@@ -267,6 +286,10 @@ fn quoted_oas_risk_does_not_preprice_after_the_final_cashflow() {
     let mut overrides = InstrumentPricingOverrides::default().with_quoted_oas(0.005);
     overrides.model_config.tree_model =
         Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
+    overrides.model_config.tree_steps = Some(100);
+    overrides.model_config.mc_paths = Some(64);
+    overrides.model_config.mc_antithetic = Some(true);
+    overrides.model_config.mc_seed_scenario = Some("effective_test".to_string());
     overrides.model_config.hw1f_sigma = Some(0.01);
     overrides.model_config.hw1f_mean_reversion = Some(0.0);
     overrides.model_config.hazard_sigma = Some(0.01);
@@ -289,6 +312,7 @@ fn quoted_oas_risk_does_not_preprice_after_the_final_cashflow() {
         .instrument_pricing_overrides(overrides)
         .settlement_convention_opt(Some(BondSettlementConvention {
             settlement_days: 3,
+            settlement_calendar_id: Some("usny".into()),
             ..Default::default()
         }))
         .attributes(Default::default())

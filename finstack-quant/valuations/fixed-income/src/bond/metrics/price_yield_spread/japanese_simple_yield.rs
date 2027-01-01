@@ -30,8 +30,9 @@ pub(crate) fn quote_date_dirty_target(
         .quoted_clean_price_pct
     {
         Some(clean_px) => quote_ctx.dirty_from_clean_pct(clean_px),
-        None => crate::bond::pricing::settlement::model_dirty_at_quote_date(
+        None => crate::bond::pricing::settlement::model_dirty_at_quote_date_for_model(
             bond,
+            crate::bond::metrics::active_model(context, bond),
             &context.curves,
             context.as_of,
             quote_ctx.quote_date,
@@ -70,13 +71,15 @@ impl MetricCalculator for JapaneseSimpleYieldCalculator {
         {
             clean_px
         } else {
-            let dirty_at_quote = crate::bond::pricing::settlement::model_dirty_at_quote_date(
-                bond,
-                &context.curves,
-                context.as_of,
-                quote_ctx.quote_date,
-                context.base_value.amount(),
-            )?;
+            let dirty_at_quote =
+                crate::bond::pricing::settlement::model_dirty_at_quote_date_for_model(
+                    bond,
+                    crate::bond::metrics::active_model(context, bond),
+                    &context.curves,
+                    context.as_of,
+                    quote_ctx.quote_date,
+                    context.base_value.amount(),
+                )?;
             quote_ctx.clean_pct_from_dirty(dirty_at_quote)?
         };
         japanese_simple_yield(bond, quote_ctx.quote_date, clean_pct)

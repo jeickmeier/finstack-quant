@@ -92,7 +92,7 @@ fn coupon_payment_inside_window_keeps_total_return_identity() {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -131,18 +131,19 @@ fn coupon_payment_inside_window_keeps_total_return_identity() {
         .expect("carry_detail must be present");
     // US settlement calendar, Jan 21 coupon USD 25,000. Eleven days
     // earned on 30/360 between Jan 16 and Jan 27 settlements. Flat Street yield at Jan 16 settlement is
-    // 4.0389822496% semiannual (3.9987397% continuous). Held from Jan 15 to
-    // Jan 25, less the yield the coupon no longer earns after Jan 21, it
-    // returns 1,170.945646175. One cent covers solver precision.
+    // 4.0389822496% semiannual. Under VALUATIONS-BONDS-19 §4–§5 direct horizon
+    // settlement-yield repricing `VY = F_H * Q_H(y) + Δ_H` at Jan 25 (T+1 Jan 27),
+    // offline 50-digit Decimal gives pull_to_par = -358.1014273948 and
+    // roll_down = -14.4156992928. One cent covers solver precision.
     assert!(
         (cd.coupon_income.as_ref().unwrap().total.amount() - 1_527.77777778).abs() < 1e-6,
         "{cd:?}"
     );
     assert!(
-        (cd.pull_to_par.unwrap().amount() + 356.83213160).abs() < 0.01,
+        (cd.pull_to_par.unwrap().amount() + 358.10142739).abs() < 0.01,
         "{cd:?}"
     );
-    assert!((cd.roll_down.as_ref().unwrap().total.amount() + 15.68499509).abs() < 0.01);
+    assert!((cd.roll_down.as_ref().unwrap().total.amount() + 14.41569929).abs() < 0.01);
     assert!((cd.total.amount() - 1_155.26065109).abs() < 1e-6);
     assert!((attribution.carry.amount() - 1_155.26065109).abs() < 1e-6);
     assert!((attribution.total_pnl.amount() - 1_155.26065109).abs() < 1e-6);
@@ -201,7 +202,7 @@ fn negative_rates_regime_attribution_succeeds() {
             .discount_curve_id("EUR-OIS".into())
             .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),

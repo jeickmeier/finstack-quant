@@ -93,7 +93,7 @@ fn callable_credit_bond() -> Bond {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -115,6 +115,12 @@ fn callable_credit_bond() -> Bond {
     bond.instrument_pricing_overrides
         .model_config
         .substeps_per_day = Some(1);
+    bond.instrument_pricing_overrides.model_config.tree_steps = Some(100);
+    bond.instrument_pricing_overrides.model_config.mc_paths = Some(20_000);
+    bond.instrument_pricing_overrides.model_config.mc_antithetic = Some(true);
+    bond.instrument_pricing_overrides
+        .model_config
+        .mc_seed_scenario = Some("bond_hazard_lsmc".to_string());
     bond
 }
 

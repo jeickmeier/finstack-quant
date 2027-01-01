@@ -245,53 +245,99 @@ impl TreePricer {
         }
     }
 
-    fn lognormal_steps(&self, bond: &Bond, as_of: Date, time_to_maturity: f64) -> Result<usize> {
-        let Some(call_put) = bond.call_put.as_ref() else {
-            return Ok(self.config.tree_steps);
-        };
-
-        // Window endpoints drive the step-count alignment, at the dates on
-        // which those exercises settle. Interior coupon dates are also
-        // exercise dates (see `BondValuator::exercise_candidates`) but fall on
-        // the regular coupon grid, which uniform steps already approximate well.
-        let exercise_times: Vec<f64> = call_put
-            .calls
-            .iter()
-            .flat_map(|call| [call.start, call.end])
-            .chain(call_put.puts.iter().flat_map(|put| [put.start, put.end]))
-            .filter(|date| *date > as_of && *date < bond.maturity)
-            .map(|date| {
-                let settlement = BondValuator::exercise_settlement(bond, date)?;
-                Ok(finstack_quant_models::rates::clock::model_time(
-                    as_of, settlement,
-                ))
-            })
-            .collect::<Result<Vec<_>>>()?;
-        if exercise_times.is_empty() {
-            return Ok(self.config.tree_steps);
+    /// Verify exact integer uniform-grid event placement `N * d = j * D`
+    /// (VALUATIONS-BONDS-04 §4) for every mandatory cashflow and exercise
+    /// settlement date on a BDT or Black-Karasinski uniform lattice.
+    ///
+    /// Returns `(horizon_time_years, literal_tree_steps)` when every strictly
+    /// future mandatory event at elapsed days `d` over horizon days `D`
+    /// satisfies `(N * d) % D == 0`, or a validation error otherwise.
+    fn validate_uniform_lognormal_grid(
+        &self,
+        bond: &Bond,
+        as_of: Date,
+        schedule: &CashFlowSchedule,
+        buyer_cutoff: Option<Date>,
+    ) -> Result<(
+        f64,
+        usize,
+        crate::bond::pricing::tree::bond_valuator::grid::PreparedTreeScheduleData,
+    )> {
+        let steps = self.config.tree_steps;
+        if steps == 0 {
+            return Err(Error::Validation(format!(
+                "Bond '{}' uniform lognormal tree requires positive tree_steps",
+                bond.id.as_str()
+            )));
         }
-        // Search up to 4x the configured steps, capped at 1,000 but never
-        // below the configured count.
-        let max_steps = self
-            .config
-            .tree_steps
-            .saturating_mul(4)
-            .min(1000)
-            .max(self.config.tree_steps);
-        Ok((self.config.tree_steps..=max_steps)
-            .min_by(|a, b| {
-                let score = |steps: usize| {
-                    exercise_times
-                        .iter()
-                        .map(|time| {
-                            let raw = time / time_to_maturity * steps as f64;
-                            (raw - raw.round()).abs()
-                        })
-                        .fold(0.0_f64, f64::max)
-                };
-                score(*a).total_cmp(&score(*b)).then_with(|| a.cmp(b))
-            })
-            .unwrap_or(self.config.tree_steps))
+        let (_, prepared) = BondValuator::mandatory_grid_times_and_data_with_cutoff(
+            bond,
+            schedule,
+            as_of,
+            DayCount::Act365F,
+            buyer_cutoff,
+        )?;
+        let mut required_dates: Vec<Date> = prepared
+            .flows
+            .iter()
+            .map(|&(d, _)| d)
+            .chain(prepared.exercise_dates.iter().copied())
+            .filter(|&d| d > as_of)
+            .collect();
+        if bond.maturity > as_of {
+            required_dates.push(bond.maturity);
+        }
+        required_dates.sort_unstable();
+        required_dates.dedup();
+        let horizon_date = required_dates.last().copied().ok_or_else(|| {
+            Error::Validation(format!(
+                "Bond '{}' uniform lognormal tree has no future event dates after {as_of}",
+                bond.id.as_str()
+            ))
+        })?;
+        let horizon_days = (horizon_date - as_of).whole_days();
+        if horizon_days <= 0 {
+            return Err(Error::Validation(format!(
+                "Bond '{}' uniform lognormal tree requires positive horizon days (got {horizon_days})",
+                bond.id.as_str()
+            )));
+        }
+        let n = u128::try_from(steps)
+            .map_err(|_| Error::Validation("Bond uniform lognormal tree_steps overflow".into()))?;
+        let big_d = u128::try_from(horizon_days).map_err(|_| {
+            Error::Validation("Bond uniform lognormal horizon_days overflow".into())
+        })?;
+        for event_date in &required_dates {
+            let d = (*event_date - as_of).whole_days();
+            let d_u = u128::try_from(d).map_err(|_| {
+                Error::Validation(format!(
+                    "Bond '{}' event date {event_date} precedes valuation date {as_of}",
+                    bond.id.as_str()
+                ))
+            })?;
+            let prod = n.checked_mul(d_u).ok_or_else(|| {
+                Error::Validation(format!(
+                    "Bond '{}' uniform grid integer check N*d overflowed (N={steps}, d={d})",
+                    bond.id.as_str()
+                ))
+            })?;
+            if prod % big_d != 0 {
+                return Err(Error::Validation(format!(
+                    "Bond '{}' uniform lognormal tree with tree_steps={steps} over horizon {horizon_date} \
+                     (D={horizon_days} days) does not place event date {event_date} (d={d} days) on an exact \
+                     uniform grid node (N*d mod D = {} != 0); choose an exact step count (such as {horizon_days}) \
+                     or select Hull-White for an event-aligned grid",
+                    bond.id.as_str(),
+                    prod % big_d
+                )));
+            }
+        }
+        let horizon_time = DayCount::Act365F.year_fraction(
+            as_of,
+            horizon_date,
+            finstack_quant_core::dates::DayCountContext::default(),
+        )?;
+        Ok((horizon_time, steps, prepared))
     }
 
     /// Create a tree pricer with custom configuration.
@@ -368,6 +414,35 @@ impl TreePricer {
         market_context: &'a MarketContext,
         as_of: Date,
     ) -> Result<OasPricer<'a>> {
+        self.prepare_with_buyer_cutoff(bond, market_context, as_of, None)
+    }
+
+    /// Calibrate the tree at `as_of` for the settlement buyer's claim `J(s)`
+    /// settling on `quote_date` (VALUATIONS-BONDS-02 §5 & -12 §7).
+    pub(crate) fn prepare_buyer_claim<'a>(
+        &self,
+        bond: &Bond,
+        market_context: &'a MarketContext,
+        as_of: Date,
+        quote_date: Date,
+    ) -> Result<OasPricer<'a>> {
+        let cutoff = (quote_date > as_of).then_some(quote_date);
+        self.prepare_with_buyer_cutoff(bond, market_context, as_of, cutoff)
+    }
+
+    fn prepare_with_buyer_cutoff<'a>(
+        &self,
+        bond: &Bond,
+        market_context: &'a MarketContext,
+        as_of: Date,
+        buyer_cutoff: Option<Date>,
+    ) -> Result<OasPricer<'a>> {
+        if buyer_cutoff.is_some() && matches!(self.model, BondTreeModel::RatesCredit(_)) {
+            return Err(Error::Validation(format!(
+                "Bond '{}' contingent settlement buyer-claim bridge is unavailable for rates_credit when settlement_date > as_of",
+                bond.id.as_str()
+            )));
+        }
         self.validate_selected_model_capabilities(bond)?;
         let (hazard_curve, credit_factor) = match self.model {
             BondTreeModel::RatesOnly => (None, CreditFactor::Default),
@@ -499,12 +574,14 @@ impl TreePricer {
                 // exercise decisions and cashflows land exactly on nodes,
                 // and build the valuator on the tree's (non-uniform) grid.
                 let schedule = tree_bond.full_cashflow_schedule(market_context, as_of)?;
-                let (mandatory, prepared_schedule) = BondValuator::mandatory_grid_times_and_data(
-                    &tree_bond,
-                    &schedule,
-                    as_of,
-                    DayCount::Act365F,
-                )?;
+                let (mandatory, prepared_schedule) =
+                    BondValuator::mandatory_grid_times_and_data_with_cutoff(
+                        &tree_bond,
+                        &schedule,
+                        as_of,
+                        DayCount::Act365F,
+                        buyer_cutoff,
+                    )?;
                 let tree = HullWhiteTree::calibrate(
                     hw_config,
                     &calibration_curve,
@@ -528,17 +605,32 @@ impl TreePricer {
                 PreparedTree::HullWhite(tree, valuator)
             }
             model => {
+                let schedule = tree_bond.full_cashflow_schedule(market_context, as_of)?;
+                let (horizon_time, exact_steps, prepared_schedule) = if tree_bond.tree_grid_policy
+                    == Some(crate::bond::TreeGridPolicy::SnappedSteps)
+                {
+                    let (_, prepared) = BondValuator::mandatory_grid_times_and_data_with_cutoff(
+                        &tree_bond,
+                        &schedule,
+                        as_of,
+                        DayCount::Act365F,
+                        buyer_cutoff,
+                    )?;
+                    (time_to_maturity, self.config.tree_steps, prepared)
+                } else {
+                    self.validate_uniform_lognormal_grid(
+                        &tree_bond,
+                        as_of,
+                        &schedule,
+                        buyer_cutoff,
+                    )?
+                };
                 let tree_config = match model {
-                    TreeModelChoice::BlackDermanToy { sigma } => ShortRateTreeConfig::bdt(
-                        self.lognormal_steps(&tree_bond, as_of, time_to_maturity)?,
-                        sigma,
-                    ),
+                    TreeModelChoice::BlackDermanToy { sigma } => {
+                        ShortRateTreeConfig::bdt(exact_steps, sigma)
+                    }
                     TreeModelChoice::BlackKarasinski { sigma, kappa } => {
-                        ShortRateTreeConfig::black_karasinski(
-                            self.lognormal_steps(&tree_bond, as_of, time_to_maturity)?,
-                            sigma,
-                            kappa,
-                        )
+                        ShortRateTreeConfig::black_karasinski(exact_steps, sigma, kappa)
                     }
                     TreeModelChoice::HullWhite { .. } => {
                         return Err(Error::Internal("Hull-White requires an event grid".into()));
@@ -546,12 +638,15 @@ impl TreePricer {
                 };
                 let mut tree =
                     ShortRateTree::new(tree_config.with_compounding(self.config.tree_compounding));
-                tree.calibrate(&calibration_curve, time_to_maturity)?;
-                let valuator = BondValuator::new_with_time_steps(
+                tree.calibrate(&calibration_curve, horizon_time)?;
+                let valuator = BondValuator::new_with_prepared_schedule(
                     tree_bond.into_owned(),
                     market_context,
                     as_of,
                     tree.time_grid().to_vec(),
+                    DayCount::Act365F,
+                    &schedule,
+                    prepared_schedule,
                 )?;
                 PreparedTree::ShortRate { tree, valuator }
             }
@@ -728,10 +823,18 @@ mod tests {
                     .with_hw1f_mean_reversion(0.03),
             )
             .attributes(Attributes::new())
+            .settlement_convention(crate::bond::BondSettlementConvention {
+                settlement_days: 0,
+                settlement_calendar_id: Some("weekends_only".into()),
+                ex_coupon_days: 0,
+                ex_coupon_after_record: false,
+                ex_coupon_calendar_id: None,
+            })
             .build()
             .expect("rolled-maturity test bond");
         bullet.instrument_pricing_overrides.model_config.tree_model =
             Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
+        bullet.instrument_pricing_overrides.model_config.tree_steps = Some(100);
         bullet
             .instrument_pricing_overrides
             .model_config
@@ -818,14 +921,34 @@ mod tests {
             .price_at_oas(&quoted, &market, as_of, 125.0)
             .expect("rolled dirty price");
         assert!((dirty - 104.97555079214155).abs() < 1e-10, "{dirty}");
+
+        // Under VALUATIONS-BONDS-02 §1, T+0 settlement on Saturday 2025-03-01
+        // rolls ModifiedFollowing to Monday 2025-03-03 (the payment date).
+        // Invert OAS on Friday 2025-02-28 (a business day with T+0 settlement
+        // strictly before the rolled Monday payment).
+        let friday = time::macros::date!(2025 - 02 - 28);
+        let friday_discount = DiscountCurve::builder("USD-OIS")
+            .base_date(friday)
+            .knots([(0.0, 1.0), (1.0, 0.970_445_533_548_508_2)])
+            .interp(InterpStyle::LogLinear)
+            .day_count(finstack_quant_core::dates::DayCount::Act365F)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .expect("friday discount curve");
+        let friday_market = MarketContext::new()
+            .insert(friday_discount)
+            .expect("insert friday curve");
+        let friday_dirty = pricer
+            .price_at_oas(&quoted, &friday_market, friday, 125.0)
+            .expect("friday rolled dirty price");
         quoted
             .instrument_pricing_overrides
             .market_quotes
-            .quoted_clean_price_pct = Some(99.97555079214155);
+            .quoted_dirty_price_currency = Some(friday_dirty);
         let implied = finstack_quant_valuations_core::instruments::Instrument::price_with_metrics(
             &quoted,
-            &market,
-            as_of,
+            &friday_market,
+            friday,
             &[finstack_quant_valuations_core::metrics::MetricId::Oas],
             finstack_quant_valuations_core::instruments::PricingOptions::default()
                 .with_model(finstack_quant_valuations_core::pricer::ModelKey::Tree),

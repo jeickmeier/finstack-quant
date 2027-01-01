@@ -195,11 +195,11 @@ fn test_bond_serde_allows_missing_issue_date_with_custom_cashflows() {
             .notional(__notional)
             .issue_date(__issue)
             .maturity(__maturity)
-            .cashflow_spec(__spec)
+            .cashflow_spec(crate::bond::CashflowSpec::custom_with_conventions(__schedule, __spec.try_schedule().cloned().expect("schedule")))
             .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
             .discount_curve_id("USD-OIS".into())
             .instrument_pricing_overrides(__overrides)
-            .custom_cashflows_opt(Some(__schedule))
+
             .build()
     })
 }
@@ -211,9 +211,13 @@ fn test_bond_serde_allows_missing_issue_date_with_custom_cashflows() {
         .expect("Bond should serialize to an object");
     obj.remove("issue_date");
 
-    let restored: Bond = serde_json::from_value(value).expect("deserialize");
-    assert_eq!(restored.issue_date, issue);
-    assert!(restored.issue_date < restored.maturity);
+    // VALUATIONS-BONDS-01 §1: `issue_date` is strictly required even with custom cashflows (no inference).
+    let err = serde_json::from_value::<Bond>(value)
+        .expect_err("missing issue_date must be rejected even with custom cashflows");
+    assert!(
+        err.to_string().contains("missing field `issue_date`"),
+        "unexpected error: {err}"
+    );
 }
 
 #[test]
@@ -226,7 +230,7 @@ fn test_bond_serde_rejects_missing_issue_date_without_custom_cashflows() {
     obj.remove("issue_date");
     let err = serde_json::from_value::<Bond>(value).expect_err("expected error");
     assert!(
-        err.to_string().contains("Bond requires `issue_date`"),
+        err.to_string().contains("missing field `issue_date`"),
         "unexpected error: {}",
         err
     );
@@ -249,7 +253,7 @@ fn test_bond_serde_rejects_missing_issue_date_even_with_clean_price() {
     );
     let err = serde_json::from_value::<Bond>(value).expect_err("expected error");
     assert!(
-        err.to_string().contains("Bond requires `issue_date`"),
+        err.to_string().contains("missing field `issue_date`"),
         "unexpected error: {}",
         err
     );
@@ -333,11 +337,11 @@ fn test_bond_custom_cashflows_serde_roundtrip() {
             .notional(__notional)
             .issue_date(__issue)
             .maturity(__maturity)
-            .cashflow_spec(__spec)
+            .cashflow_spec(crate::bond::CashflowSpec::custom_with_conventions(__schedule, __spec.try_schedule().cloned().expect("schedule")))
             .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
             .discount_curve_id("USD-OIS".into())
             .instrument_pricing_overrides(__overrides)
-            .custom_cashflows_opt(Some(__schedule))
+
             .build()
     })
 }
@@ -346,11 +350,10 @@ fn test_bond_custom_cashflows_serde_roundtrip() {
     let json = serde_json::to_string(&bond).expect("serialize");
     let restored: Bond = serde_json::from_str(&json).expect("deserialize");
 
-    assert!(restored.custom_cashflows.is_some());
+    assert!(restored.has_custom_cashflows());
     assert_eq!(
         restored
-            .custom_cashflows
-            .as_ref()
+            .custom_schedule()
             .expect("should have custom cashflows")
             .get_flows()
             .len(),
@@ -457,6 +460,12 @@ fn bond_price_merton_mc_api() {
         })
     }
     .expect("valid corporate bond");
+    let mut bond = bond;
+    bond.instrument_pricing_overrides.model_config.mc_paths = Some(5_000);
+    bond.instrument_pricing_overrides.model_config.mc_antithetic = Some(true);
+    bond.instrument_pricing_overrides
+        .model_config
+        .mc_seed_scenario = Some("base".to_string());
     let merton = MertonModel::new(
         200.0,
         0.25,
@@ -467,7 +476,7 @@ fn bond_price_merton_mc_api() {
         finstack_quant_models::credit::AssetDynamics::GeometricBrownian,
     )
     .expect("valid");
-    let config = MertonMcConfig::new(merton, 0.40).expect("0.40 recovery should be valid");
+    let config = MertonMcConfig::new(merton, 0.40, 12).expect("0.40 recovery should be valid");
     let result = bond
         .price_merton_mc(&config, 0.04, time::macros::date!(2024 - 01 - 15), None)
         .expect("ok");
@@ -478,9 +487,9 @@ fn bond_price_merton_mc_api() {
     assert_eq!(result.num_paths, 5_000);
     assert_eq!(result.num_simulated_paths, 10_000);
     assert!(
-        (result.clean_price_pct - 101.011_144_397_923_25).abs() < 0.693,
+        (result.dirty_price_pct - 101.011_144_397_923_25).abs() < 0.693,
         "clean price per 100 was {}",
-        result.clean_price_pct
+        result.dirty_price_pct
     );
 }
 
@@ -519,6 +528,12 @@ fn bond_price_merton_mc_rejects_amortizing() {
         .attributes(Attributes::new())
         .build()
         .expect("bond builds");
+    let mut bond = bond;
+    bond.instrument_pricing_overrides.model_config.mc_paths = Some(64);
+    bond.instrument_pricing_overrides.model_config.mc_antithetic = Some(true);
+    bond.instrument_pricing_overrides
+        .model_config
+        .mc_seed_scenario = Some("amort_merton".to_string());
 
     let merton = MertonModel::new(
         200.0,
@@ -530,7 +545,7 @@ fn bond_price_merton_mc_rejects_amortizing() {
         finstack_quant_models::credit::AssetDynamics::GeometricBrownian,
     )
     .expect("valid");
-    let config = MertonMcConfig::new(merton, 0.40).expect("0.40 recovery should be valid");
+    let config = MertonMcConfig::new(merton, 0.40, 12).expect("0.40 recovery should be valid");
     let err = bond
         .price_merton_mc(&config, 0.04, issue, None)
         .expect_err("amortizing bonds must be rejected by Merton MC");
@@ -907,6 +922,14 @@ fn bond_stepup_merton_mc_uses_stepped_coupon_rates() {
         .attributes(Attributes::new())
         .build()
         .expect("stepup bond builds");
+    let mut const_bond = const_bond;
+    let mut stepup_bond = stepup_bond;
+    for b in [&mut const_bond, &mut stepup_bond] {
+        b.instrument_pricing_overrides.model_config.mc_paths = Some(64);
+        b.instrument_pricing_overrides.model_config.mc_antithetic = Some(true);
+        b.instrument_pricing_overrides.model_config.mc_seed_scenario =
+            Some("stepup_merton".to_string());
+    }
 
     let merton = MertonModel::new(
         500.0,
@@ -918,7 +941,7 @@ fn bond_stepup_merton_mc_uses_stepped_coupon_rates() {
         finstack_quant_models::credit::AssetDynamics::GeometricBrownian,
     )
     .expect("valid");
-    let config = MertonMcConfig::new(merton, 0.40).expect("valid recovery");
+    let config = MertonMcConfig::new(merton, 0.40, 12).expect("valid recovery");
     let const_res = const_bond
         .price_merton_mc(&config, 0.04, issue, None)
         .expect("const merton mc");
@@ -930,14 +953,14 @@ fn bond_stepup_merton_mc_uses_stepped_coupon_rates() {
     // 3, 8, 8, 8, 8. Terminal default probability is below 9e-59, so the
     // tolerance only needs to cover floating-point rounding.
     assert!(
-        (const_res.clean_price_pct - 95.188_073_285_331_44).abs() < 1e-9,
+        (const_res.dirty_price_pct - 95.188_073_285_331_44).abs() < 1e-9,
         "constant coupon price was {}",
-        const_res.clean_price_pct
+        const_res.dirty_price_pct
     );
     assert!(
-        (step_res.clean_price_pct - 112.590_742_552_449_6).abs() < 1e-9,
+        (step_res.dirty_price_pct - 112.590_742_552_449_6).abs() < 1e-9,
         "step-up price was {}",
-        step_res.clean_price_pct
+        step_res.dirty_price_pct
     );
 }
 

@@ -192,7 +192,7 @@ fn bond_accepts_default_waterfall_and_rejects_explicit_sweep() {
             .discount_curve_id(finstack_quant_core::types::CurveId::new("USD-OIS"))
             .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -399,7 +399,7 @@ fn pik_elections_may_only_name_term_loans() {
             .discount_curve_id(finstack_quant_core::types::CurveId::new("USD-OIS"))
             .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),

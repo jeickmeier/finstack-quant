@@ -61,7 +61,7 @@ fn icma_ytm_is_invariant_to_weekend_payment_roll() {
                 .discount_curve_id("USD-OIS".into())
                 .settlement_convention(crate::bond::BondSettlementConvention {
                     settlement_days: 1,
-                    settlement_calendar_id: None,
+                    settlement_calendar_id: Some("usny".into()),
                     ex_coupon_days: 0,
                     ex_coupon_after_record: false,
                     ex_coupon_calendar_id: Some("usny".into()),
@@ -153,7 +153,7 @@ fn street_slots_preserve_payment_order_and_duplicate_cash_at_one_maturity() {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(crate::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -245,7 +245,7 @@ fn street_slots_share_one_maturity_clock_across_yield_and_risk() {
                 .discount_curve_id("USD-OIS".into())
                 .settlement_convention(crate::bond::BondSettlementConvention {
                     settlement_days: 1,
-                    settlement_calendar_id: None,
+                    settlement_calendar_id: Some("usny".into()),
                     ex_coupon_days: 0,
                     ex_coupon_after_record: false,
                     ex_coupon_calendar_id: Some("usny".into()),
@@ -367,7 +367,7 @@ fn street_yield_uses_simple_discounting_in_the_final_contractual_period() {
                 .discount_curve_id("USD-OIS".into())
                 .settlement_convention(crate::bond::BondSettlementConvention {
                     settlement_days: 1,
-                    settlement_calendar_id: None,
+                    settlement_calendar_id: Some("usny".into()),
                     ex_coupon_days: 0,
                     ex_coupon_after_record: false,
                     ex_coupon_calendar_id: Some("usny".into()),
@@ -386,23 +386,22 @@ fn street_yield_uses_simple_discounting_in_the_final_contractual_period() {
 }
 
 #[test]
-fn time_based_moosmuller_counts_whole_periods_after_the_first() {
-    let (ytm, w) = (0.04, 0.125);
-    // Moosmüller 4% simple for one eighth of a year, then 2% each half year.
-    let simple = 0.9950248756218907;
-    let df = |t: f64| {
-        df_from_yield(
-            ytm,
+fn time_based_moosmuller_rejects_context_free_df_from_yield() {
+    // VALUATIONS-BONDS-10 §5: context-free fractional-time Moosmüller fallback
+    // is retired; callers must use dated-schedule `price_from_moosmuller_ytm`.
+    for t in [0.125, 1.125] {
+        let err = df_from_yield(
+            0.04,
             t,
             YieldCompounding::Moosmuller,
             finstack_quant_core::dates::Tenor::semi_annual(),
         )
-        .expect("df")
-    };
-    // Inside the first period only simple interest applies.
-    assert_eq!(df(w), simple);
-    // Two whole semi-annual periods after the first.
-    assert_eq!(df(1.125), 0.9563868470029706);
+        .expect_err("context-free Moosmuller df_from_yield must be rejected");
+        assert!(
+            err.to_string().contains("price_from_moosmuller_ytm"),
+            "{err}"
+        );
+    }
 }
 
 #[test]
@@ -542,7 +541,7 @@ fn make_whole_redemption_uses_reference_value_above_fixed_floor() {
                 .discount_curve_id("USD-OIS".into())
                 .settlement_convention(crate::bond::BondSettlementConvention {
                     settlement_days: 1,
-                    settlement_calendar_id: None,
+                    settlement_calendar_id: Some("usny".into()),
                     ex_coupon_days: 0,
                     ex_coupon_after_record: false,
                     ex_coupon_calendar_id: Some("usny".into()),
@@ -659,7 +658,7 @@ fn quoted_workout_uses_make_whole_redemption_when_selecting_ytw_path() {
                 .discount_curve_id("USD-OIS".into())
                 .settlement_convention(crate::bond::BondSettlementConvention {
                     settlement_days: 1,
-                    settlement_calendar_id: None,
+                    settlement_calendar_id: Some("usny".into()),
                     ex_coupon_days: 0,
                     ex_coupon_after_record: false,
                     ex_coupon_calendar_id: Some("usny".into()),
@@ -824,7 +823,7 @@ fn price_from_ytw_matches_ytm_for_bullet_with_rolled_final_payment() {
                 .discount_curve_id("USD-OIS".into())
                 .settlement_convention(crate::bond::BondSettlementConvention {
                     settlement_days: 1,
-                    settlement_calendar_id: None,
+                    settlement_calendar_id: Some("usny".into()),
                     ex_coupon_days: 0,
                     ex_coupon_after_record: false,
                     ex_coupon_calendar_id: Some("usny".into()),
@@ -895,7 +894,7 @@ fn same_day_coupon_precedes_exercise_in_ytw_price_and_round_trip() {
                 .discount_curve_id("USD-OIS".into())
                 .settlement_convention(crate::bond::BondSettlementConvention {
                     settlement_days: 1,
-                    settlement_calendar_id: None,
+                    settlement_calendar_id: Some("usny".into()),
                     ex_coupon_days: 0,
                     ex_coupon_after_record: false,
                     ex_coupon_calendar_id: Some("usny".into()),
@@ -1004,7 +1003,7 @@ fn price_from_ytw_lowers_return_floor_only_bond_into_workout_paths() {
                 .discount_curve_id("USD-OIS".into())
                 .settlement_convention(crate::bond::BondSettlementConvention {
                     settlement_days: 1,
-                    settlement_calendar_id: None,
+                    settlement_calendar_id: Some("usny".into()),
                     ex_coupon_days: 0,
                     ex_coupon_after_record: false,
                     ex_coupon_calendar_id: Some("usny".into()),
@@ -1013,14 +1012,17 @@ fn price_from_ytw_lowers_return_floor_only_bond_into_workout_paths() {
         })
     }
     .expect("bond");
-    let mut floored = bullet
-        .clone()
-        .with_return_floor(
-            ReturnFloorSpec::moic(0.50).window(ProtectionWindow::Between {
-                start: exercise_date,
-                end: exercise_date.next_day().expect("following date"),
-            }),
-        );
+    let mut floored = bullet.clone().with_return_floor(
+        ReturnFloorSpec::moic(
+            0.50,
+            crate::bond::IssuePrice::Par,
+            crate::bond::ProtectionWindow::Full,
+        )
+        .window(ProtectionWindow::Between {
+            start: exercise_date,
+            end: exercise_date.next_day().expect("following date"),
+        }),
+    );
     // Attach separately authorized contractual call matching the test window
     // (VALUATIONS-BONDS-05).
     floored.call_put = Some(CallPutSchedule {

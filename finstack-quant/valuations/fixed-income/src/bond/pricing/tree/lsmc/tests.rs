@@ -660,7 +660,8 @@ fn term_icma_long_stub_replays_its_original_nominal_grid() {
     )
     .expect("floating specification");
     bond.cashflow_spec
-        .schedule_mut()
+        .try_schedule_mut()
+        .expect("floating schedule")
         .update(|input| input.stub = finstack_quant_core::dates::StubKind::LongBack)
         .unwrap();
     let template = replay_template(&tree, &bond, &market, as_of).expect("long stub replay");
@@ -717,7 +718,9 @@ fn term_act365l_preserves_the_parent_denominator_and_rejects_segment_replay() {
         },
     );
     let period = build_single_period(BuildPeriodsParams::from_schedule(
-        bond.cashflow_spec.schedule(),
+        bond.cashflow_spec
+            .try_schedule()
+            .expect("floating schedule"),
         as_of,
         maturity,
         None,
@@ -1123,7 +1126,7 @@ fn record_015_authored_par_installment_before_premium_redemption_stays_static() 
     .with_principal(Money::from((-80_i64, Currency::USD)), end)
     .build()
     .unwrap();
-    bond.custom_cashflows = Some(
+    bond.cashflow_spec = CashflowSpec::custom(
         finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
             vec![installment, redemption],
             Some(finstack_quant_cashflows::builder::Opening {
@@ -1343,7 +1346,7 @@ fn antithetic_budget_counts_independent_estimators() {
 #[test]
 fn default_daily_training_budget_is_time_blocked_without_path_truncation() {
     let template = daily_replay_inputs(3_650, 10.0, true);
-    let physical_paths = simulated_path_count(DEFAULT_BOND_LSMC_PATHS, true).expect("count");
+    let physical_paths = simulated_path_count(20_000, true).expect("count");
     // ⌈√3650⌉ = 61 decisions per block.
     let block_len = training_block_len(3_650);
     let boundaries = training_boundaries(&template, physical_paths).expect("boundaries");
@@ -2098,7 +2101,7 @@ fn option_bearing_custom_cashflows_are_rejected_before_replay() {
         }],
         puts: Vec::new(),
     });
-    bond.custom_cashflows = Some(
+    bond.cashflow_spec = CashflowSpec::custom(
         bond.full_cashflow_schedule(&market, as_of)
             .expect("canonical schedule"),
     );
@@ -2447,7 +2450,7 @@ fn same_day_terminal_claim_has_no_next_day_credit_or_rate_exposure() {
 fn few_exercise_dates_train_in_one_block_without_a_checkpoint_pass() {
     let mut template = daily_replay_inputs(1_000, 2.73972602739726, false);
     template.decision_steps = vec![0, 400, 700, 1_000];
-    let physical_paths = simulated_path_count(DEFAULT_BOND_LSMC_PATHS, true).expect("count");
+    let physical_paths = simulated_path_count(20_000, true).expect("count");
     assert_eq!(
         training_boundaries(&template, physical_paths).expect("boundaries"),
         vec![0, 3]

@@ -59,6 +59,15 @@ fn unadjusted_fixed(
         .cashflow_spec(spec)
         .quote_compounding(compounding)
         .discount_curve_id("USD-OIS".into())
+        .settlement_convention(
+            finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+                settlement_days: 0,
+                settlement_calendar_id: Some("weekends_only".into()),
+                ex_coupon_days: 0,
+                ex_coupon_after_record: false,
+                ex_coupon_calendar_id: None,
+            },
+        )
         .build()
         .expect("bond")
 }
@@ -88,6 +97,13 @@ fn lsmc_rolled_maturity_does_not_double_count_recovery_par() {
         .cashflow_spec(spec)
         .quote_compounding(Compounding::Continuous)
         .discount_curve_id("USD-OIS".into())
+        .settlement_convention(
+            finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+                settlement_days: 0,
+                settlement_calendar_id: Some("weekends_only".into()),
+                ..Default::default()
+            },
+        )
         .build()
         .expect("bond");
     bond.credit_curve_id = Some(CurveId::new("USD-HZD"));
@@ -312,7 +328,12 @@ fn return_floor_and_make_whole_put_validation() {
     assert!(bond.validate().is_err(), "make_whole on put must error");
 
     // One-day Between window is valid (Rec 05 §1).
-    let one_day_floor = ReturnFloorSpec::moic(1.10).window(ProtectionWindow::Between {
+    let one_day_floor = ReturnFloorSpec::moic(
+        1.10,
+        finstack_quant_valuations_fixed_income::bond::IssuePrice::Par,
+        finstack_quant_valuations_fixed_income::bond::ProtectionWindow::Full,
+    )
+    .window(ProtectionWindow::Between {
         start: mid,
         end: mid,
     });
@@ -363,7 +384,7 @@ fn merton_direct_rejects_calibration_and_double_zero_bracket() {
         AssetDynamics::GeometricBrownian,
     )
     .expect("merton");
-    let mut cfg = MertonMcConfig::new(merton, 0.4).expect("cfg");
+    let mut cfg = MertonMcConfig::new(merton, 0.4, 12).expect("cfg");
     cfg.steps_per_year = 4;
     cfg.calibration = Some(MertonMcCalibrationSpec {
         target: BondQuoteInput::CleanPricePct(95.0),
@@ -390,6 +411,12 @@ fn merton_direct_rejects_calibration_and_double_zero_bracket() {
         Tenor::annual(),
         Compounding::Continuous,
     );
+    let mut zcb = zcb;
+    zcb.instrument_pricing_overrides.model_config.mc_paths = Some(64);
+    zcb.instrument_pricing_overrides.model_config.mc_antithetic = Some(true);
+    zcb.instrument_pricing_overrides
+        .model_config
+        .mc_seed_scenario = Some("wave7_merton_zcb".to_string());
     let rf_pv = 100.0;
     let market = MarketContext::new()
         .insert(DiscountCurve::flat("USD-OIS", as_of, 0.0, DayCount::Act365F).expect("disc"))
@@ -416,7 +443,7 @@ fn merton_direct_rejects_calibration_and_double_zero_bracket() {
 #[test]
 fn bond_quote_asw_par_round_trips() {
     let as_of = date!(2025 - 01 - 01);
-    let bond = unadjusted_fixed(
+    let mut bond = unadjusted_fixed(
         "ASW-PAR-RT",
         1_000.0,
         0.05,
@@ -425,9 +452,24 @@ fn bond_quote_asw_par_round_trips() {
         Tenor::semi_annual(),
         Compounding::Periodic(std::num::NonZeroU32::new(2).expect("2")),
     );
+    bond.instrument_pricing_overrides
+        .model_config
+        .asw_forward_curve_id = Some(CurveId::new("USD-SOFR-3M"));
+    bond.instrument_pricing_overrides.model_config.asw_index_id =
+        Some(finstack_quant_core::types::IndexId::new("USD-SOFR-3M"));
     let market = MarketContext::new()
         .insert(DiscountCurve::flat("USD-OIS", as_of, 0.04, DayCount::Act365F).expect("disc"))
-        .expect("insert disc");
+        .expect("insert disc")
+        .insert(
+            finstack_quant_core::market_data::term_structures::ForwardCurve::flat(
+                "USD-SOFR-3M",
+                as_of,
+                0.042,
+                DayCount::Act365F,
+            )
+            .expect("fwd"),
+        )
+        .expect("insert fwd");
     let target_par_spread = 0.0125;
     let quotes =
         finstack_quant_valuations_fixed_income::bond::pricing::quote_conversions::compute_quotes(
@@ -460,7 +502,7 @@ fn return_floor_serde_requires_explicit_issue_price_and_window() {
 #[test]
 fn merton_zero_default_stats_are_none() {
     let as_of = date!(2025 - 01 - 01);
-    let zcb = unadjusted_fixed(
+    let mut zcb = unadjusted_fixed(
         "MERTON-NO-DEF",
         100.0,
         0.0,
@@ -469,6 +511,11 @@ fn merton_zero_default_stats_are_none() {
         Tenor::annual(),
         Compounding::Continuous,
     );
+    zcb.instrument_pricing_overrides.model_config.mc_paths = Some(64);
+    zcb.instrument_pricing_overrides.model_config.mc_antithetic = Some(true);
+    zcb.instrument_pricing_overrides
+        .model_config
+        .mc_seed_scenario = Some("wave7_merton_no_def".to_string());
     let merton = MertonModel::new(
         1_000.0,
         0.05,
@@ -479,7 +526,7 @@ fn merton_zero_default_stats_are_none() {
         AssetDynamics::GeometricBrownian,
     )
     .expect("merton");
-    let cfg = MertonMcConfig::new(merton, 0.4).expect("cfg");
+    let cfg = MertonMcConfig::new(merton, 0.4, 12).expect("cfg");
     let res = zcb
         .price_merton_mc(&cfg, 0.0, as_of, None)
         .expect("merton zero default");
@@ -557,6 +604,8 @@ fn rates_credit_paired_option_value_enforces_student_t_ci() {
         .with_hw1f_sigma(0.01)
         .with_hazard_sigma(0.0)
         .with_mc_paths(32);
+    overrides.model_config.mc_antithetic = Some(true);
+    overrides.model_config.mc_seed_scenario = Some("wave7_rc_paired".to_string());
     overrides.model_config.hw1f_mean_reversion = Some(0.03);
     overrides.model_config.hazard_mean_reversion = Some(0.03);
     bond.instrument_pricing_overrides = overrides;
@@ -624,6 +673,13 @@ fn moosmuller_regular_actual_periods_above_nominal_do_not_wrap() {
         )
         .quote_compounding(Compounding::SEMI_ANNUAL)
         .discount_curve_id("USD-OIS".into())
+        .settlement_convention(
+            finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+                settlement_days: 0,
+                settlement_calendar_id: Some("weekends_only".into()),
+                ..Default::default()
+            },
+        )
         .build()
         .expect("bond_184");
     let p_184 = price_from_moosmuller_ytm(
@@ -649,6 +705,13 @@ fn moosmuller_regular_actual_periods_above_nominal_do_not_wrap() {
         .cashflow_spec(CashflowSpec::fixed(0.0, Tenor::annual(), DayCount::Act365F).expect("spec"))
         .quote_compounding(Compounding::ANNUAL)
         .discount_curve_id("USD-OIS".into())
+        .settlement_convention(
+            finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+                settlement_days: 0,
+                settlement_calendar_id: Some("weekends_only".into()),
+                ..Default::default()
+            },
+        )
         .build()
         .expect("bond_366");
     let p_366 = price_from_moosmuller_ytm(
@@ -676,6 +739,13 @@ fn moosmuller_regular_actual_periods_above_nominal_do_not_wrap() {
         )
         .quote_compounding(Compounding::SEMI_ANNUAL)
         .discount_curve_id("USD-OIS".into())
+        .settlement_convention(
+            finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+                settlement_days: 0,
+                settlement_calendar_id: Some("weekends_only".into()),
+                ..Default::default()
+            },
+        )
         .build()
         .expect("bond_181");
     let p_181 = price_from_moosmuller_ytm(
@@ -716,7 +786,7 @@ fn moosmuller_uk_gilt_7bd_ex_coupon_detached_matches_60digit_python_decimal() {
         .discount_curve_id("GBP-OIS".into())
         .settlement_convention(BondSettlementConvention {
             settlement_days: 0,
-            settlement_calendar_id: None,
+            settlement_calendar_id: Some("weekends_only".into()),
             ex_coupon_days: 7,
             ex_coupon_after_record: true,
             ex_coupon_calendar_id: Some("weekends_only".into()),
@@ -794,6 +864,13 @@ fn direct_z_spread_breakeven_rejects_callable_plain_rate_bond() {
             }],
             puts: vec![],
         })
+        .settlement_convention(
+            finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+                settlement_days: 0,
+                settlement_calendar_id: Some("weekends_only".into()),
+                ..Default::default()
+            },
+        )
         .build()
         .expect("callable");
     let mut overrides = InstrumentPricingOverrides::default()
@@ -853,6 +930,13 @@ fn embedded_option_vega_zero_vol_boundary_enforces_ci_and_publishes_diagnostics(
             }],
             puts: vec![],
         })
+        .settlement_convention(
+            finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+                settlement_days: 0,
+                settlement_calendar_id: Some("weekends_only".into()),
+                ..Default::default()
+            },
+        )
         .build()
         .expect("bond");
     let mut overrides = InstrumentPricingOverrides::default()
@@ -860,6 +944,8 @@ fn embedded_option_vega_zero_vol_boundary_enforces_ci_and_publishes_diagnostics(
         .with_hw1f_sigma(0.0)
         .with_hazard_sigma(0.0)
         .with_mc_paths(64);
+    overrides.model_config.mc_antithetic = Some(true);
+    overrides.model_config.mc_seed_scenario = Some("wave7_rc_vega".to_string());
     overrides.model_config.hazard_mean_reversion = Some(0.0);
     bond.instrument_pricing_overrides = overrides;
 
@@ -993,11 +1079,17 @@ fn early_principal_settlement_recovery_matches_60digit_python_decimal() {
         .notional(Money::from((100_i64, ccy)))
         .issue_date(as_of)
         .maturity(maturity)
-        .cashflow_spec(CashflowSpec::fixed(0.0, Tenor::annual(), DayCount::Act365F).expect("spec"))
+        .cashflow_spec(CashflowSpec::custom(schedule))
         .quote_compounding(Compounding::Continuous)
-        .custom_cashflows(schedule)
         .discount_curve_id("USD-OIS".into())
         .credit_curve_id("CORP-HZD".into())
+        .settlement_convention(
+            finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+                settlement_days: 0,
+                settlement_calendar_id: Some("weekends_only".into()),
+                ..Default::default()
+            },
+        )
         .build()
         .expect("bond");
     let mut overrides = InstrumentPricingOverrides::default()
@@ -1085,9 +1177,11 @@ fn merton_calibration_independent_cash_validation_diagnostics_and_ci_gate() {
         bracket: Some((0.05, 1.0)),
         seed: Some(77_777),
     };
-    let cfg = MertonMcConfig::new(merton, 0.40)
+    let cfg = MertonMcConfig::new(merton, 0.40, 12)
         .expect("cfg")
-        .calibration(cal_spec);
+        .calibration(cal_spec)
+        .calibration_validation_tolerance_pv(5.0)
+        .expect("valid validation tolerance");
     let mut bond = Bond::builder()
         .id("MERTON-IND-VAL".into())
         .notional(Money::from((1_000_i64, Currency::USD)))
@@ -1098,10 +1192,21 @@ fn merton_calibration_independent_cash_validation_diagnostics_and_ci_gate() {
         )
         .quote_compounding(Compounding::SEMI_ANNUAL)
         .discount_curve_id("USD-OIS".into())
+        .settlement_convention(
+            finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+                settlement_days: 0,
+                settlement_calendar_id: Some("weekends_only".into()),
+                ..Default::default()
+            },
+        )
         .build()
         .expect("bond")
         .with_merton_mc_config(cfg);
     bond.instrument_pricing_overrides.model_config.mc_paths = Some(1_000);
+    bond.instrument_pricing_overrides.model_config.mc_antithetic = Some(true);
+    bond.instrument_pricing_overrides
+        .model_config
+        .mc_seed_scenario = Some("wave7_merton_val".to_string());
 
     // Non-flat curved discount curve so discount-basis parity across trial,
     // validation, and contractual pricing is exercised.
@@ -1175,6 +1280,7 @@ fn merton_calibration_independent_cash_validation_diagnostics_and_ci_gate() {
         )
         .expect("merton"),
         0.40,
+        12,
     )
     .expect("cfg")
     .pik_schedule(
@@ -1190,7 +1296,9 @@ fn merton_calibration_independent_cash_validation_diagnostics_and_ci_gate() {
         tolerance_pv: 0.50,
         bracket: Some((0.05, 1.0)),
         seed: Some(88_888),
-    });
+    })
+    .calibration_validation_tolerance_pv(25.0)
+    .expect("valid validation tolerance");
     let mut pik_bond = Bond::builder()
         .id("MERTON-IND-VAL-PIK".into())
         .notional(Money::from((1_000_i64, Currency::USD)))
@@ -1201,10 +1309,25 @@ fn merton_calibration_independent_cash_validation_diagnostics_and_ci_gate() {
         )
         .quote_compounding(Compounding::SEMI_ANNUAL)
         .discount_curve_id("USD-OIS".into())
+        .settlement_convention(
+            finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+                settlement_days: 0,
+                settlement_calendar_id: Some("weekends_only".into()),
+                ..Default::default()
+            },
+        )
         .build()
         .expect("pik bond")
         .with_merton_mc_config(pik_cfg);
     pik_bond.instrument_pricing_overrides.model_config.mc_paths = Some(1_000);
+    pik_bond
+        .instrument_pricing_overrides
+        .model_config
+        .mc_antithetic = Some(true);
+    pik_bond
+        .instrument_pricing_overrides
+        .model_config
+        .mc_seed_scenario = Some("wave7_merton_pik".to_string());
     let pik_priced = pik_bond
         .price_with_metrics(
             &market,
@@ -1294,12 +1417,16 @@ fn moosmuller_rejects_off_grid_custom_and_stub_schedules() {
         .notional(Money::from((100_i64, Currency::USD)))
         .issue_date(as_of)
         .maturity(maturity)
-        .cashflow_spec(
-            CashflowSpec::fixed(0.04, Tenor::semi_annual(), DayCount::Act365F).expect("spec"),
-        )
+        .cashflow_spec(CashflowSpec::custom(off_grid_sched))
         .quote_compounding(Compounding::SEMI_ANNUAL)
-        .custom_cashflows(off_grid_sched)
         .discount_curve_id("USD-OIS".into())
+        .settlement_convention(
+            finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+                settlement_days: 0,
+                settlement_calendar_id: Some("weekends_only".into()),
+                ..Default::default()
+            },
+        )
         .build()
         .expect("off-grid bond");
     off_grid_bond.instrument_pricing_overrides =
@@ -1348,6 +1475,13 @@ fn moosmuller_rejects_off_grid_custom_and_stub_schedules() {
         }))
         .quote_compounding(Compounding::SEMI_ANNUAL)
         .discount_curve_id("USD-OIS".into())
+        .settlement_convention(
+            finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+                settlement_days: 0,
+                settlement_calendar_id: Some("weekends_only".into()),
+                ..Default::default()
+            },
+        )
         .build()
         .expect("long front bond");
     assert!(
@@ -1397,6 +1531,13 @@ fn bond_admits_negative_cash_coupon_rates_and_rejects_negative_pik_rates() {
         }))
         .quote_compounding(Compounding::ANNUAL)
         .discount_curve_id("EUR-OIS".into())
+        .settlement_convention(
+            finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+                settlement_days: 0,
+                settlement_calendar_id: Some("weekends_only".into()),
+                ..Default::default()
+            },
+        )
         .build();
     assert!(neg_cash.is_ok(), "negative cash coupon must be admitted");
 
@@ -1412,6 +1553,13 @@ fn bond_admits_negative_cash_coupon_rates_and_rejects_negative_pik_rates() {
         }))
         .quote_compounding(Compounding::ANNUAL)
         .discount_curve_id("EUR-OIS".into())
+        .settlement_convention(
+            finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+                settlement_days: 0,
+                settlement_calendar_id: Some("weekends_only".into()),
+                ..Default::default()
+            },
+        )
         .build();
     assert!(neg_pik.is_err(), "negative PIK coupon must be rejected");
 }

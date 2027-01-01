@@ -51,6 +51,15 @@ fn bund_style_bond(
             std::num::NonZeroU32::MIN,
         ))
         .discount_curve_id("EUR-BUND".into())
+        .settlement_convention(
+            finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+                settlement_days: 0,
+                settlement_calendar_id: Some("weekends_only".into()),
+                ex_coupon_days: 0,
+                ex_coupon_after_record: false,
+                ex_coupon_calendar_id: None,
+            },
+        )
         .build()
         .expect("Bund-style bullet")
 }
@@ -170,7 +179,10 @@ fn german_bund_convention_still_uses_street_ytm() {
                             | finstack_quant_valuations_fixed_income::BondConvention::UsAgency => {
                                 Some("ficc_gsd".into())
                             }
-                            _ => None,
+                            _ => __conv
+                                .calendar_id()
+                                .map(Into::into)
+                                .or_else(|| Some("weekends_only".into())),
                         },
                         ex_coupon_days: __conv.ex_coupon_days().unwrap_or(0),
                         ex_coupon_after_record: __conv
@@ -229,15 +241,15 @@ fn moosmuller_inverts_fixed_clean_quote() {
 }
 
 #[test]
-fn df_from_yield_moosmuller_matches_street_on_period_boundary() {
+fn df_from_yield_moosmuller_is_rejected_without_dated_schedule_anchor() {
     let frequency = Tenor::annual();
     let ytm = 0.04;
     for t in [1.0, 2.0, 3.0] {
-        let street = df_from_yield(ytm, t, YieldCompounding::Street, frequency).unwrap();
-        let moo = df_from_yield(ytm, t, YieldCompounding::Moosmuller, frequency).unwrap();
+        let err = df_from_yield(ytm, t, YieldCompounding::Moosmuller, frequency)
+            .expect_err("context-free Moosmuller df_from_yield must be rejected");
         assert!(
-            (street - moo).abs() < 1e-14,
-            "t={t}: Street {street} vs Moosmüller {moo}"
+            err.to_string().contains("price_from_moosmuller_ytm"),
+            "t={t}: {err}"
         );
     }
 }

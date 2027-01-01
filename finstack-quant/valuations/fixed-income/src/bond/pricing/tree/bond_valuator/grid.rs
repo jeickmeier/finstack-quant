@@ -5,9 +5,8 @@ use crate::bond::Bond;
 use finstack_quant_cashflows::builder::CashFlowSchedule;
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::{
-    BusinessDayConvention, Date, DateExt, DayCount, DayCountContext, adjust, calendar_by_id_strict,
+    BusinessDayConvention, Date, DayCount, DayCountContext, adjust, calendar_by_id_strict,
 };
-use time::Duration;
 
 pub(crate) struct PreparedTreeScheduleData {
     pub(crate) flows: Vec<(Date, finstack_quant_core::money::Money)>,
@@ -16,7 +15,8 @@ pub(crate) struct PreparedTreeScheduleData {
 }
 
 impl BondValuator {
-    /// Nearest grid step to a time (year fraction), clamped to the grid.
+    /// Nearest grid step to a time (used ONLY under explicit
+    /// `TreeGridPolicy::SnappedSteps` per Owner Decision #29).
     pub(super) fn nearest_step(time_steps: &[f64], t: f64) -> usize {
         let n = time_steps.len() - 1;
         if t <= time_steps[0] {
@@ -34,9 +34,8 @@ impl BondValuator {
         }
     }
 
-    /// Continuous (fractional) grid position of a time, clamped to
-    /// `[0, n]`. The integer part is the lower bracketing step; the
-    /// fractional part is the position within that interval.
+    /// Continuous fractional grid position (used ONLY under explicit
+    /// `TreeGridPolicy::SnappedSteps` per Owner Decision #29).
     pub(super) fn fractional_step(time_steps: &[f64], t: f64) -> f64 {
         let n = time_steps.len() - 1;
         if t <= time_steps[0] {
@@ -54,6 +53,62 @@ impl BondValuator {
             } else {
                 0.0
             }
+    }
+
+    /// Discount-factor timing compensation (used ONLY under explicit
+    /// `TreeGridPolicy::SnappedSteps` per Owner Decision #29).
+    pub(super) fn value_at_step_time(
+        cash_value_at_event_time: f64,
+        event_date: Date,
+        step: usize,
+        step_discount_factors: &[f64],
+        discount_curve: &dyn finstack_quant_core::market_data::traits::Discounting,
+        as_of: Date,
+    ) -> Result<f64> {
+        let step_df = step_discount_factors.get(step).copied().ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "BondValuator step {step} is outside its discount-factor grid"
+            ))
+        })?;
+        if !step_df.is_finite() || step_df <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "BondValuator conditional discount factor at step {step} must be positive, got {step_df}"
+            )));
+        }
+        let event_df = discount_curve.df_between_dates(as_of, event_date)?;
+        if !event_df.is_finite() || event_df <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "BondValuator conditional discount factor for event date {event_date} must be positive and finite, got {event_df}"
+            )));
+        }
+        Ok(cash_value_at_event_time * event_df / step_df)
+    }
+
+    /// Exact grid step matching event time `t` within numerical tolerance
+    /// (VALUATIONS-BONDS-04 §4: no node snapping, cash splitting, or
+    /// off-grid timing compensation).
+    pub(super) fn exact_step(time_steps: &[f64], t: f64, event_date: Date) -> Result<usize> {
+        const TOL: f64 = 1.0e-11;
+        let idx = time_steps.partition_point(|&g| g < t);
+        let candidate = if idx == 0 {
+            0
+        } else if idx >= time_steps.len() {
+            time_steps.len() - 1
+        } else if (time_steps[idx] - t).abs() <= (t - time_steps[idx - 1]).abs() {
+            idx
+        } else {
+            idx - 1
+        };
+        let diff = (time_steps[candidate] - t).abs();
+        if diff <= TOL {
+            Ok(candidate)
+        } else {
+            Err(finstack_quant_core::Error::Validation(format!(
+                "BondValuator event date {event_date} (t={t:.12}) does not lie on an exact lattice node \
+                 (nearest node step {candidate} is at t={:.12}, diff={diff:.3e})",
+                time_steps[candidate]
+            )))
+        }
     }
 
     /// Date on which an exercise with contractual date `contract_date` settles:
@@ -74,20 +129,18 @@ impl BondValuator {
     ///
     /// Returns `Err` if the bond's calendar ID is not registered.
     pub(crate) fn exercise_settlement(bond: &Bond, contract_date: Date) -> Result<Date> {
-        let schedule = bond.cashflow_spec.schedule();
-        let business_day_convention = schedule.get_business_day_convention();
+        let business_day_convention = bond
+            .cashflow_spec
+            .business_day_convention()
+            .unwrap_or(BusinessDayConvention::Unadjusted);
         if business_day_convention == BusinessDayConvention::Unadjusted {
             return Ok(contract_date);
         }
-        let calendar = calendar_by_id_strict(
-            schedule
-                .get_calendar_id()
-                .ok_or_else(|| {
-                    finstack_quant_core::Error::Validation("a payment calendar is required".into())
-                })?
-                .as_str(),
-        )?;
-        adjust(contract_date, BusinessDayConvention::Following, calendar)
+        let calendar =
+            calendar_by_id_strict(bond.cashflow_spec.calendar_id().ok_or_else(|| {
+                finstack_quant_core::Error::Validation("a payment calendar is required".into())
+            })?)?;
+        adjust(contract_date, business_day_convention, calendar)
     }
 
     /// Collect the bond's mandatory tree-grid times (year fractions from
@@ -105,27 +158,51 @@ impl BondValuator {
     /// # Errors
     ///
     /// Returns `Err` if entitlement or day-count computation fails.
-    pub(crate) fn mandatory_grid_times_and_data(
+    /// Collect mandatory tree-grid times and schedule data with an optional
+    /// settlement buyer-claim cutoff `buyer_cutoff > as_of` (VALUATIONS-BONDS-02 §5
+    /// & -12 §7).
+    pub(crate) fn mandatory_grid_times_and_data_with_cutoff(
         bond: &Bond,
         schedule: &CashFlowSchedule,
         as_of: Date,
         grid_day_count: DayCount,
+        buyer_cutoff: Option<Date>,
     ) -> Result<(Vec<f64>, PreparedTreeScheduleData)> {
         let event_dates = Self::exercise_event_dates(schedule);
         let mut exercise_dates = Vec::new();
+        let snapped = bond.tree_grid_policy == Some(crate::bond::TreeGridPolicy::SnappedSteps);
         if let Some(ref call_put) = bond.call_put {
             for opt in call_put.calls.iter().chain(call_put.puts.iter()) {
-                for contract_date in
-                    Self::right_exercise_dates(opt, as_of, bond.maturity, &event_dates)
-                {
-                    exercise_dates.push(Self::exercise_settlement(bond, contract_date)?);
+                for contract_date in Self::right_exercise_dates_for_policy(
+                    opt,
+                    as_of,
+                    bond.maturity,
+                    &event_dates,
+                    snapped,
+                ) {
+                    let settle = Self::exercise_settlement(bond, contract_date)?;
+                    if let Some(cutoff) = buyer_cutoff
+                        && settle <= cutoff
+                    {
+                        return Err(finstack_quant_core::Error::Validation(format!(
+                            "Bond '{}' has exercise settlement date {settle} on or before settlement_date {cutoff}; \
+                             contingent settlement buyer-claim bridge is unavailable",
+                            bond.id.as_str()
+                        )));
+                    }
+                    exercise_dates.push(settle);
                 }
             }
             exercise_dates.sort_unstable();
             exercise_dates.dedup();
         }
         let has_as_of_exercise = exercise_dates.binary_search(&as_of).is_ok();
-        let flows = if has_as_of_exercise {
+        let flows = if let Some(cutoff) = buyer_cutoff {
+            bond.pricing_dated_cashflows_from_schedule(schedule, as_of, cutoff)?
+                .into_iter()
+                .filter(|(d, _)| *d > cutoff)
+                .collect()
+        } else if has_as_of_exercise {
             bond.pricing_dated_cashflows_from_schedule_inclusive(schedule, as_of, as_of)?
         } else {
             bond.pricing_dated_cashflows_from_schedule(schedule, as_of, as_of)?
@@ -159,18 +236,19 @@ impl BondValuator {
         ))
     }
 
-    /// Exercise dates of a right whose window is clipped to `[first, last]`:
-    /// the window ends, every event date strictly inside it and every
-    /// month-end inside it.
-    ///
-    /// Callers pass the bond's schedule dates (coupons, amortization) and, for
-    /// return floors, the protection and contractual-call breakpoints. This
-    /// replaces exercise on every calendar day, which put one tree node per
-    /// day of a window. Measured on six callable, puttable and return-floor
-    /// fixtures (`fixed-income/tests/bond/exercise_grid.rs`) the candidate set
-    /// prices within 0.005 per 100 of daily exercise; window ends and coupon
-    /// dates alone moved them by up to 0.094 per 100, so the month-end
-    /// anchors stay. A 5-year window drops from ~1,830 exercise dates to ~70.
+    pub(crate) fn mandatory_grid_times_and_data(
+        bond: &Bond,
+        schedule: &CashFlowSchedule,
+        as_of: Date,
+        grid_day_count: DayCount,
+    ) -> Result<(Vec<f64>, PreparedTreeScheduleData)> {
+        Self::mandatory_grid_times_and_data_with_cutoff(bond, schedule, as_of, grid_day_count, None)
+    }
+
+    /// Exact contractual exercise dates of a right clipped to `[first, last]`:
+    /// the window boundaries and every contractual schedule event date strictly
+    /// inside the window, with NO synthetic month-end injection
+    /// (VALUATIONS-BONDS-04 §3 & VALUATIONS-BONDS-06).
     ///
     /// Returns an empty set when `first > last`.
     pub(crate) fn exercise_candidates(first: Date, last: Date, event_dates: &[Date]) -> Vec<Date> {
@@ -185,11 +263,6 @@ impl BondValuator {
                 .copied()
                 .filter(|date| *date > first && *date < last),
         );
-        let mut month_end = first.end_of_month();
-        while month_end < last {
-            dates.push(month_end);
-            month_end = (month_end + Duration::days(1)).end_of_month();
-        }
         dates.push(last);
         dates.sort_unstable();
         dates.dedup();
@@ -211,14 +284,31 @@ impl BondValuator {
         dates
     }
 
-    /// Exercise candidates of one call/put right, clipped to `[as_of, maturity]`.
-    pub(super) fn right_exercise_dates(
+    /// Exercise candidates honoring `TreeGridPolicy::SnappedSteps` (Owner
+    /// Decision #29 Part 2) for legacy fixed-step continuous-window vendor screens.
+    pub(crate) fn right_exercise_dates_for_policy(
         right: &crate::bond::CallPut,
         as_of: Date,
         maturity: Date,
         event_dates: &[Date],
+        snapped_vendor_screen: bool,
     ) -> Vec<Date> {
-        Self::exercise_candidates(right.start.max(as_of), right.end.min(maturity), event_dates)
+        let first = right.start.max(as_of);
+        let last = right.end.min(maturity);
+        let mut dates = Self::exercise_candidates(first, last, event_dates);
+        if !snapped_vendor_screen || first >= last {
+            return dates;
+        }
+        let mut month_end = finstack_quant_core::dates::DateExt::end_of_month(first);
+        while month_end < last {
+            dates.push(month_end);
+            month_end = finstack_quant_core::dates::DateExt::end_of_month(
+                month_end + time::Duration::days(1),
+            );
+        }
+        dates.sort_unstable();
+        dates.dedup();
+        dates
     }
 
     pub(crate) fn make_whole_call_price(
@@ -254,32 +344,5 @@ impl BondValuator {
         // Compare like with like by removing accrued before applying the clean
         // contractual floor. The caller adds accrued exactly once afterward.
         Ok(floor_price.max(pv_remaining - accrued_cash))
-    }
-
-    pub(super) fn value_at_step_time(
-        cash_value_at_event_time: f64,
-        event_date: Date,
-        step: usize,
-        step_discount_factors: &[f64],
-        discount_curve: &dyn finstack_quant_core::market_data::traits::Discounting,
-        as_of: Date,
-    ) -> Result<f64> {
-        let step_df = step_discount_factors.get(step).copied().ok_or_else(|| {
-            finstack_quant_core::Error::Validation(format!(
-                "BondValuator step {step} is outside its discount-factor grid"
-            ))
-        })?;
-        if !step_df.is_finite() || step_df <= 0.0 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "BondValuator conditional discount factor at step {step} must be positive, got {step_df}"
-            )));
-        }
-        let event_df = discount_curve.df_between_dates(as_of, event_date)?;
-        if !event_df.is_finite() || event_df <= 0.0 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "BondValuator conditional discount factor for event date {event_date} must be positive and finite, got {event_df}"
-            )));
-        }
-        Ok(cash_value_at_event_time * event_df / step_df)
     }
 }

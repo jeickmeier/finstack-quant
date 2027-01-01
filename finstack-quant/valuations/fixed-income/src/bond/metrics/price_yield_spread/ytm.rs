@@ -98,10 +98,37 @@ impl MetricCalculator for YtmCalculator {
 
         let target = if matches!(self, Self::OptionFree) && bond.has_exercise_rights() {
             // Resolve the model and spread before removing the exercise rights.
+            // Value at `as_of` when the curve covers `as_of`, retaining
+            // settlement-origin only when a vendor curve starts after `as_of`
+            // (Owner Decision #29 Part 3).
             let model = active_model(context, bond);
             let straight = straight_bond(held_at_oas(bond.clone(), context)?);
-            let market = quote_ctx.oas_market(&straight, &context.curves, context.as_of)?;
-            reprice_selected(context, &straight, model, &market, quote_ctx.quote_date)?
+            if quote_ctx.quote_date > context.as_of
+                && QuoteDateContext::curve_starts_after_as_of(
+                    &straight,
+                    model,
+                    &context.curves,
+                    context.as_of,
+                )
+            {
+                let market = quote_ctx.vendor_settlement_origin_market(
+                    &straight,
+                    &context.curves,
+                    context.as_of,
+                )?;
+                reprice_selected(context, &straight, model, &market, quote_ctx.quote_date)?
+            } else {
+                let pv_as_of =
+                    reprice_selected(context, &straight, model, &context.curves, context.as_of)?;
+                crate::bond::pricing::settlement::model_dirty_at_quote_date_for_model(
+                    &straight,
+                    model,
+                    &context.curves,
+                    context.as_of,
+                    quote_ctx.quote_date,
+                    pv_as_of,
+                )?
+            }
         } else {
             quote_date_dirty_target(schedule_bond, context, &quote_ctx)?
         };

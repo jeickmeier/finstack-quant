@@ -10,17 +10,48 @@
         "issue_date": "2024-01-15",
         "maturity": "2027-01-15",
         "cashflow_spec": {
-          "fixed": {
-            "coupon_type": "cash",
-            "rate": "0",
+          "custom": {
             "schedule": {
-              "frequency": {"count": 6, "unit": "months"},
+              "flows": [
+                {
+                  "date": "2024-01-15",
+                  "reset_date": null,
+                  "amount": {"amount": "-1125899906842624", "currency": "USD"},
+                  "kind": "notional",
+                  "accrual_factor": 0.0,
+                  "principal_delta": {"amount": "0", "currency": "USD"},
+                  "principal_date": "2024-01-15"
+                },
+                {
+                  "date": "2027-01-15",
+                  "reset_date": null,
+                  "amount": {"amount": "1125899906842624", "currency": "USD"},
+                  "kind": "notional",
+                  "accrual_factor": 0.0,
+                  "principal_delta": {"amount": "-1125899906842624", "currency": "USD"},
+                  "principal_date": "2027-01-15"
+                }
+              ],
+              "opening": {
+                "opening_date": "2024-01-15",
+                "balance": {"amount": "1125899906842624", "currency": "USD"},
+                "through_date": "2027-01-15"
+              },
+              "meta": {
+                "representation": "contractual",
+                "calendar_ids": ["usny"],
+                "commitment": null,
+                "issue_date": "2024-01-15",
+                "maturity": "2027-01-15"
+              }
+            },
+            "conventions": {
               "day_count": "30_360",
+              "frequency": {"count": 6, "unit": "months"},
               "business_day_convention": "modified_following",
               "calendar_id": "usny",
-              "stub": "none",
+              "stub": "short_front",
               "grid": "natural",
-              "payment_lag_days": 0,
               "adjust_accrual_dates": false
             }
           }
@@ -29,42 +60,9 @@
         "discount_curve_id": "USD-OIS",
         "credit_curve_id": null,
         "call_put": null,
-        "custom_cashflows": {
-          "flows": [
-            {
-              "date": "2024-01-15",
-              "reset_date": null,
-              "amount": {"amount": "-1125899906842624", "currency": "USD"},
-              "kind": "notional",
-              "accrual_factor": 0.0,
-              "principal_delta": {"amount": "0", "currency": "USD"},
-              "principal_date": "2024-01-15"
-            },
-            {
-              "date": "2027-01-15",
-              "reset_date": null,
-              "amount": {"amount": "1125899906842624", "currency": "USD"},
-              "kind": "notional",
-              "accrual_factor": 0.0,
-              "principal_delta": {"amount": "-1125899906842624", "currency": "USD"},
-              "principal_date": "2027-01-15"
-            }
-          ],
-          "opening": {
-            "opening_date": "2024-01-15",
-            "balance": {"amount": "1125899906842624", "currency": "USD"},
-            "through_date": "2027-01-15"
-          },
-          "meta": {
-            "representation": "contractual",
-            "calendar_ids": ["usny"],
-            "commitment": null,
-            "issue_date": "2024-01-15",
-            "maturity": "2027-01-15"
-          }
-        },
         "attributes": {},
         "settlement_days": 1,
+        "settlement_calendar_id": "usny",
         "ex_coupon_days": 0,
         "ex_coupon_calendar_id": "usny"
       }

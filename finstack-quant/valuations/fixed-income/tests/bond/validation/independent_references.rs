@@ -59,6 +59,13 @@ fn unadjusted_fixed_bond(p: UnadjustedBondParams<'_>) -> Bond {
         .cashflow_spec(spec)
         .quote_compounding(p.compounding)
         .discount_curve_id(p.discount_curve_id.into())
+        .settlement_convention(
+            finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+                settlement_days: 0,
+                settlement_calendar_id: Some("weekends_only".into()),
+                ..Default::default()
+            },
+        )
         .build()
         .expect("bond")
 }
@@ -139,6 +146,15 @@ fn merton_barrier_calibration_recovers_closed_form_barrier() {
         "USD-OIS",
     )
     .expect("zcb");
+    bond.settlement_convention = Some(
+        finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+            settlement_days: 0,
+            settlement_calendar_id: Some("weekends_only".into()),
+            ex_coupon_days: 0,
+            ex_coupon_after_record: false,
+            ex_coupon_calendar_id: None,
+        },
+    );
     bond.instrument_pricing_overrides = bond
         .instrument_pricing_overrides
         .with_mc_paths(8_000)
@@ -159,7 +175,7 @@ fn merton_barrier_calibration_recovers_closed_form_barrier() {
         AssetDynamics::GeometricBrownian,
     )
     .expect("merton");
-    let cfg = MertonMcConfig::new(merton, 0.40).expect("cfg");
+    let cfg = MertonMcConfig::new(merton, 0.40, 12).expect("cfg");
     // Offline Python closed-form terminal Merton ZCB PV for B = 140.0:
     // PD = 0.144953293890131, PV = 84.283109335509607.
     let target_dirty = 84.283_109_335_509_61;

@@ -60,7 +60,7 @@ fn bullet_5y(credit: bool) -> (Bond, MarketContext) {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -252,7 +252,7 @@ fn callable_bond_spread_duration_uses_quote_reproducing_workout_path() {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -267,6 +267,7 @@ fn callable_bond_spread_duration_uses_quote_reproducing_workout_path() {
         finstack_quant_core::math::Compounding::Periodic(std::num::NonZeroU32::MIN);
     bond.settlement_convention = Some(BondSettlementConvention {
         settlement_days: 3,
+        settlement_calendar_id: Some("weekends_only".into()),
         ..Default::default()
     });
     bond.call_put = Some(CallPutSchedule {

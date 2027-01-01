@@ -30,7 +30,7 @@ fn reported_standard_error_covers_the_closed_form_price() {
         AssetDynamics::GeometricBrownian,
     )
     .expect("valid model");
-    let config = MertonMcConfig::new(merton, 0.4)
+    let config = MertonMcConfig::new(merton, 0.4, 12)
         .expect("valid recovery")
         .steps_per_year(12);
     let misses = (0..100)

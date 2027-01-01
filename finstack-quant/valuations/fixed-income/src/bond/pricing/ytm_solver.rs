@@ -532,6 +532,11 @@ mod tests {
                     .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
                     .discount_curve_id("ACT365L-DISC".into())
                     .attributes(Attributes::new())
+                    .settlement_convention(crate::bond::BondSettlementConvention {
+                        settlement_days: 0,
+                        settlement_calendar_id: Some("weekends_only".into()),
+                        ..Default::default()
+                    })
                     .build()
                     .expect("bond");
                 let flows = bond.pricing_dated_cashflows(&market, as_of).expect("flows");
@@ -625,6 +630,11 @@ mod tests {
             .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
             .discount_curve_id("USD-OIS".into())
             .attributes(Default::default())
+            .settlement_convention(crate::bond::BondSettlementConvention {
+                settlement_days: 0,
+                settlement_calendar_id: Some("weekends_only".into()),
+                ..Default::default()
+            })
             .build()
             .unwrap();
         let flows = bond

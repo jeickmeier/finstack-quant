@@ -92,13 +92,13 @@ impl<'a> IcmaClock<'a> {
     /// Returns a validation error for a custom cashflow schedule, which carries
     /// no contractual coupon grid.
     pub(crate) fn for_bond(bond: &'a Bond) -> finstack_quant_core::Result<Self> {
-        if bond.custom_cashflows.is_some() {
+        if bond.has_custom_cashflows() {
             return Err(finstack_quant_core::Error::Validation(
                 "ICMA bond timing requires a qualified contractual coupon grid".into(),
             ));
         }
         Self::new(BuildPeriodsParams::from_schedule(
-            bond.cashflow_spec.schedule(),
+            bond.cashflow_spec.require_schedule()?,
             bond.issue_date,
             bond.maturity,
             None,
@@ -275,7 +275,7 @@ pub(crate) fn street_flow_times(
             DayCount::Thirty360 | DayCount::ActActIsma
         )
         || schedule.get_grid() == finstack_quant_core::dates::GridMode::QuarterlyImm
-        || bond.custom_cashflows.is_some()
+        || bond.has_custom_cashflows()
         || as_of < bond.issue_date
         || bond.maturity <= as_of
     {
@@ -377,7 +377,7 @@ pub(crate) fn moosmuller_flow_times(
             bond.issue_date, bond.maturity
         )));
     }
-    let schedule = bond.cashflow_spec.schedule();
+    let schedule = bond.cashflow_spec.require_schedule()?;
     let Some(months) = schedule
         .get_frequency()
         .months()
@@ -469,7 +469,7 @@ pub(crate) fn moosmuller_flow_times(
             .and_modify(|entry| *entry = None)
             .or_insert(Some(slot));
     }
-    if let Some(custom) = &bond.custom_cashflows {
+    if let Some(custom) = bond.custom_schedule() {
         for cf in custom.get_flows() {
             if cf.get_date() > as_of && cf.get_kind().is_cash_settlement() {
                 match slots.get(&cf.get_date()) {
@@ -584,7 +584,7 @@ fn japanese_simple_yield_terms(
     if !matches!(
         spec.coupon_type,
         finstack_quant_cashflows::builder::CouponType::Cash
-    ) || bond.custom_cashflows.is_some()
+    ) || bond.has_custom_cashflows()
         || bond.has_exercise_rights()
     {
         return Err(finstack_quant_core::Error::Validation(

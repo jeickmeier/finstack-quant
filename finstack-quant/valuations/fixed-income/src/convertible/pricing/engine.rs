@@ -1488,18 +1488,17 @@ pub fn calculate_parity(bond: &ConvertibleBond, current_spot: f64, as_of: Date) 
 /// Returns an error if `settlement_days` exceeds the supported signed range,
 /// the configured calendar is unknown, or business-day adjustment fails.
 pub fn settlement_date(bond: &ConvertibleBond, as_of: Date) -> Result<Date> {
-    let schedule = bond.cashflow_spec.schedule();
+    let calendar_id = bond.cashflow_spec.calendar_id().ok_or_else(|| {
+        finstack_quant_core::Error::Validation("convertible settlement requires a calendar".into())
+    })?;
+    let bdc = bond
+        .cashflow_spec
+        .business_day_convention()
+        .unwrap_or(finstack_quant_core::dates::BusinessDayConvention::Unadjusted);
     crate::bond::pricing::settlement::resolve_settlement_date(
         bond.settlement_days,
-        schedule
-            .get_calendar_id()
-            .ok_or_else(|| {
-                finstack_quant_core::Error::Validation(
-                    "convertible settlement requires a calendar".into(),
-                )
-            })?
-            .as_str(),
-        schedule.get_business_day_convention(),
+        calendar_id,
+        bdc,
         bond.issue_date,
         as_of,
     )

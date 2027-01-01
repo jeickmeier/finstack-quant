@@ -22,7 +22,7 @@ pub use markets::{
 /// cannot aggregate workout-yield risk with direct curve risk.
 pub(crate) fn incompatible_book_leg()
 -> finstack_quant_valuations::instruments::composite::CompositeInstrument {
-    crate::composite_valuation::deposit_and_bullet(true)
+    crate::composite_valuation::deposit_and_bullet_with_issue(base_date(), true)
 }
 pub(crate) fn mixed_market() -> MarketContext {
     MarketContext::new()

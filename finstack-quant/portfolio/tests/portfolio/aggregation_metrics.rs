@@ -449,7 +449,7 @@ fn quotes_and_ratios_stay_native_while_cash_scales_once() {
             .discount_curve_id("EUR".into())
             .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -611,7 +611,7 @@ fn embedded_option_vega_scales_with_lots_and_converts_once() {
             .discount_curve_id("EUR".into())
             .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -636,6 +636,7 @@ fn embedded_option_vega_scales_with_lots_and_converts_once() {
     bond.instrument_pricing_overrides.model_config.tree_model = Some(
         finstack_quant_valuations::instruments::pricing_overrides::ShortRateTreeModel::HullWhite,
     );
+    bond.instrument_pricing_overrides.model_config.tree_steps = Some(100);
     let market = market_with_eur_and_fx(1.25);
     let vega = |lots: f64| {
         let portfolio = single_book(bond.clone(), base_date(), lots);
@@ -1081,7 +1082,7 @@ fn opposite_callable_bonds_separate_workout_and_curve_risk() {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -1142,7 +1143,7 @@ fn opposite_callable_bonds_separate_workout_and_curve_risk() {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
@@ -1192,6 +1193,10 @@ fn opposite_callable_bonds_separate_workout_and_curve_risk() {
         .tree_model = Some(
         finstack_quant_valuations::instruments::pricing_overrides::ShortRateTreeModel::HullWhite,
     );
+    callable
+        .instrument_pricing_overrides
+        .model_config
+        .tree_steps = Some(100);
     let mixed = book(callable.clone(), bullet);
     let valuation = value_portfolio(&mixed, &market, &cfg, &Default::default()).unwrap();
     let totals = aggregate_metrics(&valuation).unwrap();

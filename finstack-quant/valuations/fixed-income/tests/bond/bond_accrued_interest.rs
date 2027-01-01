@@ -65,7 +65,7 @@ fn test_accrued_interest_linear_default() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -155,7 +155,7 @@ fn test_accrued_interest_ex_coupon_period() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -168,6 +168,7 @@ fn test_accrued_interest_ex_coupon_period() {
     bond.settlement_convention = Some(
         finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
             ex_coupon_days: 7,
+            settlement_calendar_id: Some("usny".into()),
             ..Default::default()
         },
     );
@@ -251,7 +252,7 @@ fn test_accrued_interest_just_before_ex_coupon_window_positive() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -264,6 +265,7 @@ fn test_accrued_interest_just_before_ex_coupon_window_positive() {
     bond.settlement_convention = Some(
         finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
             ex_coupon_days: 7,
+            settlement_calendar_id: Some("usny".into()),
             ..Default::default()
         },
     );
@@ -336,7 +338,7 @@ fn test_accrued_interest_at_coupon_boundaries() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -517,7 +519,7 @@ fn test_bond_deserialization_accepts_call_put_period() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),

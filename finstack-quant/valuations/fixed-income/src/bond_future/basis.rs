@@ -466,9 +466,7 @@ impl HeldBond {
         } else {
             Vec::new()
         };
-        let cached_bond = bond
-            .custom_cashflows
-            .is_none()
+        let cached_bond = (!bond.has_custom_cashflows() && bond.cached_schedule.is_none())
             .then(|| bond.clone().with_cached_schedule(schedule));
         let flow_bond = cached_bond.as_ref().unwrap_or(bond);
         let dirty = match settlement_dirty_from_quote_overrides(
@@ -647,7 +645,10 @@ mod tests {
                             settlement_calendar_id: match __conv {
                                 crate::BondConvention::UsTreasury
                                 | crate::BondConvention::UsAgency => Some("ficc_gsd".into()),
-                                _ => None,
+                                _ => __conv
+                                    .calendar_id()
+                                    .map(Into::into)
+                                    .or_else(|| Some("weekends_only".into())),
                             },
                             ex_coupon_days: __conv.ex_coupon_days().unwrap_or(0),
                             ex_coupon_after_record: __conv == crate::BondConvention::UkGilt,

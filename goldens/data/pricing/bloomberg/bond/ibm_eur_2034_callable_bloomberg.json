@@ -600,7 +600,7 @@
             "oas_quote_compounding": {
               "periodic": 2
             },
-            "tree_steps": 200,
+            "tree_steps": 709,
             "tree_model": "black_derman_toy",
             "bdt_sigma": 0.2321,
             "tree_discount_curve_id": "EUR-OAS-960"
@@ -646,6 +646,8 @@
             "bdt_sigma_note": "Finstack BDT tree consumes model_config.bdt_sigma as Bloomberg's 23.21% lognormal source quote."
           }
         },
+        "settlement_calendar_id": "target2",
+        "tree_grid_policy": "snapped_steps",
         "settlement_days": 3,
         "ex_coupon_days": 0
       }

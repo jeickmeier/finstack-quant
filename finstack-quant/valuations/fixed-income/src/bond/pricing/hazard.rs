@@ -130,7 +130,17 @@ pub(crate) fn price_raw_with_spread(
     as_of: Date,
     spread: f64,
 ) -> Result<f64> {
-    price_with_components(bond, market, as_of, spread, |_, _, _, _| Ok(()))
+    price_raw_with_spread_cutoff(bond, market, as_of, as_of, spread)
+}
+
+pub(crate) fn price_raw_with_spread_cutoff(
+    bond: &Bond,
+    market: &MarketContext,
+    as_of: Date,
+    cutoff: Date,
+    spread: f64,
+) -> Result<f64> {
+    price_with_components_cutoff(bond, market, as_of, cutoff, spread, |_, _, _, _| Ok(()))
 }
 
 /// Maximum active civil-date cells permitted in straight-bond FRP integration
@@ -232,8 +242,20 @@ pub(crate) fn price_with_components(
     market: &MarketContext,
     as_of: Date,
     spread: f64,
+    observe: impl FnMut(Date, f64, f64, f64) -> Result<()>,
+) -> Result<f64> {
+    price_with_components_cutoff(bond, market, as_of, as_of, spread, observe)
+}
+
+pub(crate) fn price_with_components_cutoff(
+    bond: &Bond,
+    market: &MarketContext,
+    as_of: Date,
+    cutoff: Date,
+    spread: f64,
     mut observe: impl FnMut(Date, f64, f64, f64) -> Result<()>,
 ) -> Result<f64> {
+    let cutoff = cutoff.max(as_of);
     reject_embedded_options(bond)?;
     if !spread.is_finite() {
         return Err(finstack_quant_core::Error::Validation(format!(
@@ -245,16 +267,22 @@ pub(crate) fn price_with_components(
     // Explicit hazard-rate pricing must fail loudly when credit market data
     // is missing; risk-free pricing belongs on the discounting model path.
     let hazard = require_hazard_curve(bond, market)?;
-    let (flows, schedule) = build_schedules(bond, market, as_of)?;
+    let (_, schedule) = build_schedules(bond, market, as_of)?;
+    let flows: Vec<(Date, Money)> = bond
+        .pricing_dated_cashflows_from_schedule(&schedule, as_of, cutoff)?
+        .into_iter()
+        .filter(|(d, _)| *d > cutoff)
+        .collect();
     let Some(final_payment_date) = schedule
         .get_flows()
         .iter()
-        .filter(|flow| flow.get_date() > as_of && flow.get_kind().is_cash_settlement())
+        .filter(|flow| flow.get_date() > cutoff && flow.get_kind().is_cash_settlement())
         .map(|flow| flow.get_date())
         .max()
     else {
         return Ok(0.0);
     };
+    let recovery_start = bond.issue_date.max(cutoff);
     let span_days = usize::try_from((final_payment_date - as_of).whole_days()).map_err(|_| {
         finstack_quant_core::Error::Validation(
             "hazard bond payment horizon exceeds supported grid size".to_string(),
@@ -423,7 +451,7 @@ pub(crate) fn price_with_components(
                 }
                 let log_df_b = df_b.ln() - log_df_origin;
                 let cum_h_a = cumulative_hazard.get_total()?;
-                if date >= bond.issue_date && recovery > 0.0 && outstanding != 0.0 && h_win > 0.0 {
+                if date >= recovery_start && recovery > 0.0 && outstanding != 0.0 && h_win > 0.0 {
                     let tau_a = tau0 + u_a * (tau1 - tau0);
                     let tau_b = tau0 + u_b * (tau1 - tau0);
                     let g_a = log_df_a - spread * tau_a - cum_h_a;
@@ -486,7 +514,7 @@ pub(crate) fn price_with_components(
         }
 
         let step_intensity = targets.integrated_hazards[step];
-        if date >= bond.issue_date && recovery > 0.0 && outstanding != 0.0 {
+        if date >= recovery_start && recovery > 0.0 && outstanding != 0.0 {
             let log_interval_discount = targets.discount_factors[step + 1].ln()
                 - targets.discount_factors[step].ln()
                 - spread * (targets.times[step + 1] - targets.times[step]);
@@ -561,6 +589,7 @@ struct HazardBondCache {
 pub(crate) struct PreparedHazardBond {
     bond: Bond,
     as_of: Date,
+    cutoff: Date,
     floating_forward_snapshot: Option<(finstack_quant_core::types::CurveId, Arc<ForwardCurve>)>,
     empty: bool,
     span_days: usize,
@@ -619,6 +648,30 @@ impl PreparedHazardBond {
     ///
     /// Returns validation, missing-curve, or schedule errors matching [`price_with_components`].
     pub(crate) fn prepare(bond: &Bond, market: &MarketContext, as_of: Date) -> Result<Self> {
+        Self::prepare_with_cutoff(bond, market, as_of, as_of)
+    }
+
+    /// Prepare the valuation-origin settlement buyer-claim `J(s)` for a straight
+    /// hazard-rate bond settling on `quote_date` (VALUATIONS-BONDS-02 §5 & -12 §7).
+    ///
+    /// Excludes cashflows on or before `quote_date`, coupons detached ex-coupon
+    /// at `quote_date`, and pre-settlement recovery exposure (`date < quote_date`),
+    /// while discounting and integrating survival from the valuation origin `as_of`.
+    pub(crate) fn prepare_buyer_claim(
+        bond: &Bond,
+        market: &MarketContext,
+        as_of: Date,
+        quote_date: Date,
+    ) -> Result<Self> {
+        Self::prepare_with_cutoff(bond, market, as_of, quote_date.max(as_of))
+    }
+
+    fn prepare_with_cutoff(
+        bond: &Bond,
+        market: &MarketContext,
+        as_of: Date,
+        cutoff: Date,
+    ) -> Result<Self> {
         reject_embedded_options(bond)?;
         let _ = market.get_discount(&bond.discount_curve_id)?;
         let _ = require_hazard_curve(bond, market)?;
@@ -630,17 +683,23 @@ impl PreparedHazardBond {
             None
         };
 
-        let (flows, schedule) = build_schedules(bond, market, as_of)?;
+        let (_, schedule) = build_schedules(bond, market, as_of)?;
+        let flows: Vec<(Date, Money)> = bond
+            .pricing_dated_cashflows_from_schedule(&schedule, as_of, cutoff)?
+            .into_iter()
+            .filter(|(d, _)| *d > cutoff)
+            .collect();
         let Some(final_payment_date) = schedule
             .get_flows()
             .iter()
-            .filter(|flow| flow.get_date() > as_of && flow.get_kind().is_cash_settlement())
+            .filter(|flow| flow.get_date() > cutoff && flow.get_kind().is_cash_settlement())
             .map(|flow| flow.get_date())
             .max()
         else {
             return Ok(Self {
                 bond: bond.clone(),
                 as_of,
+                cutoff,
                 floating_forward_snapshot,
                 empty: true,
                 span_days: 0,
@@ -705,6 +764,7 @@ impl PreparedHazardBond {
             outstanding = outstanding_path[balance_cursor].1.amount();
             balance_cursor += 1;
         }
+        let recovery_start = bond.issue_date.max(cutoff);
         let mut step_outstanding = Vec::with_capacity(steps);
         let mut has_active_recovery = false;
         for step in 0..steps {
@@ -717,7 +777,7 @@ impl PreparedHazardBond {
                     outstanding = outstanding_path[balance_cursor].1.amount();
                     balance_cursor += 1;
                 }
-                let active = if date >= bond.issue_date {
+                let active = if date >= recovery_start {
                     outstanding
                 } else {
                     0.0
@@ -738,6 +798,7 @@ impl PreparedHazardBond {
         Ok(Self {
             bond: bond.clone(),
             as_of,
+            cutoff,
             floating_forward_snapshot,
             empty: false,
             span_days,
@@ -1000,7 +1061,13 @@ impl PreparedHazardBond {
             return Ok(0.0);
         }
         if !self.forward_matches(market)? {
-            return price_raw_with_spread(&self.bond, market, self.as_of, spread);
+            return price_raw_with_spread_cutoff(
+                &self.bond,
+                market,
+                self.as_of,
+                self.cutoff,
+                spread,
+            );
         }
 
         let disc = market.get_discount(&self.bond.discount_curve_id)?;
@@ -1011,7 +1078,13 @@ impl PreparedHazardBond {
             self.as_of,
             self.span_days,
         )? {
-            return price_raw_with_spread(&self.bond, market, self.as_of, spread);
+            return price_raw_with_spread_cutoff(
+                &self.bond,
+                market,
+                self.as_of,
+                self.cutoff,
+                spread,
+            );
         }
 
         // Check fast fixed-(disc, hazard) spread-solving cache, fixed-(disc, spread) CS01 cache,

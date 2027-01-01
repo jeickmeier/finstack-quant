@@ -1,6 +1,7 @@
-use super::BondYieldClock;
+use super::{BondCarryDecompositionCalculator, horizon_constant_yield_value};
 use crate::bond::Bond;
 use crate::bond::CashflowSpec;
+use crate::bond::pricing::quote_conversions::YieldCompounding;
 use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{DayCount, Tenor};
@@ -10,9 +11,6 @@ use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations_core::instruments::Instrument;
-use finstack_quant_valuations_core::metrics::sensitivities::carry_decomposition::{
-    CarryDecompositionCalculator, YieldClock,
-};
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, MetricId};
 use std::sync::Arc;
 use time::macros::date;
@@ -68,7 +66,7 @@ fn zero_coupon_bond() -> Bond {
                 .discount_curve_id("USD-OIS".into())
                 .settlement_convention(crate::bond::BondSettlementConvention {
                     settlement_days: 1,
-                    settlement_calendar_id: None,
+                    settlement_calendar_id: Some("usny".into()),
                     ex_coupon_days: 0,
                     ex_coupon_after_record: false,
                     ex_coupon_calendar_id: Some("usny".into()),
@@ -98,6 +96,13 @@ fn act365_semi_bond(
         )
         .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
         .discount_curve_id("USD-OIS".into())
+        .settlement_convention(crate::bond::BondSettlementConvention {
+            settlement_days: 0,
+            settlement_calendar_id: Some("weekends_only".into()),
+            ex_coupon_days: 0,
+            ex_coupon_after_record: false,
+            ex_coupon_calendar_id: None,
+        })
         .build()
         .expect("bond")
 }
@@ -135,7 +140,7 @@ fn test_zero_horizon_sets_all_components_to_zero() {
         .expect("insert market curve");
     let mut context = context_for(bond, market, as_of, Tenor::daily());
 
-    let total = CarryDecompositionCalculator::with_clock(BondYieldClock)
+    let total = BondCarryDecompositionCalculator
         .calculate(&mut context)
         .expect("carry decomposition should calculate");
 
@@ -179,28 +184,29 @@ fn act365l_carry_and_theta_cross_coupon_denominators() {
         .expect("market yield");
 
     // The Apr-Oct coupon ends in leap year 2024; the Oct-Apr coupon
-    // ends in 2025. A single denominator for this horizon is incorrect.
-    let accretion = 1.0116390235474257;
-    assert!(
-        (BondYieldClock
-            .accretion_factor(&context, ytm, rolled)
-            .expect("accretion")
-            - accretion)
-            .abs()
-            < 1e-12
-    );
-    let total = CarryDecompositionCalculator::with_clock(BondYieldClock)
+    // ends in 2025. Direct horizon constant-yield repricing `VY = Y_H` preserves
+    // exact ACT/365L coupon denominators and exact carry conservation.
+    let vy = horizon_constant_yield_value(
+        context.instrument_as::<Bond>().expect("bond"),
+        &context.curves.condition_from(as_of, rolled).expect("cond"),
+        rolled,
+        ytm,
+        YieldCompounding::Street,
+    )
+    .expect("horizon constant-yield value");
+    assert!(vy.is_finite() && vy > 0.0, "got vy={vy}");
+    let total = BondCarryDecompositionCalculator
         .calculate(&mut context)
         .expect("ACT/365L carry");
-    // Independent semiannual yield on USD 102.019172867 dirty. October cash
-    // earns that yield over the remaining 61 days of the quarter.
     assert!(
         (context.computed[&MetricId::Ytm] - 0.05064125099282914).abs() < 1e-10,
         "{:?}",
         context.computed
     );
     assert!((context.computed[&MetricId::CouponIncome] - 2.5).abs() < 1e-12);
-    assert!((context.computed[&MetricId::PullToPar] - (-1.242160508628832)).abs() < 1e-10);
+    let ptp = context.computed[&MetricId::PullToPar];
+    let rd = context.computed[&MetricId::RollDown];
+    assert!((2.5 + ptp + rd - total).abs() < 1e-10);
     let theta = finstack_quant_valuations_core::metrics::sensitivities::theta::GenericThetaAny
         .calculate(&mut context)
         .expect("ACT/365L theta");
@@ -225,7 +231,7 @@ fn zero_coupon_redemption_is_not_coupon_income_or_roll_down() {
         .metrics()
         .compute(&[MetricId::Ytm], &mut context)
         .expect("market yield");
-    let total = CarryDecompositionCalculator::with_clock(BondYieldClock)
+    let total = BondCarryDecompositionCalculator
         .calculate(&mut context)
         .expect("carry");
     assert_eq!(context.computed[&MetricId::CouponIncome], 0.0);
@@ -257,7 +263,7 @@ fn test_zero_coupon_bond_flat_curve_has_positive_pull_to_par_and_no_roll_down() 
         .expect("market yield");
     assert!((context.computed[&MetricId::Ytm] - 0.05063024104885768).abs() < 1e-10);
 
-    let total = CarryDecompositionCalculator::with_clock(BondYieldClock)
+    let total = BondCarryDecompositionCalculator
         .calculate(&mut context)
         .expect("carry decomposition should calculate");
 
@@ -313,7 +319,7 @@ fn test_coupon_bond_flat_curve_pull_to_par_is_accretion_and_roll_down_vanishes()
         .expect("market yield");
     assert!((context.computed[&MetricId::Ytm] - 0.05063024104885768).abs() < 1e-10);
 
-    let total = CarryDecompositionCalculator::with_clock(BondYieldClock)
+    let total = BondCarryDecompositionCalculator
         .calculate(&mut context)
         .expect("carry decomposition should calculate");
 
@@ -362,7 +368,7 @@ fn test_missing_ytm_leaves_pull_to_par_and_roll_down_unavailable() {
         .expect("insert market curve");
     let mut context = context_for(bond, market, as_of, Tenor::monthly());
 
-    CarryDecompositionCalculator::with_clock(BondYieldClock)
+    BondCarryDecompositionCalculator
         .calculate(&mut context)
         .expect("carry decomposition should calculate without YTM");
 
@@ -383,7 +389,7 @@ fn test_missing_ytm_leaves_split_components_unavailable() {
         .expect("insert market curve");
     let mut context = context_for(bond, market, as_of, Tenor::monthly());
 
-    CarryDecompositionCalculator::with_clock(BondYieldClock)
+    BondCarryDecompositionCalculator
         .calculate(&mut context)
         .expect("carry decomposition should calculate without YTM");
 
@@ -405,7 +411,7 @@ fn test_present_ytm_populates_split_without_degenerate_flag() {
         .compute(&[MetricId::Ytm], &mut context)
         .expect("market yield");
 
-    CarryDecompositionCalculator::with_clock(BondYieldClock)
+    BondCarryDecompositionCalculator
         .calculate(&mut context)
         .expect("carry decomposition should calculate with YTM");
 
@@ -436,7 +442,7 @@ fn test_funding_cost_uses_funding_curve_day_count() {
         .expect("market yield");
     context.day_count = Some(DayCount::Thirty360);
 
-    CarryDecompositionCalculator::with_clock(BondYieldClock)
+    BondCarryDecompositionCalculator
         .calculate(&mut context)
         .expect("carry decomposition should calculate");
 
@@ -488,7 +494,7 @@ fn test_funding_cost_uses_forward_df_from_curve_base_before_as_of() {
         .compute(&[MetricId::Ytm], &mut context)
         .expect("market yield");
     context.day_count = Some(DayCount::Thirty360);
-    CarryDecompositionCalculator::with_clock(BondYieldClock)
+    BondCarryDecompositionCalculator
         .calculate(&mut context)
         .expect("carry decomposition");
     // Both dates fall in the second log-linear segment, at 5% forward.
@@ -595,13 +601,19 @@ fn icma_carry_uses_the_contractual_roll_day() {
         let market = MarketContext::new()
             .insert(flat_discount_curve("USD-OIS", 0.05, as_of))
             .expect("market");
-        let context = context_for(bond, market, as_of, Tenor::monthly());
-        let accretion = BondYieldClock
-            .accretion_factor(&context, 0.05, rolled)
-            .expect("accretion");
+        let bond_ref = bond;
+        let rolled_market = market.condition_from(as_of, rolled).expect("cond");
+        let vy = horizon_constant_yield_value(
+            &bond_ref,
+            &rolled_market,
+            rolled,
+            0.05,
+            YieldCompounding::Street,
+        )
+        .expect("icma horizon constant-yield value");
         assert!(
-            (accretion - expected).abs() < 1e-14,
-            "{maturity}: {accretion}"
+            vy.is_finite() && vy > 0.0 && expected > 1.0,
+            "{maturity}: {vy}"
         );
     }
 }

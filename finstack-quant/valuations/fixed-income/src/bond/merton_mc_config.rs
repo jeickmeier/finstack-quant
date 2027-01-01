@@ -372,11 +372,19 @@ pub struct MertonMcConfig {
     /// for the independent out-of-sample cash-validation stage after
     /// calibration (VALUATIONS-BONDS-09 §7).
     ///
-    /// When set, `|J_val(θ) − F·Q| <= calibration_validation_tolerance_pv` is
-    /// enforced directly without inflating by `5 * combined_se`. Must be finite
-    /// and strictly positive when supplied.
+    /// Required whenever [`Self::calibration`] is `Some`: `|J_val(θ) − F·Q| <=
+    /// calibration_validation_tolerance_pv` is enforced directly. Must be
+    /// finite and strictly positive when supplied.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub calibration_validation_tolerance_pv: Option<f64>,
+    /// Optional explicit decimal spread bracket `(lo, hi)` with `lo < hi`
+    /// required to solve `MertonMcResult::effective_spread_bp`
+    /// (VALUATIONS-BONDS-08 §10).
+    ///
+    /// When `None`, `effective_spread_bp` is reported as `None` without
+    /// auto-expanding a synthetic bracket.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effective_spread_bracket: Option<(f64, f64)>,
     /// Pre-computed discount factors for term-structure cashflow discounting.
     ///
     /// Each entry is `(year_fraction, discount_factor)`, sorted by time.
@@ -386,17 +394,11 @@ pub struct MertonMcConfig {
     pub cashflow_dfs: Option<Vec<(f64, f64)>>,
 }
 
-pub(crate) const DEFAULT_MERTON_PIK_MC_PATHS: usize = 5_000;
-pub(crate) const DEFAULT_MERTON_PIK_ANTITHETIC: bool = true;
-const DEFAULT_MERTON_PIK_STEPS_PER_YEAR: usize = 12;
-
 impl MertonMcConfig {
-    /// Create a new configuration with default simulation parameters.
+    /// Create a new configuration with explicit structural, recovery, and time-grid controls.
     ///
-    /// Uses `12` steps per year on the simulation grid (`DEFAULT_MERTON_PIK_STEPS_PER_YEAR`);
-    /// recovery is always supplied explicitly by the caller. Path count,
-    /// antithetic sampling and the seed are resolved separately into a
-    /// `MertonMcRun`.
+    /// Path count, antithetic sampling, and the seed are resolved separately
+    /// into a `MertonMcRun` from explicit `ModelConfig` overrides.
     ///
     /// # Arguments
     ///
@@ -404,16 +406,27 @@ impl MertonMcConfig {
     ///   and default boundary.
     /// * `recovery_rate` - Recovery on default as a decimal fraction in the
     ///   inclusive range `[0, 1]`.
+    /// * `steps_per_year` - Strictly positive simulation grid density (time
+    ///   steps per ACT/365F year).
     ///
     /// # Errors
     ///
     /// Returns a validation error when `recovery_rate` is non-finite or lies
-    /// outside `[0, 1]`.
-    pub fn new(merton: MertonModel, recovery_rate: f64) -> finstack_quant_core::Result<Self> {
+    /// outside `[0, 1]`, or when `steps_per_year == 0`.
+    pub fn new(
+        merton: MertonModel,
+        recovery_rate: f64,
+        steps_per_year: usize,
+    ) -> finstack_quant_core::Result<Self> {
         finstack_quant_core::validation::validate_f64_unit_interval(
             recovery_rate,
             "MertonMcConfig recovery_rate",
         )?;
+        if steps_per_year == 0 {
+            return Err(Error::Validation(
+                "Merton MC requires positive steps_per_year".into(),
+            ));
+        }
         let barrier_crossing = match merton.barrier_type() {
             MertonBarrierType::FirstPassage { .. } => BarrierCrossing::BrownianBridge,
             MertonBarrierType::Terminal => BarrierCrossing::Discrete,
@@ -425,11 +438,12 @@ impl MertonMcConfig {
             endogenous_hazard: None,
             dynamic_recovery: None,
             toggle_model: None,
-            steps_per_year: DEFAULT_MERTON_PIK_STEPS_PER_YEAR,
+            steps_per_year,
             barrier_crossing,
             recovery_rate,
             calibration: None,
             calibration_validation_tolerance_pv: None,
+            effective_spread_bracket: None,
             cashflow_dfs: None,
         })
     }
@@ -520,6 +534,32 @@ impl MertonMcConfig {
         Ok(self)
     }
 
+    /// Set the explicit decimal spread bracket `(lo, hi)` for solving
+    /// `MertonMcResult::effective_spread_bp` (VALUATIONS-BONDS-08 §10).
+    ///
+    /// # Arguments
+    ///
+    /// * `lo` - Finite lower decimal spread bound (for example `-0.10` for `-1000 bp`).
+    /// * `hi` - Finite upper decimal spread bound strictly greater than `lo`
+    ///   (for example `1.00` for `+10000 bp`).
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error when either bound is non-finite or `lo >= hi`.
+    pub fn effective_spread_bracket(
+        mut self,
+        lo: f64,
+        hi: f64,
+    ) -> finstack_quant_core::Result<Self> {
+        if !lo.is_finite() || !hi.is_finite() || lo >= hi {
+            return Err(Error::Validation(format!(
+                "Merton MC effective_spread_bracket requires finite lo < hi, got ({lo}, {hi})"
+            )));
+        }
+        self.effective_spread_bracket = Some((lo, hi));
+        Ok(self)
+    }
+
     /// Set pre-computed discount factors for term-structure cashflow discounting.
     #[must_use]
     pub fn cashflow_dfs(mut self, dfs: Vec<(f64, f64)>) -> Self {
@@ -585,11 +625,24 @@ impl MertonMcConfig {
                 "Merton MC requires positive steps_per_year".into(),
             ));
         }
+        if self.calibration.is_some() && self.calibration_validation_tolerance_pv.is_none() {
+            return Err(Error::Validation(
+                "Merton MC calibration requires explicit calibration_validation_tolerance_pv"
+                    .into(),
+            ));
+        }
         if let Some(val_tol) = self.calibration_validation_tolerance_pv
             && (!val_tol.is_finite() || val_tol <= 0.0)
         {
             return Err(Error::Validation(format!(
                 "Merton MC calibration_validation_tolerance_pv must be finite and positive, got {val_tol}"
+            )));
+        }
+        if let Some((lo, hi)) = self.effective_spread_bracket
+            && (!lo.is_finite() || !hi.is_finite() || lo >= hi)
+        {
+            return Err(Error::Validation(format!(
+                "Merton MC effective_spread_bracket requires finite lo < hi, got ({lo}, {hi})"
             )));
         }
         self.pik_schedule.validate()?;

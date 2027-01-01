@@ -68,6 +68,7 @@
         "quote_compounding": {
           "periodic": 2
         },
+        "settlement_calendar_id": "weekends_only",
         "settlement_days": 2
       },
       "type": "bond"

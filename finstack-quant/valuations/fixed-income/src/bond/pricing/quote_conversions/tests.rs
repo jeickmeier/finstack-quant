@@ -257,7 +257,7 @@ fn compute_quotes_requires_positive_face_for_its_per_100_view() {
                 .discount_curve_id("USD-OIS".into())
                 .settlement_convention(crate::bond::BondSettlementConvention {
                     settlement_days: 1,
-                    settlement_calendar_id: None,
+                    settlement_calendar_id: Some("usny".into()),
                     ex_coupon_days: 0,
                     ex_coupon_after_record: false,
                     ex_coupon_calendar_id: Some("usny".into()),
@@ -337,7 +337,7 @@ fn z_spread_input_rejects_option_bond_without_quoted_workout_price() {
                 .discount_curve_id("USD-OIS".into())
                 .settlement_convention(crate::bond::BondSettlementConvention {
                     settlement_days: 1,
-                    settlement_calendar_id: None,
+                    settlement_calendar_id: Some("usny".into()),
                     ex_coupon_days: 0,
                     ex_coupon_after_record: false,
                     ex_coupon_calendar_id: Some("usny".into()),
@@ -346,7 +346,13 @@ fn z_spread_input_rejects_option_bond_without_quoted_workout_price() {
         })
     }
     .expect("bond");
-    bond.settlement_convention = None;
+    bond.settlement_convention = Some(crate::bond::BondSettlementConvention {
+        settlement_days: 0,
+        settlement_calendar_id: Some("weekends_only".into()),
+        ex_coupon_days: 0,
+        ex_coupon_after_record: false,
+        ex_coupon_calendar_id: None,
+    });
     bond.call_put = Some(CallPutSchedule {
         calls: vec![CallPut {
             start: date!(2027 - 01 - 01),
@@ -438,7 +444,7 @@ fn quote_engine_ytw_input_uses_callable_workout_inverse() {
                 .discount_curve_id("USD-OIS".into())
                 .settlement_convention(crate::bond::BondSettlementConvention {
                     settlement_days: 1,
-                    settlement_calendar_id: None,
+                    settlement_calendar_id: Some("usny".into()),
                     ex_coupon_days: 0,
                     ex_coupon_after_record: false,
                     ex_coupon_calendar_id: Some("usny".into()),
@@ -447,13 +453,20 @@ fn quote_engine_ytw_input_uses_callable_workout_inverse() {
         })
     }
     .expect("bond");
-    bond.settlement_convention = None;
+    bond.settlement_convention = Some(crate::bond::BondSettlementConvention {
+        settlement_days: 0,
+        settlement_calendar_id: Some("weekends_only".into()),
+        ex_coupon_days: 0,
+        ex_coupon_after_record: false,
+        ex_coupon_calendar_id: None,
+    });
     bond.instrument_pricing_overrides =
         finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
             .with_hw1f_sigma(0.01)
             .with_hw1f_mean_reversion(0.03);
     bond.instrument_pricing_overrides.model_config.tree_model =
         Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
+    bond.instrument_pricing_overrides.model_config.tree_steps = Some(100);
     bond.call_put = Some(CallPutSchedule {
         calls: vec![CallPut {
             start: date!(2027 - 01 - 15),
@@ -547,7 +560,7 @@ fn compute_quotes_preserves_custom_tree_and_metric_registries_for_oas_roundtrip(
                 .discount_curve_id("USD-OIS".into())
                 .settlement_convention(crate::bond::BondSettlementConvention {
                     settlement_days: 1,
-                    settlement_calendar_id: None,
+                    settlement_calendar_id: Some("usny".into()),
                     ex_coupon_days: 0,
                     ex_coupon_after_record: false,
                     ex_coupon_calendar_id: Some("usny".into()),
@@ -558,6 +571,7 @@ fn compute_quotes_preserves_custom_tree_and_metric_registries_for_oas_roundtrip(
     .expect("valid bond");
     bond.settlement_convention = Some(BondSettlementConvention {
         settlement_days: 2,
+        settlement_calendar_id: Some("usny".into()),
         ..Default::default()
     });
     bond.call_put = Some(CallPutSchedule {
@@ -571,6 +585,7 @@ fn compute_quotes_preserves_custom_tree_and_metric_registries_for_oas_roundtrip(
     });
     bond.instrument_pricing_overrides.model_config.tree_model =
         Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
+    bond.instrument_pricing_overrides.model_config.tree_steps = Some(100);
     bond.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.0);
     bond.instrument_pricing_overrides
         .model_config
@@ -622,11 +637,14 @@ fn compute_quotes_preserves_custom_tree_and_metric_registries_for_oas_roundtrip(
     )
     .expect("custom Tree OAS quote roundtrip");
 
-    // Positive deterministic rates leave the par call unexercised. USD 1,000
-    // due 1,824 ACT/365F days after settlement on a 0.80 five-year
-    // curve with a semiannual 20 bp OAS.
+    // Under VALUATIONS-BONDS-02 §4 & -12 §7, valuation-origin OAS solves
+    // `J(s) - F * Q = 0` at `as_of`: positive deterministic rates leave the
+    // par call unexercised, so USD 1,000 due 1,826 ACT/365F days after `as_of`
+    // on a 0.80 five-year curve with semiannual 20 bp OAS, carried forward by
+    // `1 / DF(as_of, quote_date)`, gives 792.3110805359011 (offline 60-digit
+    // Python Decimal).
     assert!(
-        (quotes.dirty_price_currency - 792.3195676865741).abs() < 1.0e-12,
+        (quotes.dirty_price_currency - 792.311_080_535_901).abs() < 1.0e-11,
         "{}",
         quotes.dirty_price_currency
     );
@@ -638,15 +656,11 @@ fn compute_quotes_preserves_custom_tree_and_metric_registries_for_oas_roundtrip(
         .expect("call-date recorder should not be poisoned");
     assert_eq!(
         recorded.first(),
-        Some(&quote_date),
-        "OAS input normalization must use the selected pricer at settlement"
+        Some(&as_of),
+        "OAS input normalization must use the selected pricer at valuation date as_of"
     );
     assert!(
-        recorded.contains(&as_of),
-        "base PV must use the selected pricer at the valuation date"
-    );
-    assert!(
-        recorded.iter().filter(|date| **date == quote_date).count() > 1,
-        "OAS solver trials must retain the selected pricer at settlement"
+        recorded.iter().filter(|date| **date == as_of).count() > 1,
+        "OAS solver trials must retain the selected pricer at valuation date as_of"
     );
 }

@@ -94,7 +94,7 @@ fn test_modified_macaulay_duration_relationship() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -159,8 +159,14 @@ fn test_yield_dv01_duration_price_relationship() {
         .discount_curve_id("USD_DISC".into())
         .instrument_pricing_overrides(pricing_overrides)
         .call_put_opt(None)
-        .custom_cashflows_opt(None)
         .attributes(Default::default())
+        .settlement_convention(
+            finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+                settlement_days: 0,
+                settlement_calendar_id: Some("weekends_only".into()),
+                ..Default::default()
+            },
+        )
         .build()
         .unwrap();
 

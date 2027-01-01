@@ -59,7 +59,7 @@ fn test_duration_zero_coupon() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -153,7 +153,7 @@ fn test_yield_duration_convexity_act_act_isma() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -177,7 +177,15 @@ fn test_yield_duration_convexity_act_act_isma() {
             .update(|input| input.calendar_id = Some("weekends_only".into()))
             .expect("valid schedule update");
     }
-    bond.settlement_convention = None;
+    bond.settlement_convention = Some(
+        finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+            settlement_days: 0,
+            settlement_calendar_id: Some("weekends_only".into()),
+            ex_coupon_days: 0,
+            ex_coupon_after_record: false,
+            ex_coupon_calendar_id: None,
+        },
+    );
     bond.instrument_pricing_overrides =
         InstrumentPricingOverrides::default().with_quoted_clean_price_pct(98.0);
 
@@ -263,7 +271,7 @@ fn test_modified_duration_matches_macaulay_over_yield() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -359,7 +367,7 @@ fn test_convexity_matches_semiannual_reference() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -448,7 +456,7 @@ fn callable_risk_bond(as_of: finstack_quant_core::dates::Date) -> Bond {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -477,6 +485,7 @@ fn callable_risk_bond(as_of: finstack_quant_core::dates::Date) -> Bond {
         .with_hw1f_mean_reversion(0.03);
     bond.instrument_pricing_overrides.model_config.tree_model =
         Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
+    bond.instrument_pricing_overrides.model_config.tree_steps = Some(100);
     bond
 }
 
@@ -502,7 +511,12 @@ fn floor_only_risk_bond(as_of: finstack_quant_core::dates::Date) -> Bond {
     bond.id = "FLOOR-ONLY-RISK".into();
     bond.call_put = None;
     bond.return_floor = Some(
-        ReturnFloorSpec::moic(1.0).window(ProtectionWindow::Between {
+        ReturnFloorSpec::moic(
+            1.0,
+            finstack_quant_valuations_fixed_income::bond::IssuePrice::Par,
+            finstack_quant_valuations_fixed_income::bond::ProtectionWindow::Full,
+        )
+        .window(ProtectionWindow::Between {
             start: date!(2028 - 01 - 01),
             end: date!(2028 - 01 - 02),
         }),
@@ -634,7 +648,7 @@ fn test_callable_no_quote_dv01_uses_direct_curve_risk() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -657,6 +671,10 @@ fn test_callable_no_quote_dv01_uses_direct_curve_risk() {
         .instrument_pricing_overrides
         .model_config
         .hw1f_mean_reversion = Some(0.03);
+    callable
+        .instrument_pricing_overrides
+        .model_config
+        .tree_steps = Some(100);
     callable.call_put = Some(CallPutSchedule {
         calls: vec![CallPut {
             start: date!(2028 - 01 - 01),

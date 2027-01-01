@@ -229,9 +229,9 @@ pub fn calibrate_parameter_to_market(
     base_config: &MertonMcConfig,
     spec: &MertonMcCalibrationSpec,
 ) -> Result<MertonMcCalibrationOutput> {
-    if bond.custom_cashflows.is_some() {
+    if bond.has_custom_cashflows() {
         return Err(finstack_quant_core::Error::Validation(format!(
-            "Merton MC calibration does not support custom_cashflows (bond '{}')",
+            "Merton MC calibration does not support custom cashflow schedules (bond '{}')",
             bond.id.as_str()
         )));
     }

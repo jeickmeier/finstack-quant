@@ -1,0 +1,193 @@
+{
+  "schema": "finstack_quant.golden/1",
+  "metadata": {
+    "name": "usd_amortizing_multicurve_asw_ref",
+    "domain": "fixed_income.bond",
+    "description": "Independent 60-digit Decimal reference for a 2Y USD amortizing fixed-rate bond multi-curve Par and Market asset-swap spread (USD-OIS discount vs USD-SOFR-3M forward).",
+    "valuation_date": "2025-01-15",
+    "source": "formula",
+    "source_detail": "Exact 60-digit Python Decimal evaluation of VALUATIONS-BONDS-13 (Decision #2 A1/B1) amortizing Par and Market ASW spreads on a 2Y 6% semiannual ACT/365F bond linearly amortizing from 1,000 to 400 (balances 1000/850/700/550), quoted at 98.00 clean on T+0 weekends_only settlement, discounted at flat 3.5% continuous ACT/365F (USD-OIS) with quarterly ACT/360 floating leg projected off flat 4.2% continuous ACT/365F (USD-SOFR-3M).",
+    "captured_by": "finstack-quant",
+    "captured_on": "2026-12-31",
+    "last_reviewed_by": "finstack-quant",
+    "last_reviewed_on": "2026-12-31",
+    "review_interval_months": 6,
+    "regen_command": "uv run --no-sync python goldens/generators/academic/bond_asw_multicurve_reference.py --write",
+    "screenshots": []
+  },
+  "kind": "pricing",
+  "model": "discounting",
+  "instrument": {
+    "schema": "finstack_quant.instrument/1",
+    "instrument": {
+      "type": "bond",
+      "spec": {
+        "id": "USD-AMORTIZING-MULTICURVE-ASW-REF",
+        "notional": {
+          "amount": "1000",
+          "currency": "USD"
+        },
+        "issue_date": "2025-01-15",
+        "maturity": "2027-01-15",
+        "cashflow_spec": {
+          "amortizing": {
+            "base": {
+              "fixed": {
+                "coupon_type": "cash",
+                "rate": "0.06",
+                "schedule": {
+                  "frequency": {
+                    "count": 6,
+                    "unit": "months"
+                  },
+                  "day_count": "act_365f",
+                  "business_day_convention": "unadjusted",
+                  "calendar_id": "weekends_only",
+                  "stub": "none",
+                  "adjust_accrual_dates": false,
+                  "grid": "natural"
+                }
+              }
+            },
+            "schedule": {
+              "linear_to": {
+                "final_notional": {
+                  "amount": "400",
+                  "currency": "USD"
+                }
+              }
+            }
+          }
+        },
+        "quote_compounding": {
+          "periodic": 2
+        },
+        "discount_curve_id": "USD-OIS",
+        "credit_curve_id": null,
+        "call_put": null,
+        "settlement_days": 0,
+        "settlement_calendar_id": "weekends_only",
+        "ex_coupon_days": 0,
+        "instrument_pricing_overrides": {
+          "market_quotes": {
+            "quoted_clean_price_pct": 98.0
+          },
+          "model_config": {
+            "asw_forward_curve_id": "USD-SOFR-3M",
+            "asw_index_id": "USD-SOFR-3M"
+          }
+        },
+        "attributes": {
+          "tags": [
+            "golden",
+            "formula",
+            "asw",
+            "amortizing"
+          ],
+          "meta": {}
+        }
+      }
+    }
+  },
+  "market": {
+    "kind": "snapshot",
+    "data": {
+      "schema_version": 1,
+      "curves": [
+        {
+          "type": "discount",
+          "id": "USD-OIS",
+          "base": "2025-01-15",
+          "day_count": "act_365f",
+          "interp_style": "log_linear",
+          "extrapolation": "extend",
+          "knot_points": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              1.0,
+              0.9656054162575665
+            ],
+            [
+              5.0,
+              0.8394570207692074
+            ]
+          ],
+          "rate_calibration": null
+        },
+        {
+          "type": "forward",
+          "id": "USD-SOFR-3M",
+          "base": "2025-01-15",
+          "day_count": "act_365f",
+          "index_tenor": {
+            "count": 3,
+            "unit": "months"
+          },
+          "interp_style": "log_linear",
+          "extrapolation": "extend",
+          "knot_points": [
+            [
+              0.0,
+              1.0
+            ],
+            [
+              1.0,
+              0.9588697805724845
+            ],
+            [
+              5.0,
+              0.8105842459701871
+            ]
+          ]
+        }
+      ],
+      "credit_indices": [],
+      "dividends": [],
+      "fx": null,
+      "fx_delta_vol_surfaces": [],
+      "hierarchy": null,
+      "inflation_indices": [],
+      "prices": {},
+      "series": [],
+      "surfaces": [],
+      "vol_cubes": []
+    }
+  },
+  "expected": {
+    "npv": 980.0,
+    "dirty_price": 980.0,
+    "clean_price": 980.0,
+    "dv01": -0.14313465578325768,
+    "asw_par": 0.030466178254110642,
+    "asw_market": 0.031230198833289972
+  },
+  "tolerances": {
+    "npv": {
+      "abs": 1e-09,
+      "tolerance_reason": "Exact issue-date settlement dirty/clean quote (T+0, zero accrued) on USD 1,000 par."
+    },
+    "dirty_price": {
+      "abs": 1e-09,
+      "tolerance_reason": "Exact issue-date settlement dirty/clean quote (T+0, zero accrued) on USD 1,000 par."
+    },
+    "clean_price": {
+      "abs": 1e-09,
+      "tolerance_reason": "Exact issue-date settlement dirty/clean quote (T+0, zero accrued) on USD 1,000 par."
+    },
+    "dv01": {
+      "abs": 1e-07,
+      "tolerance_reason": "60-digit Python Decimal central 1bp parallel shift of USD-OIS holding valuation-origin semiannual-compounded OAS fixed; allows 1e-7 USD currency rounding."
+    },
+    "asw_par": {
+      "abs": 1e-10,
+      "tolerance_reason": "60-digit Python Decimal multi-curve amortizing Par (A1) and Market (B1) ASW equations with distinct USD-OIS (3.5%) discount and USD-SOFR-3M (4.2%) quarterly ACT/360 forward projection; allows 1e-10 decimal (1e-6 bp) IEEE-754 rounding."
+    },
+    "asw_market": {
+      "abs": 1e-10,
+      "tolerance_reason": "60-digit Python Decimal multi-curve amortizing Par (A1) and Market (B1) ASW equations with distinct USD-OIS (3.5%) discount and USD-SOFR-3M (4.2%) quarterly ACT/360 forward projection; allows 1e-10 decimal (1e-6 bp) IEEE-754 rounding."
+    }
+  }
+}

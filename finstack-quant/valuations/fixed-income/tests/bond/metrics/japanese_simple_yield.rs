@@ -41,6 +41,15 @@ fn two_year_jgb_style_bond() -> Bond {
         )
         .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
         .discount_curve_id("JPY-JGB".into())
+        .settlement_convention(
+            finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+                settlement_days: 0,
+                settlement_calendar_id: Some("weekends_only".into()),
+                ex_coupon_days: 0,
+                ex_coupon_after_record: false,
+                ex_coupon_calendar_id: None,
+            },
+        )
         .build()
         .expect("JGB-style bullet")
 }
@@ -212,7 +221,10 @@ fn jgb_street_ytm_is_unchanged_and_distinct_from_simple_yield() {
                             | finstack_quant_valuations_fixed_income::BondConvention::UsAgency => {
                                 Some("ficc_gsd".into())
                             }
-                            _ => None,
+                            _ => __conv
+                                .calendar_id()
+                                .map(Into::into)
+                                .or_else(|| Some("weekends_only".into())),
                         },
                         ex_coupon_days: __conv.ex_coupon_days().unwrap_or(0),
                         ex_coupon_after_record: __conv

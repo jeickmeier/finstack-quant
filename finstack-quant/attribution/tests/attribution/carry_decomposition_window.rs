@@ -60,6 +60,15 @@ fn zero_coupon_maturity_and_amortization_preserve_principal_without_income() {
             .cashflow_spec(spec)
             .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
             .discount_curve_id("USD-OIS".into())
+            .settlement_convention(
+                finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
+                    settlement_days: 0,
+                    settlement_calendar_id: Some("weekends_only".into()),
+                    ex_coupon_days: 0,
+                    ex_coupon_after_record: false,
+                    ex_coupon_calendar_id: None,
+                },
+            )
             .build()
             .expect("bond");
         let instrument: Arc<dyn Instrument> = Arc::new(bond);
@@ -171,7 +180,7 @@ fn inter_coupon_window_coupon_income_is_accrued_and_roll_down_small() {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),

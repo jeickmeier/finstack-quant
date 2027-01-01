@@ -93,7 +93,7 @@ fn test_wal_bullet_equals_time_to_maturity() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -164,7 +164,7 @@ fn test_wal_decreases_as_valuation_date_advances() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -255,12 +255,9 @@ fn supplied_schedule_weights_par_on_the_actual_payment_date() {
                 .issue_date(__issue)
                 .maturity(__maturity)
                 .cashflow_spec(
-                    finstack_quant_valuations_fixed_income::bond::CashflowSpec::Fixed(
-                        finstack_quant_cashflows::builder::FixedCouponSpec {
-                            coupon_type: finstack_quant_cashflows::builder::CouponType::Cash,
-                            rate: __dec_rate,
-                            schedule: __schedule,
-                        },
+                    finstack_quant_valuations_fixed_income::bond::CashflowSpec::custom_with_conventions(
+                        schedule,
+                        __schedule,
                     ),
                 )
                 .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
@@ -268,13 +265,12 @@ fn supplied_schedule_weights_par_on_the_actual_payment_date() {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
                     },
                 )
-                .custom_cashflows_opt(Some(schedule))
                 .build()
         })
     }

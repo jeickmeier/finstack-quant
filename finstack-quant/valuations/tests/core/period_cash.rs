@@ -60,11 +60,9 @@ fn note(notional: Money, issue: Date, maturity: Date, flows: Vec<CashFlow>) -> B
         let __maturity = __schedule.get_meta().maturity.unwrap_or(
             __dates.last().copied().ok_or(finstack_quant_core::InputError::TooFewPoints)?,
         );
-        let __spec = finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec::fixed(
-            0.0,
-            finstack_quant_core::dates::Tenor::semi_annual(),
-            DayCount::Act365F,
-        )?;
+        let __spec = finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec::custom(
+            __schedule,
+        );
         let __overrides = match None {
             Some(__p) => finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default().with_quoted_clean_price_pct(__p),
             None => finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default(),
@@ -79,7 +77,6 @@ fn note(notional: Money, issue: Date, maturity: Date, flows: Vec<CashFlow>) -> B
             .quote_compounding(Compounding::SEMI_ANNUAL)
             .discount_curve_id("OIS".into())
             .instrument_pricing_overrides(__overrides)
-            .custom_cashflows_opt(Some(__schedule))
             .build()
     })
 }
@@ -217,7 +214,7 @@ fn ex_coupon_counts_in_the_window_that_holds_its_entitlement_date() {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),

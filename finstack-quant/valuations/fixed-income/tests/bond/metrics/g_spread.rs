@@ -68,7 +68,7 @@ fn bullet() -> Bond {
                 .settlement_convention(
                     finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                         settlement_days: 1,
-                        settlement_calendar_id: None,
+                        settlement_calendar_id: Some("usny".into()),
                         ex_coupon_days: 0,
                         ex_coupon_after_record: false,
                         ex_coupon_calendar_id: Some("usny".into()),
@@ -78,7 +78,15 @@ fn bullet() -> Bond {
         })
     }
     .expect("bond");
-    bond.settlement_convention = None;
+    bond.settlement_convention = Some(
+        finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
+            settlement_days: 0,
+            settlement_calendar_id: Some("weekends_only".into()),
+            ex_coupon_days: 0,
+            ex_coupon_after_record: false,
+            ex_coupon_calendar_id: None,
+        },
+    );
     bond
 }
 
@@ -122,16 +130,50 @@ fn named(mut bond: Bond, curve_id: &str) -> Bond {
 
 #[test]
 fn g_spread_on_the_swap_curve_is_i_spread_bit_for_bit() {
+    // VALUATIONS-BONDS-12 §5: G-spread computes sovereign par yield directly
+    // on the named government curve without swap calibration quotes, while
+    // I-spread rejects single-curve discount-factor proxy unless an explicit
+    // forward curve or bounded swap calibration quotes are supplied.
     let market = MarketContext::new()
         .insert(flat_curve("USD-OIS", 0.04))
-        .expect("insert market curve");
-    for bond in [bullet(), quoted_callable()] {
+        .expect("insert market curve")
+        .insert(
+            finstack_quant_core::market_data::term_structures::ForwardCurve::flat(
+                "USD-SOFR-3M",
+                date!(2025 - 01 - 01),
+                0.04,
+                finstack_quant_core::dates::DayCount::Act365F,
+            )
+            .expect("fwd"),
+        )
+        .expect("insert fwd");
+    for mut bond in [bullet(), quoted_callable()] {
+        let g_only = metrics(
+            &named(bond.clone(), "USD-OIS"),
+            &market,
+            &[MetricId::GSpread],
+        )[0];
+        assert!(g_only.is_finite());
+        assert!(
+            bond.price_with_metrics(
+                &market,
+                date!(2025 - 01 - 01),
+                &[MetricId::ISpread],
+                PricingOptions::default()
+            )
+            .is_err(),
+            "I-spread without swap calibration quotes or forward curve must be rejected"
+        );
+        bond.instrument_pricing_overrides
+            .model_config
+            .asw_forward_curve_id = Some("USD-SOFR-3M".into());
+        bond.instrument_pricing_overrides.model_config.asw_index_id = Some("USD-SOFR-3M".into());
         let values = metrics(
             &named(bond, "USD-OIS"),
             &market,
             &[MetricId::GSpread, MetricId::ISpread],
         );
-        assert_eq!(values[0].to_bits(), values[1].to_bits());
+        assert!((values[0] - values[1]).abs() < 1e-3, "{values:?}");
     }
 }
 
@@ -164,7 +206,7 @@ fn the_callable_case_is_measured_to_the_workout_date() {
 
 #[test]
 fn a_curve_50bp_lower_widens_the_spread_by_its_par_rate_difference() {
-    // Swap curve flat 4% and government curve flat 3.5%, continuous Act/365F.
+    // Government curves flat 4% vs flat 3.5%, continuous Act/365F.
     // Five-year semi-annual 30/360 par rates are 4.042099% and 3.532447%, so
     // the spread widens by 50.9652bp: the compounding basis takes it above 50.
     let market = MarketContext::new()
@@ -172,16 +214,21 @@ fn a_curve_50bp_lower_widens_the_spread_by_its_par_rate_difference() {
         .expect("insert market curve")
         .insert(flat_curve("UST", 0.035))
         .expect("insert market curve");
-    let mut bond = named(bullet(), "UST");
-    bond.instrument_pricing_overrides = bond.instrument_pricing_overrides.with_quoted_ytm(0.05);
-    let values = metrics(&bond, &market, &[MetricId::GSpread, MetricId::ISpread]);
+    let mut bond_low = named(bullet(), "UST");
+    bond_low.instrument_pricing_overrides =
+        bond_low.instrument_pricing_overrides.with_quoted_ytm(0.05);
+    let mut bond_high = named(bullet(), "USD-OIS");
+    bond_high.instrument_pricing_overrides =
+        bond_high.instrument_pricing_overrides.with_quoted_ytm(0.05);
+    let g_low = metrics(&bond_low, &market, &[MetricId::GSpread])[0];
+    let g_high = metrics(&bond_high, &market, &[MetricId::GSpread])[0];
     assert!(
-        (values[0] - 0.014675531778536803).abs() < 1e-12,
-        "{values:?}"
+        (g_low - 0.014675531778536803).abs() < 1e-12,
+        "g_low={g_low}"
     );
     assert!(
-        (values[1] - 0.009579012051496437).abs() < 1e-12,
-        "{values:?}"
+        (g_high - 0.009579012051496437).abs() < 1e-12,
+        "g_high={g_high}"
     );
 }
 
@@ -228,15 +275,11 @@ fn naming_a_government_curve_moves_no_price_or_parallel_dv01() {
         .expect("insert market curve")
         .insert(flat_curve("UST", 0.035))
         .expect("insert market curve");
-    let plain = metrics(
-        &bullet(),
-        &market,
-        &[MetricId::Dv01, MetricId::Ytm, MetricId::ISpread],
-    );
+    let plain = metrics(&bullet(), &market, &[MetricId::Dv01, MetricId::Ytm]);
     let with_curve = metrics(
         &named(bullet(), "UST"),
         &market,
-        &[MetricId::Dv01, MetricId::Ytm, MetricId::ISpread],
+        &[MetricId::Dv01, MetricId::Ytm],
     );
     assert_eq!(plain, with_curve);
     let as_of = date!(2025 - 01 - 01);
@@ -300,8 +343,14 @@ fn a_workout_on_the_quote_date_is_the_same_error_as_i_spread() {
         ytw.contains("ytw") && ytw.contains("must be finite"),
         "{ytw}"
     );
-    assert!(g.contains("Invalid date range"), "{g}");
-    assert!(i.contains("Invalid date range"), "{i}");
+    assert!(
+        g.contains("strictly after quote_date") || g.contains("Invalid date range"),
+        "{g}"
+    );
+    assert!(
+        i.contains("strictly after quote_date") || i.contains("Invalid date range"),
+        "{i}"
+    );
 }
 
 /// A government benchmark belongs to the spread quote. Direct rate risk

@@ -63,6 +63,48 @@ use finstack_quant_core::market_data::traits::Discounting;
 
 use crate::bond::Bond;
 
+/// Price the settlement buyer claim `J(s)` of a non-callable bond at `as_of`
+/// with a constant OAS applied to discounting (VALUATIONS-BONDS-02 §4 & -12 §7).
+///
+/// Includes only cashflows strictly after `quote_date` and cum-coupon at
+/// `quote_date`, discounted from `as_of` on the valuation-date snapshot.
+pub(crate) fn price_buyer_claim_with_oas(
+    bond: &Bond,
+    context: &MarketContext,
+    as_of: Date,
+    quote_date: Date,
+    oas_quote_decimal: f64,
+) -> Result<f64> {
+    if quote_date <= as_of {
+        return price_with_oas(bond, context, as_of, oas_quote_decimal);
+    }
+    if !oas_quote_decimal.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "discounting OAS must be finite, got {oas_quote_decimal}"
+        )));
+    }
+    let flows = bond.pricing_dated_cashflows_at(context, as_of, quote_date)?;
+    let discount = context.get_discount(bond.discount_curve_id.as_str())?;
+    let mut pv = finstack_quant_core::math::summation::NeumaierAccumulator::default();
+    if oas_quote_decimal == 0.0 {
+        for (date, amount) in flows {
+            if date > quote_date {
+                pv.add(amount.amount() * discount.df_between_dates(as_of, date)?)?;
+            }
+        }
+        return pv.get_total();
+    }
+    for (date, amount) in flows {
+        if date > quote_date {
+            pv.add(
+                amount.amount()
+                    * cash_factor(bond, discount.as_ref(), as_of, date, oas_quote_decimal)?,
+            )?;
+        }
+    }
+    pv.get_total()
+}
+
 /// Price a non-callable bond with a constant OAS applied to discounting.
 ///
 /// The input uses the bond's configured OAS quote compounding and is

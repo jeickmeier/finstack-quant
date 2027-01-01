@@ -126,6 +126,7 @@ def _fixture(
                     "discount_curve_id": "USD-OIS",
                     "credit_curve_id": None,
                     "settlement_days": 2,
+                    "settlement_calendar_id": "weekends_only",
                     "ex_coupon_days": 0,
                     "instrument_pricing_overrides": {"market_quotes": {"quoted_clean_price_pct": quoted_clean}},
                     "attributes": {"tags": ["golden", "quantlib"], "meta": {}},

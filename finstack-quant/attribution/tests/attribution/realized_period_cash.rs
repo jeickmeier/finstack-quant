@@ -71,6 +71,18 @@ fn coupon_resetting_and_paying_inside_the_window_uses_the_realized_fixing() {
             finstack_quant_valuations::instruments::fixed_income::BondConvention::UsCorporate,
         )
         .unwrap();
+    // Under VALUATIONS-BONDS-02 §1, T+1 on 2024-09-30 resolves to 2024-10-01;
+    // give the bond T+2 so settlement lands on issue_date (2024-10-02) rather
+    // than triggering pre-issue rejection.
+    bond.settlement_convention = Some(
+        finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
+            settlement_days: 2,
+            settlement_calendar_id: Some("usny".into()),
+            ex_coupon_days: 0,
+            ex_coupon_after_record: false,
+            ex_coupon_calendar_id: Some("usny".into()),
+        },
+    );
     let CashflowSpec::Floating(spec) = &mut bond.cashflow_spec else {
         unreachable!()
     };

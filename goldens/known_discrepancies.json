@@ -22,6 +22,12 @@
           "reason": "The captured S23 curve and OAS lattice settings are insufficient to reproduce the displayed callable OAS.",
           "evidence": "Archived Bloomberg value 0.04771 versus native 0.04768272895 in fixture units.",
           "max_abs_diff": 3e-05
+        },
+        {
+          "metric": "asw_par",
+          "reason": "VALUATIONS-BONDS-13 §3 prices asset swaps to scheduled maturity (2032-04-15) unless an explicit fixed exit is elected; the captured Bloomberg ASW screen quotes par ASW to the 2030 par-call workout.",
+          "evidence": "Archived Bloomberg 2030-call workout ASW 0.05334 versus native scheduled-maturity ASW 0.055491019796 (Owner Decision #30).",
+          "max_abs_diff": 0.0022
         }
       ]
     },

@@ -6,7 +6,7 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DateExt, DayCount, StubKind};
 use finstack_quant_core::math::Compounding;
 use finstack_quant_core::money::Money;
-use finstack_quant_core::types::{CurveId, InstrumentId, Rate};
+use finstack_quant_core::types::{CurveId, InstrumentId};
 use rust_decimal::Decimal;
 use time::macros::date;
 
@@ -102,13 +102,20 @@ impl Bond {
     ///
     /// * `stub` - Placement and length policy for any irregular coupon period.
     ///
-    /// # Returns
+    /// # Errors
     ///
-    /// The bond with the coupon schedule configured to use `stub`.
-    #[must_use]
-    pub fn with_stub(mut self, stub: StubKind) -> Self {
-        self.cashflow_spec.schedule_mut().set_stub(stub);
-        self
+    /// Returns a validation error when the bond's cashflow specification has no
+    /// generated coupon schedule (e.g. `ZeroCoupon` or bare `Custom`).
+    pub fn with_stub(mut self, stub: StubKind) -> Result<Self> {
+        self.cashflow_spec
+            .try_schedule_mut()
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(
+                    "with_stub requires a coupon schedule specification".to_string(),
+                )
+            })?
+            .set_stub(stub);
+        Ok(self)
     }
 
     /// Create a floating-rate bond using a regional settlement and calendar template.
@@ -239,26 +246,53 @@ impl Bond {
         quote_compounding: Compounding,
         discount_curve_id: impl Into<CurveId>,
     ) -> finstack_quant_core::Result<Self> {
+        let frequency = match quote_compounding {
+            Compounding::Periodic(n) => {
+                let count = n.get();
+                if 12 % count == 0 {
+                    finstack_quant_core::dates::Tenor::new(
+                        12 / count,
+                        finstack_quant_core::dates::TenorUnit::Months,
+                    )?
+                } else {
+                    finstack_quant_core::dates::Tenor::annual()
+                }
+            }
+            Compounding::Continuous | Compounding::Simple => {
+                finstack_quant_core::dates::Tenor::annual()
+            }
+        };
         Self::builder()
             .id(id.into())
             .notional(notional)
             .issue_date(issue_date)
             .maturity(maturity)
-            .cashflow_spec(CashflowSpec::fixed(
-                0.0,
-                finstack_quant_core::dates::Tenor::annual(),
+            .cashflow_spec(CashflowSpec::zero_coupon(
                 DayCount::Act365F,
-            )?)
+                frequency,
+                finstack_quant_core::dates::BusinessDayConvention::Unadjusted,
+                Some("weekends_only".into()),
+            ))
             .quote_compounding(quote_compounding)
             .discount_curve_id(discount_curve_id.into())
             .build()
+    }
+
+    /// Return the bond's supplied custom cashflow schedule, if elected.
+    pub fn custom_schedule(&self) -> Option<&CashFlowSchedule> {
+        self.cashflow_spec.custom_schedule()
+    }
+
+    /// Whether this bond uses a supplied custom cashflow schedule.
+    pub fn has_custom_cashflows(&self) -> bool {
+        self.cashflow_spec.is_custom()
     }
 
     /// Crate-internal helper to attach an already-compiled cashflow schedule
     /// onto a cloned bond during repricing/caching without exposing unchecked
     /// public attachment.
     pub(crate) fn with_cached_schedule(mut self, schedule: CashFlowSchedule) -> Self {
-        self.custom_cashflows = Some(schedule);
+        self.cached_schedule = Some(schedule);
         self
     }
 
@@ -342,7 +376,10 @@ impl Bond {
         curves: &finstack_quant_core::market_data::context::MarketContext,
         as_of: Date,
     ) -> Result<CashFlowSchedule> {
-        if let Some(custom) = &self.custom_cashflows {
+        if let Some(cached) = &self.cached_schedule {
+            return Ok(cached.clone());
+        }
+        if let Some(custom) = self.cashflow_spec.custom_schedule() {
             return Ok(custom.clone());
         }
         Self::project_cashflow_plan(&self.compile_cashflow_plan()?, curves, as_of)
@@ -431,6 +468,7 @@ impl Bond {
             .discount_curve_id(CurveId::new("USD-OIS"))
             .settlement_convention(BondSettlementConvention {
                 settlement_days: 2,
+                settlement_calendar_id: Some("weekends_only".into()),
                 ..Default::default()
             })
             .build()
@@ -483,6 +521,7 @@ impl Bond {
             .call_put_opt(Some(call_put))
             .settlement_convention(BondSettlementConvention {
                 settlement_days: 2,
+                settlement_calendar_id: Some("weekends_only".into()),
                 ..Default::default()
             })
             .build()
@@ -540,6 +579,7 @@ impl Bond {
             .discount_curve_id(CurveId::new("USD-OIS"))
             .settlement_convention(BondSettlementConvention {
                 settlement_days: 2,
+                settlement_calendar_id: Some("weekends_only".into()),
                 ..Default::default()
             })
             .build()
@@ -555,8 +595,8 @@ impl Bond {
     ///
     /// # Arguments
     ///
-    /// * `spec` - The [`ReturnFloorSpec`] describing the floor kind, issue_date price,
-    ///   and protection window.
+    /// * `spec` - The [`ReturnFloorSpec`] describing the floor kind, explicit
+    ///   issue price, and explicit protection window.
     ///
     /// # Returns
     ///
@@ -565,14 +605,43 @@ impl Bond {
     /// # Examples
     ///
     /// ```
-    /// use finstack_quant_valuations_fixed_income::bond::{Bond, ReturnFloorSpec};
+    /// use finstack_quant_valuations_fixed_income::bond::{
+    ///     Bond, IssuePrice, ProtectionWindow, ReturnFloorSpec,
+    /// };
     ///
-    /// let bond = Bond::example().unwrap().with_return_floor(ReturnFloorSpec::moic(1.5));
+    /// let bond = Bond::example().unwrap().with_return_floor(
+    ///     ReturnFloorSpec::moic(1.5, IssuePrice::Par, ProtectionWindow::Full),
+    /// );
     /// assert!(bond.return_floor.is_some());
     /// ```
     #[must_use]
     pub fn with_return_floor(mut self, spec: ReturnFloorSpec) -> Self {
         self.return_floor = Some(spec);
+        self
+    }
+
+    /// Attach an explicit original issue investment binding for lifetime
+    /// return metrics (`MetricId::Moic`, `MetricId::MoicToWorst`;
+    /// VALUATIONS-BONDS-20 §1).
+    ///
+    /// # Arguments
+    ///
+    /// * `issue_price` - Explicit invested capital `V0` at issuance.
+    #[must_use]
+    pub fn with_issue_price(mut self, issue_price: super::return_floor::IssuePrice) -> Self {
+        self.issue_price = Some(issue_price);
+        self
+    }
+
+    /// Attach an authoritative frozen settled cashflow ledger through
+    /// `through_date` (VALUATIONS-BONDS-05 §4 & VALUATIONS-BONDS-20 §2).
+    ///
+    /// # Arguments
+    ///
+    /// * `history` - Covered settled receipt ledger.
+    #[must_use]
+    pub fn with_settled_history(mut self, history: super::definitions::SettledCashHistory) -> Self {
+        self.settled_history = Some(history);
         self
     }
 
@@ -591,58 +660,6 @@ impl Bond {
         self.merton_mc_config = Some(Box::new(config));
         self
     }
-
-    /// Shortcut: guarantee a minimum money multiple (MOIC) on early redemption.
-    ///
-    /// Equivalent to `.with_return_floor(ReturnFloorSpec::moic(multiple))`.
-    ///
-    /// # Arguments
-    ///
-    /// * `multiple` - Money-on-money multiple, e.g. `1.25` for 1.25× invested capital.
-    ///
-    /// # Returns
-    ///
-    /// `self` with a MOIC return floor set.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use finstack_quant_valuations_fixed_income::bond::Bond;
-    ///
-    /// let bond = Bond::example().unwrap().min_moic(1.25);
-    /// assert!(bond.return_floor.is_some());
-    /// ```
-    #[must_use]
-    pub fn min_moic(self, multiple: f64) -> Self {
-        self.with_return_floor(ReturnFloorSpec::moic(multiple))
-    }
-
-    /// Shortcut: guarantee a minimum XIRR on early redemption.
-    ///
-    /// Equivalent to `.with_return_floor(ReturnFloorSpec::xirr(rate))`.
-    ///
-    /// # Arguments
-    ///
-    /// * `rate` - Target annualized IRR; accepts anything that converts `Into<Rate>`
-    ///   (e.g. `Rate::from_percent(12.0).expect("valid rate fixture")`).
-    ///
-    /// # Returns
-    ///
-    /// `self` with an XIRR return floor set.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use finstack_quant_valuations_fixed_income::bond::Bond;
-    /// use finstack_quant_core::types::Rate;
-    ///
-    /// let bond = Bond::example().unwrap().min_xirr(Rate::from_percent(12.0).expect("valid rate fixture"));
-    /// assert!(bond.return_floor.is_some());
-    /// ```
-    #[must_use]
-    pub fn min_xirr(self, rate: impl Into<Rate>) -> Self {
-        self.with_return_floor(ReturnFloorSpec::xirr(rate))
-    }
 }
 
 /// Settlement and ex-coupon terms a bond market convention implies.
@@ -653,7 +670,12 @@ fn convention_settlement(convention: crate::BondConvention) -> BondSettlementCon
             crate::BondConvention::UsTreasury | crate::BondConvention::UsAgency => {
                 Some("ficc_gsd".into())
             }
-            _ => None,
+            _ => Some(
+                convention
+                    .calendar_id()
+                    .unwrap_or(finstack_quant_core::dates::WEEKENDS_ONLY_ID)
+                    .into(),
+            ),
         },
         ex_coupon_days: convention.ex_coupon_days().unwrap_or(0),
         ex_coupon_after_record: convention == crate::BondConvention::UkGilt,
@@ -695,20 +717,11 @@ impl BondSettlementConvention {
 #[cfg(test)]
 mod return_floor_builder_tests {
     use super::*;
-    use crate::bond::types::return_floor::{ReturnFloorKind, ReturnFloorSpec};
-
-    #[test]
-    fn min_moic_sets_floor() {
-        let bond = Bond::example().unwrap().min_moic(1.25);
-        assert!(matches!(
-            bond.return_floor.as_ref().map(|s| &s.kind),
-            Some(ReturnFloorKind::Moic(m)) if (m - 1.25).abs() < 1e-12
-        ));
-    }
+    use crate::bond::types::return_floor::{IssuePrice, ProtectionWindow, ReturnFloorSpec};
 
     #[test]
     fn with_return_floor_sets_full_spec() {
-        let spec = ReturnFloorSpec::moic(1.5);
+        let spec = ReturnFloorSpec::moic(1.5, IssuePrice::Par, ProtectionWindow::Full);
         let bond = Bond::example().unwrap().with_return_floor(spec.clone());
         assert_eq!(bond.return_floor, Some(spec));
     }

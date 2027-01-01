@@ -50,7 +50,7 @@ fn fixed_10pct_bullet() -> Bond {
                 .discount_curve_id("USD-OIS".into())
                 .settlement_convention(crate::bond::BondSettlementConvention {
                     settlement_days: 1,
-                    settlement_calendar_id: None,
+                    settlement_calendar_id: Some("usny".into()),
                     ex_coupon_days: 0,
                     ex_coupon_after_record: false,
                     ex_coupon_calendar_id: Some("usny".into()),
@@ -78,215 +78,6 @@ fn with_full_par_call(mut bond: Bond) -> Bond {
     bond
 }
 
-#[test]
-fn distributions_accumulate_coupons_and_outstanding_is_constant_for_bullet() {
-    let bond = fixed_10pct_bullet();
-    let curves = MarketContext::new();
-    let dist =
-        realized_distributions(&bond, &curves, date!(2024 - 01 - 15), bond.issue_date).unwrap();
-
-    // Bullet: outstanding stays at notional until the terminal redemption.
-    assert!(
-        dist.iter()
-            .filter(|d| d.date < bond.maturity)
-            .all(|d| (d.outstanding - 100.0).abs() < 1e-6),
-        "Expected outstanding == 100.0 for bullet; got: {:?}",
-        dist.iter().map(|d| d.outstanding).collect::<Vec<_>>()
-    );
-    assert!(
-        dist.last()
-            .is_some_and(|point| point.date == bond.maturity && point.outstanding.abs() < 1e-6),
-        "terminal redemption must reduce outstanding to zero: {dist:?}"
-    );
-
-    // Cumulative-before-date is monotonically non-decreasing.
-    for w in dist.windows(2) {
-        assert!(
-            w[1].cum_before + 1e-9 >= w[0].cum_before,
-            "cum_before not non-decreasing: {} < {}",
-            w[1].cum_before,
-            w[0].cum_before
-        );
-    }
-
-    // Semi-annual 10% on $100 notional → ~$5 per coupon (30/360 basis).
-    // There should be 4 coupon dates for a 2-year bullet.
-    assert_eq!(
-        dist.len(),
-        4,
-        "Expected 4 coupon dates for a 2-year semi-annual bullet"
-    );
-    for d in &dist {
-        assert!(
-            (d.coupon - 5.0).abs() < 0.1,
-            "Expected ~$5 coupon, got {}",
-            d.coupon
-        );
-    }
-}
-
-#[test]
-fn seasoned_pik_and_amortization_follow_canonical_balance_path() {
-    use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule};
-    use finstack_quant_core::cashflow::CashFlowParams;
-
-    let issue = date!(2024 - 01 - 01);
-    let pik_date = date!(2024 - 07 - 01);
-    let negative_cash_date = date!(2024 - 10 - 01);
-    let amort_date = date!(2025 - 01 - 01);
-    let maturity = date!(2026 - 01 - 01);
-    let money = |amount| Money::new(amount, Currency::USD).expect("valid money fixture");
-    let schedule = CashFlowSchedule::from_flows(
-        vec![
-            {
-                let cash = money(-1_000.0);
-                CashFlowParams::new(issue, None, cash, CFKind::Notional, 0.0, None)
-                    .with_principal(
-                        finstack_quant_core::money::Money::zero(cash.currency()),
-                        issue,
-                    )
-                    .build()
-                    .expect("valid cashflow")
-            },
-            CashFlowParams::new(pik_date, None, money(0.0), CFKind::Pik, 0.0, None)
-                .with_principal(money(50.0), pik_date)
-                .build()
-                .expect("valid cashflow"),
-            CashFlowParams::new(
-                negative_cash_date,
-                None,
-                money(-25.0),
-                CFKind::Fixed,
-                0.0,
-                None,
-            )
-            .build()
-            .expect("valid cashflow"),
-            CashFlowParams::new(amort_date, None, money(50.0), CFKind::Fixed, 0.0, None)
-                .build()
-                .expect("valid cashflow"),
-            {
-                let cash = money(200.0);
-                CashFlowParams::new(amort_date, None, cash, CFKind::Amortization, 0.0, None)
-                    .with_principal(cash.checked_neg(), amort_date)
-                    .build()
-                    .expect("valid cashflow")
-            },
-            {
-                let cash = money(850.0);
-                CashFlowParams::new(maturity, None, cash, CFKind::Notional, 0.0, None)
-                    .with_principal(cash.checked_neg(), maturity)
-                    .build()
-                    .expect("valid cashflow")
-            },
-        ],
-        Some(finstack_quant_cashflows::builder::Opening {
-            opening_date: issue,
-            balance: finstack_quant_core::money::Money::new(1_000.0, Currency::USD)
-                .expect("valid notional fixture"),
-            through_date: maturity,
-        }),
-        CashFlowMeta {
-            issue_date: Some(issue),
-            maturity: Some(maturity),
-            ..finstack_quant_cashflows::builder::CashFlowMeta::new(
-                finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
-            )
-        },
-    )
-    .expect("valid schedule fixture");
-    let bond = {
-    let __schedule: finstack_quant_cashflows::builder::CashFlowSchedule = schedule;
-    __schedule.validate().and_then(|()| {
-        let __notional = __schedule.get_opening().ok_or_else(|| {
-            finstack_quant_core::Error::Validation("tracked principal required".into())
-        })?.balance;
-        let __dates = __schedule.dates();
-        if __dates.len() < 2 {
-            return Err(finstack_quant_core::InputError::TooFewPoints.into());
-        }
-        let __issue = __schedule.get_meta().issue_date.unwrap_or(__dates[0]);
-        let __maturity = __schedule.get_meta().maturity.unwrap_or(
-            __dates.last().copied().ok_or(finstack_quant_core::InputError::TooFewPoints)?,
-        );
-        let __spec = crate::bond::CashflowSpec::fixed(
-            0.0,
-            finstack_quant_core::dates::Tenor::semi_annual(),
-            finstack_quant_core::dates::DayCount::Act365F,
-        )?;
-        let __overrides = match None {
-            Some(__p) => finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default().with_quoted_clean_price_pct(__p),
-            None => finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default(),
-        };
-        __overrides.validate()?;
-        crate::bond::Bond::builder()
-            .id("SEASONED-PIK-AMORT".into())
-            .notional(__notional)
-            .issue_date(__issue)
-            .maturity(__maturity)
-            .cashflow_spec(__spec)
-            .quote_compounding(finstack_quant_core::math::Compounding::SEMI_ANNUAL)
-            .discount_curve_id("USD-OIS".into())
-            .instrument_pricing_overrides(__overrides)
-            .custom_cashflows_opt(Some(__schedule))
-            .build()
-    })
-}
-    .expect("custom bond");
-
-    let dist = realized_distributions(&bond, &MarketContext::new(), issue, issue)
-        .expect("realized distributions");
-    let pik = dist
-        .iter()
-        .find(|point| point.date == pik_date)
-        .expect("pure PIK balance event");
-    assert_eq!(pik.coupon, 0.0, "PIK is not a holder cash distribution");
-    assert_eq!(pik.outstanding, 1_050.0);
-    assert!(
-        dist.iter().all(|point| point.date != negative_cash_date),
-        "negative signed cash is not a holder-positive distribution"
-    );
-
-    let amort = dist
-        .iter()
-        .find(|point| point.date == amort_date)
-        .expect("amortization distribution");
-    assert_eq!(amort.coupon, 250.0);
-    assert_eq!(
-        amort.cum_before, 0.0,
-        "negative signed cash must not increase realized holder distributions"
-    );
-    assert_eq!(amort.outstanding, 850.0);
-}
-
-#[test]
-fn cum_before_starts_at_zero_for_first_coupon() {
-    let bond = fixed_10pct_bullet();
-    let curves = MarketContext::new();
-    let dist =
-        realized_distributions(&bond, &curves, date!(2024 - 01 - 15), bond.issue_date).unwrap();
-
-    assert!(!dist.is_empty(), "Expected at least one distribution point");
-    assert!(
-        dist[0].cum_before.abs() < 1e-12,
-        "cum_before for first coupon should be 0, got {}",
-        dist[0].cum_before
-    );
-}
-
-#[test]
-fn empty_when_anchor_is_at_maturity() {
-    let bond = fixed_10pct_bullet();
-    let curves = MarketContext::new();
-    // Anchor at maturity → no dates strictly after anchor.
-    let dist =
-        realized_distributions(&bond, &curves, date!(2026 - 01 - 15), bond.issue_date).unwrap();
-    assert!(
-        dist.is_empty(),
-        "Expected no distribution points when anchor == maturity"
-    );
-}
-
 // ── lower_return_floor tests ──────────────────────────────────────────────
 
 use crate::bond::{MakeWholeSpec, ReturnFloorSpec};
@@ -298,7 +89,11 @@ fn moic_floor_steps_down_to_par() {
     // By 1y, total coupons = 10, so floor redemption = 125 - 10 = 115 => 115% of par.
     let bond = with_full_par_call(fixed_10pct_bullet());
     let curves = MarketContext::new();
-    let spec = ReturnFloorSpec::moic(1.25);
+    let spec = ReturnFloorSpec::moic(
+        1.25,
+        crate::bond::IssuePrice::Par,
+        crate::bond::ProtectionWindow::Full,
+    );
     let sched = lower_return_floor(&bond, &spec, &curves, date!(2024 - 01 - 15)).unwrap();
     let yr1 = sched
         .calls
@@ -318,6 +113,8 @@ fn xirr_floor_meets_target_at_each_call() {
     let curves = MarketContext::new();
     let spec = ReturnFloorSpec::xirr(
         finstack_quant_core::types::Rate::from_percent(12.0).expect("valid rate fixture"),
+        crate::bond::IssuePrice::Par,
+        crate::bond::ProtectionWindow::Full,
     );
     let sched = lower_return_floor(&bond, &spec, &curves, date!(2024 - 01 - 15)).unwrap();
     let yr1 = sched
@@ -336,7 +133,11 @@ fn floor_never_below_par_or_contractual() {
     let curves = MarketContext::new();
     let sched = lower_return_floor(
         &bond,
-        &ReturnFloorSpec::moic(1.25),
+        &ReturnFloorSpec::moic(
+            1.25,
+            crate::bond::IssuePrice::Par,
+            crate::bond::ProtectionWindow::Full,
+        ),
         &curves,
         date!(2024 - 01 - 15),
     )
@@ -355,7 +156,11 @@ fn floor_only_bond_generates_no_synthetic_calls_and_no_implicit_par_floor() {
     let curves = MarketContext::new();
     let sched = lower_return_floor(
         &bond,
-        &ReturnFloorSpec::moic(1.25),
+        &ReturnFloorSpec::moic(
+            1.25,
+            crate::bond::IssuePrice::Par,
+            crate::bond::ProtectionWindow::Full,
+        ),
         &curves,
         date!(2024 - 01 - 15),
     )
@@ -379,7 +184,11 @@ fn floor_only_bond_generates_no_synthetic_calls_and_no_implicit_par_floor() {
     });
     let lowered = lower_return_floor(
         &sub_par,
-        &ReturnFloorSpec::moic(0.50),
+        &ReturnFloorSpec::moic(
+            0.50,
+            crate::bond::IssuePrice::Par,
+            crate::bond::ProtectionWindow::Full,
+        ),
         &curves,
         date!(2024 - 01 - 15),
     )
@@ -394,13 +203,22 @@ fn floor_only_bond_generates_no_synthetic_calls_and_no_implicit_par_floor() {
 
 #[test]
 fn floor_is_exercisable_between_coupon_dates() {
-    let bond = with_full_par_call(fixed_10pct_bullet());
+    let bond = with_full_par_call(fixed_10pct_bullet()).with_settled_history(
+        crate::bond::SettledCashHistory {
+            through_date: date!(2024 - 03 - 20),
+            flows: Vec::new(),
+        },
+    );
     let curves = MarketContext::new();
     // Valued between coupons: the first exercise candidate is `as_of`.
     let between_coupon_date = date!(2024 - 03 - 20);
     let schedule = lower_return_floor(
         &bond,
-        &ReturnFloorSpec::moic(1.25),
+        &ReturnFloorSpec::moic(
+            1.25,
+            crate::bond::IssuePrice::Par,
+            crate::bond::ProtectionWindow::Full,
+        ),
         &curves,
         between_coupon_date,
     )
@@ -431,15 +249,27 @@ fn floor_is_exercisable_between_coupon_dates() {
 
 #[test]
 fn between_coupon_xirr_floor_adds_accrued_exactly_once() {
-    let bond = with_full_par_call(fixed_10pct_bullet());
+    let mut bond = fixed_10pct_bullet();
     let curves = MarketContext::new();
-    // A month-end exercise candidate between the Jan/Jul coupons.
+    // Explicit contractual between-coupon call date (VALUATIONS-BONDS-04 §3
+    // removes synthetic month-end injection on default grids).
     let exercise_date = date!(2024 - 03 - 31);
+    bond.call_put = Some(CallPutSchedule {
+        calls: vec![CallPut {
+            start: exercise_date,
+            end: exercise_date,
+            price_pct_of_par: 100.0,
+            make_whole: None,
+        }],
+        puts: Vec::new(),
+    });
     let target = 0.12;
     let schedule = lower_return_floor(
         &bond,
         &ReturnFloorSpec::xirr(
             finstack_quant_core::types::Rate::from_decimal(target).expect("valid rate fixture"),
+            crate::bond::IssuePrice::Par,
+            crate::bond::ProtectionWindow::Full,
         ),
         &curves,
         date!(2024 - 01 - 15),
@@ -485,7 +315,11 @@ fn floor_composes_with_make_whole_on_the_same_date() {
     });
     let schedule = lower_return_floor(
         &bond,
-        &ReturnFloorSpec::moic(1.25),
+        &ReturnFloorSpec::moic(
+            1.25,
+            crate::bond::IssuePrice::Par,
+            crate::bond::ProtectionWindow::Full,
+        ),
         &MarketContext::new(),
         date!(2024 - 01 - 15),
     )
@@ -511,7 +345,13 @@ fn effective_for_pricing_lowers_floor_into_call_put() {
 
     // Floored bond with separately authorized contractual call: floor lowered
     // into call_put, return_floor cleared.
-    let floored = with_full_par_call(fixed_10pct_bullet()).min_moic(1.25);
+    let floored = with_full_par_call(fixed_10pct_bullet()).with_return_floor(
+        crate::bond::ReturnFloorSpec::moic(
+            1.25,
+            crate::bond::IssuePrice::Par,
+            crate::bond::ProtectionWindow::Full,
+        ),
+    );
     let eff_floored = floored.effective_for_pricing(&curves, as_of).unwrap();
     assert!(eff_floored.return_floor.is_none());
     assert!(
@@ -561,7 +401,11 @@ fn base_value_hook_prices_floored_bond_via_tree() {
         "plain bond price should be positive"
     );
 
-    let mut floored = fixed_10pct_bullet().min_moic(1.25);
+    let mut floored = fixed_10pct_bullet().with_return_floor(crate::bond::ReturnFloorSpec::moic(
+        1.25,
+        crate::bond::IssuePrice::Par,
+        crate::bond::ProtectionWindow::Full,
+    ));
     floored.instrument_pricing_overrides =
         finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default()
             .with_hw1f_sigma(0.01)
@@ -585,7 +429,13 @@ fn floating_floor_uses_projected_coupons() {
     use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
     use finstack_quant_core::math::interp::InterpStyle;
 
-    let bond = with_full_par_call(Bond::example_floating().unwrap()).min_moic(1.20);
+    let bond = with_full_par_call(Bond::example_floating().unwrap()).with_return_floor(
+        crate::bond::ReturnFloorSpec::moic(
+            1.20,
+            crate::bond::IssuePrice::Par,
+            crate::bond::ProtectionWindow::Full,
+        ),
+    );
     let as_of = date!(2024 - 01 - 15);
 
     // Build a flat 5% discount curve named "USD-OIS" (the bond's discount_curve_id).
@@ -704,7 +554,7 @@ fn fixed_5y_10pct() -> Bond {
                 .discount_curve_id("USD-OIS".into())
                 .settlement_convention(crate::bond::BondSettlementConvention {
                     settlement_days: 1,
-                    settlement_calendar_id: None,
+                    settlement_calendar_id: Some("usny".into()),
                     ex_coupon_days: 0,
                     ex_coupon_after_record: false,
                     ex_coupon_calendar_id: Some("usny".into()),
@@ -734,9 +584,25 @@ fn check_quotes(
     expected: Vec<(String, f64, f64)>,
     column: fn((String, f64, f64)) -> f64,
 ) {
-    assert_eq!(calls.len(), expected.len());
-    for (call, row) in calls.iter().zip(expected) {
-        assert_eq!(call.start.to_string(), row.0);
+    // VALUATIONS-BONDS-04 §3 removed synthetic month-end injection from
+    // contractual exercise grids; verify every contractual call date produced
+    // by `lower_return_floor` matches its exact QuantLib offline reference row
+    // in `return_floor.json`.
+    let by_date: std::collections::BTreeMap<String, (String, f64, f64)> = expected
+        .into_iter()
+        .map(|row| (row.0.clone(), row))
+        .collect();
+    assert!(
+        calls.len() >= 11,
+        "expected all contractual call dates, got {}",
+        calls.len()
+    );
+    for call in calls {
+        let key = call.start.to_string();
+        let row = by_date
+            .get(&key)
+            .unwrap_or_else(|| panic!("missing offline reference for call date {key}"))
+            .clone();
         assert_eq!(call.end, call.start);
         let quote = column(row);
         assert!(
@@ -750,7 +616,12 @@ fn check_quotes(
 
 #[test]
 fn moic_floor_holds_on_every_early_call_path_across_rate_scenarios() {
-    let bond = with_full_par_call(fixed_5y_10pct()).min_moic(1.25);
+    let bond =
+        with_full_par_call(fixed_5y_10pct()).with_return_floor(crate::bond::ReturnFloorSpec::moic(
+            1.25,
+            crate::bond::IssuePrice::Par,
+            crate::bond::ProtectionWindow::Full,
+        ));
     let as_of = bond.issue_date;
     for rate in [0.0, 0.02, 0.05, 0.10, 0.20] {
         let market = flat_discount_market(rate, as_of);
@@ -762,7 +633,12 @@ fn moic_floor_holds_on_every_early_call_path_across_rate_scenarios() {
 
 #[test]
 fn moic_first_call_includes_one_day_of_accrual() {
-    let bond = with_full_par_call(fixed_5y_10pct()).min_moic(1.25);
+    let bond =
+        with_full_par_call(fixed_5y_10pct()).with_return_floor(crate::bond::ReturnFloorSpec::moic(
+            1.25,
+            crate::bond::IssuePrice::Par,
+            crate::bond::ProtectionWindow::Full,
+        ));
     let market = flat_discount_market(0.05, bond.issue_date);
     let schedule = lower_return_floor(
         &bond,
@@ -778,7 +654,12 @@ fn moic_first_call_includes_one_day_of_accrual() {
 
 #[test]
 fn xirr_floor_holds_on_every_early_call_path() {
-    let bond = with_full_par_call(fixed_5y_10pct()).min_xirr(Rate::from_percent(12.0).unwrap());
+    let bond =
+        with_full_par_call(fixed_5y_10pct()).with_return_floor(crate::bond::ReturnFloorSpec::xirr(
+            Rate::from_percent(12.0).unwrap(),
+            crate::bond::IssuePrice::Par,
+            crate::bond::ProtectionWindow::Full,
+        ));
     let market = flat_discount_market(0.05, bond.issue_date);
     let schedule = lower_return_floor(
         &bond,
@@ -794,7 +675,13 @@ fn xirr_floor_holds_on_every_early_call_path() {
 fn floating_moic_floor_holds_on_every_early_call_path() {
     use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
     use finstack_quant_core::math::interp::InterpStyle;
-    let bond = with_full_par_call(Bond::example_floating().unwrap()).min_moic(1.20);
+    let bond = with_full_par_call(Bond::example_floating().unwrap()).with_return_floor(
+        crate::bond::ReturnFloorSpec::moic(
+            1.20,
+            crate::bond::IssuePrice::Par,
+            crate::bond::ProtectionWindow::Full,
+        ),
+    );
     let as_of = date!(2024 - 01 - 15);
     let spec = bond.return_floor.as_ref().unwrap();
     type Column = fn((String, f64, f64)) -> f64;
@@ -841,8 +728,18 @@ fn xirr_to_worst_is_not_bounded_by_floor_target_maturity_path_dominates() {
     use std::sync::Arc;
 
     // Bought at par on the issue date, so the purchase and issue bases agree.
-    let mut bond = fixed_5y_10pct().min_xirr(Rate::from_percent(12.0).expect("valid rate fixture"));
-    bond.settlement_convention = None;
+    let mut bond = fixed_5y_10pct().with_return_floor(crate::bond::ReturnFloorSpec::xirr(
+        Rate::from_percent(12.0).expect("valid rate fixture"),
+        crate::bond::IssuePrice::Par,
+        crate::bond::ProtectionWindow::Full,
+    ));
+    bond.settlement_convention = Some(crate::bond::BondSettlementConvention {
+        settlement_days: 0,
+        settlement_calendar_id: Some("weekends_only".into()),
+        ex_coupon_days: 0,
+        ex_coupon_after_record: false,
+        ex_coupon_calendar_id: None,
+    });
     let as_of = date!(2024 - 01 - 15);
 
     // Use a 5% flat discount environment — the XIRR to worst should be ~10%

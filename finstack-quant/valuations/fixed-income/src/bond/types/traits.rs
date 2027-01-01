@@ -528,9 +528,9 @@ impl Bond {
         use finstack_quant_cashflows::builder::CouponType;
 
         self.validate_merton_mc_embedded_rights()?;
-        if self.custom_cashflows.is_some() {
+        if self.has_custom_cashflows() {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "Merton MC pricing does not support custom_cashflows (bond '{}'): the engine \
+                "Merton MC pricing does not support custom cashflow schedules (bond '{}'): the engine \
                  rebuilds contractual coupon amounts from cashflow_spec rates",
                 self.id.as_str()
             )));
@@ -540,9 +540,10 @@ impl Bond {
 
         let coupon_type = match &self.cashflow_spec {
             CashflowSpec::Fixed(spec) => spec.coupon_type,
+            CashflowSpec::ZeroCoupon(_) => CouponType::Cash,
             CashflowSpec::Floating(_) => {
                 return Err(finstack_quant_core::Error::Validation(
-                    "Merton MC pricing requires a fixed-coupon bond".to_string(),
+                    "Merton MC pricing requires a fixed-coupon or zero-coupon bond".to_string(),
                 ));
             }
             CashflowSpec::StepUp(spec) => spec.coupon_type,
@@ -554,6 +555,12 @@ impl Bond {
                     "Merton MC pricing does not support amortizing bonds (bond '{}'): the \
                      engine assumes constant notional with bullet redemption at maturity; \
                      the amortization schedule would be ignored",
+                    self.id
+                )));
+            }
+            CashflowSpec::Custom(_) => {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "Merton MC pricing does not support custom cashflow schedules (bond '{}')",
                     self.id
                 )));
             }
@@ -570,7 +577,12 @@ impl Bond {
                 .zip(schedule.coupon_rates.iter())
                 .map(|(&(t, accrual, _), &rate)| (t, accrual, rate))
                 .collect(),
-            accrued: schedule.accrued,
+            settlement_clean_accrued: (crate::bond::pricing::settlement::settlement_date(
+                self, as_of,
+            )
+            .ok()
+                == Some(as_of))
+            .then_some(schedule.accrued),
             quote_compounding: self.quote_compounding,
         };
 
@@ -617,24 +629,31 @@ impl Bond {
         use finstack_quant_cashflows::builder::CouponType;
 
         self.validate_merton_mc_embedded_rights()?;
-        if self.custom_cashflows.is_some() {
+        if self.has_custom_cashflows() {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "Merton MC pricing does not support custom_cashflows (bond '{}')",
+                "Merton MC pricing does not support custom cashflow schedules (bond '{}')",
                 self.id
             )));
         }
         let notional = self.notional.amount();
         let coupon_type = match &self.cashflow_spec {
             CashflowSpec::Fixed(spec) => spec.coupon_type,
+            CashflowSpec::ZeroCoupon(_) => CouponType::Cash,
             CashflowSpec::Floating(_) => {
                 return Err(finstack_quant_core::Error::Validation(
-                    "Merton MC pricing requires a fixed-coupon bond".to_string(),
+                    "Merton MC pricing requires a fixed-coupon or zero-coupon bond".to_string(),
                 ));
             }
             CashflowSpec::StepUp(spec) => spec.coupon_type,
             CashflowSpec::Amortizing { .. } => {
                 return Err(finstack_quant_core::Error::Validation(format!(
                     "Merton MC pricing does not support amortizing bonds (bond '{}')",
+                    self.id
+                )));
+            }
+            CashflowSpec::Custom(_) => {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "Merton MC pricing does not support custom cashflow schedules (bond '{}')",
                     self.id
                 )));
             }
@@ -669,7 +688,12 @@ impl Bond {
                 .zip(schedule.coupon_rates.iter())
                 .map(|(&(t, accrual, _), &rate)| (t, accrual, rate))
                 .collect(),
-            accrued: schedule.accrued,
+            settlement_clean_accrued: (crate::bond::pricing::settlement::settlement_date(
+                self, as_of,
+            )
+            .ok()
+                == Some(as_of))
+            .then_some(schedule.accrued),
             quote_compounding: self.quote_compounding,
         };
 
@@ -719,11 +743,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for Bond {
         curves: &MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
-        let schedule = if let Some(ref custom) = self.custom_cashflows {
-            custom.clone()
-        } else {
-            self.full_cashflow_schedule(curves, as_of)?
-        };
+        let schedule = self.full_cashflow_schedule(curves, as_of)?;
 
         let representation = if self.has_floating_coupons() {
             CashflowRepresentation::Projected
@@ -831,8 +851,8 @@ mod metrics_equivalent_tests {
         ] {
             let mut bond = Bond::example().expect("bond example");
             bond.cashflow_spec = spec;
-            bond =
-                bond.with_merton_mc_config(MertonMcConfig::new(merton.clone(), 0.4).expect("cfg"));
+            bond = bond
+                .with_merton_mc_config(MertonMcConfig::new(merton.clone(), 0.4, 12).expect("cfg"));
             assert!(
                 bond.metrics_equivalent(ModelKey::HazardRate, &[MetricId::ZSpread])
                     .is_none()

@@ -42,6 +42,15 @@ fn test_bond(
             std::num::NonZeroU32::MIN,
         ))
         .discount_curve_id(finstack_quant_core::types::CurveId::new("USD-OIS"))
+        .settlement_convention(
+            finstack_quant_valuations::instruments::fixed_income::bond::BondSettlementConvention {
+                settlement_days: 0,
+                settlement_calendar_id: Some("weekends_only".into()),
+                ex_coupon_days: 0,
+                ex_coupon_after_record: false,
+                ex_coupon_calendar_id: None,
+            },
+        )
         .credit_curve_id_opt(None)
         .instrument_pricing_overrides(InstrumentPricingOverrides::default())
         .attributes(attributes)

@@ -54,6 +54,7 @@ fn test_pv_anchored_at_as_of() {
         .settlement_convention_opt(Some(
             finstack_quant_valuations_fixed_income::bond::BondSettlementConvention {
                 settlement_days: 2,
+                settlement_calendar_id: Some("usny".into()),
                 ..Default::default()
             },
         ))
@@ -115,6 +116,7 @@ fn test_callable_exercise_coupon_always_paid() {
                     .with_hw1f_mean_reversion(0.03);
             overrides.model_config.tree_model =
                 Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
+            overrides.model_config.tree_steps = Some(100);
             overrides
         })
         .call_put_opt(Some(call_schedule))
@@ -193,6 +195,7 @@ fn test_putable_bond_worth_more() {
                     .with_hw1f_mean_reversion(0.03);
             overrides.model_config.tree_model =
                 Some(finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel::HullWhite);
+            overrides.model_config.tree_steps = Some(100);
             overrides
         })
         .call_put_opt(Some(put_schedule))

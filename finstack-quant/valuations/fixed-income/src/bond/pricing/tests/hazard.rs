@@ -38,6 +38,7 @@ fn build_pik_bond(issue: Date, maturity: Date) -> Bond {
             finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default(),
         )
         .attributes(Attributes::new())
+        .settlement_convention(crate::bond::BondSettlementConvention { settlement_days: 0, settlement_calendar_id: Some("weekends_only".into()), ..Default::default() })
         .build()
         .expect("PIK bond builder should succeed in hazard engine test")
 }
@@ -99,6 +100,7 @@ fn hazard_zero_matches_discounting_with_cashflow_on_as_of() {
             finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides::default(),
         )
         .attributes(Attributes::new())
+        .settlement_convention(crate::bond::BondSettlementConvention { settlement_days: 0, settlement_calendar_id: Some("weekends_only".into()), ..Default::default() })
         .build()
         .expect("Bond builder should succeed");
 
@@ -140,7 +142,14 @@ fn hazard_pricing_requires_hazard_curve() {
     let issue = Date::from_calendar_date(2025, Month::January, 1).expect("Valid test date");
     let maturity = Date::from_calendar_date(2030, Month::January, 1).expect("Valid test date");
 
-    let bond = build_test_bond(issue, maturity);
+    let mut bond = build_test_bond(issue, maturity);
+    bond.settlement_convention = Some(BondSettlementConvention {
+        settlement_days: 0,
+        settlement_calendar_id: Some("weekends_only".into()),
+        ex_coupon_days: 0,
+        ex_coupon_after_record: false,
+        ex_coupon_calendar_id: None,
+    });
     let market = MarketContext::new()
         .insert(build_flat_discount(issue))
         .expect("insert market curve");
@@ -198,6 +207,7 @@ fn stochastic_quoted_oas_surfaces_reproducibility_diagnostics() {
     });
     bond.settlement_convention = Some(BondSettlementConvention {
         settlement_days: 2,
+        settlement_calendar_id: Some("usny".into()),
         ..Default::default()
     });
     bond.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.0);
@@ -209,6 +219,10 @@ fn stochastic_quoted_oas_surfaces_reproducibility_diagnostics() {
         .model_config
         .hazard_mean_reversion = Some(0.0);
     bond.instrument_pricing_overrides.model_config.mc_paths = Some(32);
+    bond.instrument_pricing_overrides.model_config.mc_antithetic = Some(true);
+    bond.instrument_pricing_overrides
+        .model_config
+        .mc_seed_scenario = Some("hazard_test".to_string());
     bond.instrument_pricing_overrides.model_config.tree_steps = Some(4);
     bond.instrument_pricing_overrides.market_quotes.quoted_oas = Some(0.0025);
     let market = MarketContext::new()
@@ -263,6 +277,31 @@ fn stochastic_quoted_oas_surfaces_reproducibility_diagnostics() {
         .instrument_pricing_overrides
         .market_quotes
         .quoted_clean_price_pct = Some(100.0);
+    // VALUATIONS-BONDS-02 §5: RatesCredit rejects T+2 deterministic carry bridge.
+    let err = crate::FIXED_INCOME
+        .pricers()
+        .price_with_metrics(
+            &clean_price,
+            ModelKey::RatesCredit,
+            &market,
+            issue,
+            &[],
+            finstack_quant_valuations_core::instruments::PricingOptions::default(),
+        )
+        .expect_err("T+2 quoted clean-price must be rejected on RatesCredit");
+    assert!(
+        err.to_string()
+            .contains("contingent settlement quote bridge")
+    );
+
+    // At T+0 (`quote_date == as_of`), no contingent bridge is needed.
+    clean_price.settlement_convention = Some(BondSettlementConvention {
+        settlement_days: 0,
+        settlement_calendar_id: Some("weekends_only".into()),
+        ex_coupon_days: 0,
+        ex_coupon_after_record: false,
+        ex_coupon_calendar_id: None,
+    });
     let clean_result = crate::FIXED_INCOME
         .pricers()
         .price_with_metrics(
@@ -273,7 +312,7 @@ fn stochastic_quoted_oas_surfaces_reproducibility_diagnostics() {
             &[],
             finstack_quant_valuations_core::instruments::PricingOptions::default(),
         )
-        .expect("quoted clean-price rates-credit value");
+        .expect("T+0 quoted clean-price rates-credit value");
     assert!(clean_result.details.is_none());
 }
 
@@ -347,7 +386,14 @@ fn quote_engine_works_for_bond_with_hazard_curve() {
     let issue = Date::from_calendar_date(2025, Month::January, 1).expect("Valid test date");
     let maturity = Date::from_calendar_date(2030, Month::January, 1).expect("Valid test date");
 
-    let bond = build_test_bond(issue, maturity);
+    let mut bond = build_test_bond(issue, maturity);
+    bond.settlement_convention = Some(BondSettlementConvention {
+        settlement_days: 0,
+        settlement_calendar_id: Some("weekends_only".into()),
+        ex_coupon_days: 0,
+        ex_coupon_after_record: false,
+        ex_coupon_calendar_id: None,
+    });
     let market = MarketContext::new()
         .insert(build_flat_discount(issue))
         .expect("insert market curve")

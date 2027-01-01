@@ -759,6 +759,11 @@ fn floating_horizon_materializes_crossed_fixing_for_all_methods() -> Result<()> 
         if let CashflowSpec::Floating(spec) = &mut bond.cashflow_spec {
             spec.rate_spec.reset_lag_days = 0;
         }
+        // T+2 settles on Mon 2025-01-06 from Thu 2025-01-02 so the horizon-issued case
+        // settles on issue_date without relying on silent pre-issue clamping (Rec 02 §1).
+        if let Some(conv) = bond.settlement_convention.as_mut() {
+            conv.settlement_days = 2;
+        }
         let instrument: Arc<dyn Instrument> = Arc::new(bond);
         let mut market = MarketContext::new()
             .insert(

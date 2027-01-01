@@ -162,7 +162,11 @@ mod tests {
 
     /// Same-day settlement at a par quote, so the purchase is par on `as_of`.
     fn bought_at_par(bond: &mut Bond) {
-        bond.settlement_convention = Some(crate::bond::BondSettlementConvention::default());
+        bond.settlement_convention = Some(crate::bond::BondSettlementConvention {
+            settlement_days: 0,
+            settlement_calendar_id: Some("weekends_only".into()),
+            ..Default::default()
+        });
         bond.instrument_pricing_overrides
             .market_quotes
             .quoted_clean_price_pct = Some(100.0);
@@ -252,7 +256,7 @@ mod tests {
             .discount_curve_id("USD-OIS".into())
             .settlement_convention(crate::bond::BondSettlementConvention {
                 settlement_days: 1,
-                settlement_calendar_id: None,
+                settlement_calendar_id: Some("usny".into()),
                 ex_coupon_days: 0,
                 ex_coupon_after_record: false,
                 ex_coupon_calendar_id: Some("usny".into()),
