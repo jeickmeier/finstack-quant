@@ -7,6 +7,7 @@
 //! # See Also
 //!
 //! - [`CallableRangeAccrual`] for instrument definition
+//! - [`IssuerCallState`] for recorded elapsed issuer call outcomes
 //! - [`crate::exotics::range_accrual::RangeAccrual`] for the underlying range accrual leg
 //! - [`crate::exotics::BermudanCallProvision`]
 
@@ -15,4 +16,4 @@ pub(crate) mod pricer;
 pub(crate) mod types;
 
 pub use pricer::CallableRangeAccrualPricer;
-pub use types::{CallableRangeAccrual, CallableRangeAccrualBuilder};
+pub use types::{CallableRangeAccrual, CallableRangeAccrualBuilder, IssuerCallState};

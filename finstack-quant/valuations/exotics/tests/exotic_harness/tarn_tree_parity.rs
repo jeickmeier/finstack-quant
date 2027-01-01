@@ -89,12 +89,16 @@ fn market(as_of: Date) -> MarketContext {
 fn floating_note_tarn(start_date: Date, payment_dates: Vec<Date>) -> Tarn {
     Tarn {
         id: InstrumentId::new("TARN-PARITY"),
+        position: finstack_quant_valuations_core::instruments::Position::Long,
         fixed_rate: rust_decimal::Decimal::new(6, 2),
-        coupon_floor: 0.0,
-        target_coupon: 1.0e9,
+        coupon_floor: rust_decimal::Decimal::ZERO,
+        target_coupon: rust_decimal::Decimal::new(1_000_000_000, 0),
         notional: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         start_date,
         payment_dates,
+        periods: None,
+        seasoned_state: None,
+        principal_status: None,
         index_tenor: Tenor::semi_annual(),
         forward_curve_id: CurveId::new("USD-SOFR-6M"),
         discount_curve_id: CurveId::new("USD-OIS"),
@@ -210,7 +214,7 @@ fn tarn_zero_target_redeems_par_at_first_payment_with_zero_coupon() {
         date(2026, Month::July, 1),
     ];
     let mut tarn = floating_note_tarn(as_of, payment_dates);
-    tarn.target_coupon = 0.0;
+    tarn.target_coupon = rust_decimal::Decimal::ZERO;
     let hw = HullWhiteCalibrationParams::new(0.10, 0.004).expect("hw params");
     let res = TarnPricer::with_hw_params(hw)
         .with_config(Hw1fMcConfig {
@@ -222,16 +226,26 @@ fn tarn_zero_target_redeems_par_at_first_payment_with_zero_coupon() {
         })
         .price_dyn(&tarn, &market, as_of)
         .expect("zero-target tarn");
-    // Exact deterministic redemption at T1: 1,000,000 * DF(181/365) = 987,924.7736683465.
-    // Pad of 25 USD allows HW1F finite-step stochastic-discounting discretization vs curve DF.
+    // Exact deterministic redemption at T1: 1,000,000 * DF(181/365) = 987,924.7736683465
+    // with zero Monte Carlo simulation (TARN-TARGET Clause 3).
     let expected = 987_924.773_668_346_5;
-    let stderr = *res
-        .get_measures()
-        .get(&MetricId::custom("mc_stderr"))
-        .expect("mc_stderr");
+    assert_eq!(
+        res.get_measures().get(&MetricId::custom("mc_num_paths")),
+        Some(&0.0)
+    );
+    assert_eq!(
+        res.get_measures()
+            .get(&MetricId::custom("mc_num_simulated_paths")),
+        Some(&0.0)
+    );
     assert!(
-        (res.value.amount() - expected).abs() < 4.0 * stderr + 25.0,
-        "zero-target PV {} vs expected {expected} (stderr {stderr})",
+        !res.get_measures()
+            .contains_key(&MetricId::custom("mc_stderr")),
+        "zero-target deterministic TARN must have no mc_stderr"
+    );
+    assert!(
+        (res.value.amount() - expected).abs() < 1e-8,
+        "zero-target PV {} vs expected {expected}",
         res.value.amount()
     );
 }
@@ -250,8 +264,8 @@ fn tarn_binding_target_and_binding_floor_cap_total_coupon_at_target() {
     // 0.03 guarantees every path knocks out on the second payment date,
     // paying ~2% + truncated ~1% + par = 1,030,000 USD on a deterministic curve.
     let mut tarn = floating_note_tarn(as_of, payment_dates);
-    tarn.coupon_floor = 0.04;
-    tarn.target_coupon = 0.03;
+    tarn.coupon_floor = rust_decimal::Decimal::new(4, 2);
+    tarn.target_coupon = rust_decimal::Decimal::new(3, 2);
     tarn.fixed_rate = rust_decimal::Decimal::new(1, 2); // 1% fixed < float -> floor binds!
     let hw = HullWhiteCalibrationParams::new(0.10, 0.004).expect("hw params");
     let res = TarnPricer::with_hw_params(hw)

@@ -3,6 +3,7 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
+use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_models::rates::hull_white::HullWhiteCalibrationParams;
 use finstack_quant_models::rates::hw1f::Hw1fMcConfig;
@@ -15,11 +16,12 @@ fn date(year: i32, month: Month, day: u8) -> Date {
 fn test_snowball() -> Snowball {
     Snowball {
         id: InstrumentId::new("SNOWBALL-TEST"),
-        variant: SnowballVariant::Snowball,
-        initial_coupon: 0.03,
+        position: finstack_quant_valuations_core::instruments::Position::Long,
+        variant: SnowballVariant::Snowball {
+            initial_coupon: rust_decimal::Decimal::new(3, 2),
+        },
         fixed_rate: rust_decimal::Decimal::new(5, 2),
-        gearing: 1.0,
-        coupon_floor: 0.0,
+        coupon_floor: rust_decimal::Decimal::ZERO,
         coupon_cap: None,
         notional: Money::from((1_000_000_i64, Currency::USD)),
         start_date: date(2025, Month::January, 1),
@@ -28,6 +30,9 @@ fn test_snowball() -> Snowball {
             date(2026, Month::January, 1),
             date(2026, Month::July, 1),
         ],
+        periods: None,
+        seasoned_state: None,
+        principal_status: None,
         forward_curve_id: CurveId::new("USD-SOFR-6M"),
         index_tenor: Tenor::semi_annual(),
         discount_curve_id: CurveId::new("USD-OIS"),
@@ -41,11 +46,11 @@ fn test_snowball() -> Snowball {
 
 fn test_inverse_floater() -> Snowball {
     Snowball {
-        variant: SnowballVariant::InverseFloater,
-        initial_coupon: 0.0,
+        variant: SnowballVariant::InverseFloater {
+            gearing: rust_decimal::Decimal::new(15, 1),
+        },
         fixed_rate: rust_decimal::Decimal::new(8, 2),
-        gearing: 1.5,
-        coupon_cap: Some(0.10),
+        coupon_cap: Some(rust_decimal::Decimal::new(10, 2)),
         ..test_snowball()
     }
 }
@@ -568,4 +573,469 @@ fn semi_annual_coupons_with_3m_index_project_over_3m_window_on_sloped_curve() {
         .expect("DF");
     assert!((df - 0.9450623821483519).abs() < 1e-14);
     assert!((discounting - expected_discounting).abs() < 1e-8);
+}
+
+/// Independent calculation #1 from `SNOWBALL-HW`:
+/// Face 1,000, initial applied rate 5%, fixed rate 2%, floor 1%, cap 6%,
+/// index fixings 0.5%, 9%, -1%, 3% and coupon fractions 0.25, 0.50, 0.25, 0.50
+/// give snowball coupon rates 6%, 1%, 4%, 3% (cash 15, 5, 10, 15).
+/// With the first discharged and DFs 0.99, 0.97, 0.95 for remaining dates,
+/// PV including par is exact 978.90 with zero simulated work.
+#[test]
+fn seasoned_snowball_prefix_and_snapshot_match_independent_reference() {
+    use crate::exotics::snowball::{
+        ObservedCouponFixing, PendingNoteCoupon, RateNotePeriod, SnowballState,
+    };
+    use finstack_quant_cashflows::CashflowScheduleSource;
+    use finstack_quant_cashflows::builder::CashflowRepresentation;
+    use finstack_quant_core::cashflow::CFKind;
+    use finstack_quant_models::rates::clock::model_time;
+    use finstack_quant_valuations_core::instruments::{PaymentDisposition, Position};
+    use rust_decimal::Decimal;
+
+    let as_of = date(2026, Month::July, 1);
+    let p0_start = date(2026, Month::January, 1);
+    let p0_end = date(2026, Month::April, 1); // 90 Act/360 days = 0.25
+    let p1_end = date(2026, Month::September, 28); // 180 Act/360 days = 0.50
+    let p2_end = date(2026, Month::December, 27); // 90 Act/360 days = 0.25
+    let p3_end = date(2027, Month::June, 25); // 180 Act/360 days = 0.50
+
+    let periods = vec![
+        RateNotePeriod {
+            fixing_date: date(2026, Month::January, 1),
+            index_start: date(2026, Month::January, 1),
+            index_end: date(2026, Month::April, 1),
+            accrual_start: p0_start,
+            accrual_end: p0_end,
+            payment_date: p0_end,
+            index_day_count: None,
+        },
+        RateNotePeriod {
+            fixing_date: date(2026, Month::April, 1),
+            index_start: date(2026, Month::April, 1),
+            index_end: date(2026, Month::July, 1),
+            accrual_start: p0_end,
+            accrual_end: p1_end,
+            payment_date: p1_end,
+            index_day_count: None,
+        },
+        RateNotePeriod {
+            fixing_date: date(2026, Month::June, 1),
+            index_start: date(2026, Month::June, 1),
+            index_end: date(2026, Month::September, 1),
+            accrual_start: p1_end,
+            accrual_end: p2_end,
+            payment_date: p2_end,
+            index_day_count: None,
+        },
+        RateNotePeriod {
+            fixing_date: date(2026, Month::June, 30),
+            index_start: date(2026, Month::June, 30),
+            index_end: date(2026, Month::September, 30),
+            accrual_start: p2_end,
+            accrual_end: p3_end,
+            payment_date: p3_end,
+            index_day_count: None,
+        },
+    ];
+
+    let disc = DiscountCurve::builder("USD-OIS")
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .knots([
+            (0.0, 1.0),
+            (model_time(as_of, p1_end), 0.99),
+            (model_time(as_of, p2_end), 0.97),
+            (model_time(as_of, p3_end), 0.95),
+        ])
+        .build()
+        .expect("discount");
+    // Deliberately omit forward curve and HW1F params: fully fixed seasoned note needs neither.
+    let discount_only_market = MarketContext::new().insert(disc).expect("insert");
+
+    let base_note = Snowball {
+        id: InstrumentId::new("SNOWBALL-SEASONED-REF"),
+        position: Position::Long,
+        variant: SnowballVariant::Snowball {
+            initial_coupon: Decimal::new(5, 2),
+        },
+        fixed_rate: Decimal::new(2, 2),
+        coupon_floor: Decimal::new(1, 2),
+        coupon_cap: Some(Decimal::new(6, 2)),
+        notional: Money::from((1_000_i64, Currency::USD)),
+        start_date: p0_start,
+        payment_dates: vec![p0_end, p1_end, p2_end, p3_end],
+        periods: Some(periods),
+        seasoned_state: Some(SnowballState::FixingPrefix {
+            fixings: vec![
+                ObservedCouponFixing {
+                    fixing_date: date(2026, Month::January, 1),
+                    rate: Decimal::new(5, 3),
+                    coupon_status: Some(PaymentDisposition::Discharged),
+                },
+                ObservedCouponFixing {
+                    fixing_date: date(2026, Month::April, 1),
+                    rate: Decimal::new(9, 2),
+                    coupon_status: None,
+                },
+                ObservedCouponFixing {
+                    fixing_date: date(2026, Month::June, 1),
+                    rate: Decimal::new(-1, 2),
+                    coupon_status: None,
+                },
+                ObservedCouponFixing {
+                    fixing_date: date(2026, Month::June, 30),
+                    rate: Decimal::new(3, 2),
+                    coupon_status: None,
+                },
+            ],
+        }),
+        principal_status: None,
+        forward_curve_id: CurveId::new("USD-SOFR-3M"),
+        index_tenor: Tenor::quarterly(),
+        discount_curve_id: CurveId::new("USD-OIS"),
+        day_count: DayCount::Act360,
+        instrument_pricing_overrides: Default::default(),
+        metric_pricing_overrides: Default::default(),
+        scenario_pricing_overrides: Default::default(),
+        attributes: Default::default(),
+    };
+
+    let est = SnowballHw1fMcPricer::default()
+        .price_estimate(&base_note, &discount_only_market, as_of)
+        .expect("seasoned fixing prefix");
+    assert_eq!(est.num_paths, 0);
+    assert_eq!(est.num_simulated_paths, 0);
+    assert!(est.stderr.is_none());
+    assert!(
+        (est.mean.amount() - 978.90).abs() < 1e-10,
+        "actual={}, expected=978.90",
+        est.mean.amount()
+    );
+
+    // Cashflow export: 3 payable Floating coupons (5, 10, 15) + 1 Notional (1,000).
+    let sched = base_note
+        .raw_cashflow_schedule(&discount_only_market, as_of)
+        .expect("schedule");
+    assert_eq!(
+        sched.get_meta().representation,
+        CashflowRepresentation::Contractual
+    );
+    let flows = sched.get_flows();
+    assert_eq!(flows.len(), 4);
+    for (flow, (due, amt, rate)) in flows[..3].iter().zip([
+        (p1_end, 5.0, 0.01),
+        (p2_end, 10.0, 0.04),
+        (p3_end, 15.0, 0.03),
+    ]) {
+        assert_eq!(flow.get_kind(), CFKind::Floating);
+        assert_eq!(flow.get_date(), due);
+        assert!((flow.get_amount().amount() - amt).abs() < 1e-12);
+        assert!((flow.get_rate().expect("rate") - rate).abs() < 1e-12);
+        assert!(flow.get_accrual().is_some());
+    }
+    assert_eq!(flows[3].get_kind(), CFKind::Notional);
+    assert_eq!(flows[3].get_date(), p3_end);
+    assert_eq!(flows[3].get_amount().amount(), 1_000.0);
+    assert_eq!(
+        flows[3].get_principal_delta().map(|m| m.amount()),
+        Some(-1_000.0)
+    );
+
+    // Equivalent validated Snapshot yields the identical PV.
+    let mut snapshot_note = base_note.clone();
+    snapshot_note.seasoned_state = Some(SnowballState::Snapshot {
+        processed_periods: 4,
+        last_applied_coupon: Some(Decimal::new(3, 2)),
+        pending_coupons: vec![
+            PendingNoteCoupon {
+                period_index: 1,
+                payment_date: p1_end,
+                coupon_rate: Decimal::new(1, 2),
+                amount: Money::from((5_i64, Currency::USD)),
+                coupon_status: None,
+            },
+            PendingNoteCoupon {
+                period_index: 2,
+                payment_date: p2_end,
+                coupon_rate: Decimal::new(4, 2),
+                amount: Money::from((10_i64, Currency::USD)),
+                coupon_status: None,
+            },
+            PendingNoteCoupon {
+                period_index: 3,
+                payment_date: p3_end,
+                coupon_rate: Decimal::new(3, 2),
+                amount: Money::from((15_i64, Currency::USD)),
+                coupon_status: None,
+            },
+        ],
+    });
+    let snap_est = SnowballHw1fMcPricer::default()
+        .price_estimate(&snapshot_note, &discount_only_market, as_of)
+        .expect("snapshot");
+    assert!((snap_est.mean.amount() - 978.90).abs() < 1e-10);
+
+    // Short position negates PV and cashflow amounts.
+    let mut short_note = base_note.clone();
+    short_note.position = Position::Short;
+    let short_est = SnowballHw1fMcPricer::default()
+        .price_estimate(&short_note, &discount_only_market, as_of)
+        .expect("short");
+    assert!((short_est.mean.amount() + 978.90).abs() < 1e-10);
+
+    // Omitting seasoned_state on a seasoned note must fail.
+    let mut unseasoned = base_note;
+    unseasoned.seasoned_state = None;
+    assert!(
+        SnowballHw1fMcPricer::default()
+            .price_estimate(&unseasoned, &discount_only_market, as_of)
+            .is_err()
+    );
+}
+
+/// Independent calculation #2 from `SNOWBALL-HW`:
+/// Two-reset overlapping snowball (second reset day 181 precedes first payment day 192):
+/// Flat 3% continuous discount and 4.5% continuous projection, kappa=0.08, sigma=0.03,
+/// initial 1.8%, fixed 4%, floor 0.5%, cap 3.5%, face 100, fixing/start/end/payment days
+/// 90/92/183/192 and 181/183/274/285, index & coupon fractions 91/360.
+/// Independent Gaussian integration reference: 98.46928610.
+#[test]
+fn overlapping_two_reset_snowball_matches_independent_gaussian_reference() {
+    use crate::exotics::snowball::RateNotePeriod;
+    use finstack_quant_valuations_core::instruments::Position;
+    use rust_decimal::Decimal;
+    use time::Duration;
+
+    let as_of = date(2026, Month::January, 1);
+    let d = |days: i64| as_of + Duration::days(days);
+    let periods = vec![
+        RateNotePeriod {
+            fixing_date: d(90),
+            index_start: d(92),
+            index_end: d(183),
+            accrual_start: d(92),
+            accrual_end: d(183),
+            payment_date: d(192),
+            index_day_count: Some(DayCount::Act360),
+        },
+        RateNotePeriod {
+            fixing_date: d(181),
+            index_start: d(183),
+            index_end: d(274),
+            accrual_start: d(183),
+            accrual_end: d(274),
+            payment_date: d(285),
+            index_day_count: Some(DayCount::Act360),
+        },
+    ];
+
+    let disc = DiscountCurve::builder("USD-OIS")
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .knots([
+            (0.0, 1.0),
+            (1.0, (-0.03_f64).exp()),
+            (2.0, (-0.06_f64).exp()),
+        ])
+        .build()
+        .expect("disc");
+    let fwd = ForwardCurve::builder("USD-SOFR-3M")
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .index_tenor(Tenor::quarterly())
+        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .knots([
+            (0.0, 1.0),
+            (1.0, (-0.045_f64).exp()),
+            (2.0, (-0.09_f64).exp()),
+        ])
+        .build()
+        .expect("fwd");
+    let curves = MarketContext::new()
+        .insert(disc)
+        .expect("disc")
+        .insert(fwd)
+        .expect("fwd");
+
+    let inst = Snowball {
+        id: InstrumentId::new("SNOWBALL-OVERLAP-2R"),
+        position: Position::Long,
+        variant: SnowballVariant::Snowball {
+            initial_coupon: Decimal::new(18, 3),
+        },
+        fixed_rate: Decimal::new(4, 2),
+        coupon_floor: Decimal::new(5, 3),
+        coupon_cap: Some(Decimal::new(35, 3)),
+        notional: Money::from((100_i64, Currency::USD)),
+        start_date: d(90),
+        payment_dates: vec![d(192), d(285)],
+        periods: Some(periods),
+        seasoned_state: None,
+        principal_status: None,
+        forward_curve_id: CurveId::new("USD-SOFR-3M"),
+        index_tenor: Tenor::quarterly(),
+        discount_curve_id: CurveId::new("USD-OIS"),
+        day_count: DayCount::Act360,
+        instrument_pricing_overrides: Default::default(),
+        metric_pricing_overrides: Default::default(),
+        scenario_pricing_overrides: Default::default(),
+        attributes: Default::default(),
+    };
+
+    let pricer = SnowballHw1fMcPricer::with_hw_params(
+        HullWhiteCalibrationParams::new(0.08, 0.03).expect("hw"),
+    )
+    .with_config(Hw1fMcConfig {
+        num_paths: 40_000,
+        antithetic: true,
+        seed: 2026_1115,
+        ..Default::default()
+    });
+    let est = pricer.price_estimate(&inst, &curves, as_of).expect("mc");
+    let se = est.stderr.expect("stderr");
+    let expected = 98.469_286_10;
+    assert!(
+        (est.mean.amount() - expected).abs() < 4.0 * se,
+        "overlapping snowball actual={} vs Gaussian {expected} (se={se})",
+        est.mean.amount()
+    );
+}
+
+/// Independent calculation #3 from `SNOWBALL-HW`:
+/// Single-period inverse floater (2026-01-02 valuation, fixing 2028-01-03, index 2028-01-05
+/// to 2028-07-05 Act/360, payment 2028-09-05, coupon accrual 182/365 Act/365F, face 100,
+/// flat 3.2% continuous discount, kappa=0.07, sigma=0.025, 7% - 1.5*L clipped to 1%..4%).
+/// Verifies both MC payment-measure floorlet values and opposite-sign Discounting bias:
+/// - 4% forward: HW1F = 92.77913077 vs Discounting = 92.24880256
+/// - 2% forward: HW1F = 93.10598123 vs Discounting = 93.62189688
+#[test]
+fn inverse_floater_matches_independent_floorlet_and_reversing_discounting_bias() {
+    use crate::exotics::snowball::RateNotePeriod;
+    use finstack_quant_models::rates::clock::model_time;
+    use finstack_quant_valuations_core::instruments::Position;
+    use rust_decimal::Decimal;
+
+    let as_of = date(2026, Month::January, 2);
+    let fixing = date(2028, Month::January, 3);
+    let idx_start = date(2028, Month::January, 5);
+    let idx_end = date(2028, Month::July, 5);
+    let pay_date = date(2028, Month::September, 5);
+    let period = RateNotePeriod {
+        fixing_date: fixing,
+        index_start: idx_start,
+        index_end: idx_end,
+        accrual_start: idx_start,
+        accrual_end: idx_end,
+        payment_date: pay_date,
+        index_day_count: Some(DayCount::Act360),
+    };
+
+    let inst = Snowball {
+        id: InstrumentId::new("INV-FLOORLET-REF"),
+        position: Position::Long,
+        variant: SnowballVariant::InverseFloater {
+            gearing: Decimal::new(15, 1),
+        },
+        fixed_rate: Decimal::new(7, 2),
+        coupon_floor: Decimal::new(1, 2),
+        coupon_cap: Some(Decimal::new(4, 2)),
+        notional: Money::from((100_i64, Currency::USD)),
+        start_date: fixing,
+        payment_dates: vec![pay_date],
+        periods: Some(vec![period]),
+        seasoned_state: None,
+        principal_status: None,
+        forward_curve_id: CurveId::new("USD-SOFR-6M"),
+        index_tenor: Tenor::semi_annual(),
+        discount_curve_id: CurveId::new("USD-OIS"),
+        day_count: DayCount::Act365F,
+        instrument_pricing_overrides: Default::default(),
+        metric_pricing_overrides: Default::default(),
+        scenario_pricing_overrides: Default::default(),
+        attributes: Default::default(),
+    };
+
+    let pricer = SnowballHw1fMcPricer::with_hw_params(
+        HullWhiteCalibrationParams::new(0.07, 0.025).expect("hw"),
+    )
+    .with_config(Hw1fMcConfig {
+        num_paths: 40_000,
+        antithetic: true,
+        seed: 2026_1116,
+        ..Default::default()
+    });
+
+    let t_s = model_time(as_of, idx_start);
+    let t_e = model_time(as_of, idx_end);
+    for (simple_fwd, expected_mc, expected_disc) in [
+        (0.04_f64, 92.779_130_77, 92.248_802_56),
+        (0.02_f64, 93.105_981_23, 93.621_896_88),
+    ] {
+        let disc = DiscountCurve::builder("USD-OIS")
+            .base_date(as_of)
+            .day_count(DayCount::Act365F)
+            .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .knots([(0.0, 1.0), (5.0, (-0.032_f64 * 5.0).exp())])
+            .build()
+            .expect("disc");
+        // Build a forward curve whose exact simple forward on [idx_start, idx_end] Act/360 is `simple_fwd`.
+        let gross = 1.0 + simple_fwd * (182.0 / 360.0);
+        let fwd = ForwardCurve::builder("USD-SOFR-6M")
+            .base_date(as_of)
+            .day_count(DayCount::Act365F)
+            .index_tenor(Tenor::semi_annual())
+            .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .knots([(0.0, 1.0), (t_s, 1.0), (t_e, 1.0 / gross), (5.0, 0.8)])
+            .build()
+            .expect("fwd");
+        let curves = MarketContext::new()
+            .insert(disc)
+            .expect("disc")
+            .insert(fwd)
+            .expect("fwd");
+
+        let disc_pv = SnowballDiscountingPricer
+            .price_internal(&inst, &curves, as_of)
+            .expect("discounting")
+            .amount();
+        assert!(
+            (disc_pv - expected_disc).abs() < 1e-6,
+            "fwd={simple_fwd}: discounting {disc_pv} vs {expected_disc}"
+        );
+
+        let mc_est = pricer.price_estimate(&inst, &curves, as_of).expect("mc");
+        let se = mc_est.stderr.expect("se");
+        assert!(
+            (mc_est.mean.amount() - expected_mc).abs() < 4.0 * se,
+            "fwd={simple_fwd}: mc={} vs floorlet {expected_mc} (se={se})",
+            mc_est.mean.amount()
+        );
+    }
+}
+
+#[test]
+fn zero_volatility_snowball_prices_deterministically_with_zero_mc_work() {
+    let as_of = date(2025, Month::January, 1);
+    let curves = market(as_of);
+    let mut inst = test_snowball();
+    inst.instrument_pricing_overrides
+        .model_config
+        .hw1f_mean_reversion = Some(0.05);
+    inst.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.0);
+    let est = SnowballHw1fMcPricer::default()
+        .price_estimate(&inst, &curves, as_of)
+        .expect("zero vol");
+    assert_eq!(est.num_paths, 0);
+    assert_eq!(est.num_simulated_paths, 0);
+    assert!(est.stderr.is_none());
+    // Must match the low-vol (10bp) reference closely while running zero paths.
+    assert!((est.mean.amount() - 1_045_820.65).abs() < 5.0);
 }

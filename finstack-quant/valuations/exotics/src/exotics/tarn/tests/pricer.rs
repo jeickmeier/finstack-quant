@@ -19,9 +19,11 @@ fn date(year: i32, month: Month, day: u8) -> Date {
 fn test_tarn(target_coupon: f64) -> Tarn {
     Tarn {
         id: InstrumentId::new("TARN-TEST"),
+        position: finstack_quant_valuations_core::instruments::Position::Long,
         fixed_rate: rust_decimal::Decimal::new(6, 2),
-        coupon_floor: 0.0,
-        target_coupon,
+        coupon_floor: rust_decimal::Decimal::ZERO,
+        target_coupon: finstack_quant_core::decimal::f64_to_decimal(target_coupon)
+            .expect("decimal target"),
         notional: Money::from((1_000_000_i64, Currency::USD)),
         start_date: date(2025, Month::January, 1),
         payment_dates: vec![
@@ -29,6 +31,9 @@ fn test_tarn(target_coupon: f64) -> Tarn {
             date(2026, Month::January, 1),
             date(2026, Month::July, 1),
         ],
+        periods: None,
+        seasoned_state: None,
+        principal_status: None,
         index_tenor: Tenor::semi_annual(),
         forward_curve_id: CurveId::new("USD-SOFR-6M"),
         discount_curve_id: CurveId::new("USD-OIS"),
@@ -148,32 +153,51 @@ fn implied_volatility_is_not_used_as_hw1f_sigma() {
 #[test]
 fn payoff_caps_final_coupon_and_redeems() {
     // Literal 1% floating index at each scheduled reset:
-    // exercises payoff mechanics (coupon cap + knock-out) only. Both
-    // coupons are path-fixed so each consumes one `on_event`.
+    // exercises payoff mechanics (coupon cap + knock-out) only.
     let coeffs = PeriodForwardCoeffs::known(0.01).expect("known fixing");
-    let events = vec![
-        CouponEvent {
-            payment_date: date(2026, Month::January, 1),
-            accrual_fraction: 1.0,
-            discount_factor: 1.0,
-            forward_coeffs: coeffs,
-            needs_path_sample: true,
+    let nodes = vec![
+        NodeAction {
+            date: date(2025, Month::January, 1),
+            settle_prior_periods: Vec::new(),
+            fixings: vec![ScheduledFixing {
+                period_index: 0,
+                payment_date: date(2026, Month::January, 1),
+                accrual_fraction: 1.0,
+                forward_coeffs: coeffs,
+                is_last_period: false,
+            }],
+            settle_same_day_periods: Vec::new(),
         },
-        CouponEvent {
-            payment_date: date(2027, Month::January, 1),
-            accrual_fraction: 1.0,
-            discount_factor: 1.0,
-            forward_coeffs: coeffs,
-            needs_path_sample: true,
+        NodeAction {
+            date: date(2026, Month::January, 1),
+            settle_prior_periods: vec![0],
+            fixings: vec![ScheduledFixing {
+                period_index: 1,
+                payment_date: date(2027, Month::January, 1),
+                accrual_fraction: 1.0,
+                forward_coeffs: coeffs,
+                is_last_period: true,
+            }],
+            settle_same_day_periods: Vec::new(),
+        },
+        NodeAction {
+            date: date(2027, Month::January, 1),
+            settle_prior_periods: vec![1],
+            fixings: Vec::new(),
+            settle_same_day_periods: Vec::new(),
         },
     ];
     let mut payoff = TarnPayoff::new(
-        0.06,
+        TarnPayoffTerms {
+            fixed_rate: Decimal::new(6, 2),
+            coupon_floor: Decimal::ZERO,
+            notional: Money::from((1_000_000_i64, Currency::USD)),
+        },
+        TargetTracker::new(Decimal::new(10, 2)),
+        2,
+        Arc::from(nodes),
         0.0,
-        rust_decimal::Decimal::new(10, 2),
-        1_000_000.0,
-        Arc::from(events),
-        true,
+        Arc::from([]),
     );
 
     let mut state = PathState::new(0, 1.0);
@@ -293,10 +317,15 @@ fn zero_target_redeems_on_first_coupon_date() {
         .price_estimate(&tarn, &market, as_of)
         .expect("price");
 
-    // Discounted principal due July 1, 2025. SE 0.0002783 USD.
+    // Accepted TARN-TARGET Clause 3: zero target redeems par deterministically
+    // at first payment with zero simulated work and exact curve discounting.
+    assert_eq!(estimate.num_paths, 0);
+    assert_eq!(estimate.num_simulated_paths, 0);
+    assert!(estimate.stderr.is_none());
+    assert!(estimate.ci_95.is_none());
     assert!(
-        (estimate.mean.amount() - expected).abs() < 0.0017,
-        "mc={}, expected={expected}",
+        (estimate.mean.amount() - expected).abs() < 1e-8,
+        "deterministic={}, expected={expected}",
         estimate.mean.amount()
     );
     let first_coupon_df = market
@@ -514,7 +543,7 @@ fn tarn_capture_separates_the_first_payment_from_the_next_target_fixing() {
 }
 
 #[test]
-fn tarn_capture_target_at_origin_keeps_exposure_until_redemption() {
+fn tarn_zero_target_produces_zero_simulated_paths_under_capture() {
     use finstack_quant_models::capture::{CaptureRequest, PathRequest, with_capture};
     let as_of = date(2025, Month::January, 1);
     let curves = market(as_of);
@@ -529,37 +558,10 @@ fn tarn_capture_target_at_origin_keeps_exposure_until_redemption() {
     };
     let (estimate, result) = with_capture(Some(&request), price).unwrap();
     assert_eq!(estimate, plain);
-    let paths = result.unwrap().paths.unwrap().paths;
-    assert_eq!(paths.len(), 32);
-    for path in paths {
-        let date = tarn.payment_dates[0];
-        assert_eq!(path.times, [0.0, model_time(as_of, date)]);
-        assert_eq!(path.termination_step, Some(1));
-        assert_eq!(path.payoffs[0], Some(0.0));
-        assert!((path.payoffs[1].unwrap() - path.pv).abs() < 1e-8);
-        assert_eq!(
-            path.events
-                .iter()
-                .map(|e| (e.kind.as_str(), e.step))
-                .collect::<Vec<_>>(),
-            [
-                ("coupon_fixing", 0),
-                ("target_reached", 0),
-                ("coupon", 1),
-                ("redemption", 1)
-            ]
-        );
-        assert_eq!(path.cashflows.len(), 2);
-        assert!(
-            path.cashflows
-                .iter()
-                .all(|f| f.payment_date == Some(date) && f.step == 1)
-        );
-        assert_eq!(
-            path.settlement.map(|v| v.amount()),
-            Some(tarn.notional.amount())
-        );
-    }
+    assert_eq!(estimate.num_paths, 0);
+    assert_eq!(estimate.num_simulated_paths, 0);
+    assert!(estimate.stderr.is_none());
+    assert!(result.expect("requested").paths.is_none());
 }
 
 /// `model_config.mc_paths` counts independent estimators: under the
@@ -718,4 +720,490 @@ fn semi_annual_tarn_with_3m_index_projects_over_3m_window_on_sloped_curve() {
         (mc - expected).abs() < 0.088,
         "3M TARN index on 6M coupon periods drifted from 3M forward truth: mc={mc}, expected={expected}"
     );
+}
+
+/// Independent calculation #1 from `TARN-TARGET`:
+/// Face USD 1M, target 7.5%, fixed 10.5%, zero floor, coupon fractions 0.5,
+/// fixings 0.5% (2026-01-02 -> pays 2026-08-03, DF=0.98) and 2.5% (2026-06-29 -> pays 2027-01-04, DF=0.94).
+/// As of 2026-07-01 both coupons are unpaid and target is already reached:
+/// coupon 0 = USD 50,000, coupon 1 truncated to USD 25,000 + par USD 1,000,000.
+/// Exact PV = 50,000*0.98 + 1,025,000*0.94 = USD 1,012,500 with zero simulated work.
+#[test]
+fn seasoned_tarn_triggered_with_two_unpaid_coupons_matches_independent_reference() {
+    use crate::exotics::tarn::{
+        ObservedCouponFixing, PendingNoteCoupon, RateNotePeriod, TarnState,
+    };
+    use finstack_quant_cashflows::CashflowScheduleSource;
+    use finstack_quant_cashflows::builder::CashflowRepresentation;
+    use finstack_quant_core::cashflow::CFKind;
+    use finstack_quant_valuations_core::instruments::Position;
+
+    let as_of = date(2026, Month::July, 1);
+    let pay0 = date(2026, Month::August, 3);
+    let pay1 = date(2027, Month::January, 4);
+    let pay2 = date(2027, Month::July, 5);
+    // 180 Act/360 days => exact 0.5 accrual fraction for every period.
+    let periods = vec![
+        RateNotePeriod {
+            fixing_date: date(2026, Month::January, 2),
+            index_start: date(2026, Month::January, 2),
+            index_end: date(2026, Month::July, 1),
+            accrual_start: date(2026, Month::January, 2),
+            accrual_end: date(2026, Month::July, 1), // 180 days = 0.5 Act/360
+            payment_date: pay0,
+            index_day_count: None,
+        },
+        RateNotePeriod {
+            fixing_date: date(2026, Month::June, 29),
+            index_start: date(2026, Month::June, 29),
+            index_end: date(2026, Month::December, 26),
+            accrual_start: date(2026, Month::July, 1),
+            accrual_end: date(2026, Month::December, 28), // 180 days = 0.5 Act/360
+            payment_date: pay1,
+            index_day_count: None,
+        },
+        RateNotePeriod {
+            fixing_date: date(2026, Month::December, 28),
+            index_start: date(2026, Month::December, 28),
+            index_end: date(2027, Month::June, 26),
+            accrual_start: date(2026, Month::December, 28),
+            accrual_end: date(2027, Month::June, 26),
+            payment_date: pay2,
+            index_day_count: None,
+        },
+    ];
+
+    let disc = DiscountCurve::builder("USD-OIS")
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .knots([
+            (0.0, 1.0),
+            (model_time(as_of, pay0), 0.98),
+            (model_time(as_of, pay1), 0.94),
+            (model_time(as_of, pay2), 0.90),
+        ])
+        .build()
+        .expect("disc");
+    // No forward curve or HW1F params: already-triggered seasoned TARN needs neither.
+    let discount_only_market = MarketContext::new().insert(disc).expect("insert");
+
+    let tarn = Tarn {
+        id: InstrumentId::new("TARN-SEASONED-REF"),
+        position: Position::Long,
+        fixed_rate: Decimal::new(105, 3),
+        coupon_floor: Decimal::ZERO,
+        target_coupon: Decimal::new(75, 3),
+        notional: Money::from((1_000_000_i64, Currency::USD)),
+        start_date: date(2026, Month::January, 2),
+        payment_dates: vec![pay0, pay1, pay2],
+        periods: Some(periods),
+        seasoned_state: Some(TarnState::FixingPrefix {
+            fixings: vec![
+                ObservedCouponFixing {
+                    fixing_date: date(2026, Month::January, 2),
+                    rate: Decimal::new(5, 3),
+                    coupon_status: None,
+                },
+                ObservedCouponFixing {
+                    fixing_date: date(2026, Month::June, 29),
+                    rate: Decimal::new(25, 3),
+                    coupon_status: None,
+                },
+            ],
+        }),
+        principal_status: None,
+        index_tenor: Tenor::semi_annual(),
+        forward_curve_id: CurveId::new("USD-SOFR-6M"),
+        discount_curve_id: CurveId::new("USD-OIS"),
+        day_count: DayCount::Act360,
+        instrument_pricing_overrides: Default::default(),
+        metric_pricing_overrides: Default::default(),
+        scenario_pricing_overrides: Default::default(),
+        attributes: Default::default(),
+    };
+
+    let est = TarnPricer::default()
+        .price_estimate(&tarn, &discount_only_market, as_of)
+        .expect("seasoned triggered tarn");
+    assert_eq!(est.num_paths, 0);
+    assert_eq!(est.num_simulated_paths, 0);
+    assert!(est.stderr.is_none());
+    assert!(
+        (est.mean.amount() - 1_012_500.0).abs() < 1e-8,
+        "actual={}, expected=1_012_500.0",
+        est.mean.amount()
+    );
+
+    // Cashflow export: 50k Floating (pay0) + 25k Floating (pay1) + 1M PrePayment (pay1).
+    let sched = tarn
+        .raw_cashflow_schedule(&discount_only_market, as_of)
+        .expect("schedule");
+    assert_eq!(
+        sched.get_meta().representation,
+        CashflowRepresentation::Contractual
+    );
+    let flows = sched.get_flows();
+    assert_eq!(flows.len(), 3);
+    assert_eq!(flows[0].get_kind(), CFKind::Floating);
+    assert_eq!(flows[0].get_date(), pay0);
+    assert_eq!(flows[0].get_amount().amount(), 50_000.0);
+    assert!(flows[0].get_accrual().is_some());
+    assert_eq!(flows[1].get_kind(), CFKind::Floating);
+    assert_eq!(flows[1].get_date(), pay1);
+    assert_eq!(flows[1].get_amount().amount(), 25_000.0);
+    assert_eq!(flows[2].get_kind(), CFKind::PrePayment);
+    assert_eq!(flows[2].get_date(), pay1);
+    assert_eq!(flows[2].get_amount().amount(), 1_000_000.0);
+    assert_eq!(
+        flows[2].get_principal_delta().map(|m| m.amount()),
+        Some(-1_000_000.0)
+    );
+    assert_eq!(flows[2].get_balance_date(), Some(pay1));
+
+    // Equivalent validated Snapshot produces the identical PV and cashflow schedule.
+    let mut snapshot_tarn = tarn.clone();
+    snapshot_tarn.seasoned_state = Some(TarnState::Snapshot {
+        processed_periods: 2,
+        remaining_target: Decimal::ZERO,
+        triggered_period: Some(1),
+        pending_coupons: vec![
+            PendingNoteCoupon {
+                period_index: 0,
+                payment_date: pay0,
+                coupon_rate: Decimal::new(10, 2),
+                amount: Money::from((50_000_i64, Currency::USD)),
+                coupon_status: None,
+            },
+            PendingNoteCoupon {
+                period_index: 1,
+                payment_date: pay1,
+                coupon_rate: Decimal::new(5, 2),
+                amount: Money::from((25_000_i64, Currency::USD)),
+                coupon_status: None,
+            },
+        ],
+    });
+    let snap_est = TarnPricer::default()
+        .price_estimate(&snapshot_tarn, &discount_only_market, as_of)
+        .expect("snapshot");
+    assert!((snap_est.mean.amount() - 1_012_500.0).abs() < 1e-8);
+
+    // Short position negates PV and cashflow amounts while preserving negative retired par.
+    let mut short_tarn = tarn;
+    short_tarn.position = Position::Short;
+    let short_est = TarnPricer::default()
+        .price_estimate(&short_tarn, &discount_only_market, as_of)
+        .expect("short");
+    assert!((short_est.mean.amount() + 1_012_500.0).abs() < 1e-8);
+    let short_sched = short_tarn
+        .raw_cashflow_schedule(&discount_only_market, as_of)
+        .expect("short schedule");
+    assert_eq!(short_sched.get_flows()[0].get_amount().amount(), -50_000.0);
+    assert_eq!(
+        short_sched.get_flows()[2].get_amount().amount(),
+        -1_000_000.0
+    );
+    assert_eq!(
+        short_sched.get_flows()[2]
+            .get_principal_delta()
+            .map(|m| m.amount()),
+        Some(-1_000_000.0)
+    );
+}
+
+/// Independent calculation #2 from `TARN-TARGET`:
+/// Flat 3% continuous discount and 4.5% continuous projection, kappa=0.08, sigma=0.03,
+/// face 100, fixed 8.5%, floor 0.5%, target 1.2%, fixing/start/end/payment days
+/// 90/92/183/192 and 181/183/274/285 (second reset precedes first payment, paths trigger
+/// early redemption), each index and coupon fraction 91/360.
+/// Independent payment-measure Gaussian reference: 98.91852536 per 100 face.
+#[test]
+fn overlapping_two_reset_tarn_matches_independent_gaussian_reference() {
+    use crate::exotics::tarn::RateNotePeriod;
+    use finstack_quant_valuations_core::instruments::Position;
+    use time::Duration;
+
+    let as_of = date(2026, Month::January, 1);
+    let d = |days: i64| as_of + Duration::days(days);
+    let periods = vec![
+        RateNotePeriod {
+            fixing_date: d(90),
+            index_start: d(92),
+            index_end: d(183),
+            accrual_start: d(92),
+            accrual_end: d(183),
+            payment_date: d(192),
+            index_day_count: Some(DayCount::Act360),
+        },
+        RateNotePeriod {
+            fixing_date: d(181),
+            index_start: d(183),
+            index_end: d(274),
+            accrual_start: d(183),
+            accrual_end: d(274),
+            payment_date: d(285),
+            index_day_count: Some(DayCount::Act360),
+        },
+    ];
+
+    let disc = DiscountCurve::builder("USD-OIS")
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .knots([
+            (0.0, 1.0),
+            (1.0, (-0.03_f64).exp()),
+            (2.0, (-0.06_f64).exp()),
+        ])
+        .build()
+        .expect("disc");
+    let fwd = ForwardCurve::builder("USD-SOFR-3M")
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .index_tenor(Tenor::quarterly())
+        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .knots([
+            (0.0, 1.0),
+            (1.0, (-0.045_f64).exp()),
+            (2.0, (-0.09_f64).exp()),
+        ])
+        .build()
+        .expect("fwd");
+    let curves = MarketContext::new()
+        .insert(disc)
+        .expect("disc")
+        .insert(fwd)
+        .expect("fwd");
+
+    let tarn = Tarn {
+        id: InstrumentId::new("TARN-OVERLAP-2R"),
+        position: Position::Long,
+        fixed_rate: Decimal::new(85, 3),
+        coupon_floor: Decimal::new(5, 3),
+        target_coupon: Decimal::new(12, 3),
+        notional: Money::from((100_i64, Currency::USD)),
+        start_date: d(90),
+        payment_dates: vec![d(192), d(285)],
+        periods: Some(periods),
+        seasoned_state: None,
+        principal_status: None,
+        index_tenor: Tenor::quarterly(),
+        forward_curve_id: CurveId::new("USD-SOFR-3M"),
+        discount_curve_id: CurveId::new("USD-OIS"),
+        day_count: DayCount::Act360,
+        instrument_pricing_overrides: Default::default(),
+        metric_pricing_overrides: Default::default(),
+        scenario_pricing_overrides: Default::default(),
+        attributes: Default::default(),
+    };
+
+    let pricer =
+        TarnPricer::with_hw_params(HullWhiteCalibrationParams::new(0.08, 0.03).expect("hw"))
+            .with_config(Hw1fMcConfig {
+                num_paths: 40_000,
+                antithetic: true,
+                seed: 2026_1117,
+                ..Default::default()
+            });
+    let est = pricer.price_estimate(&tarn, &curves, as_of).expect("mc");
+    let se = est.stderr.expect("stderr");
+    let expected = 98.918_525_36;
+    assert!(
+        (est.mean.amount() - expected).abs() < 4.0 * se,
+        "overlapping TARN actual={} vs Gaussian {expected} (se={se})",
+        est.mean.amount()
+    );
+}
+
+#[test]
+fn zero_target_tarn_needs_no_forward_curve_or_hw_params_and_exports_principal_only() {
+    use finstack_quant_cashflows::CashflowScheduleSource;
+    use finstack_quant_cashflows::builder::CashflowRepresentation;
+    use finstack_quant_core::cashflow::CFKind;
+
+    let as_of = date(2025, Month::January, 1);
+    let disc = DiscountCurve::builder("USD-OIS")
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .knots(DISCOUNTS[..13].to_vec())
+        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .expect("disc");
+    let discount_only_market = MarketContext::new().insert(disc).expect("insert");
+
+    let mut tarn = test_tarn(0.0);
+    // Default pricer has no HW params and market has no forward curve or cap/floor fit!
+    let est = TarnPricer::default()
+        .price_estimate(&tarn, &discount_only_market, as_of)
+        .expect("zero-target shortcut");
+    assert_eq!(est.num_paths, 0);
+    assert_eq!(est.num_simulated_paths, 0);
+    assert!(est.stderr.is_none());
+    assert!((est.mean.amount() - 986_346.812_205_855_3).abs() < 1e-8);
+
+    // Multi-period zero-target TARN exports single PrePayment row at first payment date.
+    let sched = tarn
+        .raw_cashflow_schedule(&discount_only_market, as_of)
+        .expect("zero-target schedule");
+    assert_eq!(
+        sched.get_meta().representation,
+        CashflowRepresentation::Contractual
+    );
+    assert_eq!(sched.get_flows().len(), 1);
+    assert_eq!(sched.get_flows()[0].get_kind(), CFKind::PrePayment);
+    assert_eq!(sched.get_flows()[0].get_date(), tarn.payment_dates[0]);
+    assert_eq!(sched.get_flows()[0].get_amount().amount(), 1_000_000.0);
+    assert_eq!(
+        sched.get_flows()[0]
+            .get_principal_delta()
+            .map(|m| m.amount()),
+        Some(-1_000_000.0)
+    );
+
+    // Same-day Pending settles at factor 1.0; Discharged settles to 0 / NoResidual.
+    let first_due = tarn.payment_dates[0];
+    let empty_market = MarketContext::new();
+    assert!(
+        TarnPricer::default()
+            .price_estimate(&tarn, &empty_market, first_due)
+            .is_err()
+    );
+    tarn.principal_status = Some(PaymentDisposition::Pending);
+    let pending_est = TarnPricer::default()
+        .price_estimate(&tarn, &empty_market, first_due)
+        .expect("pending same-day");
+    assert_eq!(pending_est.mean.amount(), 1_000_000.0);
+
+    tarn.principal_status = Some(PaymentDisposition::Discharged);
+    let disc_est = TarnPricer::default()
+        .price_estimate(&tarn, &empty_market, first_due)
+        .expect("discharged");
+    assert_eq!(disc_est.mean.amount(), 0.0);
+    let disc_sched = tarn
+        .raw_cashflow_schedule(&empty_market, first_due)
+        .expect("discharged schedule");
+    assert_eq!(
+        disc_sched.get_meta().representation,
+        CashflowRepresentation::NoResidual
+    );
+    assert!(disc_sched.get_flows().is_empty());
+}
+
+#[test]
+fn zero_volatility_tarn_and_exact_decimal_equality_trigger_deterministically() {
+    use crate::exotics::tarn::{ObservedCouponFixing, RateNotePeriod, TarnState};
+    use finstack_quant_valuations_core::instruments::Position;
+
+    let as_of = date(2026, Month::July, 1);
+    let pay0 = date(2026, Month::August, 1);
+    let pay1 = date(2027, Month::February, 1);
+    let pay2 = date(2027, Month::August, 1);
+    let periods = vec![
+        RateNotePeriod {
+            fixing_date: date(2026, Month::January, 1),
+            index_start: date(2026, Month::January, 1),
+            index_end: date(2026, Month::June, 30),
+            accrual_start: date(2026, Month::January, 1),
+            accrual_end: date(2026, Month::June, 30), // 180 Act/360 = 0.5
+            payment_date: pay0,
+            index_day_count: None,
+        },
+        RateNotePeriod {
+            fixing_date: date(2026, Month::June, 30),
+            index_start: date(2026, Month::June, 30),
+            index_end: date(2026, Month::December, 27),
+            accrual_start: date(2026, Month::June, 30),
+            accrual_end: date(2026, Month::December, 27), // 180 Act/360 = 0.5
+            payment_date: pay1,
+            index_day_count: None,
+        },
+        RateNotePeriod {
+            fixing_date: date(2026, Month::December, 27),
+            index_start: date(2026, Month::December, 27),
+            index_end: date(2027, Month::June, 25),
+            accrual_start: date(2026, Month::December, 27),
+            accrual_end: date(2027, Month::June, 25),
+            payment_date: pay2,
+            index_day_count: None,
+        },
+    ];
+    // Exact Decimal equality: 0.01 + 0.02 == 0.03 (no binary64 drift!) triggers at period 1.
+    let disc = DiscountCurve::builder("USD-OIS")
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .knots([
+            (0.0, 1.0),
+            (model_time(as_of, pay0), 0.99),
+            (model_time(as_of, pay1), 0.96),
+            (model_time(as_of, pay2), 0.93),
+        ])
+        .build()
+        .expect("disc");
+    let mkt = MarketContext::new().insert(disc).expect("insert");
+    let tarn = Tarn {
+        id: InstrumentId::new("TARN-EXACT-DEC"),
+        position: Position::Long,
+        fixed_rate: Decimal::new(10, 2),
+        coupon_floor: Decimal::ZERO,
+        target_coupon: Decimal::new(3, 2), // 0.03 = 0.01 + 0.02
+        notional: Money::from((1_000_000_i64, Currency::USD)),
+        start_date: date(2026, Month::January, 1),
+        payment_dates: vec![pay0, pay1, pay2],
+        periods: Some(periods),
+        seasoned_state: Some(TarnState::FixingPrefix {
+            fixings: vec![
+                ObservedCouponFixing {
+                    fixing_date: date(2026, Month::January, 1),
+                    rate: Decimal::new(8, 2), // (0.10 - 0.08)*0.5 = 0.01 -> 10,000
+                    coupon_status: None,
+                },
+                ObservedCouponFixing {
+                    fixing_date: date(2026, Month::June, 30),
+                    rate: Decimal::new(6, 2), // (0.10 - 0.06)*0.5 = 0.02 -> 20,000; exact 0.03 -> triggers!
+                    coupon_status: None,
+                },
+            ],
+        }),
+        principal_status: None,
+        index_tenor: Tenor::semi_annual(),
+        forward_curve_id: CurveId::new("USD-SOFR-6M"),
+        discount_curve_id: CurveId::new("USD-OIS"),
+        day_count: DayCount::Act360,
+        instrument_pricing_overrides: Default::default(),
+        metric_pricing_overrides: Default::default(),
+        scenario_pricing_overrides: Default::default(),
+        attributes: Default::default(),
+    };
+    let est = TarnPricer::default()
+        .price_estimate(&tarn, &mkt, as_of)
+        .expect("exact decimal boundary");
+    // 10,000 * 0.99 + 1,020,000 * 0.96 = 9,900 + 979,200 = 989,100.
+    assert!((est.mean.amount() - 989_100.0).abs() < 1e-8);
+
+    // Zero-volatility live TARN runs deterministically with zero MC paths.
+    let live_as_of = date(2025, Month::January, 1);
+    let live_curves = market(live_as_of);
+    let mut live_tarn = test_tarn(0.025);
+    live_tarn
+        .instrument_pricing_overrides
+        .model_config
+        .hw1f_mean_reversion = Some(0.05);
+    live_tarn
+        .instrument_pricing_overrides
+        .model_config
+        .hw1f_sigma = Some(0.0);
+    let zero_vol = TarnPricer::default()
+        .price_estimate(&live_tarn, &live_curves, live_as_of)
+        .expect("zero vol tarn");
+    assert_eq!(zero_vol.num_paths, 0);
+    assert_eq!(zero_vol.num_simulated_paths, 0);
+    assert!(zero_vol.stderr.is_none());
+    assert!((zero_vol.mean.amount() - 991_481.31).abs() < 5.0);
 }
