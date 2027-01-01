@@ -62,6 +62,9 @@ py_getters!(PyQuantoOption("QuantoOption", module = "finstack_quant.valuations.i
 
     position -> PyResult<String> = crate::bindings::extract::label(&s.inner.position);
 
+    observed_fixing -> Option<f64> = s.inner.observed_fixing;
+
+    payment_status -> PyResult<Option<String>> = s.inner.payment_status.as_ref().map(crate::bindings::extract::label).transpose();
 });
 
 py_builder_setters!(PyQuantoOptionBuilder("QuantoOptionBuilder", module = "finstack_quant.valuations.instruments._quanto_option") |slf| {
@@ -84,6 +87,15 @@ py_builder_setters!(PyQuantoOptionBuilder("QuantoOptionBuilder", module = "finst
     payment_date(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::date_utils::py_to_date(value)?;
     } => |b| b.payment_date(value);
+    fx_value_date(value: Option<&Bound<'_, PyAny>>) {
+        let value = crate::bindings::date_utils::opt_py_to_date(value)?;
+    } => |b| b.fx_value_date_opt(value);
+    observed_fixing(value: Option<f64>) => |b| b.observed_fixing_opt(value);
+    payment_status(value: Option<&str>) {
+        let value = value
+            .map(|v| crate::bindings::extract::parse_label(v, "payment_status"))
+            .transpose()?;
+    } => |b| b.payment_status_opt(value);
     expiry(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::date_utils::py_to_date(value)?;
     } => |b| b.expiry(value);
@@ -132,5 +144,6 @@ py_py_getters!(PyQuantoOption("QuantoOption", module = "finstack_quant.valuation
     expiry -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.expiry);
     spot_basis -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.spot_basis);
     payment_date -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.payment_date);
+    fx_value_date -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::date_utils::opt_date_to_py(py, s.inner.fx_value_date);
     correlation -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.correlation);
 });

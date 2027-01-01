@@ -221,7 +221,7 @@ def _fx_strikes(step: float) -> list[float]:
 def _fx_surface(step: float) -> dict[str, Any]:
     """Finstack FX vol surface holding the smile at every expiry on the given strike grid."""
     grid = _fx_strikes(step)
-    expiries = [0.5, 1.0, 2.0]
+    expiries = [0.001, 0.5, 1.0, 2.0]
     return {
         "id": "EURUSD-VOL-SMILE",
         "expiries": expiries,

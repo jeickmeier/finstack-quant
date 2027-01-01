@@ -24,6 +24,7 @@ py_typed_instrument!(
 
 py_getters!(PyCallableRangeAccrual("CallableRangeAccrual", module = "finstack_quant.valuations.instruments._callable_range_accrual") |s| {
     position -> PyResult<String> = crate::bindings::extract::label(&s.inner.position);
+    payment_status -> PyResult<Option<String>> = s.inner.payment_status.as_ref().map(crate::bindings::extract::label).transpose();
 });
 
 py_builder_setters!(PyCallableRangeAccrualBuilder("CallableRangeAccrualBuilder", module = "finstack_quant.valuations.instruments._callable_range_accrual") |slf| {
@@ -45,6 +46,11 @@ py_builder_setters!(PyCallableRangeAccrualBuilder("CallableRangeAccrualBuilder",
             None => None,
         };
     } => |b| b.call_state_opt(value);
+    payment_status(value: Option<&str>) {
+        let value = value
+            .map(|s| crate::bindings::extract::parse_label(s, "payment_status"))
+            .transpose()?;
+    } => |b| b.payment_status_opt(value);
     attributes(value: &Bound<'_, PyAny>) {
         let value = attributes_from_py(value)?;
     } => |b| b.attributes(value);

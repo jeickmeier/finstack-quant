@@ -9,7 +9,13 @@ from finstack_quant.core.dates import DayCount
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, Monitoring, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import (
+    InstrumentPricingOverrides,
+    Monitoring,
+    PaymentDisposition,
+    ScenarioPricingOverrides,
+    SeriesAuthority,
+)
 
 class LookbackOption(_FactoryOnly):
     """Option whose payoff depends on an observed minimum or maximum of the underlying price.
@@ -564,6 +570,55 @@ class LookbackOption(_FactoryOnly):
         """
         ...
 
+    @property
+    def payment_date(self) -> date | None:
+        """Read the optional settlement payment date override.
+
+        Returns
+        -------
+        date | None
+            Explicit cash settlement date override, or ``None`` when settlement
+            occurs on ``expiry``.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def payment_status(self) -> str | None:
+        """Read the post-payment settlement disposition.
+
+        Returns
+        -------
+        str | None
+            ``"pending"`` when payment is due and unpaid, ``"discharged"`` once
+            settled, or ``None`` before payment date.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def fixing_authority(self) -> dict[str, Any] | None:
+        """Read the fixing series authority for realized underlying observations.
+
+        Returns
+        -------
+        dict[str, Any] | None
+            Serialized ``SeriesAuthority`` mapping identifying the official
+            fixing source, or ``None`` when omitted.
+
+        Raises
+        ------
+        ValueError
+            If the stored fixing authority cannot be serialized.
+        """
+        ...
+
 class LookbackOptionBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
@@ -1079,5 +1134,72 @@ class LookbackOptionBuilder(_FactoryOnly):
         ------
         ValueError
             If the value cannot be parsed or the builder has been consumed.
+        """
+        ...
+
+    def payment_date(self, value: date | str | None) -> LookbackOptionBuilder:
+        """Set the optional settlement payment date override.
+
+        Parameters
+        ----------
+        value : date | str | None
+            Explicit settlement payment date (``datetime.date`` or ISO-8601
+            ``"YYYY-MM-DD"`` string), or ``None`` to settle on ``expiry``.
+
+        Returns
+        -------
+        LookbackOptionBuilder
+            The same builder carrying the updated payment date override.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` is not a valid date or the builder has been consumed.
+        TypeError
+            If ``value`` is not a date-like object, string, or ``None``.
+        """
+        ...
+
+    def payment_status(self, value: PaymentDisposition | None) -> LookbackOptionBuilder:
+        """Set the post-payment settlement disposition.
+
+        Parameters
+        ----------
+        value : PaymentDisposition | None
+            ``"pending"`` when payment is due and unpaid, ``"discharged"`` once
+            settled, or ``None`` to clear it.
+
+        Returns
+        -------
+        LookbackOptionBuilder
+            The same builder carrying the updated payment disposition.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` is not a recognized disposition label or the builder
+            has been consumed.
+        """
+        ...
+
+    def fixing_authority(self, value: SeriesAuthority | None) -> LookbackOptionBuilder:
+        """Set the fixing series authority for realized underlying observations.
+
+        Parameters
+        ----------
+        value : SeriesAuthority | None
+            Serialized ``SeriesAuthority`` mapping identifying the official
+            fixing publication source, or ``None`` to clear it.
+
+        Returns
+        -------
+        LookbackOptionBuilder
+            The same builder carrying the updated fixing authority.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` cannot be decoded as ``SeriesAuthority`` or the builder
+            has been consumed.
         """
         ...

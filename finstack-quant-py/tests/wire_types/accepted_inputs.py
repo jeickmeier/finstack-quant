@@ -176,7 +176,7 @@ CDS_CONVENTION_DOCUMENTED: CdsTradeParams = {
 
 
 def _floating_bond(spread_bp: Decimal | str) -> FloatingBondParams:
-    """The documented example of `Bond.floating`, with the spread given in one of the kinds it accepts."""
+    """Representative `FloatingBondParams` payload with the spread given in one of the kinds it accepts."""
     return {
         "id": "FRN",
         "notional": Money(1000.0, "USD"),

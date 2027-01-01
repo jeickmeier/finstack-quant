@@ -172,7 +172,12 @@
           "meta": {}
         },
         "day_count": "act_365f",
-        "settlement": "cash"
+        "settlement": "cash",
+        "instrument_pricing_overrides": {
+          "model_config": {
+            "vol_surface_extrapolation": "clamp"
+          }
+        }
       }
     }
   },

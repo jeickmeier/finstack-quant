@@ -11,10 +11,13 @@ from finstack_quant.core.currency import Currency
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import (
+    FxSpotBasis,
     InstrumentPricingOverrides,
     NdfFixingSource,
     NdfQuoteConvention,
     NdfTradeDateParams,
+    PaymentDisposition,
+    Position,
     ScenarioPricingOverrides,
 )
 
@@ -618,6 +621,71 @@ class Ndf(_FactoryOnly):
         """
         ...
 
+    @property
+    def position(self) -> str:
+        """Read the contract's holder position direction.
+
+        Returns
+        -------
+        str
+            ``"long"`` (buy base, sell settlement) or ``"short"`` (sell base,
+            buy settlement).
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def spot_basis(self) -> dict[str, Any]:
+        """Read the FX spot value-date basis for pre-fixing CIP projection.
+
+        Returns
+        -------
+        dict[str, Any]
+            Serialized ``FxSpotBasis`` mapping (``{"type": "cash"}`` or
+            ``{"type": "value_date", "date": "YYYY-MM-DD"}``).
+
+        Raises
+        ------
+        ValueError
+            If the stored spot basis cannot be serialized.
+        """
+        ...
+
+    @property
+    def benchmark_value_date(self) -> date | None:
+        """Read the optional benchmark reference value date.
+
+        Returns
+        -------
+        date | None
+            Explicit benchmark reference value date for pre-fixing CIP
+            projection, or ``None`` when omitted.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def payment_status(self) -> str | None:
+        """Read the explicit settlement disposition on or after maturity.
+
+        Returns
+        -------
+        str | None
+            ``"pending"`` when settlement is due and unpaid, ``"discharged"``
+            once settled, or ``None`` before maturity.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
 class NdfBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
@@ -1053,5 +1121,95 @@ class NdfBuilder(_FactoryOnly):
         ValueError
             If the builder was already consumed by ``build()`` or ``value`` does
             not deserialize as ``ScenarioPricingOverrides`` (unknown fields are rejected).
+        """
+        ...
+
+    def position(self, value: Position) -> NdfBuilder:
+        """Set the contract's holder position direction.
+
+        Parameters
+        ----------
+        value : Position
+            Holder side: ``"long"`` (buy base, sell settlement) or ``"short"``
+            (sell base, buy settlement).
+
+        Returns
+        -------
+        NdfBuilder
+            The same builder carrying the updated position direction.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` is not a recognized position label or the builder has
+            been consumed.
+        """
+        ...
+
+    def spot_basis(self, value: FxSpotBasis) -> NdfBuilder:
+        """Set the FX spot value-date basis for pre-fixing CIP projection.
+
+        Parameters
+        ----------
+        value : FxSpotBasis
+            Serialized ``FxSpotBasis`` mapping (``{"type": "cash"}`` or
+            ``{"type": "value_date", "date": "YYYY-MM-DD"}``).
+
+        Returns
+        -------
+        NdfBuilder
+            The same builder carrying the updated spot basis.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` cannot be decoded as ``FxSpotBasis`` or the builder has
+            been consumed.
+        """
+        ...
+
+    def benchmark_value_date(self, value: date | str | None) -> NdfBuilder:
+        """Set the optional benchmark reference value date.
+
+        Parameters
+        ----------
+        value : date | str | None
+            Explicit benchmark reference value date (``datetime.date`` or
+            ISO-8601 ``"YYYY-MM-DD"`` string) for pre-fixing CIP projection, or
+            ``None`` to clear it.
+
+        Returns
+        -------
+        NdfBuilder
+            The same builder carrying the updated benchmark value date.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` is not a valid date or the builder has been consumed.
+        TypeError
+            If ``value`` is not a date-like object, string, or ``None``.
+        """
+        ...
+
+    def payment_status(self, value: PaymentDisposition | None) -> NdfBuilder:
+        """Set the explicit settlement disposition on or after maturity.
+
+        Parameters
+        ----------
+        value : PaymentDisposition | None
+            ``"pending"`` when settlement is due and unpaid, ``"discharged"``
+            once settled, or ``None`` to clear it.
+
+        Returns
+        -------
+        NdfBuilder
+            The same builder carrying the updated payment disposition.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` is not a recognized disposition label or the builder
+            has been consumed.
         """
         ...

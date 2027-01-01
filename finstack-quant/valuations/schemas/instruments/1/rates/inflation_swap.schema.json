@@ -1173,6 +1173,21 @@
       "pattern": "^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$",
       "type": "string"
     },
+    "FixedCompoundingBasis": {
+      "description": "Fixed-leg compounding exponent basis for zero-coupon inflation swaps (Rec 13 Cl. 5).\n\nKeeps generic [`DayCount::OneOne`] as a single contractual unit (`1.0`) and\nexposes the product-owned annual backward-rolled grid with short-front stub\nprorating as an explicit election.",
+      "oneOf": [
+        {
+          "const": "day_count",
+          "description": "Evaluate `day_count.year_fraction(start_date, maturity)` directly.",
+          "type": "string"
+        },
+        {
+          "const": "annual_grid_short_front",
+          "description": "Product-owned annual grid stepped backward from `maturity` with\nactual/actual short-front stub prorating (`full_years + stub_days / ref_year_days`).",
+          "type": "string"
+        }
+      ]
+    },
     "Id": {
       "description": "A phantom-typed identifier that prevents mixing different kinds of IDs.\n\nThis type wraps a string identifier with a phantom type parameter to ensure\ntype safety at compile time. Different `Id<T>` types with different `T`\ncannot be compared or mixed accidentally, preventing entire classes of bugs.\n\n# Type Parameters\n\n* `T` - Phantom type tag that distinguishes this ID from IDs with different tags\n\n# Invariants\n\n- Storage uses `Arc<str>` for efficient cloning\n- The phantom marker has zero size and runtime cost\n- Two `Id<T>` values are equal if their string values are equal\n- IDs with different type tags (`Id<A>` vs `Id<B>`) cannot be compared\n\n# Examples\n\n```rust\nuse finstack_quant_core::types::{CurveId, InstrumentId};\n\n// Create IDs with different type tags\nlet curve = CurveId::from(\"USD-SOFR\");\nlet bond = InstrumentId::from(\"ISIN:US912828XG60\");\n\n// Can compare IDs of the same type\nassert_eq!(curve, CurveId::from(\"USD-SOFR\"));\nassert_ne!(curve, CurveId::from(\"EUR-ESTR\"));\n\n// Cannot compare IDs of different types (compile error):\n// let _ = curve == bond;  // Error: mismatched types\n```\n\n# Thread Safety\n\n`Id<T>` is `Send + Sync` as it wraps an `Arc<str>`. Multiple threads can\nsafely share and clone IDs with minimal synchronization overhead.",
       "type": "string"
@@ -1292,6 +1307,10 @@
         "discount_curve_id": {
           "$ref": "#/$defs/Id",
           "description": "Discount curve identifier (quote currency)"
+        },
+        "fixed_compounding_basis": {
+          "$ref": "#/$defs/FixedCompoundingBasis",
+          "description": "Fixed-leg compounding exponent basis (`DayCount` direct span vs product-owned\n`AnnualGridShortFront` stub prorating)."
         },
         "fixed_rate": {
           "$ref": "#/$defs/DecimalWire",
@@ -1455,6 +1474,82 @@
         {
           "const": "crr",
           "description": "Cox–Ross–Rubinstein symmetric log-step binomial lattice.",
+          "type": "string"
+        }
+      ]
+    },
+    "LmmBermudanConfig": {
+      "additionalProperties": false,
+      "description": "Checked explicit configuration for LMM Bermudan pricing.\n\nCarries no implicit path, seed, basis, displacement, loading-profile, or\nin-sample defaults. Training and pricing base-group budgets are disjoint:\nPhilox training groups use `[0, train_groups)` and held-out pricing groups\nuse `[train_groups, train_groups + price_groups)`.",
+      "properties": {
+        "antithetic": {
+          "description": "Pair each base group as `(Z, -Z)` antithetic legs.",
+          "type": "boolean"
+        },
+        "basis_degree": {
+          "description": "Total-degree polynomial regression order (`0..=3`).",
+          "format": "uint",
+          "maximum": 3,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "displacement": {
+          "description": "Signed common displacement `d` for shifted-lognormal forwards.",
+          "format": "double",
+          "type": "number"
+        },
+        "loading_profile": {
+          "$ref": "#/$defs/LmmLoadingProfile",
+          "description": "Explicit versioned two-factor loading shape."
+        },
+        "min_steps_between_events": {
+          "description": "Minimum simulation intervals between consecutive critical dates.",
+          "format": "uint",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "oos_lsmc": {
+          "description": "Held-out out-of-sample policy evaluation (required `true`).",
+          "type": "boolean"
+        },
+        "price_groups": {
+          "description": "Disjoint held-out pricing base-group count (must lie in `2..=10_000_000`).",
+          "format": "uint",
+          "maximum": 10000000,
+          "minimum": 2,
+          "type": "integer"
+        },
+        "seed": {
+          "$ref": "#/$defs/SeedWire",
+          "description": "Exact Philox root seed serialized as a decimal string on the wire."
+        },
+        "train_groups": {
+          "description": "Disjoint training base-group count (must lie in `2..=10_000_000`).",
+          "format": "uint",
+          "maximum": 10000000,
+          "minimum": 2,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "displacement",
+        "loading_profile",
+        "train_groups",
+        "price_groups",
+        "seed",
+        "antithetic",
+        "min_steps_between_events",
+        "basis_degree",
+        "oos_lsmc"
+      ],
+      "type": "object"
+    },
+    "LmmLoadingProfile": {
+      "description": "Versioned constant two-factor loading profile for displaced LMM Bermudans.\n\nFor zero-based original period index `i` and original contractual period\ncount `m`, `LinearTwoFactorV1` sets `g_i = (1 - 0.4 * i / m, 0.4 * i / m)`\nand `lambda_i = base_vol * g_i`.",
+      "oneOf": [
+        {
+          "const": "linear_two_factor_v1",
+          "description": "Two-factor linear decay profile with slope parameter 0.4.",
           "type": "string"
         }
       ]
@@ -1808,6 +1903,17 @@
             "null"
           ]
         },
+        "lmm_bermudan": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LmmBermudanConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Explicit checked configuration for LMM/BGM Bermudan swaption pricing.\n\nSupplies authored displacement, loading profile, disjoint training and\nheld-out pricing base-group budgets, root Philox seed, discretization\nstep count, polynomial basis degree, and out-of-sample LSMC flag."
+        },
         "mc_antithetic": {
           "description": "Optional antithetic-variates override for Monte Carlo pricing.\n\n`None` keeps the selected pricer's default. Structured equity pricers\ndefault to `true`; set `Some(false)` only for controlled diagnostics.",
           "type": [
@@ -2094,6 +2200,11 @@
         }
       },
       "type": "object"
+    },
+    "SeedWire": {
+      "description": "Schema of a random seed on the wire: the canonical decimal string of an\nunsigned 64-bit integer.\n\nA seed spans the full `u64` range, and an integer above 2^53 does not\nsurvive a JSON number in every host: JavaScript rounds it, and a rounded\nseed replays a different simulation. A string carries all 64 bits\neverywhere. Pair it with the [`seed`] or [`optional_seed`] adapter:\n\n```rust\nuse serde::{Deserialize, Serialize};\n\n#[derive(Serialize, Deserialize, schemars::JsonSchema)]\nstruct Run {\n    #[serde(with = \"finstack_quant_core::wire::seed\")]\n    #[schemars(with = \"finstack_quant_core::wire::SeedWire\")]\n    seed: u64,\n}\n\nlet json = serde_json::to_string(&Run { seed: u64::MAX })?;\nassert_eq!(json, r#\"{\"seed\":\"18446744073709551615\"}\"#);\nassert_eq!(serde_json::from_str::<Run>(&json)?.seed, u64::MAX);\nassert!(serde_json::from_str::<Run>(r#\"{\"seed\":42}\"#).is_err());\n# Ok::<(), Box<dyn std::error::Error>>(())\n```",
+      "pattern": "^(?:0|[1-9][0-9]{0,19})$",
+      "type": "string"
     },
     "SeriesInterpolation": {
       "description": "Interpolation strategy for [`ScalarTimeSeries`].\n\n# Examples\n```rust\nuse finstack_quant_core::market_data::scalars::{\n    ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,\n};\nuse finstack_quant_core::dates::Date;\nuse time::Month;\n\nlet series = ScalarTimeSeries::new(\n    \"TS\",\n    vec![\n        (Date::from_calendar_date(2024, Month::January, 1).expect(\"Valid date\"), 100.0),\n        (Date::from_calendar_date(2024, Month::February, 1).expect(\"Valid date\"), 105.0),\n    ],\n    None,\n    SeriesInterpolation::Step,\n    SeriesExtrapolation::Error,\n)\n.expect(\"Series creation should succeed\");\nlet mid_date = Date::from_calendar_date(2024, Month::January, 15).expect(\"Valid date\");\nassert_eq!(series.get_value(mid_date).expect(\"Value lookup should succeed\"), 100.0);\n```",

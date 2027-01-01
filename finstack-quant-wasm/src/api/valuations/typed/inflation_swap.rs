@@ -67,6 +67,9 @@ getters!(JsInflationSwap, "InflationSwap", |i| {
     /// Read the contract's day count.
     /// @returns Day count for accrual calculation (fixed leg compounding)
     day_count as dayCount: "DayCount" => day_count(i.day_count),
+    /// Read the fixed-leg compounding exponent basis.
+    /// @returns `"day_count"` (direct day-count span) or `"annual_grid_short_front"` (backward annual grid with short front stub prorating).
+    fixed_compounding_basis as fixedCompoundingBasis: "NonNullable<generated.valuations.InflationSwap['fixed_compounding_basis']>" => json(i.fixed_compounding_basis),
     /// Read the contract's side.
     /// @returns Trade side
     side as side: "generated.valuations.InflationSwap['side']" => json(i.side),
@@ -152,6 +155,11 @@ setters!(JsInflationSwapBuilder, "InflationSwapBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     discount_curve_id as discountCurveId: "string" => id,
+    /// Set the fixed-leg compounding exponent basis.
+    /// @param value - `"day_count"` (default direct span) or `"annual_grid_short_front"` (backward annual grid with short front stub prorating).
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    fixed_compounding_basis as fixedCompoundingBasis: "NonNullable<generated.valuations.InflationSwap['fixed_compounding_basis']>" => js_wire,
     /// Set the contract's side.
     /// @param value - Trade side
     /// @returns The active builder.

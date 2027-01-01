@@ -70,6 +70,10 @@ py_getters!(PyNdf("Ndf", module = "finstack_quant.valuations.instruments._ndf") 
         .settlement_calendar_id
         .as_ref()
         .map(ToString::to_string);
+
+    position -> PyResult<String> = crate::bindings::extract::label(&s.inner.position);
+
+    payment_status -> PyResult<Option<String>> = s.inner.payment_status.as_ref().map(crate::bindings::extract::label).transpose();
 });
 
 py_builder_setters!(PyNdfBuilder("NdfBuilder", module = "finstack_quant.valuations.instruments._ndf") |slf| {
@@ -89,7 +93,21 @@ py_builder_setters!(PyNdfBuilder("NdfBuilder", module = "finstack_quant.valuatio
         let value = crate::bindings::date_utils::py_to_date(value)?;
     } => |b| b.maturity(value);
     notional(value: &PyMoney) => |b| b.notional(value.inner);
+    position(value: &str) {
+        let value = crate::bindings::extract::parse_label(value, "position")?;
+    } => |b| b.position(value);
     contract_rate(value: f64) => |b| b.contract_rate(value);
+    spot_basis(value: &Bound<'_, PyAny>) {
+        let value = py_to_serde(value.py(), value, "spot_basis")?;
+    } => |b| b.spot_basis(value);
+    benchmark_value_date(value: Option<&Bound<'_, PyAny>>) {
+        let value = crate::bindings::date_utils::opt_py_to_date(value)?;
+    } => |b| b.benchmark_value_date_opt(value);
+    payment_status(value: Option<&str>) {
+        let value = value
+            .map(|v| crate::bindings::extract::parse_label(v, "payment_status"))
+            .transpose()?;
+    } => |b| b.payment_status_opt(value);
     domestic_discount_curve_id(value: &str) {
         let value = value.into();
     } => |b| b.domestic_discount_curve_id(value);
@@ -121,4 +139,6 @@ py_py_getters!(PyNdf("Ndf", module = "finstack_quant.valuations.instruments._ndf
     maturity -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.maturity);
     quote_convention -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.quote_convention);
     fixing_source -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.fixing_source);
+    spot_basis -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.spot_basis);
+    benchmark_value_date -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::date_utils::opt_date_to_py(py, s.inner.benchmark_value_date);
 });

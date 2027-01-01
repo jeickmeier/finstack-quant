@@ -143,6 +143,7 @@
                 "amount": "100000000",
                 "currency": "USD"
               },
+              "payment_priority": 1,
               "pik_enabled": false,
               "rating": null,
               "seniority": "senior"

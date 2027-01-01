@@ -258,6 +258,7 @@ from finstack_quant._wire._common import (
     EquityTotalReturnSwap as EquityTotalReturnSwap,
     EquityUnderlyingParams as EquityUnderlyingParams,
     ErrorKind as ErrorKind,
+    ExcessSpreadObservation as ExcessSpreadObservation,
     ExcessSpreadSpec as ExcessSpreadSpec,
     ExerciseStyle as ExerciseStyle,
     ExplanationTrace as ExplanationTrace,
@@ -270,6 +271,7 @@ from finstack_quant._wire._common import (
     FiIndexTotalReturnSwap as FiIndexTotalReturnSwap,
     FinalPayoffType as FinalPayoffType,
     FinancingLegSpec as FinancingLegSpec,
+    FixedCompoundingBasis as FixedCompoundingBasis,
     FixedCouponSpec as FixedCouponSpec,
     FixedLegSpec as FixedLegSpec,
     FlatCarryPolicy as FlatCarryPolicy,
@@ -354,6 +356,8 @@ from finstack_quant._wire._common import (
     LiquidationSpec as LiquidationSpec,
     ListedFutureSettlement as ListedFutureSettlement,
     ListedFutureTerms as ListedFutureTerms,
+    LmmBermudanConfig as LmmBermudanConfig,
+    LmmLoadingProfile as LmmLoadingProfile,
     LoadPhase as LoadPhase,
     LoanCall as LoanCall,
     LoanCallSchedule as LoanCallSchedule,
@@ -394,6 +398,7 @@ from finstack_quant._wire._common import (
     Monitoring as Monitoring,
     MonteCarloValuationDetails as MonteCarloValuationDetails,
     MonthlyControls as MonthlyControls,
+    MtMFxResetSpec as MtMFxResetSpec,
     Ndf as Ndf,
     NdfFixingSource as NdfFixingSource,
     NdfQuoteConvention as NdfQuoteConvention,
@@ -4572,7 +4577,13 @@ class SimulationDiagnosticsDict(TypedDict):
     early_amortization_date: NotRequired[DateWire | None]
     """
     Payment date on which an early-amortization event (or a coverage-test
-    acceleration) ended the revolving period, when one fired.
+    acceleration) ended the revolving period, when one fired or was restored
+    from seasoned deal state.
+    """
+    early_amortization_reason: NotRequired[str | None]
+    """
+    Reason recorded when early amortization fired or was restored from
+    seasoned deal state (Record 13 item 5).
     """
     first_breaches: list[CoverageTestBreach]
     """
@@ -5182,6 +5193,7 @@ __all__ = [
     "EquityTotalReturnSwap",
     "EquityUnderlyingParams",
     "ErrorKind",
+    "ExcessSpreadObservation",
     "ExcessSpreadSpec",
     "ExerciseStyle",
     "ExplanationTrace",
@@ -5195,6 +5207,7 @@ __all__ = [
     "FiIndexTotalReturnSwap",
     "FinalPayoffType",
     "FinancingLegSpec",
+    "FixedCompoundingBasis",
     "FixedCouponSpec",
     "FixedLegSpec",
     "FlatCarryPolicy",
@@ -5294,6 +5307,8 @@ __all__ = [
     "ListedFutureTerms",
     "ListedProductCoverage",
     "ListedProductKind",
+    "LmmBermudanConfig",
+    "LmmLoadingProfile",
     "LoadPhase",
     "LoanCall",
     "LoanCallSchedule",
@@ -5342,6 +5357,7 @@ __all__ = [
     "Monitoring",
     "MonteCarloValuationDetails",
     "MonthlyControls",
+    "MtMFxResetSpec",
     "Ndf",
     "NdfFixingSource",
     "NdfQuoteConvention",

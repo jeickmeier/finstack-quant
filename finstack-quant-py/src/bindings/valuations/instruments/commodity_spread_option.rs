@@ -28,6 +28,10 @@ py_getters!(PyCommoditySpreadOption("CommoditySpreadOption", module = "finstack_
 
     quantity -> f64 = s.inner.quantity;
 
+    leg1_conversion -> f64 = s.inner.leg1_conversion;
+
+    leg2_conversion -> f64 = s.inner.leg2_conversion;
+
     leg1_forward_curve_id -> String = s.inner.leg1_forward_curve_id.to_string();
 
     leg2_forward_curve_id -> String = s.inner.leg2_forward_curve_id.to_string();
@@ -44,6 +48,8 @@ py_getters!(PyCommoditySpreadOption("CommoditySpreadOption", module = "finstack_
     option_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.option_type);
 
     position -> PyResult<String> = crate::bindings::extract::label(&s.inner.position);
+
+    payment_status -> PyResult<Option<String>> = s.inner.payment_status.as_ref().map(crate::bindings::extract::label).transpose();
 
 });
 
@@ -63,8 +69,24 @@ py_builder_setters!(PyCommoditySpreadOptionBuilder("CommoditySpreadOptionBuilder
     expiry(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::date_utils::py_to_date(value)?;
     } => |b| b.expiry(value);
+    payment_date(value: Option<&Bound<'_, PyAny>>) {
+        let value = crate::bindings::date_utils::opt_py_to_date(value)?;
+    } => |b| b.payment_date_opt(value);
+    observed_fixing(value: Option<&Bound<'_, PyAny>>) {
+        let value = match value {
+            Some(v) => crate::bindings::json_bridge::opt_py_to_serde(v.py(), Some(v), "observed_fixing")?,
+            None => None,
+        };
+    } => |b| b.observed_fixing_opt(value);
+    payment_status(value: Option<&str>) {
+        let value = value
+            .map(|s| crate::bindings::extract::parse_label(s, "payment_status"))
+            .transpose()?;
+    } => |b| b.payment_status_opt(value);
     strike(value: f64) => |b| b.strike(value);
     quantity(value: f64) => |b| b.quantity(value);
+    leg1_conversion(value: f64) => |b| b.leg1_conversion(value);
+    leg2_conversion(value: f64) => |b| b.leg2_conversion(value);
     leg1_forward_curve_id(value: &str) {
         let value = value.into();
     } => |b| b.leg1_forward_curve_id(value);
@@ -91,4 +113,6 @@ py_builder_setters!(PyCommoditySpreadOptionBuilder("CommoditySpreadOptionBuilder
 
 py_py_getters!(PyCommoditySpreadOption("CommoditySpreadOption", module = "finstack_quant.valuations.instruments._commodity_spread_option") |s, py, 'py| {
     expiry -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.expiry);
+    payment_date -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::date_utils::opt_date_to_py(py, s.inner.payment_date);
+    observed_fixing -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::json_bridge::opt_serde_to_py(py, s.inner.observed_fixing.as_ref());
 });

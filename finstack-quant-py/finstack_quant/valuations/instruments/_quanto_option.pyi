@@ -14,6 +14,7 @@ from finstack_quant._wire.valuations import (
     FxSpotBasis,
     InstrumentPricingOverrides,
     OptionType,
+    PaymentDisposition,
     ScenarioPricingOverrides,
 )
 
@@ -600,6 +601,54 @@ class QuantoOption(_FactoryOnly):
         """
         ...
 
+    @property
+    def fx_value_date(self) -> date | None:
+        """Read the optional FX forward value date for FX volatility lookup.
+
+        Returns
+        -------
+        date | None
+            Explicit FX forward value date used for FX vol lookup, or ``None``
+            when derived from option expiry.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def observed_fixing(self) -> float | None:
+        """Read the authorized underlying expiry fixing level.
+
+        Returns
+        -------
+        float | None
+            Authorized underlying fixing in ``base_currency`` establishing
+            post-expiry entitlement, or ``None`` prior to fixing.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def payment_status(self) -> str | None:
+        """Read the explicit settlement disposition on and after ``payment_date``.
+
+        Returns
+        -------
+        str | None
+            ``"pending"`` when payment is due and unpaid, ``"discharged"`` once
+            settled, or ``None`` before payment date.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
 class QuantoOptionBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
@@ -1154,5 +1203,71 @@ class QuantoOptionBuilder(_FactoryOnly):
         ------
         ValueError
             If the date cannot be parsed or the builder has been consumed.
+        """
+        ...
+
+    def fx_value_date(self, value: date | str | None) -> QuantoOptionBuilder:
+        """Set the optional FX forward value date for FX volatility lookup.
+
+        Parameters
+        ----------
+        value : date | str | None
+            Explicit FX forward value date (``datetime.date`` or ISO-8601
+            ``"YYYY-MM-DD"`` string), or ``None`` to clear it.
+
+        Returns
+        -------
+        QuantoOptionBuilder
+            The same builder carrying the updated FX value date.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` is not a valid date or the builder has been consumed.
+        TypeError
+            If ``value`` is not a date-like object, string, or ``None``.
+        """
+        ...
+
+    def observed_fixing(self, value: float | None) -> QuantoOptionBuilder:
+        """Set the authorized underlying expiry fixing level.
+
+        Parameters
+        ----------
+        value : float | None
+            Authorized underlying fixing in ``base_currency`` establishing
+            post-expiry entitlement, or ``None`` to clear it.
+
+        Returns
+        -------
+        QuantoOptionBuilder
+            The same builder carrying the updated expiry fixing.
+
+        Raises
+        ------
+        ValueError
+            If the builder has already been consumed.
+        """
+        ...
+
+    def payment_status(self, value: PaymentDisposition | None) -> QuantoOptionBuilder:
+        """Set the explicit settlement disposition on and after ``payment_date``.
+
+        Parameters
+        ----------
+        value : PaymentDisposition | None
+            ``"pending"`` when payment is due and unpaid, ``"discharged"`` once
+            settled, or ``None`` to clear it.
+
+        Returns
+        -------
+        QuantoOptionBuilder
+            The same builder carrying the updated payment disposition.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` is not a recognized disposition label or the builder
+            has been consumed.
         """
         ...

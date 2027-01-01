@@ -9,7 +9,11 @@ from finstack_quant.core.dates import DayCount
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import (
+    InstrumentPricingOverrides,
+    ScenarioPricingOverrides,
+    SeriesAuthority,
+)
 
 class AsianOption(_FactoryOnly):
     """Option on an average of observations of the underlying asset.
@@ -527,6 +531,57 @@ class AsianOption(_FactoryOnly):
         """
         ...
 
+    @property
+    def payment_date(self) -> date | None:
+        """Read the contractual cash settlement payment date override.
+
+        Returns
+        -------
+        date | None
+            Explicit payment date on or after ``expiry``, or ``None`` when
+            settlement occurs on ``expiry``.
+
+        Raises
+        ------
+        ValueError
+            If the stored date cannot be represented as a Python ``date``.
+        """
+        ...
+
+    @property
+    def payment_status(self) -> str | None:
+        """Read the post-payment settlement disposition of the terminal claim.
+
+        Returns
+        -------
+        str | None
+            ``"pending"`` or ``"discharged"`` once payment is due, or ``None``
+            before the payment date.
+
+        Raises
+        ------
+        ValueError
+            If the stored disposition cannot be rendered as a wire label.
+        """
+        ...
+
+    @property
+    def fixing_authority(self) -> dict[str, Any] | None:
+        """Read the publication authority for recorded historical fixings.
+
+        Returns
+        -------
+        dict[str, Any] | None
+            Serialized ``SeriesAuthority`` dictionary (``source``, ``version``,
+            ``basis``), or ``None`` when omitted.
+
+        Raises
+        ------
+        ValueError
+            If the stored authority cannot be serialized.
+        """
+        ...
+
 class AsianOptionBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
@@ -981,5 +1036,71 @@ class AsianOptionBuilder(_FactoryOnly):
         ------
         ValueError
             If the value cannot be parsed or the builder has been consumed.
+        """
+        ...
+
+    def payment_date(self, value: date | str | None) -> AsianOptionBuilder:
+        """Set the contractual cash settlement payment date override.
+
+        Parameters
+        ----------
+        value : date | str | None
+            Date or ISO-8601 string on or after ``expiry``, or ``None`` to
+            settle on ``expiry``.
+
+        Returns
+        -------
+        AsianOptionBuilder
+            The same builder for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the date string is malformed or the builder has been consumed.
+        TypeError
+            If ``value`` is not a date-like object, string, or ``None``.
+        """
+        ...
+
+    def payment_status(self, value: str | None) -> AsianOptionBuilder:
+        """Set the settlement disposition for the terminal cash claim.
+
+        Parameters
+        ----------
+        value : str | None
+            ``"pending"`` for an unsettled due claim, ``"discharged"`` for a
+            settled claim, or ``None`` before the payment date.
+
+        Returns
+        -------
+        AsianOptionBuilder
+            The same builder for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the status label is unrecognized or the builder has been consumed.
+        """
+        ...
+
+    def fixing_authority(self, value: SeriesAuthority | None) -> AsianOptionBuilder:
+        """Set the publication authority for recorded historical fixings.
+
+        Parameters
+        ----------
+        value : SeriesAuthority | None
+            ``SeriesAuthority`` mapping with ``source``, ``version``, and
+            ``basis`` strings, or ``None`` to clear it.
+
+        Returns
+        -------
+        AsianOptionBuilder
+            The same builder for chaining.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` does not match ``SeriesAuthority`` or the builder has
+            been consumed.
         """
         ...

@@ -1418,7 +1418,7 @@ class TermLoanBuilder(_FactoryOnly):
         Parameters
         ----------
         value : OidEirSpec
-            Rust ``OidEirSpec`` in serde form (a ``dict``), e.g. ``{"include_fees": false}``.
+            Rust ``OidEirSpec`` in serde form (a ``dict``), e.g. ``{"integral_fees": ["upfront_and_origination"]}`` (empty by default).
 
         Returns
         -------

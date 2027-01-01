@@ -67,6 +67,12 @@ py_getters!(PyFxSwap("FxSwap", module = "finstack_quant.valuations.instruments._
         .quote_calendar_id
         .as_ref()
         .map(ToString::to_string);
+
+    position -> PyResult<String> = crate::bindings::extract::label(&s.inner.position);
+
+    near_payment_status -> PyResult<Option<String>> = s.inner.near_payment_status.as_ref().map(crate::bindings::extract::label).transpose();
+
+    far_payment_status -> PyResult<Option<String>> = s.inner.far_payment_status.as_ref().map(crate::bindings::extract::label).transpose();
 });
 
 py_builder_setters!(PyFxSwapBuilder("FxSwapBuilder", module = "finstack_quant.valuations.instruments._fx_swap") |slf| {
@@ -94,6 +100,22 @@ py_builder_setters!(PyFxSwapBuilder("FxSwapBuilder", module = "finstack_quant.va
     } => |b| b.foreign_discount_curve_id(value);
     near_rate(value: f64) => |b| b.near_rate(value);
     far_rate(value: f64) => |b| b.far_rate(value);
+    position(value: &str) {
+        let value = crate::bindings::extract::parse_label(value, "position")?;
+    } => |b| b.position(value);
+    spot_basis(value: &Bound<'_, PyAny>) {
+        let value = crate::bindings::json_bridge::py_to_serde(value.py(), value, "spot_basis")?;
+    } => |b| b.spot_basis(value);
+    near_payment_status(value: Option<&str>) {
+        let value = value
+            .map(|v| crate::bindings::extract::parse_label(v, "near_payment_status"))
+            .transpose()?;
+    } => |b| b.near_payment_status_opt(value);
+    far_payment_status(value: Option<&str>) {
+        let value = value
+            .map(|v| crate::bindings::extract::parse_label(v, "far_payment_status"))
+            .transpose()?;
+    } => |b| b.far_payment_status_opt(value);
     base_calendar_id(value: Option<&str>) {
         let value = value.map(Into::into);
     } => |b| b.base_calendar_id_opt(value);
@@ -108,4 +130,5 @@ py_builder_setters!(PyFxSwapBuilder("FxSwapBuilder", module = "finstack_quant.va
 py_py_getters!(PyFxSwap("FxSwap", module = "finstack_quant.valuations.instruments._fx_swap") |s, py, 'py| {
     near_date -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.near_date);
     far_date -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.far_date);
+    spot_basis -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.spot_basis);
 });

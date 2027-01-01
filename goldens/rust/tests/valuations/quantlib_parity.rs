@@ -9,8 +9,7 @@
 //!   within 2% of QL's DV01.
 //!
 //! Convention alignment: the fixture is generated with 30/360 BondBasis,
-//! semi-annual, 2 settlement days — the defaults of finstack-quant's `Bond::fixed`
-//! factory. No special builder calls are required on the Rust side.
+//! semi-annual, 2 settlement days, constructed explicitly through `Bond::builder()`.
 //!
 //! Companion attribution parity (carry + rates + residual via
 //! `attribute_pnl_metrics_based`) lives in

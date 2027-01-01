@@ -210,6 +210,7 @@ export type {
   EquityTotalReturnSwap,
   EquityUnderlyingParams,
   ErrorKind,
+  ExcessSpreadObservation,
   ExcessSpreadSpec,
   ExerciseStyle,
   ExplanationTrace,
@@ -222,6 +223,7 @@ export type {
   FiIndexTotalReturnSwap,
   FinalPayoffType,
   FinancingLegSpec,
+  FixedCompoundingBasis,
   FixedCouponSpec,
   FixedLegSpec,
   FlatCarryPolicy,
@@ -306,6 +308,8 @@ export type {
   LiquidationSpec,
   ListedFutureSettlement,
   ListedFutureTerms,
+  LmmBermudanConfig,
+  LmmLoadingProfile,
   LoadPhase,
   LoanCall,
   LoanCallSchedule,
@@ -346,6 +350,7 @@ export type {
   Monitoring,
   MonteCarloValuationDetails,
   MonthlyControls,
+  MtMFxResetSpec,
   Ndf,
   NdfFixingSource,
   NdfQuoteConvention,
@@ -2241,9 +2246,15 @@ export interface SimulationDiagnostics {
   draws_from_reserve: _common.Money;
   /**
    * Payment date on which an early-amortization event (or a coverage-test
-   * acceleration) ended the revolving period, when one fired.
+   * acceleration) ended the revolving period, when one fired or was restored
+   * from seasoned deal state.
    */
   early_amortization_date?: _common.DateWire | null;
+  /**
+   * Reason recorded when early amortization fired or was restored from
+   * seasoned deal state (Record 13 item 5).
+   */
+  early_amortization_reason?: string | null;
   /**
    * First failure of each coverage test, one entry per test sorted by
    * `test_id`. Covers every test the waterfall carries (each also on

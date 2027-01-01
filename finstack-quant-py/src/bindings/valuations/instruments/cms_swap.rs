@@ -118,6 +118,12 @@ py_builder_setters!(PyCmsSwapBuilder("CmsSwapBuilder", module = "finstack_quant.
     vol_surface_id(value: &str) {
         let value = value.into();
     } => |b| b.vol_surface_id(value);
+    replication_support(value: Option<&Bound<'_, PyAny>>) {
+        let value = match value {
+            Some(v) => crate::bindings::json_bridge::opt_py_to_serde(v.py(), Some(v), "replication_support")?,
+            None => None,
+        };
+    } => |b| b.replication_support_opt(value);
     attributes(value: &Bound<'_, PyAny>) {
         let value = attributes_from_py(value)?;
     } => |b| b.attributes(value);
@@ -129,4 +135,5 @@ py_py_getters!(PyCmsSwap("CmsSwap", module = "finstack_quant.valuations.instrume
     accrual_fractions -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.accrual_fractions);
     cms_spread_bp -> PyResult<Bound<'py, PyAny>> = crate::bindings::core::money::decimal_to_py(py, s.inner.cms_spread_bp);
     funding_leg -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.funding_leg);
+    replication_support -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::json_bridge::opt_serde_to_py(py, s.inner.replication_support.as_ref());
 });

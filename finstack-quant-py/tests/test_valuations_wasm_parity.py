@@ -327,7 +327,6 @@ def _convertible_spot_ladder_case() -> dict[str, Any]:
         "bond": bond_json,
         "spots": [50.0, 100.0, 300.0],
         "supplied": json.loads(ins.convertible_spot_ladder(bond, market, as_of, [50.0, 100.0, 300.0]).to_json()),
-        "default": json.loads(ins.convertible_spot_ladder(bond, market, as_of).to_json()),
     }
 
 
@@ -617,7 +616,7 @@ def build_cases() -> dict[str, Any]:
             config
             .calibration(
                 ins.MertonMcCalibrationSpec(
-                    {"z_spread": 0.03}, "asset_vol", low_paths=500, max_iterations=30, tolerance_pv=1e-4
+                    {"z_spread": 0.03}, "asset_vol", low_paths=500, max_iterations=40, tolerance_pv=1e-4
                 )
             )
             .cashflow_dfs([(0.0, 1.0), (1.0, 0.96), (5.0, 0.8)])
@@ -705,7 +704,7 @@ def build_cases() -> dict[str, Any]:
             _json(ins.PrepaymentPenalty.step_down([("2026-01-15", 3.0), ("2027-01-15", 1.0)])),
             _json(
                 ins.PrepaymentPenalty.yield_maintenance(
-                    day_count=DayCount.ACT_360, reinvestment_rate=0.03, floor_pct=1.0
+                    day_count=DayCount.ACT_365F, reinvestment_rate=0.03, floor_pct=1.0
                 )
             ),
         ],

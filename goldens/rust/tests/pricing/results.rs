@@ -215,6 +215,78 @@ fn implied_vol_recovers_quantlib_vol_from_quoted_premium() {
     }
 }
 
+/// Companion QuantLib implied-vol golden coverage for `CapFloor::implied_vol`
+/// and `Swaption::implied_vol` using explicit `IvControls` on the four flat-vol
+/// QuantLib rate-option fixtures (black caplet, Bachelier floorlet, and Black /
+/// Bachelier 1y1y payer swaptions).
+#[test]
+fn implied_vol_recovers_quantlib_rate_option_vol_from_quoted_premium() {
+    use finstack_quant_core::currency::Currency;
+    use finstack_quant_core::dates::parse_iso_date;
+    use finstack_quant_core::money::Money;
+    use finstack_quant_models::closed_form::IvControls;
+    use finstack_quant_valuations::instruments::rates::cap_floor::CapFloor;
+    use finstack_quant_valuations::instruments::rates::swaption::Swaption;
+
+    const SIGMA_TOLERANCE: f64 = 1e-9;
+    let controls = IvControls::new(20.0, 1e-12, 100, 1e-9, 1e-9).expect("valid iv controls");
+
+    for path in [
+        "pricing/quantlib/cap_floor/usd_black_caplet_quantlib.json",
+        "pricing/quantlib/cap_floor/usd_bachelier_floorlet_quantlib.json",
+        "pricing/quantlib/swaption/usd_black_1y1y_payer_swaption_quantlib.json",
+        "pricing/quantlib/swaption/usd_bachelier_1y1y_payer_swaption_quantlib.json",
+    ] {
+        let fixture: GoldenFixture = serde_json::from_str(
+            &std::fs::read_to_string(data_path(path)).expect("read QuantLib fixture"),
+        )
+        .expect("parse QuantLib fixture");
+        let pricing = fixture.pricing().expect("pricing body");
+        let Market::Snapshot { data } = &pricing.market else {
+            panic!("{path}: expected a market snapshot");
+        };
+        let vols: Vec<f64> = data["surfaces"][0]["vols_row_major"]
+            .as_array()
+            .expect("surface vols")
+            .iter()
+            .map(|vol| vol.as_f64().expect("numeric vol"))
+            .collect();
+        let flat_vol = vols[0];
+        assert!(
+            vols.iter().all(|vol| *vol == flat_vol),
+            "{path}: flat surface"
+        );
+        let market = resolve_market(&pricing.market).expect("market");
+        let as_of = parse_iso_date(&fixture.metadata.valuation_date).expect("valuation date");
+        let target = Money::new(fixture.expected["npv"], Currency::USD).expect("target money");
+        let inst_type = pricing.instrument["instrument"]["type"]
+            .as_str()
+            .expect("instrument type");
+        let spec = &pricing.instrument["instrument"]["spec"];
+        let implied_vol = match inst_type {
+            "cap_floor" => {
+                let cap_floor: CapFloor =
+                    serde_json::from_value(spec.clone()).expect("deserialize CapFloor");
+                cap_floor
+                    .implied_vol(&market, as_of, target, &controls)
+                    .unwrap_or_else(|err| panic!("{path}: {err}"))
+            }
+            "swaption" => {
+                let swaption: Swaption =
+                    serde_json::from_value(spec.clone()).expect("deserialize Swaption");
+                swaption
+                    .implied_vol(&market, as_of, target, &controls)
+                    .unwrap_or_else(|err| panic!("{path}: {err}"))
+            }
+            other => panic!("{path}: unexpected instrument type '{other}'"),
+        };
+        assert!(
+            (implied_vol - flat_vol).abs() < SIGMA_TOLERANCE,
+            "{path}: implied vol {implied_vol} vs QuantLib input {flat_vol}"
+        );
+    }
+}
+
 #[test]
 fn ibm_asw_projection_reconstructs_the_captured_stripped_curve() {
     let fixture: GoldenFixture = serde_json::from_str(include_str!(

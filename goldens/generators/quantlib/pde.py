@@ -103,13 +103,22 @@ def build_european_equity_option_pde() -> dict[str, Any]:
 
 def build_barrier_option_pde() -> dict[str, Any]:
     """Build the continuous down-and-out call fixture priced by the 1D Crank-Nicolson PDE."""
-    return _retarget(
+    fixture = _retarget(
         build_barrier_option(),
         product="barrier_option_pde",
         model="pde_crank_nicolson_1d",
         name="spx_down_out_call_1y_pde_quantlib",
         description="One-year continuous down-and-out equity call priced by the 1D PDE against the closed form.",
     )
+    fixture["instrument"]["instrument"]["spec"]["pde_config"] = {
+        "space_points": 200,
+        "time_steps": 200,
+        "truncation_std_devs": 6.0,
+        "min_truncation_half_width": 0.5,
+        "grid_concentration": 2.0,
+        "max_grid_work": 500000,
+    }
+    return fixture
 
 
 def build_heston_equity_call_pde() -> dict[str, Any]:

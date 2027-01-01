@@ -37,6 +37,9 @@ py_builder_setters!(PyXccySwapBuilder("XccySwapBuilder", module = "finstack_quan
     notional_exchange(value: &Bound<'_, PyAny>) {
         let value = py_to_serde(value.py(), value, "notional_exchange")?;
     } => |b| b.notional_exchange(value);
+    mtm_reset_spec(value: &Bound<'_, PyAny>) {
+        let value = py_to_serde(value.py(), value, "mtm_reset_spec")?;
+    } => |b| b.mtm_reset_spec_opt(value);
     reporting_currency(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::core::currency::extract_currency(value)?;
     } => |b| b.reporting_currency(value);
@@ -49,4 +52,5 @@ py_py_getters!(PyXccySwap("XccySwap", module = "finstack_quant.valuations.instru
     leg1 -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.leg1);
     leg2 -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.leg2);
     notional_exchange -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.notional_exchange);
+    mtm_reset_spec -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.mtm_reset_spec);
 });

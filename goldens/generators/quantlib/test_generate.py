@@ -157,7 +157,8 @@ def test_generate_other_rates_is_complete(tmp_path, product: str) -> None:
     assert set(fixture["expected"]) == set(fixture["tolerances"])
     if product in {"black_caplet", "black_cap", "bachelier_floorlet", "black_swaption", "bachelier_swaption"}:
         for metric, tolerance in fixture["tolerances"].items():
-            assert tolerance["abs"] == 1e-7, metric
+            expected_tol = 1e-9 if product == "bachelier_floorlet" and metric == "vega" else 1e-7
+            assert tolerance["abs"] == expected_tol, metric
             assert "rel" not in tolerance, metric
     if product in {"black_swaption", "bachelier_swaption"}:
         forward = next(curve for curve in fixture["market"]["data"]["curves"] if curve["type"] == "forward")

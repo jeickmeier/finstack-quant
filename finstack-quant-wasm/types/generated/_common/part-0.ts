@@ -1,5 +1,5 @@
 // Generated from the finstack-quant crates' shared JSON schemas by scripts/generate-contract-types.mjs. Do not edit.
-import type { Autocallable, BalanceSheetArticulation, BarrierOption, BasisSwap, Basket, BermudanSwaption, BondFuture, BootstrapParams, BoundsParams, CalibrationOutcome, CallableRangeAccrual, CapFloor, CashReconciliation, CdsIndex, CdsOption, CdsTranche, CirParams, CliquetOption, CmsOption, CmsSpreadOption, CmsSwap, CommodityAsianOption, CommodityForward, CommodityFuture, CommodityFutureOption, CommoditySpotOption, CommoditySpreadOption, CommoditySwap, CommoditySwaption, CompositeInstrument, ConvertibleBond, CreditDefaultSwap, Deposit, DiscountedCashFlow, DollarRoll, Equity, EquityFuture, EquityFutureOption, EquityOption, EquityTotalReturnFuture, EquityTotalReturnSwap, Expr, FiIndexTotalReturnSwap, ForwardRateAgreement, FundingPeriod, FxBarrierOption, FxDigitalOption, FxForward, FxFuture, FxFutureOption, FxOption, FxSpot, FxSwap, FxTouchOption, FxVarianceSwap, InflationCapFloor, InflationLinkedBond, InflationSeries, InflationSwap, InterestRateFuture, InterestRateFutureOption, InterestRateSwap, LeveredRealEstateEquity, LookbackOption, MissingValueCheck, Ndf, NonFiniteCheck, ObservedCouponFixing, PendingNoteCoupon, PriceTrigger, PrivateMarketsFund, QuantoOption, RangeAccrual, RealEstateAsset, Repo, RetainedEarningsReconciliation, SabrParameterData, SignConventionCheck, Snowball, StructuredCredit, StructuredCreditTranche, Swaption, Tarn, TaylorAttributionConfig, TrancheClaim, TrancheSlice, VarianceSwap, VolatilityIndexFuture, VolatilityIndexFutureOption, XccySwap, YoYInflationSwap } from './part-1.js';
+import type { Autocallable, BalanceSheetArticulation, BarrierOption, BasisSwap, Basket, BermudanSwaption, BondFuture, BootstrapParams, BoundsParams, CalibrationOutcome, CallableRangeAccrual, CapFloor, CashReconciliation, CdsIndex, CdsOption, CdsTranche, CirParams, CliquetOption, CmsOption, CmsSpreadOption, CmsSwap, CommodityAsianOption, CommodityForward, CommodityFuture, CommodityFutureOption, CommoditySpotOption, CommoditySpreadOption, CommoditySwap, CommoditySwaption, CompositeInstrument, ConvertibleBond, CreditDefaultSwap, DealFees, Deposit, DiscountedCashFlow, DollarRoll, Equity, EquityFuture, EquityFutureOption, EquityOption, EquityTotalReturnFuture, EquityTotalReturnSwap, Expr, FiIndexTotalReturnSwap, ForwardRateAgreement, FundingPeriod, FxBarrierOption, FxDigitalOption, FxForward, FxFuture, FxFutureOption, FxOption, FxSpot, FxSwap, FxTouchOption, FxVarianceSwap, InflationCapFloor, InflationLinkedBond, InflationSeries, InflationSwap, InterestRateFuture, InterestRateFutureOption, InterestRateSwap, LeveredRealEstateEquity, LookbackOption, MissingValueCheck, MonthlyControls, Ndf, NonFiniteCheck, ObservedCouponFixing, PendingNoteCoupon, PriceTrigger, PrivateMarketsFund, QuantoOption, RangeAccrual, RealEstateAsset, Repo, RetainedEarningsReconciliation, SabrParameterData, SignConventionCheck, Snowball, StructuredCredit, StructuredCreditTranche, Swaption, Tarn, TaylorAttributionConfig, TermOutSpec, TrancheClaim, TrancheSlice, VarianceSwap, VolatilityIndexFuture, VolatilityIndexFutureOption, XccySwap, YoYInflationSwap } from './part-1.js';
 import type { CompositeValuationDetails, CreditCalibrationConfig, CreditCalibrationInputs, CreditDerivativeValuationDetails, CreditHierarchicalConfig, CreditMemberState, CurvePctParams, DiscountCurveTransform, DistributionParams, FadeToTargetParams, FiscalConfig, ForwardCurveTransform, ForwardVarianceCurve, FxDeltaVolSurface, FxValuationDetails, GbmParams, GrowthPctParams, HazardCalibrationRecipe, HazardConditionSource, HierarchicalConfig, HullWhite1FParams, HurstExponent, LocalVolSurface, MappingRule, MeanRevertingParams, MonteCarloValuationDetails, OverrideParams, PiecewiseLinearAdjustment, RateCalibrationExecution, RateCalibrationRecipe, RevolvingCreditValuationDetails, SeasonalParams, ShortRateQuotes, SobolProfile, StochasticPricingResult, TimeSeriesParams, VolCube } from './part-2.js';
 
 /**
@@ -530,6 +530,24 @@ export type Id = string;
  * pricing under [`ModelKey::Tree`](crate::pricer::ModelKey::Tree).
  */
 export type LatticeMethod = "leisen_reimer" | "crr";
+/**
+ * Versioned constant two-factor loading profile for displaced LMM Bermudans.
+ *
+ * For zero-based original period index `i` and original contractual period
+ * count `m`, `LinearTwoFactorV1` sets `g_i = (1 - 0.4 * i / m, 0.4 * i / m)`
+ * and `lambda_i = base_vol * g_i`.
+ */
+export type LmmLoadingProfile = "linear_two_factor_v1";
+/**
+ * Schema of a random seed on the wire: the canonical decimal string of an
+ * unsigned 64-bit integer.
+ *
+ * A seed spans the full `u64` range, and an integer above 2^53 does not
+ * survive a JSON number in every host: JavaScript rounds it, and a rounded
+ * seed replays a different simulation. A string carries all 64 bits
+ * everywhere. Pair it with the [`seed`] or [`optional_seed`] adapter:
+ */
+export type SeedWire = string;
 /**
  * Compounding convention for interest rates.
  *
@@ -2106,16 +2124,6 @@ export type PikMode =
  * Which structural parameter to calibrate in the MC engine.
  */
 export type CalibrationParameter = "debt_barrier" | "asset_vol";
-/**
- * Schema of a random seed on the wire: the canonical decimal string of an
- * unsigned 64-bit integer.
- *
- * A seed spans the full `u64` range, and an integer above 2^53 does not
- * survive a JSON number in every host: JavaScript rounds it, and a rounded
- * seed replays a different simulation. A string carries all 64 bits
- * everywhere. Pair it with the [`seed`] or [`optional_seed`] adapter:
- */
-export type SeedWire = string;
 /**
  * Quote input for the bond quote engine.
  *
@@ -3785,6 +3793,14 @@ export type NotionalExchange =
  * respectively.
  */
 export type ResettingSide = "leg1" | "leg2";
+/**
+ * Fixed-leg compounding exponent basis for zero-coupon inflation swaps (Rec 13 Cl. 5).
+ *
+ * Keeps generic [`DayCount::OneOne`] as a single contractual unit (`1.0`) and
+ * exposes the product-owned annual backward-rolled grid with short-front stub
+ * prorating as an explicit election.
+ */
+export type FixedCompoundingBasis = "day_count" | "annual_grid_short_front";
 /**
  * Type of interest rate option
  */
@@ -9283,6 +9299,14 @@ export interface ModelConfig {
    */
   lmm_base_vol?: number | null;
   /**
+   * Explicit checked configuration for LMM/BGM Bermudan swaption pricing.
+   *
+   * Supplies authored displacement, loading profile, disjoint training and
+   * held-out pricing base-group budgets, root Philox seed, discretization
+   * step count, polynomial basis degree, and out-of-sample LSMC flag.
+   */
+  lmm_bermudan?: LmmBermudanConfig | null;
+  /**
    * Optional antithetic-variates override for Monte Carlo pricing.
    *
    * `None` keeps the selected pricer's default. Structured equity pricers
@@ -9474,6 +9498,52 @@ export interface PiecewiseConstantCurve {
    * @minItems 1
    */
   values: [number, ...number[]];
+}
+/**
+ * Checked explicit configuration for LMM Bermudan pricing.
+ *
+ * Carries no implicit path, seed, basis, displacement, loading-profile, or
+ * in-sample defaults. Training and pricing base-group budgets are disjoint:
+ * Philox training groups use `[0, train_groups)` and held-out pricing groups
+ * use `[train_groups, train_groups + price_groups)`.
+ */
+export interface LmmBermudanConfig {
+  /**
+   * Pair each base group as `(Z, -Z)` antithetic legs.
+   */
+  antithetic: boolean;
+  /**
+   * Total-degree polynomial regression order (`0..=3`).
+   */
+  basis_degree: number;
+  /**
+   * Signed common displacement `d` for shifted-lognormal forwards.
+   */
+  displacement: number;
+  /**
+   * Explicit versioned two-factor loading shape.
+   */
+  loading_profile: LmmLoadingProfile;
+  /**
+   * Minimum simulation intervals between consecutive critical dates.
+   */
+  min_steps_between_events: number;
+  /**
+   * Held-out out-of-sample policy evaluation (required `true`).
+   */
+  oos_lsmc: boolean;
+  /**
+   * Disjoint held-out pricing base-group count (must lie in `2..=10_000_000`).
+   */
+  price_groups: number;
+  /**
+   * Exact Philox root seed serialized as a decimal string on the wire.
+   */
+  seed: SeedWire;
+  /**
+   * Disjoint training base-group count (must lie in `2..=10_000_000`).
+   */
+  train_groups: number;
 }
 /**
  * Explicit error controls for a discounted rough Heston premium.
@@ -10870,6 +10940,12 @@ export interface PoolAsset {
    */
   acquisition_date?: DateWire | null;
   /**
+   * Opening outstanding servicer advances carried into the simulation for a
+   * seasoned delinquent asset, in the asset's currency (Record 04 item 3).
+   * `None` initializes opening advances to zero.
+   */
+  advances?: Money | null;
+  /**
    * Amortization schedule length in months from origination
    * (`acquisition_date`, else the deal closing) for level-pay assets, e.g.
    * `360` for a 30-year schedule on a 10-year loan: the level payment is
@@ -10878,6 +10954,18 @@ export interface PoolAsset {
    * `contractual_payment` is set.
    */
   amortization_term_months?: number | null;
+  /**
+   * Opening accrued borrower interest arrears carried into the simulation
+   * for a seasoned delinquent asset, in the asset's currency (Record 04 item 3).
+   * `None` initializes opening interest arrears to zero.
+   */
+  arrears_interest?: Money | null;
+  /**
+   * Opening unpaid scheduled borrower principal arrears carried into the
+   * simulation for a seasoned delinquent asset, in the asset's currency
+   * (Record 04 item 3). `None` initializes opening principal arrears to zero.
+   */
+  arrears_principal?: Money | null;
   /**
    * Economic asset classification used by pool-level assumptions.
    */
@@ -12696,7 +12784,7 @@ export interface RevolvingCredit {
   /**
    * Effective-interest-rate reporting switch for the `oid_eir_rate` and
    * `effective_interest_adjustment` metrics. `None` (the default) excludes fees,
-   * matching `Some(OidEirSpec::default())` where `include_fees` is `false`.
+   * matching `Some(OidEirSpec::default())` where `integral_fees` is empty.
    */
   oid_eir?: OidEirSpec | null;
   /**
@@ -13848,128 +13936,4 @@ export interface ModificationSpec {
    * Term extension granted to modified level-pay balances, in months.
    */
   term_extension_months: number;
-}
-/**
- * Fee structure for structured credit deals
- */
-export interface DealFees {
-  /**
-   * Manager incentive fee paid from the residual once equity has earned
-   * its hurdle IRR; `None` for deals without one.
-   */
-  incentive_fee?: IncentiveFeeSpec | null;
-  /**
-   * Special servicer liquidation fee as a percent of the liquidation
-   * proceeds of defaulted loans (`1.0` = 1%), taken before the recovery
-   * reaches the waterfall; `None` for no liquidation fee.
-   */
-  liquidation_fee_pct?: number | null;
-  /**
-   * Master servicer fee (for CMBS/RMBS, basis points)
-   */
-  master_servicer_fee_bp?: number | null;
-  /**
-   * Senior management fee (basis points per annum on collateral)
-   */
-  senior_mgmt_fee_bp: number;
-  /**
-   * Servicing fee (basis points per annum)
-   */
-  servicing_fee_bp: number;
-  /**
-   * Special servicer fee (for CMBS, basis points per annum on the
-   * specially serviced balance: loans flagged at closing plus every loan
-   * that has since defaulted or taken a balloon loss).
-   */
-  special_servicer_fee_bp?: number | null;
-  /**
-   * Subordinated management fee (basis points per annum), paid after every
-   * note coupon.
-   */
-  subordinated_mgmt_fee_bp: number;
-  /**
-   * Fixed trustee fee per annum; the waterfall divides it by the payment
-   * periods per year.
-   */
-  trustee_fee: Money;
-  /**
-   * Special servicer workout fee as a percent of the principal and
-   * interest collected on specially serviced loans (`1.0` = 1%), taken
-   * off the top of those collections; `None` for no workout fee.
-   */
-  workout_fee_pct?: number | null;
-}
-/**
- * Manager incentive fee: once the equity IRR to date (invested capital at
- * closing against every distribution to date, including the residual on the
- * current payment date) reaches `hurdle_irr`, the manager takes `share`
- * of the residual interest proceeds ahead of equity.
- */
-export interface IncentiveFeeSpec {
-  /**
-   * Equity IRR hurdle as an annual decimal (`0.12` = 12%).
-   */
-  hurdle_irr: number;
-  /**
-   * Share of the residual paid to the manager once the hurdle is met, as
-   * a decimal fraction in `[0, 1]`.
-   */
-  share: number;
-}
-/**
- * Normal-factor quadrature controls for a monthly default or prepayment expectation.
- */
-export interface MonthlyControls {
-  /**
-   * Positive symmetric limit in standard deviations.
-   */
-  cutoff: number;
-  /**
-   * Maximum adaptive bisection depth per interval.
-   */
-  max_depth: number;
-  /**
-   * Total callback cap across all intervals.
-   */
-  max_evaluations: number;
-  /**
-   * Gauss–Legendre nodes per panel, one of 2, 4, 8 or 16.
-   */
-  order: number;
-  /**
-   * Maximum omitted two-sided probability in (0,1).
-   */
-  tail_budget: number;
-  /**
-   * Positive absolute error-estimator budget in monthly probability units.
-   */
-  tolerance: number;
-}
-/**
- * Term-out after revolving: collateral principal repays the facility
- * sequentially for `months` after the (possibly accelerated) revolving end,
- * and whatever collateral is left is then liquidated at the facility's
- * `liquidation_price_pct` to repay the balance (the residual takes the
- * rest).
- */
-export interface TermOutSpec {
-  /**
-   * Months from the revolving end to the facility's final repayment date.
-   */
-  months: number;
-}
-/**
- * Filters on instrument metadata.
- *
- * All configured conditions are combined with logical AND.
- */
-export interface AttributeFilter {
-  /**
-   * Metadata key/value pairs that must all match exactly.
-   */
-  meta?: [string, string][];
-  /**
-   * Tags that must all be present on the instrument.
-   */
-  tags?: string[];
 }

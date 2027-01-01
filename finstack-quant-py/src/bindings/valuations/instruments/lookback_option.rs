@@ -47,7 +47,7 @@ py_getters!(PyLookbackOption("LookbackOption", module = "finstack_quant.valuatio
     option_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.option_type);
     position -> PyResult<String> = crate::bindings::extract::label(&s.inner.position);
     flat_carry_policy -> PyResult<String> = crate::bindings::extract::label(&s.inner.flat_carry_policy);
-
+    payment_status -> PyResult<Option<String>> = s.inner.payment_status.as_ref().map(crate::bindings::extract::label).transpose();
 });
 
 py_builder_setters!(PyLookbackOptionBuilder("LookbackOptionBuilder", module = "finstack_quant.valuations.instruments._lookback_option") |slf| {
@@ -103,6 +103,19 @@ py_builder_setters!(PyLookbackOptionBuilder("LookbackOptionBuilder", module = "f
     flat_carry_policy(value: &str) {
         let value = crate::bindings::extract::parse_label(value, "flat_carry_policy")?;
     } => |b| b.flat_carry_policy(value);
+    payment_date(value: Option<&Bound<'_, PyAny>>) {
+        let value = crate::bindings::date_utils::opt_py_to_date(value)?;
+    } => |b| b.payment_date_opt(value);
+    payment_status(value: Option<&str>) {
+        let value = value
+            .map(|v| crate::bindings::extract::parse_label(v, "payment_status"))
+            .transpose()?;
+    } => |b| b.payment_status_opt(value);
+    fixing_authority(value: Option<&Bound<'_, PyAny>>) {
+        let value = value
+            .map(|v| py_to_serde(v.py(), v, "fixing_authority"))
+            .transpose()?;
+    } => |b| b.fixing_authority_opt(value);
     attributes(value: &Bound<'_, PyAny>) {
         let value = attributes_from_py(value)?;
     } => |b| b.attributes(value);
@@ -114,4 +127,6 @@ py_py_getters!(PyLookbackOption("LookbackOption", module = "finstack_quant.valua
     expiry -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.expiry);
     monitoring_start -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::date_utils::opt_date_to_py(py, s.inner.monitoring_start);
     monitoring -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.monitoring);
+    payment_date -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::date_utils::opt_date_to_py(py, s.inner.payment_date);
+    fixing_authority -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::json_bridge::opt_serde_to_py(py, s.inner.fixing_authority.as_ref());
 });

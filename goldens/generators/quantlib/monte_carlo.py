@@ -92,7 +92,9 @@ def _retarget(base: dict[str, Any], *, name: str, description: str, product: str
     meta["captured_on"] = meta["last_reviewed_on"] = CAPTURED_ON
     spec = fixture["instrument"]["instrument"]["spec"]
     spec["id"] = name.upper().replace("_", "-")
-    spec["instrument_pricing_overrides"] = {"model_config": {"mc_paths": paths}}
+    overrides = spec.setdefault("instrument_pricing_overrides", {})
+    model_config = overrides.setdefault("model_config", {})
+    model_config["mc_paths"] = paths
     return fixture
 
 
@@ -113,6 +115,7 @@ def build_geometric_asian_option_monte_carlo() -> dict[str, Any]:
         product="geometric_asian_option_monte_carlo",
         paths=GEOMETRIC_PATHS,
     )
+    fixture["instrument"]["instrument"]["spec"]["mc_estimator"] = "plain_gbm"
     fixture["metadata"]["source_detail"] = (
         f"QuantLib {ql.__version__} AnalyticDiscreteGeometricAveragePriceAsianEngine value {reference!r}; the "
         f"lognormal payoff has standard deviation {deviation!r} before discounting (closed form, checked "
@@ -171,6 +174,9 @@ def build_arithmetic_asian_option_monte_carlo() -> dict[str, Any]:
         product="arithmetic_asian_option_monte_carlo",
         paths=ARITHMETIC_PATHS,
     )
+    spec = fixture["instrument"]["instrument"]["spec"]
+    spec["mc_estimator"] = "geometric_control_variate"
+    spec["instrument_pricing_overrides"]["model_config"]["asian_control_pilot_groups"] = 16
     fixture["metadata"]["source_detail"] = (
         f"QuantLib {ql.__version__} MCDiscreteArithmeticAPEngine, pseudorandom, geometric control variate, "
         f"{REFERENCE_SAMPLES} samples, seed {REFERENCE_SEED}: value {reference!r}, error estimate "

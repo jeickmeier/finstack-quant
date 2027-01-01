@@ -160,6 +160,16 @@ impl finstack_quant_valuations_core::instruments::Instrument for Bond {
         &self,
         model: finstack_quant_valuations_core::pricer::ModelKey,
     ) -> finstack_quant_core::Result<()> {
+        if !matches!(
+            model,
+            finstack_quant_valuations_core::pricer::ModelKey::Discounting
+                | finstack_quant_valuations_core::pricer::ModelKey::HazardRate
+        ) {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "model '{model}' not supported for instrument_cashflows on bond '{}'; supported: 'discounting', 'hazard_rate'",
+                self.id.as_str()
+            )));
+        }
         if self.has_exercise_rights() {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "instrument_cashflows: static cashflow rows cannot decompose the \

@@ -25,9 +25,42 @@ use finstack_quant_valuations::metrics::{MetricContext, MetricId};
 use finstack_quant_valuations::pricer::STANDARD;
 use finstack_quant_valuations_test_support::builders::simple_option_market;
 use finstack_quant_valuations_test_support::tolerances;
-use finstack_quant_valuations_test_support::volatility::act365f_clock;
+use finstack_quant_valuations_test_support::volatility::{act365f_clock, flat_vol_surface};
 use std::sync::Arc;
 use time::macros::date;
+
+fn edge_case_option_market(
+    as_of: finstack_quant_core::dates::Date,
+    spot: f64,
+    vol: f64,
+    rate: f64,
+) -> MarketContext {
+    let disc_curve = DiscountCurve::from_zero_rates(
+        "USD-OIS",
+        as_of,
+        &[(0.0, rate), (1.0, rate), (2.0, rate)],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act365F,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .unwrap();
+    let vol_surface = flat_vol_surface(
+        "SPOT_VOL",
+        &[0.001, 0.5, 1.0, 2.0],
+        &[25.0, 50.0, 80.0, 100.0, 120.0, 150.0, 250.0],
+        vol,
+        Some(act365f_clock(as_of)),
+    );
+    MarketContext::new()
+        .insert(disc_curve)
+        .expect("insert market curve")
+        .insert_surface(vol_surface)
+        .insert_price(
+            "SPOT",
+            MarketScalar::unitless(spot).expect("valid spot scalar"),
+        )
+}
 
 #[test]
 fn test_expired_option_returns_zero_theta() {
@@ -74,7 +107,7 @@ fn test_deep_itm_option_greeks() {
         .strike(strike)
         .build();
 
-    let market = simple_option_market(as_of, spot, 0.25, 0.05);
+    let market = edge_case_option_market(as_of, spot, 0.25, 0.05);
     let registry = STANDARD.metrics();
     let pv = option.value(&market, as_of).unwrap();
     let mut context = MetricContext::new(
@@ -101,7 +134,7 @@ fn test_zero_volatility_option_limits() {
     let as_of = date!(2024 - 01 - 01);
     let expiry = date!(2025 - 01 - 01);
     let spot = 100.0;
-    let market = Arc::new(simple_option_market(as_of, spot, 0.0, 0.05));
+    let market = Arc::new(edge_case_option_market(as_of, spot, 0.0, 0.05));
     let registry = STANDARD.metrics();
     // Offline zero-volatility European limits, USD per 100-share position.
     // 366 ACT/365F days at 5% continuous carry and no dividends. The middle
@@ -208,7 +241,7 @@ fn test_deep_otm_option_greeks() {
         attributes: Default::default(),
     };
 
-    let market = simple_option_market(as_of, spot, 0.25, 0.05);
+    let market = edge_case_option_market(as_of, spot, 0.25, 0.05);
     let registry = STANDARD.metrics();
     let pv = option.value(&market, as_of).unwrap();
     let mut context = MetricContext::new(
@@ -264,7 +297,7 @@ fn test_deep_itm_put_greeks() {
         attributes: Default::default(),
     };
 
-    let market = simple_option_market(as_of, spot, 0.25, 0.05);
+    let market = edge_case_option_market(as_of, spot, 0.25, 0.05);
     let registry = STANDARD.metrics();
     let pv = option.value(&market, as_of).unwrap();
     let mut context = MetricContext::new(
@@ -319,7 +352,7 @@ fn test_deep_otm_put_greeks() {
         attributes: Default::default(),
     };
 
-    let market = simple_option_market(as_of, spot, 0.25, 0.05);
+    let market = edge_case_option_market(as_of, spot, 0.25, 0.05);
     let registry = STANDARD.metrics();
     let pv = option.value(&market, as_of).unwrap();
     let mut context = MetricContext::new(
@@ -499,7 +532,7 @@ fn test_very_short_dated_option() {
         attributes: Default::default(),
     };
 
-    let market = simple_option_market(as_of, 100.0, 0.25, 0.05);
+    let market = edge_case_option_market(as_of, 100.0, 0.25, 0.05);
     let registry = STANDARD.metrics();
     let pv = option.value(&market, as_of).unwrap();
     let mut context = MetricContext::new(
@@ -549,8 +582,9 @@ fn test_very_low_interest_rate_greeks() {
         .secondary_axis(VolSurfaceAxis::Strike)
         .quote_type(VolQuoteType::BlackLognormal)
         .interpolation_mode(VolInterpolationMode::Vol)
-        .expiries(&[0.5, 1.0])
+        .expiries(&[0.5, 1.0, 2.0])
         .secondary_values(&[80.0, 100.0, 120.0])
+        .row(&[0.25, 0.25, 0.25])
         .row(&[0.25, 0.25, 0.25])
         .row(&[0.25, 0.25, 0.25])
         .build()

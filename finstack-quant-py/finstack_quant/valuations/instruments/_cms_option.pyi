@@ -12,7 +12,11 @@ from finstack_quant.core.dates import DayCount
 from finstack_quant.core.dates import Tenor
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import (
+    InstrumentPricingOverrides,
+    ReplicationSupport,
+    ScenarioPricingOverrides,
+)
 
 class CmsOption(_FactoryOnly):
     """Cap or floor on constant-maturity swap rates.
@@ -552,6 +556,23 @@ class CmsOption(_FactoryOnly):
         """
         ...
 
+    @property
+    def replication_support(self) -> dict[str, Any] | None:
+        """Read the authored finite support endpoints for static CMS replication.
+
+        Returns
+        -------
+        dict[str, Any] | None
+            Serialized ``ReplicationSupport`` mapping (``lower``, ``upper`` in
+            decimal rate units), or ``None`` when omitted.
+
+        Raises
+        ------
+        ValueError
+            If the stored replication support cannot be serialized.
+        """
+        ...
+
 class CmsOptionBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
@@ -1027,5 +1048,28 @@ class CmsOptionBuilder(_FactoryOnly):
         ValueError
             If the builder was already consumed by ``build()`` or ``value`` does
             not deserialize as ``ScenarioPricingOverrides`` (unknown fields are rejected).
+        """
+        ...
+
+    def replication_support(self, value: ReplicationSupport | None) -> CmsOptionBuilder:
+        """Set the authored finite support endpoints for static CMS replication.
+
+        Parameters
+        ----------
+        value : ReplicationSupport | None
+            ``ReplicationSupport`` mapping ``{"lower": float, "upper": float}``
+            in decimal rate units satisfying ``0 < lower < F < upper``, or
+            ``None`` to clear it.
+
+        Returns
+        -------
+        CmsOptionBuilder
+            The same builder for chaining.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` does not match ``ReplicationSupport`` or the builder
+            has been consumed.
         """
         ...

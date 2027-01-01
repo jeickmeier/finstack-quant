@@ -44,6 +44,9 @@ py_getters!(PyFxDigitalOption("FxDigitalOption", module = "finstack_quant.valuat
 
     position -> PyResult<String> = crate::bindings::extract::label(&s.inner.position);
 
+    observed_fixing -> Option<f64> = s.inner.observed_fixing;
+
+    payment_status -> PyResult<Option<String>> = s.inner.payment_status.as_ref().map(crate::bindings::extract::label).transpose();
 });
 
 py_builder_setters!(PyFxDigitalOptionBuilder("FxDigitalOptionBuilder", module = "finstack_quant.valuations.instruments._fx_digital_option") |slf| {
@@ -72,6 +75,12 @@ py_builder_setters!(PyFxDigitalOptionBuilder("FxDigitalOptionBuilder", module = 
     payment_date(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::date_utils::py_to_date(value)?;
     } => |b| b.payment_date(value);
+    observed_fixing(value: Option<f64>) => |b| b.observed_fixing_opt(value);
+    payment_status(value: Option<&str>) {
+        let value = value
+            .map(|v| crate::bindings::extract::parse_label(v, "payment_status"))
+            .transpose()?;
+    } => |b| b.payment_status_opt(value);
     payout_type(value: &Bound<'_, PyAny>) {
         let value = py_to_serde(value.py(), value, "payout_type")?;
     } => |b| b.payout_type(value);

@@ -66,19 +66,6 @@ pub fn tranche_is_non_deferrable(
     Ok(tranche.is_non_deferrable())
 }
 
-/// Read the tranche's waterfall payment priority.
-/// @param tranche - Tranche object or JSON text, including its optional authored priority.
-/// @returns The nonnegative integer priority used to order tranche payments.
-/// @throws Error - Throws with kind `validation` if the input does not match the tranche schema.
-#[wasm_bindgen(js_name = tranchePaymentPriority)]
-pub fn tranche_payment_priority(
-    #[wasm_bindgen(unchecked_param_type = "generated.valuations.Tranche | string")]
-    tranche: JsValue,
-) -> Result<u32, JsValue> {
-    let tranche: Tranche = from_js_json(&tranche, "tranche")?;
-    Ok(tranche.payment_priority)
-}
-
 /// Resolve liquidation proceeds after modeled costs.
 /// @param spec - Liquidation specification object or JSON text, with recovery and cost terms.
 /// @returns Net proceeds as a decimal fraction of the liquidated balance.

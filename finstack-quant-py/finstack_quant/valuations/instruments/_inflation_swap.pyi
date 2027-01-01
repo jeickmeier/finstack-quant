@@ -419,6 +419,23 @@ class InflationSwap(_FactoryOnly):
         ...
 
     @property
+    def fixed_compounding_basis(self) -> str:
+        """Read the fixed-leg compounding exponent basis.
+
+        Returns
+        -------
+        str
+            ``"day_count"`` (direct day-count span) or
+            ``"annual_grid_short_front"`` (backward annual grid with short
+            front stub prorating).
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
     def side(self) -> dict[str, object] | str:
         """Read the contract's side.
 
@@ -704,6 +721,28 @@ class InflationSwapBuilder(_FactoryOnly):
         ----------
         value : DayCount | str
             Day count for accrual calculation (fixed leg compounding)
+
+        Returns
+        -------
+        InflationSwapBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be converted or the builder has been consumed.
+        """
+        ...
+
+    def fixed_compounding_basis(self, value: str) -> InflationSwapBuilder:
+        """Set the fixed-leg compounding exponent basis.
+
+        Parameters
+        ----------
+        value : str
+            ``"day_count"`` (default direct span) or
+            ``"annual_grid_short_front"`` (backward annual grid with short
+            front stub prorating).
 
         Returns
         -------

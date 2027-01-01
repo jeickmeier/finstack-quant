@@ -35,7 +35,7 @@ impl PyPoolAsset {
     #[new]
     #[pyo3(
         signature = (**fields),
-        text_signature = "(*, id, asset_type, balance, rate, maturity, day_count, spread_bp=None, forward_curve_id=None, index_floor_bp=None, reset_lag_days=None, rating=None, industry=None, obligor_id=None, defaulted=False, recovery_amount=None, default_date=None, purchase_price=None, acquisition_date=None, origination_date=None, smm_override=None, mdr_override=None, recovery_rate=None, commitment=None, contractual_payment=None, amortization_term_months=None, io_months=None, market_price_pct=None, delinquency_buckets=None, balloon=None, prepayment_penalty=None, special_servicing=None, noi=None, liquidation=None)"
+        text_signature = "(*, id, asset_type, balance, rate, maturity, day_count, spread_bp=None, forward_curve_id=None, index_floor_bp=None, reset_lag_days=None, rating=None, industry=None, obligor_id=None, defaulted=False, recovery_amount=None, default_date=None, purchase_price=None, acquisition_date=None, origination_date=None, smm_override=None, mdr_override=None, recovery_rate=None, commitment=None, contractual_payment=None, amortization_term_months=None, io_months=None, market_price_pct=None, delinquency_buckets=None, arrears_interest=None, arrears_principal=None, advances=None, balloon=None, prepayment_penalty=None, special_servicing=None, noi=None, liquidation=None)"
     )]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
         let inner: PoolAsset =
@@ -151,6 +151,12 @@ py_getters!(PyPoolAsset("PoolAsset", module = "finstack_quant.valuations.instrum
         .delinquency_buckets
         .as_ref()
         .map(|buckets| buckets.iter().copied().map(PyMoney::from_inner).collect());
+
+    arrears_interest -> Option<PyMoney> = s.inner.arrears_interest.map(PyMoney::from_inner);
+
+    arrears_principal -> Option<PyMoney> = s.inner.arrears_principal.map(PyMoney::from_inner);
+
+    advances -> Option<PyMoney> = s.inner.advances.map(PyMoney::from_inner);
 
     noi -> Option<PyMoney> = s.inner.noi.map(PyMoney::from_inner);
 

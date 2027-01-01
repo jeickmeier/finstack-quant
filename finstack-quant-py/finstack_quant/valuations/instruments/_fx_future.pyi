@@ -9,7 +9,14 @@ from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 
 from finstack_quant.valuations.instruments._listed import ListedFutureTerms
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import (
+    FxFutureMarkSource,
+    FxSpotBasis,
+    InstrumentPricingOverrides,
+    PaymentDisposition,
+    ScenarioPricingOverrides,
+    SettlementType,
+)
 
 class FxFuture(_FactoryOnly):
     """Optional positive spot override in quote currency per unit of base currency. Pass null to clear it..
@@ -369,6 +376,118 @@ class FxFuture(_FactoryOnly):
         """
         ...
 
+    @property
+    def mark_source(self) -> str:
+        """Read the explicit live-mark source election for the FX future.
+
+        Returns
+        -------
+        str
+            ``"observed_mark"`` (exchange mark) or ``"cip_proxy"`` (covered
+            interest parity forward proxy).
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def spot_basis(self) -> dict[str, Any]:
+        """Read the FX spot value-date basis election.
+
+        Returns
+        -------
+        dict[str, Any]
+            Serialized ``FxSpotBasis`` mapping (``{"type": "cash"}`` or
+            ``{"type": "value_date", "date": "YYYY-MM-DD"}``).
+
+        Raises
+        ------
+        ValueError
+            If the stored spot basis cannot be serialized.
+        """
+        ...
+
+    @property
+    def settlement_type(self) -> str:
+        """Read the contract's settlement convention.
+
+        Returns
+        -------
+        str
+            ``"cash"`` or ``"physical"`` settlement convention.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def applied_clearing_price(self) -> float | None:
+        """Read the applied clearing price for variation margin settlement.
+
+        Returns
+        -------
+        float | None
+            Positive finite clearing price in quote currency per unit of base
+            currency, or ``None`` when no clearing mark is booked.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def variation_margin_payment_date(self) -> datetime.date | None:
+        """Read the variation-margin payment date override.
+
+        Returns
+        -------
+        datetime.date | None
+            Explicit variation-margin settlement date, or ``None`` when using
+            the standard contract schedule.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def variation_margin_status(self) -> str | None:
+        """Read the variation-margin settlement disposition.
+
+        Returns
+        -------
+        str | None
+            ``"pending"`` when margin is due and unpaid, ``"discharged"`` once
+            settled, or ``None`` prior to settlement.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
+    @property
+    def delivery_payment_status(self) -> str | None:
+        """Read the physical delivery settlement disposition.
+
+        Returns
+        -------
+        str | None
+            ``"pending"`` when delivery settlement is due and unpaid,
+            ``"discharged"`` once settled, or ``None`` prior to delivery.
+
+        Notes
+        -----
+        This accessor does not raise.
+        """
+        ...
+
 class FxFutureBuilder(_FactoryOnly):
     """Fluent builder for listed contracts with explicit lifecycle terms.
 
@@ -606,5 +725,157 @@ class FxFutureBuilder(_FactoryOnly):
         ValueError
             If the builder was already consumed by ``build()`` or ``value`` does
             not deserialize as ``ScenarioPricingOverrides`` (unknown fields are rejected).
+        """
+        ...
+
+    def mark_source(self, value: FxFutureMarkSource) -> FxFutureBuilder:
+        """Set the explicit live-mark source election for the FX future.
+
+        Parameters
+        ----------
+        value : FxFutureMarkSource
+            Live-mark source label: ``"observed_mark"`` or ``"cip_proxy"``.
+
+        Returns
+        -------
+        FxFutureBuilder
+            The same builder carrying the updated mark source election.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` is not a recognized mark source or the builder has been
+            consumed.
+        """
+        ...
+
+    def spot_basis(self, value: FxSpotBasis) -> FxFutureBuilder:
+        """Set the FX spot value-date basis election.
+
+        Parameters
+        ----------
+        value : FxSpotBasis
+            Serialized ``FxSpotBasis`` mapping (``{"type": "cash"}`` or
+            ``{"type": "value_date", "date": "YYYY-MM-DD"}``).
+
+        Returns
+        -------
+        FxFutureBuilder
+            The same builder carrying the updated spot basis.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` cannot be decoded as ``FxSpotBasis`` or the builder has
+            been consumed.
+        """
+        ...
+
+    def settlement_type(self, value: SettlementType) -> FxFutureBuilder:
+        """Set the contract's settlement convention.
+
+        Parameters
+        ----------
+        value : SettlementType
+            Settlement convention wire label: ``"cash"`` or ``"physical"``.
+
+        Returns
+        -------
+        FxFutureBuilder
+            The same builder carrying the updated settlement convention.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` is not a recognized settlement type or the builder has
+            been consumed.
+        """
+        ...
+
+    def applied_clearing_price(self, value: float | None) -> FxFutureBuilder:
+        """Set the applied clearing price for variation margin settlement.
+
+        Parameters
+        ----------
+        value : float | None
+            Positive finite clearing price in quote currency per unit of base
+            currency, or ``None`` to clear it.
+
+        Returns
+        -------
+        FxFutureBuilder
+            The same builder carrying the updated clearing price.
+
+        Raises
+        ------
+        ValueError
+            If the builder has already been consumed.
+        """
+        ...
+
+    def variation_margin_payment_date(self, value: datetime.date | str | None) -> FxFutureBuilder:
+        """Set the variation-margin payment date override.
+
+        Parameters
+        ----------
+        value : datetime.date | str | None
+            Explicit variation-margin payment date (``datetime.date`` or
+            ISO-8601 ``"YYYY-MM-DD"`` string), or ``None`` to clear it.
+
+        Returns
+        -------
+        FxFutureBuilder
+            The same builder carrying the updated variation-margin payment date.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` is not a valid date or the builder has been consumed.
+        TypeError
+            If ``value`` is not a date-like object, string, or ``None``.
+        """
+        ...
+
+    def variation_margin_status(self, value: PaymentDisposition | None) -> FxFutureBuilder:
+        """Set the variation-margin settlement disposition.
+
+        Parameters
+        ----------
+        value : PaymentDisposition | None
+            ``"pending"`` when margin is due and unpaid, ``"discharged"`` once
+            settled, or ``None`` to clear it.
+
+        Returns
+        -------
+        FxFutureBuilder
+            The same builder carrying the updated variation-margin status.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` is not a recognized disposition label or the builder
+            has been consumed.
+        """
+        ...
+
+    def delivery_payment_status(self, value: PaymentDisposition | None) -> FxFutureBuilder:
+        """Set the physical delivery settlement disposition.
+
+        Parameters
+        ----------
+        value : PaymentDisposition | None
+            ``"pending"`` when delivery settlement is due and unpaid,
+            ``"discharged"`` once settled, or ``None`` to clear it.
+
+        Returns
+        -------
+        FxFutureBuilder
+            The same builder carrying the updated delivery settlement status.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` is not a recognized disposition label or the builder
+            has been consumed.
         """
         ...

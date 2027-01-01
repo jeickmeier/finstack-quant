@@ -35,9 +35,9 @@ fn create_option_market(
 
     let vol_surface = VolSurface::from_grid(
         "EQUITY-VOL",
-        &[0.25, 0.5, 1.0, 2.0],
+        &[0.05, 0.25, 0.5, 1.0, 2.0],
         &[50.0, 75.0, 100.0, 125.0, 150.0],
-        &[vol; 20], // 4 expiries × 5 strikes
+        &[vol; 25], // 5 expiries × 5 strikes
         VolGridOpts {
             secondary_axis: VolSurfaceAxis::Strike,
             quote_type: VolQuoteType::BlackLognormal,

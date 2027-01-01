@@ -12206,13 +12206,6 @@ export interface ValuationsInstrumentsNamespace {
    */
   readonly trancheIsNonDeferrable: typeof wasm.trancheIsNonDeferrable;
   /**
-   * Read the tranche's waterfall payment priority.
-   * @param tranche - Tranche object or JSON text, including its optional authored priority.
-   * @returns The nonnegative integer priority used to order tranche payments.
-   * @throws Error - Throws with kind `validation` if the input does not match the tranche schema.
-   */
-  readonly tranchePaymentPriority: typeof wasm.tranchePaymentPriority;
-  /**
    * Resolve liquidation proceeds after modeled costs.
    * @param spec - Liquidation specification object or JSON text, with recovery and cost terms.
    * @returns Net proceeds as a decimal fraction of the liquidated balance.

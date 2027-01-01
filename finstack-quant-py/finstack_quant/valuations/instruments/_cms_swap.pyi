@@ -16,6 +16,7 @@ from finstack_quant._wire.valuations import (
     CmsSwapScheduleParams,
     FundingLeg,
     InstrumentPricingOverrides,
+    ReplicationSupport,
     ScenarioPricingOverrides,
 )
 
@@ -684,6 +685,23 @@ class CmsSwap(_FactoryOnly):
         """
         ...
 
+    @property
+    def replication_support(self) -> dict[str, Any] | None:
+        """Read the authored finite support endpoints for static CMS replication.
+
+        Returns
+        -------
+        dict[str, Any] | None
+            Serialized ``ReplicationSupport`` mapping (``lower``, ``upper`` in
+            decimal rate units), or ``None`` when omitted.
+
+        Raises
+        ------
+        ValueError
+            If the stored replication support cannot be serialized.
+        """
+        ...
+
 class CmsSwapBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
@@ -1219,5 +1237,28 @@ class CmsSwapBuilder(_FactoryOnly):
         ValueError
             If the builder was already consumed by ``build()`` or ``value`` does
             not deserialize as ``ScenarioPricingOverrides`` (unknown fields are rejected).
+        """
+        ...
+
+    def replication_support(self, value: ReplicationSupport | None) -> CmsSwapBuilder:
+        """Set the authored finite support endpoints for static CMS replication.
+
+        Parameters
+        ----------
+        value : ReplicationSupport | None
+            ``ReplicationSupport`` mapping ``{"lower": float, "upper": float}``
+            in decimal rate units satisfying ``0 < lower < F < upper``, or
+            ``None`` to clear it.
+
+        Returns
+        -------
+        CmsSwapBuilder
+            The same builder for chaining.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` does not match ``ReplicationSupport`` or the builder
+            has been consumed.
         """
         ...

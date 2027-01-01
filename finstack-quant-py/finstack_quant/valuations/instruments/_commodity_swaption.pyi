@@ -5,13 +5,14 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 from finstack_quant._factory_only import _FactoryOnly
-from finstack_quant.core.dates import DayCount
-from finstack_quant.core.dates import Tenor
+from finstack_quant.core.dates import DayCount, StubKind, Tenor
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import (
+    CommoditySwaptionExercise,
     CommodityUnderlyingParams,
     InstrumentPricingOverrides,
+    PaymentDisposition,
     ScenarioPricingOverrides,
 )
 
@@ -523,6 +524,150 @@ class CommoditySwaption(_FactoryOnly):
         """
         ...
 
+    @property
+    def payment_date(self) -> date | None:
+        """Read the optional settlement payment date override.
+
+        Returns
+        -------
+        date | None
+            Explicit cash settlement date override, or ``None`` when settlement
+            occurs on ``expiry``.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def observed_exercise(self) -> dict[str, Any] | None:
+        """Read the recorded exercise, assignment, or lapse outcome.
+
+        Returns
+        -------
+        dict[str, Any] | None
+            Serialized ``CommoditySwaptionExercise`` record when an exercise
+            decision has been booked, or ``None`` before expiry resolution.
+
+        Raises
+        ------
+        ValueError
+            If the stored exercise record cannot be serialized.
+        """
+        ...
+
+    @property
+    def payment_status(self) -> str | None:
+        """Read the post-payment settlement disposition of a cash-settled swaption.
+
+        Returns
+        -------
+        str | None
+            ``"pending"`` when payment is due and unpaid, ``"discharged"`` once
+            settled, or ``None`` before payment date.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def stub(self) -> StubKind:
+        """Read the underlying commodity swap schedule stub convention.
+
+        Returns
+        -------
+        StubKind
+            Schedule stub rule applied when building the underlying swap periods.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def period_quantities(self) -> list[float] | None:
+        """Read the optional per-period commodity quantities for the underlying swap.
+
+        Returns
+        -------
+        list[float] | None
+            Explicit positive quantity per underlying swap period in contract
+            units, or ``None`` when uniform ``quantity`` applies to every period.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def observation_calendar_id(self) -> str | None:
+        """Read the optional holiday calendar used for daily pricing observations.
+
+        Returns
+        -------
+        str | None
+            Holiday calendar identifier governing daily averaging fixings, or
+            ``None`` when unadjusted business days apply.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def payment_lag_days(self) -> int:
+        """Read the payment lag in business days after each underlying period end.
+
+        Returns
+        -------
+        int
+            Non-negative number of business days between each underlying swap
+            period end and its payment date.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def index_lag_days(self) -> int | None:
+        """Read the optional index lag in calendar days for floating fixings.
+
+        Returns
+        -------
+        int | None
+            Signed calendar-day offset applied to underlying floating index
+            observations, or ``None`` when no index lag is configured.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def include_end(self) -> bool:
+        """Read whether each period end date is included in the daily averaging window.
+
+        Returns
+        -------
+        bool
+            ``True`` when the period end date is included in daily averaging
+            observations, ``False`` otherwise.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
 class CommoditySwaptionBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
@@ -979,5 +1124,204 @@ class CommoditySwaptionBuilder(_FactoryOnly):
         ------
         ValueError
             If the value cannot be parsed or the builder has been consumed.
+        """
+        ...
+
+    def payment_date(self, value: date | str | None) -> CommoditySwaptionBuilder:
+        """Set the optional settlement payment date override.
+
+        Parameters
+        ----------
+        value : date | str | None
+            Explicit cash settlement date (``datetime.date`` or ISO-8601
+            ``"YYYY-MM-DD"`` string), or ``None`` to settle on ``expiry``.
+
+        Returns
+        -------
+        CommoditySwaptionBuilder
+            The same builder carrying the updated payment date override.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` is not a valid date or the builder has been consumed.
+        TypeError
+            If ``value`` is not a date-like object, string, or ``None``.
+        """
+        ...
+
+    def observed_exercise(self, value: CommoditySwaptionExercise | None) -> CommoditySwaptionBuilder:
+        """Set the recorded exercise, assignment, or lapse outcome.
+
+        Parameters
+        ----------
+        value : CommoditySwaptionExercise | None
+            Serialized ``CommoditySwaptionExercise`` mapping recording the
+            exercise outcome, or ``None`` to clear it.
+
+        Returns
+        -------
+        CommoditySwaptionBuilder
+            The same builder carrying the updated exercise record.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` cannot be decoded as ``CommoditySwaptionExercise`` or
+            the builder has been consumed.
+        """
+        ...
+
+    def payment_status(self, value: PaymentDisposition | None) -> CommoditySwaptionBuilder:
+        """Set the post-payment settlement disposition for a cash-settled swaption.
+
+        Parameters
+        ----------
+        value : PaymentDisposition | None
+            ``"pending"`` when payment is due and unpaid, ``"discharged"`` once
+            settled, or ``None`` before payment date.
+
+        Returns
+        -------
+        CommoditySwaptionBuilder
+            The same builder carrying the updated payment disposition.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` is not a recognized disposition label or the builder
+            has been consumed.
+        """
+        ...
+
+    def stub(self, value: StubKind | str) -> CommoditySwaptionBuilder:
+        """Set the underlying commodity swap schedule stub convention.
+
+        Parameters
+        ----------
+        value : StubKind | str
+            Schedule stub rule (``StubKind`` instance or canonical wire label
+            such as ``"short_front"`` or ``"none"``).
+
+        Returns
+        -------
+        CommoditySwaptionBuilder
+            The same builder carrying the updated stub rule.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` is not a valid stub convention or the builder has been
+            consumed.
+        """
+        ...
+
+    def period_quantities(self, value: list[float] | None) -> CommoditySwaptionBuilder:
+        """Set the optional per-period commodity quantities for the underlying swap.
+
+        Parameters
+        ----------
+        value : list[float] | None
+            Per-period positive quantities in contract units matching the
+            underlying swap schedule length, or ``None`` to use uniform
+            ``quantity``.
+
+        Returns
+        -------
+        CommoditySwaptionBuilder
+            The same builder carrying the updated per-period quantities.
+
+        Raises
+        ------
+        ValueError
+            If the builder has already been consumed.
+        TypeError
+            If ``value`` is neither a sequence of numbers nor ``None``.
+        """
+        ...
+
+    def observation_calendar_id(self, value: str | None) -> CommoditySwaptionBuilder:
+        """Set the optional holiday calendar used for daily pricing observations.
+
+        Parameters
+        ----------
+        value : str | None
+            Holiday calendar identifier for daily averaging fixings (for
+            example ``"nyse"``), or ``None`` to omit.
+
+        Returns
+        -------
+        CommoditySwaptionBuilder
+            The same builder carrying the updated observation calendar id.
+
+        Raises
+        ------
+        ValueError
+            If the builder has already been consumed.
+        """
+        ...
+
+    def payment_lag_days(self, value: int) -> CommoditySwaptionBuilder:
+        """Set the payment lag in business days after each underlying period end.
+
+        Parameters
+        ----------
+        value : int
+            Non-negative integer number of business days between each underlying
+            period end and its cash settlement date.
+
+        Returns
+        -------
+        CommoditySwaptionBuilder
+            The same builder carrying the updated payment lag.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` is negative or the builder has already been consumed.
+        OverflowError
+            If ``value`` is negative or exceeds the unsigned 32-bit range.
+        """
+        ...
+
+    def index_lag_days(self, value: int | None) -> CommoditySwaptionBuilder:
+        """Set the optional index lag in calendar days for floating fixings.
+
+        Parameters
+        ----------
+        value : int | None
+            Signed calendar-day offset for underlying floating index
+            observations, or ``None`` to clear the lag.
+
+        Returns
+        -------
+        CommoditySwaptionBuilder
+            The same builder carrying the updated index lag.
+
+        Raises
+        ------
+        ValueError
+            If the builder has already been consumed.
+        """
+        ...
+
+    def include_end(self, value: bool) -> CommoditySwaptionBuilder:
+        """Set whether each period end date is included in the daily averaging window.
+
+        Parameters
+        ----------
+        value : bool
+            ``True`` to include the period end date in daily averaging
+            observations, ``False`` to exclude it.
+
+        Returns
+        -------
+        CommoditySwaptionBuilder
+            The same builder carrying the updated averaging boundary flag.
+
+        Raises
+        ------
+        ValueError
+            If the builder has already been consumed.
         """
         ...

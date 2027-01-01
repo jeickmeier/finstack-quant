@@ -99,6 +99,8 @@ def _build_heston_option(*, product: str, name: str, call: bool, strike: float) 
                     "strike": strike,
                     "option_type": side,
                     "expiry": "2027-04-30",
+                    "day_count": "act_365f",
+                    "settlement": "cash",
                     "quantity": QUANTITY,
                     "currency": "USD",
                     "discount_curve_id": "USD-OIS",

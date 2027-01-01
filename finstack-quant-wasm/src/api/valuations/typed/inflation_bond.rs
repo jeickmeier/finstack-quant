@@ -268,7 +268,7 @@ impl JsInflationLinkedBond {
     /// @param cleanPrice - Unindexed real clean price as percentage of par (positive, finite).
     /// @param asOf - ISO-8601 settlement date for real accrued interest and yield timing.
     /// @param convention - Elected real-yield formula (`"street"`, `"tips_auction"`, `"uk_dmo3_month"`, or `"french_cno_annual"`).
-    /// @param controls - `RealYieldSolverControls` object or JSON (`bracket`, `yield_tolerance`, `price_residual_tolerance`, `max_iterations`).
+    /// @param controls - `RealYieldSolverControls` object or JSON (`lower_bound`, `upper_bound`, `yield_tolerance`, `price_residual_tolerance`, `max_iterations`).
     /// @returns Solved annualized real yield as a decimal.
     /// @throws Error - Throws with kind `validation` if inputs or controls are invalid or the convention mismatches the bond's indexation/frequency, and kind `computation` if root finding does not converge.
     #[wasm_bindgen(js_name = realYieldWithConvention)]

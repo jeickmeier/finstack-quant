@@ -40,6 +40,8 @@ py_getters!(PyCommodityAsianOption("CommodityAsianOption", module = "finstack_qu
 
     position -> PyResult<String> = crate::bindings::extract::label(&s.inner.position);
 
+    payment_status -> PyResult<Option<String>> = s.inner.payment_status.as_ref().map(crate::bindings::extract::label).transpose();
+
 });
 
 py_builder_setters!(PyCommodityAsianOptionBuilder("CommodityAsianOptionBuilder", module = "finstack_quant.valuations.instruments._commodity_asian_option") |slf| {
@@ -69,6 +71,14 @@ py_builder_setters!(PyCommodityAsianOptionBuilder("CommodityAsianOptionBuilder",
     expiry(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::date_utils::py_to_date(value)?;
     } => |b| b.expiry(value);
+    payment_date(value: Option<&Bound<'_, PyAny>>) {
+        let value = crate::bindings::date_utils::opt_py_to_date(value)?;
+    } => |b| b.payment_date_opt(value);
+    payment_status(value: Option<&str>) {
+        let value = value
+            .map(|s| crate::bindings::extract::parse_label(s, "payment_status"))
+            .transpose()?;
+    } => |b| b.payment_status_opt(value);
     forward_curve_id(value: &str) {
         let value = value.into();
     } => |b| b.forward_curve_id(value);
@@ -91,4 +101,5 @@ py_py_getters!(PyCommodityAsianOption("CommodityAsianOption", module = "finstack
     fixing_dates -> PyResult<Vec<Bound<'py, PyAny>>> = crate::bindings::date_utils::dates_to_pylist(py, &s.inner.fixing_dates);
     past_fixings -> PyResult<Vec<(Bound<'py, PyAny>, f64)>> = crate::bindings::date_utils::dated_values_to_py(py, &s.inner.past_fixings);
     expiry -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.expiry);
+    payment_date -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::date_utils::opt_date_to_py(py, s.inner.payment_date);
 });

@@ -211,7 +211,6 @@ export const instruments = {
   trancheBuilder: wasm.trancheBuilder,
   trancheStructureTotalSize: wasm.trancheStructureTotalSize,
   trancheIsNonDeferrable: wasm.trancheIsNonDeferrable,
-  tranchePaymentPriority: wasm.tranchePaymentPriority,
   liquidationSpecNetProceedsFraction: wasm.liquidationSpecNetProceedsFraction,
   facilityProjectionLenderCashflows: wasm.facilityProjectionLenderCashflows,
   facilityProjectionTotals: wasm.facilityProjectionTotals,

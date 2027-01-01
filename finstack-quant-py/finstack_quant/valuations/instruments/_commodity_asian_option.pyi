@@ -477,6 +477,40 @@ class CommodityAsianOption(_FactoryOnly):
         """
         ...
 
+    @property
+    def payment_date(self) -> date | None:
+        """Read the contractual cash settlement payment date override.
+
+        Returns
+        -------
+        date | None
+            Explicit payment date on or after ``expiry``, or ``None`` when
+            settlement occurs on ``expiry``.
+
+        Raises
+        ------
+        ValueError
+            If the stored date cannot be represented as a Python ``date``.
+        """
+        ...
+
+    @property
+    def payment_status(self) -> str | None:
+        """Read the recorded disposition of the fixed cash settlement claim.
+
+        Returns
+        -------
+        str | None
+            ``"pending"`` or ``"discharged"`` once payment is due, or ``None``
+            before the payment date.
+
+        Raises
+        ------
+        ValueError
+            If the stored disposition cannot be rendered as a wire label.
+        """
+        ...
+
 class CommodityAsianOptionBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
@@ -875,5 +909,49 @@ class CommodityAsianOptionBuilder(_FactoryOnly):
         ------
         ValueError
             If the value cannot be parsed or the builder has been consumed.
+        """
+        ...
+
+    def payment_date(self, value: date | str | None) -> CommodityAsianOptionBuilder:
+        """Set the contractual cash settlement payment date override.
+
+        Parameters
+        ----------
+        value : date | str | None
+            Date or ISO-8601 string on or after ``expiry``, or ``None`` to
+            settle on ``expiry``.
+
+        Returns
+        -------
+        CommodityAsianOptionBuilder
+            The same builder for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the date string is malformed or the builder has been consumed.
+        TypeError
+            If ``value`` is not a date-like object, string, or ``None``.
+        """
+        ...
+
+    def payment_status(self, value: str | None) -> CommodityAsianOptionBuilder:
+        """Set the recorded disposition of the fixed cash settlement claim.
+
+        Parameters
+        ----------
+        value : str | None
+            ``"pending"`` for an unsettled due claim, ``"discharged"`` for a
+            settled claim, or ``None`` before the payment date.
+
+        Returns
+        -------
+        CommodityAsianOptionBuilder
+            The same builder for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the status label is unrecognized or the builder has been consumed.
         """
         ...

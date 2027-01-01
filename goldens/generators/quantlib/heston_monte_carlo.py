@@ -111,6 +111,7 @@ def _retarget(
     quantity: float = 1.0,
     reference_error: float = 0.0,
     reference_error_source: str = "",
+    steps_per_year: float | None = None,
 ) -> dict[str, Any]:
     fixture = copy.deepcopy(base)
     fixture["model"] = "monte_carlo_heston"
@@ -125,7 +126,10 @@ def _retarget(
     meta["captured_on"] = meta["last_reviewed_on"] = CAPTURED_ON
     spec = fixture["instrument"]["instrument"]["spec"]
     spec["id"] = name.upper().replace("_", "-")
-    spec["instrument_pricing_overrides"] = {"model_config": {"mc_paths": PATHS, "mc_seed_scenario": "base"}}
+    model_config: dict[str, Any] = {"mc_paths": PATHS, "mc_seed_scenario": "base"}
+    if steps_per_year is not None:
+        model_config["steps_per_year"] = steps_per_year
+    spec["instrument_pricing_overrides"] = {"model_config": model_config}
     market_data = fixture["market"]["data"]
     market_data["stochastic_vol_models"] = [
         {
@@ -177,6 +181,7 @@ def build_heston_equity_call_monte_carlo() -> dict[str, Any]:
         source_detail=base["metadata"]["source_detail"],
         deviation=deviation,
         quantity=quantity,
+        steps_per_year=252.0,
     )
 
 

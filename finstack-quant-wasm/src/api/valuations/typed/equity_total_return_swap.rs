@@ -72,7 +72,7 @@ getters!(JsEquityTotalReturnSwap, "EquityTotalReturnSwap", |i| {
     /// @returns Settlement timing for explicit manufactured dividends. This field is mandatory because dividend-date and period-end settlement differ by the funding carry between the two dates.
     dividend_settlement as dividendSettlement: "generated.valuations.EquityTotalReturnSwap['dividend_settlement']" => json(i.dividend_settlement),
     /// Read the contract's discrete dividends.
-    /// @returns Canonical `DividendEvent` entries for the underlying. When non-empty, pricing uses explicit period dividend pass-through and does not add continuous-yield dividend return to avoid double counting.
+    /// @returns Canonical `DividendEvent` entries for the underlying. Mutually exclusive with `underlying.div_yield_id`: validation rejects setting both simultaneously.
     discrete_dividends as discreteDividends: "generated.valuations.EquityTotalReturnSwap['discrete_dividends']" => json(i.discrete_dividends),
     /// Read the optional carry curve identifier used for equity forward projection.
     /// @returns Carry curve id, or `null` when unset.

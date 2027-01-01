@@ -38,8 +38,8 @@ def _flat_yield_handle(rate: float, day_count: ql.DayCounter) -> ql.YieldTermStr
 def build_bond_fixture() -> dict[str, Any]:
     """5% semi-annual USD bond, 10y to maturity.
 
-    Convention set matches finstack-quant's ``Bond::fixed`` defaults so the
-    parity test does not require special builder calls on the Rust side:
+    Convention set matches the standard US fixed-rate bond schedule configured
+    via ``Bond::builder()`` on the Rust side:
 
       day count          = 30/360 (Bond Basis)
       frequency          = semi-annual

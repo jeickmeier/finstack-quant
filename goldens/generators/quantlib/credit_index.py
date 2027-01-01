@@ -195,6 +195,7 @@ def build_cds_index() -> dict[str, Any]:
                         "end": INDEX_MATURITY,
                         "frequency": {"count": 3, "unit": "months"},
                         "date_regime": "standard",
+                        "business_day_convention": "following",
                         "calendar_id": "weekends_only",
                         "day_count": "act_360",
                         "coupon_bp": "100.0",

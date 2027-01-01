@@ -207,8 +207,8 @@ getters!(JsRevolvingCredit, "RevolvingCredit", |i| {
         /// Dated fixed fees as serde plain object rows (`date`, `amount`); empty when none are scheduled.
         /// @returns One row per scheduled fee, in date order.
         scheduled_fees as scheduledFees: "NonNullable<generated.valuations.RevolvingCredit['scheduled_fees']>" => json(i.scheduled_fees),
-        /// Effective-interest-rate reporting switch (`{"include_fees": boolean}`), or `null` for the default (fees included).
-        /// @returns The switch, or `null`.
+        /// Effective-interest-rate fee-eligibility specification (`{"integral_fees": [...]}`), or `null` for the default (no fees included in EIR).
+        /// @returns The OID/EIR specification, or `null`.
         oid_eir as oidEir: "NonNullable<generated.valuations.RevolvingCredit['oid_eir']> | null" => json(i.oid_eir),
         /// Letter-of-credit sub-facility as its serde plain object (`sublimit`, `outstanding`, `events`, `fee_bp`, `fronting_fee_bp`, `leq`), or `null` without an LC sublimit.
         /// @returns The LC sub-facility, or `null`.
@@ -340,8 +340,8 @@ setters!(JsRevolvingCreditBuilder, "RevolvingCreditBuilder", {
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         scheduled_fees as scheduledFees: "NonNullable<generated.valuations.RevolvingCredit['scheduled_fees']>" => from_js_json,
-        /// Set the effective-interest-rate reporting switch.
-        /// @param value - `{"include_fees": boolean}` as a plain object or JSON string; `null` (the default) includes fees in the effective yield.
+        /// Set the effective-interest-rate fee-eligibility specification.
+        /// @param value - `{"integral_fees": [...]}` (fee categories such as `"upfront_and_origination"`, `"commitment"`, `"usage"`, `"facility"`, `"letter_of_credit"`, `"fronting"`) as a plain object or JSON string; `null` (the default) includes no fees in the effective yield.
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         oid_eir as oidEir: "generated.valuations.RevolvingCredit['oid_eir'] | null" => opt_wire via oid_eir_opt,

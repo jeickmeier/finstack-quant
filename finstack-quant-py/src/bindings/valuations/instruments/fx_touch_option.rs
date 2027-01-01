@@ -42,6 +42,8 @@ py_getters!(PyFxTouchOption("FxTouchOption", module = "finstack_quant.valuations
     vol_surface_id -> String = s.inner.vol_surface_id.to_string();
 
     position -> PyResult<String> = crate::bindings::extract::label(&s.inner.position);
+
+    payment_status -> PyResult<Option<String>> = s.inner.payment_status.as_ref().map(crate::bindings::extract::label).transpose();
 });
 
 py_builder_setters!(PyFxTouchOptionBuilder("FxTouchOptionBuilder", module = "finstack_quant.valuations.instruments._fx_touch_option") |slf| {
@@ -100,6 +102,11 @@ py_builder_setters!(PyFxTouchOptionBuilder("FxTouchOptionBuilder", module = "fin
             None => None,
         };
     } => |b| b.barrier_observation_opt(value);
+    payment_status(value: Option<&str>) {
+        let value = value
+            .map(|v| crate::bindings::extract::parse_label(v, "payment_status"))
+            .transpose()?;
+    } => |b| b.payment_status_opt(value);
     at_hit_payment(value: &Bound<'_, PyAny>) {
         let value = py_to_serde(value.py(), value, "at_hit_payment")?;
     } => |b| b.at_hit_payment_opt(value);

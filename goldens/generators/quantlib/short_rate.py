@@ -364,6 +364,7 @@ def build_hull_white_cap() -> dict[str, Any]:
                     "maturity": CAP_END,
                     "frequency": {"count": 3, "unit": "months"},
                     "day_count": "act_360",
+                    "business_day_convention": "modified_following",
                     "calendar_id": "weekends_only",
                     "discount_curve_id": "USD-OIS",
                     "forward_curve_id": "USD-TERM-3M",

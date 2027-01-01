@@ -393,14 +393,16 @@ class Tranche(_FactoryOnly):
         """
         Payment priority rank (1 = most senior).
 
-        Derived state rather than a wire field: ``TrancheStructure`` ranks
-        its tranches ``1..=n`` by seniority, input order breaking ties, and
-        a standalone ``Tranche`` reports ``0`` (unassigned).
+        Wire field (default ``0``): when every tranche omits ``payment_priority``
+        (or carries ``0``), ``TrancheStructure`` ranks its tranches ``1..=n`` by
+        seniority with input order breaking ties; when every tranche supplies a
+        positive rank, authored pari-passu priorities are preserved through
+        serialization.
 
         Returns
         -------
         int
-            Priority rank, or ``0`` outside a ``TrancheStructure``.
+            Priority rank (``0`` when unassigned outside a ``TrancheStructure``).
 
         Notes
         -----
@@ -719,6 +721,30 @@ class TrancheBuilder(_FactoryOnly):
         ------
         ValueError
             If ``value`` is invalid or this builder was already consumed by a
+            prior call to :meth:`TrancheBuilder.build`.
+        """
+        ...
+
+    def payment_priority(self, value: int) -> TrancheBuilder:
+        """
+        Set the explicit waterfall payment priority rank (``1`` = most senior).
+
+        Parameters
+        ----------
+        value : int
+            Non-negative integer rank; ``0`` (the default) lets
+            ``TrancheStructure`` derive ranks from seniority, while positive
+            ranks supplied across all tranches preserve pari-passu ordering.
+
+        Returns
+        -------
+        TrancheBuilder
+            ``self``, for chaining.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` is negative or this builder was already consumed by a
             prior call to :meth:`TrancheBuilder.build`.
         """
         ...

@@ -555,6 +555,90 @@ class CommoditySpotOption(_FactoryOnly):
         """
         ...
 
+    @property
+    def payment_date(self) -> date | None:
+        """Read the optional explicit cash settlement payment date.
+
+        Returns
+        -------
+        date | None
+            Explicit cash payment date on or after ``expiry``, or ``None`` when
+            settlement occurs on ``expiry``.
+
+        Raises
+        ------
+        ValueError
+            If the stored date cannot be represented as a Python ``date``.
+        """
+        ...
+
+    @property
+    def delivery_date(self) -> date | None:
+        """Read the optional explicit physical commodity delivery date.
+
+        Returns
+        -------
+        date | None
+            Explicit physical delivery date on or after ``expiry``, or ``None``
+            when omitted.
+
+        Raises
+        ------
+        ValueError
+            If the stored date cannot be represented as a Python ``date``.
+        """
+        ...
+
+    @property
+    def invoice_date(self) -> date | None:
+        """Read the optional explicit physical strike invoice payment date.
+
+        Returns
+        -------
+        date | None
+            Explicit physical strike invoice payment date on or after
+            ``expiry``, or ``None`` when omitted.
+
+        Raises
+        ------
+        ValueError
+            If the stored date cannot be represented as a Python ``date``.
+        """
+        ...
+
+    @property
+    def delivery_fulfilled(self) -> bool:
+        """Read whether physical commodity delivery after exercise has been fulfilled.
+
+        Returns
+        -------
+        bool
+            ``True`` once physical delivery has been completed, leaving only
+            any unpaid strike invoice.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def payment_status(self) -> str | None:
+        """Read the recorded disposition of cash settlement or strike invoice payment.
+
+        Returns
+        -------
+        str | None
+            ``"pending"`` or ``"discharged"`` once payment is due, or ``None``
+            before the payment date.
+
+        Raises
+        ------
+        ValueError
+            If the stored disposition cannot be rendered as a wire label.
+        """
+        ...
+
 class CommoditySpotOptionBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
@@ -1051,5 +1135,116 @@ class CommoditySpotOptionBuilder(_FactoryOnly):
         ------
         ValueError
             If the value cannot be parsed or the builder has been consumed.
+        """
+        ...
+
+    def payment_date(self, value: date | str | None) -> CommoditySpotOptionBuilder:
+        """Set the optional explicit cash settlement payment date.
+
+        Parameters
+        ----------
+        value : date | str | None
+            Date or ISO-8601 string on or after ``expiry``, or ``None`` to
+            settle on ``expiry``.
+
+        Returns
+        -------
+        CommoditySpotOptionBuilder
+            The same builder for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the date string is malformed or the builder has been consumed.
+        TypeError
+            If ``value`` is not a date-like object, string, or ``None``.
+        """
+        ...
+
+    def delivery_date(self, value: date | str | None) -> CommoditySpotOptionBuilder:
+        """Set the optional explicit physical commodity delivery date.
+
+        Parameters
+        ----------
+        value : date | str | None
+            Date or ISO-8601 string on or after ``expiry``, or ``None`` to
+            clear it.
+
+        Returns
+        -------
+        CommoditySpotOptionBuilder
+            The same builder for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the date string is malformed or the builder has been consumed.
+        TypeError
+            If ``value`` is not a date-like object, string, or ``None``.
+        """
+        ...
+
+    def invoice_date(self, value: date | str | None) -> CommoditySpotOptionBuilder:
+        """Set the optional explicit physical strike invoice payment date.
+
+        Parameters
+        ----------
+        value : date | str | None
+            Date or ISO-8601 string on or after ``expiry``, or ``None`` to
+            clear it.
+
+        Returns
+        -------
+        CommoditySpotOptionBuilder
+            The same builder for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the date string is malformed or the builder has been consumed.
+        TypeError
+            If ``value`` is not a date-like object, string, or ``None``.
+        """
+        ...
+
+    def delivery_fulfilled(self, value: bool) -> CommoditySpotOptionBuilder:
+        """Set whether physical commodity delivery after exercise has been fulfilled.
+
+        Parameters
+        ----------
+        value : bool
+            ``True`` once physical delivery has been completed, leaving only
+            any unpaid strike invoice.
+
+        Returns
+        -------
+        CommoditySpotOptionBuilder
+            The same builder for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the builder has been consumed.
+        """
+        ...
+
+    def payment_status(self, value: str | None) -> CommoditySpotOptionBuilder:
+        """Set the recorded disposition of cash settlement or strike invoice payment.
+
+        Parameters
+        ----------
+        value : str | None
+            ``"pending"`` for an unsettled due claim, ``"discharged"`` for a
+            settled claim, or ``None`` before the payment date.
+
+        Returns
+        -------
+        CommoditySpotOptionBuilder
+            The same builder for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the status label is unrecognized or the builder has been consumed.
         """
         ...

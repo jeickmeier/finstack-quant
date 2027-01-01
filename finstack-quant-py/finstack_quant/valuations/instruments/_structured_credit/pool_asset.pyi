@@ -79,6 +79,9 @@ class PoolAsset:
         io_months: int | None = None,
         market_price_pct: float | None = None,
         delinquency_buckets: list[Money] | None = None,
+        arrears_interest: Money | None = None,
+        arrears_principal: Money | None = None,
+        advances: Money | None = None,
         balloon: BalloonSpec | dict[str, Any] | None = None,
         prepayment_penalty: PrepaymentPenalty | dict[str, Any] | None = None,
         special_servicing: SpecialServicingSpec | dict[str, Any] | None = None,
@@ -173,6 +176,15 @@ class PoolAsset:
         delinquency_buckets : list[Money], optional
             Seeded delinquent balances per bucket (30/60/90 ...); requires a
             ``credit_model.delinquency`` model on the deal.
+        arrears_interest : Money, optional
+            Delinquent unpaid interest accrued on a seasoned loan prior to
+            closing, carried into delinquency cure and recovery waterfalls.
+        arrears_principal : Money, optional
+            Delinquent unpaid scheduled principal on a seasoned loan prior to
+            closing.
+        advances : Money, optional
+            Servicer P&I advances outstanding on a seasoned loan prior to
+            closing, reimbursable from cure or liquidation proceeds.
         balloon : BalloonSpec | dict[str, Any], optional
             ``BalloonSpec`` (``extension_prob`` decimal, ``extension_months``,
             optional ``extension_rate`` decimal, and ``loss_prob`` decimal,
@@ -840,6 +852,54 @@ class PoolAsset:
         -------
         list[Money] | None
             ``None`` when the row is current.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def arrears_interest(self) -> Money | None:
+        """
+        Delinquent unpaid interest accrued prior to closing.
+
+        Returns
+        -------
+        Money | None
+            Unpaid interest arrears in the pool currency, or ``None`` when unset.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def arrears_principal(self) -> Money | None:
+        """
+        Delinquent unpaid scheduled principal prior to closing.
+
+        Returns
+        -------
+        Money | None
+            Unpaid principal arrears in the pool currency, or ``None`` when unset.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def advances(self) -> Money | None:
+        """
+        Outstanding servicer P&I advances carried into closing.
+
+        Returns
+        -------
+        Money | None
+            Servicer advance balance in the pool currency, or ``None`` when unset.
 
         Notes
         -----

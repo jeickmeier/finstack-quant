@@ -11,10 +11,11 @@ from finstack_quant.core.currency import Currency
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import (
-    FxSpotBasis,
     DigitalPayoutType,
+    FxSpotBasis,
     InstrumentPricingOverrides,
     OptionType,
+    PaymentDisposition,
     ScenarioPricingOverrides,
 )
 
@@ -511,6 +512,38 @@ class FxDigitalOption(_FactoryOnly):
         """
         ...
 
+    @property
+    def observed_fixing(self) -> float | None:
+        """Read the authorized expiry FX fixing rate.
+
+        Returns
+        -------
+        float | None
+            Positive quote-per-base expiry fixing establishing post-expiry
+            digital payout entitlement, or ``None`` prior to fixing.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def payment_status(self) -> str | None:
+        """Read the settlement disposition on and after ``payment_date``.
+
+        Returns
+        -------
+        str | None
+            ``"pending"`` when payment is due and unpaid, ``"discharged"`` once
+            settled, or ``None`` before payment date.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
 class FxDigitalOptionBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
@@ -945,5 +978,48 @@ class FxDigitalOptionBuilder(_FactoryOnly):
         ------
         ValueError
             If the date cannot be parsed or the builder has been consumed.
+        """
+        ...
+
+    def observed_fixing(self, value: float | None) -> FxDigitalOptionBuilder:
+        """Set the authorized expiry FX fixing rate.
+
+        Parameters
+        ----------
+        value : float | None
+            Positive quote-per-base expiry fixing establishing post-expiry
+            entitlement, or ``None`` to clear it.
+
+        Returns
+        -------
+        FxDigitalOptionBuilder
+            The same builder carrying the updated expiry fixing.
+
+        Raises
+        ------
+        ValueError
+            If the builder has already been consumed.
+        """
+        ...
+
+    def payment_status(self, value: PaymentDisposition | None) -> FxDigitalOptionBuilder:
+        """Set the settlement disposition on and after ``payment_date``.
+
+        Parameters
+        ----------
+        value : PaymentDisposition | None
+            ``"pending"`` when payment is due and unpaid, ``"discharged"`` once
+            settled, or ``None`` before payment date.
+
+        Returns
+        -------
+        FxDigitalOptionBuilder
+            The same builder carrying the updated payment disposition.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` is not a recognized disposition label or the builder
+            has been consumed.
         """
         ...

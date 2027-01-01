@@ -52,6 +52,11 @@ py_getters!(PyFxBarrierOption("FxBarrierOption", module = "finstack_quant.valuat
 
     position -> PyResult<String> = crate::bindings::extract::label(&s.inner.position);
 
+    settlement_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.settlement_type);
+
+    observed_fixing -> Option<f64> = s.inner.observed_fixing;
+
+    payment_status -> PyResult<Option<String>> = s.inner.payment_status.as_ref().map(crate::bindings::extract::label).transpose();
 });
 
 py_builder_setters!(PyFxBarrierOptionBuilder("FxBarrierOptionBuilder", module = "finstack_quant.valuations.instruments._fx_barrier_option") |slf| {
@@ -75,6 +80,15 @@ py_builder_setters!(PyFxBarrierOptionBuilder("FxBarrierOptionBuilder", module = 
     spot_basis(value: &Bound<'_, PyAny>) {
         let value = py_to_serde(value.py(), value, "spot_basis")?;
     } => |b| b.spot_basis(value);
+    settlement_type(value: &str) {
+        let value = crate::bindings::extract::parse_label(value, "settlement_type")?;
+    } => |b| b.settlement_type(value);
+    observed_fixing(value: Option<f64>) => |b| b.observed_fixing_opt(value);
+    payment_status(value: Option<&str>) {
+        let value = value
+            .map(|v| crate::bindings::extract::parse_label(v, "payment_status"))
+            .transpose()?;
+    } => |b| b.payment_status_opt(value);
     payment_date(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::date_utils::py_to_date(value)?;
     } => |b| b.payment_date(value);

@@ -1,7 +1,397 @@
 // Generated from the finstack-quant crates' shared JSON schemas by scripts/generate-contract-types.mjs. Do not edit.
-import type { ActiveMarketBinding, AdderVolSource, Adjustment, AdjustmentBasketCap, AmountOrScalar, AttributeFilter, AttributionFactor, BetaShrinkage, BetaSource, BreachInclusionReason, BucketWeighting, CellSource, CellStatus, CovarianceStrategy, CovenantOutcome, CovenantScope, CovenantValue, CreditCompositionState, CreditFactorModelSchema, CreditModelSource, Currency, CurveState, CurveType, DateWire, DayCount, DayCountContextState, DependencyType, DownturnMethod, DrcSector, DrcSeniority, ErrorKind, EvalWarning, FactorType, ForecastFadeShape, ForecastMode, ForecastSpec, ForecastTrendMethod, FxConversionPolicy, HazardCalibrationOrigin, HeadroomOverflow, HierarchyDimension, Id, ImpliedWingPolicy, IndeterminateReason, InstrumentJson, InstrumentSchema, Interpolation, IssuerBetaMode, IssuerBetaPolicy, LoadPhase, LocalVolGridKind, MarketDataTarget, MarketMapping, MarketScalar, MatchingConfig, MetricAggregation, MetricDenominator, MetricId, MetricNormalization, MetricUnit, ModelKey, Money, MoveUnit, NodeType, NodeValueType, NonNegativeF64Wire, ObservationCutoff, PanelFrequency, PanelSpace, PeriodCalendar, PeriodId, PeriodKind, PiecewiseConstantCurve, RateCalibrationCurveRole, RateCalibrationMethod, RateCalibrationOisCompounding, RateCalibrationOrigin, RateCalibrationQuote, ResidualContributionSource, ResultsMeta, RiskMeasure, RollupMethod, Sampling, SamplingEndpointFlag, ScalarTimeSeries, SchemaVersion, ScoringModel, ScoringZone, SeasonalMode, SeedWire, Severity, ShockBasis, SimmCreditSector, SimmRiskClass, SobolConstruction, StochasticDiscountingBasis, StochasticProjectionMeasure, StochasticVolParameters, StructuredCreditPricingMode, TableColumnData, TableColumnRole, ThresholdSource, TraceEntry, TrancheSeniority, UnavailableReason, UnmatchedPolicy, UnmodelledReason, VolConstruction, VolInterpolationMode, VolModel, VolModelChoice, VolQuoteType, VolSurfaceAxis } from './part-0.js';
-import type { AttributionMeta, BucketSizeThresholds, BumpSizeConfig, CalibrationOutcome, CapFloorHullWhiteModel, CapitalStructureCashflows, CapitalStructureSpec, CarryDetail, CheckReport, ClaimLien, ClaimObligor, ClaimRecovery, CollateralPool, ComparisonRounding, CompositeExposureReport, CompositeLegValuation, DividendEvent, FxPair, InflationSeries, PricingCapture, ResolvedCompositeLeg, SabrParameterData } from './part-1.js';
+import type { ActiveMarketBinding, AdderVolSource, Adjustment, AdjustmentBasketCap, AmountOrScalar, AttributionFactor, BetaShrinkage, BetaSource, BreachInclusionReason, BucketWeighting, CellSource, CellStatus, CovarianceStrategy, CovenantOutcome, CovenantScope, CovenantValue, CreditCompositionState, CreditFactorModelSchema, CreditModelSource, Currency, CurveState, CurveType, DateWire, DayCount, DayCountContextState, DependencyType, DownturnMethod, DrcSector, DrcSeniority, ErrorKind, EvalWarning, FactorType, ForecastFadeShape, ForecastMode, ForecastSpec, ForecastTrendMethod, FxConversionPolicy, HazardCalibrationOrigin, HeadroomOverflow, HierarchyDimension, Id, ImpliedWingPolicy, IndeterminateReason, InstrumentJson, InstrumentSchema, Interpolation, IssuerBetaMode, IssuerBetaPolicy, LoadPhase, LocalVolGridKind, MarketDataTarget, MarketMapping, MarketScalar, MatchingConfig, MetricAggregation, MetricDenominator, MetricId, MetricNormalization, MetricUnit, ModelKey, Money, MoveUnit, NodeType, NodeValueType, NonNegativeF64Wire, ObservationCutoff, PanelFrequency, PanelSpace, PeriodCalendar, PeriodId, PeriodKind, PiecewiseConstantCurve, RateCalibrationCurveRole, RateCalibrationMethod, RateCalibrationOisCompounding, RateCalibrationOrigin, RateCalibrationQuote, ResidualContributionSource, ResultsMeta, RiskMeasure, RollupMethod, Sampling, SamplingEndpointFlag, ScalarTimeSeries, SchemaVersion, ScoringModel, ScoringZone, SeasonalMode, SeedWire, Severity, ShockBasis, SimmCreditSector, SimmRiskClass, SobolConstruction, StochasticDiscountingBasis, StochasticProjectionMeasure, StochasticVolParameters, StructuredCreditPricingMode, TableColumnData, TableColumnRole, ThresholdSource, TraceEntry, TrancheSeniority, UnavailableReason, UnmatchedPolicy, UnmodelledReason, ValuationDetails, VolConstruction, VolInterpolationMode, VolModel, VolModelChoice, VolQuoteType, VolSurfaceAxis } from './part-0.js';
+import type { AttributeFilter, AttributionMeta, BucketSizeThresholds, BumpSizeConfig, CalibrationOutcome, CapFloorHullWhiteModel, CapitalStructureCashflows, CapitalStructureSpec, CapturedPath, CarryDetail, CheckReport, ClaimLien, ClaimObligor, ClaimRecovery, CollateralPool, ComparisonRounding, CompositeExposureReport, CompositeLegValuation, DividendEvent, FxPair, InflationSeries, PathRequest, PricingEvent, ResolvedCompositeLeg, SabrParameterData } from './part-1.js';
 
+/**
+ * Complete valuation result envelope with NPV, risk metrics, and metadata.
+ *
+ * This is the primary output structure returned by pricing operations.
+ * It contains the instrument's present value, computed risk metrics,
+ * calculation metadata, and optional explainability traces.
+ *
+ * # Interpretation Contract
+ *
+ * `ValuationResult` intentionally separates:
+ *
+ * - [`Self::value`]: the canonical present value as [`Money`], with currency
+ *   information preserved
+ * - [`Self::get_measures`]: additional scalar measures keyed by [`MetricId`]
+ * - [`Self::meta`]: execution and policy context needed to interpret the result
+ *
+ * Consumers should **not** assume every entry in `measures` is a currency amount.
+ * Measure semantics, units, bump conventions, and sign conventions are defined
+ * by [`MetricId`] and the producing API.
+ *
+ * # Structure
+ *
+ * - **Value**: Present value in the instrument's native currency
+ * - **Measures**: Risk metrics as key-value pairs (e.g., "dv01" → 500.0)
+ * - **Metadata**: Calculation context (rounding, numeric mode, timing)
+ * - **Explanation**: Optional computation trace for debugging
+ * - **Capture**: Optional paths and lattice levels from base pricing
+ *
+ * # See Also
+ *
+ * - [`crate::metrics::MetricId`] for metric meanings, units, and bump/sign conventions
+ * - [`crate::results`] for the public result-module surface
+ *
+ * # Metadata Stamping
+ *
+ * Fresh results identify the non-monetary numeric profile and package version.
+ * Only producers with evidence can record applied IO rounding, FX policy,
+ * execution mode or time.
+ *
+ * # Examples
+ *
+ * ## Basic Usage
+ *
+ * ## With Metrics
+ */
+export interface ValuationResult {
+  /**
+   * Valuation date (T+0) for the calculation.
+   */
+  as_of: DateWire;
+  /**
+   * Paths and lattice levels retained by the base pricing algorithm.
+   * Requested with [`PricingOptions::with_capture`](crate::instruments::PricingOptions::with_capture).
+   * Model values precede any scenario price adjustment recorded in `provenance`.
+   */
+  capture?: PricingCapture | null;
+  /**
+   * Optional rich model-specific pricing detail.
+   */
+  details?: ValuationDetails | null;
+  /**
+   * Optional computation explanation trace.
+   *
+   * Requested with [`PricingOptions::with_explain`](crate::instruments::PricingOptions::with_explain).
+   * The generic trace reports reconciled cashflow and recovery rows with
+   * their pre-truncation count, or an `unavailable_reason` and no rows
+   * when the optional decomposition failed. The price remains valid.
+   */
+  explanation?: ExplanationTrace | null;
+  /**
+   * Unique identifier for the priced instrument.
+   */
+  instrument_id: string;
+  /**
+   * Computed risk measures and financial metrics.
+   *
+   * Contains **derived risk metrics** such as DV01, Delta, Vega, etc.
+   * The present value (PV) is **not** included here - it is available
+   * in the `value` field above.
+   *
+   * Keys are strongly-typed metric IDs (serialized as strings such as
+   * "ytm", "dv01", "delta"). Use `MetricId` helpers for consistent lookups.
+   *
+   * # Interpretation
+   *
+   * Entries in this map are heterogeneous by design:
+   * - some are currency amounts (`jump_to_default`)
+   * - some are currency-per-bump sensitivities (`dv01`, `vega`, `rho`)
+   * - some are decimal rates or probabilities (`ytm`, `default_probability`)
+   * - some are ratios or counts (`tvpi_lp`, `constituent_count`)
+   *
+   * Always interpret a measure together with its [`MetricId`] contract.
+   */
+  measures: {
+    [k: string]: number;
+  };
+  /**
+   * Calculation metadata and policy stamps.
+   *
+   * Missing execution facts remain unknown on restoration.
+   */
+  meta: ResultsMeta;
+  /**
+   * Owner-declared normalization and denominator for quotes, amounts and
+   * ratios. Other measures take their unit directly from the metric key.
+   */
+  metric_conventions?: {
+    [k: string]: MetricConvention;
+  };
+  /**
+   * Failure of a requested risk batch when best effort retained the admitted
+   * base valuation. Absent for successful batches and PV-only requests.
+   */
+  metric_failure?: MetricFailure | null;
+  /**
+   * How the result was produced: model, requested date, declared market
+   * dependencies, scenario adjustment and sensitivity bump sizes.
+   *
+   * Stamped by the pricer registry. Absent on results constructed directly.
+   */
+  provenance?: ValuationProvenance | null;
+  /**
+   * Required wire-format schema version. Only numeric `1` is accepted.
+   */
+  schema_version: SchemaVersion;
+  /**
+   * Present value in the instrument's native currency.
+   *
+   * This is the primary pricing output and is **always available** regardless
+   * of which metrics are requested. The PV is **not** included in the `measures`
+   * map - it is provided here as a `Money` type with full currency information.
+   *
+   * For cross-currency instruments, this may be in a different currency than
+   * the base calculation currency.
+   */
+  value: Money;
+}
+/**
+ * Diagnostics of the base valuation. A failed capture cannot expose a partial dataset.
+ */
+export interface PricingCapture {
+  /**
+   * Diagnostic failure, independent of the validity of the financial price.
+   */
+  error?: string | null;
+  /**
+   * Decisions made on the aggregate valuation, after any individual
+   * trajectories have settled, such as comparison to exercise today.
+   */
+  events?: PricingEvent[];
+  /**
+   * Selected physical trajectories and their outcomes, when retained in memory.
+   */
+  paths?: PathDataset | null;
+  /**
+   * Instrument ID of the contributing leg for a composite, absent for a direct price.
+   */
+  source?: string | null;
+  /**
+   * Number of paths successfully delivered to the export callback instead of retained.
+   */
+  streamed_paths: number;
+  /**
+   * Selected lattice levels, when the engine uses a tree.
+   */
+  tree?: TreeDataset | null;
+}
+/**
+ * Sample, full population or bounded export block of actual pricing paths.
+ */
+export interface PathDataset {
+  /**
+   * Valuation anchor for the simulation clock, when supplied by the instrument.
+   */
+  as_of?: DateWire | null;
+  /**
+   * Quote convention for the recorded outcomes when they require position scaling.
+   */
+  basis?: string | null;
+  /**
+   * First physical path ID of a streamed block, absent for in-memory results.
+   */
+  chunk_start?: number | null;
+  /**
+   * Row-major correlation matrix in the engine's innovation order.
+   */
+  correlation?: number[] | null;
+  /**
+   * Reporting currency of all discounted path values.
+   */
+  currency: Currency;
+  /**
+   * Discounted PV distribution of these retained records.
+   */
+  distribution?: DistributionSummary | null;
+  /**
+   * State layout at each knot.
+   */
+  factors: FactorDescriptor[];
+  /**
+   * Name of the engine responsible for the observed states.
+   */
+  model: string;
+  /**
+   * Entire physical population before selection.
+   */
+  num_paths_total: number;
+  /**
+   * Effective named process parameters.
+   */
+  parameters: {
+    [k: string]: number;
+  };
+  /**
+   * Physical trajectories in original ascending ID order.
+   */
+  paths: CapturedPath[];
+  /**
+   * Size of each randomized Sobol replicate.
+   */
+  points_per_replicate?: number | null;
+  /**
+   * Selection policy independent of the pricing random stream.
+   */
+  request: PathRequest;
+  /**
+   * Execution metadata when known to the pricing owner.
+   */
+  run?: RunMetadata | null;
+  /**
+   * Coordinates on the additional simulation grid, absent for a single-grid price.
+   */
+  simulation_factors?: FactorDescriptor[];
+}
+/**
+ * Five-number summary of a named monetary population.
+ */
+export interface DistributionSummary {
+  /**
+   * Number of observations contributing to the quantiles.
+   */
+  count: number;
+  /**
+   * Reporting currency for all five statistics.
+   */
+  currency: Currency;
+  /**
+   * Largest discounted value.
+   */
+  max: number;
+  /**
+   * Median discounted value.
+   */
+  median: number;
+  /**
+   * Smallest discounted value.
+   */
+  min: number;
+  /**
+   * Lower quartile of discounted values.
+   */
+  percentile_25: number;
+  /**
+   * Upper quartile of discounted values.
+   */
+  percentile_75: number;
+  /**
+   * Which observations were summarized, such as retained paths or independent estimator groups.
+   */
+  population: string;
+}
+/**
+ * Coordinate in the exact order reported by the process.
+ */
+export interface FactorDescriptor {
+  /**
+   * Stable name used as the coordinate's column label.
+   */
+  name: string;
+  /**
+   * Measurement basis supplied by the engine, or model-native units.
+   */
+  unit: string;
+}
+/**
+ * Reproducibility metadata stamped on a Monte Carlo pricing run.
+ *
+ * Records the execution policy that produced an estimate so results are
+ * auditable and replayable: given the same model, payoff, scheme, stream profile,
+ * inputs and execution settings, ordered reductions replay bit-for-bit on
+ * the same build target; cross-target bit identity is not promised (see the
+ * determinism notes on [`crate::monte_carlo::engine::McEngine::price`]).
+ *
+ * A run record must include `use_parallel`, `antithetic`, `chunk_size` and
+ * `num_steps` and exact `times`. This describes execution only. Generic
+ * callback implementations cannot be reconstructed from these fields.
+ */
+export interface RunMetadata {
+  /**
+   * Whether antithetic variates were enabled.
+   */
+  antithetic: boolean;
+  /**
+   * Effective chunk size of the deterministic reduction tree.
+   */
+  chunk_size: number;
+  /**
+   * Number of time-grid steps.
+   */
+  num_steps: number;
+  /**
+   * Root RNG seed, when the calling pricer derived the stream from one.
+   *
+   * `None` when the engine was driven by an externally constructed
+   * [`crate::monte_carlo::traits::RandomStream`] whose seed the engine cannot observe.
+   */
+  seed?: SeedWire | null;
+  /**
+   * Ordered simulation knots in years, including the origin and final horizon.
+   */
+  times: number[];
+  /**
+   * Whether the run used the parallel execution path.
+   */
+  use_parallel: boolean;
+}
+/**
+ * Connected levels observed during the actual pricing run. A node is
+ * identified by its original (step, index) pair even in a non-root window.
+ */
+export interface TreeDataset {
+  /**
+   * Owner's description of the kernel quote or notional convention.
+   */
+  basis?: string | null;
+  /**
+   * ISO currency code of the valuation, when specified by the owner.
+   */
+  currency?: string | null;
+  /**
+   * Transitions ordered by (step, parent, child). No edges leave the window.
+   */
+  edges: TreeEdge[];
+  /**
+   * Last retained level in the original grid, inclusive.
+   */
+  end_step: number;
+  /**
+   * Kernel that ran, which may be embedded in another registered model.
+   */
+  model: string;
+  /**
+   * Complete retained levels ordered by (step, index).
+   */
+  nodes: TreeNode[];
+  /**
+   * Present value of payments before settlement, in valuation currency.
+   * Add this to the discounted settlement-date position value.
+   */
+  pre_settlement_pv?: number | null;
+  /**
+   * Multiplier converting the kernel's native units to position units.
+   */
+  quantity?: number | null;
+  /**
+   * Quote offset for margined positions, in the kernel's native units.
+   */
+  reference_price?: number | null;
+  /**
+   * Kernel result at the root, even when the selected range starts later.
+   * Absent when the lattice supplies states without a valuation rollback.
+   */
+  root_value?: number | null;
+  /**
+   * Factor discounting a settlement-date root to the valuation date.
+   */
+  settlement_discount_factor?: number | null;
+  /**
+   * First retained level in the original grid, inclusive.
+   */
+  start_step: number;
+  /**
+   * Number of intervals in the complete pricing grid, excluding the root.
+   */
+  total_steps: number;
+  /**
+   * True when any levels, including those before the window, are omitted.
+   */
+  truncated: boolean;
+}
 /**
  * One directed transition on consecutive levels of the retained lattice.
  */

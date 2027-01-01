@@ -53,6 +53,7 @@ py_getters!(PyBarrierOption("BarrierOption", module = "finstack_quant.valuations
 
     option_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.option_type);
     position -> PyResult<String> = crate::bindings::extract::label(&s.inner.position);
+    payment_status -> PyResult<Option<String>> = s.inner.payment_status.as_ref().map(crate::bindings::extract::label).transpose();
     flat_carry_policy -> PyResult<String> = crate::bindings::extract::label(&s.inner.flat_carry_policy);
 
 });
@@ -84,6 +85,14 @@ py_builder_setters!(PyBarrierOptionBuilder("BarrierOptionBuilder", module = "fin
     expiry(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::date_utils::py_to_date(value)?;
     } => |b| b.expiry(value);
+    payment_date(value: Option<&Bound<'_, PyAny>>) {
+        let value = crate::bindings::date_utils::opt_py_to_date(value)?;
+    } => |b| b.payment_date_opt(value);
+    payment_status(value: Option<&str>) {
+        let value = value
+            .map(|s| crate::bindings::extract::parse_label(s, "payment_status"))
+            .transpose()?;
+    } => |b| b.payment_status_opt(value);
     expiry_fixing(value: Option<f64>) => |b| b.expiry_fixing_opt(value);
     observed_barrier_breached(value: Option<bool>) => |b| b.observed_barrier_breached_opt(value);
     monitoring_start_date(value: Option<&Bound<'_, PyAny>>) {
@@ -134,5 +143,6 @@ py_py_getters!(PyBarrierOption("BarrierOption", module = "finstack_quant.valuati
     rebate_timing -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.rebate_timing);
     pde_config -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::json_bridge::opt_serde_to_py(py, s.inner.pde_config.as_ref());
     expiry -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.expiry);
+    payment_date -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::date_utils::opt_date_to_py(py, s.inner.payment_date);
     monitoring -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.monitoring);
 });

@@ -12,7 +12,7 @@
 //! ## Convention alignment
 //!
 //! The bond fixture is generated with 30/360 BondBasis, semi-annual, 2
-//! settlement days — matching `Bond::fixed`'s defaults. The shared discount
+//! settlement days, constructed explicitly through `Bond::builder()`. The shared discount
 //! curve is flat continuously-compounded; same on both sides.
 //!
 //! IRS and FX-forward attribution parity tests exercise the same metric-driven

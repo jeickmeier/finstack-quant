@@ -3,6 +3,7 @@
 use super::macros::py_py_getters;
 use super::macros::{py_builder_setters, py_getters, py_typed_instrument};
 use crate::bindings::core::dates::daycount::extract_day_count;
+use crate::bindings::core::dates::schedule::{PyStubKind, extract_stub_kind};
 use crate::bindings::core::dates::tenor::{PyTenor, extract_tenor};
 use crate::bindings::extract::label;
 use crate::bindings::json_bridge::py_to_serde;
@@ -46,7 +47,13 @@ py_getters!(PyCommoditySwaption("CommoditySwaption", module = "finstack_quant.va
     option_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.option_type);
     position -> PyResult<String> = crate::bindings::extract::label(&s.inner.position);
     settlement -> PyResult<String> = crate::bindings::extract::label(&s.inner.settlement);
-
+    payment_status -> PyResult<Option<String>> = s.inner.payment_status.as_ref().map(crate::bindings::extract::label).transpose();
+    stub -> PyStubKind = PyStubKind::from_inner(s.inner.stub);
+    period_quantities -> Option<Vec<f64>> = s.inner.period_quantities.clone();
+    observation_calendar_id -> Option<String> = s.inner.observation_calendar_id.as_ref().map(ToString::to_string);
+    payment_lag_days -> u32 = s.inner.payment_lag_days;
+    index_lag_days -> Option<i32> = s.inner.index_lag_days;
+    include_end -> bool = s.inner.include_end;
 });
 
 py_builder_setters!(PyCommoditySwaptionBuilder("CommoditySwaptionBuilder", module = "finstack_quant.valuations.instruments._commodity_swaption") |slf| {
@@ -97,6 +104,29 @@ py_builder_setters!(PyCommoditySwaptionBuilder("CommoditySwaptionBuilder", modul
     settlement(value: &str) {
         let value = crate::bindings::extract::parse_label(value, "settlement")?;
     } => |b| b.settlement(value);
+    payment_date(value: Option<&Bound<'_, PyAny>>) {
+        let value = crate::bindings::date_utils::opt_py_to_date(value)?;
+    } => |b| b.payment_date_opt(value);
+    observed_exercise(value: Option<&Bound<'_, PyAny>>) {
+        let value = value
+            .map(|v| py_to_serde(v.py(), v, "observed_exercise"))
+            .transpose()?;
+    } => |b| b.observed_exercise_opt(value);
+    payment_status(value: Option<&str>) {
+        let value = value
+            .map(|v| crate::bindings::extract::parse_label(v, "payment_status"))
+            .transpose()?;
+    } => |b| b.payment_status_opt(value);
+    stub(value: &Bound<'_, PyAny>) {
+        let value = extract_stub_kind(value)?;
+    } => |b| b.stub(value);
+    period_quantities(value: Option<Vec<f64>>) => |b| b.period_quantities_opt(value);
+    observation_calendar_id(value: Option<&str>) {
+        let value = value.map(Into::into);
+    } => |b| b.observation_calendar_id_opt(value);
+    payment_lag_days(value: u32) => |b| b.payment_lag_days(value);
+    index_lag_days(value: Option<i32>) => |b| b.index_lag_days_opt(value);
+    include_end(value: bool) => |b| b.include_end(value);
     attributes(value: &Bound<'_, PyAny>) {
         let value = attributes_from_py(value)?;
     } => |b| b.attributes(value);
@@ -107,4 +137,6 @@ py_py_getters!(PyCommoditySwaption("CommoditySwaption", module = "finstack_quant
     expiry -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.expiry);
     underlying_start_date -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.underlying_start_date);
     underlying_maturity -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.underlying_maturity);
+    payment_date -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::date_utils::opt_date_to_py(py, s.inner.payment_date);
+    observed_exercise -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::json_bridge::opt_serde_to_py(py, s.inner.observed_exercise.as_ref());
 });

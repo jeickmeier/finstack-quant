@@ -24,6 +24,7 @@
         },
         "discount_curve_id": "USD-OIS",
         "day_count": "one_one",
+        "fixed_compounding_basis": "annual_grid_short_front",
         "side": "pay",
         "lag": {
           "months": 3

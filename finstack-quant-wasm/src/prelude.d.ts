@@ -1048,10 +1048,7 @@ export type DensePaths = {
 };
 
 /** One retained Monte Carlo trajectory with updated draw spread attribution naming. */
-export type CapturedPath = Omit<generated.models.PathDataset['paths'][number], 'draw_option_cost'> & {
-  /** Matched reference-path draw spread attribution when computed, or `null`. */
-  draw_spread_attribution?: number | null;
-};
+export type CapturedPath = generated.models.PathDataset['paths'][number];
 
 /** Live path dataset including non-enumerable table projections. */
 export type PathDataset = WithFields<generated.models.PathDataset, { paths: CapturedPath[] }> & {

@@ -32,11 +32,11 @@ const ALLOWED: &[(&str, usize)] = &[
     // for one synthetic theta reprice. A deserialized trade must obtain its
     // source clock through ordinary dated admission.
     ("rates/src/swaption/types/swaption.rs", 1),
-    // `Tranche::payment_priority` and `TrancheStructure::currency` are
-    // derived when the structure is assembled, never read from the wire.
+    // `TrancheStructure::currency` is derived when the structure is assembled,
+    // never read from the wire (`Tranche::payment_priority` is a wire field).
     (
         "structured-credit/src/structured_credit/types/tranches.rs",
-        2,
+        1,
     ),
 ];
 

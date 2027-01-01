@@ -354,16 +354,13 @@ pub(crate) fn base_value_raw(
     context: &MarketContext,
     as_of: Date,
 ) -> Result<f64> {
-    use finstack_quant_core::market_data::traits::Discounting;
-    use finstack_quant_core::math::summation::NeumaierAccumulator;
-
     trs.validate()?;
     let total_return_pv = pv_total_return_leg_raw(trs, context, as_of)?;
     let include_today =
         finstack_quant_valuations_core::instruments::Instrument::includes_valuation_date_cashflows(
             trs,
         );
-    let (fin_flows, _) = TrsEngine::cashflows_financing_leg_with_fixings(
+    let financing_pv = TrsEngine::pv_financing_leg_raw(
         &trs.financing_leg,
         &trs.schedule,
         trs.notional,
@@ -371,17 +368,6 @@ pub(crate) fn base_value_raw(
         as_of,
         include_today,
     )?;
-    let disc = context.get_discount(trs.financing_leg.discount_curve_id.as_str())?;
-    let mut financing_pv = NeumaierAccumulator::new();
-    for (payment_date, amount) in fin_flows {
-        let df = if payment_date == as_of {
-            1.0
-        } else {
-            disc.df_between_dates(as_of, payment_date)?
-        };
-        financing_pv.add(amount.amount() * df)?;
-    }
-    let financing_pv = financing_pv.get_total()?;
     Ok(match trs.side {
         finstack_quant_valuations_core::instruments::PayReceive::Receive => {
             total_return_pv - financing_pv

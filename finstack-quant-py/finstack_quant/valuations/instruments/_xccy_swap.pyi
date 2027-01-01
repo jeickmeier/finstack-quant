@@ -8,7 +8,12 @@ from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides, XccySwapLeg
+from finstack_quant._wire.valuations import (
+    InstrumentPricingOverrides,
+    MtMFxResetSpec,
+    ScenarioPricingOverrides,
+    XccySwapLeg,
+)
 
 class XccySwap(_FactoryOnly):
     """Floating-for-floating swap whose legs are denominated in different currencies.
@@ -339,6 +344,22 @@ class XccySwap(_FactoryOnly):
         ...
 
     @property
+    def mtm_reset_spec(self) -> dict[str, object] | None:
+        """Read the optional authored MtM FX reset specification.
+
+        Returns
+        -------
+        dict[str, object] | None
+            Authored benchmark FX index, fixing/value/settlement lags, and
+            spot-to-cash value-date bridge lag, or ``None`` when unset.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
     def reporting_currency(self) -> str:
         """Read the contract's reporting currency.
 
@@ -449,6 +470,27 @@ class XccySwapBuilder(_FactoryOnly):
         ----------
         value : dict[str, object] | str
             Whether and when principal is exchanged.
+
+        Returns
+        -------
+        XccySwapBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be converted or the builder has been consumed.
+        """
+        ...
+
+    def mtm_reset_spec(self, value: MtMFxResetSpec | None) -> XccySwapBuilder:
+        """Set or clear the authored MtM FX reset specification.
+
+        Parameters
+        ----------
+        value : MtMFxResetSpec | None
+            ``MtMFxResetSpec`` serde mapping (valid only with
+            ``mtm_resetting`` notional exchange), or ``None`` to clear.
 
         Returns
         -------

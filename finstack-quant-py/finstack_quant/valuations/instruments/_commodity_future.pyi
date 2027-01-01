@@ -369,6 +369,56 @@ class CommodityFuture(_FactoryOnly):
         """
         ...
 
+    @property
+    def discount_curve_id(self) -> str | None:
+        """Read the optional discount curve identifier for post-trading variation margin.
+
+        Returns
+        -------
+        str | None
+            Discount curve identifier used to discount unpaid post-trading
+            variation margin prior to ``terms.settlement_date``, or ``None``
+            when omitted.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def variation_margin_status(self) -> str | None:
+        """Read the recorded disposition of final variation-margin cash.
+
+        Returns
+        -------
+        str | None
+            ``"pending"`` or ``"discharged"`` once trading ends, or ``None``
+            while live.
+
+        Raises
+        ------
+        ValueError
+            If the stored disposition cannot be rendered as a wire label.
+        """
+        ...
+
+    @property
+    def delivery_fulfilled(self) -> bool:
+        """Read whether physical commodity delivery has been fulfilled.
+
+        Returns
+        -------
+        bool
+            ``True`` once physical delivery obligations have been completed
+            for a physically settled future.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
 class CommodityFutureBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
@@ -604,5 +654,69 @@ class CommodityFutureBuilder(_FactoryOnly):
         ValueError
             If the builder was already consumed by ``build()`` or ``value`` does
             not deserialize as ``ScenarioPricingOverrides`` (unknown fields are rejected).
+        """
+        ...
+
+    def discount_curve_id(self, value: str | None) -> CommodityFutureBuilder:
+        """Set the optional discount curve identifier for post-trading variation margin.
+
+        Parameters
+        ----------
+        value : str | None
+            Discount curve identifier used to value unpaid post-trading
+            variation margin before ``terms.settlement_date``, or ``None`` to
+            clear it.
+
+        Returns
+        -------
+        CommodityFutureBuilder
+            The same builder for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the builder has been consumed.
+        """
+        ...
+
+    def variation_margin_status(self, value: str | None) -> CommodityFutureBuilder:
+        """Set the recorded disposition of final variation-margin cash.
+
+        Parameters
+        ----------
+        value : str | None
+            ``"pending"`` for unsettled final variation margin, ``"discharged"``
+            once settled, or ``None`` before trading ends.
+
+        Returns
+        -------
+        CommodityFutureBuilder
+            The same builder for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the status label is unrecognized or the builder has been consumed.
+        """
+        ...
+
+    def delivery_fulfilled(self, value: bool) -> CommodityFutureBuilder:
+        """Set whether physical commodity delivery has been fulfilled.
+
+        Parameters
+        ----------
+        value : bool
+            ``True`` once physical delivery obligations have been completed
+            for a physically settled future.
+
+        Returns
+        -------
+        CommodityFutureBuilder
+            The same builder for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the builder has been consumed.
         """
         ...

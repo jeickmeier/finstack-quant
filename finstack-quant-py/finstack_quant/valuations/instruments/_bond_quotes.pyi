@@ -307,7 +307,9 @@ class BondQuoteSet(_FactoryOnly):
     @property
     def asw_par(self) -> float | None:
         """
-        Asset swap spread at a price of par as a decimal: the coupon less the par swap rate, independent of the quote; ``None`` unless the bond has a fixed coupon and no custom cashflows, or custom cashflows with a floating specification. Also ``None`` on an amortizing or PIK bond, which a swap with a constant notional does not hedge.
+        Asset swap spread at a price of par as a decimal for deterministic
+        fixed-coupon bullet or amortizing bonds without custom cashflows;
+        ``None`` on floating-rate, PIK, or custom-cashflow bonds.
 
         Returns
         -------
@@ -440,7 +442,7 @@ def compute_quotes(
         price is not positive, ``as_of`` is not a date, or the market is malformed. A
         quote kind the bond does not have raises it too: ``discount_margin`` on a bond
         with no floating coupons, ``asw_market`` or ``japanese_simple_yield`` on a
-        floating coupon, ``asw_market`` on an amortizing or PIK bond, and ``z_spread``
+        floating coupon, ``asw_market`` on a PIK or custom-cashflow bond, and ``z_spread``
         or ``asw_market`` on a bond with exercise rights, whose workout path depends on
         the price. So does a
         metric of the set that cannot be solved, which fails the whole set:

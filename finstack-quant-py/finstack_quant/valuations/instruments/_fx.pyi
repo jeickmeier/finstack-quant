@@ -21,6 +21,7 @@ from finstack_quant._wire.valuations import (
     FxOptionPremium,
     FxSpotBasis,
     InstrumentPricingOverrides,
+    PaymentDisposition,
     ScenarioPricingOverrides,
 )
 
@@ -606,6 +607,22 @@ class FxForward(_FactoryOnly):
         """
         ...
     @property
+    def payment_status(self) -> str | None:
+        """
+        Settlement disposition on or after maturity.
+
+        Returns
+        -------
+        str | None
+            ``"pending"`` when settlement is due and unpaid, ``"discharged"``
+            once settled, or ``None`` prior to maturity.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+    @property
     def expiry(self) -> datetime.date | None:
         """
         Expiry as seen by the pricer.
@@ -1006,6 +1023,28 @@ class FxForwardBuilder(_FactoryOnly):
             If ``value`` is neither ``Attributes``, a ``dict`` nor ``None``.
         ValueError
             If the ``dict`` has a key other than ``tags`` / ``meta`` or a non-string tag or value.
+        """
+        ...
+    def payment_status(self, value: PaymentDisposition | None) -> FxForwardBuilder:
+        """
+        Set the settlement disposition on or after maturity.
+
+        Parameters
+        ----------
+        value : PaymentDisposition | None
+            ``"pending"`` when settlement is due and unpaid, ``"discharged"``
+            once settled, or ``None`` to clear it prior to maturity.
+
+        Returns
+        -------
+        FxForwardBuilder
+            ``self``, for chaining.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` is not a recognized disposition label or the builder
+            was already consumed by ``build()``.
         """
         ...
     def __repr__(self) -> str:

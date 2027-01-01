@@ -162,6 +162,8 @@ def build_range_accrual() -> dict[str, Any]:
                     "payment_date": None,
                     "past_observations_in_range": None,
                     "total_past_observations": None,
+                    "position": "long",
+                    "static_replication_bandwidth": DIGITAL_SPREAD_REL,
                     "attributes": {"tags": ["golden", "quantlib"], "meta": {}},
                 },
             },

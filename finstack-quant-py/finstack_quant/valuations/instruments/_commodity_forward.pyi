@@ -553,6 +553,56 @@ class CommodityForward(_FactoryOnly):
         """
         ...
 
+    @property
+    def payment_date_override(self) -> date | None:
+        """Read the optional explicit cash payment or physical invoice date.
+
+        Returns
+        -------
+        date | None
+            Explicit payment date on or after ``maturity`` overriding the
+            lag-derived settlement date, or ``None`` when omitted.
+
+        Raises
+        ------
+        ValueError
+            If the stored date cannot be represented as a Python ``date``.
+        """
+        ...
+
+    @property
+    def delivery_fulfilled(self) -> bool:
+        """Read whether physical commodity delivery has been fulfilled.
+
+        Returns
+        -------
+        bool
+            ``True`` once physical commodity delivery has been completed,
+            leaving only any unpaid invoice.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def payment_status(self) -> str | None:
+        """Read the recorded disposition of cash settlement or physical invoice payment.
+
+        Returns
+        -------
+        str | None
+            ``"pending"`` or ``"discharged"`` once payment is due, or ``None``
+            before the payment date.
+
+        Raises
+        ------
+        ValueError
+            If the stored disposition cannot be rendered as a wire label.
+        """
+        ...
+
 class CommodityForwardBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
@@ -1030,5 +1080,70 @@ class CommodityForwardBuilder(_FactoryOnly):
         ValueError
             If the builder was already consumed by ``build()`` or ``value`` does
             not deserialize as ``ScenarioPricingOverrides`` (unknown fields are rejected).
+        """
+        ...
+
+    def payment_date_override(self, value: date | str | None) -> CommodityForwardBuilder:
+        """Set the optional explicit cash payment or physical invoice date.
+
+        Parameters
+        ----------
+        value : date | str | None
+            Date or ISO-8601 string on or after ``maturity`` overriding the
+            lag-derived payment date, or ``None`` to clear it.
+
+        Returns
+        -------
+        CommodityForwardBuilder
+            The same builder for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the date string is malformed or the builder has been consumed.
+        TypeError
+            If ``value`` is not a date-like object, string, or ``None``.
+        """
+        ...
+
+    def delivery_fulfilled(self, value: bool) -> CommodityForwardBuilder:
+        """Set whether physical commodity delivery has been fulfilled.
+
+        Parameters
+        ----------
+        value : bool
+            ``True`` once physical commodity delivery has been completed,
+            leaving only any unpaid invoice.
+
+        Returns
+        -------
+        CommodityForwardBuilder
+            The same builder for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the builder has been consumed.
+        """
+        ...
+
+    def payment_status(self, value: str | None) -> CommodityForwardBuilder:
+        """Set the recorded disposition of cash settlement or physical invoice payment.
+
+        Parameters
+        ----------
+        value : str | None
+            ``"pending"`` for an unsettled due payment, ``"discharged"`` for a
+            settled payment, or ``None`` before the payment date.
+
+        Returns
+        -------
+        CommodityForwardBuilder
+            The same builder for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the status label is unrecognized or the builder has been consumed.
         """
         ...

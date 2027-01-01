@@ -11,8 +11,11 @@ from finstack_quant.core.currency import Currency
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import (
+    FxSpotBasis,
     FxSwapTradeDateParams,
     InstrumentPricingOverrides,
+    PaymentDisposition,
+    Position,
     ScenarioPricingOverrides,
 )
 
@@ -545,6 +548,71 @@ class FxSwap(_FactoryOnly):
         """
         ...
 
+    @property
+    def position(self) -> str:
+        """Read the contract's holder position direction.
+
+        Returns
+        -------
+        str
+            ``"long"`` (receive base on near leg, pay base on far leg) or
+            ``"short"`` (pay base on near leg, receive base on far leg).
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def spot_basis(self) -> dict[str, Any]:
+        """Read the FX spot value-date basis election.
+
+        Returns
+        -------
+        dict[str, Any]
+            Serialized ``FxSpotBasis`` mapping describing the active spot quote
+            value-date basis.
+
+        Raises
+        ------
+        ValueError
+            If the stored spot basis cannot be serialized.
+        """
+        ...
+
+    @property
+    def near_payment_status(self) -> str | None:
+        """Read the near-leg settlement disposition on or after ``near_date``.
+
+        Returns
+        -------
+        str | None
+            ``"pending"`` when near-leg settlement is due and unpaid,
+            ``"discharged"`` once settled, or ``None`` before ``near_date``.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def far_payment_status(self) -> str | None:
+        """Read the far-leg settlement disposition on or after ``far_date``.
+
+        Returns
+        -------
+        str | None
+            ``"pending"`` when far-leg settlement is due and unpaid,
+            ``"discharged"`` once settled, or ``None`` before ``far_date``.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
 class FxSwapBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
@@ -900,5 +968,93 @@ class FxSwapBuilder(_FactoryOnly):
         ValueError
             If the builder was already consumed by ``build()`` or ``value`` does
             not deserialize as ``ScenarioPricingOverrides`` (unknown fields are rejected).
+        """
+        ...
+
+    def position(self, value: Position) -> FxSwapBuilder:
+        """Set the contract's holder position direction.
+
+        Parameters
+        ----------
+        value : Position
+            Holder side: ``"long"`` (receive base on near leg, pay base on far
+            leg) or ``"short"`` (pay base on near leg, receive base on far leg).
+
+        Returns
+        -------
+        FxSwapBuilder
+            The same builder carrying the updated position direction.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` is not a recognized position label or the builder has
+            been consumed.
+        """
+        ...
+
+    def spot_basis(self, value: FxSpotBasis) -> FxSwapBuilder:
+        """Set the FX spot value-date basis election.
+
+        Parameters
+        ----------
+        value : FxSpotBasis
+            Serialized ``FxSpotBasis`` mapping (``{"type": "cash"}`` or
+            ``{"type": "value_date", "date": "YYYY-MM-DD"}``).
+
+        Returns
+        -------
+        FxSwapBuilder
+            The same builder carrying the updated spot basis.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` cannot be decoded as ``FxSpotBasis`` or the builder has
+            been consumed.
+        """
+        ...
+
+    def near_payment_status(self, value: PaymentDisposition | None) -> FxSwapBuilder:
+        """Set the near-leg settlement disposition on or after ``near_date``.
+
+        Parameters
+        ----------
+        value : PaymentDisposition | None
+            ``"pending"`` when near-leg settlement is due and unpaid,
+            ``"discharged"`` once settled, or ``None`` to clear it.
+
+        Returns
+        -------
+        FxSwapBuilder
+            The same builder carrying the updated near-leg payment disposition.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` is not a recognized disposition label or the builder
+            has been consumed.
+        """
+        ...
+
+    def far_payment_status(self, value: PaymentDisposition | None) -> FxSwapBuilder:
+        """Set the far-leg settlement disposition on or after ``far_date``.
+
+        Parameters
+        ----------
+        value : PaymentDisposition | None
+            ``"pending"`` when far-leg settlement is due and unpaid,
+            ``"discharged"`` once settled, or ``None`` to clear it.
+
+        Returns
+        -------
+        FxSwapBuilder
+            The same builder carrying the updated far-leg payment disposition.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` is not a recognized disposition label or the builder
+            has been consumed.
         """
         ...

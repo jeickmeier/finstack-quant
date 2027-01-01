@@ -443,6 +443,7 @@ pub struct TrancheBuilder {
     non_deferrable: Option<bool>,
     current_balance: Option<Money>,
     deferred_interest: Option<Money>,
+    payment_priority: u32,
     oc_trigger: Option<CoverageTrigger>,
     ic_trigger: Option<CoverageTrigger>,
     attributes: Option<Attributes>,
@@ -467,6 +468,7 @@ impl TrancheBuilder {
             non_deferrable: None,
             current_balance: None,
             deferred_interest: None,
+            payment_priority: 0,
             oc_trigger: None,
             ic_trigger: None,
             attributes: None,
@@ -639,6 +641,21 @@ impl TrancheBuilder {
         self
     }
 
+    /// Set the explicit waterfall payment priority rank (`1` = most senior).
+    ///
+    /// Leaving `0` (the default) lets [`TrancheStructure::new`] assign distinct
+    /// ranks from seniority and input order; supplying a positive rank on every
+    /// tranche preserves authored pari-passu ranks through serialization.
+    ///
+    /// # Arguments
+    ///
+    /// * `priority` - Payment priority rank (`0` = derive automatically, `>= 1` = authored rank).
+    #[must_use]
+    pub fn payment_priority(mut self, priority: u32) -> Self {
+        self.payment_priority = priority;
+        self
+    }
+
     /// Build the tranche with validation.
     ///
     /// Attachment and detachment points may both be omitted, in which case
@@ -688,6 +705,7 @@ impl TrancheBuilder {
         }
         tranche.oc_trigger = self.oc_trigger;
         tranche.ic_trigger = self.ic_trigger;
+        tranche.payment_priority = self.payment_priority;
         if let Some(attributes) = self.attributes {
             tranche.attributes = attributes;
         }

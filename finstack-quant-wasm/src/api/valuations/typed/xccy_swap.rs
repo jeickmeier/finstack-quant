@@ -47,6 +47,9 @@ getters!(JsXccySwap, "XccySwap", |i| {
     /// Read the contract's notional exchange.
     /// @returns Whether and when principal is exchanged.
     notional_exchange as notionalExchange: "generated.valuations.XccySwap['notional_exchange']" => json(i.notional_exchange),
+    /// Read the optional authored MtM FX reset specification.
+    /// @returns Authored benchmark FX index, fixing/value/settlement lags, and spot-to-cash bridge lag, or `null` when unset.
+    mtm_reset_spec as mtmResetSpec: "NonNullable<generated.valuations.XccySwap['mtm_reset_spec']> | null" => json(i.mtm_reset_spec),
     /// Read the contract's reporting currency.
     /// @returns PV reporting currency (output currency of value/npv).
     reporting_currency as reportingCurrency: "string" => text(i.reporting_currency),
@@ -102,6 +105,11 @@ setters!(JsXccySwapBuilder, "XccySwapBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     notional_exchange as notionalExchange: "generated.valuations.XccySwap['notional_exchange']" => js_wire,
+    /// Set or clear the authored MtM FX reset specification.
+    /// @param value - `MtMFxResetSpec` plain object or JSON string (valid only with `mtm_resetting` notional exchange), or `null` to clear.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    mtm_reset_spec as mtmResetSpec: "NonNullable<generated.valuations.XccySwap['mtm_reset_spec']> | null" => opt_wire via mtm_reset_spec_opt,
     /// Set the contract's reporting currency.
     /// @param value - PV reporting currency (output currency of value/npv).
     /// @returns The active builder.

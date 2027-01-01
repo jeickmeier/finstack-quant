@@ -3714,6 +3714,14 @@
           "default": "pay_down_senior",
           "description": "What a failure does with the diverted interest."
         },
+        "cure_threshold": {
+          "description": "Optional cure threshold (hysteresis; Record 12 item 5): once in breach,\nthe test remains in breach until the ratio reaches at least\n`cure_threshold` (must satisfy `cure_threshold >= trigger_level`).\n`None` uses `trigger_level` for both entry and cure.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "divert_pct": {
           "description": "Cap on what a failure diverts, as a percent of the interest remaining\nat the test tier (`50.0` diverts at most half); `None` diverts up to\nthe cure amount.",
           "format": "double",
@@ -3725,6 +3733,10 @@
         "id": {
           "description": "Unique test identifier, reported in `WaterfallDistribution::coverage_tests`\n(`OC_<tranche>` / `IC_<tranche>` by convention).",
           "type": "string"
+        },
+        "in_breach": {
+          "description": "Opening breach state carried into the simulation for seasoned deals\n(Record 12 item 5). Defaults to `false`.",
+          "type": "boolean"
         },
         "kind": {
           "$ref": "#/$defs/CoverageTestType",
@@ -5699,8 +5711,33 @@
     },
     "EarlyAmortizationSpec": {
       "additionalProperties": false,
-      "description": "Early-amortization specification for revolving (master-trust) deals.\n\nWhile a deal's reinvestment/revolving period is active, principal is recycled\nand the investor (tranche) balances are held flat. If cumulative losses reach\n`max_cumulative_loss` or the trailing excess spread falls below\n`min_excess_spread_3m`, an early-amortization event is triggered: the\nrevolving period ends immediately and the deal begins paying principal down\n(amortizing) even before its scheduled revolving-period end.",
+      "description": "Early-amortization specification for revolving (master-trust) deals.\n\nWhile a deal's reinvestment/revolving period is active, principal is recycled\nand the investor (tranche) balances are held flat. If cumulative losses reach\n`max_cumulative_loss` or the trailing excess spread falls below\n`min_excess_spread_3m`, an early-amortization event is triggered: the\nrevolving period ends immediately and the deal begins paying principal down\n(amortizing) even before its scheduled revolving-period end.\n\nSeasoned deals can restore prior completed excess-spread history via\n`excess_spread_history`, or restore an already-latched early-amortization\nbreach via `early_amortization_date` and `early_amortization_reason`\n(Record 13 item 5).",
       "properties": {
+        "early_amortization_date": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateWire"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Opening breach date when early amortization already triggered prior to\nvaluation; latches permanent early amortization from the start of the\nsimulation and anchors any post-early-amortization term-out rules."
+        },
+        "early_amortization_reason": {
+          "description": "Opening breach reason recorded alongside `early_amortization_date`\n(for example `\"excess_spread_3m\"` or `\"cumulative_loss_threshold\"`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "excess_spread_history": {
+          "description": "Prior completed excess-spread observations, oldest first, carried into\nthe simulation to seed the trailing three-month window for seasoned\ndeals (Record 13 item 5).",
+          "items": {
+            "$ref": "#/$defs/ExcessSpreadObservation"
+          },
+          "type": "array"
+        },
         "max_cumulative_loss": {
           "description": "Cumulative-loss fraction (decimal, of the original pool balance) at or\nabove which the revolving period ends early and amortization begins.\n`None` disables the loss test.",
           "format": "double",
@@ -5710,7 +5747,7 @@
           ]
         },
         "min_excess_spread_3m": {
-          "description": "Annualized excess spread (decimal of the opening pool balance: pool\ninterest less debt coupons due, fees paid and net charge-offs) whose\nthree-period trailing average, once it falls below this floor, ends the\nrevolving period for good. `None` disables the excess-spread test.",
+          "description": "Annualized excess spread (decimal of the opening pool balance: pool\ninterest less debt coupons due, fees paid and net charge-offs) whose\nthree-month trailing average, once it falls below this floor, ends the\nrevolving period for good. `None` disables the excess-spread test.",
           "format": "double",
           "type": [
             "number",
@@ -5874,6 +5911,27 @@
         "seed",
         "stream",
         "work_budget"
+      ],
+      "type": "object"
+    },
+    "ExcessSpreadObservation": {
+      "additionalProperties": false,
+      "description": "Completed historical excess-spread observation for restoring a seasoned\ndeal's trailing three-month early-amortization window (Record 13 item 5).",
+      "properties": {
+        "annualized_rate": {
+          "description": "Realized annualized excess spread as a decimal fraction of the period's\nopening pool balance (e.g. `0.025` for 2.5%).",
+          "format": "double",
+          "type": "number"
+        },
+        "months": {
+          "description": "Completed calendar months covered by this observation (must be positive,\ne.g. `1.0` for a monthly period or `3.0` for a quarterly period).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "months",
+        "annualized_rate"
       ],
       "type": "object"
     },
@@ -7153,6 +7211,82 @@
       ],
       "type": "object"
     },
+    "LmmBermudanConfig": {
+      "additionalProperties": false,
+      "description": "Checked explicit configuration for LMM Bermudan pricing.\n\nCarries no implicit path, seed, basis, displacement, loading-profile, or\nin-sample defaults. Training and pricing base-group budgets are disjoint:\nPhilox training groups use `[0, train_groups)` and held-out pricing groups\nuse `[train_groups, train_groups + price_groups)`.",
+      "properties": {
+        "antithetic": {
+          "description": "Pair each base group as `(Z, -Z)` antithetic legs.",
+          "type": "boolean"
+        },
+        "basis_degree": {
+          "description": "Total-degree polynomial regression order (`0..=3`).",
+          "format": "uint",
+          "maximum": 3,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "displacement": {
+          "description": "Signed common displacement `d` for shifted-lognormal forwards.",
+          "format": "double",
+          "type": "number"
+        },
+        "loading_profile": {
+          "$ref": "#/$defs/LmmLoadingProfile",
+          "description": "Explicit versioned two-factor loading shape."
+        },
+        "min_steps_between_events": {
+          "description": "Minimum simulation intervals between consecutive critical dates.",
+          "format": "uint",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "oos_lsmc": {
+          "description": "Held-out out-of-sample policy evaluation (required `true`).",
+          "type": "boolean"
+        },
+        "price_groups": {
+          "description": "Disjoint held-out pricing base-group count (must lie in `2..=10_000_000`).",
+          "format": "uint",
+          "maximum": 10000000,
+          "minimum": 2,
+          "type": "integer"
+        },
+        "seed": {
+          "$ref": "#/$defs/SeedWire",
+          "description": "Exact Philox root seed serialized as a decimal string on the wire."
+        },
+        "train_groups": {
+          "description": "Disjoint training base-group count (must lie in `2..=10_000_000`).",
+          "format": "uint",
+          "maximum": 10000000,
+          "minimum": 2,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "displacement",
+        "loading_profile",
+        "train_groups",
+        "price_groups",
+        "seed",
+        "antithetic",
+        "min_steps_between_events",
+        "basis_degree",
+        "oos_lsmc"
+      ],
+      "type": "object"
+    },
+    "LmmLoadingProfile": {
+      "description": "Versioned constant two-factor loading profile for displaced LMM Bermudans.\n\nFor zero-based original period index `i` and original contractual period\ncount `m`, `LinearTwoFactorV1` sets `g_i = (1 - 0.4 * i / m, 0.4 * i / m)`\nand `lambda_i = base_vol * g_i`.",
+      "oneOf": [
+        {
+          "const": "linear_two_factor_v1",
+          "description": "Two-factor linear decay profile with slope parameter 0.4.",
+          "type": "string"
+        }
+      ]
+    },
     "LoanCall": {
       "additionalProperties": false,
       "description": "Borrower call option on term loan.\n\nRepresents the borrower's right to prepay the loan at a specified\nredemption price (typically at premium to par for early calls,\napproaching par near maturity).\n\n# Call Types\n\nThe `call_type` field determines how the call is exercised:\n- `Hard`: Standard call at `price_pct_of_par` on or after `date`\n- `Soft`: Premium call during protection period\n- `MakeWhole`: PV-based redemption at the reference curve plus spread\n\nFor `MakeWhole` calls, `price_pct_of_par` serves as the minimum\n(floor) redemption price. The actual price is the greater of\n`price_pct_of_par` and the make-whole amount.",
@@ -8088,6 +8222,17 @@
             "number",
             "null"
           ]
+        },
+        "lmm_bermudan": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LmmBermudanConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Explicit checked configuration for LMM/BGM Bermudan swaption pricing.\n\nSupplies authored displacement, loading profile, disjoint training and\nheld-out pricing base-group budgets, root Philox seed, discretization\nstep count, polynomial basis degree, and out-of-sample LSMC flag."
         },
         "mc_antithetic": {
           "description": "Optional antithetic-variates override for Monte Carlo pricing.\n\n`None` keeps the selected pricer's default. Structured equity pricers\ndefault to `true`; set `Some(false)` only for controlled diagnostics.",
@@ -9241,6 +9386,17 @@
           "default": null,
           "description": "Date on which the pool acquired the asset, if known."
         },
+        "advances": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Opening outstanding servicer advances carried into the simulation for a\nseasoned delinquent asset, in the asset's currency (Record 04 item 3).\n`None` initializes opening advances to zero."
+        },
         "amortization_term_months": {
           "description": "Amortization schedule length in months from origination\n(`acquisition_date`, else the deal closing) for level-pay assets, e.g.\n`360` for a 30-year schedule on a 10-year loan: the level payment is\nsized over `term − age` and the unamortized balance pays as a balloon\nat maturity. `None` amortizes fully by maturity. Ignored when\n`contractual_payment` is set.",
           "format": "uint32",
@@ -9249,6 +9405,28 @@
             "integer",
             "null"
           ]
+        },
+        "arrears_interest": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Opening accrued borrower interest arrears carried into the simulation\nfor a seasoned delinquent asset, in the asset's currency (Record 04 item 3).\n`None` initializes opening interest arrears to zero."
+        },
+        "arrears_principal": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Money"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Opening unpaid scheduled borrower principal arrears carried into the\nsimulation for a seasoned delinquent asset, in the asset's currency\n(Record 04 item 3). `None` initializes opening principal arrears to zero."
         },
         "asset_type": {
           "$ref": "#/$defs/AssetType",
@@ -10862,7 +11040,7 @@
     },
     "ReturnFloorSpec": {
       "additionalProperties": false,
-      "description": "Guaranteed minimum-return call protection on a bond or loan.\n\nAttaching this spec declares that on any early issuer-called or prepaid\nredemption within the protection window, the redemption price will be\nfloored so the investor's realized return meets the target. This is the\nstandard private-credit loan model (often called a \"prepayment premium\" or\n\"call protection\" in credit agreements). The floor is anchored at the issue\ndate and issue price `V0`. The spec is lowered into a concrete call schedule\ndeterministically or evaluated path by path by the rates-credit LSMC engine.\n\n**Call-protection only**: the floor applies to EARLY issuer redemptions\nwithin the [`ProtectionWindow`] and never at maturity. The held-to-maturity\npath is unfloored. [`finstack_quant_valuations_core::metrics::MetricId::MoicToWorst`] is the\nworst multiple of the issue price across all paths, the unfloored maturity path included.\nThe `xirr` metrics start from today's price, not from the issue price, so they do not\nmeasure this floor.\n\n# Mathematical Foundation\n\nLet:\n- `V0` = invested capital (issue price).\n- `t` = early-redemption date.\n- `cash_through(t)` = sum of positive cashflows received by the holder in\n  the half-open interval `(issue, t]` (coupons and amortization; excludes\n  the redemption itself).\n- `yf(a, b)` = year fraction from date `a` to date `b` under `Act/365F`.\n\n**MOIC floor** — minimum money-on-invested-capital multiple `m`:\n\n```text\ndirty_required(t) = m · V0 − cash_through(t)\n```\n\nThe clean redemption amount is `dirty_required(t) − accrued(t)`, floored by\nthe contractual clean call amount and par. The exercise engine adds\n`accrued(t)` exactly once, so the holder's total cash meets the target when\nthe return floor binds.\n\n**XIRR floor** — minimum annualized IRR `r`:\n\n```text\ndirty_required(t) = (1 + r)^yf(issue, t)\n                    · (V0 − Σ_{q ≤ t} coupon_q / (1 + r)^yf(issue, q))\n```\n\nThe day-count convention for `yf` defaults to `Act/365F`, matching\n[`finstack_quant_core::cashflow::xirr`] so the verification metrics\nreproduce the floor target exactly.\n\nFor both floors, accrued interest is subtracted before the clean redemption\nis clamped at par and divided by outstanding notional. Accrued is added once\nto the exercise proceeds by the pricing kernel.\n\n# Pricing behavior\n\n- Deterministic pricing produces a daily concrete call schedule.\n- Stochastic factors use pathwise cash and PIK state in the bond LSMC engine,\n  including term-reset and overnight floating coupons.\n- Contractual make-whole calls compose with the floor: every issuer exercise\n  amount is the greater of the return floor and that call's effective amount.\n- **`min_moic` / `min_xirr` shortcuts** set\n  [`ProtectionWindow::Full`] (prepayable across the bond's entire life).\n  Narrow the window via [`ReturnFloorSpec::window`] if a no-call period\n  applies.\n\n# Invariants\n\n- MOIC multiple must be positive (`> 0`).\n- XIRR rate must be finite and greater than `-1` (i.e., `-100%`).\n- A [`ProtectionWindow::Between`] window must have `start < end`.\n\n# References\n\n- **MOIC**: Standard private-equity and private-credit return metric.\n  MOIC = total distributions / invested capital. See e.g. Rosenbaum, J. &\n  Pearl, J. (2013). *Investment Banking: Valuation, Leveraged Buyouts, and\n  Mergers & Acquisitions* (2nd ed.). Wiley Finance. `docs/REFERENCES.md#rosenbaum-pearl-2020`\n- **XIRR / IRR**: Internal rate of return. See Brealey, R. A., Myers, S.\n  C. & Allen, F. (2023). *Principles of Corporate Finance* (14th ed.).\n  McGraw-Hill. Chapter 5 (\"Net Present Value and Other Investment Criteria\").\n- **Call-protection / prepayment premiums**: Standard private-credit\n  agreement term. LSTA (Loan Syndications and Trading Association).\n  *The Handbook of Loan Syndications and Trading* (2nd ed.). Chapter on\n  loan documentation and call protection.\n- **Act/365F day count**: ISDA 2006 Definitions, Section 4.16(f). `docs/REFERENCES.md#isda-2006-definitions`\n\n# Examples\n\n```rust\nuse finstack_quant_valuations_fixed_income::bond::{\n    ReturnFloorSpec, IssuePrice,\n};\nuse finstack_quant_core::types::Rate;\n\n// 1.20× MOIC floor at par, full protection window\nlet spec = ReturnFloorSpec::moic(1.20);\nassert!(spec.validate().is_ok());\n\n// 10% XIRR floor with 98 OID, validated\nlet spec = ReturnFloorSpec::xirr(Rate::from_percent(10.0).expect(\"valid rate fixture\"))\n    .issue_price(IssuePrice::PctOfPar(98.0));\nassert!(spec.validate().is_ok());\n```\n\nAttach to a bond using the fluent builder:\n\n```rust\nuse finstack_quant_valuations_fixed_income::bond::{\n    Bond, ReturnFloorSpec, ProtectionWindow,\n};\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::money::Money;\nuse finstack_quant_core::types::Rate;\nuse time::macros::date;\n\n// 5-year loan with 1.25× MOIC floor active after a 2-year no-call period.\nlet loan = Bond::fixed(\n    \"LOAN-001\",\n    Money::from((1_000_000_i64, Currency::USD)),\n    Rate::from_percent(10.0).expect(\"valid rate fixture\"),\n    date!(2025 - 01 - 01),\n    date!(2030 - 01 - 01),\n    finstack_quant_core::dates::StubKind::None,\n    \"USD-OIS\",\n)?\n.with_return_floor(\n    ReturnFloorSpec::moic(1.25)\n        .window(ProtectionWindow::From(date!(2027 - 01 - 01))),\n);\n# Ok::<(), Box<dyn std::error::Error>>(())\n```",
+      "description": "Guaranteed minimum-return call protection on a bond or loan.\n\nAttaching this spec declares that on any early issuer-called or prepaid\nredemption within the protection window, the redemption price will be\nfloored so the investor's realized return meets the target. This is the\nstandard private-credit loan model (often called a \"prepayment premium\" or\n\"call protection\" in credit agreements). The floor is anchored at the issue\ndate and issue price `V0`. The spec is lowered into a concrete call schedule\ndeterministically or evaluated path by path by the rates-credit LSMC engine.\n\n**Call-protection only**: the floor applies to EARLY issuer redemptions\nwithin the [`ProtectionWindow`] and never at maturity. The held-to-maturity\npath is unfloored. [`finstack_quant_valuations_core::metrics::MetricId::MoicToWorst`] is the\nworst multiple of the issue price across all paths, the unfloored maturity path included.\nThe `xirr` metrics start from today's price, not from the issue price, so they do not\nmeasure this floor.\n\n# Mathematical Foundation\n\nLet:\n- `V0` = invested capital (issue price).\n- `t` = early-redemption date.\n- `cash_through(t)` = sum of positive cashflows received by the holder in\n  the half-open interval `(issue, t]` (coupons and amortization; excludes\n  the redemption itself).\n- `yf(a, b)` = year fraction from date `a` to date `b` under `Act/365F`.\n\n**MOIC floor** — minimum money-on-invested-capital multiple `m`:\n\n```text\ndirty_required(t) = m · V0 − cash_through(t)\n```\n\nThe clean redemption amount is `dirty_required(t) − accrued(t)`, floored by\nthe contractual clean call amount and par. The exercise engine adds\n`accrued(t)` exactly once, so the holder's total cash meets the target when\nthe return floor binds.\n\n**XIRR floor** — minimum annualized IRR `r`:\n\n```text\ndirty_required(t) = (1 + r)^yf(issue, t)\n                    · (V0 − Σ_{q ≤ t} coupon_q / (1 + r)^yf(issue, q))\n```\n\nThe day-count convention for `yf` defaults to `Act/365F`, matching\n[`finstack_quant_core::cashflow::xirr`] so the verification metrics\nreproduce the floor target exactly.\n\nFor both floors, accrued interest is subtracted before the clean redemption\nis clamped at par and divided by outstanding notional. Accrued is added once\nto the exercise proceeds by the pricing kernel.\n\n# Pricing behavior\n\n- Deterministic pricing produces a daily concrete call schedule.\n- Stochastic factors use pathwise cash and PIK state in the bond LSMC engine,\n  including term-reset and overnight floating coupons.\n- Contractual make-whole calls compose with the floor: every issuer exercise\n  amount is the greater of the return floor and that call's effective amount.\n- **`min_moic` / `min_xirr` shortcuts** set\n  [`ProtectionWindow::Full`] (prepayable across the bond's entire life).\n  Narrow the window via [`ReturnFloorSpec::window`] if a no-call period\n  applies.\n\n# Invariants\n\n- MOIC multiple must be positive (`> 0`).\n- XIRR rate must be finite and greater than `-1` (i.e., `-100%`).\n- A [`ProtectionWindow::Between`] window must have `start < end`.\n\n# References\n\n- **MOIC**: Standard private-equity and private-credit return metric.\n  MOIC = total distributions / invested capital. See e.g. Rosenbaum, J. &\n  Pearl, J. (2013). *Investment Banking: Valuation, Leveraged Buyouts, and\n  Mergers & Acquisitions* (2nd ed.). Wiley Finance. `docs/REFERENCES.md#rosenbaum-pearl-2020`\n- **XIRR / IRR**: Internal rate of return. See Brealey, R. A., Myers, S.\n  C. & Allen, F. (2023). *Principles of Corporate Finance* (14th ed.).\n  McGraw-Hill. Chapter 5 (\"Net Present Value and Other Investment Criteria\").\n- **Call-protection / prepayment premiums**: Standard private-credit\n  agreement term. LSTA (Loan Syndications and Trading Association).\n  *The Handbook of Loan Syndications and Trading* (2nd ed.). Chapter on\n  loan documentation and call protection.\n- **Act/365F day count**: ISDA 2006 Definitions, Section 4.16(f). `docs/REFERENCES.md#isda-2006-definitions`\n\n# Examples\n\n```rust\nuse finstack_quant_valuations_fixed_income::bond::{\n    ReturnFloorSpec, IssuePrice,\n};\nuse finstack_quant_core::types::Rate;\n\n// 1.20× MOIC floor at par, full protection window\nlet spec = ReturnFloorSpec::moic(1.20);\nassert!(spec.validate().is_ok());\n\n// 10% XIRR floor with 98 OID, validated\nlet spec = ReturnFloorSpec::xirr(Rate::from_percent(10.0).expect(\"valid rate fixture\"))\n    .issue_price(IssuePrice::PctOfPar(98.0));\nassert!(spec.validate().is_ok());\n```\n\nAttach to a bond using the fluent builder:\n\n```rust\nuse finstack_quant_valuations_fixed_income::bond::{\n    Bond, CashflowSpec, ProtectionWindow, ReturnFloorSpec,\n};\nuse finstack_quant_core::currency::Currency;\nuse finstack_quant_core::dates::{DayCount, Tenor};\nuse finstack_quant_core::math::Compounding;\nuse finstack_quant_core::money::Money;\nuse time::macros::date;\n\n// 5-year loan with 1.25× MOIC floor active after a 2-year no-call period.\nlet loan = Bond::builder()\n    .id(\"LOAN-001\".into())\n    .notional(Money::from((1_000_000_i64, Currency::USD)))\n    .issue_date(date!(2025 - 01 - 01))\n    .maturity(date!(2030 - 01 - 01))\n    .cashflow_spec(CashflowSpec::fixed(0.10, Tenor::semi_annual(), DayCount::Thirty360)?)\n    .quote_compounding(Compounding::SEMI_ANNUAL)\n    .discount_curve_id(\"USD-OIS\".into())\n    .build()?\n    .with_return_floor(\n        ReturnFloorSpec::moic(1.25)\n            .window(ProtectionWindow::From(date!(2027 - 01 - 01))),\n    );\n# Ok::<(), Box<dyn std::error::Error>>(())\n```",
       "properties": {
         "issue_price": {
           "$ref": "#/$defs/IssuePrice",
@@ -11053,7 +11231,7 @@
             }
           ],
           "default": null,
-          "description": "Effective-interest-rate reporting switch for the `oid_eir_rate` and\n`effective_interest_adjustment` metrics. `None` (the default) excludes fees,\nmatching `Some(OidEirSpec::default())` where `include_fees` is `false`."
+          "description": "Effective-interest-rate reporting switch for the `oid_eir_rate` and\n`effective_interest_adjustment` metrics. `None` (the default) excludes fees,\nmatching `Some(OidEirSpec::default())` where `integral_fees` is empty."
         },
         "overadvance_policy": {
           "$ref": "#/$defs/OveradvancePolicy",
@@ -13250,6 +13428,12 @@
           "$ref": "#/$defs/Money",
           "description": "Size and balances"
         },
+        "payment_priority": {
+          "description": "Payment priority (1 = most senior, paid first).\n\nOptional wire field: `0` means unassigned (omitted on serialization) and\n[`TrancheStructure::new`] ranks every tranche by structural seniority,\ninput order breaking ties. Positive values are persisted on the wire so\npari-passu structures sharing equal `payment_priority` round-trip\ncleanly through JSON (Record 02 item 6).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
         "pik_enabled": {
           "default": false,
           "description": "Whether interest shortfalls capitalize into tranche balance (PIK accretion).\n\nWhen `true`, unpaid interest is added to the outstanding tranche balance\nand accrues interest in subsequent periods (payment-in-kind).\nWhen `false` (default for debt tranches), shortfalls are tracked but do\nNOT increase the balance, matching standard CLO/ABS indenture treatment\nwhere shortfalls are paid from future interest collections.",
@@ -13959,6 +14143,7 @@
                     "amount": "100000000",
                     "currency": "USD"
                   },
+                  "payment_priority": 1,
                   "pik_enabled": false,
                   "rating": null,
                   "seniority": "senior"

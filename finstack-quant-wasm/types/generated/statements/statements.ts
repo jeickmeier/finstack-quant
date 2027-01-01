@@ -169,6 +169,8 @@ export type {
   LetterOfCreditSpec,
   LevelPaymentResetPolicy,
   LeverageHazardMap,
+  LmmBermudanConfig,
+  LmmLoadingProfile,
   LoanCall,
   LoanCallSchedule,
   LoanCallType,

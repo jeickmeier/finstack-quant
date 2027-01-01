@@ -311,6 +311,10 @@ test('AssetBackedFacility exposes undrawn, revolving end, projection and IRR', (
   assert.equal(facility.effectiveRevolvingEnd, '2026-01-15');
   const projection = facility.project(FLAT_USD_MARKET, '2024-01-15');
   assert.equal(projection.commitment_fees.length, 8);
+  // Offline 60-digit Decimal XIRR (ACT/365F) on the non-reinvesting quarterly
+  // facility schedule (70M drawn, 80M commitment, 6% fixed ACT/360, 50bp
+  // undrawn fee through 2026-01-15, 20% CPR / 2% CDR / 60% 12m recovery lag,
+  // 24m term-out par liquidation on NYSE-adjusted 2028-01-18): 0.06412482229625.
   close(facility.facilityIrr(FLAT_USD_MARKET, '2024-01-15'), 0.06412482229620677, 1e-12, 'IRR');
   const dealJson = facility.synthesizedDealJson();
   const deal = JSON.parse(dealJson);

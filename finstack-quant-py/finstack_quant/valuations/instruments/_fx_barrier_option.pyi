@@ -11,15 +11,17 @@ from finstack_quant.core.currency import Currency
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import (
-    FxSpotBasis,
     AtHitPayment,
     BarrierType,
     FxBarrierObservation,
+    FxSpotBasis,
     InstrumentPricingOverrides,
     Monitoring,
     OptionType,
+    PaymentDisposition,
     PayoutTiming,
     ScenarioPricingOverrides,
+    SettlementType,
 )
 
 class FxBarrierOption(_FactoryOnly):
@@ -622,6 +624,53 @@ class FxBarrierOption(_FactoryOnly):
         """
         ...
 
+    @property
+    def settlement_type(self) -> str:
+        """Read the settlement method for an active exercised barrier option.
+
+        Returns
+        -------
+        str
+            ``"cash"`` or ``"physical"`` settlement convention.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def observed_fixing(self) -> float | None:
+        """Read the authorized expiry FX fixing rate.
+
+        Returns
+        -------
+        float | None
+            Positive quote-per-base expiry fixing establishing an active
+            option's earned payoff, or ``None`` prior to expiry fixing.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def payment_status(self) -> str | None:
+        """Read the settlement disposition for deferred rebate or earned option delivery.
+
+        Returns
+        -------
+        str | None
+            ``"pending"`` when payment is due and unpaid, ``"discharged"`` once
+            settled, or ``None`` before payment date.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
 class FxBarrierOptionBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
@@ -1197,5 +1246,69 @@ class FxBarrierOptionBuilder(_FactoryOnly):
         ------
         ValueError
             If the date cannot be parsed or the builder has been consumed.
+        """
+        ...
+
+    def settlement_type(self, value: SettlementType) -> FxBarrierOptionBuilder:
+        """Set the settlement method for an active exercised barrier option.
+
+        Parameters
+        ----------
+        value : SettlementType
+            Settlement convention wire label: ``"cash"`` or ``"physical"``.
+
+        Returns
+        -------
+        FxBarrierOptionBuilder
+            The same builder carrying the updated settlement method.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` is not a recognized settlement type or the builder has
+            been consumed.
+        """
+        ...
+
+    def observed_fixing(self, value: float | None) -> FxBarrierOptionBuilder:
+        """Set the authorized expiry FX fixing rate.
+
+        Parameters
+        ----------
+        value : float | None
+            Positive quote-per-base expiry fixing establishing an active
+            option's earned payoff, or ``None`` to clear it.
+
+        Returns
+        -------
+        FxBarrierOptionBuilder
+            The same builder carrying the updated expiry fixing.
+
+        Raises
+        ------
+        ValueError
+            If the builder has already been consumed.
+        """
+        ...
+
+    def payment_status(self, value: PaymentDisposition | None) -> FxBarrierOptionBuilder:
+        """Set the settlement disposition for deferred rebate or earned delivery.
+
+        Parameters
+        ----------
+        value : PaymentDisposition | None
+            ``"pending"`` when payment is due and unpaid, ``"discharged"`` once
+            settled, or ``None`` before payment date.
+
+        Returns
+        -------
+        FxBarrierOptionBuilder
+            The same builder carrying the updated payment disposition.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` is not a recognized disposition label or the builder
+            has been consumed.
         """
         ...

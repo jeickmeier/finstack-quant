@@ -9,7 +9,11 @@ from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import DayCount
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import (
+    CommoditySpreadObservedFixing,
+    InstrumentPricingOverrides,
+    ScenarioPricingOverrides,
+)
 
 class CommoditySpreadOption(_FactoryOnly):
     """Option on the price difference between two commodities.
@@ -474,6 +478,90 @@ class CommoditySpreadOption(_FactoryOnly):
         """
         ...
 
+    @property
+    def payment_date(self) -> date | None:
+        """Read the optional explicit cash settlement payment date.
+
+        Returns
+        -------
+        date | None
+            Explicit payment date on or after ``expiry``, or ``None`` when
+            settlement occurs on ``expiry``.
+
+        Raises
+        ------
+        ValueError
+            If the stored date cannot be represented as a Python ``date``.
+        """
+        ...
+
+    @property
+    def observed_fixing(self) -> dict[str, Any] | None:
+        """Read the authorized expiry fixing pair locking the cash claim.
+
+        Returns
+        -------
+        dict[str, Any] | None
+            Serialized ``CommoditySpreadObservedFixing`` mapping (``date``,
+            ``leg1_price``, ``leg2_price`` in each leg's native price units),
+            or ``None`` when omitted.
+
+        Raises
+        ------
+        ValueError
+            If the stored fixing cannot be serialized.
+        """
+        ...
+
+    @property
+    def payment_status(self) -> str | None:
+        """Read the recorded disposition of the fixed cash settlement claim.
+
+        Returns
+        -------
+        str | None
+            ``"pending"`` or ``"discharged"`` once payment is due, or ``None``
+            before the payment date.
+
+        Raises
+        ------
+        ValueError
+            If the stored disposition cannot be rendered as a wire label.
+        """
+        ...
+
+    @property
+    def leg1_conversion(self) -> float:
+        """Read the unit-conversion and leg-ratio multiplier for leg 1 prices.
+
+        Returns
+        -------
+        float
+            Positive finite multiplier converting leg 1's native price quote
+            into common spread price units (default ``1.0``).
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def leg2_conversion(self) -> float:
+        """Read the unit-conversion and leg-ratio multiplier for leg 2 prices.
+
+        Returns
+        -------
+        float
+            Positive finite multiplier converting leg 2's native price quote
+            into common spread price units (default ``1.0``).
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
 class CommoditySpreadOptionBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
@@ -870,5 +958,114 @@ class CommoditySpreadOptionBuilder(_FactoryOnly):
         ------
         ValueError
             If the value cannot be parsed or the builder has been consumed.
+        """
+        ...
+
+    def payment_date(self, value: date | str | None) -> CommoditySpreadOptionBuilder:
+        """Set the optional explicit cash settlement payment date.
+
+        Parameters
+        ----------
+        value : date | str | None
+            Date or ISO-8601 string on or after ``expiry``, or ``None`` to
+            settle on ``expiry``.
+
+        Returns
+        -------
+        CommoditySpreadOptionBuilder
+            The same builder for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the date string is malformed or the builder has been consumed.
+        TypeError
+            If ``value`` is not a date-like object, string, or ``None``.
+        """
+        ...
+
+    def observed_fixing(self, value: CommoditySpreadObservedFixing | None) -> CommoditySpreadOptionBuilder:
+        """Set the authorized expiry fixing pair locking the cash claim.
+
+        Parameters
+        ----------
+        value : CommoditySpreadObservedFixing | None
+            ``CommoditySpreadObservedFixing`` mapping with ``date``,
+            ``leg1_price``, and ``leg2_price`` in each leg's native price
+            units, or ``None`` to clear it.
+
+        Returns
+        -------
+        CommoditySpreadOptionBuilder
+            The same builder for chaining.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` does not match ``CommoditySpreadObservedFixing`` or
+            the builder has been consumed.
+        """
+        ...
+
+    def payment_status(self, value: str | None) -> CommoditySpreadOptionBuilder:
+        """Set the recorded disposition of the fixed cash settlement claim.
+
+        Parameters
+        ----------
+        value : str | None
+            ``"pending"`` for an unsettled due claim, ``"discharged"`` for a
+            settled claim, or ``None`` before the payment date.
+
+        Returns
+        -------
+        CommoditySpreadOptionBuilder
+            The same builder for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the status label is unrecognized or the builder has been consumed.
+        """
+        ...
+
+    def leg1_conversion(self, value: float) -> CommoditySpreadOptionBuilder:
+        """Set the unit-conversion and leg-ratio multiplier for leg 1 prices.
+
+        Parameters
+        ----------
+        value : float
+            Positive finite multiplier converting leg 1's native price quote
+            into common spread price units.
+
+        Returns
+        -------
+        CommoditySpreadOptionBuilder
+            The same builder for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the builder has been consumed.
+        """
+        ...
+
+    def leg2_conversion(self, value: float) -> CommoditySpreadOptionBuilder:
+        """Set the unit-conversion and leg-ratio multiplier for leg 2 prices.
+
+        Parameters
+        ----------
+        value : float
+            Positive finite multiplier converting leg 2's native price quote
+            into common spread price units.
+
+        Returns
+        -------
+        CommoditySpreadOptionBuilder
+            The same builder for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the builder has been consumed.
         """
         ...

@@ -3281,8 +3281,10 @@
   "CoverageTestDiagnostic": ["cushion", "passing", "ratio", "test_id", "trigger_level"],
   "CoverageTestSpec": [
     "action",
+    "cure_threshold",
     "divert_pct",
     "id",
+    "in_breach",
     "kind",
     "placement",
     "tranche_id",
@@ -4424,7 +4426,13 @@
     "rc",
     "unmargined_cap"
   ],
-  "EarlyAmortizationSpec": ["max_cumulative_loss", "min_excess_spread_3m"],
+  "EarlyAmortizationSpec": [
+    "early_amortization_date",
+    "early_amortization_reason",
+    "excess_spread_history",
+    "max_cumulative_loss",
+    "min_excess_spread_3m"
+  ],
   "EcfStepDownSpec": ["metric", "pre_sweep_leverage", "tiers"],
   "EcfSweepSpec": [
     "cash_measure",
@@ -4882,6 +4890,7 @@
     "portfolio_total_return",
     "positions"
   ],
+  "ExcessSpreadObservation": ["annualized_rate", "months"],
   "ExcessSpreadSpec": ["target_balance", "trap_loss_decimal"],
   "ExchangeOffer": [
     "equity_pv",
@@ -5446,6 +5455,7 @@
   "FittedExpiryExtrapolation": [],
   "FittedSlice": ["expiry", "iterations", "max_abs_quote_error", "parameters"],
   "FittedSliceParameters": [],
+  "FixedCompoundingBasis": [],
   "FixedCouponSpec": ["coupon_type", "rate", "schedule"],
   "FixedLegSpec": [
     "business_day_convention",
@@ -7068,6 +7078,7 @@
     "calendar_id",
     "day_count",
     "discount_curve_id",
+    "fixed_compounding_basis",
     "fixed_rate",
     "id",
     "inflation_index_id",
@@ -7799,6 +7810,18 @@
   "LmeStep": ["kind"],
   "LmeTerms": ["lme_type"],
   "LmeType": [],
+  "LmmBermudanConfig": [
+    "antithetic",
+    "basis_degree",
+    "displacement",
+    "loading_profile",
+    "min_steps_between_events",
+    "oos_lsmc",
+    "price_groups",
+    "seed",
+    "train_groups"
+  ],
+  "LmmLoadingProfile": [],
   "LmmParams": [
     "accrual_factors",
     "displacements",
@@ -8553,6 +8576,7 @@
     "hw1f_training_groups",
     "lattice_method",
     "lmm_base_vol",
+    "lmm_bermudan",
     "mc_antithetic",
     "mc_paths",
     "mc_seed_scenario",
@@ -8735,6 +8759,14 @@
   ],
   "MonthlyRelease": ["available", "id", "month", "name", "period", "value"],
   "MoveUnit": [],
+  "MtMFxResetSpec": [
+    "fixing_calendar_id",
+    "fixing_lag_days",
+    "fx_index_id",
+    "fx_value_lag_days",
+    "payment_lag_days",
+    "spot_value_lag_days"
+  ],
   "MultiFactorResult": [
     "adjusted_r_squared",
     "alpha",
@@ -9815,7 +9847,10 @@
   ],
   "PoolAsset": [
     "acquisition_date",
+    "advances",
     "amortization_term_months",
+    "arrears_interest",
+    "arrears_principal",
     "asset_type",
     "balance",
     "balloon",
@@ -12284,6 +12319,7 @@
     "draws_from_principal",
     "draws_from_reserve",
     "early_amortization_date",
+    "early_amortization_reason",
     "first_breaches",
     "periods",
     "reserve_balance_path",
@@ -13393,6 +13429,7 @@
     "non_deferrable",
     "oc_trigger",
     "original_balance",
+    "payment_priority",
     "pik_enabled",
     "rating",
     "seniority"
@@ -14429,6 +14466,7 @@
     "leg1",
     "leg2",
     "metric_pricing_overrides",
+    "mtm_reset_spec",
     "notional_exchange",
     "reporting_currency",
     "scenario_pricing_overrides"

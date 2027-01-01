@@ -164,6 +164,7 @@ py_builder_setters!(
         } => |b| b.day_count(day_count);
         current_balance(value: PyRef<'_, PyMoney>) => |b| b.current_balance(value.inner);
         deferred_interest(value: PyRef<'_, PyMoney>) => |b| b.deferred_interest(value.inner);
+        payment_priority(value: u32) => |b| b.payment_priority(value);
         pik_enabled(value: bool) => |b| b.pik_enabled(value);
         non_deferrable(value: bool) => |b| b.non_deferrable(value);
         rating(value: &str) {

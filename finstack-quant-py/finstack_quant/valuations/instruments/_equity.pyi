@@ -1117,7 +1117,7 @@ class EquityOptionBuilder(_FactoryOnly):
         Parameters
         ----------
         value : list[dict[str, Any]]
-            Canonical ``DividendEvent`` dicts in strictly increasing ex-date order. Cash is paid on the ex-date. European Black uses escrowed spot; American and Bermudan tree pricing evolves the escrowed stock component while restoring remaining dividend value at each exercise node.
+            Canonical ``DividendEvent`` dicts (``event_id``, ``ex_date``, ``pay_date``, ``amount``) in strictly increasing ex-date order; mutually exclusive with continuous ``div_yield_id``. Cash dividends are discounted from ``pay_date``. European Black uses escrowed spot; American and Bermudan tree pricing evolves the escrowed stock component while restoring remaining dividend value at each exercise node.
 
         Returns
         -------

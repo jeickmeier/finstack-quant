@@ -3628,32 +3628,6 @@ class DynamicRecoverySpecDict(TypedDict):
     Recovery model governing the notional-to-recovery mapping.
     """
 
-class EarlyAmortizationSpec(TypedDict):
-    """
-    Early-amortization specification for revolving (master-trust) deals.
-
-    While a deal's reinvestment/revolving period is active, principal is recycled
-    and the investor (tranche) balances are held flat. If cumulative losses reach
-    `max_cumulative_loss` or the trailing excess spread falls below
-    `min_excess_spread_3m`, an early-amortization event is triggered: the
-    revolving period ends immediately and the deal begins paying principal down
-    (amortizing) even before its scheduled revolving-period end.
-    """
-
-    max_cumulative_loss: NotRequired[float | None]
-    """
-    Cumulative-loss fraction (decimal, of the original pool balance) at or
-    above which the revolving period ends early and amortization begins.
-    `None` disables the loss test.
-    """
-    min_excess_spread_3m: NotRequired[float | None]
-    """
-    Annualized excess spread (decimal of the opening pool balance: pool
-    interest less debt coupons due, fees paid and net charge-offs) whose
-    three-period trailing average, once it falls below this floor, ends the
-    revolving period for good. `None` disables the excess-spread test.
-    """
-
 class EcfSweepTier(TypedDict):
     """
     One threshold rung of an excess-cash-flow step-down schedule.
@@ -3926,6 +3900,23 @@ class EvalWarningGappedSample(TypedDict):
     """
 
     gapped_sample: GappedSample
+
+class ExcessSpreadObservation(TypedDict):
+    """
+    Completed historical excess-spread observation for restoring a seasoned
+    deal's trailing three-month early-amortization window (Record 13 item 5).
+    """
+
+    annualized_rate: float
+    """
+    Realized annualized excess spread as a decimal fraction of the period's
+    opening pool balance (e.g. `0.025` for 2.5%).
+    """
+    months: float
+    """
+    Completed calendar months covered by this observation (must be positive,
+    e.g. `1.0` for a monthly period or `3.0` for a quarterly period).
+    """
 
 ExecutionPolicy: TypeAlias = Literal["parallel", "serial"]
 """
@@ -4257,6 +4248,15 @@ class FitQuality(TypedDict):
     Root mean square of the applied through-origin peel residual
     `y − β x` in basis points of spread move.
     """
+
+FixedCompoundingBasis: TypeAlias = Literal["day_count", "annual_grid_short_front"]
+"""
+Fixed-leg compounding exponent basis for zero-coupon inflation swaps (Rec 13 Cl. 5).
+
+Keeps generic [`DayCount::OneOne`] as a single contractual unit (`1.0`) and
+exposes the product-owned annual backward-rolled grid with short-front stub
+prorating as an explicit election.
+"""
 
 FlatCarryPolicy: TypeAlias = Literal["exact_constant", "terminal_matched_proxy"]
 """
@@ -5815,6 +5815,15 @@ ListedFutureSettlement: TypeAlias = ListedFutureSettlementCash | ListedFutureSet
 Final settlement mode for a listed future.
 """
 
+LmmLoadingProfile: TypeAlias = Literal["linear_two_factor_v1"]
+"""
+Versioned constant two-factor loading profile for displaced LMM Bermudans.
+
+For zero-based original period index `i` and original contractual period
+count `m`, `LinearTwoFactorV1` sets `g_i = (1 - 0.4 * i / m, 0.4 * i / m)`
+and `lambda_i = base_vol * g_i`.
+"""
+
 LoadPhase: TypeAlias = Literal["parse", "version", "structure", "semantic", "hash", "build"]
 """
 Stage of persisted artifact loading that produced a diagnostic.
@@ -6800,6 +6809,48 @@ MoveUnit: TypeAlias = Literal["basis_point", "vol_point", "percent", "price_unit
 Unit of a [`SensitivityStep`] market move; the sensitivity is a currency
 amount per one such unit.
 """
+
+class MtMFxResetSpec(TypedDict):
+    """
+    Authored FX reset terms for an MtM-resetting cross-currency swap (Rec 16 Cl. 4–5).
+
+    Separates the FX benchmark fixing identity, fixing lag, FX reference value
+    lag, principal rebalancing settlement lag, and spot-to-cash bridge lag so
+    historical lookup, CIP projection, and rebalancing payment dates are never
+    collapsed onto a single schedule date or implicit pair string.
+    """
+
+    fixing_calendar_id: NotRequired[Id | None]
+    """
+    Optional holiday calendar used for FX fixing and value-date lags;
+    defaults to the resetting leg's resolved calendar when omitted.
+    """
+    fixing_lag_days: int
+    """
+    Non-negative business-day lag before each period's notional effective
+    date on which the FX fixing is observed (e.g. `2` for T-2 fixing).
+    """
+    fx_index_id: Id
+    """
+    Authored FX benchmark index identifier (e.g. `"WMR-EURUSD"`).
+    Fixing observations are resolved from `FIXING:{fx_index_id}`.
+    """
+    fx_value_lag_days: int
+    """
+    Non-negative business-day lag from the FX fixing date to the FX
+    reference value date `L` at which the CIP forward `X_L` is formed.
+    """
+    payment_lag_days: int
+    """
+    Non-negative business-day lag from the notional effective date to the
+    rebalancing principal exchange settlement date.
+    """
+    spot_value_lag_days: NotRequired[int]
+    """
+    Non-negative business-day lag from `as_of` to the spot FX quote value
+    date `P` used to bridge spot FX `S_P` to valuation-date cash FX
+    `X_V = S_P * D_C(as_of, P) / D_R(as_of, P)`.
+    """
 
 NdfFixingSource: TypeAlias = Literal[
     "pboc",
@@ -15992,6 +16043,13 @@ class CoverageTestSpec(TypedDict):
     """
     What a failure does with the diverted interest.
     """
+    cure_threshold: NotRequired[float | None]
+    """
+    Optional cure threshold (hysteresis; Record 12 item 5): once in breach,
+    the test remains in breach until the ratio reaches at least
+    `cure_threshold` (must satisfy `cure_threshold >= trigger_level`).
+    `None` uses `trigger_level` for both entry and cure.
+    """
     divert_pct: NotRequired[float | None]
     """
     Cap on what a failure diverts, as a percent of the interest remaining
@@ -16002,6 +16060,11 @@ class CoverageTestSpec(TypedDict):
     """
     Unique test identifier, reported in `WaterfallDistribution::coverage_tests`
     (`OC_<tranche>` / `IC_<tranche>` by convention).
+    """
+    in_breach: NotRequired[bool]
+    """
+    Opening breach state carried into the simulation for seasoned deals
+    (Record 12 item 5). Defaults to `false`.
     """
     kind: CoverageTestType
     """
@@ -16903,6 +16966,54 @@ class DrcPositionDict(TypedDict):
     seniority: DrcSeniority
     """
     Seniority for LGD determination.
+    """
+
+class EarlyAmortizationSpec(TypedDict):
+    """
+    Early-amortization specification for revolving (master-trust) deals.
+
+    While a deal's reinvestment/revolving period is active, principal is recycled
+    and the investor (tranche) balances are held flat. If cumulative losses reach
+    `max_cumulative_loss` or the trailing excess spread falls below
+    `min_excess_spread_3m`, an early-amortization event is triggered: the
+    revolving period ends immediately and the deal begins paying principal down
+    (amortizing) even before its scheduled revolving-period end.
+
+    Seasoned deals can restore prior completed excess-spread history via
+    `excess_spread_history`, or restore an already-latched early-amortization
+    breach via `early_amortization_date` and `early_amortization_reason`
+    (Record 13 item 5).
+    """
+
+    early_amortization_date: NotRequired[DateWire | None]
+    """
+    Opening breach date when early amortization already triggered prior to
+    valuation; latches permanent early amortization from the start of the
+    simulation and anchors any post-early-amortization term-out rules.
+    """
+    early_amortization_reason: NotRequired[str | None]
+    """
+    Opening breach reason recorded alongside `early_amortization_date`
+    (for example `"excess_spread_3m"` or `"cumulative_loss_threshold"`).
+    """
+    excess_spread_history: NotRequired[list[ExcessSpreadObservation]]
+    """
+    Prior completed excess-spread observations, oldest first, carried into
+    the simulation to seed the trailing three-month window for seasoned
+    deals (Record 13 item 5).
+    """
+    max_cumulative_loss: NotRequired[float | None]
+    """
+    Cumulative-loss fraction (decimal, of the original pool balance) at or
+    above which the revolving period ends early and amortization begins.
+    `None` disables the loss test.
+    """
+    min_excess_spread_3m: NotRequired[float | None]
+    """
+    Annualized excess spread (decimal of the opening pool balance: pool
+    interest less debt coupons due, fees paid and net charge-offs) whose
+    three-month trailing average, once it falls below this floor, ends the
+    revolving period for good. `None` disables the excess-spread test.
     """
 
 class EcfStepDownSpec(TypedDict):
@@ -18717,6 +18828,53 @@ class ListedFutureTermsDict(TypedDict):
     Optional official final settlement price, in price points.
     """
 
+class LmmBermudanConfig(TypedDict):
+    """
+    Checked explicit configuration for LMM Bermudan pricing.
+
+    Carries no implicit path, seed, basis, displacement, loading-profile, or
+    in-sample defaults. Training and pricing base-group budgets are disjoint:
+    Philox training groups use `[0, train_groups)` and held-out pricing groups
+    use `[train_groups, train_groups + price_groups)`.
+    """
+
+    antithetic: bool
+    """
+    Pair each base group as `(Z, -Z)` antithetic legs.
+    """
+    basis_degree: int
+    """
+    Total-degree polynomial regression order (`0..=3`).
+    """
+    displacement: float
+    """
+    Signed common displacement `d` for shifted-lognormal forwards.
+    """
+    loading_profile: LmmLoadingProfile
+    """
+    Explicit versioned two-factor loading shape.
+    """
+    min_steps_between_events: int
+    """
+    Minimum simulation intervals between consecutive critical dates.
+    """
+    oos_lsmc: bool
+    """
+    Held-out out-of-sample policy evaluation (required `true`).
+    """
+    price_groups: int
+    """
+    Disjoint held-out pricing base-group count (must lie in `2..=10_000_000`).
+    """
+    seed: SeedWire
+    """
+    Exact Philox root seed serialized as a decimal string on the wire.
+    """
+    train_groups: int
+    """
+    Disjoint training base-group count (must lie in `2..=10_000_000`).
+    """
+
 class LoanCallTypeMakeWhole(TypedDict):
     """
     Make-whole call: borrower pays PV of remaining cashflows at the
@@ -19286,6 +19444,14 @@ class ModelConfig(TypedDict):
     This is the positive annualized decimal scale applied to the Bermudan
     LMM loading shape. Obtain it from the top-level calibration helper;
     pricing never reads or fits a volatility surface.
+    """
+    lmm_bermudan: NotRequired[LmmBermudanConfig | None]
+    """
+    Explicit checked configuration for LMM/BGM Bermudan swaption pricing.
+
+    Supplies authored displacement, loading profile, disjoint training and
+    held-out pricing base-group budgets, root Philox seed, discretization
+    step count, polynomial basis degree, and out-of-sample LSMC flag.
     """
     mc_antithetic: NotRequired[bool | None]
     """
@@ -19887,6 +20053,12 @@ class PoolAssetDict(TypedDict):
     """
     Date on which the pool acquired the asset, if known.
     """
+    advances: NotRequired[Money | None]
+    """
+    Opening outstanding servicer advances carried into the simulation for a
+    seasoned delinquent asset, in the asset's currency (Record 04 item 3).
+    `None` initializes opening advances to zero.
+    """
     amortization_term_months: NotRequired[int | None]
     """
     Amortization schedule length in months from origination
@@ -19895,6 +20067,18 @@ class PoolAssetDict(TypedDict):
     sized over `term − age` and the unamortized balance pays as a balloon
     at maturity. `None` amortizes fully by maturity. Ignored when
     `contractual_payment` is set.
+    """
+    arrears_interest: NotRequired[Money | None]
+    """
+    Opening accrued borrower interest arrears carried into the simulation
+    for a seasoned delinquent asset, in the asset's currency (Record 04 item 3).
+    `None` initializes opening interest arrears to zero.
+    """
+    arrears_principal: NotRequired[Money | None]
+    """
+    Opening unpaid scheduled borrower principal arrears carried into the
+    simulation for a seasoned delinquent asset, in the asset's currency
+    (Record 04 item 3). `None` initializes opening principal arrears to zero.
     """
     asset_type: AssetType
     """
@@ -21683,6 +21867,16 @@ class TrancheDict(TypedDict):
     original_balance: Money
     """
     Size and balances
+    """
+    payment_priority: NotRequired[int]
+    """
+    Payment priority (1 = most senior, paid first).
+
+    Optional wire field: `0` means unassigned (omitted on serialization) and
+    [`TrancheStructure::new`] ranks every tranche by structural seniority,
+    input order breaking ties. Positive values are persisted on the wire so
+    pari-passu structures sharing equal `payment_priority` round-trip
+    cleanly through JSON (Record 02 item 6).
     """
     pik_enabled: NotRequired[bool]
     """
@@ -25640,7 +25834,7 @@ class RevolvingCreditDict(TypedDict):
     """
     Effective-interest-rate reporting switch for the `oid_eir_rate` and
     `effective_interest_adjustment` metrics. `None` (the default) excludes fees,
-    matching `Some(OidEirSpec::default())` where `include_fees` is `false`.
+    matching `Some(OidEirSpec::default())` where `integral_fees` is empty.
     """
     overadvance_policy: NotRequired[OveradvancePolicy]
     """
@@ -30596,8 +30790,9 @@ class EquityOptionDict(TypedDict):
       (typically ~2% yield) callers should set `div_yield_id` explicitly.
 
     With live cash distributions, American and Bermudan lattices require
-    this yield to exclude the scheduled cash. European Black pricing uses
-    the discounted-cash adjustment and sets the yield to zero.
+    this yield to exclude the scheduled cash. European Black pricing and
+    physical exercise delivery reject combining `div_yield_id` with future
+    `discrete_dividends`; callers must elect a single carry mode.
     """
     exercise: NotRequired[EquityOptionExercise | None]
     """
@@ -32357,6 +32552,11 @@ class InflationSwapDict(TypedDict):
     """
     Discount curve identifier (quote currency)
     """
+    fixed_compounding_basis: NotRequired[FixedCompoundingBasis]
+    """
+    Fixed-leg compounding exponent basis (`DayCount` direct span vs product-owned
+    `AnnualGridShortFront` stub prorating).
+    """
     fixed_rate: DecimalWire
     """
     Fixed real rate (as decimal)
@@ -33561,6 +33761,11 @@ class XccySwapDict(TypedDict):
     metric_pricing_overrides: NotRequired[MetricPricingOverrides]
     """
     Metric-time pricing configuration.
+    """
+    mtm_reset_spec: NotRequired[MtMFxResetSpec | None]
+    """
+    Optional authored MtM FX reset terms (benchmark FX index, fixing/value/settlement
+    lags, and spot-to-cash value-date bridge lag).
     """
     notional_exchange: NotionalExchange
     """
@@ -38204,6 +38409,7 @@ __all__ = [
     "EquityUnderlyingParams",
     "ErrorKind",
     "EvalWarning",
+    "ExcessSpreadObservation",
     "ExcessSpreadSpec",
     "ExecutionPolicy",
     "ExerciseStyle",
@@ -38232,6 +38438,7 @@ __all__ = [
     "FinancingLegSpec",
     "FiscalConfig",
     "FitQuality",
+    "FixedCompoundingBasis",
     "FixedCouponSpec",
     "FixedLegSpec",
     "FlatCarryPolicy",
@@ -38375,6 +38582,8 @@ __all__ = [
     "LiquidationSpec",
     "ListedFutureSettlement",
     "ListedFutureTerms",
+    "LmmBermudanConfig",
+    "LmmLoadingProfile",
     "LoadPhase",
     "LoadingDecision",
     "LoanCall",
@@ -38435,6 +38644,7 @@ __all__ = [
     "MonteCarloValuationDetails",
     "MonthlyControls",
     "MoveUnit",
+    "MtMFxResetSpec",
     "Ndf",
     "NdfFixingSource",
     "NdfQuoteConvention",

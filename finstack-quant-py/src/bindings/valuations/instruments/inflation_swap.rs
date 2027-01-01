@@ -33,6 +33,7 @@ py_getters!(PyInflationSwap("InflationSwap", module = "finstack_quant.valuations
     inflation_index_id -> String = s.inner.inflation_index_id.to_string();
     discount_curve_id -> String = s.inner.discount_curve_id.to_string();
     day_count -> crate::bindings::core::dates::daycount::PyDayCount = crate::bindings::core::dates::daycount::PyDayCount::from_inner(s.inner.day_count);
+    fixed_compounding_basis -> PyResult<String> = label(&s.inner.fixed_compounding_basis);
     base_cpi -> Option<f64> = s.inner.base_cpi;
     calendar_id -> Option<String> = s.inner.calendar_id.as_ref().map(ToString::to_string);
     side -> PyResult<String> = crate::bindings::extract::label(&s.inner.side);
@@ -65,6 +66,9 @@ py_builder_setters!(PyInflationSwapBuilder("InflationSwapBuilder", module = "fin
     day_count(value: &Bound<'_, PyAny>) {
         let value = extract_day_count(value)?;
     } => |b| b.day_count(value);
+    fixed_compounding_basis(value: &str) {
+        let value = crate::bindings::extract::parse_label(value, "fixed_compounding_basis")?;
+    } => |b| b.fixed_compounding_basis(value);
     side(value: &str) {
         let value = crate::bindings::extract::parse_label(value, "side")?;
     } => |b| b.side(value);

@@ -130,7 +130,7 @@ pub struct MtMFxResetSpec {
     pub fx_value_lag_days: i32,
     /// Non-negative business-day lag from the notional effective date to the
     /// rebalancing principal exchange settlement date.
-    pub settlement_lag_days: i32,
+    pub payment_lag_days: i32,
     /// Non-negative business-day lag from `as_of` to the spot FX quote value
     /// date `P` used to bridge spot FX `S_P` to valuation-date cash FX
     /// `X_V = S_P * D_C(as_of, P) / D_R(as_of, P)`.
@@ -151,7 +151,7 @@ impl MtMFxResetSpec {
         for (name, lag) in [
             ("fixing_lag_days", self.fixing_lag_days),
             ("fx_value_lag_days", self.fx_value_lag_days),
-            ("settlement_lag_days", self.settlement_lag_days),
+            ("payment_lag_days", self.payment_lag_days),
             ("spot_value_lag_days", self.spot_value_lag_days),
         ] {
             if lag < 0 {

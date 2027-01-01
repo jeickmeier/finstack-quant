@@ -48,6 +48,10 @@ py_getters!(PyCommoditySpotOption("CommoditySpotOption", module = "finstack_quan
 
     settlement -> PyResult<String> = crate::bindings::extract::label(&s.inner.settlement);
 
+    delivery_fulfilled -> bool = s.inner.delivery_fulfilled;
+
+    payment_status -> PyResult<Option<String>> = s.inner.payment_status.as_ref().map(crate::bindings::extract::label).transpose();
+
 });
 
 py_builder_setters!(PyCommoditySpotOptionBuilder("CommoditySpotOptionBuilder", module = "finstack_quant.valuations.instruments._commodity_spot_option") |slf| {
@@ -76,6 +80,21 @@ py_builder_setters!(PyCommoditySpotOptionBuilder("CommoditySpotOptionBuilder", m
     expiry(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::date_utils::py_to_date(value)?;
     } => |b| b.expiry(value);
+    payment_date(value: Option<&Bound<'_, PyAny>>) {
+        let value = crate::bindings::date_utils::opt_py_to_date(value)?;
+    } => |b| b.payment_date_opt(value);
+    delivery_date(value: Option<&Bound<'_, PyAny>>) {
+        let value = crate::bindings::date_utils::opt_py_to_date(value)?;
+    } => |b| b.delivery_date_opt(value);
+    invoice_date(value: Option<&Bound<'_, PyAny>>) {
+        let value = crate::bindings::date_utils::opt_py_to_date(value)?;
+    } => |b| b.invoice_date_opt(value);
+    delivery_fulfilled(value: bool) => |b| b.delivery_fulfilled(value);
+    payment_status(value: Option<&str>) {
+        let value = value
+            .map(|s| crate::bindings::extract::parse_label(s, "payment_status"))
+            .transpose()?;
+    } => |b| b.payment_status_opt(value);
     quantity(value: f64) => |b| b.quantity(value);
     multiplier(value: f64) => |b| b.multiplier(value);
     settlement(value: &str) {
@@ -126,6 +145,9 @@ py_py_getters!(PyCommoditySpotOption("CommoditySpotOption", module = "finstack_q
             .transpose()
     };
     expiry -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.expiry);
+    payment_date -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::date_utils::opt_date_to_py(py, s.inner.payment_date);
+    delivery_date -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::date_utils::opt_date_to_py(py, s.inner.delivery_date);
+    invoice_date -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::date_utils::opt_date_to_py(py, s.inner.invoice_date);
     exercise -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.exercise);
     mc_params -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::json_bridge::opt_serde_to_py(py, s.inner.mc_params.as_ref());
 });

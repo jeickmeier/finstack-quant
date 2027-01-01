@@ -6876,7 +6876,6 @@
       "trancheMetricFieldUnits",
       "trancheMetrics",
       "trancheOas",
-      "tranchePaymentPriority",
       "trancheScenarioTable",
       "trancheSolveFieldUnits",
       "trancheStructureFromBalances",
@@ -9220,6 +9219,7 @@
       "leg1",
       "leg2",
       "metricPricingOverrides",
+      "mtmResetSpec",
       "notionalExchange",
       "reportingCurrency",
       "scenarioPricingOverrides"
@@ -9238,6 +9238,7 @@
       "leg1",
       "leg2",
       "metricPricingOverrides",
+      "mtmResetSpec",
       "notionalExchange",
       "reportingCurrency",
       "scenarioPricingOverrides"
@@ -9465,6 +9466,7 @@
       "defaultModel",
       "discountCurveId",
       "expiry",
+      "fixedCompoundingBasis",
       "fixedRate",
       "id",
       "inflationIndexId",
@@ -9492,6 +9494,7 @@
       "calendarId",
       "dayCount",
       "discountCurveId",
+      "fixedCompoundingBasis",
       "fixedRate",
       "free",
       "id",
@@ -11728,6 +11731,7 @@
       "maturity",
       "nonDeferrable",
       "ocTrigger",
+      "paymentPriority",
       "pikEnabled",
       "rating",
       "seniority"
@@ -11773,9 +11777,6 @@
     "kind": "function"
   },
   "valuations.instruments.trancheIsNonDeferrable": {
-    "kind": "function"
-  },
-  "valuations.instruments.tranchePaymentPriority": {
     "kind": "function"
   },
   "valuations.instruments.liquidationSpecNetProceedsFraction": {

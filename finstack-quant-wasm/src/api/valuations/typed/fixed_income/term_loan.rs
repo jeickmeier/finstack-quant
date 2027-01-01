@@ -258,7 +258,7 @@ setters!(JsTermLoanBuilder, "TermLoanBuilder", {
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         covenants as covenants: "NonNullable<generated.valuations.TermLoan['covenants']>" => from_js_json,
         /// Set the OID / effective-interest-rate specification.
-        /// @param value - Rust `OidEirSpec` in serde form (plain object or JSON string), e.g. `{"include_fees": true}`.
+        /// @param value - Rust `OidEirSpec` in serde form (plain object or JSON string), e.g. `{"integral_fees": ["upfront_and_origination"]}` (empty by default).
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         oid_eir as oidEir: "NonNullable<generated.valuations.TermLoan['oid_eir']>" => from_js_json,
@@ -432,7 +432,7 @@ impl JsTermLoan {
     /// @param marketJson - Canonical market-context JSON holding reference curves for make-whole calls.
     /// @param asOf - ISO-8601 trade/valuation date used to resolve settlement.
     /// @param targetPrice - Dirty purchase price at settlement as a `Money` handle in the loan currency.
-    /// @returns `TermLoanYtwResult` plain object with `ytw`, co-minimizing `worst_candidates`, and all evaluated `candidates`.
+    /// @returns `TermLoanYtwResult` plain object with `yield_to_worst`, co-minimizing `co_minimizers`, and all evaluated `candidates`.
     /// @throws Error - Throws with kind `validation` if inputs are malformed or no finite workout exists, and kind `not_found` if a make-whole curve is missing.
     #[wasm_bindgen(js_name = evaluateYtw, unchecked_return_type = "TermLoanYtwResult")]
     pub fn evaluate_ytw(

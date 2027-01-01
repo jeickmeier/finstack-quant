@@ -24,7 +24,12 @@
         "underlying_ticker": "SPX",
         "vol_surface_id": "SPX-VOL-QL",
         "day_count": "act_365f",
-        "settlement": "cash"
+        "settlement": "cash",
+        "instrument_pricing_overrides": {
+          "model_config": {
+            "vol_surface_extrapolation": "clamp"
+          }
+        }
       },
       "type": "equity_option"
     },

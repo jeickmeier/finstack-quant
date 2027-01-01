@@ -12,7 +12,13 @@ from finstack_quant.core.dates import DayCount
 from finstack_quant.core.dates import Tenor
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import (
+    InstrumentPricingOverrides,
+    PaymentDisposition,
+    RateNotePeriod,
+    ScenarioPricingOverrides,
+    TarnState,
+)
 
 class Tarn(_FactoryOnly):
     """Note with coupon payments that accumulate toward a contractual redemption target.
@@ -463,6 +469,57 @@ class Tarn(_FactoryOnly):
         """
         ...
 
+    @property
+    def periods(self) -> list[dict[str, Any]] | None:
+        """Read the explicit per-period schedule for the TARN.
+
+        Returns
+        -------
+        list[dict[str, Any]] | None
+            Serialized list of ``RateNotePeriod`` rows specifying explicit
+            accrual, fixing, payment dates, and statuses, or ``None`` when
+            derived from ``start_date`` and ``payment_dates``.
+
+        Raises
+        ------
+        ValueError
+            If the stored periods cannot be serialized.
+        """
+        ...
+
+    @property
+    def seasoned_state(self) -> dict[str, Any] | None:
+        """Read the authorized historical seasoned state.
+
+        Returns
+        -------
+        dict[str, Any] | None
+            Serialized ``TarnState`` fixing prefix or validated coupon snapshot
+            for seasoned notes, or ``None`` for unseasoned trades.
+
+        Raises
+        ------
+        ValueError
+            If the stored seasoned state cannot be serialized.
+        """
+        ...
+
+    @property
+    def principal_status(self) -> str | None:
+        """Read the recorded settlement disposition of par redemption.
+
+        Returns
+        -------
+        str | None
+            ``"pending"`` when par redemption is due and unpaid,
+            ``"discharged"`` once settled, or ``None`` before redemption.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
 class TarnBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
@@ -818,5 +875,72 @@ class TarnBuilder(_FactoryOnly):
         ValueError
             If the builder was already consumed by ``build()`` or ``value`` does
             not deserialize as ``ScenarioPricingOverrides`` (unknown fields are rejected).
+        """
+        ...
+
+    def periods(self, value: list[RateNotePeriod] | None) -> TarnBuilder:
+        """Set the explicit per-period schedule for the TARN.
+
+        Parameters
+        ----------
+        value : list[RateNotePeriod] | None
+            Sequence of serialized ``RateNotePeriod`` mappings specifying
+            accrual, fixing, payment dates, and dispositions, or ``None`` to
+            derive periods from ``start_date`` and ``payment_dates``.
+
+        Returns
+        -------
+        TarnBuilder
+            The same builder carrying the updated per-period schedule.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` cannot be decoded as ``list[RateNotePeriod]`` or the
+            builder has been consumed.
+        """
+        ...
+
+    def seasoned_state(self, value: TarnState | None) -> TarnBuilder:
+        """Set the authorized historical seasoned state.
+
+        Parameters
+        ----------
+        value : TarnState | None
+            Serialized ``TarnState`` fixing prefix or validated coupon snapshot
+            for seasoned notes, or ``None`` to clear it.
+
+        Returns
+        -------
+        TarnBuilder
+            The same builder carrying the updated seasoned state.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` cannot be decoded as ``TarnState`` or the builder has
+            been consumed.
+        """
+        ...
+
+    def principal_status(self, value: PaymentDisposition | None) -> TarnBuilder:
+        """Set the recorded settlement disposition of par redemption.
+
+        Parameters
+        ----------
+        value : PaymentDisposition | None
+            ``"pending"`` when par redemption is due and unpaid,
+            ``"discharged"`` once settled, or ``None`` to clear it.
+
+        Returns
+        -------
+        TarnBuilder
+            The same builder carrying the updated principal payment disposition.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` is not a recognized disposition label or the builder
+            has been consumed.
         """
         ...

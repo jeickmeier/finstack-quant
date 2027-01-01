@@ -710,7 +710,7 @@ impl JsModelBuilder {
     ///
     /// Twin of Python `ModelBuilder.add_debt` (Rust `ModelBuilder::add_debt`).
     /// This is the one way an instrument enters a model: build it through
-    /// its own Valuations API (for example `Bond.withConvention` or
+    /// its own Valuations API (for example `Bond.builder()` or
     /// `InterestRateSwap.fromConventions`) and pass its `toJson()` envelope;
     /// the model keeps its resolved terms and schedule unchanged. Supported
     /// instruments are bonds, convertible bonds, term loans, revolving credit

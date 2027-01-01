@@ -35,6 +35,8 @@ py_getters!(PySnowball("Snowball", module = "finstack_quant.valuations.instrumen
     discount_curve_id -> String = s.inner.discount_curve_id.to_string();
 
     day_count -> crate::bindings::core::dates::daycount::PyDayCount = crate::bindings::core::dates::daycount::PyDayCount::from_inner(s.inner.day_count);
+
+    principal_status -> PyResult<Option<String>> = s.inner.principal_status.as_ref().map(crate::bindings::extract::label).transpose();
 });
 
 py_builder_setters!(PySnowballBuilder("SnowballBuilder", module = "finstack_quant.valuations.instruments._snowball") |slf| {
@@ -56,6 +58,21 @@ py_builder_setters!(PySnowballBuilder("SnowballBuilder", module = "finstack_quan
     coupon_cap(value: Option<&Bound<'_, PyAny>>) {
         let value = value.map(crate::bindings::core::money::decimal_from_py).transpose()?;
     } => |b| b.coupon_cap_opt(value);
+    periods(value: Option<&Bound<'_, PyAny>>) {
+        let value = value
+            .map(|v| py_to_serde(v.py(), v, "periods"))
+            .transpose()?;
+    } => |b| b.periods_opt(value);
+    seasoned_state(value: Option<&Bound<'_, PyAny>>) {
+        let value = value
+            .map(|v| py_to_serde(v.py(), v, "seasoned_state"))
+            .transpose()?;
+    } => |b| b.seasoned_state_opt(value);
+    principal_status(value: Option<&str>) {
+        let value = value
+            .map(|v| crate::bindings::extract::parse_label(v, "principal_status"))
+            .transpose()?;
+    } => |b| b.principal_status_opt(value);
     notional(value: &PyMoney) => |b| b.notional(value.inner);
     start_date(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::date_utils::py_to_date(value)?;
@@ -87,4 +104,6 @@ py_py_getters!(PySnowball("Snowball", module = "finstack_quant.valuations.instru
     coupon_cap -> PyResult<Option<Bound<'py, PyAny>>> = s.inner.coupon_cap.map(|d| crate::bindings::core::money::decimal_to_py(py, d)).transpose();
     start_date -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.start_date);
     payment_dates -> PyResult<Vec<Bound<'py, PyAny>>> = crate::bindings::date_utils::dates_to_pylist(py, &s.inner.payment_dates);
+    periods -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::json_bridge::opt_serde_to_py(py, s.inner.periods.as_ref());
+    seasoned_state -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::json_bridge::opt_serde_to_py(py, s.inner.seasoned_state.as_ref());
 });

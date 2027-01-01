@@ -11,11 +11,12 @@ from finstack_quant.core.currency import Currency
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import (
-    FxSpotBasis,
     AtHitPayment,
     BarrierDirection,
     FxBarrierObservation,
+    FxSpotBasis,
     InstrumentPricingOverrides,
+    PaymentDisposition,
     PayoutTiming,
     ScenarioPricingOverrides,
     TouchType,
@@ -561,6 +562,22 @@ class FxTouchOption(_FactoryOnly):
         """
         ...
 
+    @property
+    def payment_status(self) -> str | None:
+        """Read the settlement disposition of a deferred touch-option payout.
+
+        Returns
+        -------
+        str | None
+            ``"pending"`` when payment is due and unpaid, ``"discharged"`` once
+            settled, or ``None`` before payment date.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
 class FxTouchOptionBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
@@ -1056,5 +1073,27 @@ class FxTouchOptionBuilder(_FactoryOnly):
         ------
         ValueError
             If the date cannot be parsed or the builder has been consumed.
+        """
+        ...
+
+    def payment_status(self, value: PaymentDisposition | None) -> FxTouchOptionBuilder:
+        """Set the settlement disposition of a deferred touch-option payout.
+
+        Parameters
+        ----------
+        value : PaymentDisposition | None
+            ``"pending"`` when payment is due and unpaid, ``"discharged"`` once
+            settled, or ``None`` to clear it.
+
+        Returns
+        -------
+        FxTouchOptionBuilder
+            The same builder carrying the updated payment disposition.
+
+        Raises
+        ------
+        ValueError
+            If ``value`` is not a recognized disposition label or the builder
+            has been consumed.
         """
         ...

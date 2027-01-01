@@ -419,6 +419,7 @@
           "meta": {}
         },
         "day_count": "one_one",
+        "fixed_compounding_basis": "annual_grid_short_front",
         "base_cpi": 300.0,
         "lag": { "months": 3 },
         "interpolation": "linear",

@@ -6,7 +6,7 @@ import datetime
 from datetime import date
 from typing import Any
 from finstack_quant._factory_only import _FactoryOnly
-from finstack_quant.core.dates import Tenor
+from finstack_quant.core.dates import DayCount, StubKind, Tenor
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import (
@@ -493,6 +493,121 @@ class CommoditySwap(_FactoryOnly):
         """
         ...
 
+    @property
+    def period_quantities(self) -> list[float] | None:
+        """Read the optional explicit per-period total commodity quantities.
+
+        Returns
+        -------
+        list[float] | None
+            Positive per-period quantities (one per generated contractual
+            period, including stubs), or ``None`` when uniform ``quantity``
+            applies to every period.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def stub(self) -> StubKind:
+        """Read the schedule stub rule for non-integer tenor multiples.
+
+        Returns
+        -------
+        StubKind
+            Stub convention applied when generating delivery periods (default
+            ``StubKind.SHORT_BACK``).
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def day_count(self) -> DayCount:
+        """Read the schedule metadata day-count convention.
+
+        Returns
+        -------
+        DayCount
+            Day-count convention used for schedule timing (default
+            ``DayCount.ACT_365F``).
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def observation_calendar_id(self) -> str | None:
+        """Read the optional separate holiday calendar for floating-leg observations.
+
+        Returns
+        -------
+        str | None
+            Holiday calendar identifier used to filter daily pricing
+            observations, or ``None`` to fall back to ``calendar_id``.
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def payment_lag_days(self) -> int:
+        """Read the business-day payment lag after each adjusted period end date.
+
+        Returns
+        -------
+        int
+            Non-negative number of business days on the payment calendar
+            between adjusted period end and cash payment (default ``0``).
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def include_end(self) -> bool:
+        """Read whether the final shifted observation window includes its right endpoint.
+
+        Returns
+        -------
+        bool
+            ``True`` when the right endpoint of the observation window is
+            included in daily averaging (default ``True``).
+
+        Notes
+        -----
+        This property does not raise.
+        """
+        ...
+
+    @property
+    def payment_dispositions(self) -> list[tuple[date, str]]:
+        """Read recorded per-payment-date settlement dispositions.
+
+        Returns
+        -------
+        list[tuple[date, str]]
+            ``(payment_date, status)`` pairs where ``status`` is ``"pending"``
+            or ``"discharged"``. Discharged periods are skipped before inactive
+            fixing or curve lookups.
+
+        Raises
+        ------
+        ValueError
+            If a stored date or disposition cannot be converted to Python.
+        """
+        ...
+
 class CommoditySwapBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
@@ -890,5 +1005,162 @@ class CommoditySwapBuilder(_FactoryOnly):
         ValueError
             If the builder was already consumed by ``build()`` or ``value`` does
             not deserialize as ``ScenarioPricingOverrides`` (unknown fields are rejected).
+        """
+        ...
+
+    def period_quantities(self, value: list[float] | None) -> CommoditySwapBuilder:
+        """Set optional explicit per-period total commodity quantities.
+
+        Parameters
+        ----------
+        value : list[float] | None
+            Positive quantities in commodity units, one entry per generated
+            contractual period (including stubs), or ``None`` to use uniform
+            ``quantity``.
+
+        Returns
+        -------
+        CommoditySwapBuilder
+            The same builder for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the builder has been consumed.
+        """
+        ...
+
+    def stub(self, value: StubKind | str) -> CommoditySwapBuilder:
+        """Set the schedule stub rule for non-integer tenor multiples.
+
+        Parameters
+        ----------
+        value : StubKind | str
+            Stub convention such as ``StubKind.SHORT_BACK`` or its canonical
+            wire string (``"none"``, ``"short_front"``, ``"short_back"``,
+            ``"long_front"``, ``"long_back"``).
+
+        Returns
+        -------
+        CommoditySwapBuilder
+            The same builder for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the stub string is unrecognized or the builder has been consumed.
+        TypeError
+            If ``value`` is neither a ``StubKind`` nor a ``str``.
+        """
+        ...
+
+    def day_count(self, value: DayCount | str) -> CommoditySwapBuilder:
+        """Set the schedule metadata day-count convention.
+
+        Parameters
+        ----------
+        value : DayCount | str
+            Day-count convention such as ``DayCount.ACT_365F`` or its canonical
+            wire name (e.g. ``"act_365f"``).
+
+        Returns
+        -------
+        CommoditySwapBuilder
+            The same builder for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the day-count name is unrecognized or the builder has been consumed.
+        TypeError
+            If ``value`` is neither a ``DayCount`` nor a ``str``.
+        """
+        ...
+
+    def observation_calendar_id(self, value: str | None) -> CommoditySwapBuilder:
+        """Set the optional separate holiday calendar for floating-leg observations.
+
+        Parameters
+        ----------
+        value : str | None
+            Registered holiday calendar identifier used to filter daily pricing
+            observations, or ``None`` to fall back to ``calendar_id``.
+
+        Returns
+        -------
+        CommoditySwapBuilder
+            The same builder for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the builder has been consumed.
+        """
+        ...
+
+    def payment_lag_days(self, value: int) -> CommoditySwapBuilder:
+        """Set the business-day payment lag after each adjusted period end date.
+
+        Parameters
+        ----------
+        value : int
+            Non-negative number of business days on the payment calendar
+            between adjusted period end and cash payment.
+
+        Returns
+        -------
+        CommoditySwapBuilder
+            The same builder for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the builder has been consumed.
+        """
+        ...
+
+    def include_end(self, value: bool) -> CommoditySwapBuilder:
+        """Set whether the final shifted observation window includes its right endpoint.
+
+        Parameters
+        ----------
+        value : bool
+            ``True`` to include the right endpoint of the observation window in
+            daily averaging, ``False`` to exclude it.
+
+        Returns
+        -------
+        CommoditySwapBuilder
+            The same builder for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the builder has been consumed.
+        """
+        ...
+
+    def payment_dispositions(self, value: list[tuple[date | str, str]]) -> CommoditySwapBuilder:
+        """Set recorded per-payment-date settlement dispositions.
+
+        Parameters
+        ----------
+        value : list[tuple[date | str, str]]
+            Sequence of ``(payment_date, status)`` pairs where ``payment_date``
+            is a ``date`` or ISO-8601 string and ``status`` is ``"pending"`` or
+            ``"discharged"``.
+
+        Returns
+        -------
+        CommoditySwapBuilder
+            The same builder for chaining.
+
+        Raises
+        ------
+        ValueError
+            If any date or disposition label is invalid, or the builder has
+            been consumed.
+        TypeError
+            If an entry does not unpack as a ``(date, str)`` pair.
         """
         ...

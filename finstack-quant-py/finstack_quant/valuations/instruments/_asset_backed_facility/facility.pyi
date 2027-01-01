@@ -816,6 +816,22 @@ class AssetBackedFacility(_FactoryOnly):
         This accessor does not raise; it returns the stored value.
         """
         ...
+    @property
+    def residual_capital(self) -> Money | None:
+        """
+        Optional explicit retained residual capital basis for residual IRR reporting.
+
+        Returns
+        -------
+        Money | None
+            Retained residual equity capital in the facility currency when distinct
+            from ``collateral - drawn``, or ``None`` when omitted.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
 
 class AssetBackedFacilityBuilder(_FactoryOnly):
     """
@@ -1478,6 +1494,29 @@ class AssetBackedFacilityBuilder(_FactoryOnly):
         ValueError
             If the builder was already consumed by ``build()`` or ``value`` does
             not deserialize as ``ScenarioPricingOverrides`` (unknown fields are rejected).
+        """
+        ...
+    def residual_capital(self, value: Money | None) -> AssetBackedFacilityBuilder:
+        """
+        Set the optional retained residual capital basis for residual IRR reporting.
+
+        Parameters
+        ----------
+        value : Money | None
+            Explicit retained residual equity capital in the facility currency when
+            distinct from ``collateral - drawn``, or ``None`` to clear it.
+
+        Returns
+        -------
+        AssetBackedFacilityBuilder
+            ``self``, for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the builder was already consumed.
+        TypeError
+            If ``value`` is neither ``finstack_quant.core.money.Money`` nor ``None``.
         """
         ...
     def attributes(self, value: Attributes | dict[str, Any] | None) -> AssetBackedFacilityBuilder:

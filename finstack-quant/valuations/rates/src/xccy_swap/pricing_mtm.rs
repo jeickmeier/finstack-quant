@@ -70,7 +70,7 @@ impl MtMFxResetDates {
             notional_effective_date.add_business_days(-spec.fixing_lag_days, fixing_cal)?;
         let fx_value_date = fixing_date.add_business_days(spec.fx_value_lag_days, fixing_cal)?;
         let settlement_date =
-            notional_effective_date.add_business_days(spec.settlement_lag_days, resetting_cal)?;
+            notional_effective_date.add_business_days(spec.payment_lag_days, resetting_cal)?;
         Ok(Self {
             fixing_date,
             fx_value_date,
@@ -823,7 +823,7 @@ mod tests {
             fixing_lag_days: 2,
             fixing_calendar_id: Some("weekends_only".into()),
             fx_value_lag_days: 3,
-            settlement_lag_days: 1,
+            payment_lag_days: 1,
             spot_value_lag_days: 2,
         };
         spec.validate().expect("valid MtMFxResetSpec");

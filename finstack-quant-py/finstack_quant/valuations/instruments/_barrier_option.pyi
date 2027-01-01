@@ -631,6 +631,40 @@ class BarrierOption(_FactoryOnly):
         """
         ...
 
+    @property
+    def payment_date(self) -> date | None:
+        """Read the contractual payment date for earned intrinsic and deferred rebates.
+
+        Returns
+        -------
+        date | None
+            Explicit payment date on or after ``expiry``, or ``None`` when
+            settlement occurs on ``expiry``.
+
+        Raises
+        ------
+        ValueError
+            If the stored date cannot be represented as a Python ``date``.
+        """
+        ...
+
+    @property
+    def payment_status(self) -> str | None:
+        """Read the settlement disposition for deferred intrinsic or rebate claims.
+
+        Returns
+        -------
+        str | None
+            ``"pending"`` or ``"discharged"`` once payment is due, or ``None``
+            before the contractual payment date.
+
+        Raises
+        ------
+        ValueError
+            If the stored disposition cannot be rendered as a wire label.
+        """
+        ...
+
 class BarrierOptionBuilder(_FactoryOnly):
     """Fluent builder for contracts with explicit lifecycle terms.
 
@@ -1225,5 +1259,49 @@ class BarrierOptionBuilder(_FactoryOnly):
         ------
         ValueError
             If the value cannot be parsed or the builder has been consumed.
+        """
+        ...
+
+    def payment_date(self, value: date | str | None) -> BarrierOptionBuilder:
+        """Set the contractual payment date for earned intrinsic and deferred rebates.
+
+        Parameters
+        ----------
+        value : date | str | None
+            Date or ISO-8601 string on or after ``expiry``, or ``None`` to
+            settle on ``expiry``.
+
+        Returns
+        -------
+        BarrierOptionBuilder
+            The same builder for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the date string is malformed or the builder has been consumed.
+        TypeError
+            If ``value`` is not a date-like object, string, or ``None``.
+        """
+        ...
+
+    def payment_status(self, value: str | None) -> BarrierOptionBuilder:
+        """Set the settlement disposition for deferred intrinsic or rebate claims.
+
+        Parameters
+        ----------
+        value : str | None
+            ``"pending"`` for an unsettled due claim, ``"discharged"`` for a
+            settled claim, or ``None`` before the payment date.
+
+        Returns
+        -------
+        BarrierOptionBuilder
+            The same builder for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the status label is unrecognized or the builder has been consumed.
         """
         ...

@@ -153,6 +153,7 @@
           "meta": {}
         },
         "day_count": "one_one",
+        "fixed_compounding_basis": "annual_grid_short_front",
         "base_cpi": 312.49179121221636,
         "lag": { "months": 3 },
         "calendar_id": "nyse",

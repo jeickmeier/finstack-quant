@@ -116,6 +116,8 @@ py_getters!(PyAssetBackedFacility("AssetBackedFacility", module = "finstack_quan
 
     readvance_to_borrowing_base -> bool = s.inner.readvance_to_borrowing_base;
 
+    residual_capital -> Option<PyMoney> = s.inner.residual_capital.map(PyMoney::from_inner);
+
     discount_curve_id -> String = s.inner.discount_curve_id.to_string();
 
     prepayment_spec -> PyPrepaymentModelSpec =
@@ -296,6 +298,9 @@ py_builder_setters!(PyAssetBackedFacilityBuilder("AssetBackedFacilityBuilder", m
         let draws: Vec<DrawEvent> = crate::bindings::json_bridge::py_to_serde(py, value, "draws")?;
     } => |b| b.draws(draws);
     readvance_to_borrowing_base(value: bool) => |b| b.readvance_to_borrowing_base(value);
+    residual_capital(value: Option<&PyMoney>) {
+        let value = value.map(|money| money.inner);
+    } => |b| b.residual_capital_opt(value);
     liquidation_price_pct(value: f64) => |b| b.liquidation_price_pct(value);
     discount_curve_id(value: &str) {
         let converted = CurveId::new(value.to_string());

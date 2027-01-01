@@ -43,6 +43,7 @@ py_getters!(PyAsianOption("AsianOption", module = "finstack_quant.valuations.ins
 
     option_type -> PyResult<String> = crate::bindings::extract::label(&s.inner.option_type);
     position -> PyResult<String> = crate::bindings::extract::label(&s.inner.position);
+    payment_status -> PyResult<Option<String>> = s.inner.payment_status.as_ref().map(crate::bindings::extract::label).transpose();
     mc_estimator -> PyResult<Option<String>> = s.inner.mc_estimator.as_ref().map(crate::bindings::extract::label).transpose();
 
 });
@@ -67,6 +68,20 @@ py_builder_setters!(PyAsianOptionBuilder("AsianOptionBuilder", module = "finstac
     expiry(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::date_utils::py_to_date(value)?;
     } => |b| b.expiry(value);
+    payment_date(value: Option<&Bound<'_, PyAny>>) {
+        let value = crate::bindings::date_utils::opt_py_to_date(value)?;
+    } => |b| b.payment_date_opt(value);
+    payment_status(value: Option<&str>) {
+        let value = value
+            .map(|s| crate::bindings::extract::parse_label(s, "payment_status"))
+            .transpose()?;
+    } => |b| b.payment_status_opt(value);
+    fixing_authority(value: Option<&Bound<'_, PyAny>>) {
+        let value = match value {
+            Some(v) => crate::bindings::json_bridge::opt_py_to_serde(v.py(), Some(v), "fixing_authority")?,
+            None => None,
+        };
+    } => |b| b.fixing_authority_opt(value);
     fixing_dates(value: Vec<Bound<'_, PyAny>>) {
         let value = crate::bindings::date_utils::dates_from_py(&value)?;
     } => |b| b.fixing_dates(value);
@@ -102,6 +117,8 @@ py_builder_setters!(PyAsianOptionBuilder("AsianOptionBuilder", module = "finstac
 
 py_py_getters!(PyAsianOption("AsianOption", module = "finstack_quant.valuations.instruments._asian_option") |s, py, 'py| {
     expiry -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.expiry);
+    payment_date -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::date_utils::opt_date_to_py(py, s.inner.payment_date);
+    fixing_authority -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::json_bridge::opt_serde_to_py(py, s.inner.fixing_authority.as_ref());
     fixing_dates -> PyResult<Vec<Bound<'py, PyAny>>> = crate::bindings::date_utils::dates_to_pylist(py, &s.inner.fixing_dates);
     past_fixings -> PyResult<Vec<(Bound<'py, PyAny>, f64)>> = crate::bindings::date_utils::dated_values_to_py(py, &s.inner.past_fixings);
 });

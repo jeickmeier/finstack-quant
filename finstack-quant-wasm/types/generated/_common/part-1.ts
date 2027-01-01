@@ -1,7 +1,131 @@
 // Generated from the finstack-quant crates' shared JSON schemas by scripts/generate-contract-types.mjs. Do not edit.
-import type { AfcSpec, AgencyMbsPassthrough, AgencyProgram, AllocationMode, AmountOrScalar, AntiDilutionPolicy, AssetPool, AtHitPayment, Attributes, AttributionMethod, AveragingMethod, BarrierDirection, BarrierType, BasketExpense, Bond, BorrowingBaseRules, BoundKind, BoundsType, BuiltinCheckSpec, BusinessDayConvention, CFKind, CallPutSchedule, CallScope, CapFloorHullWhiteVolatility, CapFloorVolType, CapitalFxPolicy, CardPortfolioSpec, CashFlowSchedule, CashSettlementMethod, CashTrapTrigger, CashflowSpec, CatchUpMode, CdsConvention, CdsDateRegime, CdsDocClause, CdsOptionOutcome, CdsOptionSpreadModel, CdsOptionStrike, CdsValuationConvention, CheckCategory, CheckOutcome, CheckSeverity, ClearingStatus, CliquetPayoffType, ClosedUnitIntervalF64Wire, CollateralAssetClass, CollateralType, CommodityConvention, CommodityFutureFixing, CommodityFutureMarkBasis, CommoditySwaptionSettlement, Compounding, ConsequenceApplicationOutcome, ConstituentReference, ConstituentSizing, ConversionPolicy, CorrelationStructure, CorrelationWire, CovenantConsequence, CovenantScope, CovenantStatementUnit, CovenantType, CovenantValue, CoveragePlacement, CoverageTestAction, CoverageTestType, CreditRating, CureBasis, CureRule, Currency, DateWire, DayCount, DayCountContextState, DealFees, DealType, DecimalWire, DefaultModelSpec, DefaultedValuation, DeflationProtection, DelinquencyModel, DigitalPayoutType, DividendAdjustment, EcfTerm, ExecutionPolicy, ExerciseStyle, ExprNode, FacilitySelection, FinalPayoffType, FinancialStatementInstrument, FlatCarryPolicy, FloatingLegCompounding, ForecastBootstrapMode, ForecastTiming, FormulaCheckMode, FundEventKind, FundingLeg, FundingSource, FutureOptionModel, FutureOptionPremiumStyle, FutureOptionSettlement, FxBarrierObservation, FxConversionPolicy, FxFutureMarkSource, FxOptionDelivery, FxSpotBasis, GenericPoolAssumptions, Id, ImMethodology, IndeterminatePolicy, IndeterminateReason, IndexEventCash, IndexPricing, IndexationMethod, InflationLag, InflationVolatilityExpiry, InstrumentJson, InstrumentPricingOverrides, IssuerCallState, ListedFutureSettlement, LoanPricingSource, LookbackType, LossAllocationPolicy, LossRecognition, MarginTenor, MaturityConflictRule, MetricPricingOverrides, MissingMetric, Money, Monitoring, NdfFixingSource, NdfQuoteConvention, NodeSelection, NotionalExchange, OptionType, OvernightSpreadCompounding, PathMode, PayReceive, PaymentCalculation, PaymentDisposition, PaymentPriority, PaymentType, PayoutTiming, PeFundWaterfallTranche, PeriodScope, Position, PositiveF64Wire, PrepaymentModelSpec, PrepaymentPrice, ProceedsSweepRule, ProtectionSettlement, ProtectionStartConvention, RateConflictRule, RateOptionType, RateSpec, RealEstateFinancing, RealEstatePropertyType, RealEstateValuationMethod, RealYieldConvention, RealizedVarMethod, RebalanceRule, RecipientType, RecoveryModelSpec, RecoverySourceKind, RecoverySpec, RefinancingLimit, RefinancingStatus, RepoDayCountWire, ReserveTarget, ReserveTargetSpec, ResultsMeta, RoundingContext, RoundingMode, SabrParameters, ScenarioPricingOverrides, ScheduleParams, SchemaVersion, SeedWire, SeriesAuthority, SeriesInterpolation, SettlementType, ShiftMode, SifmaSettlementClass, SignConventionPolicy, SimmCreditClassification, SnowballState, SnowballVariant, StepDownTrigger, StochasticDefaultSpec, StochasticPrepaySpec, StubKind, SwapNotional, SwapPriority, SweepConflictRule, TarnState, TbaDeliveryState, TbaTerm, Tenor, TerminalValueSpec, ThresholdSchedule, ThresholdSource, ThresholdTest, TouchType, TrancheClaimKind, TrancheClaims, TrancheCopula, TranchePayment, TrancheQuoteBasis, TrancheSchedule, TrancheSeniority, TriggerConsequence, TrsDividendSettlement, ValuationDetails, VariancePayment, VariancePhase, VarianceWingPolicy, VolatilityModel, WaterfallStyle, WeightingMethod } from './part-0.js';
-import type { ExplanationTrace, MetricConvention, MetricFailure, TreeEdge, TreeNode, ValuationProvenance } from './part-2.js';
+import type { AfcSpec, AgencyMbsPassthrough, AgencyProgram, AllocationMode, AmountOrScalar, AntiDilutionPolicy, AssetPool, AtHitPayment, Attributes, AttributionMethod, AveragingMethod, BarrierDirection, BarrierType, BasketExpense, Bond, BorrowingBaseRules, BoundKind, BoundsType, BuiltinCheckSpec, BusinessDayConvention, CFKind, CallPutSchedule, CallScope, CapFloorHullWhiteVolatility, CapFloorVolType, CapitalFxPolicy, CardPortfolioSpec, CashFlowSchedule, CashSettlementMethod, CashTrapTrigger, CashflowSpec, CatchUpMode, CdsConvention, CdsDateRegime, CdsDocClause, CdsOptionOutcome, CdsOptionSpreadModel, CdsOptionStrike, CdsValuationConvention, CheckCategory, CheckOutcome, CheckSeverity, ClearingStatus, CliquetPayoffType, ClosedUnitIntervalF64Wire, CollateralAssetClass, CollateralType, CommodityConvention, CommodityFutureFixing, CommodityFutureMarkBasis, CommoditySwaptionSettlement, Compounding, ConsequenceApplicationOutcome, ConstituentReference, ConstituentSizing, ConversionPolicy, CorrelationStructure, CorrelationWire, CovenantConsequence, CovenantScope, CovenantStatementUnit, CovenantType, CovenantValue, CoveragePlacement, CoverageTestAction, CoverageTestType, CreditRating, CureBasis, CureRule, Currency, DateWire, DayCount, DayCountContextState, DealType, DecimalWire, DefaultModelSpec, DefaultedValuation, DeflationProtection, DelinquencyModel, DigitalPayoutType, DividendAdjustment, EcfTerm, ExecutionPolicy, ExerciseStyle, ExprNode, FacilitySelection, FinalPayoffType, FinancialStatementInstrument, FixedCompoundingBasis, FlatCarryPolicy, FloatingLegCompounding, ForecastBootstrapMode, ForecastTiming, FormulaCheckMode, FundEventKind, FundingLeg, FundingSource, FutureOptionModel, FutureOptionPremiumStyle, FutureOptionSettlement, FxBarrierObservation, FxConversionPolicy, FxFutureMarkSource, FxOptionDelivery, FxSpotBasis, GenericPoolAssumptions, Id, ImMethodology, IndeterminatePolicy, IndeterminateReason, IndexEventCash, IndexPricing, IndexationMethod, InflationLag, InflationVolatilityExpiry, InstrumentJson, InstrumentPricingOverrides, IssuerCallState, ListedFutureSettlement, LoanPricingSource, LookbackType, LossAllocationPolicy, LossRecognition, MarginTenor, MaturityConflictRule, MetricPricingOverrides, MissingMetric, Money, Monitoring, NdfFixingSource, NdfQuoteConvention, NodeSelection, NotionalExchange, OptionType, OvernightSpreadCompounding, PathMode, PayReceive, PaymentCalculation, PaymentDisposition, PaymentPriority, PaymentType, PayoutTiming, PeFundWaterfallTranche, PeriodScope, Position, PositiveF64Wire, PrepaymentModelSpec, PrepaymentPrice, ProceedsSweepRule, ProtectionSettlement, ProtectionStartConvention, RateConflictRule, RateOptionType, RateSpec, RealEstateFinancing, RealEstatePropertyType, RealEstateValuationMethod, RealYieldConvention, RealizedVarMethod, RebalanceRule, RecipientType, RecoveryModelSpec, RecoverySourceKind, RecoverySpec, RefinancingLimit, RefinancingStatus, RepoDayCountWire, ReserveTarget, ReserveTargetSpec, RoundingContext, RoundingMode, SabrParameters, ScenarioPricingOverrides, ScheduleParams, SeedWire, SeriesAuthority, SeriesInterpolation, SettlementType, ShiftMode, SifmaSettlementClass, SignConventionPolicy, SimmCreditClassification, SnowballState, SnowballVariant, StepDownTrigger, StochasticDefaultSpec, StochasticPrepaySpec, StubKind, SwapNotional, SwapPriority, SweepConflictRule, TarnState, TbaDeliveryState, TbaTerm, Tenor, TerminalValueSpec, ThresholdSchedule, ThresholdSource, ThresholdTest, TouchType, TrancheClaimKind, TrancheClaims, TrancheCopula, TranchePayment, TrancheQuoteBasis, TrancheSchedule, TrancheSeniority, TriggerConsequence, TrsDividendSettlement, VariancePayment, VariancePhase, VarianceWingPolicy, VolatilityModel, WaterfallStyle, WeightingMethod } from './part-0.js';
+import type { ValuationResult } from './part-2.js';
 
+/**
+ * Fee structure for structured credit deals
+ */
+export interface DealFees {
+  /**
+   * Manager incentive fee paid from the residual once equity has earned
+   * its hurdle IRR; `None` for deals without one.
+   */
+  incentive_fee?: IncentiveFeeSpec | null;
+  /**
+   * Special servicer liquidation fee as a percent of the liquidation
+   * proceeds of defaulted loans (`1.0` = 1%), taken before the recovery
+   * reaches the waterfall; `None` for no liquidation fee.
+   */
+  liquidation_fee_pct?: number | null;
+  /**
+   * Master servicer fee (for CMBS/RMBS, basis points)
+   */
+  master_servicer_fee_bp?: number | null;
+  /**
+   * Senior management fee (basis points per annum on collateral)
+   */
+  senior_mgmt_fee_bp: number;
+  /**
+   * Servicing fee (basis points per annum)
+   */
+  servicing_fee_bp: number;
+  /**
+   * Special servicer fee (for CMBS, basis points per annum on the
+   * specially serviced balance: loans flagged at closing plus every loan
+   * that has since defaulted or taken a balloon loss).
+   */
+  special_servicer_fee_bp?: number | null;
+  /**
+   * Subordinated management fee (basis points per annum), paid after every
+   * note coupon.
+   */
+  subordinated_mgmt_fee_bp: number;
+  /**
+   * Fixed trustee fee per annum; the waterfall divides it by the payment
+   * periods per year.
+   */
+  trustee_fee: Money;
+  /**
+   * Special servicer workout fee as a percent of the principal and
+   * interest collected on specially serviced loans (`1.0` = 1%), taken
+   * off the top of those collections; `None` for no workout fee.
+   */
+  workout_fee_pct?: number | null;
+}
+/**
+ * Manager incentive fee: once the equity IRR to date (invested capital at
+ * closing against every distribution to date, including the residual on the
+ * current payment date) reaches `hurdle_irr`, the manager takes `share`
+ * of the residual interest proceeds ahead of equity.
+ */
+export interface IncentiveFeeSpec {
+  /**
+   * Equity IRR hurdle as an annual decimal (`0.12` = 12%).
+   */
+  hurdle_irr: number;
+  /**
+   * Share of the residual paid to the manager once the hurdle is met, as
+   * a decimal fraction in `[0, 1]`.
+   */
+  share: number;
+}
+/**
+ * Normal-factor quadrature controls for a monthly default or prepayment expectation.
+ */
+export interface MonthlyControls {
+  /**
+   * Positive symmetric limit in standard deviations.
+   */
+  cutoff: number;
+  /**
+   * Maximum adaptive bisection depth per interval.
+   */
+  max_depth: number;
+  /**
+   * Total callback cap across all intervals.
+   */
+  max_evaluations: number;
+  /**
+   * Gauss–Legendre nodes per panel, one of 2, 4, 8 or 16.
+   */
+  order: number;
+  /**
+   * Maximum omitted two-sided probability in (0,1).
+   */
+  tail_budget: number;
+  /**
+   * Positive absolute error-estimator budget in monthly probability units.
+   */
+  tolerance: number;
+}
+/**
+ * Term-out after revolving: collateral principal repays the facility
+ * sequentially for `months` after the (possibly accelerated) revolving end,
+ * and whatever collateral is left is then liquidated at the facility's
+ * `liquidation_price_pct` to repay the balance (the residual takes the
+ * rest).
+ */
+export interface TermOutSpec {
+  /**
+   * Months from the revolving end to the facility's final repayment date.
+   */
+  months: number;
+}
+/**
+ * Filters on instrument metadata.
+ *
+ * All configured conditions are combined with logical AND.
+ */
+export interface AttributeFilter {
+  /**
+   * Metadata key/value pairs that must all match exactly.
+   */
+  meta?: [string, string][];
+  /**
+   * Tags that must all be present on the instrument.
+   */
+  tags?: string[];
+}
 /**
  * Attribution metadata.
  *
@@ -1659,6 +1783,11 @@ export interface XccySwap {
    */
   metric_pricing_overrides?: MetricPricingOverrides;
   /**
+   * Optional authored MtM FX reset terms (benchmark FX index, fixing/value/settlement
+   * lags, and spot-to-cash value-date bridge lag).
+   */
+  mtm_reset_spec?: MtMFxResetSpec | null;
+  /**
    * Whether and when principal is exchanged.
    */
   notional_exchange: NotionalExchange;
@@ -1692,6 +1821,47 @@ export interface XccySwapLeg {
    * Pay/receive direction for this leg.
    */
   side: PayReceive;
+}
+/**
+ * Authored FX reset terms for an MtM-resetting cross-currency swap (Rec 16 Cl. 4–5).
+ *
+ * Separates the FX benchmark fixing identity, fixing lag, FX reference value
+ * lag, principal rebalancing settlement lag, and spot-to-cash bridge lag so
+ * historical lookup, CIP projection, and rebalancing payment dates are never
+ * collapsed onto a single schedule date or implicit pair string.
+ */
+export interface MtMFxResetSpec {
+  /**
+   * Optional holiday calendar used for FX fixing and value-date lags;
+   * defaults to the resetting leg's resolved calendar when omitted.
+   */
+  fixing_calendar_id?: Id | null;
+  /**
+   * Non-negative business-day lag before each period's notional effective
+   * date on which the FX fixing is observed (e.g. `2` for T-2 fixing).
+   */
+  fixing_lag_days: number;
+  /**
+   * Authored FX benchmark index identifier (e.g. `"WMR-EURUSD"`).
+   * Fixing observations are resolved from `FIXING:{fx_index_id}`.
+   */
+  fx_index_id: Id;
+  /**
+   * Non-negative business-day lag from the FX fixing date to the FX
+   * reference value date `L` at which the CIP forward `X_L` is formed.
+   */
+  fx_value_lag_days: number;
+  /**
+   * Non-negative business-day lag from the notional effective date to the
+   * rebalancing principal exchange settlement date.
+   */
+  payment_lag_days: number;
+  /**
+   * Non-negative business-day lag from `as_of` to the spot FX quote value
+   * date `P` used to bridge spot FX `S_P` to valuation-date cash FX
+   * `X_V = S_P * D_C(as_of, P) / D_R(as_of, P)`.
+   */
+  spot_value_lag_days?: number;
 }
 /**
  * Zero-coupon Inflation Swap instrument.
@@ -1741,6 +1911,11 @@ export interface InflationSwap {
    * Discount curve identifier (quote currency)
    */
   discount_curve_id: Id;
+  /**
+   * Fixed-leg compounding exponent basis (`DayCount` direct span vs product-owned
+   * `AnnualGridShortFront` stub prorating).
+   */
+  fixed_compounding_basis?: FixedCompoundingBasis;
   /**
    * Fixed real rate (as decimal)
    */
@@ -4125,8 +4300,9 @@ export interface EquityOption {
    *   (typically ~2% yield) callers should set `div_yield_id` explicitly.
    *
    * With live cash distributions, American and Bermudan lattices require
-   * this yield to exclude the scheduled cash. European Black pricing uses
-   * the discounted-cash adjustment and sets the yield to zero.
+   * this yield to exclude the scheduled cash. European Black pricing and
+   * physical exercise delivery reject combining `div_yield_id` with future
+   * `discrete_dividends`; callers must elect a single carry mode.
    */
   div_yield_id?: Id | null;
   /**
@@ -9480,6 +9656,13 @@ export interface CoverageTestSpec {
    */
   action?: CoverageTestAction;
   /**
+   * Optional cure threshold (hysteresis; Record 12 item 5): once in breach,
+   * the test remains in breach until the ratio reaches at least
+   * `cure_threshold` (must satisfy `cure_threshold >= trigger_level`).
+   * `None` uses `trigger_level` for both entry and cure.
+   */
+  cure_threshold?: number | null;
+  /**
    * Cap on what a failure diverts, as a percent of the interest remaining
    * at the test tier (`50.0` diverts at most half); `None` diverts up to
    * the cure amount.
@@ -9490,6 +9673,11 @@ export interface CoverageTestSpec {
    * (`OC_<tranche>` / `IC_<tranche>` by convention).
    */
   id: string;
+  /**
+   * Opening breach state carried into the simulation for seasoned deals
+   * (Record 12 item 5). Defaults to `false`.
+   */
+  in_breach?: boolean;
   /**
    * Overcollateralization or interest coverage.
    */
@@ -9689,6 +9877,16 @@ export interface Tranche {
    * Size and balances
    */
   original_balance: Money;
+  /**
+   * Payment priority (1 = most senior, paid first).
+   *
+   * Optional wire field: `0` means unassigned (omitted on serialization) and
+   * [`TrancheStructure::new`] ranks every tranche by structural seniority,
+   * input order breaking ties. Positive values are persisted on the wire so
+   * pari-passu structures sharing equal `payment_priority` round-trip
+   * cleanly through JSON (Record 02 item 6).
+   */
+  payment_priority?: number;
   /**
    * Whether interest shortfalls capitalize into tranche balance (PIK accretion).
    *
@@ -9902,8 +10100,30 @@ export interface ControlledAccumulationSpec {
  * `min_excess_spread_3m`, an early-amortization event is triggered: the
  * revolving period ends immediately and the deal begins paying principal down
  * (amortizing) even before its scheduled revolving-period end.
+ *
+ * Seasoned deals can restore prior completed excess-spread history via
+ * `excess_spread_history`, or restore an already-latched early-amortization
+ * breach via `early_amortization_date` and `early_amortization_reason`
+ * (Record 13 item 5).
  */
 export interface EarlyAmortizationSpec {
+  /**
+   * Opening breach date when early amortization already triggered prior to
+   * valuation; latches permanent early amortization from the start of the
+   * simulation and anchors any post-early-amortization term-out rules.
+   */
+  early_amortization_date?: DateWire | null;
+  /**
+   * Opening breach reason recorded alongside `early_amortization_date`
+   * (for example `"excess_spread_3m"` or `"cumulative_loss_threshold"`).
+   */
+  early_amortization_reason?: string | null;
+  /**
+   * Prior completed excess-spread observations, oldest first, carried into
+   * the simulation to seed the trailing three-month window for seasoned
+   * deals (Record 13 item 5).
+   */
+  excess_spread_history?: ExcessSpreadObservation[];
   /**
    * Cumulative-loss fraction (decimal, of the original pool balance) at or
    * above which the revolving period ends early and amortization begins.
@@ -9913,10 +10133,26 @@ export interface EarlyAmortizationSpec {
   /**
    * Annualized excess spread (decimal of the opening pool balance: pool
    * interest less debt coupons due, fees paid and net charge-offs) whose
-   * three-period trailing average, once it falls below this floor, ends the
+   * three-month trailing average, once it falls below this floor, ends the
    * revolving period for good. `None` disables the excess-spread test.
    */
   min_excess_spread_3m?: number | null;
+}
+/**
+ * Completed historical excess-spread observation for restoring a seasoned
+ * deal's trailing three-month early-amortization window (Record 13 item 5).
+ */
+export interface ExcessSpreadObservation {
+  /**
+   * Realized annualized excess spread as a decimal fraction of the period's
+   * opening pool balance (e.g. `0.025` for 2.5%).
+   */
+  annualized_rate: number;
+  /**
+   * Completed calendar months covered by this observation (must be positive,
+   * e.g. `1.0` for a monthly period or `3.0` for a quarterly period).
+   */
+  months: number;
 }
 /**
  * Excess-spread / spread-account specification.
@@ -13168,394 +13404,4 @@ export interface CompositeLegValuation {
    * Complete unit-instrument valuation, including nested details where applicable.
    */
   valuation: ValuationResult;
-}
-/**
- * Complete valuation result envelope with NPV, risk metrics, and metadata.
- *
- * This is the primary output structure returned by pricing operations.
- * It contains the instrument's present value, computed risk metrics,
- * calculation metadata, and optional explainability traces.
- *
- * # Interpretation Contract
- *
- * `ValuationResult` intentionally separates:
- *
- * - [`Self::value`]: the canonical present value as [`Money`], with currency
- *   information preserved
- * - [`Self::get_measures`]: additional scalar measures keyed by [`MetricId`]
- * - [`Self::meta`]: execution and policy context needed to interpret the result
- *
- * Consumers should **not** assume every entry in `measures` is a currency amount.
- * Measure semantics, units, bump conventions, and sign conventions are defined
- * by [`MetricId`] and the producing API.
- *
- * # Structure
- *
- * - **Value**: Present value in the instrument's native currency
- * - **Measures**: Risk metrics as key-value pairs (e.g., "dv01" → 500.0)
- * - **Metadata**: Calculation context (rounding, numeric mode, timing)
- * - **Explanation**: Optional computation trace for debugging
- * - **Capture**: Optional paths and lattice levels from base pricing
- *
- * # See Also
- *
- * - [`crate::metrics::MetricId`] for metric meanings, units, and bump/sign conventions
- * - [`crate::results`] for the public result-module surface
- *
- * # Metadata Stamping
- *
- * Fresh results identify the non-monetary numeric profile and package version.
- * Only producers with evidence can record applied IO rounding, FX policy,
- * execution mode or time.
- *
- * # Examples
- *
- * ## Basic Usage
- *
- * ## With Metrics
- */
-export interface ValuationResult {
-  /**
-   * Valuation date (T+0) for the calculation.
-   */
-  as_of: DateWire;
-  /**
-   * Paths and lattice levels retained by the base pricing algorithm.
-   * Requested with [`PricingOptions::with_capture`](crate::instruments::PricingOptions::with_capture).
-   * Model values precede any scenario price adjustment recorded in `provenance`.
-   */
-  capture?: PricingCapture | null;
-  /**
-   * Optional rich model-specific pricing detail.
-   */
-  details?: ValuationDetails | null;
-  /**
-   * Optional computation explanation trace.
-   *
-   * Requested with [`PricingOptions::with_explain`](crate::instruments::PricingOptions::with_explain).
-   * The generic trace reports reconciled cashflow and recovery rows with
-   * their pre-truncation count, or an `unavailable_reason` and no rows
-   * when the optional decomposition failed. The price remains valid.
-   */
-  explanation?: ExplanationTrace | null;
-  /**
-   * Unique identifier for the priced instrument.
-   */
-  instrument_id: string;
-  /**
-   * Computed risk measures and financial metrics.
-   *
-   * Contains **derived risk metrics** such as DV01, Delta, Vega, etc.
-   * The present value (PV) is **not** included here - it is available
-   * in the `value` field above.
-   *
-   * Keys are strongly-typed metric IDs (serialized as strings such as
-   * "ytm", "dv01", "delta"). Use `MetricId` helpers for consistent lookups.
-   *
-   * # Interpretation
-   *
-   * Entries in this map are heterogeneous by design:
-   * - some are currency amounts (`jump_to_default`)
-   * - some are currency-per-bump sensitivities (`dv01`, `vega`, `rho`)
-   * - some are decimal rates or probabilities (`ytm`, `default_probability`)
-   * - some are ratios or counts (`tvpi_lp`, `constituent_count`)
-   *
-   * Always interpret a measure together with its [`MetricId`] contract.
-   */
-  measures: {
-    [k: string]: number;
-  };
-  /**
-   * Calculation metadata and policy stamps.
-   *
-   * Missing execution facts remain unknown on restoration.
-   */
-  meta: ResultsMeta;
-  /**
-   * Owner-declared normalization and denominator for quotes, amounts and
-   * ratios. Other measures take their unit directly from the metric key.
-   */
-  metric_conventions?: {
-    [k: string]: MetricConvention;
-  };
-  /**
-   * Failure of a requested risk batch when best effort retained the admitted
-   * base valuation. Absent for successful batches and PV-only requests.
-   */
-  metric_failure?: MetricFailure | null;
-  /**
-   * How the result was produced: model, requested date, declared market
-   * dependencies, scenario adjustment and sensitivity bump sizes.
-   *
-   * Stamped by the pricer registry. Absent on results constructed directly.
-   */
-  provenance?: ValuationProvenance | null;
-  /**
-   * Required wire-format schema version. Only numeric `1` is accepted.
-   */
-  schema_version: SchemaVersion;
-  /**
-   * Present value in the instrument's native currency.
-   *
-   * This is the primary pricing output and is **always available** regardless
-   * of which metrics are requested. The PV is **not** included in the `measures`
-   * map - it is provided here as a `Money` type with full currency information.
-   *
-   * For cross-currency instruments, this may be in a different currency than
-   * the base calculation currency.
-   */
-  value: Money;
-}
-/**
- * Diagnostics of the base valuation. A failed capture cannot expose a partial dataset.
- */
-export interface PricingCapture {
-  /**
-   * Diagnostic failure, independent of the validity of the financial price.
-   */
-  error?: string | null;
-  /**
-   * Decisions made on the aggregate valuation, after any individual
-   * trajectories have settled, such as comparison to exercise today.
-   */
-  events?: PricingEvent[];
-  /**
-   * Selected physical trajectories and their outcomes, when retained in memory.
-   */
-  paths?: PathDataset | null;
-  /**
-   * Instrument ID of the contributing leg for a composite, absent for a direct price.
-   */
-  source?: string | null;
-  /**
-   * Number of paths successfully delivered to the export callback instead of retained.
-   */
-  streamed_paths: number;
-  /**
-   * Selected lattice levels, when the engine uses a tree.
-   */
-  tree?: TreeDataset | null;
-}
-/**
- * Sample, full population or bounded export block of actual pricing paths.
- */
-export interface PathDataset {
-  /**
-   * Valuation anchor for the simulation clock, when supplied by the instrument.
-   */
-  as_of?: DateWire | null;
-  /**
-   * Quote convention for the recorded outcomes when they require position scaling.
-   */
-  basis?: string | null;
-  /**
-   * First physical path ID of a streamed block, absent for in-memory results.
-   */
-  chunk_start?: number | null;
-  /**
-   * Row-major correlation matrix in the engine's innovation order.
-   */
-  correlation?: number[] | null;
-  /**
-   * Reporting currency of all discounted path values.
-   */
-  currency: Currency;
-  /**
-   * Discounted PV distribution of these retained records.
-   */
-  distribution?: DistributionSummary | null;
-  /**
-   * State layout at each knot.
-   */
-  factors: FactorDescriptor[];
-  /**
-   * Name of the engine responsible for the observed states.
-   */
-  model: string;
-  /**
-   * Entire physical population before selection.
-   */
-  num_paths_total: number;
-  /**
-   * Effective named process parameters.
-   */
-  parameters: {
-    [k: string]: number;
-  };
-  /**
-   * Physical trajectories in original ascending ID order.
-   */
-  paths: CapturedPath[];
-  /**
-   * Size of each randomized Sobol replicate.
-   */
-  points_per_replicate?: number | null;
-  /**
-   * Selection policy independent of the pricing random stream.
-   */
-  request: PathRequest;
-  /**
-   * Execution metadata when known to the pricing owner.
-   */
-  run?: RunMetadata | null;
-  /**
-   * Coordinates on the additional simulation grid, absent for a single-grid price.
-   */
-  simulation_factors?: FactorDescriptor[];
-}
-/**
- * Five-number summary of a named monetary population.
- */
-export interface DistributionSummary {
-  /**
-   * Number of observations contributing to the quantiles.
-   */
-  count: number;
-  /**
-   * Reporting currency for all five statistics.
-   */
-  currency: Currency;
-  /**
-   * Largest discounted value.
-   */
-  max: number;
-  /**
-   * Median discounted value.
-   */
-  median: number;
-  /**
-   * Smallest discounted value.
-   */
-  min: number;
-  /**
-   * Lower quartile of discounted values.
-   */
-  percentile_25: number;
-  /**
-   * Upper quartile of discounted values.
-   */
-  percentile_75: number;
-  /**
-   * Which observations were summarized, such as retained paths or independent estimator groups.
-   */
-  population: string;
-}
-/**
- * Coordinate in the exact order reported by the process.
- */
-export interface FactorDescriptor {
-  /**
-   * Stable name used as the coordinate's column label.
-   */
-  name: string;
-  /**
-   * Measurement basis supplied by the engine, or model-native units.
-   */
-  unit: string;
-}
-/**
- * Reproducibility metadata stamped on a Monte Carlo pricing run.
- *
- * Records the execution policy that produced an estimate so results are
- * auditable and replayable: given the same model, payoff, scheme, stream profile,
- * inputs and execution settings, ordered reductions replay bit-for-bit on
- * the same build target; cross-target bit identity is not promised (see the
- * determinism notes on [`crate::monte_carlo::engine::McEngine::price`]).
- *
- * A run record must include `use_parallel`, `antithetic`, `chunk_size` and
- * `num_steps` and exact `times`. This describes execution only. Generic
- * callback implementations cannot be reconstructed from these fields.
- */
-export interface RunMetadata {
-  /**
-   * Whether antithetic variates were enabled.
-   */
-  antithetic: boolean;
-  /**
-   * Effective chunk size of the deterministic reduction tree.
-   */
-  chunk_size: number;
-  /**
-   * Number of time-grid steps.
-   */
-  num_steps: number;
-  /**
-   * Root RNG seed, when the calling pricer derived the stream from one.
-   *
-   * `None` when the engine was driven by an externally constructed
-   * [`crate::monte_carlo::traits::RandomStream`] whose seed the engine cannot observe.
-   */
-  seed?: SeedWire | null;
-  /**
-   * Ordered simulation knots in years, including the origin and final horizon.
-   */
-  times: number[];
-  /**
-   * Whether the run used the parallel execution path.
-   */
-  use_parallel: boolean;
-}
-/**
- * Connected levels observed during the actual pricing run. A node is
- * identified by its original (step, index) pair even in a non-root window.
- */
-export interface TreeDataset {
-  /**
-   * Owner's description of the kernel quote or notional convention.
-   */
-  basis?: string | null;
-  /**
-   * ISO currency code of the valuation, when specified by the owner.
-   */
-  currency?: string | null;
-  /**
-   * Transitions ordered by (step, parent, child). No edges leave the window.
-   */
-  edges: TreeEdge[];
-  /**
-   * Last retained level in the original grid, inclusive.
-   */
-  end_step: number;
-  /**
-   * Kernel that ran, which may be embedded in another registered model.
-   */
-  model: string;
-  /**
-   * Complete retained levels ordered by (step, index).
-   */
-  nodes: TreeNode[];
-  /**
-   * Present value of payments before settlement, in valuation currency.
-   * Add this to the discounted settlement-date position value.
-   */
-  pre_settlement_pv?: number | null;
-  /**
-   * Multiplier converting the kernel's native units to position units.
-   */
-  quantity?: number | null;
-  /**
-   * Quote offset for margined positions, in the kernel's native units.
-   */
-  reference_price?: number | null;
-  /**
-   * Kernel result at the root, even when the selected range starts later.
-   * Absent when the lattice supplies states without a valuation rollback.
-   */
-  root_value?: number | null;
-  /**
-   * Factor discounting a settlement-date root to the valuation date.
-   */
-  settlement_discount_factor?: number | null;
-  /**
-   * First retained level in the original grid, inclusive.
-   */
-  start_step: number;
-  /**
-   * Number of intervals in the complete pricing grid, excluding the root.
-   */
-  total_steps: number;
-  /**
-   * True when any levels, including those before the window, are omitted.
-   */
-  truncated: boolean;
 }

@@ -81,6 +81,11 @@ setters!(JsTrancheBuilder, "TrancheBuilder", {
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         pik_enabled as pikEnabled: "boolean" => js_bool,
+        /// Set the explicit waterfall payment priority rank (`1` = most senior).
+        /// @param value - Non-negative integer rank (`0` lets `TrancheStructure` derive ranks from seniority; positive ranks supplied on all tranches preserve pari-passu ordering).
+        /// @returns The builder, for chaining.
+        /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
+        payment_priority as paymentPriority: "number" => js_uint,
         /// Mark the coupon non-deferrable or deferrable, overriding the seniority convention.
         /// @param value - `true` for a coupon the template pays from principal proceeds when interest falls short (the senior default); `false` for one that defers (the default for every other class).
         /// @returns The builder, for chaining.
