@@ -5,7 +5,7 @@
 //! `(BermudanSwaption, LmmMonteCarlo)`.
 
 use super::bermudan::{apply_exercise_today, require_discount_curve, settled_result};
-use super::lmm_bermudan::{LmmBermudanSwap, price_bermudan_lmm};
+use super::lmm_bermudan::{LmmBermudanSwap, price_bermudan_lmm_with_split};
 use crate::swaption::BermudanSwaption;
 use finstack_quant_cashflows::builder::FloatingLegCompounding;
 use finstack_quant_core::dates::{DayCount, DayCountContext};
@@ -591,12 +591,28 @@ impl Pricer for BermudanSwaptionLmmPricer {
         // Terminal discount factor P(0, T_N) for the last tenor
         let df_terminal = disc.df_between_dates(as_of, swaption.get_underlying_maturity())?;
 
-        // Price via LSMC with LMM dynamics, honoring instrument-level path-count overrides
+        // Price via LSMC with LMM dynamics. An explicit `LmmBermudanConfig`
+        // owns its disjoint `(train_groups, price_groups)` split; reject a
+        // conflicting `model_config.mc_paths` override instead of overwriting it.
         let mut config = self.config;
-        if let Some(mc_paths) = swaption.instrument_pricing_overrides.model_config.mc_paths {
-            config.num_paths = mc_paths;
-        }
-        let estimate = price_bermudan_lmm(
+        let explicit_split = if let Some(lmm_cfg) = self.lmm_config {
+            if let Some(mc_paths) = swaption.instrument_pricing_overrides.model_config.mc_paths {
+                return Err(PricingError::model_failure_with_context(
+                    format!(
+                        "Bermudan swaption '{}' specifies model_config.mc_paths={mc_paths}, which conflicts with explicit LmmBermudanConfig ({} train + {} price groups)",
+                        swaption.id, lmm_cfg.train_groups, lmm_cfg.price_groups
+                    ),
+                    PricingErrorContext::default(),
+                ));
+            }
+            Some((lmm_cfg.train_groups, lmm_cfg.price_groups))
+        } else {
+            if let Some(mc_paths) = swaption.instrument_pricing_overrides.model_config.mc_paths {
+                config.num_paths = mc_paths;
+            }
+            None
+        };
+        let estimate = price_bermudan_lmm_with_split(
             &lmm_params,
             &exercise_times,
             &LmmBermudanSwap {
@@ -607,9 +623,14 @@ impl Pricer for BermudanSwaptionLmmPricer {
                 currency,
             },
             &config,
+            explicit_split,
         )?;
 
         let mut result = ValuationResult::stamped(swaption.id.as_str(), as_of, estimate.mean);
+        result.set_measure(
+            finstack_quant_valuations_core::metrics::MetricId::custom("lmm_num_paths"),
+            estimate.num_paths as f64,
+        )?;
         if let Some(stderr) = estimate.stderr {
             result.set_measure(
                 finstack_quant_valuations_core::metrics::MetricId::custom("mc_stderr"),

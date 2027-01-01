@@ -568,12 +568,13 @@ fn lmm_pricer_wires_explicit_lmm_config_and_rejects_curve_shift_fallback() {
     assert!(finstack_quant_valuations_rates::swaption::lmm_bermudan_mc_config().oos_lsmc);
     const { assert!(BermudanSwaptionPricerConfig::DEFAULT_MC.oos_lsmc) };
 
-    // Explicit config succeeds and publishes mc_stderr.
+    // Explicit asymmetric disjoint split honors exact (train_groups, price_groups)
+    // and rejects a conflicting model_config.mc_paths override.
     let valid_cfg = LmmBermudanConfig {
         displacement: 0.02,
         loading_profile: LmmLoadingProfile::LinearTwoFactorV1,
-        train_groups: 64,
-        price_groups: 64,
+        train_groups: 32,
+        price_groups: 96,
         seed: 7,
         antithetic: true,
         min_steps_between_events: 2,
@@ -583,9 +584,25 @@ fn lmm_pricer_wires_explicit_lmm_config_and_rejects_curve_shift_fallback() {
     let pricer = BermudanSwaptionLmmPricer::with_lmm_config(valid_cfg).expect("wired pricer");
     let res = pricer.price_dyn(&berm, &market, as_of).expect("lmm price");
     assert!(res.value.amount() > 0.0);
+    assert_eq!(
+        res.get_measures()
+            .get(&MetricId::custom("lmm_num_paths"))
+            .copied(),
+        Some(96.0),
+        "held-out pricing group count must equal authored price_groups (not 50/50 split)"
+    );
     assert!(
         res.get_measures()
             .contains_key(&MetricId::custom("mc_stderr"))
+    );
+    let mut conflicting = berm.clone();
+    conflicting
+        .instrument_pricing_overrides
+        .model_config
+        .mc_paths = Some(500);
+    assert!(
+        pricer.price_dyn(&conflicting, &market, as_of).is_err(),
+        "model_config.mc_paths must not silently overwrite explicit LmmBermudanConfig split"
     );
 
     // Negative authored displacement violating F + d <= 0 must FAIL through price_dyn

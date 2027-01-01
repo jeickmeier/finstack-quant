@@ -125,7 +125,7 @@ fn inflation_theta_collects_settlement_cash_and_adjusted_final_payment() {
         (None, BusinessDayConvention::Unadjusted, 1.0),
         (
             Some("weekends_only".into()),
-            BusinessDayConvention::Unadjusted,
+            BusinessDayConvention::Following,
             3.0,
         ),
     ] {
@@ -161,7 +161,7 @@ fn inflation_theta_collects_settlement_cash_and_adjusted_final_payment() {
     yoy.base_cpi = Some(300.0);
     yoy.lag = Some(InflationLag::None);
     yoy.calendar_id = Some("weekends_only".into());
-    yoy.business_day_convention = BusinessDayConvention::Unadjusted;
+    yoy.business_day_convention = BusinessDayConvention::Following;
     yoy.metric_pricing_overrides.theta_period = swap.metric_pricing_overrides.theta_period;
     let result = yoy
         .price_with_metrics(

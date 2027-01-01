@@ -98,11 +98,25 @@ pub struct LmmBermudanSwap {
 /// if any simulated path produces a non-finite or non-positive terminal
 /// numeraire `P(t, T_N)` (for instance when `1 + τ F <= 0`), or if the LMM
 /// parameters are inconsistent.
+#[cfg(test)]
 pub fn price_bermudan_lmm(
     params: &LmmParams,
     exercise_times: &[f64],
     swap: &LmmBermudanSwap,
     config: &Hw1fMcConfig,
+) -> Result<MoneyEstimate> {
+    price_bermudan_lmm_with_split(params, exercise_times, swap, config, None)
+}
+
+/// Internal LMM Bermudan entry point supporting an explicit disjoint
+/// `(train_groups, price_groups)` partition (`[0, train_groups)` trains,
+/// `[train_groups, train_groups + price_groups)` prices out-of-sample).
+pub(super) fn price_bermudan_lmm_with_split(
+    params: &LmmParams,
+    exercise_times: &[f64],
+    swap: &LmmBermudanSwap,
+    config: &Hw1fMcConfig,
+    explicit_split: Option<(usize, usize)>,
 ) -> Result<MoneyEstimate> {
     let &LmmBermudanSwap {
         strike,
@@ -112,6 +126,19 @@ pub fn price_bermudan_lmm(
         currency,
     } = swap;
     validate_path_config(config)?;
+    if let Some((train_groups, price_groups)) = explicit_split {
+        if train_groups < 2 || price_groups < 2 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "LMM explicit split requires train_groups >= 2 and price_groups >= 2, got ({train_groups}, {price_groups})"
+            )));
+        }
+        if train_groups.checked_add(price_groups) != Some(config.num_paths) {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "LMM explicit split ({train_groups} + {price_groups}) must equal num_paths ({})",
+                config.num_paths
+            )));
+        }
+    }
     if !discount_factor_terminal.is_finite()
         || discount_factor_terminal <= 0.
         || !strike.is_finite()
@@ -362,9 +389,13 @@ pub fn price_bermudan_lmm(
             itm_continuation.clear();
 
             for (i, &ev) in exercise_values.iter().enumerate() {
-                if ev > 0.0 && split.is_train(i) {
+                let group = i / split.multiplicity;
+                let is_train = match explicit_split {
+                    Some((train_groups, _)) => group < train_groups,
+                    None => split.is_train(i),
+                };
+                if ev > 0.0 && is_train {
                     let (sr, ann) = basis_inputs[i];
-                    let group = i / split.multiplicity;
                     if previous != Some(group) {
                         groups += 1;
                         previous = Some(group);
@@ -457,13 +488,28 @@ pub fn price_bermudan_lmm(
             },
         );
     }
+    if let Some((train_groups, _)) = explicit_split {
+        let mut acc =
+            finstack_quant_models::monte_carlo::estimate::IndependentEstimatorAccumulator::new(
+                split.multiplicity == 2,
+            );
+        for (pair_idx, chunk) in cashflow.chunks(split.multiplicity).enumerate() {
+            if pair_idx < train_groups {
+                continue;
+            }
+            for value in chunk {
+                acc.observe(value * discount_factor_terminal)?;
+            }
+        }
+        return MoneyEstimate::from_estimate(acc.finish_estimate()?, currency);
+    }
     money_estimate_from_pairs(&cashflow, split, discount_factor_terminal, currency)
 }
 
 /// Build a time grid with steps aligned to exercise dates.
 ///
 /// Public so reference simulations (e.g. no-arbitrage bound tests) can
-/// replay the *identical* grid the [`price_bermudan_lmm`] engine uses.
+/// replay the *identical* grid the `price_bermudan_lmm_with_split` engine uses.
 ///
 /// # Arguments
 ///
