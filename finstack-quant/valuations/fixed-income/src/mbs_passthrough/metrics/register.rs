@@ -1,29 +1,13 @@
-//! Metric registration and calculators.
+//! Metric registration and calculators for agency MBS passthroughs.
 
 use super::{McOasConfig, calculate_mc_oas};
-/// Prepayment rate-sensitivity coefficient β shared by every rate-dependent
-/// prepayment adjustment in this module.
-///
-/// Applied as the refinancing-incentive multiplier `exp(-β·Δr)` on prepayment
-/// speed. β is calibrated so a 100 bp rate move roughly doubles (rates down)
-/// or halves (rates up) the prepayment speed — the standard rule-of-thumb
-/// shape of the empirical refinancing S-curve (Hayre 2001; Fabozzi 2016):
-/// `β = ln(2) / 0.01 ≈ 69.3`.
-///
-/// Both the effective duration/convexity engine ([`duration`](super::duration)) and the
-/// Monte-Carlo OAS engine ([`mc_oas`](super::mc_oas)) use this constant so the two engines
-/// price the prepayment option consistently.
-pub(crate) const PREPAY_RATE_SENSITIVITY: f64 = std::f64::consts::LN_2 / 0.01;
-
 use crate::mbs_passthrough::AgencyMbsPassthrough;
 use finstack_quant_valuations_core::metrics::{
     MetricCalculator, MetricContext, MetricId, MetricRegistry,
 };
 
-/// Compute effective duration and convexity in one bumped-repricing pass and
-/// store both in `context.computed`, so a request for both metrics reprices
-/// the pool three times, not six (the registry skips a metric that is already
-/// computed).
+/// Compute effective duration and unscaled effective convexity in one
+/// two-sided repricing pass and cache both in `context.computed`.
 fn duration_and_convexity(
     context: &mut MetricContext,
     current: MetricId,
@@ -101,15 +85,13 @@ impl MetricCalculator for EffectiveConvexityCalculator {
 
 /// Calculator for option-adjusted spread (OAS).
 ///
-/// Reports the Monte Carlo OAS from [`calculate_mc_oas`], using stochastic
-/// Hull-White rate paths and rate-dependent prepayment. The Hull-White mean
-/// reversion κ and short-rate volatility σ come from
-/// `instrument_pricing_overrides.model_config.hw1f_mean_reversion` and
-/// `hw1f_sigma`, supplied together; without them the engine uses κ = 5% and
-/// σ = 1%. These are user inputs: the metric does not calibrate them to
-/// swaptions. `model_config.mc_paths` sets the path count (default 512) and
-/// `model_config.mc_seed(&id, "base")` the seed. The OAS is semiannual unless
-/// `model_config.oas_quote_compounding` is set.
+/// Reports the Monte Carlo OAS from [`calculate_mc_oas`], requiring explicit
+/// Hull-White parameters (`hw1f_mean_reversion` with `hw1f_sigma` or
+/// `hw1f_sigma_schedule`, or a pre-fitted `SwaptionHullWhiteModel` in market),
+/// explicit simulation controls (`mc_paths`, `mc_seed_scenario`,
+/// `mc_antithetic`) for positive volatility, and explicit `prepayment_response`
+/// when live interior prepayment is present. The OAS is semiannual by default
+/// (Decision #17A) unless `model_config.oas_quote_compounding` is set.
 pub(crate) struct OasCalculator;
 
 impl MetricCalculator for OasCalculator {
@@ -125,13 +107,13 @@ impl MetricCalculator for OasCalculator {
                         .to_string(),
                 })
             })?;
-        // True option-adjusted spread from the Monte Carlo model.
+        let config = McOasConfig::resolve(mbs, context.curves.as_ref())?;
         calculate_mc_oas(
             mbs,
             market_price,
             context.curves.as_ref(),
             context.as_of,
-            &McOasConfig::resolve(mbs)?,
+            &config,
         )
     }
 }

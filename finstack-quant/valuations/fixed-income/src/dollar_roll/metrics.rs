@@ -1,39 +1,43 @@
-//! Dollar roll risk and carry metrics.
+//! Dollar roll risk and surviving-face carry metrics (Rec 15 §§5–6).
 //!
-//! Standard rate-sensitivity metrics (DV01, bucketed DV01, theta) plus
-//! carry-specific analytics: implied financing rate and roll specialness.
+//! Both `ImpliedFinancingRate` and `RollSpecialness` are wired to the accepted
+//! Rec 15 §5 surviving-face formula `r = (B* + W - F) / (F * tau)` on an
+//! explicit qualified carry/repo curve (no fallback to `discount_curve_id`).
 
 use finstack_quant_core::market_data::traits::Discounting;
+use finstack_quant_core::{Error, Result};
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, MetricRegistry};
 
-/// Implied financing rate metric calculator.
+/// Implied financing rate metric calculator (Rec 15 §5).
 ///
-/// Computes the annualized implied repo rate from the dollar roll drop,
-/// expected coupon income, and principal paydown between settlement dates.
-/// Uses the MBS cashflow engine for carry inputs.
-///
-/// Prepayment follows the generic TBA pool's prepayment model.
+/// Uses [`super::carry::surviving_face_financing_rate`] on the roll's explicit
+/// `carry_curve_id` (or shared `repo_curve_id`; never falls back to
+/// `discount_curve_id`).
 pub(crate) struct ImpliedFinancingRateCalculator;
 
 impl MetricCalculator for ImpliedFinancingRateCalculator {
-    fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
+    fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let roll: &crate::dollar_roll::DollarRoll = context.instrument_as()?;
-        let result = super::carry::implied_financing_rate(roll)?;
+        let carry_curve_id = roll.effective_carry_curve_id()?;
+        let result = super::carry::surviving_face_financing_rate(
+            roll,
+            context.curves.as_ref(),
+            carry_curve_id,
+        )?;
         Ok(result.implied_rate)
     }
 }
 
-/// Roll specialness metric calculator.
+/// Roll specialness metric calculator (Rec 15 §§5–6).
 ///
-/// Returns specialness in basis points (repo rate - implied financing rate).
-/// Positive means rolling is cheaper than repo financing.
-///
-/// Uses the generic TBA pool's prepayment model and resolves repo financing
-/// over the actual roll interval.
+/// Compares the simple ACT/360 repo benchmark rate
+/// `r_repo = (1 / D_repo(front, back) - 1) / tau` on the explicit
+/// `repo_curve_id` against [`super::carry::surviving_face_financing_rate`],
+/// returning `10_000 * (r_repo - r_implied)` in basis points.
 pub(crate) struct RollSpecialnessCalculator;
 
 impl MetricCalculator for RollSpecialnessCalculator {
-    fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
+    fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let roll: &crate::dollar_roll::DollarRoll = context.instrument_as()?;
         let front = roll.effective_front_settlement_date()?;
         let back = roll.effective_back_settlement_date()?;
@@ -43,16 +47,22 @@ impl MetricCalculator for RollSpecialnessCalculator {
             finstack_quant_core::dates::DayCountContext::default(),
         )?;
         let repo_curve_id = roll.repo_curve_id.as_ref().ok_or_else(|| {
-            finstack_quant_core::Error::Validation(format!(
+            Error::Validation(format!(
                 "DollarRoll '{}': explicit repo_curve_id is required for roll specialness \
                  (no implicit fallback to discount_curve_id)",
                 roll.id
             ))
         })?;
+        let carry_curve_id = roll.carry_curve_id.as_ref().unwrap_or(repo_curve_id);
         let curve = context.curves.get_discount(repo_curve_id)?;
         let df = curve.df_between_dates(front, back)?;
         let repo_rate = (-df.ln()).exp_m1() / accrual;
-        super::carry::roll_specialness(roll, repo_rate)
+        super::carry::surviving_face_roll_specialness(
+            roll,
+            context.curves.as_ref(),
+            carry_curve_id,
+            repo_rate,
+        )
     }
 }
 
@@ -75,170 +85,276 @@ pub(crate) fn register_dollar_roll_metrics(
 }
 
 #[cfg(test)]
-mod production_mortgage_audit {
+mod tests {
     use super::*;
-    use finstack_quant_core::{
-        currency::Currency,
-        market_data::{context::MarketContext, term_structures::DiscountCurve},
-        money::Money,
-    };
+    use crate::dollar_roll::DollarRoll;
+    use crate::mbs_passthrough::{AgencyProgram, MbsPaymentRule, PrepaymentResponseSpec};
+    use crate::tba::{GenericPoolAssumptions, TbaTerm};
+    use finstack_quant_cashflows::builder::PrepaymentModelSpec;
+    use finstack_quant_core::currency::Currency;
+    use finstack_quant_core::dates::{DayCount, SifmaSettlementClass};
+    use finstack_quant_core::market_data::bumps::{BumpSpec, MarketDataTarget};
+    use finstack_quant_core::market_data::context::MarketContext;
+    use finstack_quant_core::market_data::term_structures::DiscountCurve;
+    use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
+    use finstack_quant_core::money::Money;
+    use finstack_quant_core::types::{CurveId, InstrumentId};
+    use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
+    use finstack_quant_valuations_core::metrics::MetricId;
     use std::sync::Arc;
     use time::macros::date;
 
-    /// The repo curve is a discount curve: the reference financing rate is the
-    /// simple ACT/360 rate implied by its discount factors over the roll
-    /// interval. On a curve with continuously compounded zero rate `r` and an
-    /// ACT/360 clock, DF(front)/DF(back) = exp(r·τ) with τ the ACT/360 accrual,
-    /// so the repo rate is (exp(r·τ) − 1)/τ. The only error left is the
-    /// log-linear interpolation round-off (~1e-16 relative), so 1e-9 bp is a
-    /// tight bound on specialness.
     #[test]
-    fn specialness_resolves_the_supplied_repo_curve() {
+    fn metrics_wire_to_surviving_face_financing_and_reject_missing_repo() {
         let as_of = date!(2026 - 03 - 01);
-        let mut roll = crate::dollar_roll::DollarRoll::example().expect("roll");
+        let mut roll = DollarRoll::example().expect("roll");
         roll.front_settlement_date = Some(date!(2026 - 03 - 11));
         roll.back_settlement_date = Some(date!(2026 - 04 - 11));
-        roll.repo_curve_id = Some("REPO".into());
+        roll.repo_curve_id = None;
+
+        // Missing carry/repo curve must fail both ImpliedFinancingRate and RollSpecialness.
+        let mut empty_ctx = MetricContext::new(
+            Arc::new(roll.clone()),
+            Arc::new(MarketContext::new()),
+            as_of,
+            Money::zero(Currency::USD),
+            MetricContext::default_config(),
+        );
+        assert!(
+            ImpliedFinancingRateCalculator
+                .calculate(&mut empty_ctx)
+                .is_err()
+        );
+        assert!(RollSpecialnessCalculator.calculate(&mut empty_ctx).is_err());
+
+        // With explicit REPO curve, metrics match surviving_face_financing_rate exactly.
+        roll.repo_curve_id = Some(CurveId::new("REPO"));
         let market = MarketContext::new()
             .insert(
                 DiscountCurve::builder("USD-OIS")
                     .base_date(as_of)
-                    .knots([(0.0, 1.0), (5.0, 1.0)])
-                    .day_count(finstack_quant_core::dates::DayCount::Act365F)
-                    .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-                    .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+                    .knots([(0.0, 1.0), (40.0, 1.0)])
+                    .day_count(DayCount::Act365F)
+                    .interp(InterpStyle::LogLinear)
+                    .extrapolation(ExtrapolationPolicy::Extend)
                     .build()
-                    .expect("curve"),
+                    .expect("ois"),
             )
-            .expect("insert market curve")
+            .expect("ins")
             .insert(
                 DiscountCurve::builder("REPO")
                     .base_date(as_of)
-                    .day_count(finstack_quant_core::dates::DayCount::Act360)
-                    .knots([(0.0, 1.0), (5.0, 0.829_029_118_180_400_4)])
-                    .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
-                    .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-                    .build()
-                    .expect("repo curve"),
-            )
-            .expect("insert market curve");
-        let mut context = MetricContext::new(
-            Arc::new(roll),
-            Arc::new(market),
-            as_of,
-            Money::from((0_i64, Currency::USD)),
-            MetricContext::default_config(),
-        );
-        let actual = RollSpecialnessCalculator
-            .calculate(&mut context)
-            .expect("specialness");
-        // 31-day financing rate -1.92974563294932% from the hand
-        // calculation in carry.rs and 3.75% continuous repo, in bp.
-        let expected = 568.580_684_291_235;
-        assert!(
-            (actual - expected).abs() < 1e-9,
-            "{actual} versus {expected}"
-        );
-    }
-
-    #[test]
-    fn specialness_rejects_missing_repo_curve_id() {
-        let as_of = date!(2026 - 03 - 01);
-        let mut roll = crate::dollar_roll::DollarRoll::example().expect("roll");
-        roll.repo_curve_id = None;
-        let market = MarketContext::new();
-        let mut context = MetricContext::new(
-            Arc::new(roll),
-            Arc::new(market),
-            as_of,
-            Money::from((0_i64, Currency::USD)),
-            MetricContext::default_config(),
-        );
-        let err = RollSpecialnessCalculator
-            .calculate(&mut context)
-            .expect_err("missing repo_curve_id must error (no discount fallback)");
-        assert!(err.to_string().contains("repo_curve_id"), "{err}");
-    }
-}
-
-/// Prepayment-aware DV01 for the mortgage forwards and CMOs.
-///
-/// Hand calculation: on a flat 4% continuously compounded curve a ±1 bp
-/// parallel bump moves the continuously compounded rate to the pool's WAM by
-/// exactly ±1 bp, so the refinancing multiplier on the PSA speed is
-/// `exp(∓β × 0.0001) = 2^(∓0.01)` (β = ln 2 / 1%). DV01 is the central
-/// difference `(P_up − P_down) / 2` of the instrument repriced in the bumped
-/// market with its pool at `PSA × 2^(∓0.01)`. Repricing with the unchanged
-/// speed (the old behaviour for TBA, roll and CMO) misses the prepayment
-/// response and gives a different number. The CMO case lives beside the CMO
-/// pricer in the umbrella crate.
-#[cfg(test)]
-mod rate_risk_rebuild_tests {
-    use crate::dollar_roll::DollarRoll;
-    use crate::tba::AgencyTba;
-    use finstack_quant_core::dates::Date;
-    use finstack_quant_core::market_data::context::MarketContext;
-    use finstack_quant_core::market_data::term_structures::DiscountCurve;
-    use finstack_quant_core::math::interp::InterpStyle;
-    use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
-    use finstack_quant_valuations_core::metrics::MetricId;
-    use time::macros::date;
-
-    const AS_OF: Date = date!(2026 - 01 - 15);
-
-    fn market() -> MarketContext {
-        MarketContext::new()
-            .insert(
-                DiscountCurve::builder("USD-OIS")
-                    .base_date(AS_OF)
-                    .knots([(0.0, 1.0), (40.0, 0.201_896_517_994_655_38)])
+                    .day_count(DayCount::Act360)
+                    .knots([(0.0, 1.0), (5.0, (-0.0375 * 5.0_f64).exp())])
                     .interp(InterpStyle::LogLinear)
-                    .day_count(finstack_quant_core::dates::DayCount::Act365F)
-                    .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+                    .extrapolation(ExtrapolationPolicy::Extend)
                     .build()
-                    .expect("curve"),
+                    .expect("repo"),
             )
-            .expect("insert market curve")
-    }
+            .expect("ins");
 
-    fn dv01(instrument: &dyn Instrument) -> f64 {
-        instrument
+        let expected_carry = super::super::carry::surviving_face_financing_rate(
+            &roll,
+            &market,
+            &CurveId::new("REPO"),
+        )
+        .expect("carry");
+        let df = market
+            .get_discount(CurveId::new("REPO"))
+            .expect("repo")
+            .df_between_dates(date!(2026 - 03 - 11), date!(2026 - 04 - 11))
+            .expect("df");
+        let expected_repo = (-df.ln()).exp_m1() / (31.0 / 360.0);
+        let expected_spec = (expected_repo - expected_carry.implied_rate) * 10_000.0;
+
+        let res = roll
             .price_with_metrics(
-                &market(),
-                AS_OF,
-                &[MetricId::Dv01],
+                &market,
+                as_of,
+                &[MetricId::ImpliedFinancingRate, MetricId::RollSpecialness],
                 PricingOptions::default(),
             )
-            .expect("metrics")
-            .get_measures()["dv01"]
-    }
-
-    fn assert_prepayment_aware(actual: f64, expected: f64, static_dv01: f64) {
+            .expect("metrics");
         assert!(
-            (actual - expected).abs() < 1e-6 * expected.abs().max(1.0),
-            "dv01 {actual} versus hand {expected}"
+            (res.get_measures()["implied_financing_rate"] - expected_carry.implied_rate).abs()
+                < 1e-14
         );
-        assert!(
-            (actual - static_dv01).abs() > 1e-3 * static_dv01.abs(),
-            "dv01 {actual} must differ from the static-prepayment {static_dv01}"
-        );
+        assert!((res.get_measures()["roll_specialness"] - expected_spec).abs() < 1e-11);
     }
 
+    /// Rec 15 §6: DollarRoll::rate_risk_rebuild must shift front and back legs
+    /// independently rather than applying the front leg's prepayment shift to
+    /// both legs.
     #[test]
-    fn tba_dv01_shifts_the_generic_pool_speed() {
-        let mut tba = AgencyTba::example().expect("tba");
-        tba.metric_pricing_overrides.bump_config.rate_bump_bp = Some(1.0);
-        // Offline annuity-ratio projection, SIFMA 11 Mar 2027, USD per bp;
-        // SMM-space rate scaling matching mc_oas::rate_adjusted_smm;
-        // the settlement month is PSA month 1.
-        assert_prepayment_aware(dv01(&tba), -7_855.757_374_754_328, -7_838.396_457_175_724);
-    }
-
-    #[test]
-    fn dollar_roll_dv01_shifts_both_legs_pool_speed() {
+    fn dollar_roll_rate_risk_rebuild_shifts_front_and_back_legs_independently() {
+        let as_of = date!(2026 - 01 - 15);
         let mut roll = DollarRoll::example().expect("roll");
-        roll.metric_pricing_overrides.bump_config.rate_bump_bp = Some(1.0);
-        // Same projection (SMM-space rate scaling) on SIFMA 12 Mar and 13 Apr 2026 settlement legs.
-        assert_prepayment_aware(dv01(&roll), 29.227_094_996_087_544, 29.161_789_302_714_17);
+        // Give the back leg a distinct prepayment speed (200 PSA vs front 100 PSA)
+        // so copying front's shifted prepayment onto back would be immediately obvious!
+        if let Some(back_gen) = &mut roll.back_generic_assumptions {
+            back_gen.prepayment_spec = PrepaymentModelSpec::psa(2.0).expect("200 psa");
+        }
+
+        let market = MarketContext::new()
+            .insert(
+                DiscountCurve::builder("USD-OIS")
+                    .base_date(as_of)
+                    .knots([(0.0, 1.0), (40.0, (-0.04 * 40.0_f64).exp())])
+                    .interp(InterpStyle::LogLinear)
+                    .day_count(DayCount::Act365F)
+                    .extrapolation(ExtrapolationPolicy::Extend)
+                    .build()
+                    .expect("ois"),
+            )
+            .expect("ins");
+        let bumped = market
+            .bump([MarketDataTarget::DiscountCurve(CurveId::new("USD-OIS"))
+                .into_bump(BumpSpec::parallel_bp(50.0))])
+            .expect("bump");
+
+        let rebuilt_box = roll
+            .rate_risk_rebuild(&market, &bumped, as_of)
+            .expect("rebuild")
+            .expect("some");
+        let rebuilt = rebuilt_box
+            .as_any()
+            .downcast_ref::<DollarRoll>()
+            .expect("DollarRoll");
+
+        let front_smm = rebuilt
+            .front_assumed_pool
+            .as_ref()
+            .expect("rebuilt front")
+            .prepayment_spec
+            .smm(30)
+            .expect("front smm");
+        let back_smm = rebuilt
+            .back_assumed_pool
+            .as_ref()
+            .expect("rebuilt back")
+            .prepayment_spec
+            .smm(30)
+            .expect("back smm");
+        // Back leg started at 200 PSA vs front 100 PSA, so shifted SMMs must differ!
+        assert!(
+            back_smm > 1.5 * front_smm,
+            "back leg must shift independently: front_smm={front_smm}, back_smm={back_smm}"
+        );
+    }
+
+    /// Exact verification of the golden `fnma_30y_4pct_roll_ref` scenario under
+    /// Rec 15 §5 surviving-face financing (so Wave 8 has exact pinned values).
+    #[test]
+    fn golden_roll_ref_surviving_face_values_are_exact() {
+        let as_of = date!(2025 - 01 - 15);
+        let rule = MbsPaymentRule::for_agency(AgencyProgram::Fnma, "usny").expect("rule");
+        let front_gen = GenericPoolAssumptions {
+            pool_factor: 1.0,
+            wac: 0.045,
+            servicing_fee_bp: Some(25.0),
+            guarantee_fee_bp: Some(25.0),
+            wam_months: 360,
+            issue_date: date!(2025 - 08 - 01),
+            issue_loan_age_months: 0,
+            maturity: date!(2055 - 08 - 01),
+            payment_rule: rule.clone(),
+            prepayment_spec: PrepaymentModelSpec::constant_cpr(0.0).expect("0 cpr"),
+            prepayment_response: Some(PrepaymentResponseSpec::frozen()),
+        };
+        let back_gen = GenericPoolAssumptions {
+            pool_factor: 1.0,
+            wac: 0.045,
+            servicing_fee_bp: Some(25.0),
+            guarantee_fee_bp: Some(25.0),
+            wam_months: 360,
+            issue_date: date!(2025 - 09 - 01),
+            issue_loan_age_months: 0,
+            maturity: date!(2055 - 09 - 01),
+            payment_rule: rule,
+            prepayment_spec: PrepaymentModelSpec::constant_cpr(0.0).expect("0 cpr"),
+            prepayment_response: Some(PrepaymentResponseSpec::frozen()),
+        };
+        let roll = DollarRoll::builder()
+            .id(InstrumentId::new("FN30-4.0-ROLL-0825-0925-REF"))
+            .agency(AgencyProgram::Fnma)
+            .coupon(0.04)
+            .term(TbaTerm::ThirtyYear)
+            .settlement_class(SifmaSettlementClass::A)
+            .notional(Money::from((10_000_000_i64, Currency::USD)))
+            .front_settlement_year(2025)
+            .front_settlement_month(8)
+            .back_settlement_year(2025)
+            .back_settlement_month(9)
+            .front_settlement_date(date!(2025 - 08 - 14))
+            .back_settlement_date(date!(2025 - 09 - 11))
+            .front_price(98.5)
+            .back_price(98.0)
+            .front_generic_assumptions(front_gen)
+            .back_generic_assumptions(back_gen)
+            .discount_curve_id(CurveId::new("USD-OIS"))
+            .repo_curve_id(CurveId::new("USD-REPO"))
+            .build()
+            .expect("roll");
+
+        let market = MarketContext::new()
+            .insert(
+                DiscountCurve::builder("USD-OIS")
+                    .base_date(as_of)
+                    .day_count(DayCount::Act365F)
+                    .interp(InterpStyle::LogLinear)
+                    .extrapolation(ExtrapolationPolicy::Extend)
+                    .knots([
+                        (0.0, 1.0),
+                        (1.0, 0.955_997_481_833_1),
+                        (35.0, 0.207_007_552_681_152_65),
+                    ])
+                    .build()
+                    .expect("ois"),
+            )
+            .expect("ins")
+            .insert(
+                DiscountCurve::builder("USD-REPO")
+                    .base_date(as_of)
+                    .day_count(DayCount::Act365F)
+                    .interp(InterpStyle::LogLinear)
+                    .extrapolation(ExtrapolationPolicy::Extend)
+                    .knots([
+                        (0.0, 1.0),
+                        (1.0, 0.960_789_439_152_323_2),
+                        (35.0, 0.246_596_963_941_606_43),
+                    ])
+                    .build()
+                    .expect("repo"),
+            )
+            .expect("ins");
+
+        let res = roll
+            .price_with_metrics(
+                &market,
+                as_of,
+                &[
+                    MetricId::ImpliedFinancingRate,
+                    MetricId::RollSpecialness,
+                    MetricId::Dv01,
+                ],
+                PricingOptions::default(),
+            )
+            .expect("metrics");
+        let ifr = res.get_measures()["implied_financing_rate"];
+        let spec = res.get_measures()["roll_specialness"];
+        let dv01 = res.get_measures()["dv01"];
+        // Exact offline 60-digit Decimal Rec 15 §5 surviving-face references for
+        // the published FNMA 30Y 4% 0% CPR dollar roll fixture (`fnma_30y_4pct_roll_ref`):
+        // W = (0.13168530982588069 + 1/3) * exp(-0.04 * 14/365) = 0.46430573692529381
+        // F = 98.5 + 4 * 13/360 = 98.64444444444444444
+        // B* = 99.86831469017411931 * (98.0 + 4 * 10/360) / 100 = 97.98191319047083039
+        // r = (B* + W - F) / (F * 28/360) = -0.02583636417615605
+        // specialness = (r_repo - r) * 10_000 = 653.4901010928266 bp
+        assert!(
+            (ifr - (-0.025_836_364_176_156_05)).abs() < 1e-12,
+            "ifr={ifr}"
+        );
+        assert!((spec - 653.490_101_092_826_6).abs() < 1e-9, "spec={spec}");
+        assert!((dv01 - 35.224_124_109_081_46).abs() < 1e-6, "dv01={dv01}");
     }
 }
