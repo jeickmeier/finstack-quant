@@ -1,7 +1,7 @@
 {
   "expected": {
-    "dv01": 1974.2124753135722,
-    "npv": -5816.290273636958
+    "dv01": 1974.2124753135913,
+    "npv": -5816.290273637063
   },
   "instrument": {
     "instrument": {
@@ -81,6 +81,10 @@
           "2027-11-17",
           "2028-05-17"
         ],
+        "replication_support": {
+          "lower": 0.0005,
+          "upper": 0.5
+        },
         "side": "receive",
         "swap_fixed_day_count": "act_365f",
         "swap_fixed_frequency": {
@@ -92,11 +96,7 @@
           "count": 3,
           "unit": "months"
         },
-        "vol_surface_id": "USD-CMS10Y-VOL",
-        "replication_support": {
-          "lower": 0.0005,
-          "upper": 0.5
-        }
+        "vol_surface_id": "USD-CMS10Y-VOL"
       },
       "type": "cms_swap"
     },
@@ -214,17 +214,17 @@
   },
   "metadata": {
     "captured_by": "finstack-quant",
-    "captured_on": "2026-12-05",
+    "captured_on": "2026-12-31",
     "description": "Two-year swap receiving semiannual 10Y CMS coupons against 4.10% fixed.",
     "domain": "rates.cms_swap",
     "last_reviewed_by": "finstack-quant",
-    "last_reviewed_on": "2026-12-05",
+    "last_reviewed_on": "2026-12-31",
     "name": "usd_cms10y_swap_2y_quantlib",
     "regen_command": "uv run python -m goldens.generators.quantlib.generate --product cms_swap",
     "review_interval_months": 6,
     "screenshots": [],
     "source": "quantlib",
-    "source_detail": "QuantLib 1.43 NumericHaganPricer, GFunctionFactory.Standard, zero mean reversion, flat 20% lognormal swaption vol, flat 4% continuous Act/365F single curve. Four CMS coupons fixing two business days before each accrual start, paid at the adjusted accrual end; fixed leg on the same periods. DV01: central +/-1bp parallel move, vol fixed.",
+    "source_detail": "Independent Python Rec 12 finite-support piecewise-linear call-price chord law (Decision #18A / #20A) over [0.0005, 0.5] and 11 quoted strikes, flat 20% lognormal swaption vol, flat 4% continuous Act/365F single curve. Four CMS coupons fixing two business days before each accrual start, paid at the adjusted accrual end; fixed leg on the same periods. DV01: central +/-1bp parallel move, vol fixed. Cross-check: QuantLib 1.44.1 NumericHaganPricer (h(F)-normalized) NPV=-7108.0041.",
     "valuation_date": "2026-04-30"
   },
   "model": "static_replication",

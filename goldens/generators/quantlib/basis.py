@@ -166,8 +166,8 @@ def build_basis_swap() -> dict[str, Any]:
                     f"continuous Act/365F curves (discount {discount_rate}, 1M projection {primary_rate}, 3M "
                     f"projection {reference_rate}); receive 1M + {spread_bp} bp, pay 3M flat, unadjusted Act/360 "
                     "periods equal to the index tenors. NPV, leg NPVs and leg BPS are QuantLib outputs; "
-                    "basis_par_spread is spread - NPV / primary leg BPS and dv01 is the sum of three 1 bp "
-                    "central differences, one per curve, in the generator."
+                    "basis_par_spread is spread - NPV / primary leg BPS and dv01 is the simultaneous 1 bp "
+                    "central difference of all three curves in the generator."
                 ),
             )
         ),

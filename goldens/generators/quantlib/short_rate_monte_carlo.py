@@ -149,6 +149,7 @@ def build_hull_white_bermudan_swaption_monte_carlo() -> dict[str, Any]:
     config = spec["instrument_pricing_overrides"]["model_config"]
     del config["tree_steps"]
     config["mc_paths"] = PATHS
+    spec["metric_pricing_overrides"] = {"bump_config": {"rate_bump_bp": 10.0}}
     expected = fixture["expected"]
     del expected["hw_sigma_vega"]
     reason = (

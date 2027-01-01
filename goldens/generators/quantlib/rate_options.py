@@ -187,7 +187,7 @@ def _build_optionlet_fixture(
         "tolerances": {
             "dv01": tolerance(ANALYTICAL_RATE_TOLERANCE, reason),
             "npv": tolerance(ANALYTICAL_RATE_TOLERANCE, reason),
-            "vega": tolerance(ANALYTICAL_RATE_TOLERANCE, reason),
+            "vega": tolerance(ANALYTICAL_RATE_TOLERANCE * 0.01 if normal else ANALYTICAL_RATE_TOLERANCE, reason),
         },
     }
 

@@ -468,7 +468,7 @@
     "review_interval_months": 6,
     "screenshots": [],
     "source": "quantlib",
-    "source_detail": "QuantLib 1.43 supplies the reference indices (CPI.laggedFixing on a ZeroInflationIndex with a flat annually compounded Act/365F ZeroInflationCurve, three-month lag, CPI.Linear), the FlatForward discount factors and the blackFormula optionlet value. QuantLib's year-on-year cap/floor engines forecast from a separate year-on-year curve instead of the zero-index ratio, so the generator assembles the strip itself: forward rate (I_end / I_start - 1) / accrual with 30/360 accruals, flat volatility, and Act/365F option time from the valuation date to the lagged end reference date. DV01, Inflation01 and vega are central differences for one basis point of the nominal zero rate, one basis point of the zero-inflation rate and one volatility point.",
+    "source_detail": "QuantLib 1.44.1 supplies the reference indices (CPI.laggedFixing on a ZeroInflationIndex with a flat annually compounded Act/365F ZeroInflationCurve, three-month lag, CPI.Linear), the FlatForward discount factors and the blackFormula optionlet value. QuantLib's year-on-year cap/floor engines forecast from a separate year-on-year curve instead of the zero-index ratio, so the generator assembles the strip itself: forward rate (I_end / I_start - 1) / accrual with 30/360 accruals, flat volatility, and Act/365F option time from the valuation date to the lagged end reference date. DV01, Inflation01 and vega are central differences for one basis point of the nominal zero rate, one basis point of the zero-inflation rate and one volatility point.",
     "valuation_date": "2026-04-30"
   },
   "model": "black76",

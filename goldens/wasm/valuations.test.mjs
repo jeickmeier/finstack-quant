@@ -62,7 +62,7 @@ test('the priced tranche reports the SciPy loss of a 125-name pool, in dollars',
   assert.ok(Math.abs(result.measures.expected_loss - 4849.053828078889) < 2e-4);
 });
 
-test('equity LR prices and implied volatility match independent QuantLib cases', () => {
+test('equity LR prices match independent QuantLib cases and reject tree implied_vol', () => {
   const fixture = JSON.parse(
     readFileSync(
       new URL(

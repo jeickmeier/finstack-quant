@@ -136,7 +136,14 @@ def build_zero_coupon_convertible() -> dict[str, Any]:
                 "ACME-DIVYIELD": {"unitless": DIVIDEND_YIELD},
                 "ACME-SPOT": {"price": {"amount": str(SPOT), "currency": "USD"}},
             },
-            surfaces=[constant_vol_surface("ACME-VOL-QL", VOLATILITY, strikes=[50.0, 100.0, 150.0])],
+            surfaces=[
+                constant_vol_surface(
+                    "ACME-VOL-QL",
+                    VOLATILITY,
+                    expiries=[0.25, 1.0, 2.0, 3.5],
+                    strikes=[50.0, 100.0, 150.0],
+                )
+            ],
         ),
         "instrument": {
             "schema": "finstack_quant.instrument/1",

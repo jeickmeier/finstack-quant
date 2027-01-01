@@ -1,36 +1,25 @@
-"""CMS option and CMS swap golden builders against QuantLib's Hagan replication.
+"""CMS option and CMS swap golden builders under the Rec 12 chord law with QuantLib cross-checks.
 
-QuantLib's ``NumericHaganPricer`` with the ``Standard`` yield-curve model
-replicates a CMS payoff with swaptions under Hagan's (2003) annuity mapping
-``h(s) = (1 + s/m)^(-delta) / A(s)``, the mapping Finstack's
-``static_replication`` model uses, on the same reference swap: both accrue on
-adjusted schedule dates. Two conventions still differ:
+The accepted model (VALUATIONS-RATES-12-CMS-REPLICATION, Decision #18 Option A
+/ Decision #20 Option A) uses the finite-support ``[L, U]`` piecewise-linear
+call-price chord law over the fixture's authored quoted strike strip (Davis and
+Hobson, 2007), with discrete annuity-measure atom masses ``p_i = s_right - s_left``
+and dated flat-yield Hagan (2003) payment weights ``h_i = w(r_i) / w(F)``
+normalized by ``Z = sum(p_i * h_i)``. DV01 is the central +/-1bp parallel
+difference of the same discrete chord law with volatility and support fixed.
 
-- Normalization. QuantLib divides by the mapping at the forward, ``h(F)``
-  (Hagan's equation 2.17); Finstack divides by its expectation ``E[h(S)]``,
-  which reprices a zero-coupon bond exactly. Option prices differ by the
-  factor ``E[h]/h(F)``, 1.00043 for a one-year fixing paid at swap start; a
-  CMS rate, priced by parity at the forward, differs only through its
-  convexity adjustment.
-- Payment delay. QuantLib's exponent is ``(pay - start) / (first fixed
-  payment - start)``; Finstack's is ``m`` times the Act/365F years from
-  swap start to payment.
-
-Each fixture predicts the gap those two conventions open between the
-libraries with an independent Gauss-Legendre integral over the lognormal
-swap-rate density (``_convention_gap``), and its band is twice that
-prediction plus 0.01 for QuantLib's integration precision. On 2026-12-05 the
-integral reproduced QuantLib's ``h(F)`` replication to 4e-6 relative, and with
-Finstack's unadjusted accrual of the time it explained the whole residual.
+QuantLib's ``NumericHaganPricer`` (``GFunctionFactory.Standard``, zero mean
+reversion, normalizing by ``h(F)`` rather than ``E[h(S)]``) is evaluated as an
+independent cross-check and recorded in ``metadata.source_detail``.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
+from itertools import pairwise
 import math
 from typing import Any
 
-import numpy as np
 import QuantLib as ql  # type: ignore[import-not-found]  # noqa: N813
 
 from .common import (
@@ -46,13 +35,17 @@ from .common import (
     ql_date_to_iso,
 )
 
-CAPTURED_ON = "2026-12-05"
+CAPTURED_ON = "2026-12-31"
 RATE = 0.04
 VOLATILITY = 0.20
 NOTIONAL = 10_000_000.0
 CMS_TENOR_YEARS = 10
 SURFACE_ID = "USD-CMS10Y-VOL"
 SURFACE_STRIKES = [0.001, 0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.08, 0.1, 0.15, 0.2]
+SUPPORT_LOWER = 0.0005
+SUPPORT_UPPER = 0.5
+FIXED_PAYMENTS_PER_YEAR = 2.0
+CHORD_LAW_REL_TOL = 1e-7
 # One QuantLib date convention throughout: the CMS index calendar.
 CALENDAR = ql.UnitedStates(ql.UnitedStates.GovernmentBond)
 DAY_COUNT = ql.Actual365Fixed()
@@ -77,70 +70,109 @@ def _swap_index(curve: ql.YieldTermStructureHandle) -> ql.SwapIndex:
     )
 
 
-# Gauss-Legendre nodes on [-12, 12] standard deviations, weighted by the normal density.
-_NODES, _WEIGHTS = np.polynomial.legendre.leggauss(2000)
-_Z = 12.0 * _NODES
-_DENSITY_WEIGHTS = 12.0 * _WEIGHTS * np.exp(-0.5 * _Z * _Z) / math.sqrt(2.0 * math.pi)
-FIXED_PAYMENTS_PER_YEAR = 2.0
+def _norm_cdf(x: float) -> float:
+    """Standard normal cumulative distribution function."""
+    return 0.5 * math.erfc(-x / math.sqrt(2.0))
 
 
-def _mapping(rate: Any, exponent: float) -> Any:
-    """Hagan's standard annuity mapping ``(1 + s/m)^(-exponent) / A(s)``."""
-    m = FIXED_PAYMENTS_PER_YEAR
-    annuity = (1.0 - (1.0 + rate / m) ** (-m * CMS_TENOR_YEARS)) / rate
-    return (1.0 + rate / m) ** (-exponent) / annuity
+def _black_call(forward: float, strike: float, time: float, vol: float) -> float:
+    """Undiscounted Black-76 unit call price."""
+    stddev = vol * math.sqrt(time)
+    d1 = (math.log(forward / strike) + 0.5 * stddev * stddev) / stddev
+    d2 = d1 - stddev
+    return forward * _norm_cdf(d1) - strike * _norm_cdf(d2)
 
 
-def _replicated(forward: float, time: float, exponent: float, *, by_expectation: bool, strike: float | None) -> float:
-    """Payment-measure CMS rate (``strike`` None, by parity at the forward) or caplet, per unit accrual and DF."""
-    rates = forward * np.exp(-0.5 * VOLATILITY**2 * time + VOLATILITY * math.sqrt(time) * _Z)
-    weights = _mapping(rates, exponent)
-    norm = float(np.sum(_DENSITY_WEIGHTS * weights)) if by_expectation else float(_mapping(forward, exponent))
-    if strike is None:
-        return forward + float(np.sum(_DENSITY_WEIGHTS * weights * (rates - forward))) / norm
-    return float(np.sum(_DENSITY_WEIGHTS * weights * np.maximum(rates - strike, 0.0))) / norm
-
-
-def _convention_gap(coupons: list[tuple[ql.Date, ql.Date, ql.Date, float, float | None]], shift: float) -> float:
-    """Finstack-convention value less QuantLib-convention value of ``coupons``, in currency.
-
-    Each coupon is ``(fixing, start, pay, accrual, strike)``; ``strike`` None is a CMS rate.
-    """
+def _chord_law_rate_or_caplet(
+    fixing: ql.Date,
+    pay: ql.Date,
+    shift: float,
+    strike: float | None,
+) -> tuple[float, float]:
+    """Return ``(discount_pay, expected_value)`` under the Rec 12 finite-support chord law."""
     evaluation_date = ql_date(VALUATION_DATE)
-    ql.Settings.instance().evaluationDate = evaluation_date
-    curve = _curve(shift)
-    index = _swap_index(curve)
-    gap = 0.0
-    for fixing, start, pay, accrual, strike in coupons:
-        forward = index.fixing(fixing)
-        time = DAY_COUNT.yearFraction(evaluation_date, fixing)
-        first_fixed_payment = CALENDAR.adjust(start + ql.Period(6, ql.Months), ql.ModifiedFollowing)
-        delay = DAY_COUNT.yearFraction(start, pay)
-        quantlib_exponent = delay / DAY_COUNT.yearFraction(start, first_fixed_payment)
-        finstack_exponent = FIXED_PAYMENTS_PER_YEAR * delay
-        finstack = _replicated(forward, time, finstack_exponent, by_expectation=True, strike=strike)
-        quantlib = _replicated(forward, time, quantlib_exponent, by_expectation=False, strike=strike)
-        gap += NOTIONAL * accrual * curve.discount(pay) * (finstack - quantlib)
-    return gap
+    rate = RATE + shift
+
+    def discount(date: ql.Date) -> float:
+        return math.exp(-rate * DAY_COUNT.yearFraction(evaluation_date, date))
+
+    start = CALENDAR.advance(fixing, 2, ql.Days)
+    end = start + ql.Period(CMS_TENOR_YEARS, ql.Years)
+    schedule = list(
+        ql.Schedule(
+            start,
+            end,
+            ql.Period(6, ql.Months),
+            CALENDAR,
+            ql.ModifiedFollowing,
+            ql.ModifiedFollowing,
+            ql.DateGeneration.Backward,
+            False,
+        )
+    )
+    periods = [(DAY_COUNT.yearFraction(a, b), DAY_COUNT.yearFraction(start, b)) for a, b in pairwise(schedule)]
+    annuity = sum(DAY_COUNT.yearFraction(a, b) * discount(b) for a, b in pairwise(schedule))
+    forward = (discount(schedule[0]) - discount(schedule[-1])) / annuity
+    time = DAY_COUNT.yearFraction(evaluation_date, fixing)
+    delta = DAY_COUNT.yearFraction(start, pay)
+
+    if not (SUPPORT_LOWER < forward < SUPPORT_UPPER):
+        raise ValueError(f"forward {forward} outside support ({SUPPORT_LOWER}, {SUPPORT_UPPER})")
+    if any(not (SUPPORT_LOWER < k < SUPPORT_UPPER) for k in SURFACE_STRIKES):
+        raise ValueError("quoted strikes must lie strictly inside replication support")
+
+    nodes = [(SUPPORT_LOWER, forward - SUPPORT_LOWER)]
+    nodes.extend((k, _black_call(forward, k, time, VOLATILITY)) for k in SURFACE_STRIKES)
+    nodes.append((SUPPORT_UPPER, 0.0))
+
+    slopes = [(c1 - c0) / (k1 - k0) for (k0, c0), (k1, c1) in pairwise(nodes)]
+    if any(s < -1.0 - 1e-12 or s > 1e-12 for s in slopes):
+        raise ValueError("secant slope violates [-1, 0]")
+    if any(b < a - 1e-12 for a, b in pairwise(slopes)):
+        raise ValueError("secant slopes are not nondecreasing")
+
+    left_slopes = [-1.0, *slopes]
+    right_slopes = [*slopes, 0.0]
+    atoms = [(nodes[i][0], right_slopes[i] - left_slopes[i]) for i in range(len(nodes))]
+    mass_sum = sum(p for _, p in atoms)
+    mean_check = sum(r * p for r, p in atoms)
+    if abs(mass_sum - 1.0) > 1e-12 or abs(mean_check - forward) > 1e-12:
+        raise ValueError(f"atom moments failed: mass={mass_sum}, mean={mean_check} vs F={forward}")
+
+    def weight(s: float) -> float:
+        q = 1.0 + s / FIXED_PAYMENTS_PER_YEAR
+        a_flat = sum(alpha * q ** (-FIXED_PAYMENTS_PER_YEAR * u) for alpha, u in periods)
+        return (q ** (-FIXED_PAYMENTS_PER_YEAR * delta)) / a_flat
+
+    w_fwd = weight(forward)
+    norm = sum(p * (weight(r) / w_fwd) for r, p in atoms)
+    if strike is None:
+        payoff = sum(p * (weight(r) / w_fwd) * r for r, p in atoms)
+    else:
+        payoff = sum(p * (weight(r) / w_fwd) * max(r - strike, 0.0) for r, p in atoms)
+    return discount(pay), payoff / norm
 
 
-def _bands(coupons: list[tuple[ql.Date, ql.Date, ql.Date, float, float | None]]) -> dict[str, Any]:
-    """Twice the predicted convention gap in NPV and DV01, plus QuantLib's integration precision."""
-    gaps = {
-        "dv01": central_difference(lambda shift: _convention_gap(coupons, shift), 0.0),
-        "npv": _convention_gap(coupons, 0.0),
-    }
+def _chord_law_tolerances() -> dict[str, Any]:
+    """Tight 1e-7 relative tolerances for the exact Rec 12 discrete chord-law references."""
     return {
-        metric: {
-            "abs": 2.0 * abs(gap) + 0.01,
+        "dv01": {
+            "rel": CHORD_LAW_REL_TOL,
             "tolerance_reason": (
-                f"Convention gap, predicted {gap:+.4f} by an independent integral: Finstack normalizes the "
-                "replication by E[h(S)] and takes the payment-delay exponent as m x Act/365F years, QuantLib "
-                "by h(F) and in fixed-leg periods. Band is twice the prediction plus 0.01 for QuantLib's "
-                "integration precision."
+                "Independent Python Rec 12 finite-support piecewise-linear call-price chord law "
+                "(Decision #18A / #20A) central +/-1bp difference with volatility and support fixed; "
+                "tight 1e-7 relative tolerance covers rounding only."
             ),
-        }
-        for metric, gap in gaps.items()
+        },
+        "npv": {
+            "rel": CHORD_LAW_REL_TOL,
+            "tolerance_reason": (
+                "Independent Python Rec 12 finite-support piecewise-linear call-price chord law "
+                "(Decision #18A / #20A) over the fixture's 11 quoted strikes with exact discrete atom "
+                "masses and dated flat-yield payment weights; tight 1e-7 relative tolerance covers "
+                "rounding only."
+            ),
+        },
     }
 
 
@@ -163,10 +195,10 @@ def _cms_period(fixing: ql.Date, end: ql.Date) -> tuple[ql.Date, ql.Date, ql.Dat
     return start, end, CALENDAR.adjust(end, ql.ModifiedFollowing)
 
 
-def _market() -> dict[str, Any]:
+def _market(*, expiries: list[float] | None = None) -> dict[str, Any]:
     return market_snapshot(
         [flat_discount_curve("USD-OIS", RATE)],
-        surfaces=[constant_vol_surface(SURFACE_ID, VOLATILITY, strikes=SURFACE_STRIKES)],
+        surfaces=[constant_vol_surface(SURFACE_ID, VOLATILITY, expiries=expiries, strikes=SURFACE_STRIKES)],
     )
 
 
@@ -184,15 +216,26 @@ def _reference_swap_spec() -> dict[str, Any]:
     }
 
 
-def _meta(*, name: str, domain: str, description: str, product: str, detail: str) -> dict[str, Any]:
+def _meta(
+    *,
+    name: str,
+    domain: str,
+    description: str,
+    product: str,
+    detail: str,
+    ql_cross_check_npv: float,
+) -> dict[str, Any]:
     meta = metadata(
         name=name,
         domain=domain,
         description=description,
         product=product,
         source_detail=(
-            f"QuantLib {ql.__version__} NumericHaganPricer, GFunctionFactory.Standard, zero mean reversion, "
-            f"flat {VOLATILITY:.0%} lognormal swaption vol, flat {RATE:.0%} continuous Act/365F single curve. " + detail
+            "Independent Python Rec 12 finite-support piecewise-linear call-price chord law "
+            f"(Decision #18A / #20A) over [{SUPPORT_LOWER}, {SUPPORT_UPPER}] and 11 quoted strikes, "
+            f"flat {VOLATILITY:.0%} lognormal swaption vol, flat {RATE:.0%} continuous Act/365F single curve. "
+            f"{detail} Cross-check: QuantLib {ql.__version__} NumericHaganPricer (h(F)-normalized) "
+            f"NPV={ql_cross_check_npv:.4f}."
         ),
     )
     meta["captured_on"] = meta["last_reviewed_on"] = CAPTURED_ON
@@ -209,19 +252,22 @@ def build_cms_caplet() -> dict[str, Any]:
     accrual = DAY_COUNT.yearFraction(start, end)
 
     def npv(shift: float) -> float:
+        discount_pay, expected_payoff = _chord_law_rate_or_caplet(fixing, pay, shift, strike)
+        return NOTIONAL * accrual * discount_pay * expected_payoff
+
+    def ql_cross_check() -> float:
         ql.Settings.instance().evaluationDate = evaluation_date
-        curve = _curve(shift)
+        curve = _curve(0.0)
         coupon = ql.CmsCoupon(
             pay, NOTIONAL, start, end, 2, _swap_index(curve), 1.0, 0.0, ql.Date(), ql.Date(), DAY_COUNT
         )
         pricer = _pricer()
         coupon.setPricer(pricer)
         coupon.rate()  # initializes the pricer on this coupon
-        # Hagan's caplet: accrual x discount x replicated payoff, per unit notional.
         return NOTIONAL * pricer.capletPrice(strike)
 
     expected = {"dv01": central_difference(npv, 0.0), "npv": npv(0.0)}
-    tolerances = _bands([(fixing, start, pay, accrual, strike)])
+    tolerances = _chord_law_tolerances()
     return {
         "schema": SCHEMA,
         "metadata": _meta(
@@ -233,6 +279,7 @@ def build_cms_caplet() -> dict[str, Any]:
                 f"Fixing {ql_date_to_iso(fixing)}, accrual {ql_date_to_iso(start)} to {ql_date_to_iso(end)}, "
                 f"paid {ql_date_to_iso(pay)}. DV01: central +/-1bp parallel move of the single curve, vol fixed."
             ),
+            ql_cross_check_npv=ql_cross_check(),
         ),
         "kind": "pricing",
         "model": "static_replication",
@@ -250,7 +297,7 @@ def build_cms_caplet() -> dict[str, Any]:
                     "option_type": "call",
                     "notional": {"amount": str(int(NOTIONAL)), "currency": "USD"},
                     "day_count": "act_365f",
-                    "replication_support": {"lower": 0.0005, "upper": 0.5},
+                    "replication_support": {"lower": SUPPORT_LOWER, "upper": SUPPORT_UPPER},
                     **_reference_swap_spec(),
                     "attributes": {"tags": ["golden", "quantlib"], "meta": {}},
                 },
@@ -277,19 +324,26 @@ def build_cms_swap() -> dict[str, Any]:
         start = end
 
     def npv(shift: float) -> float:
-        ql.Settings.instance().evaluationDate = evaluation_date
-        curve = _curve(shift)
         total = 0.0
-        for _, start, end, pay, accrual in periods:
+        for fixing, _, _, pay, accrual in periods:
+            discount_pay, expected_rate = _chord_law_rate_or_caplet(fixing, pay, shift, None)
+            total += NOTIONAL * accrual * discount_pay * (expected_rate - fixed_rate)
+        return total
+
+    def ql_cross_check() -> float:
+        ql.Settings.instance().evaluationDate = evaluation_date
+        curve = _curve(0.0)
+        total = 0.0
+        for _, start_d, end_d, pay, accrual in periods:
             cms = ql.CmsCoupon(
-                pay, NOTIONAL, start, end, 2, _swap_index(curve), 1.0, 0.0, ql.Date(), ql.Date(), DAY_COUNT
+                pay, NOTIONAL, start_d, end_d, 2, _swap_index(curve), 1.0, 0.0, ql.Date(), ql.Date(), DAY_COUNT
             )
             cms.setPricer(_pricer())
             total += (cms.amount() - NOTIONAL * fixed_rate * accrual) * curve.discount(pay)
         return total
 
     expected = {"dv01": central_difference(npv, 0.0), "npv": npv(0.0)}
-    tolerances = _bands([(fixing, start, pay, accrual, None) for fixing, start, _, pay, accrual in periods])
+    tolerances = _chord_law_tolerances()
     funding_periods = [
         {
             "accrual_start": ql_date_to_iso(start),
@@ -311,10 +365,11 @@ def build_cms_swap() -> dict[str, Any]:
                 "Four CMS coupons fixing two business days before each accrual start, paid at the adjusted "
                 "accrual end; fixed leg on the same periods. DV01: central +/-1bp parallel move, vol fixed."
             ),
+            ql_cross_check_npv=ql_cross_check(),
         ),
         "kind": "pricing",
         "model": "static_replication",
-        "market": _market(),
+        "market": _market(expiries=[0.03, 0.25, 1.0, 2.0]),
         "instrument": {
             "schema": "finstack_quant.instrument/1",
             "instrument": {
@@ -336,7 +391,7 @@ def build_cms_swap() -> dict[str, Any]:
                         "periods": funding_periods,
                         "day_count": "act_365f",
                     },
-                    "replication_support": {"lower": 0.0005, "upper": 0.5},
+                    "replication_support": {"lower": SUPPORT_LOWER, "upper": SUPPORT_UPPER},
                     **_reference_swap_spec(),
                     "attributes": {"tags": ["golden", "quantlib"], "meta": {}},
                 },

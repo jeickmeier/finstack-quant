@@ -1,7 +1,7 @@
 {
   "expected": {
-    "dv01": 233.47413418185806,
-    "npv": 13980.558152559648
+    "dv01": 233.47413418185897,
+    "npv": 13980.55815255965
   },
   "instrument": {
     "instrument": {
@@ -36,6 +36,10 @@
         "payment_dates": [
           "2027-11-15"
         ],
+        "replication_support": {
+          "lower": 0.0005,
+          "upper": 0.5
+        },
         "strike": "0.0425",
         "swap_fixed_day_count": "act_365f",
         "swap_fixed_frequency": {
@@ -47,11 +51,7 @@
           "count": 3,
           "unit": "months"
         },
-        "vol_surface_id": "USD-CMS10Y-VOL",
-        "replication_support": {
-          "lower": 0.0005,
-          "upper": 0.5
-        }
+        "vol_surface_id": "USD-CMS10Y-VOL"
       },
       "type": "cms_option"
     },
@@ -157,17 +157,17 @@
   },
   "metadata": {
     "captured_by": "finstack-quant",
-    "captured_on": "2026-12-05",
+    "captured_on": "2026-12-31",
     "description": "10Y CMS caplet struck at 4.25%, fixing in one year, paid after a six-month accrual.",
     "domain": "rates.cms_option",
     "last_reviewed_by": "finstack-quant",
-    "last_reviewed_on": "2026-12-05",
+    "last_reviewed_on": "2026-12-31",
     "name": "usd_cms10y_caplet_1y_quantlib",
     "regen_command": "uv run python -m goldens.generators.quantlib.generate --product cms_caplet",
     "review_interval_months": 6,
     "screenshots": [],
     "source": "quantlib",
-    "source_detail": "QuantLib 1.43 NumericHaganPricer, GFunctionFactory.Standard, zero mean reversion, flat 20% lognormal swaption vol, flat 4% continuous Act/365F single curve. Fixing 2027-05-12, accrual 2027-05-14 to 2027-11-14, paid 2027-11-15. DV01: central +/-1bp parallel move of the single curve, vol fixed.",
+    "source_detail": "Independent Python Rec 12 finite-support piecewise-linear call-price chord law (Decision #18A / #20A) over [0.0005, 0.5] and 11 quoted strikes, flat 20% lognormal swaption vol, flat 4% continuous Act/365F single curve. Fixing 2027-05-12, accrual 2027-05-14 to 2027-11-14, paid 2027-11-15. DV01: central +/-1bp parallel move of the single curve, vol fixed. Cross-check: QuantLib 1.44.1 NumericHaganPricer (h(F)-normalized) NPV=12114.2971.",
     "valuation_date": "2026-04-30"
   },
   "model": "static_replication",

@@ -28,16 +28,16 @@
             "coupon_type": "cash",
             "rate": "0.055",
             "schedule": {
+              "adjust_accrual_dates": true,
+              "business_day_convention": "following",
+              "calendar_id": "weekends_only",
+              "day_count": "30_360",
               "frequency": {
                 "count": 6,
                 "unit": "months"
               },
-              "day_count": "30_360",
-              "business_day_convention": "following",
-              "calendar_id": "weekends_only",
-              "stub": "short_front",
-              "adjust_accrual_dates": true,
-              "grid": "natural"
+              "grid": "natural",
+              "stub": "short_front"
             }
           }
         },
@@ -54,12 +54,13 @@
             "hw1f_sigma": 0.01,
             "oas_quote_compounding": "continuous",
             "tree_discount_curve_id": "USD-OIS",
-            "tree_steps": 200,
-            "tree_model": "hull_white"
+            "tree_model": "hull_white",
+            "tree_steps": 200
           }
         },
         "issue_date": "2026-04-30",
         "maturity": "2034-04-30",
+        "metric_pricing_overrides": {},
         "notional": {
           "amount": "100",
           "currency": "USD"
@@ -123,7 +124,7 @@
     "review_interval_months": 6,
     "screenshots": [],
     "source": "quantlib",
-    "source_detail": "QuantLib 1.43; deterministic flat-curve native instrument benchmark.",
+    "source_detail": "QuantLib 1.44.1; deterministic flat-curve native instrument benchmark.",
     "valuation_date": "2026-04-30"
   },
   "model": "tree",

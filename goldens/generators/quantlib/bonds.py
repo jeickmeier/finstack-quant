@@ -494,6 +494,7 @@ def build_fixed_callable_oas_bond() -> dict[str, Any]:
         },
         "model_config": {
             "tree_steps": 200,
+            "tree_model": "hull_white",
             "hw1f_mean_reversion": mean_reversion,
             "hw1f_sigma": volatility,
             "tree_discount_curve_id": "USD-OIS",

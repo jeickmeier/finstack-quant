@@ -1,7 +1,7 @@
 {
   "expected": {
     "basis_par_spread": 14.953314171721459,
-    "dv01": 5.0513215298,
+    "dv01": 5.0513215333921835,
     "npv": -27303.455496501643,
     "pv_primary": 1921756.5712932653,
     "pv_reference": 1949060.026789767
@@ -165,7 +165,7 @@
     "review_interval_months": 6,
     "screenshots": [],
     "source": "quantlib",
-    "source_detail": "QuantLib 1.43 Swap of two IborLeg legs priced by DiscountingSwapEngine on flat continuous Act/365F curves (discount 0.04, 1M projection 0.0415, 3M projection 0.043); receive 1M + 9.0 bp, pay 3M flat, unadjusted Act/360 periods equal to the index tenors. NPV, leg NPVs and leg BPS are QuantLib outputs; basis_par_spread is spread - NPV / primary leg BPS and dv01 is the sum of three 1 bp central differences, one per curve, in the generator.",
+    "source_detail": "QuantLib 1.44.1 Swap of two IborLeg legs priced by DiscountingSwapEngine on flat continuous Act/365F curves (discount 0.04, 1M projection 0.0415, 3M projection 0.043); receive 1M + 9.0 bp, pay 3M flat, unadjusted Act/360 periods equal to the index tenors. NPV, leg NPVs and leg BPS are QuantLib outputs; basis_par_spread is spread - NPV / primary leg BPS and dv01 is the simultaneous 1 bp central difference of all three curves in the generator.",
     "valuation_date": "2026-04-30"
   },
   "model": "discounting",

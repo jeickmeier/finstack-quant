@@ -150,7 +150,7 @@
     "review_interval_months": 6,
     "screenshots": [],
     "source": "quantlib",
-    "source_detail": "QuantLib 1.43 CashOrNothingPayoff with AnalyticEuropeanEngine under flat Act/365F continuous rate 0.04, dividend yield 0.02, and volatility 0.2. Each observation probability is undiscounted (dividing out DF(as_of, obs_date)) and the single accrual coupon is discounted once from the final observation date. 1 bp call-spread discretization gap in QuantLib: npv=7.408e-05, dv01=2.168e-09.",
+    "source_detail": "QuantLib 1.44.1 CashOrNothingPayoff with AnalyticEuropeanEngine under flat Act/365F continuous rate 0.04, dividend yield 0.02, and volatility 0.2. Each observation probability is undiscounted (dividing out DF(as_of, obs_date)) and the single accrual coupon is discounted once from the final observation date. 1 bp call-spread discretization gap in QuantLib: npv=7.408e-05, dv01=2.168e-09.",
     "valuation_date": "2026-04-30"
   },
   "model": "static_replication",

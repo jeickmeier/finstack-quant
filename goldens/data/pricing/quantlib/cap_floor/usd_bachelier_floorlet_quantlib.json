@@ -143,7 +143,7 @@
     "review_interval_months": 6,
     "screenshots": [],
     "source": "quantlib",
-    "source_detail": "QuantLib 1.43; deterministic flat-curve native instrument benchmark.",
+    "source_detail": "QuantLib 1.44.1; deterministic flat-curve native instrument benchmark.",
     "valuation_date": "2026-04-30"
   },
   "model": "normal",
@@ -158,7 +158,7 @@
       "tolerance_reason": "QuantLib and Finstack use the same Bachelier closed form on an exactly aligned one-period schedule and simple forward."
     },
     "vega": {
-      "abs": 9.999999999999999e-10,
+      "abs": 1e-09,
       "tolerance_reason": "QuantLib and Finstack use the same Bachelier closed form on an exactly aligned one-period schedule and simple forward."
     }
   }

@@ -31,6 +31,11 @@
             "mc_paths": 100000
           }
         },
+        "metric_pricing_overrides": {
+          "bump_config": {
+            "rate_bump_bp": 10.0
+          }
+        },
         "notional": {
           "amount": "10000000",
           "currency": "USD"
@@ -72,12 +77,7 @@
           "start": "2027-04-30",
           "stub": "none"
         },
-        "vol_surface_id": "USD-SWAPTION-VOL-UNUSED",
-        "metric_pricing_overrides": {
-          "bump_config": {
-            "rate_bump_bp": 10.0
-          }
-        }
+        "vol_surface_id": "USD-SWAPTION-VOL-UNUSED"
       },
       "type": "bermudan_swaption"
     },
@@ -133,7 +133,7 @@
     "review_interval_months": 6,
     "screenshots": [],
     "source": "quantlib",
-    "source_detail": "QuantLib 1.43 FdHullWhiteSwaptionEngine (800 time steps, 1600 rate steps) on HullWhite(a=0.03, sigma=0.01) over a flat 0.04 continuous Act/365F curve; co-terminal exercise into a single-curve annual Act/365F swap ending 2032-04-30, exercisable on each 30 April from 2027 to 2031, physical settlement. Independent NumPy replications (24 seeds, 100000 antithetic groups each) estimate a 320.0 NPV and 28.0 1bp DV01 standard deviation after upward rounding to two significant figures. Each shift refits a cubic stopping policy.",
+    "source_detail": "QuantLib 1.44.1 FdHullWhiteSwaptionEngine (800 time steps, 1600 rate steps) on HullWhite(a=0.03, sigma=0.01) over a flat 0.04 continuous Act/365F curve; co-terminal exercise into a single-curve annual Act/365F swap ending 2032-04-30, exercisable on each 30 April from 2027 to 2031, physical settlement. Independent NumPy replications (24 seeds, 100000 antithetic groups each) estimate a 320.0 NPV and 28.0 1bp DV01 standard deviation after upward rounding to two significant figures. Each shift refits a cubic stopping policy.",
     "valuation_date": "2026-04-30"
   },
   "model": "monte_carlo_hull_white_1f",
