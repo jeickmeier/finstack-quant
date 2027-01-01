@@ -119,6 +119,9 @@ fn cash_dividend_theta_matches_smooth_calendar_repricing() {
         } else {
             create_put(as_of, expiry, 75.0)
         };
+        if !dividends.is_empty() {
+            option.div_yield_id = None;
+        }
         option.discrete_dividends = dividends
             .into_iter()
             .enumerate()
@@ -306,6 +309,7 @@ fn zero_volatility_european_pde_preserves_cash_dividend_escrow() {
     let expiry = as_of + Duration::days(365);
     let ex_date = as_of + Duration::days(182);
     let mut option = create_call(as_of, expiry, 80.0);
+    option.div_yield_id = None;
     option.discrete_dividends = vec![
         finstack_quant_core::market_data::dividends::DividendEvent::new(
             "div-0",

@@ -259,6 +259,14 @@ impl EquityOptionHestonPdePricer {
             strike: inst.strike,
             option_type: inst.option_type,
         };
+        finstack_quant_valuations_core::instruments::pricing::heston_market::validate_stochastic_vol_clock(
+            market,
+            finstack_quant_core::market_data::context::StochasticVolModelKind::Heston,
+            &inst.underlying_ticker,
+            as_of,
+            inst.day_count,
+        )
+        .map_err(|e| PricingError::from_core(e, context.clone()))?;
         let params = finstack_quant_valuations_core::instruments::pricing::heston_market::heston_params_from_market_strict(
             market,
             &inst.underlying_ticker,

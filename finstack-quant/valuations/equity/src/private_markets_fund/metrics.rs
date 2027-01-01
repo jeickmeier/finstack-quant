@@ -3,7 +3,7 @@
 use crate::private_markets_fund::waterfall::{
     FundEventKind, PeFundWaterfallSpec, PeFundWaterfallTranche,
 };
-use crate::private_markets_fund::{AllocationLedger, PrivateMarketsFund};
+use crate::private_markets_fund::{AllocationLedger, CatchUpMode, PrivateMarketsFund};
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::money::Money;
@@ -262,14 +262,18 @@ pub(crate) fn register_private_markets_fund_metrics(
 /// Standard carry bump: 1bp (0.0001 = 0.01%)
 const CARRY_BUMP: f64 = 0.0001;
 
-/// Return a copy of the spec with GP shares in catch-up and promote tranches
-/// shifted by `delta` (promote LP shares renormalized to sum to 1.0).
+/// Return a copy of the spec with GP shares in partial catch-up and promote
+/// tranches shifted by `delta` (promote LP shares renormalized to sum to 1.0).
+/// Under [`CatchUpMode::Full`], catch-up stays fixed at 100%.
 fn carry_bumped_spec(spec: &PeFundWaterfallSpec, delta: f64) -> PeFundWaterfallSpec {
     let mut bumped = spec.clone();
+    let full_catch_up = spec.catch_up_mode == CatchUpMode::Full;
     for tranche in &mut bumped.tranches {
         match tranche {
             PeFundWaterfallTranche::CatchUp { gp_share } => {
-                *gp_share += delta;
+                if !full_catch_up {
+                    *gp_share += delta;
+                }
             }
             PeFundWaterfallTranche::PromoteTier {
                 lp_share, gp_share, ..
@@ -285,12 +289,15 @@ fn carry_bumped_spec(spec: &PeFundWaterfallSpec, delta: f64) -> PeFundWaterfallS
     bumped
 }
 
-/// Whether every carry-bearing GP share in the spec can absorb `delta`
-/// without leaving `[0, 1]`.
+/// Whether every bumpable carry-bearing GP share in the spec can absorb `delta`
+/// without leaving `[0, 1]`. Full catch-up is held fixed at 100%.
 fn can_bump(spec: &PeFundWaterfallSpec, delta: f64) -> bool {
+    let full_catch_up = spec.catch_up_mode == CatchUpMode::Full;
     spec.tranches.iter().all(|t| match t {
-        PeFundWaterfallTranche::CatchUp { gp_share }
-        | PeFundWaterfallTranche::PromoteTier { gp_share, .. } => {
+        PeFundWaterfallTranche::CatchUp { gp_share } => {
+            full_catch_up || (0.0..=1.0).contains(&(gp_share + delta))
+        }
+        PeFundWaterfallTranche::PromoteTier { gp_share, .. } => {
             (0.0..=1.0).contains(&(gp_share + delta))
         }
         _ => true,

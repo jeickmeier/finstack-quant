@@ -1,6 +1,6 @@
 //! Listed equity total-return futures using exchange clearing notation.
 
-use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
+use finstack_quant_core::dates::{Date, DateExt, DayCount, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
@@ -189,25 +189,21 @@ impl EquityTotalReturnFuture {
             "accrued distributions",
         )?;
         let funding = self.point_scalar(market, &self.accrued_funding_id, "accrued funding")?;
-        let spread_basis_points =
-            Self::unitless_scalar(market, &self.spread_bp_id, "spread basis points")?;
         let (clock_start, clock_end) = if let Some(cal_id) = &self.spread_calendar_id {
             let cal = finstack_quant_core::dates::calendar_by_id_strict(cal_id)?;
-            let start = finstack_quant_core::dates::adjust(
-                as_of + time::Duration::days(self.spread_settlement_lag_days),
-                self.spread_business_day_convention,
-                cal,
-            )?;
-            let end = finstack_quant_core::dates::adjust(
-                self.terms.settlement_date,
-                self.spread_business_day_convention,
-                cal,
-            )?;
+            let lag = i32::try_from(self.spread_settlement_lag_days).map_err(|_| {
+                finstack_quant_core::Error::Validation(format!(
+                    "EquityTotalReturnFuture '{}' spread_settlement_lag_days ({}) exceeds supported range",
+                    self.id, self.spread_settlement_lag_days
+                ))
+            })?;
+            let start = as_of.add_business_days(lag, cal)?;
+            let end = self.terms.settlement_date.add_business_days(lag, cal)?;
             (start, end)
         } else {
             (
                 as_of + time::Duration::days(self.spread_settlement_lag_days),
-                self.terms.settlement_date,
+                self.terms.settlement_date + time::Duration::days(self.spread_settlement_lag_days),
             )
         };
         let year_fraction = if clock_end <= clock_start {
@@ -219,11 +215,17 @@ impl EquityTotalReturnFuture {
                 DayCountContext::default(),
             )?
         };
-        let spread_decimal = spread_basis_points * 1.0e-4;
+        let (spread_decimal, spread_bp_derivative) = if year_fraction == 0.0 {
+            (0.0, 0.0)
+        } else {
+            let spread_basis_points =
+                Self::unitless_scalar(market, &self.spread_bp_id, "spread basis points")?;
+            (spread_basis_points * 1.0e-4, spot * 1.0e-4 * year_fraction)
+        };
         Ok(TrfProjection {
             price: spot + distributions - funding + spot * spread_decimal * year_fraction,
             spot_derivative: 1.0 + spread_decimal * year_fraction,
-            spread_bp_derivative: spot * 1.0e-4 * year_fraction,
+            spread_bp_derivative,
         })
     }
 
@@ -507,5 +509,57 @@ mod tests {
                 .expect("spread01"),
             0.0
         );
+    }
+
+    #[test]
+    fn spread_clock_uses_business_day_lag_and_skips_spread_at_zero_fraction() {
+        // Friday 2026-12-11 + 2 business days = Tuesday 2026-12-15.
+        // Settlement Friday 2026-12-18 + 2 business days = Tuesday 2026-12-22 (7 days).
+        let friday = date!(2026 - 12 - 11);
+        let settlement = date!(2026 - 12 - 18);
+        let future = EquityTotalReturnFuture::builder()
+            .id(InstrumentId::new("TESX-BUS-LAG"))
+            .underlying_ticker("SX5E".to_string())
+            .terms(
+                ListedFutureTerms::new(
+                    1.0,
+                    10.0,
+                    Currency::EUR,
+                    100.0,
+                    settlement,
+                    settlement,
+                    Position::Long,
+                )
+                .expect("terms"),
+            )
+            .spot_id(PriceId::new("SPOT"))
+            .accrued_distributions_id(PriceId::new("DIST"))
+            .accrued_funding_id(PriceId::new("FUND"))
+            .spread_bp_id(PriceId::new("SPREAD"))
+            .spread_day_count(DayCount::Act360)
+            .spread_calendar_id_opt(Some("weekends_only".into()))
+            .spread_settlement_lag_days(2)
+            .attributes(Attributes::new())
+            .build()
+            .expect("future");
+
+        let market = MarketContext::new()
+            .insert_price("SPOT", MarketScalar::unitless(360.0).expect("spot"))
+            .insert_price("DIST", MarketScalar::unitless(0.0).expect("dist"))
+            .insert_price("FUND", MarketScalar::unitless(0.0).expect("fund"))
+            .insert_price("SPREAD", MarketScalar::unitless(100.0).expect("spread"));
+        // 360 * 100e-4 * (7 / 360) = 0.07
+        let fair = future.fair_price(&market, friday).expect("fair");
+        assert!((fair - 360.07).abs() < 1e-12, "got {fair}");
+
+        // At settlement, year_fraction == 0.0 so missing SPREAD must not be fetched.
+        let no_spread = MarketContext::new()
+            .insert_price("SPOT", MarketScalar::unitless(360.0).expect("spot"))
+            .insert_price("DIST", MarketScalar::unitless(0.0).expect("dist"))
+            .insert_price("FUND", MarketScalar::unitless(0.0).expect("fund"));
+        let fair_settle = future
+            .fair_price(&no_spread, settlement)
+            .expect("zero fraction skips spread lookup");
+        assert_eq!(fair_settle, 360.0);
     }
 }

@@ -43,7 +43,7 @@ impl CompositeLegSpec {
     ///
     /// `score` is the resolved quantity under [`WeightingMethod::FixedQuantity`]
     /// and the signed target score for every dynamic method. Validation requires
-    /// a finite value with absolute magnitude greater than `1e-12`.
+    /// a finite non-zero value.
     ///
     /// # Arguments
     ///

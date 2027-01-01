@@ -466,8 +466,8 @@ impl CompositeInstrument {
 
     /// Return frozen top-level quantities as execution deltas from an optional prior state.
     ///
-    /// Nested composites are flattened first. Deltas smaller than `1e-12` in
-    /// absolute value are omitted. A reused primitive identifier must carry
+    /// Nested composites are flattened first. Exact zero deltas are omitted.
+    /// A reused primitive identifier must carry
     /// the same definition in both states.
     ///
     /// # Arguments

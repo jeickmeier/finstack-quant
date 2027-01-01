@@ -5,6 +5,44 @@ use finstack_quant_core::market_data::context::{
 };
 use finstack_quant_models::volatility::heston::HestonParams;
 
+/// Validate that a scoped stochastic-volatility parameter block's `base_date`
+/// and `day_count` match the valuation date and instrument day count.
+///
+/// # Arguments
+///
+/// * `market` - Market context holding scoped stochastic-volatility parameter blocks.
+/// * `kind` - Stochastic-volatility model family key.
+/// * `underlying` - Underlying identifier scoping the parameter block.
+/// * `as_of` - Valuation date that `model.base_date` must equal.
+/// * `day_count` - Instrument day-count basis that `model.day_count` must equal.
+///
+/// # Errors
+///
+/// Returns `InputError::NotFound` when no block exists for `(kind, underlying)`,
+/// or `Error::Validation` when `base_date` or `day_count` does not match.
+pub fn validate_stochastic_vol_clock(
+    market: &MarketContext,
+    kind: StochasticVolModelKind,
+    underlying: &str,
+    as_of: finstack_quant_core::dates::Date,
+    day_count: finstack_quant_core::dates::DayCount,
+) -> finstack_quant_core::Result<()> {
+    let model = market.get_stochastic_vol_model(kind, underlying)?;
+    if model.base_date != as_of {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "stochastic volatility block ({kind:?}, '{underlying}') base_date {} does not match valuation date {as_of}",
+            model.base_date
+        )));
+    }
+    if model.day_count != day_count {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "stochastic volatility block ({kind:?}, '{underlying}') day_count {:?} does not match instrument day_count {day_count:?}",
+            model.day_count
+        )));
+    }
+    Ok(())
+}
+
 /// Resolve a scoped Heston parameter block for `underlying` from a valuation
 /// market context.
 ///

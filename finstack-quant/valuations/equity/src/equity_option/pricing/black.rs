@@ -905,6 +905,12 @@ impl MetricSeed for TreeValuation {
 
 impl TreeValuation {
     pub(crate) fn new(inst: &EquityOption, curves: &MarketContext, as_of: Date) -> Result<Self> {
+        if inst.payment_date.is_some_and(|p| p != inst.expiry) {
+            return Err(finstack_quant_core::Error::Validation(
+                "Equity option tree model does not support a separate payment_date after expiry"
+                    .into(),
+            ));
+        }
         let params = early_exercise_market_params(inst, curves, as_of)?;
         let tree = PreparedEquityTree::new(inst, as_of, params.volatility == 0.0)?;
         let unit_price = tree.price(&params)?;
@@ -1005,8 +1011,13 @@ impl TreeValuation {
         let (down_vol, down) = if self.params.volatility > vol_bump_decimal {
             p.volatility = self.params.volatility - vol_bump_decimal;
             (p.volatility, self.tree.price(&p)?)
-        } else {
+        } else if self.params.volatility == 0.0 {
             (self.params.volatility, self.unit_price)
+        } else {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "equity tree vega requires volatility ({}) > vol_bump_decimal ({vol_bump_decimal}) for a central difference",
+                self.params.volatility
+            )));
         };
         Ok((up - down) / (up_vol - down_vol) * 0.01)
     }

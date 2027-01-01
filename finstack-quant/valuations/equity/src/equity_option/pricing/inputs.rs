@@ -69,12 +69,6 @@ pub(crate) fn resolve_lifecycle_value_raw(
                 OptionType::Call => exercise.spot - inst.strike,
                 OptionType::Put => inst.strike - exercise.spot,
             };
-            if intrinsic < 0.0 {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "EquityOption '{}' records an exercised cash settlement with negative intrinsic ({intrinsic}) on {}",
-                    inst.id, exercise.date
-                )));
-            }
             intrinsic * settlement_df
         }
         SettlementType::Physical => {
@@ -417,11 +411,17 @@ fn collect_base_inputs_detailed(
         0.0
     };
 
+    if has_divs && inst.div_yield_id.is_some() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "EquityOption '{}' cannot combine continuous div_yield_id with future discrete_dividends in European Black-Scholes pricing; elect exactly one carry mode",
+            inst.id
+        )));
+    }
     let q = finstack_quant_valuations_core::instruments::pricing::market_inputs::resolve_optional_dividend_yield(
         curves,
         inst.div_yield_id.as_ref(),
     )?;
-    // Apply discrete cash dividends without suppressing continuous yield `q`.
+    // Apply escrowed discrete cash dividends (mutually exclusive with `div_yield_id`).
     let spot = if has_divs {
         adjust_spot_for_discrete_dividends(raw_spot, 0.0, &future_divs)?
     } else {

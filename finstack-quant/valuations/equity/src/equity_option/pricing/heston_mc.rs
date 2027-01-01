@@ -81,6 +81,13 @@ impl EquityOptionHestonMcPricer {
         let steps = (t * self.steps_per_year).ceil().max(1.0) as usize;
         let time_grid = finstack_quant_core::math::time_grid::TimeGrid::uniform(t, steps)?;
         let _ = (num_paths, seed);
+        finstack_quant_valuations_core::instruments::pricing::heston_market::validate_stochastic_vol_clock(
+            market,
+            finstack_quant_core::market_data::context::StochasticVolModelKind::Heston,
+            &inst.underlying_ticker,
+            as_of,
+            inst.day_count,
+        )?;
 
         price_heston_mc(
             market,

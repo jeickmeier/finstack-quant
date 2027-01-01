@@ -116,6 +116,12 @@ impl Equity {
             self.currency,
             &format!("Equity '{}'", self.id),
         )?;
+        if self.div_yield_id.is_some() && !self.discrete_dividends.is_empty() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Equity '{}' cannot combine continuous div_yield_id with discrete_dividends; elect exactly one carry mode",
+                self.id
+            )));
+        }
         Ok(())
     }
 

@@ -145,6 +145,90 @@ pub(super) fn settle_roll(inst: &mut Autocallable, start: Date, end: Date) -> Re
     Ok(changed)
 }
 
+/// Build the cashflow schedule with separate dated confirmed coupon and
+/// principal legs rather than collapsing earned intermediate coupons to expiry.
+pub(super) fn confirmed_cashflow_schedule(
+    inst: &Autocallable,
+    curves: &MarketContext,
+    as_of: Date,
+) -> Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
+    use finstack_quant_core::market_data::traits::Discounting;
+    use finstack_quant_valuations_core::instruments::Instrument;
+
+    let mut flows = Vec::new();
+    if as_of > inst.expiry {
+        return finstack_quant_cashflows::schedule_from_dated_flows(
+            flows,
+            finstack_quant_core::cashflow::CFKind::Fixed,
+            None,
+            finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual,
+            ),
+        );
+    }
+
+    let disc = curves.get_discount(inst.discount_curve_id.as_str())?;
+    let history = observed_history(inst, inst.initial_level, as_of)?;
+    let ccy = inst.notional.currency();
+    let mut known_pv = 0.0;
+
+    for &(idx, pay_date, coupon) in &history.coupons {
+        let discharged =
+            inst.observations[idx].coupon_status == Some(PaymentDisposition::Discharged);
+        if !discharged && pay_date >= as_of {
+            let amt = inst.notional.checked_mul(coupon)?;
+            if amt.amount() != 0.0 {
+                let df = disc.as_ref().df_between_dates(as_of, pay_date)?;
+                known_pv += amt.amount() * df;
+                flows.push((pay_date, amt));
+            }
+        }
+    }
+
+    let principal_discharged = inst.principal_status == Some(PaymentDisposition::Discharged);
+    let fully_observed = if let Some(call_date) = history.called {
+        if !principal_discharged && call_date >= as_of {
+            flows.push((call_date, inst.notional));
+        }
+        true
+    } else if let Some(ratio) = history.redemption_ratio(inst, inst.initial_level)? {
+        if !principal_discharged && inst.expiry >= as_of {
+            let amt = inst.notional.checked_mul_f64(ratio)?;
+            if amt.amount() != 0.0 {
+                flows.push((inst.expiry, amt));
+            }
+        }
+        true
+    } else {
+        false
+    };
+
+    let repr = if fully_observed {
+        finstack_quant_cashflows::builder::CashflowRepresentation::Contractual
+    } else {
+        let total_pv = inst.base_value(curves, as_of)?.amount();
+        let residual_pv = total_pv - known_pv;
+        if residual_pv != 0.0 {
+            let df = disc.as_ref().df_between_dates(as_of, inst.expiry)?;
+            let expected = if df > 0.0 {
+                residual_pv / df
+            } else {
+                residual_pv
+            };
+            flows.push((inst.expiry, Money::from_model_value(expected, ccy)?));
+        }
+        finstack_quant_cashflows::builder::CashflowRepresentation::Projected
+    };
+
+    flows.sort_by_key(|(date, _)| *date);
+    finstack_quant_cashflows::schedule_from_dated_flows(
+        flows,
+        finstack_quant_core::cashflow::CFKind::Fixed,
+        None,
+        finstack_quant_cashflows::builder::CashFlowMeta::new(repr),
+    )
+}
+
 /// Coupons and redemption paid in `(start, end]`.
 ///
 /// A market that knows the window's end uses the recorded levels. Otherwise

@@ -42,6 +42,14 @@ impl EquityOptionHestonFourierPricer {
             equity_option,
         )
         .model(finstack_quant_valuations_core::pricer::ModelKey::HestonFourier);
+        finstack_quant_valuations_core::instruments::pricing::heston_market::validate_stochastic_vol_clock(
+            market,
+            finstack_quant_core::market_data::context::StochasticVolModelKind::Heston,
+            &equity_option.underlying_ticker,
+            as_of,
+            equity_option.day_count,
+        )
+        .map_err(|e| finstack_quant_valuations_core::pricer::PricingError::from_core(e, err_ctx.clone()))?;
         let params = finstack_quant_valuations_core::instruments::pricing::heston_market::heston_params_from_market_strict(
             market,
             &equity_option.underlying_ticker,

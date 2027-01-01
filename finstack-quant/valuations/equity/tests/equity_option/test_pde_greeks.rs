@@ -289,6 +289,7 @@ fn heston_pde_greeks_match_fourier_integration() {
 fn pde_greeks_cover_position_size_sign_and_cash_dividends() {
     let mut option = share_call(365);
     option.quantity = -250.0;
+    option.div_yield_id = None;
     option.discrete_dividends = [120, 300]
         .into_iter()
         .enumerate()

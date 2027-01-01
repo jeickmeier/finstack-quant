@@ -317,7 +317,17 @@ fn discrete_dividends_adjusts_spot_and_zeroes_yield() {
 
     let curves = build_market_context(as_of, 100.0, 0.25, 0.05, 0.02);
 
-    // Verify inputs reflect spot adjustment and q=0
+    // Combining continuous div_yield_id with future discrete dividends is rejected.
+    let err = pricing::collect_inputs(&option, &curves, as_of)
+        .expect_err("combining div_yield_id and discrete_dividends must fail");
+    assert!(
+        err.to_string()
+            .contains("cannot combine continuous div_yield_id"),
+        "unexpected error: {err}"
+    );
+
+    // With div_yield_id cleared, spot is adjusted and q is 0.0.
+    option.div_yield_id = None;
     let pricing::inputs::EquityOptionInputs {
         spot,
         q,
@@ -331,8 +341,8 @@ fn discrete_dividends_adjusts_spot_and_zeroes_yield() {
         spot
     );
     assert!(
-        (q - 0.02).abs() < 1e-12,
-        "Dividend yield must not be suppressed when discrete dividends are present, got {}",
+        q.abs() < 1e-12,
+        "Expected zero continuous yield for discrete-only option, got {}",
         q
     );
     // PV of two $1.50 dividends at 5% rate should reduce spot by ~$2.97
@@ -484,6 +494,7 @@ fn discrete_dividend_greeks_are_computed() {
     let expiry = date(2025, 7, 3);
 
     let mut option = base_option(expiry);
+    option.div_yield_id = None;
     option.discrete_dividends = vec![
         finstack_quant_core::market_data::dividends::DividendEvent::new(
             "div-0",

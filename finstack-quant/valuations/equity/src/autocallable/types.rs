@@ -440,36 +440,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for Autocallable {
         curves: &finstack_quant_core::market_data::context::MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
-        let mut flows = Vec::new();
-        if as_of <= self.expiry {
-            use finstack_quant_core::market_data::traits::Discounting;
-            use finstack_quant_valuations_core::instruments::Instrument;
-            let pv = self.base_value(curves, as_of)?;
-            if pv.amount() != 0.0 {
-                let disc = curves.get_discount(self.discount_curve_id.as_str())?;
-                let df = disc.as_ref().df_between_dates(as_of, self.expiry)?;
-                let expected = if df > 0.0 {
-                    pv.amount() / df
-                } else {
-                    pv.amount()
-                };
-                flows.push((
-                    self.expiry,
-                    finstack_quant_core::money::Money::from_model_value(
-                        expected,
-                        self.notional.currency(),
-                    )?,
-                ));
-            }
-        }
-        finstack_quant_cashflows::schedule_from_dated_flows(
-            flows,
-            finstack_quant_core::cashflow::CFKind::Fixed,
-            None,
-            finstack_quant_cashflows::builder::CashFlowMeta::new(
-                finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
-            ),
-        )
+        super::pricer::confirmed_cashflow_schedule(self, curves, as_of)
     }
 }
 

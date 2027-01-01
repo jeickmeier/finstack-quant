@@ -342,18 +342,14 @@ fn pde_adi2d_matches_heston_fourier() {
 /// Inject a scoped rough Heston `StochasticVolModel` block onto a flat-vol market.
 fn with_rough_heston_scalars(
     market: MarketContext,
-    hurst: f64,
-    kappa: f64,
-    theta: f64,
-    vol_of_vol: f64,
-    rho: f64,
-    v0: f64,
+    base_date: finstack_quant_core::dates::Date,
+    [hurst, kappa, theta, vol_of_vol, rho, v0]: [f64; 6],
 ) -> MarketContext {
     market
         .insert_stochastic_vol_model(
             finstack_quant_core::market_data::context::StochasticVolModel {
                 underlying: "AAPL".into(),
-                base_date: date!(2024 - 01 - 01),
+                base_date,
                 day_count: finstack_quant_core::dates::DayCount::Act365F,
                 parameters:
                     finstack_quant_core::market_data::context::StochasticVolParameters::RoughHeston {
@@ -387,12 +383,15 @@ fn rough_heston_fourier_collapses_to_black_scholes() {
 
     let market = with_rough_heston_scalars(
         build_standard_market(as_of, spot, vol, rate, 0.0),
-        0.3,  // hurst (rough; inert in the σ_v→0 limit)
-        1.8,  // kappa
-        var,  // theta
-        1e-4, // vol_of_vol -> 0
-        -0.6, // rho (inert in the limit, but distinct for wiring detection)
-        var,  // v0
+        as_of,
+        [
+            0.3,  // hurst (rough; inert in the σ_v→0 limit)
+            1.8,  // kappa
+            var,  // theta
+            1e-4, // vol_of_vol -> 0
+            -0.6, // rho (inert in the limit, but distinct for wiring detection)
+            var,  // v0
+        ],
     );
     let pv = price_call(&market, ModelKey::RoughHestonFourier, as_of, expiry, strike);
     let bs = BS_CALL;
@@ -410,12 +409,8 @@ fn one_day_rough_heston_equity_price_requires_controls_and_resolves_the_gaussian
     let expiry = date!(2025 - 01 - 03);
     let market = with_rough_heston_scalars(
         build_standard_market(as_of, 100.0, 0.1, 0.0, 0.0),
-        0.1,
-        2.0,
-        0.01,
-        1e-8,
-        0.0,
-        0.01,
+        as_of,
+        [0.1, 2.0, 0.01, 1e-8, 0.0, 0.01],
     );
     let mut call = create_call(as_of, expiry, 100.0);
     let pricers = finstack_quant_valuations_equity::EQUITY.pricers();
@@ -457,12 +452,8 @@ fn rough_heston_fourier_atm_is_positive_and_sane() {
 
     let market = with_rough_heston_scalars(
         build_standard_market(as_of, 100.0, 0.20, 0.0, 0.0),
-        0.1,
-        1.5,
-        0.04,
-        0.3,
-        -0.7,
-        0.04,
+        as_of,
+        [0.1, 1.5, 0.04, 0.3, -0.7, 0.04],
     );
     let pv = price_call(&market, ModelKey::RoughHestonFourier, as_of, expiry, 100.0);
     assert!(
@@ -480,12 +471,8 @@ fn rough_heston_mc_atm_is_positive_and_sane() {
 
     let market = with_rough_heston_scalars(
         build_standard_market(as_of, 100.0, 0.20, 0.0, 0.0),
-        0.1,
-        1.5,
-        0.04,
-        0.3,
-        -0.7,
-        0.04,
+        as_of,
+        [0.1, 1.5, 0.04, 0.3, -0.7, 0.04],
     );
     let pv = price_call(
         &market,

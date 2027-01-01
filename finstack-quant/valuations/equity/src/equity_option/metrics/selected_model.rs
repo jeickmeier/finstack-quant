@@ -82,9 +82,84 @@ pub(crate) fn selected_equity_greek(
     }
 }
 
-fn selected_equity_theta(context: &mut MetricContext) -> Result<f64> {
-    finstack_quant_valuations_core::metrics::sensitivities::theta::GenericThetaAny
-        .calculate(context)
+/// Re-anchor any scoped stochastic-volatility block for `underlying` whose
+/// `base_date` equals `from_date` onto `to_date` during a held-parameter
+/// calendar roll (matching `MarketContext::roll_volatility_clocks`).
+pub(super) fn re_anchor_stochastic_vol(
+    mut market: finstack_quant_core::market_data::context::MarketContext,
+    underlying: &str,
+    from_date: finstack_quant_core::dates::Date,
+    to_date: finstack_quant_core::dates::Date,
+) -> Result<finstack_quant_core::market_data::context::MarketContext> {
+    use finstack_quant_core::market_data::context::StochasticVolModelKind;
+    for kind in [
+        StochasticVolModelKind::Heston,
+        StochasticVolModelKind::RoughHeston,
+        StochasticVolModelKind::RoughBergomi,
+    ] {
+        if let Ok(mut model) = market.get_stochastic_vol_model(kind, underlying).cloned()
+            && model.base_date == from_date
+        {
+            model.base_date = to_date;
+            market = market.insert_stochastic_vol_model(model)?;
+        }
+    }
+    Ok(market)
+}
+
+pub(super) fn is_stochastic_vol_model(
+    model: finstack_quant_valuations_core::pricer::ModelKey,
+) -> bool {
+    use finstack_quant_valuations_core::pricer::ModelKey;
+    matches!(
+        model,
+        ModelKey::HestonFourier
+            | ModelKey::MonteCarloHeston
+            | ModelKey::PdeAdi2D
+            | ModelKey::RoughHestonFourier
+            | ModelKey::MonteCarloRoughHeston
+            | ModelKey::MonteCarloRoughBergomi
+    )
+}
+
+pub(super) fn selected_equity_theta(context: &mut MetricContext) -> Result<f64> {
+    use finstack_quant_valuations_core::instruments::Instrument;
+
+    let model = context
+        .pricing_model()
+        .unwrap_or_else(|| context.instrument.default_model());
+    if !is_stochastic_vol_model(model) {
+        return finstack_quant_valuations_core::metrics::sensitivities::theta::GenericThetaAny
+            .calculate(context);
+    }
+
+    let option: &crate::equity_option::EquityOption = context.instrument_as()?;
+    let as_of = context.as_of;
+    let rolled_date = match option.metric_pricing_overrides.theta_period {
+        Some(period) => period.add_to_date(
+            as_of,
+            None,
+            finstack_quant_core::dates::BusinessDayConvention::Unadjusted,
+        )?,
+        None => as_of.next_day().ok_or_else(|| {
+            finstack_quant_core::Error::Validation("equity theta roll exceeds calendar".into())
+        })?,
+    };
+    if as_of > option.expiry
+        || (as_of == option.expiry && !option.includes_valuation_date_cashflows())
+    {
+        return Ok(0.0);
+    }
+    let rolled_market = re_anchor_stochastic_vol(
+        context.curves.condition_from(as_of, rolled_date)?,
+        &option.underlying_ticker,
+        as_of,
+        rolled_date,
+    )?;
+    let held = option.theta_observed_state(&context.curves, as_of, rolled_date, model)?;
+    let rolled_inst = held.as_deref().unwrap_or(option);
+    let rolled_pv = context.reprice_instrument_money(rolled_inst, &rolled_market, rolled_date)?;
+    Ok(rolled_pv.amount() - context.base_value.amount())
 }
 
 #[cfg(test)]

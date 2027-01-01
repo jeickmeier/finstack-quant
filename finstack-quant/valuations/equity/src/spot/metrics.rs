@@ -36,6 +36,12 @@ pub(crate) struct DividendYieldCalculator;
 impl MetricCalculator for DividendYieldCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let equity: &Equity = context.instrument_as()?;
+        if equity.div_yield_id.is_none() && !equity.discrete_dividends.is_empty() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Equity '{}' EquityDividendYield is unavailable for discrete-only dividend schedules",
+                equity.id
+            )));
+        }
         equity.dividend_yield(&context.curves)
     }
 }
@@ -73,10 +79,11 @@ impl MetricCalculator for DeltaCalculator {
             equity.quantity.unwrap_or(1.0)
         };
 
-        context.insert_computed(
-            MetricId::composite(&MetricId::Delta, &[equity.ticker.as_str()]),
-            delta,
-        )?;
+        let key = equity
+            .spot_id
+            .as_ref()
+            .map_or(equity.ticker.as_str(), |id| id.as_str());
+        context.insert_computed(MetricId::composite(&MetricId::Delta, &[key]), delta)?;
 
         Ok(delta)
     }

@@ -73,7 +73,6 @@ fn spot_greek_decay(context: &MetricContext, greek: SpotGreek) -> Result<f64> {
         )?;
 
     let bump_fraction = super::spot_bump_decimal(context, option, current_spot)?;
-    let spot_bump = current_spot * bump_fraction;
 
     let rolled_date = as_of + time::Duration::days(1);
     let h_years = option.day_count.year_fraction(
@@ -82,7 +81,9 @@ fn spot_greek_decay(context: &MetricContext, greek: SpotGreek) -> Result<f64> {
         finstack_quant_core::dates::DayCountContext::default(),
     )?;
     if h_years <= 0.0 || t < 2.0 * h_years {
-        return Ok(0.0);
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "charm/color unavailable: one-day roll ({h_years:.6}y) crosses or approaches expiry (t={t:.6}y)"
+        )));
     }
 
     let held = option.theta_observed_state(
@@ -94,7 +95,12 @@ fn spot_greek_decay(context: &MetricContext, greek: SpotGreek) -> Result<f64> {
             .unwrap_or_else(|| option.default_model()),
     )?;
     let rolled = held.as_deref().unwrap_or(option);
-    let rolled_curves = context.curves.condition_from(as_of, rolled_date)?;
+    let rolled_curves = super::selected_model::re_anchor_stochastic_vol(
+        context.curves.condition_from(as_of, rolled_date)?,
+        &option.underlying_ticker,
+        as_of,
+        rolled_date,
+    )?;
     if let Some(rolled) = rolled.as_any().downcast_ref::<EquityOption>()
         && let (Some(now), Some(later)) = (
             spot_greeks(context, option, &context.curves, as_of)?,
@@ -112,12 +118,31 @@ fn spot_greek_decay(context: &MetricContext, greek: SpotGreek) -> Result<f64> {
                          base_pv: f64|
      -> Result<f64> {
         let curves_up = bump_scalar_price(curves, &option.spot_id, bump_fraction)?;
-        let pv_up = context.reprice_instrument_raw(instrument, &curves_up, date)?;
         let curves_down = bump_scalar_price(curves, &option.spot_id, -bump_fraction)?;
+        let s_up =
+            finstack_quant_valuations_core::instruments::pricing::market_inputs::scalar_price_amount(
+                curves_up.get_price(&option.spot_id)?,
+                option.currency,
+            )?;
+        let s_down =
+            finstack_quant_valuations_core::instruments::pricing::market_inputs::scalar_price_amount(
+                curves_down.get_price(&option.spot_id)?,
+                option.currency,
+            )?;
+        let h_up = s_up - current_spot;
+        let h_down = current_spot - s_down;
+        if !(h_up.is_finite() && h_down.is_finite() && h_up > 0.0 && h_down > 0.0 && s_down > 0.0) {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "charm/color spot stencil must be positive and strictly ordered (got [{s_down}, {current_spot}, {s_up}])"
+            )));
+        }
+        let pv_up = context.reprice_instrument_raw(instrument, &curves_up, date)?;
         let pv_down = context.reprice_instrument_raw(instrument, &curves_down, date)?;
         Ok(match greek {
-            SpotGreek::Delta => (pv_up - pv_down) / (2.0 * spot_bump),
-            SpotGreek::Gamma => (pv_up - 2.0 * base_pv + pv_down) / (spot_bump * spot_bump),
+            SpotGreek::Delta => (pv_up - pv_down) / (s_up - s_down),
+            SpotGreek::Gamma => {
+                (2.0 / (h_up + h_down)) * ((pv_up - base_pv) / h_up - (base_pv - pv_down) / h_down)
+            }
         })
     };
 

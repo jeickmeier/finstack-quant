@@ -195,7 +195,7 @@ impl VolatilityIndexFuture {
 
     /// Calculate the raw present value as f64: the undiscounted
     /// variation-margin P&L `sign × contracts × multiplier × (mark − entry_price)`,
-    /// zero after settlement.
+    /// zero after payment (`payment_date`, or `settlement_date` when unset).
     ///
     /// # Arguments
     ///
@@ -203,7 +203,8 @@ impl VolatilityIndexFuture {
     /// * `as_of` - Valuation date controlling live versus final-settlement state.
     pub fn npv_raw(&self, market: &MarketContext, as_of: Date) -> finstack_quant_core::Result<f64> {
         self.validate()?;
-        if as_of > self.terms.settlement_date {
+        let pay_date = self.payment_date.unwrap_or(self.terms.settlement_date);
+        if as_of > pay_date {
             return Ok(0.0);
         }
         self.terms.mark_to_market(self.mark_price(market, as_of)?)
@@ -619,6 +620,54 @@ mod tests {
         assert!(
             (pv - expected).abs() < 1e-9,
             "variation-margin MTM must be exact: got {pv}, expected {expected}"
+        );
+    }
+
+    #[test]
+    fn unpaid_soq_variation_survives_until_t_plus_1_payment_date() {
+        use finstack_quant_cashflows::CashflowScheduleSource;
+        let settlement = Date::from_calendar_date(2025, Month::March, 19).expect("valid date");
+        let pay_date = Date::from_calendar_date(2025, Month::March, 20).expect("valid date");
+        let after_pay = Date::from_calendar_date(2025, Month::March, 21).expect("valid date");
+        let mut future = VolatilityIndexFuture::builder()
+            .id(InstrumentId::new("VX-T1"))
+            .terms(
+                ListedFutureTerms::new(
+                    1.0,
+                    1_000.0,
+                    Currency::USD,
+                    20.0,
+                    settlement,
+                    settlement,
+                    Position::Long,
+                )
+                .expect("terms"),
+            )
+            .vol_index_curve_id(CurveId::new("VIX"))
+            .payment_date_opt(Some(pay_date))
+            .attributes(Attributes::new())
+            .build()
+            .expect("future");
+        future.terms.settlement_price = Some(22.5);
+
+        let market = MarketContext::new();
+        assert_eq!(
+            future.npv_raw(&market, settlement).expect("soq day"),
+            2_500.0
+        );
+        assert_eq!(
+            future.npv_raw(&market, pay_date).expect("payment day"),
+            2_500.0
+        );
+        let sched = future
+            .raw_cashflow_schedule(&market, pay_date)
+            .expect("schedule on payment date");
+        assert_eq!(sched.get_flows().len(), 1);
+        assert_eq!(sched.get_flows()[0].get_date(), pay_date);
+        assert_eq!(sched.get_flows()[0].get_amount().amount(), 2_500.0);
+        assert_eq!(
+            future.npv_raw(&market, after_pay).expect("after payment"),
+            0.0
         );
     }
 }
