@@ -851,9 +851,10 @@ pub fn validate_summary(table: &TableEnvelope) -> Result<()> {
         return Err(bad());
     }
     let ticker_column = &table.get_columns()[0];
-    let TableColumnData::String(tickers) = &ticker_column.data else {
-        return Err(bad());
-    };
+    let tickers = ticker_column
+        .get_strings()
+        .and_then(|column| column.get_plain())
+        .map_err(|_| bad())?;
     if ticker_column.name != "ticker" || ticker_column.role != Some(TableColumnRole::Dimension) {
         return Err(bad());
     }
@@ -865,9 +866,11 @@ pub fn validate_summary(table: &TableEnvelope) -> Result<()> {
         if column.name != name || column.role != Some(TableColumnRole::Measure) {
             return Err(bad());
         }
-        let TableColumnData::Float64(values) = &column.data else {
-            return Err(bad());
-        };
+        // Preserve NaN sentinels for the metric-specific checks below.
+        let values = column
+            .get_float64()
+            .and_then(|column| column.get_plain())
+            .map_err(|_| bad())?;
         metrics.push((needs, range, values));
     }
     let metadata = table.get_metadata();
@@ -1055,6 +1058,18 @@ mod tests {
         .unwrap();
         assert_eq!(perf.cdar(0.95).unwrap(), [-1.0]);
         assert!(perf.summary(0.0, 0.0, 0.0, 0.95).is_err());
+    }
+
+    #[test]
+    fn summary_rejects_nullable_storage_even_with_complete_cells() {
+        let summary = perf().summary(0.02, -0.01, 0.005, 0.95).expect("summary");
+        for (index, kind) in [(0, "nullable_string"), (1, "nullable_float64")] {
+            let mut wire = serde_json::to_value(&summary).expect("serialized summary");
+            wire["columns"][index]["data"]["type"] = kind.into();
+            let table: TableEnvelope = serde_json::from_value(wire).expect("valid envelope");
+            assert!(matches!(validate_summary(&table),
+                Err(Error::Validation(message)) if message == "malformed canonical analytics summary"));
+        }
     }
 
     #[test]

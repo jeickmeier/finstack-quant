@@ -25,6 +25,14 @@ pub(crate) fn weighted_median(values: &[f64], weights: &[f64]) -> f64 {
     }
     let total: f64 = weights.iter().sum();
     let half = 0.5 * total;
+    // The first representable cumulative mass at least half the total
+    // is the upper neighbor when an odd subnormal sum halves downward.
+    // Doubling is exact here. Leave row-order accumulation unchanged.
+    let half = if 2.0 * half < total {
+        half.next_up()
+    } else {
+        half
+    };
     median_from(values, weights, half, near_median(values, weights, half))
 }
 

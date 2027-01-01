@@ -93,7 +93,9 @@ pub(crate) struct Chosen {
 fn supported(candidates: &[f64], min_count: u32, x: impl Iterator<Item = f64>) -> Vec<f64> {
     let midpoints: Vec<f64> = candidates
         .windows(2)
-        .map(|pair| 0.5 * pair[0] + 0.5 * pair[1])
+        // A midpoint rounded onto the lower candidate must still leave
+        // that candidate's own coordinate in its cell (CURVE-FIT-010).
+        .map(|pair| (0.5 * pair[0] + 0.5 * pair[1]).max(pair[0].next_up()))
         .collect();
     let mut counts = vec![0_u64; candidates.len()];
     let (mut low, mut high) = (f64::INFINITY, f64::NEG_INFINITY);

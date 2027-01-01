@@ -9,12 +9,14 @@
 //! `support` knots, the candidates it kept) plus the two ends of the
 //! cohort's supported range. Serving evaluates the natural cubic
 //! interpolant through the nodes, on the fitting scale, with the same basis
-//! code the fit uses and the nodes as its knots. That interpolant is the
-//! fitted curve, not an approximation of it. The fitted curve is a natural
+//! code the fit uses and the nodes as its knots. In exact arithmetic the
+//! interpolant recovers the fit. The fitted curve is a natural
 //! cubic spline on the knots and linear beyond them; the nodes contain every
 //! knot, and each outermost node is a boundary knot or a point on a linear
 //! tail; so the fitted curve meets the natural end conditions on the node
 //! set and is the one natural cubic interpolant of its own node values.
+//! The check grid samples the tabulation error in binary64. Constraint
+//! violations are evaluated on this interpolant, including its rounding.
 
 use std::collections::BTreeMap;
 
@@ -102,7 +104,7 @@ pub struct PublishedConstraint {
     pub comparison: Comparison,
     /// Whether the fit was held to it.
     pub outcome: ConstraintOutcome,
-    /// Largest amount by which the fitted curves miss the comparison, on
+    /// Largest amount by which the served curves miss the comparison, on
     /// the fitting scale, as
     /// [`ConstraintSummary::max_violation`](crate::ConstraintSummary::max_violation)
     /// measures it: on a finer grid over the union of the two ranges under
@@ -394,12 +396,8 @@ impl PublishedCurve {
                     _ => None,
                 })
                 .ok_or_else(|| not_found(format!("categorical term '{name}'")))?;
-            let effect = curve
-                .effects
-                .iter()
-                .find(|effect| effect.term == *name && effect.level == *level);
-            match effect {
-                Some(effect) => fitted += effect.value,
+            match curve.effect(name, level) {
+                Some(value) => fitted += value,
                 None if unseen == Unseen::Zero => {}
                 None => {
                     return Err(not_found(format!(
@@ -493,6 +491,14 @@ impl PublishedCurve {
 }
 
 impl CohortCurve {
+    /// The published offset of a known level on the fitting scale.
+    pub(crate) fn effect(&self, term: &str, level: &str) -> Option<f64> {
+        self.effects
+            .iter()
+            .find(|effect| effect.term == term && effect.level == level)
+            .map(|effect| effect.value)
+    }
+
     /// The checks [`PublishedCurve::validate`] lists for one cohort's curve.
     fn validate(&self, spec: &ModelSpec, cohort: &str) -> Result<()> {
         self.validate_nodes(cohort)?;
@@ -550,7 +556,8 @@ impl CohortCurve {
 
 /// The natural cubic interpolant through one cohort's nodes, on the fitting
 /// scale, clamped to the cohort's supported range.
-struct Interpolant {
+#[derive(Debug)]
+pub(crate) struct Interpolant {
     /// The fit's own basis, with the nodes as its knots, and the range.
     spline: SplineState,
     /// Node values on the fitting scale.
@@ -573,7 +580,7 @@ impl Interpolant {
 
     /// The interpolant at `x`, on the fitting scale. `row` is scratch space
     /// with one entry per node.
-    fn at(&self, x: f64, row: &mut [f64]) -> f64 {
+    pub(crate) fn at(&self, x: f64, row: &mut [f64]) -> f64 {
         self.spline.row(x, row);
         dot(row, &self.values)
     }
@@ -581,8 +588,10 @@ impl Interpolant {
 
 /// A converged cohort's curve with the two numbers measured on its check
 /// grid.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub(crate) struct Tabulated {
+    /// Reuse the check-grid interpolant for the comparison diagnostics.
+    pub(crate) interpolant: Interpolant,
     /// The curve to publish.
     pub(crate) curve: CohortCurve,
     /// Smallest served value of the base curve over the check grid.
@@ -656,6 +665,7 @@ pub(crate) fn tabulate(
         }
     }
     Ok(Tabulated {
+        interpolant,
         curve,
         min_value,
         tabulation_error,

@@ -14,6 +14,47 @@ use serde_json::{Value, json};
 
 use crate::common::{floats, spec, strings, table, with};
 
+#[test]
+fn adjacent_candidates_keep_their_own_rows_and_rounded_midpoints_still_go_up() {
+    use crate::common::{max_abs_diff, pooled, x_only, xyw};
+
+    let adjacent = [1e16, 10_000_000_000_000_002., 10_000_000_000_000_004.];
+    // Both sets span three knots on an exact straight line. At 1e16
+    // each row sits on a candidate. In the second set 1.4 supplies the
+    // second observation needed at 1.6 under the rounded midpoint rule.
+    // Allow 1e-12 bp for the three-column solve on levels up to 20 bp.
+    for (knots, count, data, expected) in [
+        (
+            adjacent,
+            1,
+            xyw(&adjacent, &[1., 2., 3.], &[1.; 3]),
+            [1., 2., 3.],
+        ),
+        (
+            [1.2, 1.6, 2.],
+            2,
+            xyw(
+                &[1.2, 1.2, 1.4, 1.6, 2., 2.],
+                &[12., 12., 14., 16., 20., 20.],
+                &[1.; 6],
+            ),
+            [12., 16., 20.],
+        ),
+    ] {
+        let model = spec(with(
+            pooled(&knots, 0.),
+            "/terms/0/knots",
+            json!({"kind":"support", "candidates":knots, "min_count":count}),
+        ));
+        let fitted = fit(&model, &data).expect("supported curve");
+        let cohort = &fitted.get_diagnostics().cohorts[0];
+        assert_eq!(cohort.knots, knots);
+        assert_eq!(cohort.outcome, Outcome::Converged {});
+        let predictions = fitted.predict(&x_only(&knots)).expect("knot levels");
+        assert!(max_abs_diff(&predictions, &expected) < 1e-12);
+    }
+}
+
 /// One training row: cohort, `x`, response and level.
 type Row = (&'static str, f64, f64, &'static str);
 

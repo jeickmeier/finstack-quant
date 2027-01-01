@@ -200,38 +200,45 @@ class Diagnostics(_FactoryOnly):
         Returns
         -------
         list[dict[str, Any]]
-            Empty when the spec has no constraint. Each summary has the keys
-            ``comparison`` (the comparison in the spec's own wire shape:
-            ``name``, ``high``, ``low``, ``grid``, ``relation``, ``gap``);
-            ``outcome`` (``{"status": "enforced"}`` when its rows were part
-            of the fit, or ``{"status": "skipped", "reason":
-            "cohort_not_fitted" | "unseen_level" | "empty_grid"}``: a cohort
-            it names has no converged fit; it names a level a term did not
-            see for that cohort, whatever the term's ``unseen`` policy; or
-            its stepped grid has no point because the two ranges do not
-            overlap); ``rows`` (one entry per grid row, empty
-            when skipped, each with ``high_x`` and ``low_x``, where the two
-            sides are read, in the units of the spline's ``x`` column;
-            ``slack``, which is ``high - low - gap`` on the fitting scale;
-            ``binding``, true when the slack is within
-            ``control.feasibility_tolerance`` of zero and the row holds at
-            least one coefficient, which a row that reads one curve twice
-            at one clamped point does not; and ``multiplier``,
-            the row's Lagrange multiplier at the weights of the final solve,
-            zero for a row that does not bind and not unique when binding
-            rows depend on one another, as they do on a grid denser than the
-            spline); and ``max_violation`` (the largest amount by which the
-            fitted curves miss the comparison, on the fitting scale;
-            ``None`` when skipped). Under ``"ge"`` it is measured on a finer
-            grid: the comparison's own points and both ends of each side's
-            supported range, which span the union of the two ranges, with
-            every interval cut into eight equal steps; under the
-            ``"consecutive"`` pairing its neighboring points are compared
-            with an eighth of the gap. It shows what the grid misses,
-            between its points and beyond its ends. Under ``"eq"`` it is
-            measured at the comparison's own points, where it is the largest
-            absolute slack of its rows: an equality says nothing about the
-            curve away from its points, and nothing is measured there.
+            Empty when the spec has no constraint. Each summary includes
+            ``comparison``, ``outcome``, ``rows`` and ``max_violation``. The
+            comparison uses the spec's wire fields ``name``, ``high``, ``low``,
+            ``grid``, ``relation`` and ``gap``.
+
+            The outcome is ``{"status": "enforced"}`` when the comparison
+            supplied rows, otherwise ``{"status": "skipped", "reason": ...}``.
+            The reason is ``"cohort_not_fitted"`` when a named cohort has no
+            converged fit. A level absent from its cohort's own observations
+            gives ``"unseen_level"`` under either ``unseen`` policy. This
+            includes shared terms and levels with zero share in a mix.
+            A grid without a pair gives ``"empty_grid"``.
+            The overlap may be empty, and ``"consecutive"`` needs two points
+            or more.
+
+            ``rows`` is empty when skipped. Each grid row reports
+            ``high_x`` and ``low_x`` in the units of the spline's ``x``
+            column. Its ``slack`` is ``high - low - gap`` on the fitting
+            scale. The ``binding`` flag is true when the slack is within
+            ``control.feasibility_tolerance`` of zero and the row has a
+            nonzero coefficient. Reading the same template twice at the same
+            clamped point leaves no such coefficient. The Lagrange
+            ``multiplier`` uses the final solve's weights. It is zero for
+            a nonbinding row and can be nonunique for dependent binding
+            rows, as on a grid denser than the spline.
+
+            The largest amount by which the served curves miss
+            the comparison on the fitting scale is ``max_violation``,
+            ``None`` when skipped. Under ``"ge"`` it is measured on a finer
+            grid containing the comparison's own points and both ends of
+            each side's supported range. Each interval is cut into eight
+            equal steps. Under the ``"consecutive"`` pairing, neighboring
+            points are compared with an eighth of the gap. This shows
+            what the grid misses between points and beyond its ends.
+            Under ``"eq"`` the largest absolute miss is measured at the
+            comparison's own pairs only. The solver checks its row slacks
+            before tabulation. Interpolation through the published nodes
+            can give a miss above the feasibility tolerance even at a grid
+            point, particularly near the node merge threshold.
 
         Notes
         -----
@@ -737,9 +744,9 @@ def fit(spec: ModelSpec, data: pd.DataFrame | pl.DataFrame | Any) -> FittedModel
     among the coefficients the rows allow; under the Huber loss the scale
     and threshold stay the ones the first fit froze, and the reweighted
     solves of both stages count against the one ``max_iterations``. A
-    comparison that names a cohort with no converged fit, a level that
-    cannot be served for its cohort, or a grid with no point gives no rows
-    and is reported as skipped in :attr:`Diagnostics.constraints`.
+    comparison that names a cohort with no converged fit, a level absent
+    from that cohort's own rows (even for a shared term), or a grid with
+    no pair is reported as skipped in :attr:`Diagnostics.constraints`.
 
     Parameters
     ----------
@@ -779,11 +786,12 @@ def fit(spec: ModelSpec, data: pd.DataFrame | pl.DataFrame | Any) -> FittedModel
         are too close to resolve but not proved contradictory produce the
         cohort outcome ``"solve_failed"`` with failure ``"stopped"``.
     RuntimeError
-        If the solver's library rejects the program it is handed, which no
-        input is known to cause. A constrained solve that does not finish,
-        or that leaves a row outside ``control.feasibility_tolerance``, is
-        not an error: it is the outcome ``"solve_failed"`` of the cohorts
-        of that problem, and the other cohorts are fitted as usual.
+        If the cohort's weight sum or a strictly positive fitting weight
+        cannot be represented as a finite, nonzero binary64 value, or the
+        solver library rejects the program. A constrained solve that stops
+        or leaves a row outside ``control.feasibility_tolerance`` gives the
+        affected cohorts the outcome ``"solve_failed"``. Other cohorts are
+        fitted as usual.
 
     Examples
     --------

@@ -1,12 +1,12 @@
 # CURVE-FIT-004: Huber loss by iterative reweighting, with a weighted-MAD scale frozen after a burn-in
 
-**Decision status:** Accepted 2026-12-13 — the Huber loss by iterative reweighting, its weighted-MAD scale and the freeze after a burn-in. The owner confirmed notes N3 and N4 of the [toolkit specification](../../../plans/partial/CURVE-FITTING-TOOLKIT-SPEC.md) as built. The values a production spec sets (`multiple`, `floor`, `burn_in`, `max_iterations`) are not chosen: the crate has no default for any of them, and the measurements below remain the input to that choice. Acceptance is of the rule as built; the evidence is synthetic and its limits are below. On 2026-12-13, after the acceptance, the owner had the measured costs of a fit removed, the two sorts of each scale call among them. The weighted median of item 3 is now found by selection, and its weights are added in row order where they had been added in ascending order of value. Where the weight on the two sides of a value is equal to rounding, the order of the sums decides the median. That is a change to item 3 and not only to its cost: it moved the scale of fits whose weights tie, in one case from 51 to 36. The owner was shown the measurements under "The median by selection" and three courses (the rule as built, the sort restored, a rule that does not depend on the order of the sums) and on 2026-12-13 answered "Keep as built". Item 3 as it now stands is accepted, with what it brings: at a tie of the weights the median depends on the order of the rows.
+**Decision status:** Accepted 2026-12-13 — the Huber loss by iterative reweighting, its weighted-MAD scale and the freeze after a burn-in. The owner confirmed notes N3 and N4 of the [toolkit specification](../../../plans/partial/CURVE-FITTING-TOOLKIT-SPEC.md) as built. The owner selected the USD spread settings on 2027-01-01. The generic API has no defaults. The original evidence was synthetic. On 2026-12-13, after the acceptance, the owner had the measured costs of a fit removed, the two sorts of each scale call among them. The weighted median of item 3 is now found by selection, and its weights are added in row order where they had been added in ascending order of value. Where the weight on the two sides of a value is equal to rounding, the order of the sums decides the median. That is a change to item 3 and not only to its cost: it moved the scale of fits whose weights tie, in one case from 51 to 36. The owner was shown the measurements under "The median by selection" and three courses (the rule as built, the sort restored, a rule that does not depend on the order of the sums) and on 2026-12-13 answered "Keep as built". Item 3 as it now stands is accepted, with what it brings: at a tie of the weights the median depends on the order of the rows.
 
-**Implementation status:** Observed under `Loss::Huber`. In a joint fit the loop runs once over every fitted cohort, with one scale and threshold per cohort and one stop test; see [CURVE-FIT-007](07-joint-fits-and-shared-terms.md). Constrained robust fits (note N13) are not implemented.
+**Implementation status:** Implemented in [`solve/irls.rs`](../../../../finstack-quant/curve_fit/src/solve/irls.rs). A [joint fit](07-joint-fits-and-shared-terms.md) has one stop test and a separate scale per cohort. A [constrained Huber fit](09-comparisons-ladders-and-constrained-fits.md) keeps the thresholds frozen by the unconstrained fit and draws on the same iteration budget.
 
-**Validation status:** Checks executed on 2026-12-12, and again on 2026-12-13 after the median moved to selection: the crate's unit and robust-loss tests and the reference fixture pass. The reference loop is a second implementation of this procedure; only its minimizer is independent. See Evidence.
+**Validation status:** The 2026-12-12 and 2026-12-13 checks included a second loop and an independent minimizer at its frozen threshold. The [external controls](scale-evidence.md) now check the scale itself. See the [qualification record](qualification.md) for execution status by host.
 
-**Audit date / revision:** 2026-12-13, at the commit that last changed the [source ledger](coverage.json). See [scope and source ledger](README.md).
+**Audit date / revision:** Reviewed 2026-12-13. Updated 2027-01-01 against the [source ledger](coverage.json) and [scope inventory](README.md).
 
 ## Accepted decision for the Huber loss by iterative reweighting
 
@@ -16,6 +16,8 @@
 4. The threshold is `max(floor, multiple * scale)`, on the fitting scale. The spec supplies `multiple` and `floor`; neither has a default.
 5. The scale is re-estimated after each of the first `burn_in` reweighted solves and frozen from then on. The stop test runs only after the freeze.
 6. The loop stops when the largest absolute coefficient change is at most `tolerance` times the largest absolute coefficient of the new solution, in original units. A cohort that reaches `max_iterations` without passing is reported as `not_converged`, with no coefficients.
+
+The 2027-01-01 implementation preserves item 3 even for an odd subnormal total. When halving rounds down, the first representable mass at or above half is the next binary64 value. The five equal minimum-weight observations in the [public regression](../../../../finstack-quant/curve_fit/tests/curve_fit/fit.rs) require three observations to reach half. Ordinary ties retain the accepted row order.
 
 ## Scope and actual selection
 
@@ -111,7 +113,39 @@ In the golden's cohort the predicted values moved by up to `8.0e-5` relative. Th
 - The weighted median is the lower one where the sums are exact, and depends on row order when values tie. When the weight at or below a value equals half the total to rounding, which needs weights that are multiples of one number, rounding decides between that value and the next, and the order of the rows decides the rounding (see "The median by selection"). The fit is a deterministic function of the rows as given.
 - No acceleration is applied, and no second-order step. The count of solves is a property of the method.
 
-## Evidence
+## Implementation and evidence, 2027-01-01
+
+The owner approved the following [USD spread settings](../../../../finstack-quant/curve_fit/examples/usd_spreads.json)
+on 2027-01-01. They apply to spreads expressed in basis points. Generic
+models still specify all controls explicitly.
+
+| Control | USD spread profile |
+| --- | --- |
+| `burn_in` | 20 reweighted solves before freezing each scale |
+| `multiple` | 1.345 |
+| `floor` | 2 bp minimum threshold |
+| `max_iterations` | 400 reweighted solves in total, including burn-in and any constrained continuation |
+| `tolerance` | `1e-8` relative coefficient change |
+| Scale alarm | None. The diagnostics expose the scale and threshold. |
+
+The initial squared-loss solve is outside the 400 updates. The [profile
+regression](../../../../finstack-quant/curve_fit/tests/curve_fit/fit.rs)
+checks the stated settings and an active order with a binding 2 bp
+threshold floor. The [bond observations](bond-sample.md) reached the
+stop test after 21 updates on both dates, with scales of 19.386331 and 15.865853 bp.
+Only BBB had sufficient knot support. These dates give no evidence for
+the speed of a binding ladder. The [index panel](real-data.md) varies
+burn-in separately on four markets in index points.
+
+The [statsmodels and R controls](../../../../goldens/data/curve_fit/robust_scale.md)
+give scales of 6.8129130214, 2.5487834962 and 1.7013952072 bp at freezes
+0, 1 and 5 on an integer-weighted panel. The two middle residuals differ,
+so these cases distinguish lower from interpolated medians. The [feature
+scales](scale-evidence.md) retain their own normal quantile and median
+contracts. Replacing 1.4826 here would move the first control to
+6.8129232159 bp.
+
+## Historical evidence
 
 - Owning [scale](../../../../finstack-quant/curve_fit/src/solve/scale.rs): `weighted_median`, `residual_scale`. Owning [loop](../../../../finstack-quant/curve_fit/src/solve/irls.rs): `solve_problem`, `change`.
 - Unit tests in those files, executed: unit weights give the lower median; the weighted median follows the cumulative weight; row order does not change a median whose sums are exact; row order decides a tie of the weights, on a recorded call of twelve rows; the selection returns the value the rule names on 690 generated inputs, tied values and five kinds of weight among them; it equals the median by sorting on 552 generated inputs, those of the four kinds of weight whose sums do not depend on their order; the search ends at the same value from any start, through the sorted search as well; the order of the sums decides a tie to rounding, on four rows; the scale equals a hand-computed weighted MAD; the scale is zero when most of the weight fits exactly; the Huber fixed point solves its estimating equation at the frozen scale; a zero burn-in takes the scale from the squared-loss residuals; the floor bounds the threshold when the fit is exact; a budget that runs out is an outcome without coefficients; the change is relative to the largest coefficient.
@@ -119,8 +153,4 @@ In the golden's cohort the predicted values moved by up to `8.0e-5` relative. Th
 - [Reference fixture](../../../../goldens/data/curve_fit/README.md) `huber_fit.json`, executed: the scale, threshold and knot values equal the same loop written in R at 1e-7 relative, and the fixed point equals a BFGS minimization of the Huber objective at the frozen threshold at 1e-4. The R loop follows this record, so it is not independent evidence for the procedure; the minimizer is independent evidence for the fixed point and not for the scale.
 - [Huber 1964](../../../REFERENCES.md#huber-1964-robust-estimation) and [Huber and Ronchetti 2009](../../../REFERENCES.md#huber-ronchetti-2009-robust-statistics).
 
-Not shown: real data, and any rule for choosing `burn_in`, `multiple` or `floor`.
-
-## Follow-up tracking
-
-Pending choices and qualification work are in the [curve-fit follow-ups](../FOLLOW_UPS.md#curve-fit).
+The 2026-12-13 evidence did not determine a production setting.

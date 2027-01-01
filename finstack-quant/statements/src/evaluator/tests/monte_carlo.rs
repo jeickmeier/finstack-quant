@@ -435,6 +435,64 @@ fn parallel_monte_carlo_reports_the_lowest_failing_path() {
 }
 
 #[test]
+fn restored_monte_carlo_paths_require_plain_columns_for_both_readers() {
+    let run = crate::evaluator::Evaluator::new()
+        .evaluate_monte_carlo(
+            &model(),
+            &MonteCarloConfig::new(2, 7, ["ratio", "cash"]).with_path_data(true),
+            None,
+        )
+        .expect("retained paths");
+    let wire = serde_json::to_value(&run).expect("serialized results");
+    let restored: MonteCarloResults = serde_json::from_value(wire.clone()).expect("restore");
+    // The model declares USD 100 and a ratio of exactly 1 in both forecast
+    // quarters. Neither path exceeds a strict upper threshold of 1.
+    let paths = restored
+        .monetary_paths("cash", Currency::USD)
+        .expect("cash paths");
+    assert_eq!(paths.len(), 2);
+    for path in paths {
+        assert_eq!(path[&q(2)], Money::from((100_i64, Currency::USD)));
+        assert_eq!(path[&q(3)], Money::from((100_i64, Currency::USD)));
+    }
+    assert_eq!(
+        restored
+            .breach_probability("ratio", AmountOrScalar::scalar(1.0))
+            .expect("breach"),
+        Some(0.0)
+    );
+    // Nullable storage is valid in a generic envelope but violates the
+    // retained-path contract even when every cell happens to be present.
+    for (index, kind) in [
+        (0, "nullable_u_int32"),
+        (1, "nullable_string"),
+        (2, "nullable_string"),
+        (3, "nullable_float64"),
+    ] {
+        let mut nullable = wire.clone();
+        nullable["path_data"]["columns"][index]["data"]["type"] = kind.into();
+        let restored: MonteCarloResults = serde_json::from_value(nullable).expect("valid envelope");
+        let cash = restored
+            .monetary_paths("cash", Currency::USD)
+            .expect_err("nullable path column");
+        assert!(
+            cash.to_string()
+                .contains("the retained path table has invalid columns"),
+            "{cash}"
+        );
+        let breach = restored
+            .breach_probability("ratio", AmountOrScalar::scalar(1.0))
+            .expect_err("nullable path column");
+        assert!(
+            breach
+                .to_string()
+                .contains("expected the columns path_id, period, metric and value"),
+            "{breach}"
+        );
+    }
+}
+
+#[test]
 fn paths_table_empty_schema_matches_populated_schema() {
     use crate::evaluator::Evaluator;
 

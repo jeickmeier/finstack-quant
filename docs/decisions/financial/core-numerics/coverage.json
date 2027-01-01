@@ -648,8 +648,10 @@
       "records": [
         "CORE-NUMERICS-25"
       ],
-      "reason": "Constructor infers row count and rejects duplicate names/unequal lengths; serde/public fields bypass that constructor.",
-      "sha256": "b0e6386d3c39ea2e17777e4ad098e29fefa9f27eb9f3f1fc9ac2c30c16454158"
+      "reason": "Validates dimensions and column names at construction and on the wire. Provides borrowed typed readers with explicit plain, required and finite access.",
+      "sha256": "9ae4a3b15ce4c8220b346ac03268be89cb6d81a2ad1f39f1d0e201d4f8c24a6c",
+      "audit_sha256": "b0e6386d3c39ea2e17777e4ad098e29fefa9f27eb9f3f1fc9ac2c30c16454158",
+      "inspection_date": "2027-01-01"
     },
     {
       "path": "finstack-quant/core/src/validation.rs",

@@ -6,7 +6,7 @@
 //! but an actual null in a column the spec reads is an error. The whole
 //! table is checked before any cohort is fitted, and nothing is dropped.
 
-use finstack_quant_core::table::{TableColumnData, TableEnvelope};
+use finstack_quant_core::table::TableEnvelope;
 use finstack_quant_core::{Error, FxHashMap, Result};
 
 use crate::spec::{Cohort, ModelSpec, Term, no_spline};
@@ -25,36 +25,6 @@ pub(crate) struct Frame<'a> {
     /// The weight column as given, finite and positive. Empty for a
     /// prediction frame.
     pub(crate) weights: Vec<f64>,
-}
-
-/// A numeric column in either accepted representation.
-enum Numbers<'a> {
-    Plain(&'a [f64]),
-    Nullable(&'a [Option<f64>]),
-}
-
-/// A string column in either accepted representation.
-enum Texts<'a> {
-    Plain(&'a [String]),
-    Nullable(&'a [Option<String>]),
-}
-
-impl Numbers<'_> {
-    fn get(&self, row: usize) -> Option<f64> {
-        match self {
-            Self::Plain(values) => Some(values[row]),
-            Self::Nullable(values) => values[row],
-        }
-    }
-}
-
-impl<'a> Texts<'a> {
-    fn get(&self, row: usize) -> Option<&'a str> {
-        match self {
-            Self::Plain(values) => Some(values[row].as_str()),
-            Self::Nullable(values) => values[row].as_deref(),
-        }
-    }
 }
 
 impl<'a> Frame<'a> {
@@ -81,7 +51,7 @@ impl<'a> Frame<'a> {
         // mistyped column is reported before any value.
         let cohort_column = match &spec.cohort {
             Cohort::Independent { column, levels } | Cohort::Joint { column, levels } => {
-                let values = texts(table, column)?;
+                let values = table.get_required_column(column)?.get_strings()?;
                 // The declared cohorts by label, each with its place in the
                 // declaration, so a row's cohort is one lookup however many
                 // cohorts are declared.
@@ -95,8 +65,12 @@ impl<'a> Frame<'a> {
         };
         let outcome_columns = if training {
             Some((
-                numbers(table, &spec.response.column)?,
-                numbers(table, spec.weights.column())?,
+                table
+                    .get_required_column(&spec.response.column)?
+                    .get_float64()?,
+                table
+                    .get_required_column(spec.weights.column())?
+                    .get_float64()?,
             ))
         } else {
             None
@@ -105,13 +79,15 @@ impl<'a> Frame<'a> {
         let mut level_columns = Vec::new();
         for term in &spec.terms {
             match term {
-                Term::Spline { x, .. } => x_column = Some((x, numbers(table, x)?)),
+                Term::Spline { x, .. } => {
+                    x_column = Some(table.get_required_column(x)?.get_float64()?)
+                }
                 Term::Categorical { column, .. } => {
-                    level_columns.push((column, texts(table, column)?));
+                    level_columns.push((column, table.get_required_column(column)?.get_strings()?));
                 }
             }
         }
-        let (x_name, x_values) = x_column.ok_or_else(no_spline)?;
+        let x_values = x_column.ok_or_else(no_spline)?;
 
         let rows = table.get_row_count();
         let mut frame = Self {
@@ -129,7 +105,7 @@ impl<'a> Frame<'a> {
         for row in 0..rows {
             let cohort = match &cohort_column {
                 Some((name, values, places)) => {
-                    let value = values.get(row).ok_or_else(|| null(name, row))?;
+                    let value = values.get_required(row)?.as_str();
                     match places.get(value) {
                         Some(place) => *place,
                         None => {
@@ -143,11 +119,9 @@ impl<'a> Frame<'a> {
             };
             frame.cohort.push(cohort);
             if let Some((response, weights)) = &outcome_columns {
-                frame
-                    .response
-                    .push(finite(response, &spec.response.column, row)?);
+                frame.response.push(response.get_finite(row)?);
                 let name = spec.weights.column();
-                let weight = finite(weights, name, row)?;
+                let weight = weights.get_finite(row)?;
                 if weight <= 0.0 {
                     return Err(Error::Validation(format!(
                         "column '{name}' holds the weight {weight} at row {row}; a weight must be positive"
@@ -155,9 +129,9 @@ impl<'a> Frame<'a> {
                 }
                 frame.weights.push(weight);
             }
-            frame.x.push(finite(&x_values, x_name, row)?);
+            frame.x.push(x_values.get_finite(row)?);
             for ((name, values), column) in level_columns.iter().zip(&mut frame.levels) {
-                let level = values.get(row).ok_or_else(|| null(name, row))?;
+                let level = values.get_required(row)?.as_str();
                 if level.is_empty() {
                     return Err(Error::Validation(format!(
                         "column '{name}' holds an empty level at row {row}"
@@ -168,58 +142,4 @@ impl<'a> Frame<'a> {
         }
         Ok(frame)
     }
-}
-
-fn numbers<'a>(table: &'a TableEnvelope, name: &str) -> Result<Numbers<'a>> {
-    match &column(table, name)?.data {
-        TableColumnData::Float64(values) => Ok(Numbers::Plain(values)),
-        TableColumnData::NullableFloat64(values) => Ok(Numbers::Nullable(values)),
-        other => Err(wrong_type(name, "a float64", other)),
-    }
-}
-
-fn texts<'a>(table: &'a TableEnvelope, name: &str) -> Result<Texts<'a>> {
-    match &column(table, name)?.data {
-        TableColumnData::String(values) => Ok(Texts::Plain(values)),
-        TableColumnData::NullableString(values) => Ok(Texts::Nullable(values)),
-        other => Err(wrong_type(name, "a string", other)),
-    }
-}
-
-fn column<'a>(
-    table: &'a TableEnvelope,
-    name: &str,
-) -> Result<&'a finstack_quant_core::table::TableColumn> {
-    table
-        .column(name)
-        .ok_or_else(|| Error::Validation(format!("column '{name}' is not in the table")))
-}
-
-fn finite(values: &Numbers<'_>, name: &str, row: usize) -> Result<f64> {
-    let value = values.get(row).ok_or_else(|| null(name, row))?;
-    if value.is_finite() {
-        Ok(value)
-    } else {
-        Err(Error::Validation(format!(
-            "column '{name}' holds the non-finite value {value} at row {row}"
-        )))
-    }
-}
-
-fn null(name: &str, row: usize) -> Error {
-    Error::Validation(format!("column '{name}' holds a null at row {row}"))
-}
-
-fn wrong_type(name: &str, expected: &str, found: &TableColumnData) -> Error {
-    let found = match found {
-        TableColumnData::String(_) | TableColumnData::NullableString(_) => "string",
-        TableColumnData::Float64(_) | TableColumnData::NullableFloat64(_) => "float64",
-        TableColumnData::UInt32(_) | TableColumnData::NullableUInt32(_) => "uint32",
-        TableColumnData::Int64(_) | TableColumnData::NullableInt64(_) => "int64",
-        TableColumnData::Boolean(_) | TableColumnData::NullableBoolean(_) => "boolean",
-        TableColumnData::Date(_) | TableColumnData::NullableDate(_) => "date",
-    };
-    Error::Validation(format!(
-        "column '{name}' must be {expected} column, found a {found} column"
-    ))
 }

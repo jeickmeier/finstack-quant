@@ -78,9 +78,10 @@ impl JsFittedModel {
     ///
     /// Each row is predicted from its own cohort's fit: the spline at the
     /// row's `x`, clamped to the range of `x` the cohort was fitted on, plus
-    /// the effect of the row's level in each categorical term. A level the
-    /// cohort's training rows did not hold contributes zero when the term's
-    /// `unseen` policy is `"zero"`.
+    /// the effect of the row's level in each categorical term. A shared
+    /// term uses levels observed in any fitted cohort. For a per-cohort
+    /// term only the row's own cohort supplies levels. A level outside
+    /// that training set contributes zero under the `"zero"` policy.
     ///
     /// @param data - Rows to predict, as a `TableEnvelope` object or its JSON text. The cohort column (when cohorts are independent or joint), the spline's `x` and each categorical's column are read, with the column types `fit` takes. The response and weight columns are not needed, and other columns are ignored.
     /// @returns One prediction per row of `data`, in row order, in the response's unit.
@@ -97,14 +98,17 @@ impl JsFittedModel {
     /// What the fit recorded about each declared cohort and each constraint.
     ///
     /// A comparison that could not be made is listed as skipped with its
-    /// reason; it is never dropped silently and never thrown. A constraint
-    /// holds at its grid points only. For a `ge` comparison `max_violation`
-    /// is the largest miss on a finer grid, made of the comparison's own
-    /// points and both ends of each side's supported range, which span the
-    /// union of the two ranges, with every interval cut into eight equal
-    /// steps. For an `eq` comparison it is the largest miss at the
-    /// comparison's own points: an equality says nothing about the curve
-    /// away from them, and nothing is measured there.
+    /// reason. Every level a side names must occur in that cohort's own
+    /// observations, even for a shared term or a zero share in a mix.
+    /// The solver checks row slacks at grid points before tabulation.
+    /// `max_violation` measures the largest miss of the served curves.
+    /// Interpolation through the published nodes can give a miss above
+    /// the feasibility tolerance even at a grid point, particularly near
+    /// the node merge threshold. For `ge` the check takes the comparison's
+    /// own points and both ends of each side's supported range and cuts
+    /// every interval into eight equal steps. Consecutive pairs use an
+    /// eighth of the gap. For `eq` the check takes the largest absolute
+    /// miss at the comparison's own pairs only.
     ///
     /// @returns `Diagnostics` with one summary per declared cohort, in declared order: its outcome (`converged`, `not_converged`, `unidentified` with the failed check (`distinct_x`: fewer than two distinct `x`; `knots`: under `support` knots, the rows support fewer than three candidates; `pivot`: a solve was rejected), `no_data`, or `solve_failed` with the `failure` (`stopped`: the solver of the constrained fit ended without a fit and without a proof that the constraints cannot hold; `row_outside_tolerance`: its fit left a constraint row outside `control.feasibility_tolerance`, which is absolute and can be below what the arithmetic resolves); a cohort with the outcome `solve_failed` converged without the constraints, is not predicted or published, and the comparisons that name it are skipped), row count, weight sum, Kish effective sample size, `knots` (the knots the cohort's rows give its spline, ascending: the spec's `fixed` knots, or the `support` candidates the rows support; empty for a cohort with no rows), iteration count, effective degrees of freedom, `binding_rows` (the constraint rows that bind at the fit of the cohort's problem, which the degrees of freedom do not subtract; zero when the spec has no constraint), Huber scale and threshold, and smallest scaled Cholesky pivot. A field that does not apply to the cohort is `null`. Beside the summaries, `shared_degrees_of_freedom` is the part of a joint fit's degrees of freedom on the coefficients of its `"shared"` terms, which no cohort's own number counts: zero when no term is shared, and `null` unless the cohort mode is `"joint"` and the fit converged. `constraints` has one summary per plain comparison, in declared order, with every ladder replaced by the comparisons it stands for: the `comparison` itself; its `outcome` (`{ status: "enforced" }`, or `{ status: "skipped", reason }` with the reason `"cohort_not_fitted"`, `"unseen_level"` or `"empty_grid"`); `rows`, one per grid row, each with `high_x` and `low_x` (where the two sides are read, in the units of the spline's `x`), `slack` (`high - low - gap` on the fitting scale), `binding` (the slack is within `control.feasibility_tolerance` of zero and the row holds at least one coefficient) and `multiplier` (the row's Lagrange multiplier at the weights of the final solve; zero for a row that does not bind, and not unique when binding rows depend on one another); and `max_violation` on the fitting scale, `null` when skipped.
     /// @throws If the diagnostics cannot be serialized.
@@ -163,8 +167,8 @@ impl JsFittedModel {
 /// among the coefficients the rows allow; under the Huber loss the scale and
 /// threshold stay the ones the first fit froze, and the reweighted solves of
 /// both stages count against the one `max_iterations`. A comparison that
-/// names a cohort with no converged fit, a level that cannot be served for
-/// its cohort, or a grid with no point gives no rows and is reported as
+/// names a cohort with no converged fit, a level absent from that cohort's
+/// own rows (even for a shared term), or a grid with no pair is reported as
 /// skipped in the diagnostics.
 ///
 /// (Python takes a pandas or Polars DataFrame and converts the columns the
@@ -173,7 +177,7 @@ impl JsFittedModel {
 /// @param spec - `ModelSpec` wire object, or the same as JSON text, checked as `modelSpecNew` checks it.
 /// @param data - Training rows, as a `TableEnvelope` object or its JSON text. The spec names every column read: the cohort column (when cohorts are independent or joint), the response, the weights, the spline's `x` and each categorical's column. A numeric column has type `float64` or `nullable_float64`; a cohort or categorical column has type `string` or `nullable_string`. Other columns are ignored. Units are never converted: the response is fitted in the unit it is given in.
 /// @returns The fitted model, with one outcome per declared cohort. Release it with `free()`.
-/// @throws What `modelSpecNew` throws for `spec`. A `FinstackError` of kind `validation` when `data` does not have the shape of a table; a column the spec names is absent or has another type; or a value is null, non-finite, a weight that is not positive, an empty level or an undeclared cohort. The message names the column and the first offending row, counted from zero. Also of kind `validation` when the constraints are proved contradictory, naming the constraint, its two sides and the grid point, and when a stepped grid would have more than 10,000 points. Equalities too close to resolve but not proved contradictory give the cohort outcome `solve_failed` with failure `stopped`. A `FinstackError` of kind `computation` when the solver's library rejects the program it is handed, which no input is known to cause. A `TypeError` (kind `invalid_type`) when `data` is neither an object nor a string.
+/// @throws What `modelSpecNew` throws for `spec`. A `FinstackError` of kind `validation` when `data` does not have the shape of a table; a column the spec names is absent or has another type; or a value is null, non-finite, a weight that is not positive, an empty level or an undeclared cohort. The message names the column and the first offending row, counted from zero. Also of kind `validation` when the constraints are proved contradictory, naming the constraint, its two sides and the grid point, and when a stepped grid would have more than 10,000 points. Equalities too close to resolve but not proved contradictory give the cohort outcome `solve_failed` with failure `stopped`. A `FinstackError` of kind `computation` when the raw weight sum or a normalized fitting weight cannot be represented, when the solver rejects its program, or when a quadratic solve requires a host clock and `performance.now()` is unavailable. A `TypeError` (kind `invalid_type`) when `data` is neither an object nor a string.
 #[wasm_bindgen(js_name = curveFit)]
 pub fn fit(
     #[wasm_bindgen(unchecked_param_type = "generated.curve_fit.ModelSpec | string")] spec: JsValue,

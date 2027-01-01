@@ -1140,3 +1140,90 @@ test('publish takes an ISO date and nothing else', () => {
     model.free();
   }
 });
+
+test('Kish weights at floating-point limits', () => {
+  const spec = pooledSpec();
+  spec.weights.kind = 'effective_sample_size';
+  spec.terms = spec.terms.slice(0, 1);
+  spec.terms[0].knots.values = [0, 1, 2];
+  spec.search.values = { lambda: { scalar: 0 } };
+  const table = (weights) => ({
+    row_count: 3,
+    columns: [floats('x', [0, 1, 2]), floats('y', [1, 4, 3]), floats('w', weights)],
+  });
+
+  // Equal weights have Kish count three. One observation per knot and no
+  // curvature penalty give the identity design. Allow 1e-13 bp for floating
+  // point operations in the basis and the linear solve.
+  const training = table([1e-310, 1e-310, 1e-310]);
+  const model = curve_fit.fit(spec, training);
+  try {
+    assert.equal(model.getDiagnostics().cohorts[0].effective_sample_size, 3);
+    const predictions = model.predict(training);
+    assert.equal(predictions.length, 3);
+    [1, 4, 3].forEach((level, i) => assert.ok(Math.abs(predictions[i] - level) <= 1e-13));
+  } finally {
+    model.free();
+  }
+
+  // CURVE-FIT-001 and 003 give W = diag(2/3, 4/3, 2/3) and
+  // K = (3/2) d d' for d = (1, -2, 1). The exact solution of
+  // (W + K) theta = W y is (1.9, 3.1, 3.9). Same rounding budget.
+  const penalized = structuredClone(spec);
+  penalized.search.values.lambda.scalar = 1;
+  const unequal = table([1e-310, 2e-310, 1e-310]);
+  const smoothed = curve_fit.fit(penalized, unequal);
+  try {
+    const kish = smoothed.getDiagnostics().cohorts[0].effective_sample_size;
+    assert.ok(Math.abs(kish - 2.6666666666666665) <= 1e-13);
+    const predictions = smoothed.predict(unequal);
+    assert.equal(predictions.length, 3);
+    [1.9, 3.1, 3.9].forEach((level, i) => assert.ok(Math.abs(predictions[i] - level) <= 1e-13));
+  } finally {
+    smoothed.free();
+  }
+
+  assert.throws(() => curve_fit.fit(spec, table([1e308, 1e308, 1e308])), {
+    name: 'FinstackError',
+    kind: 'computation',
+    message: /weight sum/,
+  });
+  assert.throws(() => curve_fit.fit(spec, table([1e-310, 1e308, 1])), {
+    name: 'FinstackError',
+    kind: 'computation',
+    message: /fitting weight/,
+  });
+});
+
+test('the stepped grid limit counts points after merging', () => {
+  // CURVE-FIT-009 §4 counts the endpoints and off-step knots.
+  const spec = pooledSpec();
+  const floor = floorAt('floor', 0);
+  floor.grid.points.step = 1;
+  spec.constraints = [floor];
+  const table = {
+    row_count: 3,
+    columns: [
+      floats('x', [0, 5000, 9999]),
+      floats('y', [5, 5, 5]),
+      floats('w', [1, 1, 1]),
+      strings('level', ['USD', 'USD', 'USD']),
+    ],
+  };
+
+  spec.terms[0].knots.values = [0, 5000.001, 9999];
+  const model = curve_fit.fit(spec, table);
+  try {
+    const { rows } = model.getDiagnostics().constraints[0];
+    assert.equal(rows.length, 10000);
+    assert.equal(rows[5000].high_x, 5000.001);
+  } finally {
+    model.free();
+  }
+
+  spec.terms[0].knots.values = [0, 5000.5, 9999];
+  assert.throws(
+    () => curve_fit.fit(spec, table),
+    validation(/constraint 'floor'.*more than 10000 points/)
+  );
+});

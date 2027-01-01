@@ -249,8 +249,10 @@
       "records": [
         "STATEMENTS-EVALUATION-011"
       ],
-      "reason": "Seeded path orchestration, finite forecast gate, exact quantiles, deterministic warning/failure reduction and pathwise breach/replay.",
-      "sha256": "c02b13d4d2efec26b2bacc1c2fe27aa87688182b316c702dc2ba803729f7c2a1"
+      "reason": "Seeded path orchestration, finite forecast gate, exact quantiles, deterministic warning and failure reduction, typed monetary path reads and breach replay.",
+      "sha256": "e667898eaa15b14cb9ecbad5eef0c195929be71bef31cb85be55eaafe6968163",
+      "audit_sha256": "c02b13d4d2efec26b2bacc1c2fe27aa87688182b316c702dc2ba803729f7c2a1",
+      "inspection_date": "2027-01-01"
     },
     {
       "path": "finstack-quant/statements/src/evaluator/period_history.rs",

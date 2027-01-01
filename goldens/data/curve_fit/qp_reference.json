@@ -1,0 +1,726 @@
+{
+  "meta": {
+    "suite_id": "curve_fit_qp",
+    "description": "Unpenalized natural splines under linear rows. No valuation date. Responses and values in bp.",
+    "reference_source": {
+      "name": "SciPy PAVA and CubicSpline, OSQP",
+      "version": "1.18.1 / 1.1.3",
+      "url": "https://docs.scipy.org/doc/scipy-1.18.0/reference/generated/scipy.optimize.isotonic_regression.html"
+    },
+    "generated": {
+      "at": "2027-01-01",
+      "by": "qp_reference.py",
+      "command": "uv run goldens/data/curve_fit/qp_reference.py"
+    },
+    "status": "provisional",
+    "schema_version": 1,
+    "extra": {
+      "tolerance": "Dense pins must meet the declared 1e-9 bp feasibility tolerance. Elsewhere allow ten such units for propagation through the solve. The endpoint pin removes the near-null direction.",
+      "attribution": "OSQP certifies infeasibility. CURVE-FIT-008 item 6 names the last selected qualifying equality at 1.25 or, in the reverse case, 1."
+    }
+  },
+  "cases": [
+    {
+      "id": "published_pava",
+      "inputs": {
+        "x": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10
+        ],
+        "y": [
+          1.5,
+          1.0,
+          4.0,
+          6.0,
+          5.7,
+          5.0,
+          7.8,
+          9.0,
+          7.5,
+          9.5,
+          9.0
+        ],
+        "w": [
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1,
+          1
+        ],
+        "probe": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10
+        ],
+        "spec": {
+          "schema": "finstack_quant.curve_fit_spec/1",
+          "cohort": {
+            "mode": "pooled",
+            "label": "ALL"
+          },
+          "response": {
+            "column": "y",
+            "transform": "identity",
+            "unit": "bp"
+          },
+          "weights": {
+            "kind": "raw",
+            "column": "w"
+          },
+          "terms": [
+            {
+              "kind": "spline",
+              "name": "base",
+              "x": "x",
+              "basis": "natural_cubic",
+              "knots": {
+                "kind": "fixed",
+                "values": [
+                  0,
+                  1,
+                  2,
+                  3,
+                  4,
+                  5,
+                  6,
+                  7,
+                  8,
+                  9,
+                  10
+                ]
+              },
+              "scope": "per_cohort",
+              "penalties": []
+            }
+          ],
+          "loss": {
+            "kind": "squared"
+          },
+          "search": {
+            "kind": "fixed",
+            "values": {}
+          },
+          "control": {
+            "tolerance": 1e-10,
+            "max_iterations": 200,
+            "min_pivot": 1e-10,
+            "feasibility_tolerance": 1e-09
+          },
+          "constraints": [
+            {
+              "kind": "compare",
+              "name": "order",
+              "high": {
+                "kind": "row",
+                "cohort": "ALL",
+                "effects": []
+              },
+              "low": {
+                "kind": "row",
+                "cohort": "ALL",
+                "effects": []
+              },
+              "relation": "ge",
+              "gap": 0,
+              "grid": {
+                "column": "x",
+                "points": {
+                  "kind": "fixed",
+                  "values": [
+                    0,
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    6,
+                    7,
+                    8,
+                    9,
+                    10
+                  ]
+                },
+                "pairing": "consecutive"
+              }
+            }
+          ]
+        }
+      },
+      "expected": {
+        "values": [
+          1.25,
+          1.25,
+          4.0,
+          5.566666666666666,
+          5.566666666666666,
+          5.566666666666666,
+          7.8,
+          8.25,
+          8.25,
+          9.25,
+          9.25
+        ],
+        "binding": [
+          true,
+          false,
+          false,
+          true,
+          true,
+          false,
+          false,
+          true,
+          false,
+          true
+        ],
+        "tolerance": {
+          "type": "abs",
+          "value": 1e-08
+        }
+      }
+    },
+    {
+      "id": "near_pivot",
+      "inputs": {
+        "x": [
+          0,
+          1.5,
+          2
+        ],
+        "y": [
+          2,
+          7,
+          10
+        ],
+        "w": [
+          1,
+          1,
+          4e-11
+        ],
+        "probe": [
+          0,
+          1,
+          2
+        ],
+        "spec": {
+          "schema": "finstack_quant.curve_fit_spec/1",
+          "cohort": {
+            "mode": "pooled",
+            "label": "ALL"
+          },
+          "response": {
+            "column": "y",
+            "transform": "identity",
+            "unit": "bp"
+          },
+          "weights": {
+            "kind": "raw",
+            "column": "w"
+          },
+          "terms": [
+            {
+              "kind": "spline",
+              "name": "base",
+              "x": "x",
+              "basis": "natural_cubic",
+              "knots": {
+                "kind": "fixed",
+                "values": [
+                  0,
+                  1,
+                  2
+                ]
+              },
+              "scope": "per_cohort",
+              "penalties": []
+            }
+          ],
+          "loss": {
+            "kind": "squared"
+          },
+          "search": {
+            "kind": "fixed",
+            "values": {}
+          },
+          "control": {
+            "tolerance": 1e-10,
+            "max_iterations": 200,
+            "min_pivot": 1e-10,
+            "feasibility_tolerance": 1e-09
+          },
+          "constraints": [
+            {
+              "kind": "compare",
+              "name": "pin",
+              "high": {
+                "kind": "row",
+                "cohort": "ALL",
+                "effects": []
+              },
+              "low": {
+                "kind": "constant",
+                "value": 8
+              },
+              "relation": "eq",
+              "gap": 0,
+              "grid": {
+                "column": "x",
+                "points": {
+                  "kind": "fixed",
+                  "values": [
+                    2
+                  ]
+                },
+                "pairing": "same"
+              }
+            }
+          ]
+        }
+      },
+      "expected": {
+        "values": [
+          1.9999999999999993,
+          5.727272727272726,
+          8.0
+        ],
+        "min_pivot": 2.42366793301585e-10,
+        "binding": [
+          true
+        ],
+        "tolerance": {
+          "type": "abs",
+          "value": 1e-08
+        }
+      }
+    },
+    {
+      "id": "dense_grid",
+      "inputs": {
+        "x": [
+          0,
+          1,
+          2
+        ],
+        "y": [
+          1,
+          3,
+          8
+        ],
+        "w": [
+          1,
+          1,
+          1
+        ],
+        "probe": [
+          0,
+          1,
+          2
+        ],
+        "spec": {
+          "schema": "finstack_quant.curve_fit_spec/1",
+          "cohort": {
+            "mode": "pooled",
+            "label": "ALL"
+          },
+          "response": {
+            "column": "y",
+            "transform": "identity",
+            "unit": "bp"
+          },
+          "weights": {
+            "kind": "raw",
+            "column": "w"
+          },
+          "terms": [
+            {
+              "kind": "spline",
+              "name": "base",
+              "x": "x",
+              "basis": "natural_cubic",
+              "knots": {
+                "kind": "fixed",
+                "values": [
+                  0,
+                  1,
+                  2
+                ]
+              },
+              "scope": "per_cohort",
+              "penalties": []
+            }
+          ],
+          "loss": {
+            "kind": "squared"
+          },
+          "search": {
+            "kind": "fixed",
+            "values": {}
+          },
+          "control": {
+            "tolerance": 1e-10,
+            "max_iterations": 200,
+            "min_pivot": 1e-10,
+            "feasibility_tolerance": 1e-09
+          },
+          "constraints": [
+            {
+              "kind": "compare",
+              "name": "dense",
+              "high": {
+                "kind": "row",
+                "cohort": "ALL",
+                "effects": []
+              },
+              "low": {
+                "kind": "constant",
+                "value": 5
+              },
+              "relation": "eq",
+              "gap": 0,
+              "grid": {
+                "column": "x",
+                "points": {
+                  "kind": "fixed",
+                  "values": [
+                    0.0,
+                    0.125,
+                    0.25,
+                    0.375,
+                    0.5,
+                    0.625,
+                    0.75,
+                    0.875,
+                    1.0,
+                    1.125,
+                    1.25,
+                    1.375,
+                    1.5,
+                    1.625,
+                    1.75,
+                    1.875,
+                    2.0
+                  ]
+                },
+                "pairing": "same"
+              }
+            }
+          ]
+        }
+      },
+      "expected": {
+        "values": [
+          5.0,
+          5.0,
+          5.0
+        ],
+        "binding": [
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "tolerance": {
+          "type": "abs",
+          "value": 1e-09
+        }
+      }
+    },
+    {
+      "id": "infeasible_floor",
+      "inputs": {
+        "x": [
+          0,
+          1,
+          2
+        ],
+        "y": [
+          1,
+          3,
+          8
+        ],
+        "w": [
+          1,
+          1,
+          1
+        ],
+        "probe": [
+          0,
+          1,
+          2
+        ],
+        "spec": {
+          "schema": "finstack_quant.curve_fit_spec/1",
+          "cohort": {
+            "mode": "pooled",
+            "label": "ALL"
+          },
+          "response": {
+            "column": "y",
+            "transform": "identity",
+            "unit": "bp"
+          },
+          "weights": {
+            "kind": "raw",
+            "column": "w"
+          },
+          "terms": [
+            {
+              "kind": "spline",
+              "name": "base",
+              "x": "x",
+              "basis": "natural_cubic",
+              "knots": {
+                "kind": "fixed",
+                "values": [
+                  0,
+                  1,
+                  2
+                ]
+              },
+              "scope": "per_cohort",
+              "penalties": []
+            }
+          ],
+          "loss": {
+            "kind": "squared"
+          },
+          "search": {
+            "kind": "fixed",
+            "values": {}
+          },
+          "control": {
+            "tolerance": 1e-10,
+            "max_iterations": 200,
+            "min_pivot": 1e-10,
+            "feasibility_tolerance": 1e-09
+          },
+          "constraints": [
+            {
+              "kind": "compare",
+              "name": "pins",
+              "high": {
+                "kind": "row",
+                "cohort": "ALL",
+                "effects": []
+              },
+              "low": {
+                "kind": "constant",
+                "value": 5
+              },
+              "relation": "eq",
+              "gap": 0,
+              "grid": {
+                "column": "x",
+                "points": {
+                  "kind": "fixed",
+                  "values": [
+                    0,
+                    1,
+                    1.25
+                  ]
+                },
+                "pairing": "same"
+              }
+            },
+            {
+              "kind": "compare",
+              "name": "floor",
+              "high": {
+                "kind": "row",
+                "cohort": "ALL",
+                "effects": []
+              },
+              "low": {
+                "kind": "constant",
+                "value": 6
+              },
+              "relation": "ge",
+              "gap": 0,
+              "grid": {
+                "column": "x",
+                "points": {
+                  "kind": "fixed",
+                  "values": [
+                    2
+                  ]
+                },
+                "pairing": "same"
+              }
+            }
+          ]
+        }
+      },
+      "expected": {
+        "status": "primal infeasible",
+        "constraint": "pins",
+        "point": "at x 1.25 is where"
+      }
+    },
+    {
+      "id": "infeasible_reverse",
+      "inputs": {
+        "x": [
+          0,
+          1,
+          2
+        ],
+        "y": [
+          1,
+          3,
+          8
+        ],
+        "w": [
+          1,
+          1,
+          1
+        ],
+        "probe": [
+          0,
+          1,
+          2
+        ],
+        "spec": {
+          "schema": "finstack_quant.curve_fit_spec/1",
+          "cohort": {
+            "mode": "pooled",
+            "label": "ALL"
+          },
+          "response": {
+            "column": "y",
+            "transform": "identity",
+            "unit": "bp"
+          },
+          "weights": {
+            "kind": "raw",
+            "column": "w"
+          },
+          "terms": [
+            {
+              "kind": "spline",
+              "name": "base",
+              "x": "x",
+              "basis": "natural_cubic",
+              "knots": {
+                "kind": "fixed",
+                "values": [
+                  0,
+                  1,
+                  2
+                ]
+              },
+              "scope": "per_cohort",
+              "penalties": []
+            }
+          ],
+          "loss": {
+            "kind": "squared"
+          },
+          "search": {
+            "kind": "fixed",
+            "values": {}
+          },
+          "control": {
+            "tolerance": 1e-10,
+            "max_iterations": 200,
+            "min_pivot": 1e-10,
+            "feasibility_tolerance": 1e-09
+          },
+          "constraints": [
+            {
+              "kind": "compare",
+              "name": "pins",
+              "high": {
+                "kind": "row",
+                "cohort": "ALL",
+                "effects": []
+              },
+              "low": {
+                "kind": "constant",
+                "value": 5
+              },
+              "relation": "eq",
+              "gap": 0,
+              "grid": {
+                "column": "x",
+                "points": {
+                  "kind": "fixed",
+                  "values": [
+                    0.75,
+                    1,
+                    2
+                  ]
+                },
+                "pairing": "same"
+              }
+            },
+            {
+              "kind": "compare",
+              "name": "floor",
+              "high": {
+                "kind": "row",
+                "cohort": "ALL",
+                "effects": []
+              },
+              "low": {
+                "kind": "constant",
+                "value": 6
+              },
+              "relation": "ge",
+              "gap": 0,
+              "grid": {
+                "column": "x",
+                "points": {
+                  "kind": "fixed",
+                  "values": [
+                    0
+                  ]
+                },
+                "pairing": "same"
+              }
+            }
+          ]
+        }
+      },
+      "expected": {
+        "status": "primal infeasible",
+        "constraint": "pins",
+        "point": "at x 1 is where"
+      }
+    }
+  ]
+}

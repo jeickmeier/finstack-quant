@@ -760,6 +760,39 @@ fn constraints_that_do_not_bind_leave_the_fit_unchanged_to_the_bit() {
 }
 
 #[test]
+fn an_active_floor_keeps_the_unconstrained_mad_and_clipped_score() {
+    // Three independent knot means, each with residuals -1, 0, 1 bp.
+    // The unconstrained MAD is 1. Re-estimating it after the floor
+    // moves the first knot to 10 would give 2. All three residuals
+    // there clip, so stationarity requires a multiplier of 3 thresholds.
+    let mut model = pooled(&[0., 1., 2.], 0.);
+    model["loss"] = huber();
+    model["constraints"] = json!([{
+        "kind":"compare", "name":"floor", "relation":"ge", "gap":0.,
+        "high":{"kind":"row","cohort":"ALL","effects":[]},
+        "low":{"kind":"constant","value":10.},
+        "grid":{"column":"x","points":{"kind":"fixed","values":[0.]},"pairing":"same"}
+    }]);
+    let data = xyw(
+        &[0., 0., 0., 1., 1., 1., 2., 2., 2.],
+        &[-1., 0., 1., -1., 0., 1., -1., 0., 1.],
+        &[1.; 9],
+    );
+    let result = fit(&spec(model), &data).expect("Huber fit with an active floor");
+    let diagnostics = result.get_diagnostics();
+    let cohort = &diagnostics.cohorts[0];
+    assert_eq!(cohort.outcome, Outcome::Converged {});
+    // Roundoff in the exact symmetric means, absolute feasibility
+    // in bp, and ten relative stop budgets on a score below 6.
+    assert!((cohort.scale.unwrap() - 1.4826).abs() < 1e-13);
+    assert!((cohort.threshold.unwrap() - 1.994097).abs() < 1e-13);
+    let row = &diagnostics.constraints[0].rows[0];
+    assert!(row.binding);
+    assert!(row.slack.abs() <= 1e-9);
+    assert!((row.multiplier - 5.982291).abs() < 6e-9);
+}
+
+#[test]
 fn a_robust_fit_under_binding_constraints_converges_inside_the_budget() {
     let rows = contaminated();
     let order = json!([ladder(&RATINGS, average(), union(0.5))]);
@@ -1072,6 +1105,66 @@ fn a_level_a_cohort_does_not_hold_leaves_the_effects_of_the_levels_it_holds_alon
         &held.get_diagnostics().constraints[0],
         SkipReason::UnseenLevel
     ));
+}
+
+#[test]
+fn a_shared_effect_is_served_but_cannot_supply_missing_local_support() {
+    let rows = [
+        ("A", 1., 80., 1., "USD"),
+        ("A", 3., 80., 1., "USD"),
+        ("A", 6., 80., 1., "USD"),
+        ("A", 10., 80., 1., "USD"),
+        ("BBB", 1., 100., 1., "USD"),
+        ("BBB", 3., 100., 1., "USD"),
+        ("BBB", 6., 100., 1., "USD"),
+        ("BBB", 10., 100., 1., "USD"),
+        ("BBB", 1., 120., 1., "EUR"),
+        ("BBB", 3., 120., 1., "EUR"),
+        ("BBB", 6., 120., 1., "EUR"),
+        ("BBB", 10., 120., 1., "EUR"),
+    ];
+    let mixed = json!([{"kind":"mix","term":"ccy","shares":{"EUR":0.0,"USD":1.0}}]);
+    let mut value = rated(
+        "joint",
+        squared(),
+        json!([
+            ladder(&["A", "BBB"], level("EUR"), fixed(&[3.])),
+            compare("mix", row("A", mixed), constant(0.), fixed(&[3.])),
+            compare(
+                "supported",
+                row("BBB", level("EUR")),
+                constant(0.),
+                fixed(&[3.])
+            )
+        ]),
+    );
+    value["terms"][1]["scope"] = json!("shared");
+    value["search"]["values"]["ridge"]["scalar"] = json!(0.0);
+    for policy in ["zero", "error"] {
+        value["terms"][1]["unseen"] = json!(policy);
+        let model = fitted(value.clone(), &rows);
+        let summaries = &model.get_diagnostics().constraints;
+        assert_eq!(summaries.len(), 3);
+        assert!(skipped(&summaries[0], SkipReason::UnseenLevel));
+        assert!(skipped(&summaries[1], SkipReason::UnseenLevel));
+        assert!(enforced(&summaries[2]));
+        // BBB identifies a 20 bp EUR premium. Constant splines with this
+        // premium have zero loss and zero penalty. Allow 1e-10 bp for the
+        // well-conditioned solve and off-knot interpolation.
+        let curve = published(&model);
+        close(served(&curve, "A", 4.0, Some("EUR")), 100.0, 1e-10);
+        assert_eq!(curve.constraints[0].outcome, summaries[0].outcome);
+        let probe = table(vec![
+            strings("rating", &["A"]),
+            floats("x", &[4.]),
+            strings("level", &["EUR"]),
+        ]);
+        close(
+            model.predict(&probe).expect("pooled effect")[0],
+            100.,
+            1e-10,
+        );
+    }
 }
 
 #[test]
@@ -1585,4 +1678,59 @@ fn the_diagnostic_table_views_agree_with_the_struct() {
         number(&grid, "high_x"),
         enforced_rows.iter().map(|r| r.high_x).collect::<Vec<_>>()
     );
+}
+
+#[test]
+fn stepped_grid_limit_counts_distinct_points_after_merging() {
+    // CURVE-FIT-009 §4. A steady response keeps the order slack over the
+    // whole span. Exactly 10,000 points fit if the interior knot merges.
+    let data = xyw(&[0.0, 5000.0, 9999.0], &[5.0; 3], &[1.0; 3]);
+    let ordered = |middle: f64| {
+        let mut value = pooled(&[0.0, middle, 9999.0], 1.0);
+        value["constraints"] = json!([compare(
+            "floor",
+            row("ALL", json!([])),
+            constant(0.0),
+            union(1.0)
+        )]);
+        fit(&spec(value), &data)
+    };
+    let at_limit = ordered(5000.001).expect("knot replaces a step");
+    let diagnostics = at_limit.get_diagnostics();
+    assert_eq!(diagnostics.constraints[0].rows.len(), 10_000);
+    assert_eq!(diagnostics.constraints[0].rows[5000].high_x, 5000.001);
+    let error = ordered(5000.5).expect_err("an additional knot would give 10,001 points");
+    assert_eq!(error.kind(), ErrorKind::Validation);
+    let message = error.to_string();
+    assert!(message.contains("constraint 'floor'"), "{message}");
+    assert!(message.contains("more than 10000 points"), "{message}");
+}
+
+#[test]
+fn a_fine_step_at_large_offsets_keeps_every_distinct_coordinate() {
+    // Binary64 spacing is 2 throughout this interval. The cap in §4
+    // concerns the five representable points even for subnormal steps.
+    let x = [1e16, 10_000_000_000_000_004.0, 10_000_000_000_000_008.0];
+    let data = xyw(&x, &[5.0; 3], &[1.0; 3]);
+    for step in [0.0005, 5e-324] {
+        let mut value = pooled(&x, 1.0);
+        value["constraints"] = json!([compare(
+            "floor",
+            row("ALL", json!([])),
+            constant(0.0),
+            union(step)
+        )]);
+        let model = fit(&spec(value), &data).expect("only five distinct grid coordinates");
+        let rows = &model.get_diagnostics().constraints[0].rows;
+        assert_eq!(
+            rows.iter().map(|row| row.high_x).collect::<Vec<_>>(),
+            [
+                1e16,
+                10_000_000_000_000_002.0,
+                10_000_000_000_000_004.0,
+                10_000_000_000_000_006.0,
+                10_000_000_000_000_008.0
+            ]
+        );
+    }
 }

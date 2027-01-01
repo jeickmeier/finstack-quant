@@ -17,6 +17,9 @@ schemars = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = "0.3.107"
+
 [dev-dependencies]
 finstack-quant-test-utils = { path = "../test-utils", version = "0.11.0" }
 criterion = { workspace = true }

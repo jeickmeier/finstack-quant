@@ -1,12 +1,12 @@
 # CURVE-FIT-005: Penalized normal equations, symmetric scaling and the diagonal-pivoting identifiability gate
 
-**Decision status:** Accepted 2026-12-13 — the scaled penalized solve and the identifiability gate. The owner confirmed open decisions D5 and D6 of the [toolkit specification](../../../plans/partial/CURVE-FITTING-TOOLKIT-SPEC.md) as built, and with them the elimination in diagonal-pivoting order, which departs from the specification's unpivoted Cholesky pivot for the reason measured in this record. The threshold stays a required field of the spec with no default; `1e-10` is the value the documentation's examples use, and where it cuts is in the calibration below. Acceptance is of the rule as built; the evidence is synthetic and its limits are below. On 2026-12-13, after the acceptance, the owner had the elimination moved into core: the crate's own pivot loop is gone and the order, the pivots and the factor come from one pass of core's `cholesky_pivoted`. The rule is the same; steps 4 to 7 of the ordered computation, the pivots of singular designs and the last digits of every fit changed, as measured under "The move to core's pivoted factorization". Also on 2026-12-13 the owner had the measured costs of a fit removed: the scaling of step 2 is read from a diagonal accumulated on its own, where the whole matrix had been assembled to read it, and the solves of rule 6 are taken together by core's `cholesky_solve_many`. The rule is the same and so is every bit of the scaling; the degrees of freedom moved in their last digits. See "Changes for cost".
+**Decision status:** Accepted 2026-12-13 — the scaled penalized solve and the identifiability gate. The owner confirmed open decisions D5 and D6 of the [toolkit specification](../../../plans/partial/CURVE-FITTING-TOOLKIT-SPEC.md) as built, and with them the elimination in diagonal-pivoting order, which departs from the specification's unpivoted Cholesky pivot for the reason measured in this record. The threshold stays a required field of the spec with no default; `1e-10` is the value the documentation's examples use, and where it cuts is in the calibration below. The original evidence was synthetic. On 2026-12-13, after the acceptance, the owner had the elimination moved into core: the crate's own pivot loop is gone and the order, the pivots and the factor come from one pass of core's `cholesky_pivoted`. The rule is the same; steps 4 to 7 of the ordered computation, the pivots of singular designs and the last digits of every fit changed, as measured under "The move to core's pivoted factorization". Also on 2026-12-13 the owner had the measured costs of a fit removed: the scaling of step 2 is read from a diagonal accumulated on its own, where the whole matrix had been assembled to read it, and the solves of rule 6 are taken together by core's `cholesky_solve_many`. The rule is the same and so is every bit of the scaling; the degrees of freedom moved in their last digits. See "Changes for cost".
 
-**Implementation status:** Observed. A joint fit is one such system over every fitted cohort, and the gate then speaks for all of them; see [CURVE-FIT-007](07-joint-fits-and-shared-terms.md). Inequality constraints are not implemented.
+**Implementation status:** Implemented for single cohorts and [joint systems](07-joint-fits-and-shared-terms.md). The gate applies before [constrained minimization](08-constrained-minimum-and-solver-choice.md), including both equality and inequality programs. A constraint cannot rescue an unidentified coefficient.
 
-**Validation status:** Checks executed on 2026-12-12 and again on 2026-12-13 after the move to core's pivoted factorization and after the changes for cost: the crate's unit, calibration and identifiability tests and the `mgcv` reference fixture pass. The threshold is calibrated on synthetic designs only. See Evidence.
+**Validation status:** Unit, calibration, identifiability and mgcv checks passed on 2026-12-12 and 2026-12-13. Later checks include [market observations](real-data.md) and [85-column joint systems](joint-evidence.md). See the [qualification record](qualification.md) for execution status by host.
 
-**Audit date / revision:** 2026-12-13, at the commit that last changed the [source ledger](coverage.json). See [scope and source ledger](README.md).
+**Audit date / revision:** Reviewed 2026-12-13. Updated 2027-01-01 against the [source ledger](coverage.json) and [scope inventory](README.md).
 
 ## Accepted decision for the penalized solve and the identifiability gate
 
@@ -26,7 +26,7 @@ Every solve of the crate: the single solve under squared loss and each reweighte
 ## Ordered computation
 
 1. Count the distinct `x` among the cohort's rows. Fewer than two: `unidentified`, check `distinct_x`, and nothing is assembled.
-2. Accumulate the diagonal of `H' W H` on its own: the products the assembly of step 3 puts on the diagonal, added in the order that assembly adds them, so that the sum is the diagonal the assembled matrix has at unit robustness weights, bit for bit. Take `d_j = 1 / sqrt(A_jj)` from the diagonal of `A = H' W H + P`. A diagonal entry that is zero means a coefficient with neither data nor penalty: `unidentified`, check `pivot`. A non-finite entry is an error.
+2. Accumulate the diagonal of `H' W H` on its own at unit robustness weights in the same row and block order as step 3, retaining the exponent separately. Take `d_j = 1 / sqrt(A_jj)` from the diagonal of `A = H' W H + P`. A diagonal entry that is zero means a coefficient with neither data nor penalty: `unidentified`, check `pivot`. A non-finite entry is an error.
 3. For each solve, accumulate `H' W Omega H` and `H' W Omega z` in row order (for a joint system, block by block as [CURVE-FIT-007](07-joint-fits-and-shared-terms.md) describes) and form `D (H' W Omega H + P) D` with the scaling fixed in step 2. At unit robustness weights its diagonal is one.
 4. Factor the scaled matrix with core's `cholesky_pivoted`: Cholesky with complete diagonal pivoting ([Higham 2002](../../../REFERENCES.md#higham-accuracy-and-stability), Algorithm 10.2). It returns the factor in elimination order, that order, the diagonal met at each step and a rank.
 5. The solver passes a relative pivot tolerance of `min(2 * width * f64::EPSILON, min_pivot.next_down())` to core. Elimination stops when the largest remaining diagonal and the whole residual block are within that tolerance relative to the largest original diagonal magnitude. A rank shortfall gives `unidentified`, check `pivot`, with the stopped diagonal. If the residual exceeds the bound at a stopped pivot, core reports `NotPositiveDefinite` and the solver reports the corresponding negative diagnostic.
@@ -43,13 +43,13 @@ The specification proposes the smallest pivot of an unpivoted Cholesky factoriza
 - A definite design reported `1.3e-6` where the smallest eigenvalue was `5.4e-11`, a factor of 24,000.
 - A penalty of `1e12` on 40 rows was admitted at a pivot of `2.4e-10` although the solve kept only 5.3 significant digits against a singular-value reference.
 
-No threshold separates those singular pivots from the identified ones on that measure. With diagonal pivoting the pivots do not increase, a singular matrix ends at rounding level, and over the calibration set the reported pivot is between 1.2 and 4.1 times the smallest eigenvalue (1.16 for twelve levels with no ridge, 4.13 for ten rows on 24 knots); the calibration test asserts a ratio of at least 1 and below 100. The threshold and its meaning are unchanged; only the elimination order differs. The order, the pivots and the factor are one pass of core's `cholesky_pivoted`, and the solve is core's `cholesky_solve`.
+No threshold separates those singular pivots from the identified ones on that measure. With diagonal pivoting the pivots do not increase, a singular matrix ends at rounding level, and over the calibration set the reported pivot is between 1.2 and 4.1 times the smallest eigenvalue (1.16 for twelve levels with no ridge, 4.13 for ten rows on 24 knots); the original calibration test asserted a ratio of at least 1 and below 100. The threshold and its meaning are unchanged; only the elimination order differs. The order, the pivots and the factor are one pass of core's `cholesky_pivoted`, and the solve is core's `cholesky_solve`.
 
 A structural check (counting rows, distinct `x` or levels against coefficients) was considered as a replacement and is not sufficient: identifiability here depends on the penalty weights and on the spacing of the data continuously, as the next section shows. The `distinct_x` check is kept because it names the commonest cause in the outcome.
 
 ## Calibration of the threshold at 1e-10
 
-All designs are synthetic. "Eigenvalue" is the smallest eigenvalue of the scaled penalized matrix, which the test builds from its own basis and coding and passes to the symmetric eigenvalue routine of `nalgebra`, a test-only dependency; "pivot" is what the crate reports.
+The 2026-12-13 calibration used synthetic designs. Its eigenvalues came from the symmetric eigenvalue routine of `nalgebra` on a separately built scaled penalized matrix. Its pivots came from the crate.
 
 **Designs that should fit.** All fifteen end `converged`.
 
@@ -116,6 +116,8 @@ A system whose pivot is positive but below the floor of core's solve is still an
 
 ## Changes for cost (2026-12-13)
 
+These measurements describe the implementation on that date.
+
 The crate's [bench notes](../../../../finstack-quant/curve_fit/benches/README.md) record where the time of a fit went on 2026-12-13. The owner had the costs it measured removed. The rule of this record is the same; what changed in its steps is below.
 
 **The scaling is read from a diagonal accumulated on its own.** Step 2 assembled the whole matrix at unit robustness weights to read its diagonal, and each solve then assembled it again: under squared loss half of the assembly was for the scaling. The diagonal is now accumulated alone, from the products the assembly puts on the diagonal and in the assembly's order. A unit test holds the scaling to the diagonal of the assembled matrix bit for bit, on a system with a coefficient that two blocks reach. For 47 fits of the calibration tests, 27 that converge and 20 that do not, the diagnostics and the predicted values were recorded before and after this change and the block sums of [CURVE-FIT-007](07-joint-fits-and-shared-terms.md), which a system of one cohort does not feel: every number is the same to the last digit.
@@ -142,12 +144,44 @@ Repairing a singular system, by a ridge the spec did not ask for or by a pseudo-
 
 ## Limitations and failure behavior
 
-- The threshold is calibrated on the synthetic designs above, up to sixty coefficients. It has not been checked on real data or on larger systems.
+- The original calibration used synthetic designs of up to sixty coefficients. The new market and joint controls cover specific designs. They do not establish a universal threshold.
 - `unidentified` does not say which coefficient is at fault. The check name and the pivot are all that is reported.
 - The degrees of freedom are those of the final weighted solve. Under the Huber loss they treat the final robustness weights as fixed. For a fit whose smallest scaled pivot is near the threshold they are known to about seven digits (see "Changes for cost").
 - A non-finite entry in the matrix, which validated input can produce only by overflow, is an error for the whole fit and not an outcome.
 
-## Evidence
+## Implementation and evidence, 2027-01-01
+
+The [solver](../../../../finstack-quant/curve_fit/src/solve/system.rs)
+forms the diagonal in row and block order using `ScaledFloat` to retain
+the exponent. For an extreme diagonal scale `D_j` it takes out an exact
+power of two `u_j` before assembling products. The design column uses
+`u_j H_j`, the penalty entry uses `u_i P_ij u_j`, and the remaining
+scale is `D_j / u_j`. This computes the same scaled normal equations and
+right-hand side while avoiding an overflowing pair of scale factors or a
+response lost when a tiny weight is applied first. The penalty, pivot
+threshold and coefficient units are unchanged.
+
+The [raw and Kish regressions](../../../../finstack-quant/curve_fit/tests/curve_fit/fit.rs)
+check the natural spline through 1, 4 and 3 at knots 0, 1 and 2, which
+gives 2.875 and 3.875 at the midpoints. With the smallest positive
+binary64 weight at the first knot the separate straight-line example
+must still give 0.15 and 0.25. [CURVE-FIT-003](03-observation-weights.md)
+describes the computation errors for unreportable weights.
+
+The [market panel](real-data.md) compares the scaled pivots with LAPACK
+on support-selected knots. With the same five knots, raising the penalty
+from `1e13` to `1e14` changes the pivot from about `2.54e-10` to
+`2.54e-11`, crossing the `1e-10` gate. The [joint study](joint-evidence.md)
+includes a case with an eigenvalue below the threshold and a pivot above
+it. The pivot governs admission. [Two bond samples](bond-sample.md)
+measure pivots and solve counts with the USD spread settings. The current
+[calibration tests](../../../../finstack-quant/curve_fit/tests/curve_fit/calibration.rs)
+use fixed [external pivot ranges](../../../../finstack-quant/curve_fit/tests/data/checks/pivots.json).
+The December timing and test descriptions below refer to the earlier
+implementation. The [current cost study](joint-evidence.md) documents
+the column-by-column checked substitutions inside `cholesky_solve_many`.
+
+## Historical evidence
 
 On 2026-12-30 the [solver](../../../../finstack-quant/curve_fit/src/solve/system.rs)
 began setting the unit-weight diagonal to exactly one so reciprocal rounding
@@ -163,7 +197,3 @@ passed the unchanged [SciPy checks](../../../../goldens/data/curve_fit/sector_la
 - [Identifiability tests](../../../../finstack-quant/curve_fit/tests/curve_fit/identifiability.rs), executed: one distinct `x`; two nearly coincident `x`; a coefficient with neither data nor penalty; the threshold separating the outcomes as it says; a declared cohort with no rows reported while the others are fitted; a fit in which no cohort converges still returning.
 - [Reference fixture](../../../../goldens/data/curve_fit/README.md) `spline_fit.json`, executed: coefficients and effective degrees of freedom equal `mgcv` 1.9.4 at 1e-8 relative. `mgcv` reaches them by pivoted QR.
 - [Higham 2002](../../../REFERENCES.md#higham-accuracy-and-stability), chapter 10, for Cholesky with complete pivoting and its rank-revealing property; [Golub and Van Loan](../../../REFERENCES.md#golub-van-loan-matrix-computations) for the normal equations and their conditioning.
-
-## Follow-up tracking
-
-Pending choices and qualification work are in the [curve-fit follow-ups](../FOLLOW_UPS.md#curve-fit).

@@ -236,7 +236,7 @@
           "description": "The comparison: a declared one, or one of those a ladder stands for,\nwhich carries the ladder's name."
         },
         "max_violation": {
-          "description": "Largest amount by which the fitted curves miss the comparison, on\nthe fitting scale, and zero when it is met wherever it is measured.\n\nUnder `ge` it is how far `high - low` falls short of the gap on a\nfiner grid: the comparison's own points and both ends of each side's\nsupported range, which span the union of the two ranges, with every\ninterval between them cut into eight equal steps. The fit holds the\ncomparison at its own grid points only, so this is what the grid\nmisses: between its points, and from its ends to the ends of the\nunion. Under the `consecutive` pairing the finer points are compared\nneighbor to neighbor with an eighth of the gap, which is the grid's\nown requirement only when the gap is zero or the finer points are\nthe eighths of the grid's own intervals.\n\nUnder `eq` it is how far `high - low` is from the gap at the\ncomparison's own grid points, which is the largest absolute slack of\nits rows and within `control.feasibility_tolerance`. An equality\nsays nothing about the curve away from its points, and nothing is\nmeasured there.\n\nAbsent when the comparison was skipped.",
+          "description": "Largest amount by which the served curves miss the comparison, on\nthe fitting scale, and zero when it is met wherever it is measured.\n\nUnder `ge` it is how far `high - low` falls short of the gap on a\nfiner grid: the comparison's own points and both ends of each side's\nsupported range, which span the union of the two ranges, with every\ninterval between them cut into eight equal steps. The fit holds the\ncomparison at its own grid points only, so this is what the grid\nmisses: between its points, and from its ends to the ends of the\nunion. Under the `consecutive` pairing the finer points are compared\nneighbor to neighbor with an eighth of the gap, which is the grid's\nown requirement only when the gap is zero or the finer points are\nthe eighths of the grid's own intervals.\n\nUnder `eq` it is how far `high - low` is from the gap at the\ncomparison's own grid points. The solver checks feasibility at the\nfitted coefficients. Rounding when tabulating and interpolating\nthe published nodes can make this diagnostic differ from the\nlargest absolute row slack, even beyond the solver tolerance.\n\nAbsent when the comparison was skipped.",
           "format": "double",
           "type": [
             "number",
@@ -551,7 +551,7 @@
         },
         {
           "const": "unseen_level",
-          "description": "It names a level that the term did not see in the rows it was fitted\non, so there is no estimate of the level's effect to compare. The\nterm's `unseen` policy governs prediction and serving and does not\nchange this.",
+          "description": "A named level, including a zero-share mix component, is absent from\nthis cohort's own rows. Shared estimation and the term's `unseen`\npolicy affect prediction and serving only.",
           "type": "string"
         },
         {

@@ -77,7 +77,7 @@ use clarabel::solver::{
     DefaultSettingsBuilder, DefaultSolver, IPSolver, SolverStatus, SupportedConeT,
 };
 use finstack_quant_core::math::scaled::ScaledFloat;
-use finstack_quant_core::math::summation::scaled_dot_pairs;
+use finstack_quant_core::math::summation::{scaled_dot_pairs, scaled_norm};
 use finstack_quant_core::{Error, Result};
 
 /// Squared length, relative to a row's own, at or below which what is left
@@ -111,6 +111,15 @@ const LEANS_ON: f64 = 0.5;
 
 /// The iterations the library may take, which is its own default.
 const ITERATIONS: u32 = 200;
+
+/// Library tolerance in the units of the scaled primal problem.
+fn library_target(tolerance: f64, miss: f64) -> f64 {
+    ScaledFloat::new(LIBRARY_FACTOR)
+        .mul_scaled(ScaledFloat::new(tolerance))
+        .div_scaled(ScaledFloat::new(miss))
+        .at_exponent(0)
+        .max(LIBRARY_FLOOR)
+}
 
 /// One row of a program: `coefficients' theta >= bound`, or `= bound`.
 #[derive(Debug, Clone, PartialEq)]
@@ -192,8 +201,8 @@ pub(crate) enum Refusal {
 ///
 /// An unresolved equality, a library stop without an infeasibility
 /// certificate, or an answer outside the tolerance is a [`Program::Failed`],
-/// not an error. Fails only when the library rejects the program it is
-/// handed, which no input is known to cause.
+/// not an error. Setup fails if the library rejects the program or its
+/// required JavaScript clock is unavailable on wasm32.
 pub(crate) fn constrain(solution: &Solution, rows: &[Row], tolerance: f64) -> Result<Program> {
     constrain_within(solution, rows, tolerance, ITERATIONS)
 }
@@ -252,19 +261,38 @@ fn constrain_within(
     let miss = (0..rows.len())
         .filter(broken)
         .fold(0.0_f64, |most, row| most.max(start[row].abs()));
-    let reach = order[equalities..]
-        .iter()
-        .filter(|row| broken(row))
-        .map(|row| start[*row].abs() / dot(&normals[*row], &normals[*row]).sqrt())
-        .fold(dot(&moved, &moved).sqrt(), f64::max);
-    let length = reach / STEP;
+    let Ok(mut reach) = norm(&moved) else {
+        return Ok(Program::Failed(SolveFailure::Stopped));
+    };
+    for &row in order[equalities..].iter().filter(|row| broken(row)) {
+        let Ok(distance) = norm(&normals[row]) else {
+            return Ok(Program::Failed(SolveFailure::Stopped));
+        };
+        reach = reach.max(start[row].abs() / distance);
+    }
+    if !reach.is_finite() || reach == 0.0 {
+        return Ok(Program::Failed(SolveFailure::Stopped));
+    }
+    // Keep the exponent until each scaled row, step or multiplier is in
+    // its destination units. In particular, length² alone may round to zero.
+    let length = ScaledFloat::new(reach).div_scaled(ScaledFloat::new(STEP));
+    let row_scale = length.div_scaled(ScaledFloat::new(miss));
 
     // The library's form is `A x + s = b` with `s` zero for an equality and
     // not negative for an inequality. With `d = length x` and each row over
     // `miss` it is `n' d = -s0`, and `-n' d + s = s0`.
     let sign = |position: usize| if position < equalities { 1.0 } else { -1.0 };
+    let scale = row_scale.at_exponent(0);
     let entry = |position: usize, column: usize| {
-        sign(position) * length / miss * normals[order[position]][column]
+        let normal = sign(position) * normals[order[position]][column];
+        let value = if scale.is_normal() {
+            scale * normal
+        } else {
+            row_scale
+                .mul_scaled(ScaledFloat::new(normal))
+                .at_exponent(0)
+        };
+        (value.is_finite() && (value != 0.0 || normal == 0.0)).then_some(value)
     };
     let mut pointers = vec![0];
     let mut indices = Vec::with_capacity(order.len() * width);
@@ -272,7 +300,10 @@ fn constrain_within(
     for column in 0..width {
         for position in 0..order.len() {
             indices.push(position);
-            values.push(entry(position, column));
+            let Some(value) = entry(position, column) else {
+                return Ok(Program::Failed(SolveFailure::Stopped));
+            };
+            values.push(value);
         }
         pointers.push(indices.len());
     }
@@ -281,6 +312,9 @@ fn constrain_within(
         .enumerate()
         .map(|(position, row)| -sign(position) * start[*row] / miss)
         .collect();
+    if bound.iter().any(|value| !value.is_finite()) {
+        return Ok(Program::Failed(SolveFailure::Stopped));
+    }
     let mut cones = Vec::new();
     if equalities > 0 {
         cones.push(SupportedConeT::ZeroConeT(equalities));
@@ -288,7 +322,7 @@ fn constrain_within(
     if order.len() > equalities {
         cones.push(SupportedConeT::NonnegativeConeT(order.len() - equalities));
     }
-    let library = (LIBRARY_FACTOR * tolerance / miss).max(LIBRARY_FLOOR);
+    let library = library_target(tolerance, miss);
     let settings = DefaultSettingsBuilder::default()
         .verbose(false)
         .max_iter(iterations)
@@ -300,6 +334,8 @@ fn constrain_within(
         .reduced_tol_feas(ACCEPTED * library)
         .build()
         .map_err(|error| failure(format!("the constrained solve was not set up: {error}")))?;
+    #[cfg(target_arch = "wasm32")]
+    require_solver_clock()?;
     let mut solver = DefaultSolver::new(
         &CscMatrix::identity(width),
         &vec![0.0; width],
@@ -314,9 +350,25 @@ fn constrain_within(
     let found = &solver.solution;
     match found.status {
         SolverStatus::Solved | SolverStatus::AlmostSolved => {
+            // The library's multiplier `z` enters as `x + A' z = 0`.
+            // An unrepresentable dual is a numerical stop. Require a
+            // finite primal-dual answer before testing its original slacks.
+            let mut multipliers = vec![0.0; rows.len()];
+            let dual_scale = length.mul_scaled(length).div_scaled(ScaledFloat::new(miss));
+            for (position, row) in order.iter().enumerate() {
+                let dual = ScaledFloat::new(-sign(position) * found.z[position]);
+                let Ok(multiplier) = dual_scale.mul_scaled(dual).to_f64() else {
+                    return Ok(Program::Failed(SolveFailure::Stopped));
+                };
+                multipliers[*row] = multiplier;
+            }
             // A step the library reports as solved and that is not finite
             // leaves every row outside the tolerance.
-            let step: Vec<f64> = found.x.iter().map(|value| length * value).collect();
+            let step: Vec<f64> = found
+                .x
+                .iter()
+                .map(|&value| length.mul_scaled(ScaledFloat::new(value)).at_exponent(0))
+                .collect();
             let Ok(change) = solution.unwhiten(&step) else {
                 return Ok(Program::Failed(SolveFailure::RowOutsideTolerance));
             };
@@ -336,11 +388,6 @@ fn constrain_within(
             if (0..rows.len()).any(|row| !satisfied(&rows[row], slacks[row], tolerance)) {
                 return Ok(Program::Failed(SolveFailure::RowOutsideTolerance));
             }
-            // The library's multiplier `z` enters as `x + A' z = 0`.
-            let mut multipliers = vec![0.0; rows.len()];
-            for (position, row) in order.iter().enumerate() {
-                multipliers[*row] = -sign(position) * length * length / miss * found.z[position];
-            }
             Ok(Program::Solved(Constrained {
                 coefficients,
                 rows: RowValues {
@@ -354,6 +401,16 @@ fn constrain_within(
             row: named(&order, equalities, &found.z),
         })),
         _ => Ok(Program::Failed(SolveFailure::Stopped)),
+    }
+}
+
+/// Preserve the ordinary sum order when its square is representable.
+fn norm(values: &[f64]) -> Result<f64> {
+    let square = dot(values, values);
+    if square.is_normal() {
+        Ok(square.sqrt())
+    } else {
+        scaled_norm(values)
     }
 }
 
@@ -382,11 +439,24 @@ fn choose_equalities(
     tolerance: f64,
 ) -> EqualitySelection {
     let equal: Vec<usize> = (0..rows.len()).filter(|row| rows[*row].equality).collect();
-    let own: Vec<f64> = equal
-        .iter()
-        .map(|row| dot(&normals[*row], &normals[*row]))
-        .collect();
+    // Projection and relative rank are unchanged by a positive scaling
+    // of a normal. Scale only the working copies whose squares lose range,
+    // and undo that factor in the displacement. Keep the original rows
+    // for feasibility, certificates and the library's common scale.
     let mut rests: Vec<Vec<f64>> = equal.iter().map(|row| normals[*row].clone()).collect();
+    let mut own = Vec::with_capacity(equal.len());
+    let mut scales = vec![1.0; equal.len()];
+    for (rest, scale) in rests.iter_mut().zip(&mut scales) {
+        let mut square = dot(rest, rest);
+        if !square.is_normal() && rest.iter().any(|&value| value != 0.0) {
+            *scale = rest.iter().map(|value| value.abs()).fold(0.0, f64::max);
+            for value in rest.iter_mut() {
+                *value /= *scale;
+            }
+            square = dot(rest, rest);
+        }
+        own.push(square);
+    }
     let mut chosen = vec![false; equal.len()];
     let mut order = Vec::new();
     let mut basis: Vec<Vec<f64>> = Vec::new();
@@ -415,8 +485,11 @@ fn choose_equalities(
         }
         let row = equal[position];
         let current = start[row] + dot(&normals[row], &moved);
-        for (value, direction) in moved.iter_mut().zip(&rest) {
-            *value -= current / length * direction;
+        let step = ScaledFloat::new(current)
+            .div_scaled(ScaledFloat::new(length))
+            .div_scaled(ScaledFloat::new(scales[position]));
+        for (value, &direction) in moved.iter_mut().zip(&rest) {
+            *value -= step.mul_scaled(ScaledFloat::new(direction)).at_exponent(0);
         }
         let norm = length.sqrt();
         let unit: Vec<f64> = rest.iter().map(|value| value / norm).collect();
@@ -539,6 +612,28 @@ pub(crate) fn dot(left: &[f64], right: &[f64]) -> f64 {
     left.iter().zip(right).map(|(a, b)| a * b).sum()
 }
 
+/// Clarabel starts timing during construction, even with logging off.
+/// Check only when we need the solver, before web-time can panic.
+#[cfg(target_arch = "wasm32")]
+fn require_solver_clock() -> Result<()> {
+    use js_sys::{Function, Reflect, wasm_bindgen::JsCast};
+
+    let unavailable = || failure("the constrained solver requires performance.now()".into());
+    let clock =
+        Reflect::get(&js_sys::global(), &"performance".into()).map_err(|_| unavailable())?;
+    let now = Reflect::get(&clock, &"now".into())
+        .and_then(|method| method.dyn_into::<Function>())
+        .and_then(|method| method.call0(&clock))
+        .map_err(|_| unavailable())?;
+    if !now
+        .as_f64()
+        .is_some_and(|value| value.is_finite() && value >= 0.0)
+    {
+        return Err(unavailable());
+    }
+    Ok(())
+}
+
 /// A computation error of the constrained solve.
 fn failure(message: String) -> Error {
     Error::Calibration {
@@ -573,6 +668,15 @@ mod tests {
 
     /// The feasibility tolerance every case is solved at.
     const TOLERANCE: f64 = 1e-9;
+
+    #[test]
+    fn ten_quantum_miss_keeps_the_relative_solver_target() {
+        // One binary64 quantum of tolerance for a ten-quantum miss
+        // gives one tenth of the 1e-4 factor in CURVE-FIT-008 §4.
+        // Allow one binary64 ulp at 1e-5.
+        let target = library_target(f64::from_bits(1), f64::from_bits(10));
+        assert!((target - 1e-5).abs() <= 1.7e-21);
+    }
 
     /// One problem: a solved system and the rows to hold it to.
     #[derive(Debug)]
@@ -1153,8 +1257,8 @@ mod tests {
 
     #[test]
     fn an_overflowing_equality_step_does_not_make_a_zero_row_contradictory() {
-        // The scaled equality admits x = 1e162, but the intermediate
-        // division in the projected step is outside binary64 range.
+        // The equality admits x = 1e162, but the multiplier 1e312
+        // is outside binary64 range even with a scaled projection.
         let problem = plane(vec![
             equal_to(&[1e-150, 0.0], 1e12),
             equal_to(&[0.0, 0.0], 0.0),

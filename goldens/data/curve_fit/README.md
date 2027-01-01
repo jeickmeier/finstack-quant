@@ -1,7 +1,24 @@
 # Reference fixtures for the fit
 
-`sector_ladder.json` comes from SciPy and has its own section below. The other
-six fixtures are written by [`generate.R`](generate.R) with R 4.6.1 and
+## Independent panels
+
+Each panel below runs through public Rust, Python and WASM APIs. The offline
+generators use external libraries and fixed inputs. They never run in the
+test harness. See the [qualification report](../../../docs/decisions/financial/curve-fit/qualification.md)
+for decisions, review evidence and limits.
+
+| Fixture | Independent control |
+| --- | --- |
+| [robust_scale.json](robust_scale.md) | SciPy effective sample size and smoothing, robust regression and replicated-frequency MAD |
+| [real_cohorts.json](real_cohorts.md) | Observed index series, support changes, pivot and serving checks including distant knots |
+| [joint_reference.json](joint_reference.md) | Shared spline and trace split on measured CO₂ data, larger joint pivot cases |
+| [qp_reference.json](qp_reference.md) | Published isotonic example, contradictory pins, conditioning and dense grids |
+| [ladder_reference.json](../../../docs/decisions/financial/curve-fit/ladder-evidence.md) | [R generator](ladder_reference.R) for stepped ladders, shared effects and dense pins on observed air-quality data |
+
+## Original R controls
+
+`sector_ladder.json` comes from SciPy and has its own section below.
+The following six original fixtures are written by [`generate.R`](generate.R) with R 4.6.1 and
 `mgcv` 1.9.4. They give the fit, and the serving of a published curve, an
 expected result that this crate did not compute.
 [`goldens/rust/tests/curve_fit/reference.rs`](../../rust/tests/curve_fit/reference.rs) reads the inputs from each

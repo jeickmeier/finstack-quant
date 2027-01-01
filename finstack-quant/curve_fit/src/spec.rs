@@ -216,7 +216,10 @@ pub enum Knots {
     /// Each candidate has a cell: the values of `x` from the midpoint with
     /// the candidate below it up to, and not including, the midpoint with
     /// the candidate above it. The first cell has no lower end and the last
-    /// no upper end. The cells come from the list as declared and do not
+    /// no upper end. A binary64 midpoint rounded down onto the lower
+    /// candidate moves to its next representable neighbor, so every
+    /// candidate owns its own coordinate. Other rounded midpoints stand.
+    /// The cells come from the list as declared and do not
     /// depend on the data. A cohort keeps a candidate when the candidate
     /// lies inside the range of `x` of the cohort's training rows, ends
     /// included, and its cell holds at least `min_count` of those rows.

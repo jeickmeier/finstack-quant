@@ -6,10 +6,30 @@ weight scheme, a loss and its penalties, and the orders, bounds and pins the
 fitted curves are held to. Alternative methodologies are configurations of
 one fit path, not separate implementations.
 
+## USD spread profile
+
+Load [usd_spreads.json](examples/usd_spreads.json) as a `ModelSpec` for the
+approved USD comparison. Supply `duration` in years, `spread` in basis
+points, a positive `weight`, and text `currency` and `rating` columns.
+The joint fit orders adjacent ratings at USD on their overlapping ranges
+every half year, including knots and endpoints, with zero gap. A step
+without USD observations on both sides is skipped. Inspect the comparison
+outcomes before relying on the order.
+
+The duration candidates are 0.5, 1, 2, 3, 5, 7, 10, 15, 20 and 30 years,
+with five rows required in a candidate's cell. Huber uses 20 adapting
+solves, a multiple of 1.345, a 2 bp floor, relative tolerance `1e-8` and
+400 reweighted solves in total. Inspect the scale and threshold directly.
+There is no automatic contamination alarm. The penalty amounts illustrate
+how to specify strengths and have no portfolio calibration. The generic
+API requires explicit choices. The introductory example below illustrates
+a separate model.
+
 ## Position in the stack
 
 A bindings-facing leaf. Depends on `finstack-quant-core` plus `serde` /
-`serde_json` / `schemars`, and on `clarabel` for the constrained solve; no
+`serde_json` / `schemars`, on `clarabel` for the constrained solve and on
+`js-sys` on wasm32 for the clock check. No
 other domain crate depends on it. Its consumers are the umbrella crate, which
 re-exports it as `finstack_quant::curve_fit`, and the two binding crates
 `finstack-quant-py` and `finstack-quant-wasm`.
@@ -31,8 +51,9 @@ What comes from core, so that it is not written twice:
   fewer than two points.
 - **The Huber weight** (`math::scaled::huber_weight`): the weight of one
   residual at a threshold.
-- **Tables** (`table`): the envelope a fit reads and the row tables a
-  published curve returns.
+- **Tables** (`table`): the envelope a fit reads, its borrowed typed column
+  readers and the row tables a published curve returns. The fit checks the
+  layout before reading required, finite cells in row order.
 - **Persisted contracts** (`contract`): the marker, the strict loader and
   its limits, for the spec and the published curve.
 - **Schemas** (`schema`), **dates** (`dates`, `wire`), **errors** and the
@@ -53,9 +74,6 @@ What stays here, because core and the `features` crate have no equivalent:
   for the split. Core's median is unweighted and interpolates; `features` computes an unweighted median
   absolute deviation with the exact factor `1.482602...`, where the scale
   here uses `1.4826` by its accepted rule.
-- The typed readers of table columns. Core's table finds a column by name
-  and has no typed reader. The statements and analytics crates also match
-  on the column type themselves, each for one fixed layout of its own.
 
 There is no financial-domain type here: no `Money`, no currency, no day
 count. The spec names the columns it reads and carries the response's unit
@@ -188,10 +206,10 @@ the table as given, row order included.
 - **Range.** `predict` clamps `x` to the range of `x` the row's cohort was
   fitted on, so the curve is flat outside it. This is the crate's only
   extrapolation rule.
-- **Unseen levels.** A level the cohort's training rows did not hold
-  contributes zero under `unseen: "zero"` and is an error under
-  `unseen: "error"`. A constraint that names one is skipped under either (see
-  Constraints).
+- **Unseen levels.** Prediction and serving use the term's training levels,
+  pooled across fitted cohorts for a shared term. An absent level contributes
+  zero under `unseen: "zero"` and raises an error under `unseen: "error"`.
+  Constraint templates require local support even for shared terms.
 - **Units.** A penalty weight is not scale-free: it depends on the weight
   scheme and on the units of `x`. The response is fitted in the unit it is
   given in.
@@ -210,6 +228,10 @@ cohort from where its own rows lie.
   lies inside the range of `x` of the cohort's rows, ends included, and
   whose cell holds at least `min_count` of those rows.
 - **Rows are counted, not weighted.** A row counts once whatever its weight.
+- **Rounded boundaries.** A tie at a binary64 midpoint goes to the higher
+  candidate. If the midpoint rounded onto the lower candidate, advance it
+  to the next representable coordinate so the lower candidate keeps its
+  own observations.
 - **The cells do not move.** They are cut once from the whole candidate
   list. The rows in a dropped candidate's cell are not handed to a
   neighbor: they are fitted, and they support no knot.
@@ -224,21 +246,19 @@ cohort from where its own rows lie.
   or the `fixed` values. A cohort refused for fewer than three lists the
   ones it kept, and a cohort with no rows lists none.
 
-The candidates and the count in the example spec are illustrative, not
-recommended values. The owner stated four points of this rule: rows are
-counted, a cell runs from midpoint to midpoint, a candidate outside the
-cohort's rows is dropped, and a candidate is kept at `min_count` rows, with
-fewer than three kept knots reported as `unidentified`. The owner confirmed
-the other details on 2026-12-13; the production candidates and count are
-not chosen. See
+The introductory example uses illustrative choices. The USD profile
+above fixes the production candidates and count for that use case. See
 [the record](../../docs/decisions/financial/curve-fit/10-support-based-knots.md).
 
 ### Joint fits
 
-Under `"mode": "joint"` the cohorts are fitted in one problem. With every
-term `per_cohort` the result is the independent fits again, to rounding
-under squared loss and within a small multiple of `tolerance` under the
-Huber loss; the mode exists for the terms the cohorts share.
+Under `"mode": "joint"` the cohorts are fitted in one problem. Without
+shared terms or linking constraints the squared-loss objective separates.
+Under Huber the independent and joint loops can stop on different steps.
+If all subsequent coefficient changes contract by at most a fixed
+`rho < 1`, the remaining movement is bounded by `rho / (1 - rho)` times
+the last step at the earlier stop. The iteration count alone provides no
+such guarantee.
 
 - **A shared categorical** is one set of effects for every cohort. Its
   levels are those any fitted cohort holds, and the effects sum to zero over
@@ -271,9 +291,9 @@ Huber loss; the mode exists for the terms the cohorts share.
   9 ms for 20 cohorts and 163 coefficients under the Huber loss, and 25 ms
   for 40 cohorts and 323, against 4 ms and 7 ms for the independent fits
   ([`benches/README.md`](benches/README.md)).
-- **The pivot threshold** was calibrated on single cohorts. It carries over
-  to a joint fit with no shared term and has not been calibrated for one
-  with a shared term.
+- **The pivot threshold** applies to the full matrix. See the
+  [joint study](../../docs/decisions/financial/curve-fit/joint-evidence.md)
+  for evidence on shared terms and sensitivity to conditioning.
 
 The owner confirmed these rules on 2026-12-13; see
 [the record](../../docs/decisions/financial/curve-fit/07-joint-fits-and-shared-terms.md).
@@ -295,11 +315,11 @@ never coefficients. `compare` asks that `high - low` be at least `gap`
 ```
 
 - **Sides.** A `row` side is a cohort and the way each categorical term
-  enters: `average` (the term contributes zero, which is the cohort's own
-  weighted-average mix), `level` (one named level) or `mix` (shares of
+  enters: `average` (zero effect, the weighted mix of the term's training
+  rows, pooled for a shared term), `level` (one named level) or `mix` (shares of
   levels, not negative, summing to one within `1e-9`). A `constant` side is
   a number. Every categorical term is stated; none is defaulted.
-- **Like for like.** At `average` two cohorts are each read at their own
+- **Like for like.** At `average` a per-cohort term uses each cohort's own
   mix. When the mixes differ, cohorts that are in order observation for
   observation can have base curves in the other order, and forcing those
   apart moves both. A `level` or a `mix` puts the same hypothetical
@@ -311,8 +331,8 @@ never coefficients. `compare` asks that `high - low` be at least `gap`
   each knot of either side's cohort strictly inside it, where a served curve
   changes its form; and
   a point every `step` from the lower end. A point closer than `1e-6` of
-  the span to one already taken is not added. More than 10,000 points is an
-  error.
+  the span to one already taken is not added. The stepped grid may contain up
+  to 10,000 distinct points after merging, including knots and endpoints.
 - **Pairing.** `same` reads both sides at each point. `consecutive` reads
   the high side at each point and the low side at the point before it; with
   one template on both sides and a gap of zero that is a curve that does not
@@ -351,22 +371,19 @@ What a fit does with them:
 - **A problem that does not converge without its rows is not tried with
   them.** Its cohorts keep their outcome, and comparisons that name them are
   skipped.
-- **Skipped, not dropped.** A comparison gives no rows when a cohort it
-  names has no converged fit (`cohort_not_fitted`), when it names a level a
-  term did not see for that cohort (`unseen_level`, whatever the term's
-  `unseen` policy: there is no estimate of the level's effect to compare), or
-  when its stepped grid has no point because the two ranges do not overlap
-  (`empty_grid`). The diagnostics list it with the reason. A ladder does not
-  link the two sides around a step it skips: when a cohort does not hold the
-  first or last level of `within`, it is not ordered against the cohort on
-  that side of it.
-- **Rows no fit satisfies are an error**, not an outcome: `fit` returns
-  `Error::Validation` naming the constraint, its two sides and the grid
-  point. The row named is the first inequality with no coefficients that its
-  bound leaves unsatisfied, or else the row the solver's certificate of
-  infeasibility leans on: the inequality with the largest weight, or, when
-  the certificate rests on equalities, the equality that comes closest to
-  repeating the others.
+- **Skipped comparisons.** The reasons are `cohort_not_fitted`,
+  `unseen_level` and `empty_grid`. Every named level, including a zero-share
+  entry in a mix, must have observations in the named cohort even when
+  the term is shared. A grid can have no overlap or too few points for
+  consecutive pairing. No step bridges a skipped rating or level.
+- **Cancellation.** Distinct grid points and explicit mixes retain their
+  differences. When comparing a mix with its own average, the block is
+  zero if every free coordinate cancels within four machine epsilons
+  times the sum of the magnitudes of its two contributions.
+- **Proved contradictions** cause `Error::Validation`. A solver certificate
+  names the heaviest inequality if its weight reaches half the largest
+  absolute weight, taking the first on ties. Otherwise it names the last
+  selected equality reaching half. Other rows can also be involved.
 - **The equality cutoff is a conditioning check, not proof of contradiction.**
   The solver chooses well-separated equality rows, each with more than one
   part in 100,000 of its whitened normal left after projecting out the
@@ -384,7 +401,8 @@ What a fit does with them:
   `independent` fit are not affected.
 - **Between grid points nothing is held.** For every enforced comparison
   the diagnostics give each row's slack (`high - low - gap`), whether it
-  binds, and its multiplier, and `max_violation`. For a `ge` comparison
+  binds and its multiplier at the solved coefficients. They also report
+  `max_violation` on the served interpolants and effects. For a `ge` comparison
   that is the largest miss on a finer grid made of the comparison's points
   and both ends of each side's range, with every interval cut into 8 equal
   steps. For an `eq` comparison it is the largest miss at the comparison's
@@ -464,8 +482,10 @@ designs in between:
   cohorts into `unidentified`; a lower one accepts solves that keep fewer
   digits.
 
-The calibration covers synthetic designs of up to sixty coefficients. It has
-not been checked on real data.
+The original calibration covers synthetic designs of up to sixty coefficients.
+See the [market panel](../../docs/decisions/financial/curve-fit/real-data.md)
+and [bond samples](../../docs/decisions/financial/curve-fit/bond-sample.md)
+for checks on observed data.
 
 ## Publishing and serving
 
@@ -483,13 +503,12 @@ published under equal dates give equal bytes.
 - **Serving.** `value` clamps `x` to `[x_min, x_max]`, evaluates the natural
   cubic interpolant through the nodes with the same basis code the fit uses,
   adds the effect of each level the query names, and returns the result in
-  the response's unit. That interpolant is the fitted curve, not an
-  approximation of it, so `value` equals `predict` for a row of a converged
-  cohort.
-- **Levels.** A term the query omits contributes zero: the effects of a term
-  sum to zero under the cohort's level shares, so that is the value at the
-  cohort's weighted-average mix. An empty map asks for the base curve. A
-  level the cohort did not see follows the term's `unseen` policy.
+  the response's unit. Tabulation can introduce rounding error,
+  especially near a merged node. The check grid samples the difference
+  from `predict` and does not bound it at every point.
+- **Levels.** A term the query omits contributes zero: the mix uses
+  the term's training shares, pooled for shared effects. An empty map asks for the base curve. A
+  level outside the term's training vocabulary follows the term's `unseen` policy.
 - **Constraints.** `constraints` lists every comparison of the spec in
   declared order, each ladder replaced by its comparisons, with its outcome
   (`enforced`, or `skipped` with the reason) and its `max_violation`: the
@@ -580,12 +599,15 @@ assert_eq!(PublishedCurve::from_slice_strict(&stored, &LoadLimits::default())?, 
 | Malformed JSON, a wrong or missing marker, an unknown field, or a broken rule in a persisted spec or published curve | `ModelSpec::from_slice_strict` or `PublishedCurve::from_slice_strict` returns `ContractError::Report` with one finding |
 | Input longer or more deeply nested than the limits allow | `ContractError::LimitExceeded` |
 | A column the spec names is absent or has another type; a null, a non-finite number, a non-positive weight, an empty level or an undeclared cohort | `fit` returns `Error::Validation` naming the column and the first offending row |
-| No coefficients satisfy the constraints, or an equality repeats the other equalities and is not met where they are; a stepped grid of more than 10,000 points | `fit` returns `Error::Validation` naming the constraint, its two sides and the grid point |
+| A stepped grid exceeding 10,000 distinct points | `Error::Validation` naming the constraint and cap |
+| A WASM solve needs Clarabel but the host lacks `performance.now()` | Computation error before solver construction |
+| A proved contradiction | `fit` returns `Error::Validation` naming the constraint, its two sides and the grid point |
+| The raw weight sum overflows or a positive Kish weight cannot be represented | `fit` returns `Error::Computation` |
 | The constrained solve does not finish, or leaves a row outside `feasibility_tolerance` | Not an error: the outcome `solve_failed` for the cohorts of that problem, with the failure |
 | The solver's library rejects the program it is handed, which no input is known to cause | `fit` returns `Error::Calibration` with the category `curve_fit_constrained_solve` |
-| A comparison that names a cohort with no converged fit or a level that cannot be served, or whose grid is empty | Not an error: a `ConstraintSummary` with the outcome `skipped` and its reason |
-| A row whose cohort has no converged fit, or a level its cohort did not see under `unseen: "error"` | `FittedModel::predict` returns `Error::Validation` naming the row |
-| A query for a cohort the curve does not list, a term that is not a categorical term of the spec, or a level its cohort did not see under `unseen: "error"` | `PublishedCurve::value` returns `InputError::NotFound` naming it |
+| A comparison that names a cohort with no converged fit or a locally absent level, or whose grid is empty | Not an error: a `ConstraintSummary` with the outcome `skipped` and its reason |
+| A row whose cohort has no converged fit, or a level outside the term's training vocabulary under `unseen: "error"` | `FittedModel::predict` returns `Error::Validation` naming the row |
+| A query for a cohort the curve does not list, a term that is not a categorical term of the spec, or a level outside the term's training vocabulary under `unseen: "error"` | `PublishedCurve::value` returns `InputError::NotFound` naming it |
 | A query with a non-finite `x`, or for a cohort listed without a curve | `PublishedCurve::value` returns `Error::Validation`, with the cohort's outcome in the message |
 | A cohort with no rows, one the data cannot identify, one that runs out of iterations, or one whose constrained solve fails | Not an error: an `Outcome` in the diagnostics, and a published cohort with no curve |
 
@@ -605,12 +627,9 @@ solve with the calibration of `min_pivot`; the tabulation and serving of
 a published curve with the measured cost of the merge tolerance; joint fits
 and shared terms; the constrained minimum and the choice of its solver;
 comparisons, ladders and the constrained fit; and knots chosen by support.
-The owner accepted every record there on 2026-12-13. Acceptance is of the
-rules as built and of their evidence, which is synthetic: no record has been
-checked on real data, and the production values a spec would carry (ladder
-template and grid, knot candidates and count, Huber settings) are not chosen
-and have no default in the crate.
+The [qualification report](../../docs/decisions/financial/curve-fit/qualification.md)
+records the 2027-01-01 decisions, independent controls and limits of the data.
 
-Reference fits from R are described in
+Reference fits from R and Python are described in
 [`goldens/data/curve_fit`](../../goldens/data/curve_fit/README.md), and timings and
 iteration counts in [`benches`](benches/README.md).

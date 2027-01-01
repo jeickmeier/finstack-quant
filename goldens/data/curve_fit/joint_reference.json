@@ -1,0 +1,409 @@
+{
+  "meta": {
+    "schema_version": 1,
+    "suite_id": "curve_fit_joint",
+    "status": "provisional",
+    "description": "CURVE-FIT-007, shared spline and 85-column pivot panel",
+    "reference_source": {
+      "name": "R datasets::CO2, mgcv, MASS and LAPACK",
+      "version": "4.6.1, 1.9-4, 7.3-65, 3.12.1",
+      "url": "https://doi.org/10.2307/1938276"
+    },
+    "generated": {
+      "at": "2027-01-01T16:51:55Z",
+      "by": "joint_reference.R",
+      "command": "Rscript --vanilla goldens/data/curve_fit/joint_reference.R"
+    }
+  },
+  "cases": [
+    {
+      "id": "shared_spline",
+      "inputs": {
+        "data": {
+          "row_count": 84,
+          "columns": [
+            {
+              "name": "group",
+              "data": {
+                "type": "string",
+                "values": ["Qn", "Qn", "Qn", "Qn", "Qn", "Qn", "Qn", "Qn", "Qn", "Qn", "Qn", "Qn", "Qn", "Qn", "Qn", "Qn", "Qn", "Qn", "Qn", "Qn", "Qn", "Qc", "Qc", "Qc", "Qc", "Qc", "Qc", "Qc", "Qc", "Qc", "Qc", "Qc", "Qc", "Qc", "Qc", "Qc", "Qc", "Qc", "Qc", "Qc", "Qc", "Qc", "Mn", "Mn", "Mn", "Mn", "Mn", "Mn", "Mn", "Mn", "Mn", "Mn", "Mn", "Mn", "Mn", "Mn", "Mn", "Mn", "Mn", "Mn", "Mn", "Mn", "Mn", "Mc", "Mc", "Mc", "Mc", "Mc", "Mc", "Mc", "Mc", "Mc", "Mc", "Mc", "Mc", "Mc", "Mc", "Mc", "Mc", "Mc", "Mc", "Mc", "Mc", "Mc"]
+              }
+            },
+            {
+              "name": "plant",
+              "data": {
+                "type": "string",
+                "values": ["Qn1", "Qn1", "Qn1", "Qn1", "Qn1", "Qn1", "Qn1", "Qn2", "Qn2", "Qn2", "Qn2", "Qn2", "Qn2", "Qn2", "Qn3", "Qn3", "Qn3", "Qn3", "Qn3", "Qn3", "Qn3", "Qc1", "Qc1", "Qc1", "Qc1", "Qc1", "Qc1", "Qc1", "Qc2", "Qc2", "Qc2", "Qc2", "Qc2", "Qc2", "Qc2", "Qc3", "Qc3", "Qc3", "Qc3", "Qc3", "Qc3", "Qc3", "Mn1", "Mn1", "Mn1", "Mn1", "Mn1", "Mn1", "Mn1", "Mn2", "Mn2", "Mn2", "Mn2", "Mn2", "Mn2", "Mn2", "Mn3", "Mn3", "Mn3", "Mn3", "Mn3", "Mn3", "Mn3", "Mc1", "Mc1", "Mc1", "Mc1", "Mc1", "Mc1", "Mc1", "Mc2", "Mc2", "Mc2", "Mc2", "Mc2", "Mc2", "Mc2", "Mc3", "Mc3", "Mc3", "Mc3", "Mc3", "Mc3", "Mc3"]
+              }
+            },
+            {
+              "name": "x",
+              "data": {
+                "type": "float64",
+                "values": [95, 175, 250, 350, 500, 675, 1000, 95, 175, 250, 350, 500, 675, 1000, 95, 175, 250, 350, 500, 675, 1000, 95, 175, 250, 350, 500, 675, 1000, 95, 175, 250, 350, 500, 675, 1000, 95, 175, 250, 350, 500, 675, 1000, 95, 175, 250, 350, 500, 675, 1000, 95, 175, 250, 350, 500, 675, 1000, 95, 175, 250, 350, 500, 675, 1000, 95, 175, 250, 350, 500, 675, 1000, 95, 175, 250, 350, 500, 675, 1000, 95, 175, 250, 350, 500, 675, 1000]
+              }
+            },
+            {
+              "name": "y",
+              "data": {
+                "type": "float64",
+                "values": [16, 30.4, 34.8, 37.2, 35.3, 39.2, 39.7, 13.6, 27.3, 37.1, 41.8, 40.6, 41.4, 44.3, 16.2, 32.4, 40.3, 42.1, 42.9, 43.9, 45.5, 14.2, 24.1, 30.3, 34.6, 32.5, 35.4, 38.7, 9.3, 27.3, 35, 38.8, 38.6, 37.5, 42.4, 15.1, 21, 38.1, 34, 38.9, 39.6, 41.4, 10.6, 19.2, 26.2, 30, 30.9, 32.4, 35.5, 12, 22, 30.6, 31.8, 32.4, 31.1, 31.5, 11.3, 19.4, 25.8, 27.9, 28.5, 28.1, 27.8, 10.5, 14.9, 18.1, 18.9, 19.5, 22.2, 21.9, 7.7, 11.4, 12.3, 13, 12.5, 13.7, 14.4, 10.6, 18, 17.9, 17.9, 17.9, 18.9, 19.9]
+              }
+            },
+            {
+              "name": "w",
+              "data": {
+                "type": "float64",
+                "values": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+              }
+            }
+          ]
+        },
+        "probe": {
+          "row_count": 12,
+          "columns": [
+            {
+              "name": "group",
+              "data": {
+                "type": "string",
+                "values": ["Qn", "Qn", "Qn", "Qc", "Qc", "Qc", "Mn", "Mn", "Mn", "Mc", "Mc", "Mc"]
+              }
+            },
+            {
+              "name": "plant",
+              "data": {
+                "type": "string",
+                "values": ["Qn1", "Qn2", "Qn3", "Qc1", "Qc2", "Qc3", "Mn1", "Mn2", "Mn3", "Mc1", "Mc2", "Mc3"]
+              }
+            },
+            {
+              "name": "x",
+              "data": {
+                "type": "float64",
+                "values": [150, 375, 800, 150, 375, 800, 150, 375, 800, 150, 375, 800]
+              }
+            }
+          ]
+        },
+        "squared": {
+          "schema": "finstack_quant.curve_fit_spec/1",
+          "cohort": {
+            "mode": "joint",
+            "column": "group",
+            "levels": ["Qn", "Qc", "Mn", "Mc"]
+          },
+          "response": {
+            "column": "y",
+            "unit": "umol/m2/s",
+            "transform": "identity"
+          },
+          "weights": {
+            "kind": "raw",
+            "column": "w"
+          },
+          "terms": [
+            {
+              "kind": "spline",
+              "name": "uptake",
+              "x": "x",
+              "basis": "natural_cubic",
+              "knots": {
+                "kind": "fixed",
+                "values": [95, 250, 435, 675, 1000]
+              },
+              "scope": "shared",
+              "penalties": [
+                {
+                  "kind": "curvature",
+                  "weight": "lambda"
+                }
+              ]
+            },
+            {
+              "kind": "categorical",
+              "name": "effect",
+              "column": "plant",
+              "unseen": "error",
+              "scope": "per_cohort",
+              "penalties": [
+                {
+                  "kind": "ridge",
+                  "weight": "ridge"
+                }
+              ]
+            }
+          ],
+          "search": {
+            "kind": "fixed",
+            "values": {
+              "lambda": {
+                "scalar": 1000000
+              },
+              "ridge": {
+                "scalar": 0.5
+              }
+            }
+          },
+          "control": {
+            "tolerance": 1e-12,
+            "max_iterations": 2000,
+            "min_pivot": 1e-10,
+            "feasibility_tolerance": 1e-09
+          },
+          "constraints": [],
+          "loss": {
+            "kind": "squared"
+          }
+        },
+        "huber": {
+          "schema": "finstack_quant.curve_fit_spec/1",
+          "cohort": {
+            "mode": "joint",
+            "column": "group",
+            "levels": ["Qn", "Qc", "Mn", "Mc"]
+          },
+          "response": {
+            "column": "y",
+            "unit": "umol/m2/s",
+            "transform": "identity"
+          },
+          "weights": {
+            "kind": "raw",
+            "column": "w"
+          },
+          "terms": [
+            {
+              "kind": "spline",
+              "name": "uptake",
+              "x": "x",
+              "basis": "natural_cubic",
+              "knots": {
+                "kind": "fixed",
+                "values": [95, 250, 435, 675, 1000]
+              },
+              "scope": "shared",
+              "penalties": [
+                {
+                  "kind": "curvature",
+                  "weight": "lambda"
+                }
+              ]
+            },
+            {
+              "kind": "categorical",
+              "name": "effect",
+              "column": "plant",
+              "unseen": "error",
+              "scope": "per_cohort",
+              "penalties": [
+                {
+                  "kind": "ridge",
+                  "weight": "ridge"
+                }
+              ]
+            }
+          ],
+          "search": {
+            "kind": "fixed",
+            "values": {
+              "lambda": {
+                "scalar": 1000000
+              },
+              "ridge": {
+                "scalar": 0.5
+              }
+            }
+          },
+          "control": {
+            "tolerance": 1e-12,
+            "max_iterations": 2000,
+            "min_pivot": 1e-10,
+            "feasibility_tolerance": 1e-09
+          },
+          "constraints": [],
+          "loss": {
+            "kind": "huber",
+            "multiple": 1.345,
+            "floor": 0.01,
+            "burn_in": 1
+          }
+        }
+      },
+      "expected": {
+        "squared": {
+          "predictions": [17.2569910889552, 30.9972393788269, 34.7634627699772, 17.5592133111774, 32.0461282677158, 33.4123516588661, 19.6392133111774, 32.4594616010491, 30.9190183255328, 21.2614355333997, 27.7350171566047, 34.021240547755],
+          "df": [1.86666666666667, 1.86666666666667, 1.86666666666667, 1.86666666666667],
+          "shared_df": 4.74146547434777
+        },
+        "huber": {
+          "predictions": [18.5387463765574, 30.8385191537625, 34.1595110409653, 17.6310817219792, 31.7461592468854, 34.1595356024205, 18.0353886988836, 32.8273254104869, 32.6740624619147, 18.6148527567862, 29.9448379991088, 34.9770858153901],
+          "df": [1.67374770881532, 1.84275791738852, 1.84155775926076, 1.7519434247093],
+          "shared_df": 4.62393401500055,
+          "scale": [1.70044273574311, 3.1533654164137, 1.24966422967471, 3.62498789607202],
+          "threshold": [2.28709547957448, 4.24127648507643, 1.68079838891248, 4.87560872021687]
+        }
+      }
+    },
+    {
+      "id": "shared_treatment",
+      "inputs": {
+        "data": {
+          "row_count": 84,
+          "columns": [
+            {
+              "name": "plant",
+              "data": {
+                "type": "string",
+                "values": ["Qn1", "Qn1", "Qn1", "Qn1", "Qn1", "Qn1", "Qn1", "Qn2", "Qn2", "Qn2", "Qn2", "Qn2", "Qn2", "Qn2", "Qn3", "Qn3", "Qn3", "Qn3", "Qn3", "Qn3", "Qn3", "Qc1", "Qc1", "Qc1", "Qc1", "Qc1", "Qc1", "Qc1", "Qc2", "Qc2", "Qc2", "Qc2", "Qc2", "Qc2", "Qc2", "Qc3", "Qc3", "Qc3", "Qc3", "Qc3", "Qc3", "Qc3", "Mn1", "Mn1", "Mn1", "Mn1", "Mn1", "Mn1", "Mn1", "Mn2", "Mn2", "Mn2", "Mn2", "Mn2", "Mn2", "Mn2", "Mn3", "Mn3", "Mn3", "Mn3", "Mn3", "Mn3", "Mn3", "Mc1", "Mc1", "Mc1", "Mc1", "Mc1", "Mc1", "Mc1", "Mc2", "Mc2", "Mc2", "Mc2", "Mc2", "Mc2", "Mc2", "Mc3", "Mc3", "Mc3", "Mc3", "Mc3", "Mc3", "Mc3"]
+              }
+            },
+            {
+              "name": "treatment",
+              "data": {
+                "type": "string",
+                "values": ["nonchilled", "nonchilled", "nonchilled", "nonchilled", "nonchilled", "nonchilled", "nonchilled", "nonchilled", "nonchilled", "nonchilled", "nonchilled", "nonchilled", "nonchilled", "nonchilled", "nonchilled", "nonchilled", "nonchilled", "nonchilled", "nonchilled", "nonchilled", "nonchilled", "chilled", "chilled", "chilled", "chilled", "chilled", "chilled", "chilled", "chilled", "chilled", "chilled", "chilled", "chilled", "chilled", "chilled", "chilled", "chilled", "chilled", "chilled", "chilled", "chilled", "chilled", "nonchilled", "nonchilled", "nonchilled", "nonchilled", "nonchilled", "nonchilled", "nonchilled", "nonchilled", "nonchilled", "nonchilled", "nonchilled", "nonchilled", "nonchilled", "nonchilled", "nonchilled", "nonchilled", "nonchilled", "nonchilled", "nonchilled", "nonchilled", "nonchilled", "chilled", "chilled", "chilled", "chilled", "chilled", "chilled", "chilled", "chilled", "chilled", "chilled", "chilled", "chilled", "chilled", "chilled", "chilled", "chilled", "chilled", "chilled", "chilled", "chilled", "chilled"]
+              }
+            },
+            {
+              "name": "x",
+              "data": {
+                "type": "float64",
+                "values": [95, 175, 250, 350, 500, 675, 1000, 95, 175, 250, 350, 500, 675, 1000, 95, 175, 250, 350, 500, 675, 1000, 95, 175, 250, 350, 500, 675, 1000, 95, 175, 250, 350, 500, 675, 1000, 95, 175, 250, 350, 500, 675, 1000, 95, 175, 250, 350, 500, 675, 1000, 95, 175, 250, 350, 500, 675, 1000, 95, 175, 250, 350, 500, 675, 1000, 95, 175, 250, 350, 500, 675, 1000, 95, 175, 250, 350, 500, 675, 1000, 95, 175, 250, 350, 500, 675, 1000]
+              }
+            },
+            {
+              "name": "y",
+              "data": {
+                "type": "float64",
+                "values": [16, 30.4, 34.8, 37.2, 35.3, 39.2, 39.7, 13.6, 27.3, 37.1, 41.8, 40.6, 41.4, 44.3, 16.2, 32.4, 40.3, 42.1, 42.9, 43.9, 45.5, 14.2, 24.1, 30.3, 34.6, 32.5, 35.4, 38.7, 9.3, 27.3, 35, 38.8, 38.6, 37.5, 42.4, 15.1, 21, 38.1, 34, 38.9, 39.6, 41.4, 10.6, 19.2, 26.2, 30, 30.9, 32.4, 35.5, 12, 22, 30.6, 31.8, 32.4, 31.1, 31.5, 11.3, 19.4, 25.8, 27.9, 28.5, 28.1, 27.8, 10.5, 14.9, 18.1, 18.9, 19.5, 22.2, 21.9, 7.7, 11.4, 12.3, 13, 12.5, 13.7, 14.4, 10.6, 18, 17.9, 17.9, 17.9, 18.9, 19.9]
+              }
+            },
+            {
+              "name": "w",
+              "data": {
+                "type": "float64",
+                "values": [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+              }
+            }
+          ]
+        },
+        "probe": {
+          "row_count": 12,
+          "columns": [
+            {
+              "name": "plant",
+              "data": {
+                "type": "string",
+                "values": ["Qn1", "Qn2", "Qn3", "Qc1", "Qc2", "Qc3", "Mn1", "Mn2", "Mn3", "Mc1", "Mc2", "Mc3"]
+              }
+            },
+            {
+              "name": "treatment",
+              "data": {
+                "type": "string",
+                "values": ["nonchilled", "nonchilled", "nonchilled", "chilled", "chilled", "chilled", "nonchilled", "nonchilled", "nonchilled", "chilled", "chilled", "chilled"]
+              }
+            },
+            {
+              "name": "x",
+              "data": {
+                "type": "float64",
+                "values": [375, 375, 375, 375, 375, 375, 375, 375, 375, 375, 375, 375]
+              }
+            }
+          ]
+        },
+        "spec": {
+          "schema": "finstack_quant.curve_fit_spec/1",
+          "cohort": {
+            "mode": "joint",
+            "column": "plant",
+            "levels": ["Qn1", "Qn2", "Qn3", "Qc1", "Qc2", "Qc3", "Mn1", "Mn2", "Mn3", "Mc1", "Mc2", "Mc3"]
+          },
+          "response": {
+            "column": "y",
+            "unit": "umol/m2/s",
+            "transform": "identity"
+          },
+          "weights": {
+            "kind": "raw",
+            "column": "w"
+          },
+          "terms": [
+            {
+              "kind": "spline",
+              "name": "uptake",
+              "x": "x",
+              "basis": "natural_cubic",
+              "knots": {
+                "kind": "fixed",
+                "values": [95, 175, 250, 350, 500, 675, 1000]
+              },
+              "scope": "per_cohort",
+              "penalties": []
+            },
+            {
+              "kind": "categorical",
+              "name": "effect",
+              "column": "treatment",
+              "unseen": "error",
+              "scope": "shared",
+              "penalties": [
+                {
+                  "kind": "ridge",
+                  "weight": "ridge"
+                }
+              ]
+            }
+          ],
+          "search": {
+            "kind": "fixed",
+            "values": {
+              "ridge": {
+                "scalar": 1
+              }
+            }
+          },
+          "control": {
+            "tolerance": 1e-12,
+            "max_iterations": 2000,
+            "min_pivot": 1e-10,
+            "feasibility_tolerance": 1e-09
+          },
+          "constraints": [],
+          "loss": {
+            "kind": "squared"
+          }
+        },
+        "ridges": [0, 1e-09, 6e-09, 1e-08, 1]
+      },
+      "expected": {
+        "panel": [
+          {
+            "smallest_eigenvalue": 1.46319473474145e-15,
+            "pivot": 0
+          },
+          {
+            "smallest_eigenvalue": 1.19058144468243e-11,
+            "pivot": 2.38099540084136e-11
+          },
+          {
+            "smallest_eigenvalue": 7.14288628245185e-11,
+            "pivot": 1.42857142781949e-10
+          },
+          {
+            "smallest_eigenvalue": 1.19047804622102e-10,
+            "pivot": 2.38094183258042e-10
+          },
+          {
+            "smallest_eigenvalue": 0.0116963087964757,
+            "pivot": 0.0232558139534877
+          }
+        ],
+        "predictions": [37.1526486787282, 41.9285076864304, 42.1582830448542, 34.686265837939, 39.1158446715709, 33.0533827729196, 30.3252266531129, 31.6931735373003, 28.0070413485731, 18.8925615090255, 13.0082311991584, 17.9613258858107],
+        "df": 7,
+        "shared_df": 0
+      }
+    }
+  ]
+}

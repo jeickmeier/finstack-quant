@@ -212,9 +212,12 @@ class PublishedCurve(_FactoryOnly):
     The nodes are every knot of the cohort (under ``support`` knots, the
     candidates it kept), plus each end of the cohort's range of ``x`` that is
     not within ``1e-6`` of the node span of a node already present.
-    Reading the curve interpolates the node values with the natural cubic
-    spline the fit itself uses, so the served curve is the fitted curve, not
-    an approximation of it. Outside the cohort's range the curve is flat.
+    In exact arithmetic, natural cubic interpolation through these nodes
+    reproduces the fitted spline inside the range. Outside it the curve is
+    flat. A range end just beyond the merge tolerance of a knot can amplify
+    rounding errors. The cohort's ``tabulation_error`` reports the largest
+    sampled difference between the served and fitted base curves in the
+    response's unit.
 
     Construct via :meth:`FittedModel.publish` or :meth:`from_json`.
 
@@ -415,11 +418,14 @@ class PublishedCurve(_FactoryOnly):
             ``low``, ``grid``, ``relation`` and ``gap``), ``outcome``
             (``{"status": "enforced"}``, or ``{"status": "skipped", "reason":
             ...}`` with the reason ``"cohort_not_fitted"``, ``"unseen_level"``
-            or ``"empty_grid"``) and ``max_violation``: the largest amount by
-            which the fitted curves miss the comparison, on the fitting scale,
-            measured on a finer grid over the union of the two ranges under
-            ``"ge"`` and at the comparison's own points under ``"eq"``;
-            ``None`` for a skipped comparison.
+            or ``"empty_grid"``) and ``max_violation``. This is the largest
+            miss of the served curves on the fitting scale, measured on a
+            finer grid over the union of the two ranges under ``"ge"`` and
+            as an absolute difference at the comparison's own pairs under
+            ``"eq"``. It can exceed the solver's feasibility tolerance even
+            at a grid point due to interpolation error. It is ``None`` for
+            a skipped comparison. A comparison requires local observations
+            of every named level, even for shared effects.
 
         Raises
         ------
@@ -436,9 +442,10 @@ class PublishedCurve(_FactoryOnly):
         The cohort's base curve is read at ``x``, clamped to the range of
         ``x`` the cohort was fitted on, by natural cubic interpolation
         through the nodes. The effect of each level the query names is
-        added, and the result is taken back to the response's scale. For a
-        row of a converged cohort this is the value
-        :meth:`FittedModel.predict` gives.
+        added, and the result is taken back to the response's scale. A
+        shared term includes levels observed in any fitted cohort.
+        Interpolation through the published nodes can differ numerically
+        from :meth:`FittedModel.predict`, which uses the fitted coefficients.
 
         Every call rebuilds the interpolation from the cohort's nodes, at a
         cost that grows with the cube of the node count: about a microsecond

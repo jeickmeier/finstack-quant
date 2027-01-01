@@ -429,6 +429,35 @@ fn build_paths_table(
     .map_err(Into::into)
 }
 
+/// Both restoration paths require the non-nullable layout built above.
+/// Values are checked by each consumer only for its selected metric.
+fn path_rows(
+    table: &TableEnvelope,
+) -> finstack_quant_core::Result<impl Iterator<Item = (u32, &str, &str, f64)>> {
+    let paths = table
+        .get_required_column("path_id")?
+        .get_uint32()?
+        .get_plain()?;
+    let periods = table
+        .get_required_column("period")?
+        .get_strings()?
+        .get_plain()?;
+    let metrics = table
+        .get_required_column("metric")?
+        .get_strings()?
+        .get_plain()?;
+    let values = table
+        .get_required_column("value")?
+        .get_float64()?
+        .get_plain()?;
+    Ok(paths
+        .iter()
+        .zip(periods)
+        .zip(metrics)
+        .zip(values)
+        .map(|(((&path, period), metric), &value)| (path, period.as_str(), metric.as_str(), value)))
+}
+
 impl MonteCarloResults {
     /// Export retained Monte Carlo path samples as a long-format table.
     ///
@@ -466,7 +495,6 @@ impl MonteCarloResults {
         currency: finstack_quant_core::currency::Currency,
     ) -> crate::Result<Vec<IndexMap<PeriodId, finstack_quant_core::money::Money>>> {
         use finstack_quant_core::money::Money;
-        use finstack_quant_core::table::TableColumnData;
 
         let invalid = |message: &str| {
             crate::Error::invalid_input(format!("Monte Carlo metric '{metric}': {message}"))
@@ -488,21 +516,8 @@ impl MonteCarloResults {
             .as_ref()
             .ok_or_else(|| invalid("retain full path data during simulation"))?;
         table.validate()?;
-        let column = |name| table.column(name).map(|column| &column.data);
-        let (
-            Some(TableColumnData::UInt32(paths)),
-            Some(TableColumnData::String(periods)),
-            Some(TableColumnData::String(metrics)),
-            Some(TableColumnData::Float64(values)),
-        ) = (
-            column("path_id"),
-            column("period"),
-            column("metric"),
-            column("value"),
-        )
-        else {
-            return Err(invalid("the retained path table has invalid columns"));
-        };
+        let rows =
+            path_rows(table).map_err(|_| invalid("the retained path table has invalid columns"))?;
         let periods_by_label: std::collections::HashMap<_, _> = self
             .forecast_periods
             .iter()
@@ -521,8 +536,7 @@ impl MonteCarloResults {
             ));
         }
         let mut result = vec![IndexMap::new(); self.n_paths];
-        for (((&path, period), name), &value) in paths.iter().zip(periods).zip(metrics).zip(values)
-        {
+        for (path, period, name, value) in rows {
             if name != metric {
                 continue;
             }
@@ -808,42 +822,19 @@ impl MonteCarloResults {
         series: &PercentileSeries,
     ) -> Result<RestoredMetricPaths> {
         let malformed = |what: &str| Error::eval(format!("Monte Carlo path table: {what}"));
-        let column = |name: &str| {
-            table
-                .get_columns()
-                .iter()
-                .find(|c| c.name == name)
-                .map(|c| &c.data)
-        };
-        let (
-            Some(TableColumnData::UInt32(path_ids)),
-            Some(TableColumnData::String(periods)),
-            Some(TableColumnData::String(metrics)),
-            Some(TableColumnData::Float64(values)),
-        ) = (
-            column("path_id"),
-            column("period"),
-            column("metric"),
-            column("value"),
-        )
-        else {
-            return Err(malformed(
-                "expected the columns path_id, period, metric and value",
-            ));
-        };
+        let rows = path_rows(table)
+            .map_err(|_| malformed("expected the columns path_id, period, metric and value"))?;
         let forecast: HashSet<PeriodId> = self.forecast_periods.iter().copied().collect();
         let mut seen: HashSet<(u32, PeriodId)> = HashSet::new();
         let mut out: IndexMap<PeriodId, Vec<(u32, f64)>> = IndexMap::new();
-        for (((path_id, period), row_metric), value) in
-            path_ids.iter().zip(periods).zip(metrics).zip(values)
-        {
+        for (path_id, period, row_metric, value) in rows {
             if row_metric != metric {
                 continue;
             }
             let period: PeriodId = period
                 .parse()
                 .map_err(|_| malformed(&format!("'{period}' is not a period")))?;
-            if !forecast.contains(&period) || (*path_id as usize) >= self.n_paths {
+            if !forecast.contains(&period) || (path_id as usize) >= self.n_paths {
                 return Err(malformed(&format!(
                     "the sample of path {path_id} in {period} is outside the run"
                 )));
@@ -853,12 +844,12 @@ impl MonteCarloResults {
                     "the sample of path {path_id} in {period} for '{metric}' is not finite"
                 )));
             }
-            if !seen.insert((*path_id, period)) {
+            if !seen.insert((path_id, period)) {
                 return Err(malformed(&format!(
                     "path {path_id} has more than one sample of '{metric}' in {period}"
                 )));
             }
-            out.entry(period).or_default().push((*path_id, *value));
+            out.entry(period).or_default().push((path_id, value));
         }
         let expected_undef_total: usize = series.undefined_base_counts.values().sum();
         let expected_finite_total = self

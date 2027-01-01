@@ -649,7 +649,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Knots chosen for each cohort from a list of candidates, by where the\ncohort's training rows lie.\n\nEach candidate has a cell: the values of `x` from the midpoint with\nthe candidate below it up to, and not including, the midpoint with\nthe candidate above it. The first cell has no lower end and the last\nno upper end. The cells come from the list as declared and do not\ndepend on the data. A cohort keeps a candidate when the candidate\nlies inside the range of `x` of the cohort's training rows, ends\nincluded, and its cell holds at least `min_count` of those rows.\nRows are counted, whatever their weights. A cohort that keeps fewer\nthan three candidates is not fitted: its outcome is `unidentified`\nwith the check `knots`.\n\nEvery kept knot lies inside the cohort's supported range. Not valid\non a spline of scope `shared`, which has one set of knots for every\ncohort.",
+          "description": "Knots chosen for each cohort from a list of candidates, by where the\ncohort's training rows lie.\n\nEach candidate has a cell: the values of `x` from the midpoint with\nthe candidate below it up to, and not including, the midpoint with\nthe candidate above it. The first cell has no lower end and the last\nno upper end. A binary64 midpoint rounded down onto the lower\ncandidate moves to its next representable neighbor, so every\ncandidate owns its own coordinate. Other rounded midpoints stand.\nThe cells come from the list as declared and do not\ndepend on the data. A cohort keeps a candidate when the candidate\nlies inside the range of `x` of the cohort's training rows, ends\nincluded, and its cell holds at least `min_count` of those rows.\nRows are counted, whatever their weights. A cohort that keeps fewer\nthan three candidates is not fitted: its outcome is `unidentified`\nwith the check `knots`.\n\nEvery kept knot lies inside the cohort's supported range. Not valid\non a spline of scope `shared`, which has one set of knots for every\ncohort.",
           "properties": {
             "candidates": {
               "description": "Candidate knot positions in the units of the spline's `x`\ncolumn: finite, strictly increasing, at least three.",
@@ -1000,7 +1000,7 @@
           "description": "The comparison: a declared one, or one of those a ladder stands for,\nwhich carries the ladder's name."
         },
         "max_violation": {
-          "description": "Largest amount by which the fitted curves miss the comparison, on\nthe fitting scale, as\n[`ConstraintSummary::max_violation`](crate::ConstraintSummary::max_violation)\nmeasures it: on a finer grid over the union of the two ranges under\n`ge`, and at the comparison's own points under `eq`. Present exactly\nwhen the outcome is `enforced`.",
+          "description": "Largest amount by which the served curves miss the comparison, on\nthe fitting scale, as\n[`ConstraintSummary::max_violation`](crate::ConstraintSummary::max_violation)\nmeasures it: on a finer grid over the union of the two ranges under\n`ge`, and at the comparison's own points under `eq`. Present exactly\nwhen the outcome is `enforced`.",
           "format": "double",
           "type": [
             "number",
@@ -1171,7 +1171,7 @@
         },
         {
           "const": "unseen_level",
-          "description": "It names a level that the term did not see in the rows it was fitted\non, so there is no estimate of the level's effect to compare. The\nterm's `unseen` policy governs prediction and serving and does not\nchange this.",
+          "description": "A named level, including a zero-share mix component, is absent from\nthis cohort's own rows. Shared estimation and the term's `unseen`\npolicy affect prediction and serving only.",
           "type": "string"
         },
         {

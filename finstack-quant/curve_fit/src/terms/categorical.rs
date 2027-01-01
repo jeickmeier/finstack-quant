@@ -9,6 +9,8 @@
 
 use std::collections::BTreeMap;
 
+use finstack_quant_core::math::scaled::ScaledFloat;
+
 use crate::solve::dot;
 use crate::spec::Unseen;
 
@@ -20,6 +22,8 @@ pub(crate) struct CategoricalState {
     levels: Vec<String>,
     /// Weighted share of each level; they sum to one.
     shares: Vec<f64>,
+    /// Levels supported by the cohort itself for constraint templates.
+    local: Vec<bool>,
     /// Index of the dependent level: the largest share, ties going to the
     /// lexicographically first, so no ratio divides by a thin level's share.
     dependent: usize,
@@ -31,14 +35,21 @@ impl CategoricalState {
     /// Freeze the levels and shares of the training rows, given each row's
     /// level and fitting weight in the order the rows are accumulated.
     pub(crate) fn prepare<'a>(rows: impl Iterator<Item = (&'a str, f64)>, unseen: Unseen) -> Self {
-        let mut totals: BTreeMap<&str, f64> = BTreeMap::new();
-        let mut total = 0.0;
+        // Each cohort's sum fits in f64, but the shared pool can exceed it.
+        // Retain the row-order additions and materialize only the ratios.
+        let mut totals = BTreeMap::new();
+        let mut total = ScaledFloat::new(0.0);
         for (level, weight) in rows {
-            *totals.entry(level).or_insert(0.0) += weight;
-            total += weight;
+            let weight = ScaledFloat::new(weight);
+            let mass = totals.entry(level).or_insert(ScaledFloat::new(0.0));
+            *mass = mass.add_scaled(weight);
+            total = total.add_scaled(weight);
         }
         let levels: Vec<String> = totals.keys().map(|level| (*level).to_string()).collect();
-        let shares: Vec<f64> = totals.values().map(|weight| weight / total).collect();
+        let shares: Vec<f64> = totals
+            .values()
+            .map(|weight| weight.div_scaled(total).at_exponent(0))
+            .collect();
         let mut dependent = 0;
         for (index, share) in shares.iter().enumerate() {
             if *share > shares[dependent] {
@@ -46,11 +57,29 @@ impl CategoricalState {
             }
         }
         Self {
+            local: vec![true; levels.len()],
             levels,
             shares,
             dependent,
             unseen,
         }
+    }
+
+    /// Narrow comparison eligibility only. The shared coding and prediction
+    /// vocabulary still come from every fitted cohort.
+    pub(crate) fn for_cohort<'a>(&self, levels: impl Iterator<Item = &'a str>) -> Self {
+        let mut state = self.clone();
+        state.local.fill(false);
+        for level in levels {
+            if let Some(index) = self.level_index(level) {
+                state.local[index] = true;
+            }
+        }
+        state
+    }
+
+    pub(crate) fn local_index(&self, level: &str) -> Option<usize> {
+        self.level_index(level).filter(|index| self.local[*index])
     }
 
     /// Number of free coefficients: one fewer than the number of levels.
@@ -166,6 +195,26 @@ mod tests {
         assert_eq!(state.level_index("JPY"), Some(2));
         assert_eq!(state.level_index("CHF"), None);
         assert_eq!(state.unseen(), Unseen::Error);
+    }
+
+    #[test]
+    fn pooled_weight_can_exceed_the_range_of_one_cohort_sum() {
+        // Three cohorts, each with two equally weighted levels. Their
+        // combined weight exceeds binary64, but the shares are exactly halves.
+        let state = CategoricalState::prepare(
+            [
+                ("A", 4e307),
+                ("B", 4e307),
+                ("A", 4e307),
+                ("B", 4e307),
+                ("A", 4e307),
+                ("B", 4e307),
+            ]
+            .into_iter(),
+            Unseen::Zero,
+        );
+        assert_eq!(state.shares, [0.5, 0.5]);
+        assert_eq!(state.expand(&[10.]), [-10., 10.]);
     }
 
     #[test]

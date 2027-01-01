@@ -252,6 +252,36 @@ files = [
     "goldens/data/calibration/fra_strip.json",
 ]
 
+[external_generator.curve_fit_joint_reference]
+script = "goldens/data/curve_fit/joint_reference.R"
+files = [
+    "goldens/data/curve_fit/joint_reference.json",
+]
+
+[external_generator.curve_fit_ladder_reference]
+script = "goldens/data/curve_fit/ladder_reference.R"
+files = [
+    "goldens/data/curve_fit/ladder_reference.json",
+]
+
+[external_generator.curve_fit_qp_reference]
+script = "goldens/data/curve_fit/qp_reference.py"
+files = [
+    "goldens/data/curve_fit/qp_reference.json",
+]
+
+[external_generator.curve_fit_real_cohorts]
+script = "goldens/data/curve_fit/generate_real_cohorts.R"
+files = [
+    "goldens/data/curve_fit/real_cohorts.json",
+]
+
+[external_generator.curve_fit_robust_scale]
+script = "goldens/data/curve_fit/robust_scale.py"
+files = [
+    "goldens/data/curve_fit/robust_scale.json",
+]
+
 [external_generator.curve_fit_sector_ladder]
 script = "goldens/data/curve_fit/generate_sector_ladder.py"
 files = [
@@ -829,8 +859,10 @@ files = [
     "finstack-quant/core/tests/math/fixtures/ohlc.json",
     "finstack-quant/core/tests/math/fixtures/online_pairs.json",
     "finstack-quant/core/tests/math/fixtures/pnl_2048.json",
+    "finstack-quant/curve_fit/tests/data/distinct_rows.json",
     "finstack-quant/curve_fit/tests/data/model_spec.json",
     "finstack-quant/curve_fit/tests/data/pooled_rows.json",
+    "finstack-quant/curve_fit/tests/data/shared_support.json",
     "finstack-quant/econ/tests/data/quarterly_mixed_panel.json",
     "finstack-quant/econ/tests/data/host_rejections.json",
     "finstack-quant/econ/tests/data/investment/investment_methods.json",

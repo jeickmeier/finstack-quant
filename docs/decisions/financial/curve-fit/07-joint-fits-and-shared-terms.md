@@ -1,20 +1,20 @@
 # CURVE-FIT-007: Joint fits: one problem for the fitted cohorts, shared terms, and one residual scale per cohort
 
-**Decision status:** Accepted 2026-12-13 — joint fits, shared terms and one residual scale per cohort. The owner confirmed note N12 of the [toolkit specification](../../../plans/partial/CURVE-FITTING-TOOLKIT-SPEC.md) as built, and the rules this record adds where that note is silent: items 3, 5, 6 and 9 below. A failed constrained solve is, like a rejected pivot, the outcome of every fitted cohort ([CURVE-FIT-009](09-comparisons-ladders-and-constrained-fits.md)). Acceptance is of the rule as built; the evidence is synthetic and its limits are below.
+**Decision status:** Accepted 2026-12-13 — joint fits, shared terms and one residual scale per cohort. The owner confirmed note N12 of the [toolkit specification](../../../plans/partial/CURVE-FITTING-TOOLKIT-SPEC.md) as built, and the rules this record adds where that note is silent: items 3, 5, 6 and 9 below. A failed constrained solve is, like a rejected pivot, the outcome of every fitted cohort ([CURVE-FIT-009](09-comparisons-ladders-and-constrained-fits.md)). The owner confirmed local support for comparisons on 2027-01-01 (item 5).
 
-**Implementation status:** Observed for `Cohort::Joint` with `per_cohort` and `shared` terms, under squared and Huber loss. Order constraints between cohorts, the frozen scale of a constrained robust fit (note N13) and the reference mix of a constraint template (note N10) are not implemented.
+**Implementation status:** Observed for `Cohort::Joint` with `per_cohort` and `shared` terms, under squared and Huber loss. The [joint fit](../../../../finstack-quant/curve_fit/src/fit.rs) also applies order constraints, reference mixes and the frozen scale under constraints (N10 and N13, CURVE-FIT-009).
 
-**Validation status:** Checks executed on 2026-12-13: the crate's unit, joint-fit, contract and reference tests pass. One reference fixture covers a joint fit with a shared term; see Evidence for what it is independent of.
+**Validation status:** See the [2027-01-01 qualification record](qualification.md) for current evidence and limits.
 
-**Audit date / revision:** 2026-12-13, at the commit that last changed the [source ledger](coverage.json). See [scope and source ledger](README.md).
+**Audit date / revision:** Initial audit 2026-12-13. Reviewed 2027-01-01 against the [source ledger](coverage.json). See [scope and source ledger](README.md).
 
 ## Accepted decision for joint fits and shared terms
 
-1. Under the `joint` cohort mode every declared cohort that has rows and at least two distinct `x` is fitted in one problem with one coefficient vector. A term of scope `per_cohort` has one block of coefficients per cohort. A term of scope `shared` has one block for all.
+1. Under the `joint` cohort mode every declared cohort that has rows and at least two distinct `x` and passes the knot check of item 2 is fitted in one problem with one coefficient vector. A term of scope `per_cohort` has one block of coefficients per cohort. A term of scope `shared` has one block for all.
 2. A cohort with no rows, or with fewer than two distinct `x`, does not enter the problem. It is reported as `no_data` or `unidentified` (`distinct_x`), and its rows contribute to nothing, the shared terms included. A cohort whose rows support fewer than three candidate knots is left out the same way, with the check `knots` ([CURVE-FIT-010](10-support-based-knots.md)). The other cohorts are fitted as if those rows were not in the table (note N12).
 3. The fitted cohorts have one matrix and one stop test. A zero scaled diagonal or a rejected pivot makes every one of them `unidentified` (`pivot`), and an exhausted iteration budget makes every one of them `not_converged`. Each reports the iteration count and the smallest pivot of the one solve.
 4. Each cohort's weights are rescaled by the spec's weight scheme on that cohort's rows, as in an independent fit ([CURVE-FIT-003](03-observation-weights.md)).
-5. A shared categorical term is prepared once, on the rows of every fitted cohort. Its levels are those any fitted cohort holds, its shares are shares of the fitting weights of all of them together, and its effects sum to zero over that pooled mix. `unseen` then refers to a level no fitted cohort holds. Every fitted cohort is predicted and published with the same effects.
+5. A shared categorical term is prepared once, on the rows of every fitted cohort. Its levels are those any fitted cohort holds, its shares are shares of the fitting weights of all of them together, and its effects sum to zero over that pooled mix. `unseen` then refers to a level no fitted cohort holds. Every fitted cohort is predicted and published with the same effects. A comparison requires local observations of every level named on a side, even at zero share in a mix. A shared effect can therefore be served where a comparison naming that level would be skipped (CURVE-FIT-009, item 3).
 6. A shared spline has one set of knot values. Each cohort is still evaluated on the range of its own training `x` ([CURVE-FIT-001](01-natural-cubic-spline-and-curvature-penalty.md)), so two cohorts are one curve where their ranges overlap and flat beyond their own ends.
 7. The penalty of a shared term enters the problem once, not once per cohort. A hyperparameter that weights it is one scalar; a value per cohort is a validation error. `shared` under the `independent` or `pooled` mode is a validation error.
 8. Under the Huber loss each cohort has its own residual scale and threshold, from its own residuals and observation weights, re-estimated and frozen as in [CURVE-FIT-004](04-huber-scale-threshold-and-reweighting.md). The stop test is one test over the whole coefficient vector.
@@ -29,7 +29,7 @@ Prediction, tabulation, publishing and serving are unchanged. Each fitted cohort
 ## Ordered computation
 
 1. Check the spec and the table. Group the rows by cohort.
-2. For each declared cohort, summarize its weights. Give it its outcome and leave it out when it has no rows or fewer than two distinct `x`; otherwise compute its fitting weights.
+2. For each declared cohort, summarize its weights. Apply the admission checks of item 2. Compute fitting weights only for admitted cohorts.
 3. Prepare each shared categorical term on the rows of every cohort that is left, in declared cohort order and then row order, with each row's fitting weight ([CURVE-FIT-002](02-categorical-sum-to-zero-coding.md)).
 4. Prepare each cohort's terms: its own spline range, its own categorical terms, and a copy of each shared term's state.
 5. Lay out the coefficient vector:
@@ -63,7 +63,7 @@ Prediction, tabulation, publishing and serving are unchanged. Each fitted cohort
        theta = theta'
    ```
 
-10. Compute the diagonal of `(H'W~H + P)^-1 H'W~H` by one solve per coefficient, all of them taken together ([CURVE-FIT-005](05-penalized-solve-and-identifiability.md)), and sum it by owner: one sum per cohort and one for the shared coefficients.
+10. With constraints, apply the constrained phase of CURVE-FIT-009. Under Huber loss retain each cohort’s frozen scale and the common solve budget. Compute the diagonal of `(H'W~H + P)^-1 H'W~H` by one solve per coefficient, all of them taken together ([CURVE-FIT-005](05-penalized-solve-and-identifiability.md)), and sum it by owner: one sum per cohort and one for the shared coefficients.
 11. Give each cohort its coefficients from its positions, and tabulate it ([CURVE-FIT-006](06-tabulation-node-merge-and-serving.md)).
 
 With one cohort and no shared term the layout is that cohort's own vector, the scatter of step 6 is the identity, and every sum runs in the order it ran in before, which is why the independent results are unchanged to the bit.
@@ -86,19 +86,22 @@ Alternatives not implemented: a sparse factorization (see the cost table), a sep
 
 ## Measurements
 
-**The multiple of the tolerance by which a joint fit differs from the independent fits.** With every term `per_cohort` the problem's matrix is block diagonal, so a joint fit and the independent fits take the same reweighting steps and differ only in where they stop: the joint fit applies one test, relative to the largest coefficient of all cohorts. A stop test bounds the last step, not the distance still to go. If a cohort's steps shrink by a factor `rho` per solve, what is left after a step of size `s` is at most `s * rho / (1 - rho)`. Two fits that stop at different solves of one sequence therefore differ by at most
+**When a tolerance bounds the difference between two fits (2027-01-01).** With every term `per_cohort` and no constraints, the problem is block diagonal. In exact arithmetic the two Huber fits follow the same sequence in each cohort until one stops. Let `m` and `n` be the earlier and later stopping steps for that cohort. Let `B_m` be the largest absolute coefficient at step `m` in the vector used by the earlier stop test (the whole vector if joint, the cohort alone if independent). Write `Δ_k = theta_k - theta_(k-1)` for the cohort's step. Assume a single `0 <= rho < 1` bounds every successive step ratio from the earlier stopping step through the later one, so `||Δ_(k+1)||∞ <= rho ||Δ_k||∞` for `m <= k < n`. Summing the geometric tail gives
 
 ```text
-|theta_joint - theta_independent|  <=  rho / (1 - rho) * tolerance * max|theta_joint|
+||theta_n - theta_m||∞ <= rho / (1 - rho) * ||Δ_m||∞
+                        <= rho / (1 - rho) * tolerance * B_m
 ```
 
-with `rho` the largest rate among the cohorts. The joint-fit test measures `rho` from the independent fits, as the number of extra solves a tolerance a million times tighter costs, plus one because a stop test can land a solve early or late, and asserts this bound; it holds no tuned number.
+The multiplier exceeds one only for `rho > 0.5`. There is no universal multiple. Observed iteration counts cannot establish uniform contraction, and this argument excludes floating-point differences between solves. The current [Huber regression](../../../../finstack-quant/curve_fit/tests/curve_fit/joint.rs) checks the two fits against fixed independent NumPy optima. It uses no rate estimated from either fit.
 
-On the test's data (three cohorts of 32 rows, five knots, outliers in each, `burn_in` 3, tolerance 1e-9): the independent fits take 23, 12 and 13 reweighted solves and the joint fit 21; at tolerances of 1e-6 and 1e-12 the independent counts are 14, 8, 8 and 33, 16, 18. The slowest cohort gives `rho` 0.501 and a multiple of 1.005. The three cohorts differ from their independent fits by 0.69, 0.06 and 0.22 of the bound.
+**Historical estimate (2026-12-13).** The original check estimated the slowest rate from the number of extra independent solves when tightening the tolerance a millionfold, adding one solve for the position of the stopping step. It scaled the comparison by the final joint magnitude. The following observations remain descriptive only.
 
-The specification says the multiple is above one. On this derivation it is `rho / (1 - rho)`, which is above one only when the slowest cohort contracts more slowly than one half per solve; it is below one for a fast loop and grows without limit as `rho` approaches one. No constant multiple is valid for every data set, which is why the test derives it.
+On the test's data (three cohorts of 32 rows, five knots, outliers in each, `burn_in` 3, tolerance 1e-9): the independent fits take 23, 12 and 13 reweighted solves and the joint fit 21; at tolerances of 1e-6 and 1e-12 the independent counts are 14, 8, 8 and 33, 16, 18. The slowest cohort gives `rho` 0.501 and a multiple of 1.005. The three cohorts differ from their independent fits by 0.69, 0.06 and 0.22 of that estimate.
 
-**Cost of a joint fit.** The crate's [bench report](../../../../finstack-quant/curve_fit/benches/README.md) fits cohorts of 500 rows with an eight-knot spline per cohort and one four-level effect, shared in the joint fit: `8 * cohorts + 3` coefficients in one dense system, against one system of eleven per cohort.
+The specification’s statement that the multiple is above one applied to that estimate. The conditional inequality above supersedes the earlier generalization.
+
+**Cost of a joint fit (2026-12-13 implementation).** The crate's [bench report](../../../../finstack-quant/curve_fit/benches/README.md) fits cohorts of 500 rows with an eight-knot spline per cohort and one four-level effect, shared in the joint fit: `8 * cohorts + 3` coefficients in one dense system, against one system of eleven per cohort.
 
 | Cohorts | Joint coefficients | Independent, squared | Joint, squared | Independent, Huber | Joint, Huber |
 | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -118,11 +121,21 @@ Timed on 2026-12-13 on a loaded machine, after the cost changes of that day (the
 - A cohort that is left out contributes nothing to a shared term and is not predicted, even when the spec's only cohort-specific need is a level.
 - The parts of the degrees of freedom are diagonal sums of a matrix that is not symmetric. They add up to the trace, and an unpenalized coefficient contributes exactly one, but a part is not itself the trace of a projection and is not bounded by its coefficient count in general.
 - The system is dense, and its cost grows faster than the square of the total coefficient count (see the cost table).
-- The pivot threshold of [CURVE-FIT-005](05-penalized-solve-and-identifiability.md) was calibrated on designs of one cohort and up to sixty coefficients. With no shared term a joint matrix is those blocks side by side and its smallest pivot is the smallest of theirs, which the joint-fit test checks. With a shared term the matrix is larger and coupled, one pivot decides every fitted cohort, and the threshold has not been calibrated there.
+- The pivot threshold of [CURVE-FIT-005](05-penalized-solve-and-identifiability.md) was calibrated on designs of one cohort and up to sixty coefficients. With no shared term or constraints the joint system at given weights consists of those blocks side by side. Its smallest pivot is the smallest of theirs. With a shared term the matrix is larger and coupled, one pivot decides every fitted cohort, and the [twelve-cohort study](joint-evidence.md) covers one such dependence pattern.
 - Row order matters within a cohort, as in an independent fit. How the rows of different cohorts interleave does not: they are summed cohort by cohort.
 - A published joint fit that converged must carry `shared_degrees_of_freedom`, and no other published fit may; the loader rejects both mismatches.
 
 ## Evidence
+
+### 2027-01-01 review
+
+The [joint reference study](joint-evidence.md) uses all 84 measured observations of R’s `CO2` data. Four cohorts share a five-knot spline. R’s mgcv basis, median absolute deviations and independent BFGS solution of the frozen Huber score give shared trace contributions of 4.7414654743 under squared loss and 4.6239340150 under Huber loss. The controls also cover twelve off-sample values, the four local contributions, scales and thresholds.
+
+In the 85-column, twelve-cohort design, ridge `1e-9` leaves the smallest pivot below `1e-10`. At `6e-9` the smallest pivot is about `1.43e-10` and the smallest eigenvalue about `7.14e-11`. Only the pivot governs admission. The study reports current cost and memory separately because core now checks and solves each trace column individually. The [shared currency control](host-evidence.md) separates the pooled effect from eligibility for a local comparison.
+
+### December 2026 evidence
+
+Checks executed on 2026-12-13: the crate's unit, joint-fit, contract and reference tests pass. One reference fixture covers a joint fit with a shared term; see Evidence for what it is independent of.
 
 - Owning [layout](../../../../finstack-quant/curve_fit/src/index.rs): `CoefficientIndex::new`, `penalty`. Owning [driver](../../../../finstack-quant/curve_fit/src/fit.rs): `fit`, `admit`, `fit_problem`, `shared_levels`. Row blocks in the [system](../../../../finstack-quant/curve_fit/src/solve/system.rs): `Block`, `normal_equations`, `Solution::degrees_of_freedom`. The [loop](../../../../finstack-quant/curve_fit/src/solve/irls.rs): `solve_problem`.
 - Unit tests in the system and the loop, executed: two blocks that share a coefficient solve as the stacked dense rows do, and the trace splits by owner with an unpenalized coefficient contributing one; an entry two blocks reach holds the sum of the blocks' own sums, which differs in its last digit from one running sum over the rows; two blocks with nothing in common keep the scale, threshold and estimate each has alone, at a hundredfold difference in dispersion.
@@ -130,8 +143,8 @@ Timed on 2026-12-13 on a loaded machine, after the cost changes of that day (the
 - [Reference fixture](../../../../goldens/data/curve_fit/README.md) `joint_fit.json`, executed: for two cohorts with a spline each and one shared effect, the fitted values, effects, base curves and the three parts of the degrees of freedom equal a direct solve of the constrained system in R at 1e-8 relative, with a level seen in one cohort only served in the other; under the Huber loss the scales, thresholds, effects and curves equal a second implementation of the loop with one scale per cohort at 1e-7, which the generator checks against a BFGS minimization of the objective at the frozen thresholds. As for CURVE-FIT-004, the loop in R follows this record and is not independent evidence for the per-cohort scale rule; the direct solve and the minimizer are independent of the crate's layout, scatter and elimination.
 - [Contract tests](../../../../finstack-quant/curve_fit/tests/curve_fit/contracts.rs) and [spec tests](../../../../finstack-quant/curve_fit/tests/curve_fit/spec.rs), executed: the published number round-trips and is rejected when missing from a joint fit or present on another; `shared` outside a joint fit and a per-cohort weight on a shared term are validation errors.
 
-Not shown: real data; a joint fit of more than three cohorts against a reference; a shared spline against a reference other than the crate's own pooled fit; and where the pivot threshold cuts for a joint matrix with a shared term.
+Outside the December checks: real data; a joint fit of more than three cohorts against a reference; a shared spline against a reference other than the crate's own pooled fit; and where the pivot threshold cuts for a joint matrix with a shared term.
 
 ## Follow-up tracking
 
-Pending choices and qualification work are in the [curve-fit follow-ups](../FOLLOW_UPS.md#curve-fit).
+See the [qualification record](qualification.md) for the evidence by item and the [follow-up register](../FOLLOW_UPS.md) for current counts.
