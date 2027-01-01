@@ -32,12 +32,24 @@ pub(crate) struct PoolFlows {
     pub(super) reserve_replenished: Money,
     /// Call/put redemption premium above par, treated as interest proceeds.
     pub(super) call_premium: Money,
+    /// Below-par call/put redemption discount, kept separate from gross credit
+    /// default and realized credit loss (Record 09 item 3).
+    pub(super) redemption_discount: Money,
     /// Special-servicing workout and liquidation fees taken inside the pool
     /// flows; `interest` / `recovery` are already net of them.
     pub(super) special_servicing_fees: Money,
     /// Workouts as (contractual receipt date, recovery, defaulted par).
     /// The recovery queue takes the receipt date directly, without reversing a month shift.
     pub(super) workout_claims: Vec<(Date, Money, Money)>,
+    /// Gross liquidation proceeds from NPL resolutions before carry costs (Rec 05 item 5).
+    pub(super) npl_gross_proceeds: Money,
+    /// Carry costs deducted on NPL resolutions (Rec 05 item 5).
+    pub(super) npl_carry_costs: Money,
+    /// Net principal shortfall on NPL liquidations (`liquidated - net_recovery`, Rec 05 item 5).
+    pub(super) npl_net_shortfall: Money,
+    /// Unpaid non-recoverable servicer advance residual kept separate from
+    /// borrower arrears and reimbursable advance claims (Rec 04 item 5).
+    pub(super) unpaid_advance_residual: Money,
 }
 
 impl PoolFlows {
@@ -54,7 +66,12 @@ impl PoolFlows {
             reserve_replenished: zero,
             workout_claims: Vec::new(),
             call_premium: zero,
+            redemption_discount: zero,
             special_servicing_fees: zero,
+            npl_gross_proceeds: zero,
+            npl_carry_costs: zero,
+            npl_net_shortfall: zero,
+            unpaid_advance_residual: zero,
         }
     }
 }
@@ -232,6 +249,9 @@ struct PoolFlowTotals {
     /// Non-recoverable servicer advances to take off the top of this period's
     /// collections (only under `reimburse_from_collections`).
     non_recoverable_advances: f64,
+    npl_gross_proceeds: Money,
+    npl_carry_costs: Money,
+    npl_net_shortfall: Money,
     reimburse_from_collections: bool,
     special_servicing: SpecialServicingFees,
 }
@@ -254,6 +274,9 @@ impl PoolFlowTotals {
             workout_claims: Vec::new(),
             special_servicing_fees: 0.0,
             non_recoverable_advances: 0.0,
+            npl_gross_proceeds: zero,
+            npl_carry_costs: zero,
+            npl_net_shortfall: zero,
             reimburse_from_collections: matches!(
                 delinquency.map(|model| model.advancing),
                 Some(AdvancingPolicy::PrincipalAndInterest {
@@ -275,7 +298,7 @@ impl PoolFlowTotals {
         Ok(())
     }
 
-    fn into_pool_flows(self) -> Result<PoolFlows> {
+    fn into_pool_flows(self, unpaid_advance_residual: f64) -> Result<PoolFlows> {
         Ok(PoolFlows {
             interest: self.interest,
             scheduled_principal: self.scheduled,
@@ -287,6 +310,14 @@ impl PoolFlowTotals {
                 Money::zero(self.currency)
             } else {
                 Money::from_model_value(self.special_servicing_fees, self.currency)?
+            },
+            npl_gross_proceeds: self.npl_gross_proceeds,
+            npl_carry_costs: self.npl_carry_costs,
+            npl_net_shortfall: self.npl_net_shortfall,
+            unpaid_advance_residual: if unpaid_advance_residual <= 0.0 {
+                Money::zero(self.currency)
+            } else {
+                Money::from_model_value(unpaid_advance_residual, self.currency)?
             },
             ..PoolFlows::zero(self.currency)
         })
@@ -337,7 +368,10 @@ fn validate_per_name_lengths(
     Ok(())
 }
 
-/// Resolve an NPL/RPL loan on or after its liquidation resolution date.
+/// Resolve an NPL/RPL loan on or after its liquidation resolution date
+/// (literal `resolution_date` or `months_to_resolution` from the explicit
+/// `anchor`), recording gross proceeds, carry costs, net recovery, and net
+/// principal shortfall separately (Record 05 items 1 & 5).
 fn resolve_npl_asset(
     state: &mut SimulationState<'_>,
     i: usize,
@@ -348,25 +382,40 @@ fn resolve_npl_asset(
     let Some(spec) = state.pool_state.liquidation[i] else {
         return Ok(());
     };
-    let months = super::period_helpers::months_i32(
-        spec.months_to_resolution,
-        "liquidation resolution months",
-    )?;
-    let anchor = state.pool_state.acquisition_dates[i].unwrap_or(state.closing_date);
-    if pay_date < anchor.add_months(months)? {
+    let resolution_date = match spec.resolution_date {
+        Some(date) => date,
+        None => {
+            let months = super::period_helpers::months_i32(
+                spec.months_to_resolution,
+                "liquidation resolution months",
+            )?;
+            let anchor = match spec.anchor {
+                crate::structured_credit::types::NplResolutionAnchor::Acquisition => {
+                    state.pool_state.acquisition_dates[i].unwrap_or(state.closing_date)
+                }
+                crate::structured_credit::types::NplResolutionAnchor::Closing => state.closing_date,
+            };
+            anchor.add_months(months)?
+        }
+    };
+    if pay_date < resolution_date {
         return Ok(());
     }
     state.pool_state.liquidation[i] = None;
     let liquidated = balance * (1.0 - spec.reperformance_prob.clamp(0.0, 1.0));
-    let proceeds = Money::from_model_value(liquidated, totals.currency)?
-        .checked_mul_f64(spec.net_proceeds_fraction())?;
+    let liquidated_money = Money::from_model_value(liquidated, totals.currency)?;
+    let gross_proceeds = liquidated_money.checked_mul_f64(spec.gross_proceeds_fraction())?;
+    let carry_costs = liquidated_money.checked_mul_f64(spec.carry_cost_fraction())?;
+    let proceeds = liquidated_money.checked_mul_f64(spec.net_proceeds_fraction())?;
+    let net_shortfall = liquidated_money.checked_sub(proceeds)?;
+    totals.npl_gross_proceeds = totals.npl_gross_proceeds.checked_add(gross_proceeds)?;
+    totals.npl_carry_costs = totals.npl_carry_costs.checked_add(carry_costs)?;
+    totals.npl_net_shortfall = totals.npl_net_shortfall.checked_add(net_shortfall)?;
     totals.book_default_and_recovery(liquidated, proceeds)?;
     if liquidated > 0.0 {
-        totals.workout_claims.push((
-            pay_date,
-            proceeds,
-            Money::from_model_value(liquidated, totals.currency)?,
-        ));
+        totals
+            .workout_claims
+            .push((pay_date, proceeds, liquidated_money));
     }
     let reperforming = balance - liquidated;
     if reperforming <= balance * 1e-10 {
@@ -461,24 +510,39 @@ fn settle_matured_asset(
             }
             let extended = performing_at_maturity * extension_prob;
             if extended > 0.0 {
-                state.pool_state.maturities[i] = state.pool_state.maturities[i].add_months(
+                // Keep extended balloon par in its own separate cohort row so
+                // the original loan's contractual maturity and terms stay intact
+                // (Record 06 item 1).
+                let extended_maturity = state.pool_state.maturities[i].add_months(
                     super::period_helpers::months_i32(spec.extension_months, "extension months")?,
                 )?;
+                let mut cohort = state.pool.assets[i].clone();
+                cohort.id = format!("{}-EXT", cohort.id).into();
+                cohort.balance = Money::from_model_value(extended, totals.currency)?;
+                cohort.maturity = extended_maturity;
+                cohort.balloon = None;
+                cohort.defaulted = false;
+                cohort.delinquency_buckets = None;
                 if let Some(extension_rate) = spec.extension_rate {
-                    // An all-in modification rate: the extended
-                    // balance no longer floats.
-                    state.pool_state.rates[i] = extension_rate;
-                    state.pool_state.spread_bp[i] = None;
-                    state.pool_state.curve_indices[i] = None;
+                    cohort.rate = extension_rate;
+                    cohort.spread_bp = None;
+                    cohort.forward_curve_id = None;
                 }
-                // An interest-only loan stays interest-only through the
-                // extension; a level-pay loan keeps its schedule scaled
-                // to the extended slice.
-                if let Some(io) = state.pool_state.io_months[i].as_mut() {
+                if let Some(io) = cohort.io_months.as_mut() {
                     *io = io.saturating_add(spec.extension_months);
                 }
-                state.pool_state.level_payments[i] =
+                let scaled_payment =
                     state.pool_state.level_payments[i].map(|payment| payment * extension_prob);
+                cohort.contractual_payment = scaled_payment
+                    .map(|p| Money::from_model_value(p, totals.currency))
+                    .transpose()?;
+                let rate_floor = state.pool_state.rate_floors[i];
+                let special_serviced_flag = state.pool_state.special_serviced[i];
+                state.pool_state.push_asset(&cohort, rate_floor);
+                let new_idx = state.pool_state.len() - 1;
+                state.pool_state.special_serviced[new_idx] = special_serviced_flag;
+                state.pool_state.level_payments[new_idx] = scaled_payment;
+                state.pool.to_mut().assets.push(cohort);
             }
             (extended, workout)
         }
@@ -489,7 +553,7 @@ fn settle_matured_asset(
     if !balloon.amount_decimal().is_zero() {
         totals.scheduled = totals.scheduled.checked_add(balloon)?;
     }
-    state.pool_state.balances[i] = extended;
+    state.pool_state.balances[i] = 0.0;
     Ok(())
 }
 
@@ -576,23 +640,16 @@ fn scheduled_principal_for_asset(
             };
 
             let mut surviving_payment = level_payment * (1.0 - ctx.attrition_frac);
-            if let (Some(model), Some(dlq)) = (ctx.delinquency_model, ctx.delinquency) {
+            if let (Some(_model), Some(dlq)) = (ctx.delinquency_model, ctx.delinquency) {
                 let per_unit = if dlq.performing_bop > 0.0 {
                     level_payment / dlq.performing_bop
                 } else {
                     level_payment_per_unit(period_rate, remaining_periods_f64)
                 };
                 surviving_payment += dlq.outcome.cured * per_unit;
-                if let Some(spec) = model.modification {
-                    let reduced_rate = (ctx.rate - spec.rate_reduction_bp / BASIS_POINTS_PER_UNIT)
-                        .max(0.0)
-                        * ctx.months_per_period
-                        / 12.0;
-                    let extended_periods = remaining_periods_f64
-                        + f64::from(spec.term_extension_months) / ctx.months_per_period.max(1.0);
-                    surviving_payment += dlq.outcome.modified
-                        * level_payment_per_unit(reduced_rate, extended_periods);
-                }
+                // Modified balances are carved into their own separate expected
+                // cohort (Record 04 item 4), so they do not blend into the
+                // unmodified asset's level payment.
             }
 
             // `period_smm` scales the payment PERSISTED for future periods, not
@@ -626,8 +683,9 @@ struct ArrearsAdvanceCtx<'a> {
     scheduled_principal: f64,
 }
 
-/// Apply loan modifications, update P&I arrears on cures/modifications,
-/// reimburse servicer advances, and record new recoverable advances.
+/// Update P&I arrears on cures/modifications, reimburse servicer advances, and
+/// record new recoverable advances. Modified balances are carved into separate
+/// expected cohorts in `calculate_pool_flows_with_rates` (Record 04 item 4).
 fn settle_delinquency_arrears_and_advances(
     pool_state: &mut PoolState,
     i: usize,
@@ -635,22 +693,6 @@ fn settle_delinquency_arrears_and_advances(
     totals: &mut PoolFlowTotals,
 ) -> Result<f64> {
     let dlq = ctx.dlq;
-    // Modified loans blend their coupon concession into the line.
-    if let Some(spec) = ctx.model.modification
-        && dlq.outcome.modified > 0.0
-        && dlq.performing_after > 0.0
-    {
-        let weight = (dlq.outcome.modified / dlq.performing_after).min(1.0);
-        if pool_state.curve_indices[i].is_some() {
-            if let Some(spread) = pool_state.spread_bp[i].as_mut() {
-                *spread -= spec.rate_reduction_bp * weight;
-            }
-        } else {
-            pool_state.rates[i] = (pool_state.rates[i]
-                - spec.rate_reduction_bp / BASIS_POINTS_PER_UNIT * weight)
-                .max(0.0);
-        }
-    }
     let missed_interest = dlq.delinquent_bop * ctx.rate * ctx.accrual_factor;
     let missed_principal = if dlq.performing_after > 0.0 {
         ctx.scheduled_principal * dlq.delinquent_bop / dlq.performing_after
@@ -695,12 +737,16 @@ fn settle_delinquency_arrears_and_advances(
     } = ctx.model.advancing
     {
         let delinquent_after = super::delinquency::delinquent_balance(&pool_state.delinquent[i]);
-        let missed = missed_interest + missed_principal;
+        // Appraisal reduction (ASER) cuts eligible interest advances without
+        // altering borrower contractual dues or gross par (Record 06 item 3).
+        let appraisal_factor = 1.0 - pool_state.appraisal_reduction[i].clamp(0.0, 1.0);
+        let eligible_interest = missed_interest * appraisal_factor;
+        let eligible_missed = eligible_interest + missed_principal;
         let room =
             (recoverability_cap_pct / 100.0 * delinquent_after - pool_state.advances[i]).max(0.0);
-        let advanced = missed.min(room);
-        if advanced > 0.0 && missed > 0.0 {
-            let advanced_interest = advanced * missed_interest / missed;
+        let advanced = eligible_missed.min(room);
+        if advanced > 0.0 && eligible_missed > 0.0 {
+            let advanced_interest = advanced * eligible_interest / eligible_missed;
             totals.interest = totals
                 .interest
                 .checked_add(Money::from_model_value(advanced_interest, totals.currency)?)?;
@@ -765,6 +811,139 @@ pub(super) fn calculate_pool_flows_with_rates(
             continue;
         }
         if state.pool_state.defaulted[i] {
+            continue;
+        }
+
+        // Card master trusts run gross collections on a monthly collection grid
+        // with interim replenishment (even on quarterly distribution cadence;
+        // Record 07 item 1).
+        if let Some(card) = request.card
+            && state.pool_state.mdr_overrides[i].is_none()
+            && state.pool_state.smm_overrides[i].is_none()
+        {
+            let monthly_charge_off =
+                period_mortality(card.charge_off_rate.clamp(0.0, 1.0), 1.0 / 12.0);
+            let monthly_payment = card.monthly_payment_rate.clamp(0.0, 1.0);
+            let whole_months = request.months_per_period.floor().max(0.0) as u32;
+            let frac_month = (request.months_per_period - f64::from(whole_months)).max(0.0);
+            let total_accrual = state.pool_state.day_counts[i].year_fraction(
+                request.prev_date,
+                state.pool_state.maturities[i].min(request.accrual_end),
+                DayCountContext::default(),
+            )?;
+            let per_month_accrual = if request.months_per_period > 0.0 {
+                total_accrual / request.months_per_period
+            } else {
+                0.0
+            };
+            let is_revolving = card_base.is_none();
+            let mut running_base = card_base.unwrap_or(balance);
+            let mut running_investor = balance;
+            let mut card_interest = 0.0_f64;
+            let mut card_default = 0.0_f64;
+            let mut card_principal = 0.0_f64;
+            let mut final_revolving_principal = 0.0_f64;
+
+            let step_card_month =
+                |step_frac: f64,
+                 running_base: &mut f64,
+                 running_investor: &mut f64,
+                 card_interest: &mut f64,
+                 card_default: &mut f64,
+                 card_principal: &mut f64,
+                 final_revolving_principal: &mut f64| {
+                    if *running_investor <= 0.0 || *running_base <= 0.0 || step_frac <= 0.0 {
+                        return;
+                    }
+                    let m_co = period_mortality(monthly_charge_off, step_frac);
+                    let m_pay = period_mortality(monthly_payment, step_frac);
+                    let open = *running_base;
+                    let fc = open
+                        * card.portfolio_yield
+                        * (per_month_accrual * step_frac)
+                        * (1.0 - 0.5 * m_co);
+                    let def = (open * m_co).min(*running_investor);
+                    let prin_base = if is_revolving {
+                        (open - def).max(0.0)
+                    } else {
+                        open
+                    };
+                    let prin = (prin_base * m_pay).min((*running_investor - def).max(0.0));
+                    *card_interest += fc;
+                    *card_default += def;
+                    *card_principal += prin;
+                    *final_revolving_principal = prin;
+                    if is_revolving {
+                        // Revolving period replenishes principal collections between
+                        // monthly collection dates while charge-offs reduce par.
+                        *running_base = (*running_base - def).max(0.0);
+                        *running_investor = (*running_investor - def).max(0.0);
+                    } else {
+                        // Fixed-allocation amortization keeps level trust flow base
+                        // while investor principal amortizes by default + principal.
+                        *running_investor = (*running_investor - def - prin).max(0.0);
+                    }
+                };
+
+            for _ in 0..whole_months {
+                step_card_month(
+                    1.0,
+                    &mut running_base,
+                    &mut running_investor,
+                    &mut card_interest,
+                    &mut card_default,
+                    &mut card_principal,
+                    &mut final_revolving_principal,
+                );
+            }
+            if frac_month > 1e-12 {
+                step_card_month(
+                    frac_month,
+                    &mut running_base,
+                    &mut running_investor,
+                    &mut card_interest,
+                    &mut card_default,
+                    &mut card_principal,
+                    &mut final_revolving_principal,
+                );
+            }
+            let fc_money = Money::from_model_value(card_interest, currency)?;
+            if !fc_money.amount_decimal().is_zero() {
+                totals.interest = totals.interest.checked_add(fc_money)?;
+            }
+            let asset_recovery_rate = state.pool_state.recovery_rates[i]
+                .map(RecoveryFactor::Rate)
+                .unwrap_or(request.rates.recovery_rate);
+            let rec_money =
+                asset_recovery_rate.proceeds(Money::from_model_value(card_default, currency)?)?;
+            totals.book_default_and_recovery(card_default, rec_money)?;
+            // During revolving on a multi-month distribution cadence, interim
+            // monthly principal collections have already replenished within the
+            // monthly loop; expose the final sub-month's principal to Step 3 so
+            // recycling restores `running_investor` exactly without double-adding.
+            let reported_principal = if is_revolving {
+                final_revolving_principal
+            } else {
+                card_principal
+            };
+            let prin_money = Money::from_model_value(reported_principal, currency)?;
+            if !prin_money.amount_decimal().is_zero() {
+                totals.prepay = totals.prepay.checked_add(prin_money)?;
+            }
+            if request.accrual_end >= state.pool_state.maturities[i] {
+                if running_investor > 0.0 {
+                    let balloon = Money::from_model_value(running_investor, currency)?;
+                    totals.scheduled = totals.scheduled.checked_add(balloon)?;
+                }
+                state.pool_state.balances[i] = 0.0;
+            } else {
+                let end_bal = if is_revolving {
+                    (running_investor - final_revolving_principal).max(0.0)
+                } else {
+                    running_investor.max(0.0)
+                };
+                state.pool_state.balances[i] = end_bal;
+            }
             continue;
         }
 
@@ -841,8 +1020,9 @@ pub(super) fn calculate_pool_flows_with_rates(
             performing_bop = (balance - delinquent_bop).max(0.0);
             let mut performing = performing_bop;
             let months = request.months_per_period.round().max(1.0) as u32;
-            let monthly_entry =
-                period_mortality(period_mdr.clamp(0.0, 1.0), 1.0 / f64::from(months));
+            let monthly_entry = model.entry_rate.unwrap_or_else(|| {
+                period_mortality(period_mdr.clamp(0.0, 1.0), 1.0 / f64::from(months))
+            });
             let outcome = super::delinquency::roll_period(
                 buckets,
                 &mut performing,
@@ -860,10 +1040,9 @@ pub(super) fn calculate_pool_flows_with_rates(
             None => period_mdr,
         };
         let default_accrual_haircut = 1.0 - 0.5 * attrition_frac.clamp(0.0, 1.0);
-        let appraisal_haircut = 1.0 - state.pool_state.appraisal_reduction[i].clamp(0.0, 1.0);
         let interest_base = card_base.unwrap_or(performing_bop);
         let interest = Money::from_model_value(
-            interest_base * rate * accrual_factor * default_accrual_haircut * appraisal_haircut,
+            interest_base * rate * accrual_factor * default_accrual_haircut,
             currency,
         )?;
         if !interest.amount_decimal().is_zero() {
@@ -1038,7 +1217,10 @@ pub(super) fn calculate_pool_flows_with_rates(
                 .prepay
                 .checked_add(after_scheduled.checked_sum_exact([after_prepay.checked_neg()])?)?;
         }
-        if let Some(penalty) = &state.pool_state.prepayment_penalty[i] {
+        if prepay_amt > 0.0
+            && let Some(penalty) = &state.pool_state.prepayment_penalty[i]
+            && penalty.active_on(request.pay_date, state.pool_state.maturities[i])
+        {
             let curve = match penalty.discount_curve_id() {
                 Some(id) => Some(request.context.get_discount(id.as_str())?),
                 None => None,
@@ -1081,12 +1263,69 @@ pub(super) fn calculate_pool_flows_with_rates(
             totals.special_servicing_fees += fee;
         }
 
-        let new_balance = balance_after_prepay - cured_arrears_principal;
+        let modified_carve_out = match (request.delinquency, delinquency.as_ref()) {
+            (Some(model), Some(dlq)) => {
+                // Already-modified cohorts (`-MOD`) do not recursively spawn
+                // nested `-MOD-MOD` cohorts each period (prevents 2^T blowup).
+                if let Some(spec) = model.modification
+                    && dlq.outcome.modified > 0.0
+                    && !state.pool.assets[i].id.as_str().ends_with("-MOD")
+                {
+                    let carved = dlq.outcome.modified.min(balance_after_prepay.max(0.0));
+                    if carved > 0.0 {
+                        let mod_id = format!("{}-MOD", state.pool.assets[i].id);
+                        if let Some(existing_idx) = state
+                            .pool
+                            .assets
+                            .iter()
+                            .position(|a| a.id.as_str() == mod_id)
+                        {
+                            state.pool_state.balances[existing_idx] += carved;
+                            state.pool_state.defaulted[existing_idx] = false;
+                            state.pool_state.level_payments[existing_idx] = None;
+                        } else {
+                            let mut mod_asset = state.pool.assets[i].clone();
+                            mod_asset.id = mod_id.into();
+                            mod_asset.balance = Money::from_model_value(carved, currency)?;
+                            mod_asset.delinquency_buckets = None;
+                            mod_asset.contractual_payment = None;
+                            if let Some(spread) = mod_asset.spread_bp.as_mut() {
+                                *spread -= spec.rate_reduction_bp;
+                            } else {
+                                mod_asset.rate = (mod_asset.rate
+                                    - spec.rate_reduction_bp / BASIS_POINTS_PER_UNIT)
+                                    .max(0.0);
+                            }
+                            if spec.term_extension_months > 0 {
+                                let ext = super::period_helpers::months_i32(
+                                    spec.term_extension_months,
+                                    "modification term_extension_months",
+                                )?;
+                                mod_asset.maturity = mod_asset.maturity.add_months(ext)?;
+                                if let Some(term) = mod_asset.amortization_term_months.as_mut() {
+                                    *term = term.saturating_add(spec.term_extension_months);
+                                }
+                            }
+                            let rate_floor = state.pool_state.rate_floors[i];
+                            state.pool_state.push_asset(&mod_asset, rate_floor);
+                            state.pool.to_mut().assets.push(mod_asset);
+                        }
+                    }
+                    carved
+                } else {
+                    0.0
+                }
+            }
+            _ => 0.0,
+        };
+        let new_balance = balance_after_prepay - cured_arrears_principal - modified_carve_out;
         state.pool_state.balances[i] = new_balance.max(0.0);
     }
 
     // Non-recoverable advances come off the top of the period's collections:
-    // interest first, then scheduled principal, then prepayments.
+    // interest first, then scheduled principal, then prepayments. Any
+    // remaining shortfall is tracked explicitly as `unpaid_advance_residual`.
+    let mut unpaid_advance_residual = 0.0_f64;
     if totals.non_recoverable_advances > 0.0 {
         let mut owed = totals.non_recoverable_advances;
         for total in [
@@ -1098,7 +1337,8 @@ pub(super) fn calculate_pool_flows_with_rates(
             *total = total.checked_sub(Money::from_model_value(take, currency)?)?;
             owed -= take;
         }
+        unpaid_advance_residual = owed.max(0.0);
     }
 
-    totals.into_pool_flows()
+    totals.into_pool_flows(unpaid_advance_residual)
 }

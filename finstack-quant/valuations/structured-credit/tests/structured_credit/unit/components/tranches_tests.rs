@@ -413,6 +413,7 @@ fn test_tranche_structure_senior_to() {
     let senior_to_mezz = structure.senior_to("MEZZ");
 
     // Assert
+    let senior_to_mezz = senior_to_mezz.expect("senior_to");
     assert_eq!(senior_to_mezz.len(), 1);
     assert_eq!(senior_to_mezz[0].id.as_str(), "SENIOR");
 }

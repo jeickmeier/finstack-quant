@@ -82,6 +82,7 @@ fn clo(tests: Vec<CoverageTestSpec>) -> StructuredCredit {
                 forward_curve_id: None,
                 reset_lag_days: None,
                 all_in_floor_bp: None,
+                day_count: finstack_quant_core::dates::DayCount::Act360,
             },
         ),
         criteria: ReinvestmentCriteria::default(),

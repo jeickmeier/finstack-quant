@@ -372,6 +372,7 @@ fn incentive_fee_shares_principal_proceeds_above_the_hurdle() {
                     forward_curve_id: None,
                     reset_lag_days: None,
                     all_in_floor_bp: None,
+                    day_count: finstack_quant_core::dates::DayCount::Act360,
                 },
             ),
         },

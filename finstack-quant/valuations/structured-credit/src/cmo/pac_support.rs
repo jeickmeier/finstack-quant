@@ -9,22 +9,25 @@ use crate::cmo::types::PacCollar;
 use finstack_quant_cashflows::builder::PrepaymentModelSpec;
 use finstack_quant_valuations_fixed_income::mbs_passthrough::pricer::pool_month_step;
 
-/// Dated contractual PAC principal target, in the tranche currency's major units.
+/// Dated contractual PAC planned ending balance, in the tranche currency's
+/// major units (Record 18 item 4).
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PacPayment {
     /// Contractual payment date, including the collateral's payment delay.
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: finstack_quant_core::dates::Date,
-    /// Planned principal payment, finite and nonnegative.
-    pub principal: f64,
+    /// Planned ending principal balance on this distribution date, finite,
+    /// nonnegative, and non-increasing across dates (`0.0` targets full
+    /// retirement).
+    pub planned_ending_balance: f64,
 }
 
 /// Original contractual PAC schedule. Pricing never regenerates these targets.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PacSchedule {
-    /// Strictly increasing dated principal targets fixed at construction.
+    /// Strictly increasing dated planned ending balances fixed at construction.
     pub payments: Vec<PacPayment>,
     /// PAC collar
     pub collar: PacCollar,
@@ -106,15 +109,16 @@ impl PacSchedule {
             .zip(upper_principals.iter())
             .map(|(lo, hi)| lo.min(*hi));
 
-        // Carve to the PAC tranche: cap cumulative scheduled principal at the
-        // PAC balance so the PAC never receives more than its own face.
-        let mut cumulative = 0.0;
-        let schedule: Vec<f64> = collateral_schedule
+        // Carve to the PAC tranche as non-increasing planned ending balances:
+        // cap cumulative scheduled principal at `pac_balance` so the planned
+        // ending balance declines monotonically to `0.0` (or the remaining
+        // balance if the collar envelope ends below `pac_balance`).
+        let mut remaining_planned = pac_balance;
+        let planned_balances: Vec<f64> = collateral_schedule
             .map(|principal| {
-                let room = (pac_balance - cumulative).max(0.0);
-                let carved = principal.min(room);
-                cumulative += carved;
-                carved
+                let carved = principal.min(remaining_planned).max(0.0);
+                remaining_planned = (remaining_planned - carved).max(0.0);
+                remaining_planned
             })
             .collect();
 
@@ -122,8 +126,11 @@ impl PacSchedule {
             payments: payment_dates
                 .iter()
                 .copied()
-                .zip(schedule)
-                .map(|(date, principal)| PacPayment { date, principal })
+                .zip(planned_balances)
+                .map(|(date, planned_ending_balance)| PacPayment {
+                    date,
+                    planned_ending_balance,
+                })
                 .collect(),
             collar,
         };
@@ -131,40 +138,62 @@ impl PacSchedule {
         Ok(result)
     }
 
-    /// Return the original principal target on a contractual payment date.
+    /// Return the contractual planned ending balance on `date`.
     ///
     /// # Arguments
     ///
-    /// * `date` - Actual payment date. Dates absent from the contract have a
-    ///   zero target; no period index is restarted at valuation.
-    pub fn get_payment(&self, date: finstack_quant_core::dates::Date) -> f64 {
+    /// * `date` - Actual contractual distribution date. Missing required dates
+    ///   return `Error::Validation` rather than defaulting to zero (Record 18 item 4).
+    pub fn planned_ending_balance(
+        &self,
+        date: finstack_quant_core::dates::Date,
+    ) -> finstack_quant_core::Result<f64> {
         self.payments
             .binary_search_by_key(&date, |payment| payment.date)
-            .map_or(0.0, |index| self.payments[index].principal)
+            .map(|index| self.payments[index].planned_ending_balance)
+            .map_err(|_| {
+                finstack_quant_core::Error::Validation(format!(
+                    "PAC schedule has no planned ending balance entry for payment date {date}"
+                ))
+            })
     }
 
-    /// Sum all original contractual principal targets.
-    pub fn get_total(&self) -> f64 {
-        self.payments.iter().map(|payment| payment.principal).sum()
+    /// Compute the PAC principal claim `max(0, live_face − planned_ending_face)`
+    /// for `date`, catching up any prior shortfall and reducing the claim after
+    /// early paydown.
+    ///
+    /// # Arguments
+    ///
+    /// * `date` - Actual contractual distribution date.
+    /// * `live_face` - Opening PAC tranche face prior to this period's principal.
+    pub fn claim_for_date(
+        &self,
+        date: finstack_quant_core::dates::Date,
+        live_face: f64,
+    ) -> finstack_quant_core::Result<f64> {
+        let planned_end = self.planned_ending_balance(date)?;
+        Ok((live_face - planned_end).max(0.0))
     }
 
-    /// Reject unordered dates, invalid principal targets or an invalid PSA collar.
+    /// Reject unordered dates, non-monotonic or invalid planned ending balances,
+    /// or an invalid PSA collar.
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
         if self.payments.is_empty()
-            || self
-                .payments
-                .windows(2)
-                .any(|pair| pair[0].date >= pair[1].date)
-            || self
-                .payments
-                .iter()
-                .any(|payment| !payment.principal.is_finite() || payment.principal < 0.0)
+            || self.payments.windows(2).any(|pair| {
+                pair[0].date >= pair[1].date
+                    || pair[1].planned_ending_balance > pair[0].planned_ending_balance + 1e-12
+            })
+            || self.payments.iter().any(|payment| {
+                !payment.planned_ending_balance.is_finite() || payment.planned_ending_balance < 0.0
+            })
             || !self.collar.lower_speed_multiplier.is_finite()
             || !self.collar.upper_speed_multiplier.is_finite()
             || self.collar.lower_speed_multiplier < 0.0
             || self.collar.lower_speed_multiplier > self.collar.upper_speed_multiplier
         {
-            return Err(finstack_quant_core::Error::Validation("PAC contract requires increasing dates, finite nonnegative targets, and an ordered nonnegative collar".into()));
+            return Err(finstack_quant_core::Error::Validation(
+                "PAC contract requires increasing dates, finite nonnegative non-increasing planned ending balances, and an ordered nonnegative collar".into(),
+            ));
         }
         Ok(())
     }
@@ -245,8 +274,19 @@ mod tests {
             schedule.payments[0].date,
             time::macros::date!(2024 - 02 - 26)
         );
-        assert!((schedule.payments[0].principal - 148.345_306_124_47).abs() < 1e-9);
-        assert!((schedule.get_total() - 60_000.0).abs() < 1e-6);
+        assert!(
+            (60_000.0 - schedule.payments[0].planned_ending_balance - 148.345_306_124_47).abs()
+                < 1e-9
+        );
+        assert!(
+            schedule
+                .payments
+                .last()
+                .expect("last")
+                .planned_ending_balance
+                .abs()
+                < 1e-6
+        );
     }
 
     #[test]
@@ -269,8 +309,19 @@ mod tests {
 
         // Independent closed-form mortgage balances on USD 100k at 5%,
         // taking the lower principal of 100 and 300 PSA in month one.
-        assert!((schedule.payments[0].principal - 136.816_876_133_47).abs() < 1e-9);
-        assert!((schedule.get_total() - 40_000.0).abs() < 1e-6);
+        assert!(
+            (40_000.0 - schedule.payments[0].planned_ending_balance - 136.816_876_133_47).abs()
+                < 1e-9
+        );
+        assert!(
+            schedule
+                .payments
+                .last()
+                .expect("last")
+                .planned_ending_balance
+                .abs()
+                < 1e-6
+        );
     }
 
     #[test]
@@ -302,8 +353,13 @@ mod tests {
         .expect("PAC contract");
 
         // Independent 330-month annuity with 0.2% or 6% annual CPR.
-        assert!((fresh.payments[0].principal - 158.199_025_854_64).abs() < 1e-9);
-        assert!((seasoned.payments[0].principal - 655.114_011_305_92).abs() < 1e-9);
+        assert!(
+            (balance - fresh.payments[0].planned_ending_balance - 158.199_025_854_64).abs() < 1e-9
+        );
+        assert!(
+            (balance - seasoned.payments[0].planned_ending_balance - 655.114_011_305_92).abs()
+                < 1e-9
+        );
 
         // At age ≥ 30 the ramp is flat, so adding more age changes nothing.
         let very_seasoned = PacSchedule::generate(
@@ -315,7 +371,10 @@ mod tests {
             PacCollar::standard(),
         )
         .expect("PAC contract");
-        assert!((very_seasoned.payments[0].principal - 655.114_011_305_92).abs() < 1e-9);
+        assert!(
+            (balance - very_seasoned.payments[0].planned_ending_balance - 655.114_011_305_92).abs()
+                < 1e-9
+        );
     }
 
     #[test]

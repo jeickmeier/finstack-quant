@@ -257,11 +257,9 @@ fn stochastic_pricing_rejects_lifetime_curves_and_severity_vectors() {
     );
 }
 
-/// A charge-off curve through a delinquency model: the entries are sized
-/// from the curve three months ahead grossed up by the roll probabilities
-/// (`0.5³`), so the charge-offs still reproduce the 3% lifetime net loss
-/// (300k on 10M) instead of the curve being read as an entry rate that
-/// mostly cures.
+/// Record 03 item 2 / Record 04 item 1: combining target default curves
+/// (`CumulativeLoss` / `Timing`) with a `DelinquencyModel` via roll-through
+/// lookahead inversion is retired and must return a validation error.
 #[test]
 fn cumulative_loss_curve_is_reproduced_through_a_delinquency_model() {
     let mut deal = auto_abs(true);
@@ -272,14 +270,14 @@ fn cumulative_loss_curve_is_reproduced_through_a_delinquency_model() {
         vec![0.5, 0.5, 0.5],
         vec![0.5, 0.5, 0.5],
     ));
+    let err = deal
+        .run_simulation(&market(), close())
+        .expect_err("target default curve + DelinquencyModel must error");
+    assert!(
+        err.to_string().contains("DelinquencyModel"),
+        "unexpected error: {err}"
+    );
 
-    // Retain the 1% allowance for timing through the three delinquency buckets.
-    assert_principal_and_loss(&simulate(&deal), 700_000.0, 300_000.0, 3_000.0);
-
-    // A quarter of every bucket stays a month: the stay only delays the
-    // outcome, so an entry charges off with (0.5 / 0.75)³ = 8/27, and
-    // the entries are grossed up by that, not the 0.5³ roll product
-    // (which overstated lifetime losses by 27/8 · 1/8 = 2.37x).
     let mut staying = auto_abs(true);
     staying.credit_model.default_spec =
         DefaultModelSpec::cumulative_loss(LOSS_CURVE_PCT.to_vec(), 0.5).expect("valid model");
@@ -287,9 +285,9 @@ fn cumulative_loss_curve_is_reproduced_through_a_delinquency_model() {
         vec![0.5, 0.5, 0.5],
         vec![0.25, 0.25, 0.25],
     ));
-    assert_principal_and_loss(&simulate(&staying), 700_000.0, 300_000.0, 3_000.0);
+    assert!(staying.run_simulation(&market(), close()).is_err());
 
-    // A bucket that never rolls cannot be inverted.
+    // A bucket that never rolls cannot be combined either.
     let mut stuck = auto_abs(true);
     stuck.credit_model.default_spec =
         DefaultModelSpec::timing(0.04, vec![15.0, 30.0, 30.0, 15.0, 10.0]).expect("valid model");

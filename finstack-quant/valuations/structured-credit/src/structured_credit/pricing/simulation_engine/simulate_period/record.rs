@@ -8,10 +8,6 @@ use crate::structured_credit::types::{RecipientType, TrancheSeniority, Waterfall
 use finstack_quant_core::Result;
 use finstack_quant_core::money::Money;
 
-/// Interest shortfalls at or below this amount (in currency units) are float
-/// residue from reconstructing the paid coupon by subtraction, not deferrals.
-const INTEREST_SHORTFALL_FLOOR: f64 = 1e-6;
-
 /// Record the period's waterfall payments per tranche and roll the note
 /// balances, deferred interest and net-WAC carryover forward.
 ///
@@ -143,18 +139,12 @@ pub(super) fn record_tranche_flows(
         let current_interest_paid = interest_paid
             .checked_sub(deferred_repaid)
             .unwrap_or(Money::from((0_i64, state.currency)));
-        // `current_interest_paid` is reconstructed by subtraction, so a coupon
-        // paid in full can leave a sub-microcent residue; that is float noise,
-        // not a deferral, and must not be booked as one.
-        let raw_shortfall = current_interest_due.amount() - current_interest_paid.amount();
-        let current_interest_shortfall = Money::from_model_value(
-            if raw_shortfall > INTEREST_SHORTFALL_FLOOR {
-                raw_shortfall
-            } else {
-                0.0
-            },
-            state.currency,
-        )?;
+        // Exact checked Money subtraction without an arbitrary shortfall floor
+        // (Record 11 item 5 / Record 22 item 2).
+        let shortfall_dec = (current_interest_due.amount_decimal()
+            - current_interest_paid.amount_decimal())
+        .max(rust_decimal::Decimal::ZERO);
+        let current_interest_shortfall = Money::from_decimal(shortfall_dec, state.currency);
 
         // Only explicitly classified principal retires loss-absorbing capital.
         let principal_payment = principal_classified;

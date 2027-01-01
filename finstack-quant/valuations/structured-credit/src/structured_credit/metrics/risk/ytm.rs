@@ -2,53 +2,151 @@
 
 use crate::structured_credit::types::constants::YTM_SOLVER_TOLERANCE;
 use finstack_quant_core::Result;
-use finstack_quant_core::dates::DayCountContext;
+use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::math::solver::BrentSolver;
+use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, MetricId};
+use serde::{Deserialize, Serialize};
+
+/// Explicit nominal periodic yield inversion configuration (Record 20 items 6–7).
+///
+/// Requires an explicit positive integer compounding frequency `m`, day-count
+/// convention, finite yield search bracket `(bracket_low, bracket_high)` with
+/// `bracket_low > -m`, positive coordinate tolerance, and positive iteration
+/// budget. No implicit frequency, 5% guess, or hidden bracket widening is used.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct YieldSolveConfig {
+    /// Positive integer nominal compounding periods per year (`m`, e.g. `2`, `4`, `12`).
+    pub frequency: u32,
+    /// Day-count convention for settlement-relative elapsed time `t`.
+    pub day_count: DayCount,
+    /// Lower bound of the finite annual decimal yield bracket (must exceed `-frequency`).
+    pub bracket_low: f64,
+    /// Upper bound of the finite annual decimal yield bracket (must exceed `bracket_low`).
+    pub bracket_high: f64,
+    /// Positive coordinate tolerance on the annual decimal yield root.
+    pub tolerance: f64,
+    /// Maximum Brent solver iterations.
+    pub max_iterations: usize,
+}
+
+impl YieldSolveConfig {
+    /// Construct a validated yield solver configuration for an explicit
+    /// nominal frequency and day-count convention with an explicit finite bracket.
+    ///
+    /// # Arguments
+    ///
+    /// * `frequency` - Positive integer nominal compounding periods per year (`m`).
+    /// * `day_count` - Day-count convention measuring settlement-relative time `t`.
+    /// * `bracket_low` - Lower annual decimal yield bound (must exceed `-frequency`).
+    /// * `bracket_high` - Upper annual decimal yield bound (must exceed `bracket_low`).
+    /// * `tolerance` - Positive root tolerance in annual decimal yield units.
+    /// * `max_iterations` - Positive maximum Brent solver iteration count.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Error::Validation` when any parameter violates its domain.
+    pub fn new(
+        frequency: u32,
+        day_count: DayCount,
+        bracket_low: f64,
+        bracket_high: f64,
+        tolerance: f64,
+        max_iterations: usize,
+    ) -> Result<Self> {
+        let cfg = Self {
+            frequency,
+            day_count,
+            bracket_low,
+            bracket_high,
+            tolerance,
+            max_iterations,
+        };
+        cfg.validate()?;
+        Ok(cfg)
+    }
+
+    /// Construct a standard validated configuration for an explicit note
+    /// compounding frequency and day count on the explicit finite bracket
+    /// `[-(m * (1 - 1e-4)), 10.0]`.
+    ///
+    /// # Arguments
+    ///
+    /// * `frequency` - Positive integer nominal compounding periods per year (`m`).
+    /// * `day_count` - Day-count convention measuring settlement-relative time `t`.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Error::Validation` when `frequency == 0`.
+    pub fn standard(frequency: u32, day_count: DayCount) -> Result<Self> {
+        if frequency == 0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "structured-credit yield requires positive integer frequency".into(),
+            ));
+        }
+        let m = f64::from(frequency);
+        Self::new(
+            frequency,
+            day_count,
+            -(m * (1.0 - 1e-4)),
+            10.0,
+            YTM_SOLVER_TOLERANCE,
+            100,
+        )
+    }
+
+    /// Validate all fields of this yield solver configuration.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Error::Validation` if frequency is zero, bracket bounds are
+    /// non-finite or inverted, `bracket_low <= -frequency`, tolerance is not
+    /// positive, or `max_iterations == 0`.
+    pub fn validate(&self) -> Result<()> {
+        if self.frequency == 0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "structured-credit yield requires positive integer frequency".into(),
+            ));
+        }
+        let m = f64::from(self.frequency);
+        if !self.bracket_low.is_finite()
+            || !self.bracket_high.is_finite()
+            || self.bracket_low <= -m
+            || self.bracket_low >= self.bracket_high
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "structured-credit yield bracket [{}, {}] must be finite with -{} < low < high",
+                self.bracket_low, self.bracket_high, self.frequency
+            )));
+        }
+        if !self.tolerance.is_finite() || self.tolerance <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "structured-credit yield tolerance must be finite and positive, got {}",
+                self.tolerance
+            )));
+        }
+        if self.max_iterations == 0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "structured-credit yield max_iterations must be positive".into(),
+            ));
+        }
+        Ok(())
+    }
+}
 
 /// Calculates YTM (Yield to Maturity) for structured credit.
 ///
-/// YTM is the internal rate of return that equates the present value of
-/// all future cashflows to the current price. For structured credit, this
-/// is most relevant for fixed-rate tranches.
-///
-/// # Formula
-///
-/// Solve for y such that:
-/// ```text
-/// Σ CF_i / (1 + y)^t_i = Dirty Price
-/// ```
-///
-/// # Compounding Convention
-///
-/// When the context values one tranche (the usual per-note path), the yield
-/// compounds at that note's coupon frequency — quarterly for a quarterly
-/// note, `(1 + y/4)^(-4t)` — and measures `t` in the note's own day count,
-/// so a par note yields its coupon. Deal-level contexts without a tranche in
-/// scope compound annually in Act/365F.
-///
-/// # Typical Yield Ranges
-///
-/// - **ABS (fixed)**: 4-7% typical for AAA
-/// - **RMBS (fixed)**: 4-6% typical for agency
-/// - **CMBS (fixed)**: 5-7% typical
-/// - **CLO (floating)**: Less meaningful (use Z-spread instead)
-///
-/// # Note
-///
-/// For structured credit, **Z-spread is generally more important than YTM**
-/// because it properly accounts for the term structure of rates.
-///
+/// Requires an explicit tranche scope (so nominal compounding frequency `m` and
+/// day count are explicitly authored on the note) and an explicit external
+/// quote target (`quoted_clean_price_pct` or `quoted_dirty_price_currency`).
 pub(crate) struct YtmCalculator;
 
 impl YtmCalculator {
-    /// Compounding periods per year and the time basis for the yield: the
-    /// in-scope note's coupon frequency (annual when no note is in scope),
-    /// with time measured in the note's day count (Act/365F without a note).
-    fn compounding_basis(
+    fn tranche_config(
         context: &MetricContext,
         deal: &crate::structured_credit::StructuredCredit,
-    ) -> (f64, finstack_quant_core::dates::DayCount) {
+    ) -> Result<YieldSolveConfig> {
         let tranche = context
             .ext::<crate::structured_credit::TrancheCashflows>()
             .and_then(|flows| {
@@ -56,113 +154,213 @@ impl YtmCalculator {
                     .tranches
                     .iter()
                     .find(|t| t.id.as_str() == flows.tranche_id)
-            });
-        let day_count = tranche.map_or(finstack_quant_core::dates::DayCount::Act365F, |t| {
-            t.day_count
-        });
-        let periods_per_year = tranche.map_or(1.0, note_periods_per_year);
-        (periods_per_year, day_count)
+            })
+            .or_else(|| (deal.tranches.tranches.len() == 1).then(|| &deal.tranches.tranches[0]))
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(
+                    "structured-credit YTM requires an explicit tranche in scope to define \
+                     nominal compounding frequency and day count (no deal-level annual default)"
+                        .into(),
+                )
+            })?;
+        let frequency = explicit_note_frequency(tranche)?;
+        YieldSolveConfig::standard(frequency, tranche.day_count)
     }
 }
 
 impl MetricCalculator for YtmCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
-        let dirty_amount = context.computed_metric(&MetricId::DirtyPrice)?;
         let quote = super::super::quote::SettlementQuote::from_context(context)?;
         let deal = super::super::metric_deal(context)?;
-        let target_value = quote.external_target(deal)?.unwrap_or(dirty_amount);
-        let (periods_per_year, day_count) = Self::compounding_basis(context, deal);
-        solve_yield(
-            context.require_cashflows()?,
-            quote.settlement,
-            target_value,
-            periods_per_year,
-            day_count,
-        )
+        let target_value = quote.external_target(deal)?.ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "structured-credit YTM requires an explicit quoted_clean_price_pct or \
+                 quoted_dirty_price_currency (no implicit model-price fallback)"
+                    .into(),
+            )
+        })?;
+        let config = Self::tranche_config(context, deal)?;
+        let entitled = quote.entitled_flows(deal, context.require_cashflows()?);
+        solve_yield(&entitled, quote.settlement, target_value, &config)
     }
 
     fn dependencies(&self) -> &[MetricId] {
-        &[MetricId::DirtyPrice]
+        &[]
     }
 }
 
-/// Coupon periods per year of a note: its payment frequency (annual when the
-/// frequency has no month count).
-pub(crate) fn note_periods_per_year(tranche: &crate::structured_credit::Tranche) -> f64 {
-    tranche
-        .frequency
-        .months()
-        .filter(|months| *months > 0)
-        .map_or(1.0, |months| 12.0 / f64::from(months))
+/// Extract an explicit integer compounding frequency `m` dividing 12 months
+/// from a tranche's payment tenor, returning an error if the tenor does not
+/// identify a valid integer nominal frequency.
+pub(crate) fn explicit_note_frequency(tranche: &crate::structured_credit::Tranche) -> Result<u32> {
+    let months = tranche.frequency.months().ok_or_else(|| {
+        finstack_quant_core::Error::Validation(format!(
+            "tranche '{}' payment frequency must specify whole months for nominal periodic yield",
+            tranche.id
+        ))
+    })?;
+    if months == 0 || !12_u32.is_multiple_of(months) {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "tranche '{}' payment frequency ({months} months) does not define an integer \
+             annual compounding frequency",
+            tranche.id
+        )));
+    }
+    Ok(12 / months)
 }
 
-/// Yield compounded `periods_per_year` times a year, with time in
-/// `day_count` from `settlement`, that discounts the flows after
-/// `settlement` to `target_value` (currency units).
+/// Solve nominal periodic yield `y > -m` on the entitled buyer cashflow strip
+/// using `exp(-m * t * ln(1 + y/m))` and checked Brent within an explicit
+/// finite bracket (no guess, no hidden widening, checked native-currency
+/// residual gate).
+///
+/// Entitled same-day settlement cash (`date == settlement`) receives factor
+/// `1.0` (`t = 0`). Flows strictly before `settlement` are ignored.
+///
+/// # Arguments
+///
+/// * `flows` - Dated entitled buyer cashflows in one currency.
+/// * `settlement` - Buyer settlement date and origin for elapsed time `t`.
+/// * `target_value` - Positive dirty settlement target in native currency.
+/// * `config` - Explicit frequency, day count, finite bracket, tolerance, and
+///   iteration budget.
 ///
 /// # Errors
 ///
-/// Returns a validation error when `target_value` is not positive or no
-/// positive flow falls after `settlement`, and a solver error when no yield
-/// reproduces the target.
-pub(crate) fn solve_yield(
-    flows: &[(
-        finstack_quant_core::dates::Date,
-        finstack_quant_core::money::Money,
-    )],
-    settlement: finstack_quant_core::dates::Date,
+/// Returns `Error::Validation` when `config` is invalid, `target_value` is not
+/// strictly above immediate settlement cash, any exposed cashflow is negative,
+/// no positive future cashflow exists, the root is not bracketed in
+/// `[bracket_low, bracket_high]`, or the post-solve native-currency residual
+/// exceeds tolerance.
+pub fn solve_yield(
+    flows: &[(Date, Money)],
+    settlement: Date,
     target_value: f64,
-    periods_per_year: f64,
-    day_count: finstack_quant_core::dates::DayCount,
+    config: &YieldSolveConfig,
 ) -> Result<f64> {
-    if !flows
-        .iter()
-        .any(|(date, amount)| *date > settlement && amount.amount() > 0.0)
-        || target_value <= 0.0
-    {
+    config.validate()?;
+    if !target_value.is_finite() || target_value <= 0.0 {
         return Err(finstack_quant_core::Error::Validation(
-            "structured-credit yield requires a positive settlement target and future cashflow"
-                .into(),
+            "structured-credit yield requires a finite positive dirty settlement target".into(),
         ));
     }
 
-    if !periods_per_year.is_finite() || periods_per_year <= 0.0 {
+    let mut immediate_cash = 0.0_f64;
+    let mut exposed: Vec<(f64, f64)> = Vec::new();
+    for &(date, amount) in flows {
+        if date < settlement {
+            continue;
+        }
+        let amt = amount.amount();
+        if !amt.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(
+                "structured-credit yield cashflows must be finite".into(),
+            ));
+        }
+        if date == settlement {
+            immediate_cash += amt;
+        } else {
+            let t = config
+                .day_count
+                .year_fraction(settlement, date, DayCountContext::default())?;
+            if t <= 0.0 {
+                immediate_cash += amt;
+            } else {
+                if amt < 0.0 {
+                    return Err(finstack_quant_core::Error::Validation(
+                        "structured-credit yield inversion requires nonnegative exposed future cashflows".into(),
+                    ));
+                }
+                exposed.push((t, amt));
+            }
+        }
+    }
+
+    let has_positive_exposed = exposed.iter().any(|&(_, amt)| amt > 0.0);
+    if !has_positive_exposed {
+        return Err(finstack_quant_core::Error::Validation(
+            "structured-credit yield requires at least one positive cashflow after settlement"
+                .into(),
+        ));
+    }
+    if target_value <= immediate_cash {
         return Err(finstack_quant_core::Error::Validation(format!(
-            "structured-credit yield requires positive finite periods_per_year, got {periods_per_year}"
+            "structured-credit yield target ({target_value}) must exceed immediate \
+             settlement cash ({immediate_cash})"
         )));
     }
-    let min_yield = -(periods_per_year * (1.0 - 1e-6));
-    let max_yield = 10.0;
-    let initial_guess = 0.05_f64.clamp(min_yield, max_yield);
 
-    // Objective function: PV(y) - target = 0
+    let m = f64::from(config.frequency);
     let objective = |y: f64| -> Result<f64> {
-        let base = 1.0 + y / periods_per_year;
-        if !base.is_finite() || base <= 0.0 {
+        let ratio = y / m;
+        if !ratio.is_finite() || ratio <= -1.0 {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "structured-credit yield compounding base 1 + y/m must be positive, got {base}"
+                "structured-credit yield compounding base 1 + y/m must be positive, got {}",
+                1.0 + ratio
             )));
         }
+        let log_base = ratio.ln_1p();
         let mut pv = finstack_quant_core::math::summation::NeumaierAccumulator::new();
-        for (date, amount) in flows {
-            if *date <= settlement {
-                continue;
+        pv.add(immediate_cash)?;
+        for &(t, amt) in &exposed {
+            let df = (-m * t * log_base).exp();
+            if !df.is_finite() {
+                return Err(finstack_quant_core::Error::Validation(
+                    "structured-credit yield discount factor overflowed".into(),
+                ));
             }
-            let t = day_count.year_fraction(settlement, *date, DayCountContext::default())?;
-            if t > 0.0 {
-                pv.add(amount.amount() * base.powf(-periods_per_year * t))?;
-            }
+            pv.add(amt * df)?;
         }
         Ok(pv.get_total()? - target_value)
     };
 
-    // Tolerance 1e-6 = 0.01 bp; a 5% initial guess suits structured credit.
-    BrentSolver::new(YTM_SOLVER_TOLERANCE, 100)?.solve(
-        objective,
-        initial_guess,
-        min_yield,
-        max_yield,
-        0.05,
-        20,
-    )
+    let solver = BrentSolver::new(config.tolerance, config.max_iterations)?;
+    let y = solver.solve_in_bracket(objective, config.bracket_low, config.bracket_high)?;
+    let residual = objective(y)?;
+    let residual_tol = (target_value.abs() * 1e-6).max(1e-6);
+    if !residual.is_finite() || residual.abs() > residual_tol {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "structured-credit yield native-currency residual {residual} exceeds tolerance {residual_tol}"
+        )));
+    }
+    Ok(y)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use finstack_quant_core::currency::Currency;
+    use time::macros::date;
+
+    /// Record 20 Independent Check #3:
+    /// Dirty target 95, settlement cash 4 and cash 100 at 1.5 quote years
+    /// (547.5 days -> 548/365 or exact Act365F = 547.5; using 30/360 = exact 1.5y)
+    /// give 6.3371% quarterly or 6.4892% annual nominal YTM.
+    #[test]
+    fn solve_yield_matches_record_20_independent_check() {
+        let settlement = date!(2025 - 01 - 01);
+        let pay_date = date!(2026 - 07 - 01); // exact 1.5 years on Thirty360
+        let flows = vec![
+            (settlement, Money::from((4_i64, Currency::USD))),
+            (pay_date, Money::from((100_i64, Currency::USD))),
+        ];
+
+        let cfg_q = YieldSolveConfig::new(4, DayCount::Thirty360, -0.99, 2.0, 1e-12, 100)
+            .expect("quarterly config");
+        let y_q = solve_yield(&flows, settlement, 95.0, &cfg_q).expect("quarterly yield");
+        // Offline 60-digit analytical: 4 * ((100/91)^(1/6) - 1) = 0.06337052467895790
+        assert!(
+            (y_q - 0.063_370_524_678_957_9).abs() < 1e-12,
+            "quarterly ytm={y_q}"
+        );
+
+        let cfg_a = YieldSolveConfig::new(1, DayCount::Thirty360, -0.99, 2.0, 1e-12, 100)
+            .expect("annual config");
+        let y_a = solve_yield(&flows, settlement, 95.0, &cfg_a).expect("annual yield");
+        // Offline 60-digit analytical: (100/91)^(2/3) - 1 = 0.06489242675093421
+        assert!(
+            (y_a - 0.064_892_426_750_934_2).abs() < 1e-12,
+            "annual ytm={y_a}"
+        );
+    }
 }

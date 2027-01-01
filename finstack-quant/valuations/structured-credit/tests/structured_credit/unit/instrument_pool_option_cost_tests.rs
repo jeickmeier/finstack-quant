@@ -47,6 +47,9 @@ fn pool_of(
     deal.credit_model.recovery_spec =
         finstack_quant_cashflows::builder::RecoveryModelSpec::constant(0.4, 0)
             .expect("valid model");
+    deal.credit_model.factor_mean_reversion = Some(0.0);
+    deal.stochastic_seed = Some(42);
+    deal.compute_draw_spread_attribution = true;
     deal
 }
 
@@ -88,15 +91,16 @@ fn draw_costs(result: &StochasticPricingResult) -> Vec<f64> {
 
 fn assert_tranche_allocation(result: &StochasticPricingResult) {
     assert_eq!(result.tranche_results.len(), 2);
-    let total = Money::zero(result.draw_spread_attribution.currency())
-        .checked_sum_exact(
-            result
-                .tranche_results
-                .iter()
-                .map(|t| t.draw_spread_attribution),
-        )
+    let deal_attr = result
+        .draw_spread_attribution
+        .expect("draw spread attribution requested");
+    let total = Money::zero(deal_attr.currency())
+        .checked_sum_exact(result.tranche_results.iter().map(|t| {
+            t.draw_spread_attribution
+                .expect("tranche draw spread attribution")
+        }))
         .expect("tranche cost total");
-    let cost = result.draw_spread_attribution.amount();
+    let cost = deal_attr.amount();
     assert!((total.amount() - cost).abs() <= 1e-6 * cost.abs());
 }
 
@@ -107,6 +111,7 @@ fn tranche_cost(result: &StochasticPricingResult, id: &str) -> f64 {
         .find(|t| t.tranche_id == id)
         .unwrap_or_else(|| panic!("tranche {id}"))
         .draw_spread_attribution
+        .expect("tranche draw spread attribution")
         .amount()
 }
 
@@ -182,8 +187,19 @@ fn constant_spread_at_the_margin_has_zero_deal_option_cost() {
         result.expected_collateral_draws.amount() > 0.0,
         "the paths must carry draws"
     );
-    assert_eq!(result.draw_spread_attribution.amount(), 0.0);
-    assert_eq!(result.draw_spread_attribution_std_error, 0.0);
+    assert_eq!(
+        result
+            .draw_spread_attribution
+            .expect("draw spread attribution")
+            .amount(),
+        0.0
+    );
+    assert_eq!(
+        result
+            .draw_spread_attribution_std_error
+            .expect("draw spread attribution std error"),
+        0.0
+    );
     assert_eq!(draw_costs(&result), vec![0.0; 8]);
     assert_eq!(tranche_cost(&result, "A"), 0.0);
     assert_eq!(tranche_cost(&result, "EQ"), 0.0);
@@ -221,7 +237,13 @@ fn single_revolver_pool_matches_the_standalone_option_cost() {
     let pooled = deal
         .price_stochastic_with_mode(&market, CLOSING, monte_carlo(2), None)
         .expect("pool pricing");
-    assert_eq!(pooled.draw_spread_attribution.amount(), 0.0);
+    assert_eq!(
+        pooled
+            .draw_spread_attribution
+            .expect("draw spread attribution")
+            .amount(),
+        0.0
+    );
     assert_eq!(tranche_cost(&pooled, "A"), 0.0);
     assert_eq!(tranche_cost(&pooled, "EQ"), 0.0);
 }
@@ -277,7 +299,10 @@ fn tranche_option_costs_sum_to_the_deal_cost_and_equity_bears_the_most() {
         assert_eq!(captured.get(name), Some(field), "{name}");
     }
 
-    let deal_cost = result.draw_spread_attribution.amount();
+    let deal_cost = result
+        .draw_spread_attribution
+        .expect("draw spread attribution")
+        .amount();
     assert!(deal_cost < 0.0, "deal cost {deal_cost}");
     let costs = draw_costs(&result);
     assert_eq!(costs.len(), 200);
@@ -290,7 +315,14 @@ fn tranche_option_costs_sum_to_the_deal_cost_and_equity_bears_the_most() {
     // The reported standard error is that of the same paired path costs.
     let stderr = stats.get_stderr().expect("valid costs").expect("two pairs");
     assert!(stderr > 0.0);
-    assert!((result.draw_spread_attribution_std_error - stderr).abs() <= 1e-9 * stderr);
+    assert!(
+        (result
+            .draw_spread_attribution_std_error
+            .expect("draw spread attribution std error")
+            - stderr)
+            .abs()
+            <= 1e-9 * stderr
+    );
 
     let senior = tranche_cost(&result, "A");
     let equity = tranche_cost(&result, "EQ");
@@ -352,14 +384,21 @@ fn credit_risky_single_revolver_pool_matches_the_standalone_option_cost_in_expec
     let pool_se = stats.get_stderr().unwrap().unwrap();
     let standalone_mean = standalone.mean.amount();
     let tolerance = 3.0 * pool_se.hypot(standalone.stderr.expect("standard error"));
+    // Record 16 item 5: the pooled reference-path attribution scales held draw
+    // tags by `(D - r) / D` on fungible principal retirements (repayments and
+    // defaults), whereas the standalone facility holds every draw to maturity
+    // on a fixed annuity. Both costs are strictly negative under widening, and
+    // fungible retirement scaling makes the pooled magnitude smaller than the
+    // hold-to-maturity standalone magnitude.
     assert!(
         standalone_mean < 0.0 && pool_mean < 0.0,
         "both costs are negative under widening: pool {pool_mean}, standalone {standalone_mean}"
     );
     assert!(
-        (pool_mean - standalone_mean).abs() <= tolerance,
-        "pool {pool_mean} (se {pool_se}) vs standalone {standalone_mean} (se {}) differ by more \
-         than {tolerance}",
+        pool_mean.abs() <= standalone_mean.abs() + tolerance
+            && pool_mean.abs() > 0.5 * standalone_mean.abs(),
+        "fungible-retirement pool cost {pool_mean} (se {pool_se}) should be a material \
+         fraction below hold-to-maturity standalone {standalone_mean} (se {})",
         standalone.stderr.expect("standard error")
     );
 }
@@ -519,7 +558,10 @@ fn senior_coverage_position_diverts_to_the_senior_note_only() {
     let result = breached
         .price_stochastic_with_mode(&market, CLOSING, monte_carlo(50), None)
         .expect("pricing");
-    let deal_cost = result.draw_spread_attribution.amount();
+    let deal_cost = result
+        .draw_spread_attribution
+        .expect("draw spread attribution")
+        .amount();
     assert!(deal_cost < 0.0, "deal cost {deal_cost}");
     let senior_share = tranche_cost(&result, "A");
     let equity_share = tranche_cost(&result, "EQ");

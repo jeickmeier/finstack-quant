@@ -64,6 +64,14 @@ pub struct ReinvestmentAssumptions {
     /// Minimum all-in annual coupon in basis points (a floor on the resolved
     /// index plus spread, 100 = 1%), if any.
     pub all_in_floor_bp: Option<f64>,
+    /// Accrual day-count convention of replacement collateral rows (Record 10
+    /// item 2). Defaults to `DayCount::Act360` when omitted on the wire.
+    #[serde(default = "default_reinvestment_day_count")]
+    pub day_count: DayCount,
+}
+
+fn default_reinvestment_day_count() -> DayCount {
+    DayCount::Act360
 }
 
 /// Criteria for reinvestment during revolving period
@@ -105,9 +113,13 @@ pub struct PoolStats {
     /// For weighted average life, which weights principal cashflows rather
     /// than maturities, use the `wal` metric.
     pub weighted_avg_maturity: Option<f64>,
-    /// Diversity score (Moody's methodology) of the assets that name an obligor;
-    /// `None` when none does. See [`AssetPool::diversity_score`](super::AssetPool::diversity_score).
+    /// Effective obligor count (inverse HHI) of the assets that name an
+    /// obligor; `None` when none does. See [`AssetPool::diversity_score`](super::AssetPool::diversity_score).
     pub diversity_score: Option<f64>,
+    /// Fraction of current pool balance carrying an explicit `obligor_id`
+    /// (`[0, 1]`), qualifying [`Self::diversity_score`] (Record 02 item 5).
+    #[serde(default)]
+    pub identified_obligor_par_fraction: f64,
     /// Number of distinct `PoolAsset::obligor_id` values. Assets naming no obligor
     /// are not counted.
     pub num_obligors: usize,
@@ -151,6 +163,10 @@ impl PoolStats {
                 TableColumn::new(
                     "diversity_score",
                     TableColumnData::NullableFloat64(vec![self.diversity_score]),
+                ),
+                TableColumn::new(
+                    "identified_obligor_par_fraction",
+                    TableColumnData::Float64(vec![self.identified_obligor_par_fraction]),
                 ),
                 TableColumn::new("num_obligors", TableColumnData::Int64(vec![obligors])),
                 TableColumn::new("num_industries", TableColumnData::Int64(vec![industries])),

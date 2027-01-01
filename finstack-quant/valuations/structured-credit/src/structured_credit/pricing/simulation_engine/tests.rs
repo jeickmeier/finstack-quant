@@ -176,6 +176,7 @@ mod cases {
                 forward_curve_id: None,
                 reset_lag_days: None,
                 all_in_floor_bp: None,
+                day_count: DayCount::Act360,
             }),
             criteria: ReinvestmentCriteria::default(),
         });
@@ -265,6 +266,7 @@ mod cases {
                 forward_curve_id: None,
                 reset_lag_days: None,
                 all_in_floor_bp: None,
+                day_count: DayCount::Act360,
             }),
             criteria: ReinvestmentCriteria {
                 max_price_pct: 99.0,
@@ -530,6 +532,7 @@ mod cases {
                 forward_curve_id: None,
                 reset_lag_days: None,
                 all_in_floor_bp: None,
+                day_count: DayCount::Act360,
             }),
             criteria: ReinvestmentCriteria::default(),
         });
@@ -596,7 +599,6 @@ mod cases {
             &market,
             accrual_start,
             period_helpers::CollateralCoupon {
-                fallback_all_in_rate: 0.05,
                 spread_bp: Some(100.0),
                 day_count: DayCount::Act360,
                 index_floor_rate: None,
@@ -611,7 +613,6 @@ mod cases {
             &market,
             accrual_start,
             period_helpers::CollateralCoupon {
-                fallback_all_in_rate: 0.05,
                 spread_bp: Some(100.0),
                 day_count: DayCount::Act360,
                 index_floor_rate: None,
@@ -635,7 +636,6 @@ mod cases {
             &market,
             accrual_start,
             period_helpers::CollateralCoupon {
-                fallback_all_in_rate: 0.05,
                 spread_bp: Some(400.0),
                 day_count: DayCount::Act360,
                 index_floor_rate: Some(0.01),
@@ -650,13 +650,12 @@ mod cases {
             "max(4% − 5%, 1%) + 4% = 5%, got {index_floored}"
         );
 
-        // A deeply negative path must not manufacture a negative coupon.
-        let floored = collateral_asset_rate_for_period(
+        // Record 03 item 5: preserve signed rates (no projected-only zero floor).
+        let signed_negative = collateral_asset_rate_for_period(
             &curve,
             &market,
             accrual_start,
             period_helpers::CollateralCoupon {
-                fallback_all_in_rate: 0.05,
                 spread_bp: Some(100.0),
                 day_count: DayCount::Act360,
                 index_floor_rate: None,
@@ -665,10 +664,10 @@ mod cases {
             -0.50,
             base,
         )
-        .expect("floored rate");
+        .expect("signed rate");
         assert!(
-            floored >= 0.0,
-            "the all-in coupon must floor at zero, got {floored}"
+            (signed_negative - (unshifted - 0.50)).abs() < 1e-12 && signed_negative < 0.0,
+            "projected floating coupon must preserve signed rates without a projected-only zero floor, got {signed_negative}"
         );
     }
 
@@ -734,7 +733,6 @@ mod cases {
             &MarketContext::new().insert_series(series),
             Date::from_calendar_date(2024, Month::December, 1).expect("valid start date"),
             period_helpers::CollateralCoupon {
-                fallback_all_in_rate: 0.071,
                 spread_bp: Some(125.0),
                 day_count: DayCount::Act360,
                 index_floor_rate: None,
@@ -749,7 +747,7 @@ mod cases {
     }
 
     #[test]
-    fn seasoned_collateral_uses_stored_coupon_without_fixing_series() {
+    fn seasoned_collateral_rejects_missing_fixing_series_for_published_reset() {
         let base = Date::from_calendar_date(2025, Month::January, 1).expect("valid base date");
         let curve = ForwardCurve::builder("USD-3M")
             .base_date(base)
@@ -763,23 +761,22 @@ mod cases {
         let accrual_start =
             Date::from_calendar_date(2024, Month::December, 1).expect("accrual start");
 
-        let rate = collateral_asset_rate_for_period(
+        // Record 03 item 5: retired stored-rate fallback when fixing series is missing.
+        let err = collateral_asset_rate_for_period(
             &curve,
             &MarketContext::new(),
             accrual_start,
             period_helpers::CollateralCoupon {
-                fallback_all_in_rate: 0.071,
                 spread_bp: Some(125.0),
                 day_count: DayCount::Act360,
                 index_floor_rate: None,
                 reset_lag_days: 2,
             },
-            0.0, // no OAS rate shift in this unit test,
+            0.0,
             base,
         )
-        .expect("stored current coupon is authoritative for an already-reset period");
-
-        assert!((rate - 0.071).abs() < 1e-14);
+        .expect_err("published reset without fixing series must fail closed");
+        assert!(err.to_string().contains("FIXING:USD-3M"), "{err}");
     }
 
     #[test]
@@ -814,7 +811,6 @@ mod cases {
             &context,
             accrual_start,
             period_helpers::CollateralCoupon {
-                fallback_all_in_rate: 0.071,
                 spread_bp: None,
                 day_count: DayCount::Act360,
                 index_floor_rate: None,
@@ -1078,6 +1074,7 @@ mod cases {
         .expect("tranche");
         let mut instrument = StructuredCredit {
             cleanup_call_decimal: Some(0.10),
+            liquidation_price_pct: Some(100.0),
             ..StructuredCredit::new_standard(
                 crate::structured_credit::DealType::Abs,
                 crate::structured_credit::StandardDealParams {
@@ -1184,6 +1181,7 @@ mod cases {
                         forward_curve_id: None,
                         reset_lag_days: None,
                         all_in_floor_bp: None,
+                        day_count: DayCount::Act360,
                     }),
                     criteria: ReinvestmentCriteria::default(),
                 });
@@ -2587,6 +2585,7 @@ mod cases {
         .expect("equity");
         let mut instrument = StructuredCredit {
             cleanup_call_decimal: Some(0.10),
+            liquidation_price_pct: Some(100.0),
             ..StructuredCredit::new_standard(
                 crate::structured_credit::DealType::Abs,
                 crate::structured_credit::StandardDealParams {
@@ -2611,29 +2610,26 @@ mod cases {
         instrument
     }
 
-    /// Only the combination of remaining par and pending recoveries
-    /// covers the senior debt at the first eligible call date.
+    /// Record 14 item 4: pending recoveries are retained on their contractual
+    /// lag schedule and are NOT monetized immediately at a cleanup call;
+    /// without enough immediate sale proceeds to cover senior par, the
+    /// optional cleanup is declined and the pending recovery tail settles on
+    /// its lagged dates.
     #[test]
-    fn cleanup_call_redemption_includes_pending_recovery_queue() {
+    fn cleanup_call_does_not_monetize_pending_recovery_queue() {
         let deal = cleanup_with_large_recovery_queue_deal(4_500_000, 5_500_000, 55.0);
         let run = deal
             .run_simulation(&MarketContext::new(), deal.closing_date)
-            .expect("funded cleanup");
+            .expect("declined cleanup continues to maturity");
         let tranche = &run.tranches["A"];
-        // At 30% annual CDR, month 78 first closes below 10%. The
-        // 24-month lag leaves only defaults through June 2028 settled
-        // before July 2030 (July 1, 2028 rolls to July 3).
-        let date = time::macros::date!(2030 - 08 - 01);
-        assert_eq!(tranche.cashflows.last().expect("cleanup").0, date);
-        let principal = sum_on(&tranche.principal_flows, date);
+        // Pending recoveries are NOT monetized at month 78; cleanup is declined
+        // and the deal continues with recoveries settling on their contractual
+        // lagged dates.
+        assert_ne!(sources(&run), vec![NonWaterfallSource::Redemption]);
         assert!(
-            (principal - 1_327_769.972_147_639_8).abs() < 1e-6,
-            "{principal}"
+            tranche.cashflows.last().expect("final").0 > time::macros::date!(2030 - 08 - 01),
+            "pending recoveries must continue past the ineligible cleanup date"
         );
-        assert!((tranche.total_principal.amount() - 4_500_000.0).abs() < 1e-6);
-        assert!(tranche.final_balance.amount().abs() < 1e-6);
-        assert!((run.tranches["E"].total_principal.amount() - 73_297.454_954_500_43).abs() < 1e-6);
-        assert_eq!(sources(&run), vec![NonWaterfallSource::Redemption]);
     }
 
     #[test]
@@ -3051,6 +3047,7 @@ mod cases {
     #[test]
     fn deal_call_premium_and_surplus_reconcile() {
         let mut deal = clo_with_mezz(Vec::new());
+        deal.liquidation_price_pct = Some(100.0);
         deal.call_assumption = Some(CallAssumption {
             date: Date::from_calendar_date(2026, Month::January, 1).expect("date"),
             price_pct: 101.0,
@@ -3135,6 +3132,7 @@ mod cases {
     #[test]
     fn incentive_fee_on_a_terminal_release_is_reported_with_the_payment() {
         let mut deal = clo_with_mezz(Vec::new());
+        deal.liquidation_price_pct = Some(100.0);
         deal.call_assumption = Some(CallAssumption {
             date: Date::from_calendar_date(2026, Month::January, 1).expect("date"),
             price_pct: 100.0,
@@ -3618,7 +3616,7 @@ mod cases {
             .expect("senior");
         let value = tranche_credit_enhancement(&state, senior);
         assert_eq!(value, 0.333_333_333_333_333_3);
-        assert_eq!(step_down_metrics(&state).credit_enhancement, value);
+        assert_eq!(step_down_metrics(&state).credit_enhancement, Some(value));
     }
 
     /// Two `Senior` classes and a mezzanine under a `MinCreditEnhancement`
@@ -3709,7 +3707,7 @@ mod cases {
             vec![1, 2, 3, 4]
         );
         let state = state_of(&deal);
-        assert_eq!(step_down_metrics(&state).credit_enhancement, 0.60);
+        assert_eq!(step_down_metrics(&state).credit_enhancement, Some(0.60));
         // The step-down is in effect because the trigger reads 0.60 and not 0.30:
         // on the first payment date principal reaches the classes behind A1.
         let run = run_reconciled(&deal);
@@ -3725,7 +3723,7 @@ mod cases {
         let mut deal = same_seniority_deal(0.45);
         deal.tranches.tranches[1].payment_priority = 1;
         let state = state_of(&deal);
-        assert_eq!(step_down_metrics(&state).credit_enhancement, 0.30);
+        assert_eq!(step_down_metrics(&state).credit_enhancement, Some(0.30));
     }
 
     /// A retired note leaves its OC and IC tests with no claim: the record states

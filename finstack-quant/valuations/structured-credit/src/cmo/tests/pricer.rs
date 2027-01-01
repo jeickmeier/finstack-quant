@@ -210,10 +210,15 @@ fn test_pac_tranche_amortizes_on_pac_schedule_not_sequential() {
         514_485.112_707_3,
     ];
     assert_eq!(pac_cfs.len(), expected.len());
+    let mut live_face = cmo.waterfall.tranches[0].current_face.amount();
     for (cf, target) in pac_cfs.iter().zip(expected) {
-        assert!((schedule.get_payment(cf.payment_date) - target).abs() < 1e-6);
+        let claim = schedule
+            .claim_for_date(cf.payment_date, live_face)
+            .expect("PAC claim for date");
+        assert!((claim - target).abs() < 1e-6);
         assert!((cf.scheduled_principal - target).abs() < 1e-6);
         assert!(cf.prepayment_principal.abs() < 1e-6);
+        live_face -= cf.scheduled_principal + cf.prepayment_principal;
     }
 }
 
@@ -328,8 +333,10 @@ fn mixed_io_references_match_waterfall_and_conserve_collateral_cash() {
         pool.coupon = 0.035;
         pool.servicing_fee_bp = 25.0;
         pool.guarantee_fee_bp = 25.0;
-        pool.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0).expect("valid model");
-        cmo.collateral = Some(Box::new(pool.clone()));
+        pool.prepayment_spec =
+            finstack_quant_cashflows::builder::PrepaymentModelSpec::constant_cpr(0.0)
+                .expect("valid model");
+        *cmo.collateral = pool.clone();
         cmo.validate_invariants().expect("accepted deal");
         let as_of = cmo.issue_date;
         let collateral = generate_cashflows(&pool, as_of, None).expect("cashflows");
@@ -597,36 +604,28 @@ fn z_tranche_priced_on_cash_only() {
     assert!(pv.amount() > 0.0, "Z PV must be positive");
 }
 
-/// A deal without a collateral pool states how old its loans were at issue.
-///
-/// First-month principal on USD 100m of 4.5% loans with 360 months left, to 50
-/// digits outside the test: scheduled 131,685.3098, then 100% PSA at month 1
-/// (0.2% CPR) or month 11 (2.2% CPR) on the remainder.
+/// Explicit collateral pool seasoning drives PSA ramp month on month 1.
 #[test]
-fn generated_collateral_reads_its_loan_age_at_issue() {
+fn explicit_collateral_reads_its_loan_age_at_issue() {
     let mut cmo = AgencyCmo::example().expect("cmo");
     let as_of = cmo.issue_date;
     for (age, principal) in [(0, 148_345.306_124_472_5), (10, 316_649.769_464_358_6)] {
-        cmo.collateral_issue_loan_age_months = Some(age);
+        cmo.collateral.issue_loan_age_months = age;
         let first = &generate_tranche_cashflows(&cmo, as_of, Some(1)).expect("flows")[0];
         let paid = first.scheduled_principal + first.prepayment_principal;
         assert!((paid - principal).abs() < 1e-6, "age {age}: {paid}");
     }
-
-    cmo.collateral_issue_loan_age_months = None;
-    let message = cmo.validate().expect_err("age required").to_string();
-    assert!(
-        message.contains("collateral_issue_loan_age_months"),
-        "{message}"
-    );
 }
 
 #[test]
-fn date_offset_rejects_assumed_collateral_overflow() {
-    let mut cmo = AgencyCmo::example_io_po().expect("cmo");
-    assert!(create_assumed_collateral(&cmo, Date::MAX).is_err());
-    cmo.collateral_wam_months = Some(u32::MAX);
-    assert!(create_assumed_collateral(&cmo, date!(2025 - 01 - 01)).is_err());
+fn wire_deserialization_rejects_missing_explicit_collateral() {
+    let cmo = AgencyCmo::example_io_po().expect("cmo");
+    let mut json = serde_json::to_value(&cmo).expect("serialize");
+    json.as_object_mut().expect("object").remove("collateral");
+    assert!(
+        serde_json::from_value::<AgencyCmo>(json).is_err(),
+        "explicit collateral is required (Record 18 item 1)"
+    );
 }
 
 #[test]
@@ -668,7 +667,7 @@ fn io_on_seasoned_collateral_accrues_on_its_current_notional() {
         CmoTranche::io_strip("IO", notional, 0.035),
         CmoTranche::po_strip("PO", notional),
     ];
-    cmo.collateral = Some(Box::new(pool));
+    *cmo.collateral = pool;
     cmo.validate().expect("deal is consistent");
 
     let flows = generate_tranche_cashflows(&cmo, as_of, Some(2)).expect("flows");
@@ -690,8 +689,8 @@ fn tranche_interest_uses_collateral_day_count() {
     let as_of = date!(2024 - 01 - 15);
     let mut cmo = AgencyCmo::example().expect("cmo");
     let mut pool = resolve_collateral(&cmo, as_of).expect("collateral");
-    pool.day_count = DayCount::Act360;
-    cmo.collateral = Some(Box::new(pool));
+    pool.day_count = finstack_quant_core::dates::DayCount::Act360;
+    *cmo.collateral = pool;
     let flows = generate_tranche_cashflows(&cmo, as_of, Some(1)).expect("flows");
     let expected = 120_555.555_555_555_56;
     assert!(
@@ -712,7 +711,7 @@ fn collateral_face_must_match_principal_tranches() {
     let mut cmo = AgencyCmo::example_io_po().expect("cmo");
     for face in ["90000000", "99999999.999999999"] {
         pool.current_face = Money::from_decimal_str(face, Currency::USD).unwrap();
-        cmo.collateral = Some(Box::new(pool.clone()));
+        *cmo.collateral = pool.clone();
         let err = cmo.validate().expect_err("underfunded PO");
         assert!(err.to_string().contains("collateral current face"), "{err}");
     }
@@ -722,10 +721,14 @@ fn collateral_face_must_match_principal_tranches() {
 fn seasoned_pac_keeps_original_dated_targets_after_serialization() {
     let mut cmo = AgencyCmo::example_pac_support().expect("PAC contract");
     let original = serde_json::to_value(&cmo.waterfall.tranches[0].pac_schedule).expect("schedule");
-    for tranche in &mut cmo.waterfall.tranches {
-        tranche.current_face = Money::from((40_000_000_i64, Currency::USD));
-    }
-    cmo.collateral_wam_months = Some(358);
+    // After 2 months the collateral is 80M (50M PAC still above its planned
+    // ending balance + 30M Support), so the PAC schedule's dated ending
+    // balances stay intact and the first three months are collateral-limited.
+    cmo.waterfall.tranches[0].current_face = Money::from((50_000_000_i64, Currency::USD));
+    cmo.waterfall.tranches[1].current_face = Money::from((30_000_000_i64, Currency::USD));
+    cmo.collateral.current_face = Money::from((80_000_000_i64, Currency::USD));
+    cmo.collateral.wam_months = 358;
+    cmo.collateral.issue_loan_age_months = 0;
     let roundtrip: AgencyCmo =
         serde_json::from_str(&serde_json::to_string(&cmo).expect("serialize"))
             .expect("reconstruct");

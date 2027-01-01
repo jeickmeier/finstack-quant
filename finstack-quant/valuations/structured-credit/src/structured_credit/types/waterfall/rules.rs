@@ -143,6 +143,14 @@ impl WaterfallRules {
             }
         };
 
+        if self.step_down.is_some() && self.shifting_interest.is_some() {
+            return Err(invalid(
+                "waterfall_rules: step_down and shifting_interest both govern principal \
+                 allocation and cannot be configured together (Record 13 item 6)"
+                    .to_string(),
+            ));
+        }
+
         if let Some(sd) = &self.step_down {
             for trigger in &sd.triggers {
                 validate_trigger(trigger, "step_down")?;
@@ -201,14 +209,28 @@ impl WaterfallRules {
             }
         }
 
-        if let Some(ca) = &self.controlled_accumulation
-            && ca.start > ca.bullet_date
-        {
-            return Err(invalid(format!(
-                "waterfall_rules: controlled_accumulation.start ({}) must be on or before \
-                     bullet_date ({})",
-                ca.start, ca.bullet_date
-            )));
+        if let Some(ca) = &self.controlled_accumulation {
+            if ca.start > ca.bullet_date {
+                return Err(invalid(format!(
+                    "waterfall_rules: controlled_accumulation.start ({}) must be on or before \
+                         bullet_date ({})",
+                    ca.start, ca.bullet_date
+                )));
+            }
+            if let Some(cap) = ca.max_deposit_per_period {
+                if cap.currency() != currency {
+                    return Err(finstack_quant_core::Error::CurrencyMismatch {
+                        expected: currency,
+                        actual: cap.currency(),
+                    });
+                }
+                if cap.amount() < 0.0 {
+                    return Err(invalid(format!(
+                        "waterfall_rules: controlled_accumulation.max_deposit_per_period ({}) must be non-negative",
+                        cap.amount()
+                    )));
+                }
+            }
         }
 
         Ok(())
@@ -385,6 +407,11 @@ pub struct ReserveAccountSpec {
     /// releases it to the residual holder.
     #[serde(default = "finstack_quant_core::wire::default_true")]
     pub covers_principal_at_final: bool,
+    /// Whether the controlled-accumulation principal funding account is
+    /// included in the pool balance when resolving `FractionOfCurrent` reserve
+    /// targets (Record 10 item 3–4). Defaults to `true`.
+    #[serde(default = "finstack_quant_core::wire::default_true")]
+    pub include_funding_account_in_target: bool,
 }
 
 impl ReserveAccountSpec {
@@ -400,6 +427,7 @@ impl ReserveAccountSpec {
             replenish: true,
             release_excess: true,
             covers_principal_at_final: true,
+            include_funding_account_in_target: true,
         }
     }
 }
@@ -612,4 +640,10 @@ pub struct ControlledAccumulationSpec {
     /// Date the accumulated funding account is released as a bullet payment.
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub bullet_date: Date,
+    /// Optional contractual maximum deposit per period into the principal
+    /// funding account (Record 13 item 4 / Record 07 item 4). Principal
+    /// collections above this cap overflow to the waterfall instead of being
+    /// trapped in the funding account. `None` captures all collected principal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_deposit_per_period: Option<Money>,
 }

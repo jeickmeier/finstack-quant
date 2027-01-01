@@ -7,9 +7,7 @@
 
 use crate::structured_credit::StructuredCredit;
 use crate::structured_credit::metrics::discounted_flows;
-use crate::structured_credit::types::constants::{
-    Z_SPREAD_INITIAL_BRACKET, Z_SPREAD_SOLVER_TOLERANCE,
-};
+use crate::structured_credit::types::constants::Z_SPREAD_SOLVER_TOLERANCE;
 use finstack_quant_cashflows::builder::RateSpec;
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
@@ -74,21 +72,24 @@ pub(crate) struct ZSpreadCalculator;
 impl MetricCalculator for ZSpreadCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let (target, _) = quoted_target_value(context)?;
+        let quote = super::super::quote::SettlementQuote::from_context(context)?;
         let deal = crate::structured_credit::metrics::metric_deal(context)?;
-        let settlement = super::super::quote::settlement_date(deal, context.as_of)?;
-        let flows = context.cashflows.as_ref().ok_or_else(|| {
-            finstack_quant_core::Error::Validation(
-                "structured-credit Z-spread requires projected cashflows".into(),
-            )
-        })?;
+        let flows = quote.entitled_flows(
+            deal,
+            context.cashflows.as_ref().ok_or_else(|| {
+                finstack_quant_core::Error::Validation(
+                    "structured-credit Z-spread requires projected cashflows".into(),
+                )
+            })?,
+        );
         let curve = context
             .curves
             .get_discount(deal.discount_curve_id.as_str())?;
         let spread = calculate_tranche_z_spread(
-            flows,
+            &flows,
             &curve,
             Money::from_model_value(target, deal.pool.get_currency())?,
-            settlement,
+            quote.settlement,
             deal.quote_compounding,
         )? * ONE_BASIS_POINT;
         if !spread.is_finite() {
@@ -126,7 +127,17 @@ fn cs01_anchor(context: &MetricContext) -> Result<f64> {
         ));
     }
     if cs01_dependencies(context).is_empty() {
-        Ok(0.0)
+        let deal = crate::structured_credit::metrics::metric_deal(context)?;
+        if deal.zero_z_spread_cs01 {
+            Ok(0.0)
+        } else {
+            Err(finstack_quant_core::Error::Validation(
+                "structured-credit CS01 requires an external price quote \
+                 (quoted_clean_price_pct or quoted_dirty_price_currency) or explicit \
+                 zero_z_spread_cs01 opt-in (Record 21 item 3)"
+                    .into(),
+            ))
+        }
     } else {
         context.computed_metric(&MetricId::ZSpread)
     }
@@ -139,16 +150,17 @@ pub(crate) struct Cs01Calculator;
 impl MetricCalculator for Cs01Calculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let base_spread = cs01_anchor(context)?;
+        let quote = super::super::quote::SettlementQuote::from_context(context)?;
         let deal = crate::structured_credit::metrics::metric_deal(context)?;
-        let settlement = super::super::quote::settlement_date(deal, context.as_of)?;
         let disc = context
             .curves
             .get_discount(deal.discount_curve_id.as_str())?;
+        let entitled = quote.entitled_flows(deal, context.require_cashflows()?);
         let cs01 = calculate_tranche_cs01(
-            context.require_cashflows()?,
+            &entitled,
             disc.as_ref(),
             base_spread,
-            settlement,
+            quote.settlement,
             deal.quote_compounding,
         )?;
         let component = MetricId::composite(&MetricId::Cs01, &[context.instrument.id()]);
@@ -230,30 +242,35 @@ impl MetricCalculator for SpreadDurationCalculator {
     }
 }
 
-/// Calculate tranche-specific Z-spread in basis points.
-///
-/// Z-spread (zero-volatility spread) is the constant spread added to the
-/// discount curve that equates the present value of cashflows to the market price.
+/// Explicit finite Z-spread bracket `[-0.95, 10.0]` (annual decimal) used by
+/// [`calculate_tranche_z_spread`]; no hidden bracket widening is performed.
+const Z_SPREAD_BRACKET_LOW: f64 = -0.95;
+const Z_SPREAD_BRACKET_HIGH: f64 = 10.0;
+
+/// Calculate tranche-specific Z-spread in basis points using checked Brent on
+/// an explicit finite bracket (no hidden bracket widening) with native
+/// discount-curve elapsed time and unit multiplier on entitled same-day
+/// settlement cash.
 ///
 /// # Arguments
 ///
-/// * `cashflows` - The dated cashflows for the tranche
-/// * `discount_curve` - The discount curve for PV calculation
-/// * `target_pv` - The target present value to solve for
-/// * `as_of` - The valuation date
-/// * `compounding` - Quote compounding of the spread: it adds to each
-///   payment's zero rate on this basis (semiannual for US securities, annual
-///   for most European ones)
+/// * `cashflows` - Entitled dated cashflows for the tranche (`date >= as_of`).
+/// * `discount_curve` - The discount curve for PV calculation and native elapsed time `τ`.
+/// * `target_pv` - Positive dirty settlement target present value to solve for.
+/// * `as_of` - The settlement date.
+/// * `compounding` - Quote compounding of the spread.
 ///
 /// # Returns
 ///
-/// Z-spread in basis points
+/// Z-spread in basis points.
 ///
 /// # Errors
 ///
-/// Returns an error when the target is not finite and positive, a payment has
-/// another currency, a discount factor is invalid or no spread reprices the
-/// target.
+/// Returns an error when the target is not finite and positive, is at or below
+/// immediate settlement cash, a payment has another currency, any exposed
+/// cashflow is negative, no positive exposed cashflow exists, a discount factor
+/// is invalid, or no spread in the explicit bracket reproduces the target within
+/// the native-currency residual gate.
 pub fn calculate_tranche_z_spread(
     cashflows: &[(Date, Money)],
     discount_curve: &DiscountCurve,
@@ -261,6 +278,49 @@ pub fn calculate_tranche_z_spread(
     as_of: Date,
     compounding: Compounding,
 ) -> Result<f64> {
+    calculate_tranche_z_spread_in_bracket(
+        cashflows,
+        discount_curve,
+        target_pv,
+        as_of,
+        compounding,
+        Z_SPREAD_BRACKET_LOW,
+        Z_SPREAD_BRACKET_HIGH,
+    )
+}
+
+/// Calculate tranche-specific Z-spread in basis points on an explicit finite
+/// annual decimal bracket `[bracket_low, bracket_high]` with no hidden widening.
+///
+/// # Arguments
+///
+/// * `cashflows` - Entitled dated cashflows for the tranche (`date >= as_of`).
+/// * `discount_curve` - Discount curve for PV calculation and native elapsed time `τ`.
+/// * `target_pv` - Positive dirty settlement target present value.
+/// * `as_of` - Settlement date; same-day cash carries unit spread multiplier.
+/// * `compounding` - Quote compounding of the spread.
+/// * `bracket_low` - Finite lower annual decimal spread bound.
+/// * `bracket_high` - Finite upper annual decimal spread bound (`> bracket_low`).
+///
+/// # Errors
+///
+/// Returns an error on invalid bracket, currency mismatch, non-positive target
+/// above immediate cash, negative exposed flows, missing positive exposure, or
+/// residual gate failure.
+pub fn calculate_tranche_z_spread_in_bracket(
+    cashflows: &[(Date, Money)],
+    discount_curve: &DiscountCurve,
+    target_pv: Money,
+    as_of: Date,
+    compounding: Compounding,
+    bracket_low: f64,
+    bracket_high: f64,
+) -> Result<f64> {
+    if !bracket_low.is_finite() || !bracket_high.is_finite() || bracket_low >= bracket_high {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Z-spread bracket [{bracket_low}, {bracket_high}] must be finite with low < high"
+        )));
+    }
     if !target_pv.amount().is_finite() || target_pv.amount() <= 0.0 {
         return Err(finstack_quant_core::Error::Validation(
             "Z-spread requires a finite positive dirty settlement target".into(),
@@ -268,30 +328,62 @@ pub fn calculate_tranche_z_spread(
     }
     if cashflows
         .iter()
-        .any(|(date, amount)| *date > as_of && amount.currency() != target_pv.currency())
+        .any(|(date, amount)| *date >= as_of && amount.currency() != target_pv.currency())
     {
         return Err(finstack_quant_core::Error::Validation(
             "Z-spread target and cashflows must share one currency".into(),
         ));
     }
     let cached_flows = discounted_flows(cashflows, discount_curve, as_of)?;
-    if cached_flows.is_empty() || cached_flows.iter().any(|&(_, _, amt)| amt < 0.0) {
+    let mut immediate_cash = 0.0_f64;
+    let mut has_positive_exposed = false;
+    for &(t, df, amt) in &cached_flows {
+        if !amt.is_finite() || !df.is_finite() || df <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "Z-spread requires finite cashflows and positive discount factors".into(),
+            ));
+        }
+        if t <= 0.0 {
+            immediate_cash += amt;
+        } else {
+            if amt < 0.0 {
+                return Err(finstack_quant_core::Error::Validation(
+                    "Z-spread requires nonnegative future exposed cashflows".into(),
+                ));
+            }
+            if amt > 0.0 {
+                has_positive_exposed = true;
+            }
+        }
+    }
+    if !has_positive_exposed {
         return Err(finstack_quant_core::Error::Validation(
-            "Z-spread requires non-empty nonnegative future cashflows".into(),
+            "Z-spread requires at least one positive exposed cashflow after settlement".into(),
         ));
+    }
+    if target_pv.amount() <= immediate_cash {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Z-spread dirty target ({}) must exceed immediate settlement cash ({immediate_cash})",
+            target_pv.amount()
+        )));
     }
 
     let objective = |z: f64| -> Result<f64> {
         let mut pv = finstack_quant_core::math::summation::NeumaierAccumulator::new();
         for &(t, df, amount) in &cached_flows {
-            pv.add(amount * compounding.spread_discount_factor(df, t, z)?)?;
+            let factor = if t <= 0.0 {
+                1.0
+            } else {
+                compounding.spread_discount_factor(df, t, z)?
+            };
+            pv.add(amount * factor)?;
         }
         Ok(pv.get_total()? - target_pv.amount())
     };
 
-    // Solve the native-currency price objective with a checked residual gate.
+    // Checked Brent within the explicit finite bracket — no hidden widening.
     let solver = BrentSolver::new(Z_SPREAD_SOLVER_TOLERANCE, 100)?;
-    let z_spread = solver.solve(objective, 0.0, -0.95, 10.0, Z_SPREAD_INITIAL_BRACKET, 40)?;
+    let z_spread = solver.solve_in_bracket(objective, bracket_low, bracket_high)?;
     let residual = objective(z_spread)?;
     let residual_tol = (target_pv.amount().abs() * 1e-6).max(1e-6);
     if !residual.is_finite() || residual.abs() > residual_tol {
@@ -310,6 +402,9 @@ fn spread_change(
     spread: f64,
     compounding: Compounding,
 ) -> Result<f64> {
+    if t <= 0.0 {
+        return Ok(0.0);
+    }
     let base = compounding.spread_discount_factor(df, t, spread)?;
     let wider = compounding.spread_discount_factor(df, t, spread + ONE_BASIS_POINT)?;
     Ok(amount * (wider - base))
@@ -457,8 +552,7 @@ pub(crate) fn calculate_tranche_spread_convexity(
 ///
 /// Returns an error if the deal fails validation, the tranche is missing or is
 /// fixed-rate, the price is not finite and positive, required
-/// discount/projection market data is unavailable, or the spread solve fails
-/// or exceeds the ±5000 bp bound.
+/// discount/projection market data is unavailable, or the spread solve fails.
 pub fn tranche_discount_margin(
     deal: &StructuredCredit,
     tranche_id: &str,
@@ -491,9 +585,10 @@ pub fn tranche_discount_margin(
     )?;
     let disc_curve_id = deal.discount_curve_id.as_str();
     let discount_curve = market.get_discount(disc_curve_id)?;
+    let entitled = quote.entitled_flows(deal, &cashflows.cashflows);
 
     let z_spread_bp = calculate_tranche_z_spread(
-        &cashflows.cashflows,
+        &entitled,
         discount_curve.as_ref(),
         target_pv,
         quote.settlement,
@@ -547,18 +642,22 @@ impl MetricCalculator for BucketedCs01Calculator {
         };
 
         let base_spread = cs01_anchor(context)?;
+        let quote = super::super::quote::SettlementQuote::from_context(context)?;
         let deal = crate::structured_credit::metrics::metric_deal(context)?;
-        let settlement = super::super::quote::settlement_date(deal, context.as_of)?;
         let disc = context
             .curves
             .get_discount(deal.discount_curve_id.as_str())?;
-        let cached = discounted_flows(context.require_cashflows()?, &disc, settlement)?;
+        let entitled = quote.entitled_flows(deal, context.require_cashflows()?);
+        let cached = discounted_flows(&entitled, &disc, quote.settlement)?;
 
-        // Assign each cashflow's z-spread CS01 contribution to its covering
-        // upper-bound tenor band.
+        // Assign each positive-time cashflow's z-spread CS01 contribution to
+        // its covering upper-bound tenor band.
         let buckets = STANDARD_BUCKETS_YEARS;
         let mut bucket_pnl = vec![0.0_f64; buckets.len()];
         for flow in cached {
+            if flow.0 <= 0.0 {
+                continue;
+            }
             let sens = spread_change(flow, base_spread, deal.quote_compounding)?;
             let idx = locate_cash_band(flow.0, &buckets);
             bucket_pnl[idx] += sens;
@@ -675,10 +774,33 @@ mod zspread_quote_tests {
     #[test]
     fn cs01_reprices_a_single_receipt_at_model_or_quoted_settlement_value() {
         // Closed-form USD change for a 1 bp quarterly shock to a single
-        // one-year receipt valued at 95 model or 90 quoted, evaluated offline
-        // as 100 / (1 + (z + s) / 4)^4.
+        // one-year receipt valued at 95 model (with explicit zero-Z opt-in) or
+        // 90 quoted, evaluated offline as 100 / (1 + (z + s) / 4)^4.
+        let mut zero_z_ctx = context_without_quote();
+        // Without a quote or explicit zero_z_spread_cs01 opt-in, CS01 rejects.
+        assert!(
+            crate::STRUCTURED_CREDIT
+                .metrics()
+                .compute(&[MetricId::Cs01], &mut zero_z_ctx)
+                .is_err()
+        );
+        let mut zero_z_deal = crate::structured_credit::metrics::metric_deal(&zero_z_ctx)
+            .expect("deal")
+            .clone();
+        zero_z_deal.zero_z_spread_cs01 = true;
+        let cashflows = zero_z_ctx.cashflows.take();
+        let discount_curve_id = zero_z_ctx.discount_curve_id.take();
+        let notional = zero_z_ctx.notional.take();
+        let tagged_cashflows = zero_z_ctx.tagged_cashflows.take();
+        let computed = std::mem::take(&mut zero_z_ctx.computed);
+        zero_z_ctx.set_instrument(Arc::new(zero_z_deal));
+        zero_z_ctx.cashflows = cashflows;
+        zero_z_ctx.discount_curve_id = discount_curve_id;
+        zero_z_ctx.notional = notional;
+        zero_z_ctx.tagged_cashflows = tagged_cashflows;
+        zero_z_ctx.computed = computed;
         for (mut context, quoted, expected) in [
-            (context_without_quote(), false, -0.009_378_377_489_215_28),
+            (zero_z_ctx, false, -0.009_378_377_489_215_28),
             (context_with_quote(90.0), true, -0.008_765_500_109_459_506),
         ] {
             crate::STRUCTURED_CREDIT

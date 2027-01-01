@@ -354,8 +354,14 @@ mod coverage_position_tests {
         // Jan 1–Apr 1 2024 ACT/360 coupons on USD 60m at 5% and 20m at 7%.
         assert_coupon(&result, "a_int", 758_333.333_333_333);
         assert_coupon(&result, "b_int", 353_888.888_888_889);
+        // Record 11 item 2: unfunded recipients emit explicit zero-paid rows.
         let distributions = result.distributions().expect("distributions");
-        assert!(!distributions.contains_key(&RecipientType::Tranche("C".into())));
+        assert_eq!(
+            distributions
+                .get(&RecipientType::Tranche("C".into()))
+                .copied(),
+            Some(Money::from((0_i64, Currency::USD)))
+        );
         let principal = result.principal_distributions().expect("principal");
         assert!(
             (principal[&RecipientType::Tranche("A".into())].amount() - 1_887_777.777_777_778).abs()
@@ -368,7 +374,7 @@ mod coverage_position_tests {
     #[test]
     fn ic_only_breach_diverts_interest_below_the_test() {
         let pool = pool_with(500_000_000.0);
-        let tranches = TrancheStructure::new(vec![
+        let tranches = TrancheStructure::from_balances(vec![
             tranche(
                 "CLASS_A",
                 0.0,
@@ -470,7 +476,12 @@ mod coverage_position_tests {
                 < 1e-6
         );
         let distributions = result.distributions().expect("distributions");
-        assert!(!distributions.contains_key(&RecipientType::Tranche("CLASS_B".into())));
+        assert_eq!(
+            distributions
+                .get(&RecipientType::Tranche("CLASS_B".into()))
+                .copied(),
+            Some(Money::from((0_i64, Currency::USD)))
+        );
     }
 
     /// Two tests at one position share the senior balances they de-lever, so
@@ -478,7 +489,7 @@ mod coverage_position_tests {
     #[test]
     fn coverage_cures_at_one_position_are_not_summed() {
         let pool = pool_with(118_000_000.0);
-        let tranches = TrancheStructure::new(vec![
+        let tranches = TrancheStructure::from_balances(vec![
             tranche(
                 "CLASS_A",
                 0.0,
@@ -734,12 +745,19 @@ mod coverage_position_tests {
         assert_coupon(&result, "class_b_int", 404_444.444_444_444);
         assert!((result.remaining_principal.amount() - 1_084_444.444_444_444).abs() < 1e-6);
         let principal = result.principal_distributions().expect("principal");
-        assert!(!principal.contains_key(&RecipientType::Tranche("CLASS_A".into())));
-        assert!(
-            !result
+        assert_eq!(
+            principal
+                .get(&RecipientType::Tranche("CLASS_A".into()))
+                .copied(),
+            Some(Money::from((0_i64, Currency::USD)))
+        );
+        assert_eq!(
+            result
                 .distributions()
                 .expect("distributions")
-                .contains_key(&RecipientType::Equity)
+                .get(&RecipientType::Equity)
+                .copied(),
+            Some(Money::from((0_i64, Currency::USD)))
         );
         assert!(
             result
@@ -1078,8 +1096,16 @@ mod water_fill_tests {
         assert!((io_dists[&key_a].amount() - 10_000.0).abs() < 1e-6);
         assert!((io_dists[&key_b].amount() - 5_000.0).abs() < 1e-6);
         assert_eq!(io_result.remaining_cash.amount(), 0.0);
-        assert!(!io_prins.contains_key(&key_a));
-        assert!(!io_prins.contains_key(&key_b));
+        // Record 11 item 2: `allocate_sequential` emits explicit zero-paid
+        // rows for remaining unfunded recipients rather than omitting them.
+        assert_eq!(
+            io_prins.get(&key_a).copied(),
+            Some(Money::from((0_i64, ccy)))
+        );
+        assert_eq!(
+            io_prins.get(&key_b).copied(),
+            Some(Money::from((0_i64, ccy)))
+        );
 
         // Period 2: partial principal paydown — A receives principal, B receives
         // zero principal, and only B carries deferred interest (A is absent).
@@ -1124,8 +1150,9 @@ mod water_fill_tests {
         assert!((p2_dists[&key_a].amount() - 110_000.0).abs() < 1e-6);
         assert!((p2_prins[&key_a].amount() - 100_000.0).abs() < 1e-6);
         assert!((p2_result.remaining_cash.amount() - 4_500.0).abs() < 1e-6);
-        assert!(
-            !p2_prins.contains_key(&key_b),
+        assert_eq!(
+            p2_prins.get(&key_b).copied(),
+            Some(Money::from((0_i64, ccy))),
             "mezzanine B receives zero principal while senior A is still outstanding"
         );
         // B receives its quarterly coupon (250k * 8% * 90/360 = 5,000) + 500 carried deferred interest.

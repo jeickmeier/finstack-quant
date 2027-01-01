@@ -235,6 +235,19 @@ pub(crate) fn execute_validated_waterfall_with_principal_breakdown(
     // tranche is retired. PO strips are NOT senior to all other classes: a PO
     // pays down at its own priority position like any other principal
     // tranche.
+    let mut pac_targets = vec![0.0_f64; n];
+    for (i, tranche) in tranches.iter().enumerate() {
+        if tranche.tranche_type == CmoTrancheType::Pac {
+            let schedule = tranche.pac_schedule.as_ref().ok_or_else(|| {
+                finstack_quant_core::Error::Validation(format!(
+                    "PAC tranche '{}' requires its original dated principal schedule",
+                    tranche.id
+                ))
+            })?;
+            pac_targets[i] =
+                schedule.claim_for_date(payment_date, tranche.current_face.amount())?;
+        }
+    }
     let mut group_start = 0;
     let mut group: Vec<usize> = Vec::with_capacity(n);
     while group_start < n && remaining_principal > 0.0 {
@@ -258,9 +271,9 @@ pub(crate) fn execute_validated_waterfall_with_principal_breakdown(
         for (i, amount) in allocate_principal_to_group(
             tranches,
             &group,
+            &pac_targets,
             remaining_principal,
             waterfall.pro_rata_same_priority,
-            payment_date,
         ) {
             remaining_principal -= amount;
             principal_allocations[i] = amount;
@@ -317,10 +330,10 @@ pub(crate) fn execute_validated_waterfall_with_principal_breakdown(
     // function of prepayment behavior (see function docs).
     let scheduled_attribution = attribute_scheduled_principal(
         tranches,
+        &pac_targets,
         &principal_allocations,
         scheduled_principal + accretion_directed,
         prepayment_principal,
-        payment_date,
     );
 
     let mut allocations = Vec::with_capacity(n);
@@ -370,9 +383,9 @@ pub(crate) fn execute_validated_waterfall_with_principal_breakdown(
 fn allocate_principal_to_group(
     tranches: &[CmoTranche],
     group: &[usize],
+    pac_targets: &[f64],
     available: f64,
     pro_rata: bool,
-    payment_date: Date,
 ) -> Vec<(usize, f64)> {
     let mut allocations = Vec::with_capacity(group.len());
     let mut remaining = available;
@@ -383,19 +396,12 @@ fn allocate_principal_to_group(
         .partition(|&&i| tranches[i].tranche_type == CmoTrancheType::Pac);
     let balance = |i: usize| tranches[i].current_face.amount();
 
-    // Each PAC claims its own dated target, capped by its live balance.
-    // If the group is short, targets share the shortfall proportionally.
-    // With no PAC in this group, ordinary pro-rata/sequential rules below
-    // apply unchanged even if a junior group contains a PAC.
+    // Each PAC claims `max(0, live_face − planned_ending_face)` (Record 18
+    // item 4), catching up missed principal and reducing the claim after early
+    // paydown. If the group is short, targets share the shortfall proportionally.
     let targets: Vec<_> = pac_tranches
         .iter()
-        .map(|&i| {
-            let target = tranches[i]
-                .pac_schedule
-                .as_ref()
-                .map_or(0.0, |schedule| schedule.get_payment(payment_date));
-            (i, balance(i).min(target).max(0.0))
-        })
+        .map(|&i| (i, balance(i).min(pac_targets[i]).max(0.0)))
         .collect();
     let requested: f64 = targets.iter().map(|(_, amount)| amount).sum();
     let scale = if requested > 0.0 {
@@ -480,24 +486,18 @@ fn allocate_principal_to_group(
 /// the distributed scheduled and prepayment principal.
 fn attribute_scheduled_principal(
     tranches: &[CmoTranche],
+    pac_targets: &[f64],
     principal_allocations: &[f64],
     scheduled_principal: f64,
     prepayment_principal: f64,
-    payment_date: Date,
 ) -> Vec<(f64, f64)> {
     let mut result = vec![(0.0_f64, 0.0_f64); tranches.len()];
     let is_pac = |i: usize| tranches[i].tranche_type == CmoTrancheType::Pac;
 
-    let claims: Vec<_> = tranches
-        .iter()
-        .enumerate()
-        .map(|(i, tranche)| {
+    let claims: Vec<_> = (0..tranches.len())
+        .map(|i| {
             if is_pac(i) {
-                tranche.pac_schedule.as_ref().map_or(0.0, |schedule| {
-                    schedule
-                        .get_payment(payment_date)
-                        .min(principal_allocations[i])
-                })
+                pac_targets[i].min(principal_allocations[i]).max(0.0)
             } else {
                 0.0
             }

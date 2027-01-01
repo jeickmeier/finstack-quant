@@ -14,7 +14,12 @@ impl MetricCalculator for DirtyPriceCalculator {
         let curve = context
             .curves
             .get_discount(deal.discount_curve_id.as_str())?;
-        quote::model_dirty(settlement, context.require_cashflows()?, &curve)
+        quote::model_dirty_with_cut(
+            settlement,
+            context.require_cashflows()?,
+            &curve,
+            deal.include_same_day_cashflows,
+        )
     }
 }
 

@@ -290,32 +290,32 @@ pub(super) fn apply_excess_spread(
         // reconcile the recorded net capture against the actual balance move.
         let spread_before = state.spread_account.amount();
 
-        let interest_avail = cash.interest.amount();
-        if interest_avail > debt_interest_due {
-            // Capture surplus interest into the account, up to the target.
-            let room = (es.target_balance.amount() - state.spread_account.amount()).max(0.0);
-            let capture = (interest_avail - debt_interest_due).min(room).max(0.0);
-            let capture_money = Money::from_model_value(capture, state.currency)?;
-            debug_assert!(
-                cash.interest.amount_decimal() >= capture_money.amount_decimal(),
-                "excess-spread capture {capture} overdrew waterfall interest {}",
-                cash.interest.amount()
-            );
+        let due_money = Money::from_model_value(debt_interest_due, state.currency)?;
+        if cash.interest.amount_decimal() > due_money.amount_decimal() {
+            // Capture surplus interest into the account, up to the target,
+            // using exact Decimal arithmetic so remaining interest never falls
+            // 1 ULP below `due_money`.
+            let surplus_dec = cash.interest.amount_decimal() - due_money.amount_decimal();
+            let room_dec = (es.target_balance.amount_decimal()
+                - state.spread_account.amount_decimal())
+            .max(rust_decimal::Decimal::ZERO);
+            let capture_money = Money::from_decimal(surplus_dec.min(room_dec), state.currency);
             state.spread_account = state.spread_account.checked_add(capture_money)?;
             cash.interest = cash.interest.checked_sub(capture_money)?;
             cash.total = cash.interest.checked_add(cash.principal)?;
-            spread_net_capture = capture;
+            spread_net_capture = capture_money.amount();
         } else {
-            // Draw from the account to cover the interest shortfall (bounded by
-            // the account balance, so the subtraction stays non-negative).
-            let draw = (debt_interest_due - interest_avail)
-                .min(state.spread_account.amount())
-                .max(0.0);
-            let draw_money = Money::from_model_value(draw, state.currency)?;
+            // Draw from the account to cover the interest shortfall using exact
+            // Decimal Money arithmetic so a fully funded draw leaves zero
+            // sub-microcent dust shortfall.
+            let shortfall_dec = (due_money.amount_decimal() - cash.interest.amount_decimal())
+                .max(rust_decimal::Decimal::ZERO);
+            let draw_dec = shortfall_dec.min(state.spread_account.amount_decimal());
+            let draw_money = Money::from_decimal(draw_dec, state.currency);
             state.spread_account = state.spread_account.checked_sub(draw_money)?;
             cash.interest = cash.interest.checked_add(draw_money)?;
             cash.total = cash.interest.checked_add(cash.principal)?;
-            spread_net_capture = -draw;
+            spread_net_capture = -draw_money.amount();
         }
 
         // Independent reconciliation: the account balance actually moved by
@@ -360,20 +360,25 @@ pub(super) fn apply_reserve(
         .as_ref()
         .and_then(|rules| rules.reserve.as_ref());
     let reserve_target = reserve_rules.map(|spec| {
-        spec.target.resolve(
-            state.pool_outstanding.amount() + state.principal_funding_account.amount(),
-            state.original_pool_balance.amount(),
-        )
+        let pool_base = if spec.include_funding_account_in_target {
+            state.pool_outstanding.amount() + state.principal_funding_account.amount()
+        } else {
+            state.pool_outstanding.amount()
+        };
+        spec.target
+            .resolve(pool_base, state.original_pool_balance.amount())
     });
     let mut reserve_net_capture = 0.0_f64;
     if let (Some(spec), Some(target)) = (reserve_rules, reserve_target) {
         let excess = state.reserve_balance.amount() - target;
-        if spec.release_excess && excess > WRITEDOWN_DE_MINIMIS {
+        if spec.release_excess && excess > 0.0 {
             let release = Money::from_model_value(excess, state.currency)?;
-            state.reserve_balance = state.reserve_balance.checked_sub(release)?;
-            cash.interest = cash.interest.checked_add(release)?;
-            cash.total = cash.interest.checked_add(cash.principal)?;
-            reserve_net_capture -= excess;
+            if release.amount_decimal() > rust_decimal::Decimal::ZERO {
+                state.reserve_balance = state.reserve_balance.checked_sub(release)?;
+                cash.interest = cash.interest.checked_add(release)?;
+                cash.total = cash.interest.checked_add(cash.principal)?;
+                reserve_net_capture -= release.amount();
+            }
         }
     }
 
@@ -431,11 +436,24 @@ pub(super) fn apply_funding_account(
     let mut funding_net_release = 0.0_f64;
     if let Some(spec) = spec {
         if is_accumulating {
-            let captured = pool_principal.amount().max(0.0);
+            let total_prin = pool_principal.amount().max(0.0);
+            let captured = match spec.max_deposit_per_period {
+                Some(cap) => total_prin.min(cap.amount().max(0.0)),
+                None => total_prin,
+            };
+            let overflow = (total_prin - captured).max(0.0);
             state.principal_funding_account = Money::from_model_value(
                 state.principal_funding_account.amount() + captured,
                 state.currency,
             )?;
+            if overflow > 0.0 {
+                let overflow_money = Money::from_model_value(overflow, state.currency)?;
+                if overflow_money.amount_decimal() > rust_decimal::Decimal::ZERO {
+                    cash.principal = cash.principal.checked_add(overflow_money)?;
+                    cash.total = cash.interest.checked_add(cash.principal)?;
+                    funding_net_release += overflow_money.amount();
+                }
+            }
         } else if (early_amortization || pay_date >= spec.bullet_date)
             && state.principal_funding_account.amount() > 0.0
         {

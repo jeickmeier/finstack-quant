@@ -23,7 +23,7 @@ use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
 
 /// Every key of `CreditModelConfig`, in declaration order.
-const CREDIT_KEYS: [&str; 9] = [
+const CREDIT_KEYS: [&str; 10] = [
     "prepayment_spec",
     "default_spec",
     "recovery_spec",
@@ -31,6 +31,7 @@ const CREDIT_KEYS: [&str; 9] = [
     "stochastic_default_spec",
     "stochastic_recovery_spec",
     "correlation_structure",
+    "factor_mean_reversion",
     "delinquency",
     "card",
 ];
@@ -51,6 +52,7 @@ fn full_credit_model() -> CreditModelConfig {
                 .expect("correlated recovery"),
         ),
         correlation_structure: Some(CorrelationStructure::flat(0.3).expect("correlation")),
+        factor_mean_reversion: Some(0.25),
         delinquency: Some(DelinquencyModel::new(
             vec![0.5, 0.5, 0.5],
             vec![0.2, 0.2, 0.2],

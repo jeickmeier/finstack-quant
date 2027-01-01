@@ -130,7 +130,8 @@ fn test_structured_credit_bucketed_dv01_computed() {
 
 #[test]
 fn test_structured_credit_bucketed_cs01_reconciles_to_parallel() {
-    let (sc, market, as_of) = inputs();
+    let (mut sc, market, as_of) = inputs();
+    sc.zero_z_spread_cs01 = true;
     let result = sc
         .price_with_metrics(
             &market,

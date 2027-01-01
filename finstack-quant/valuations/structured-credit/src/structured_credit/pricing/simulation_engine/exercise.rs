@@ -6,7 +6,7 @@
 //! each instrument's exercise windows. A decision redeems the instrument's
 //! remaining balance at the window price: the par portion is a prepayment,
 //! any premium above par is interest proceeds, and any discount below par is
-//! a realized loss.
+//! a separate redemption discount (not a credit default loss).
 
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
@@ -47,6 +47,40 @@ pub(super) struct RateView<'a> {
     pub(super) shift: f64,
 }
 
+/// Fixed coupon schedule for incentive exercise comparisons, supporting both
+/// constant and stepped fixed coupons.
+#[derive(Debug, Clone)]
+pub(super) enum FixedCouponSchedule {
+    /// Constant annual decimal coupon.
+    Constant(f64),
+    /// Initial coupon plus chronological `(effective_date, rate)` step-ups.
+    StepUp {
+        initial_rate: f64,
+        steps: Vec<(Date, f64)>,
+    },
+}
+
+impl FixedCouponSchedule {
+    /// Effective contractual coupon on `date`.
+    pub(super) fn rate_at(&self, date: Date) -> f64 {
+        match self {
+            Self::Constant(rate) => *rate,
+            Self::StepUp {
+                initial_rate,
+                steps,
+            } => {
+                let mut rate = *initial_rate;
+                for &(step_date, step_rate) in steps {
+                    if date >= step_date {
+                        rate = step_rate;
+                    }
+                }
+                rate
+            }
+        }
+    }
+}
+
 /// Per-instrument exercise configuration, resolved at preparation.
 #[derive(Debug, Clone)]
 pub(super) struct ExerciseTerms {
@@ -58,9 +92,9 @@ pub(super) struct ExerciseTerms {
     pub(super) call_policy: CallExercisePolicy,
     /// Effective put policy.
     pub(super) put_policy: PutExercisePolicy,
-    /// Fixed coupon (annual decimal) for the incentive rules; `None` for
-    /// floating instruments, which never exercise under them.
-    pub(super) fixed_coupon: Option<f64>,
+    /// Fixed coupon schedule (annual decimal) for the incentive rules; `None`
+    /// for floating instruments, which never exercise under them.
+    pub(super) fixed_coupon: Option<FixedCouponSchedule>,
     /// Contractual maturity, the end of the refinancing horizon.
     pub(super) maturity: Date,
     /// Period index the yield-to-worst rule redeems in, resolved at preparation.
@@ -78,8 +112,8 @@ impl ExerciseTerms {
     /// Decide whether the instrument is redeemed in period `k`.
     ///
     /// Evaluates open calls and puts in chronological order of their window
-    /// start dates (an earlier holder put executes ahead of a later issuer
-    /// call; same-date ties favor the issuer call).
+    /// start dates: an earlier holder put executes ahead of a later issuer
+    /// call, and same-date ties favor the holder put (Record 09 item 2).
     ///
     /// # Arguments
     ///
@@ -98,7 +132,7 @@ impl ExerciseTerms {
         let put = self.evaluate_put_with_window(prev_date, pay_date, rate_view)?;
         match (call, put) {
             (Some((call_start, call_red)), Some((put_start, put_red))) => {
-                if put_start < call_start {
+                if put_start <= call_start {
                     Ok(Some(put_red))
                 } else {
                     Ok(Some(call_red))
@@ -151,9 +185,10 @@ impl ExerciseTerms {
                 _ => None,
             }),
             CallExercisePolicy::RefinancingIncentive { threshold_bp } => {
-                let (Some(window), Some(coupon)) = (open(), self.fixed_coupon) else {
+                let (Some(window), Some(schedule)) = (open(), self.fixed_coupon.as_ref()) else {
                     return Ok(None);
                 };
+                let coupon = schedule.rate_at(pay_date);
                 let refinancing = self.market_rate(rate_view, pay_date, "refinancing-incentive")?;
                 if (coupon - refinancing) * BASIS_POINTS_PER_UNIT > *threshold_bp {
                     Ok(Some((
@@ -187,9 +222,10 @@ impl ExerciseTerms {
                 )
             })),
             PutExercisePolicy::ReinvestmentIncentive { threshold_bp } => {
-                let (Some(window), Some(coupon)) = (open(), self.fixed_coupon) else {
+                let (Some(window), Some(schedule)) = (open(), self.fixed_coupon.as_ref()) else {
                     return Ok(None);
                 };
+                let coupon = schedule.rate_at(pay_date);
                 let reinvestment =
                     self.market_rate(rate_view, pay_date, "reinvestment-incentive")?;
                 if (reinvestment - coupon) * BASIS_POINTS_PER_UNIT > *threshold_bp {
@@ -229,37 +265,54 @@ pub(super) fn par_forward_rate(curve: &dyn Discounting, start: Date, end: Date) 
     Ok((1.0 / df - 1.0) / tau)
 }
 
+/// Inputs for [`worst_call_period`].
+pub(super) struct WorstCallParams<'a> {
+    /// Settlement date of the hypothetical purchase.
+    pub(super) as_of: Date,
+    /// Quoted clean price as a percentage of par.
+    pub(super) price: f64,
+    /// Accrued interest in currency units at `as_of`.
+    pub(super) accrued: f64,
+    /// Outstanding par at `as_of`.
+    pub(super) opening_balance: f64,
+    /// Payment date of each legal period.
+    pub(super) period_dates: &'a [Date],
+    /// Contractual interest, fees and repayments per period.
+    pub(super) cash_by_period: &'a [f64],
+    /// Contractual outstanding after each period.
+    pub(super) balance_by_period: &'a [f64],
+    /// Call windows to test; each is tried at the first period whose
+    /// payment date is on or after the window start.
+    pub(super) calls: &'a [ExerciseWindow],
+}
+
 /// Yield-to-worst period: the exercise (or maturity) that minimises the
-/// holder's yield given `price` (percentage of par) paid at `as_of`.
+/// holder's yield given `price` (clean percentage of par) plus `accrued`
+/// paid at `as_of`.
 ///
-/// `flows_by_period` are the instrument's bucketed interest-and-fee and
-/// repayment cash per legal period (already net of nothing: contractual
-/// amounts); `balance_by_period` is the outstanding at the end of each period
-/// under the contractual schedule; `period_dates` are the payment dates.
-///
-/// # Arguments
-///
-/// * `as_of` - Settlement date of the hypothetical purchase.
-/// * `price` - Quoted clean price as a percentage of par.
-/// * `opening_balance` - Outstanding at `as_of`.
-/// * `period_dates` - Payment date of each legal period.
-/// * `cash_by_period` - Contractual interest, fees and repayments per period.
-/// * `balance_by_period` - Contractual outstanding after each period.
-/// * `calls` - Call windows to test; each is tried at the first period whose
-///   payment date is on or after the window start.
-pub(super) fn worst_call_period(
-    as_of: Date,
-    price: f64,
-    opening_balance: f64,
-    period_dates: &[Date],
-    cash_by_period: &[f64],
-    balance_by_period: &[f64],
-    calls: &[ExerciseWindow],
-) -> Result<Option<usize>> {
+/// Uses the dirty purchase price `-(price / 100 * opening_balance + accrued)`.
+/// Propagates XIRR solve failures rather than skipping candidates, and rejects
+/// exact ties among distinct candidate exits so the caller must elect a policy.
+pub(super) fn worst_call_period(params: WorstCallParams<'_>) -> Result<Option<usize>> {
+    let WorstCallParams {
+        as_of,
+        price,
+        accrued,
+        opening_balance,
+        period_dates,
+        cash_by_period,
+        balance_by_period,
+        calls,
+    } = params;
     if opening_balance <= 0.0 || period_dates.is_empty() {
         return Ok(None);
     }
-    let purchase = -price / 100.0 * opening_balance;
+    if !price.is_finite() || price <= 0.0 || !accrued.is_finite() || accrued < 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "yield-to-worst requires positive finite clean price and nonnegative accrued, got price={price}, accrued={accrued}"
+        )));
+    }
+    let purchase = -(price / 100.0 * opening_balance + accrued);
     let yield_to = |end_period: usize, redemption_pct: Option<f64>| -> Result<f64> {
         let mut flows: Vec<(Date, f64)> = Vec::with_capacity(end_period + 2);
         flows.push((as_of, purchase));
@@ -272,19 +325,21 @@ pub(super) fn worst_call_period(
                 pct / 100.0 * balance_by_period[end_period],
             ));
         }
-        finstack_quant_core::cashflow::xirr(&flows)
-    };
-    let last = period_dates.len() - 1;
-    let mut best: Option<(f64, Option<usize>)> = None;
-    let mut consider = |value: Result<f64>, period: Option<usize>| {
-        if let Ok(y) = value
-            && y.is_finite()
-            && best.is_none_or(|(b, _)| y < b)
-        {
-            best = Some((y, period));
+        let y = finstack_quant_core::cashflow::xirr(&flows)?;
+        if !y.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(
+                "yield-to-worst candidate produced non-finite XIRR".into(),
+            ));
         }
+        Ok(y)
     };
-    consider(yield_to(last, None), None);
+    const TIE_TOL: f64 = 1e-12;
+    let last = period_dates.len() - 1;
+    let mat_yield = yield_to(last, None)?;
+    let mut best_yield = mat_yield;
+    let mut best_period: Option<usize> = None;
+    let mut tied = false;
+
     for window in calls {
         let Some(k) = period_dates.iter().position(|d| *d >= window.start) else {
             continue;
@@ -293,9 +348,22 @@ pub(super) fn worst_call_period(
         if !window.open_in(prev, period_dates[k]) || balance_by_period[k] <= 0.0 {
             continue;
         }
-        consider(yield_to(k, Some(window.price_pct)), Some(k));
+        let y = yield_to(k, Some(window.price_pct))?;
+        if y < best_yield - TIE_TOL {
+            best_yield = y;
+            best_period = Some(k);
+            tied = false;
+        } else if (y - best_yield).abs() <= TIE_TOL && best_period != Some(k) {
+            tied = true;
+        }
     }
-    Ok(best.and_then(|(_, period)| period))
+    if tied {
+        return Err(finstack_quant_core::Error::Validation(
+            "yield-to-worst call candidates tied on minimum yield; select an explicit exercise policy"
+                .into(),
+        ));
+    }
+    Ok(best_period)
 }
 
 #[cfg(test)]
@@ -305,7 +373,7 @@ mod tests {
     use time::macros::date;
 
     #[test]
-    fn earlier_put_wins_over_later_call_and_tie_favors_call() {
+    fn earlier_put_wins_over_later_call_and_tie_favors_put() {
         let prev = date!(2025 - 01 - 01);
         let pay = date!(2025 - 04 - 01);
         let rate_view = RateView {
@@ -344,7 +412,7 @@ mod tests {
         };
         assert_eq!(
             tie.evaluate(0, prev, pay, rate_view).expect("eval"),
-            Some(Redemption { price_pct: 102.0 })
+            Some(Redemption { price_pct: 99.0 })
         );
     }
 

@@ -36,17 +36,26 @@ fn stochastic_revolver(
     spread_sensitivity: f64,
     credit: bool,
 ) -> RevolvingCredit {
-    let mc_config = credit.then(|| McConfig {
-        correlation_matrix: None,
-        credit_spread_process: CreditSpreadProcessSpec::MarketAnchored {
-            credit_curve_id: HAZARD_ID.into(),
-            kappa: 0.5,
-            implied_vol: 0.6,
-            tenor_years: None,
-        },
-        interest_rate_process: None,
-        util_credit_corr: Some(0.5),
-    });
+    let mc_config = if credit {
+        Some(McConfig {
+            correlation_matrix: None,
+            credit_spread_process: CreditSpreadProcessSpec::MarketAnchored {
+                credit_curve_id: HAZARD_ID.into(),
+                kappa: 0.5,
+                implied_vol: 0.6,
+                tenor_years: None,
+            },
+            interest_rate_process: None,
+            util_credit_corr: Some(0.5),
+        })
+    } else {
+        Some(McConfig {
+            correlation_matrix: None,
+            credit_spread_process: CreditSpreadProcessSpec::Constant(0.0),
+            interest_rate_process: None,
+            util_credit_corr: None,
+        })
+    };
     let mut builder = RevolvingCredit::builder()
         .id("RCF-STOCH".into())
         .commitment(usd(50_000_000.0))
@@ -89,7 +98,7 @@ fn stochastic_revolver(
 /// Fixed, floating and callable bonds, a deterministic revolver and a
 /// zero-volatility stochastic revolver, with every draw fundable.
 fn zero_volatility_deal(reserve: f64, theta: f64) -> StructuredCredit {
-    deal_with(DealSpec {
+    let mut deal = deal_with(DealSpec {
         collateral: InstrumentCollateral {
             bonds: vec![
                 Bond::example().expect("fixed bond"),
@@ -110,7 +119,10 @@ fn zero_volatility_deal(reserve: f64, theta: f64) -> StructuredCredit {
         senior: 11_700_000.0,
         senior_coupon: 0.05,
         equity: 1_300_000.0,
-    })
+    });
+    deal.credit_model.factor_mean_reversion = Some(0.0);
+    deal.stochastic_seed = Some(42);
+    deal
 }
 
 fn monte_carlo(num_paths: usize) -> StructuredCreditPricingMode {
@@ -228,7 +240,7 @@ fn unfunded_draws_are_recorded_per_path() {
     let err = deal
         .value(&market, CLOSING)
         .expect_err("the deterministic run must refuse an unfundable calendar");
-    assert!(err.to_string().contains("exceed the reserve"), "{err}");
+    assert!(err.to_string().contains("exceeds the reserve"), "{err}");
 
     let stochastic = deal
         .price_stochastic_with_mode(&market, CLOSING, monte_carlo(2), None)
@@ -272,6 +284,9 @@ fn spread_linked_deal(spread_sensitivity: f64) -> StructuredCredit {
         Some(CorrelationStructure::flat(0.30).expect("spread correlation"));
     deal.credit_model.stochastic_default_spec =
         Some(StochasticDefaultSpec::gaussian_copula(0.02, 0.3));
+    deal.credit_model.factor_mean_reversion = Some(0.0);
+    deal.stochastic_seed = Some(42);
+    deal.compute_draw_spread_attribution = true;
     deal
 }
 
@@ -350,11 +365,17 @@ fn spread_sensitivity_raises_draws_and_losses_on_stress_paths() {
     // channel this test is about — draws at the contractual margin on the
     // paths where the fair spread has widened cost the deal more (the cost is
     // negative when spreads widen, so "more" means more negative).
+    let linked_attr = linked
+        .draw_spread_attribution
+        .expect("draw spread attribution")
+        .amount();
+    let unlinked_attr = unlinked
+        .draw_spread_attribution
+        .expect("draw spread attribution")
+        .amount();
     assert!(
-        linked.draw_spread_attribution.amount() < unlinked.draw_spread_attribution.amount(),
-        "draw spread attribution: linked {} vs unlinked {}",
-        linked.draw_spread_attribution.amount(),
-        unlinked.draw_spread_attribution.amount()
+        linked_attr < unlinked_attr,
+        "draw spread attribution: linked {linked_attr} vs unlinked {unlinked_attr}"
     );
     assert!(
         tranche_npv(&linked, "A") < tranche_npv(&unlinked, "A"),
@@ -390,6 +411,8 @@ fn same_seed_is_bit_identical_across_thread_counts() {
         Some(CorrelationStructure::flat(0.30).expect("spread correlation"));
     deal.credit_model.stochastic_default_spec =
         Some(StochasticDefaultSpec::gaussian_copula(0.02, 0.3));
+    deal.credit_model.factor_mean_reversion = Some(0.0);
+    deal.stochastic_seed = Some(42);
     let market = market_with_curves(CLOSING)
         .insert(
             HazardCurve::flat(
@@ -467,8 +490,9 @@ fn oas_solves_on_instrument_collateral() {
         },
     )
     .expect("deterministic oas");
-    // Default OAS solver tolerance is 1e-7 in decimal spread units.
-    assert!((deterministic.oas - 0.020_161_626_833_070_66).abs() < 1e-7);
+    // Default OAS solver tolerance is 1e-12 in decimal spread units; Act/360
+    // curve day count is preserved for the quarterly spread (Rec 17/20).
+    assert!((deterministic.oas - 0.019_882_688_780_396_4).abs() < 1e-7);
     assert_eq!(deterministic.price_std_error, None);
 
     let stochastic = tranche_oas(
@@ -487,12 +511,14 @@ fn oas_solves_on_instrument_collateral() {
     )
     .expect("stochastic-rate oas");
     assert_eq!(stochastic.num_paths, 8);
-    assert!((stochastic.oas - 0.021_124_472_808_764_95).abs() < 1e-7);
-    // Price error in points per 100, allowing for the spread solve.
+    assert_eq!(stochastic.physical_paths, 16);
+    assert!(stochastic.antithetic);
+    assert!((stochastic.oas - 0.019_855_002_485_845_4).abs() < 1e-7);
+    // Price error in points per 100 across 8 antithetic estimator groups.
     let se = stochastic
         .price_std_error
         .expect("stochastic run reports standard error");
-    assert!((se - 0.738_185_996_749_82).abs() < 1e-6);
+    assert!((se - 0.012_353_553_703_397_3).abs() < 1e-6);
 }
 
 /// Currency is preserved on every reported money field.

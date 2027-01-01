@@ -156,6 +156,7 @@ fn window() -> ReinvestmentPeriod {
             forward_curve_id: None,
             reset_lag_days: None,
             all_in_floor_bp: None,
+            day_count: finstack_quant_core::dates::DayCount::Act360,
         }),
     }
 }
@@ -630,8 +631,9 @@ fn knobs() -> Vec<Knob> {
             },
         },
         Knob {
+            // Appraisal reduction caps servicer advances on delinquent loans (Rec 06).
             name: "pool.assets[0].special_servicing",
-            common: none,
+            common: advancing_without_recoveries,
             change: |d| {
                 d.pool.assets[0].special_servicing = Some(SpecialServicingSpec {
                     appraisal_reduction_pct: 40.0,
@@ -644,6 +646,8 @@ fn knobs() -> Vec<Knob> {
             change: |d| {
                 d.pool.assets[0].liquidation = Some(LiquidationSpec {
                     months_to_resolution: 12,
+                    resolution_date: None,
+                    anchor: Default::default(),
                     proceeds_pct: 55.0,
                     carry_cost_pct: 5.0,
                     reperformance_prob: 0.2,
@@ -764,12 +768,15 @@ fn knobs() -> Vec<Knob> {
             // The clean-up factor is current / ORIGINAL: doubling the stated
             // original balance halves the factor and moves the call.
             name: "pool.original_balance",
-            common: |d| d.cleanup_call_decimal = Some(0.6),
+            common: |d| {
+                d.cleanup_call_decimal = Some(0.6);
+                d.liquidation_price_pct = Some(100.0);
+            },
             change: |d| d.pool.original_balance = Some(usd(200_000_000.0)),
         },
         Knob {
             name: "cleanup_call_decimal",
-            common: none,
+            common: |d| d.liquidation_price_pct = Some(100.0),
             change: |d| d.cleanup_call_decimal = Some(0.6),
         },
         Knob {
@@ -940,12 +947,15 @@ fn knobs() -> Vec<Knob> {
         },
         Knob {
             name: "call_assumption",
-            common: none,
+            common: |d| d.liquidation_price_pct = Some(100.0),
             change: |d| d.call_assumption = Some(CallAssumption::new(ymd(2027, 1, 1), 100.0)),
         },
         Knob {
             name: "liquidation_price_pct",
-            common: |d| d.cleanup_call_decimal = Some(0.6),
+            common: |d| {
+                d.cleanup_call_decimal = Some(0.6);
+                d.liquidation_price_pct = Some(100.0);
+            },
             change: |d| d.liquidation_price_pct = Some(80.0),
         },
         // --- AssetPool ----------------------------------------------------

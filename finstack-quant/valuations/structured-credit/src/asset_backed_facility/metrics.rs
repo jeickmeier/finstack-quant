@@ -58,13 +58,11 @@ pub(crate) struct AbfBorrowingBaseCushionCalculator;
 impl MetricCalculator for AbfBorrowingBaseCushionCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let facility: &AssetBackedFacility = context.instrument_as()?;
-        let base = facility.borrowing_base()?.borrowing_base.amount();
-        if base <= 0.0 {
-            return Err(finstack_quant_core::Error::Validation(
-                "borrowing-base cushion needs a positive borrowing base".to_string(),
-            ));
-        }
-        Ok((base - facility.drawn.amount()) / base * 100.0)
+        facility.borrowing_base_cushion()?.ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "borrowing-base cushion is unavailable when the borrowing base is zero".to_string(),
+            )
+        })
     }
 }
 
@@ -76,13 +74,12 @@ pub(crate) struct AbfAdvanceRateUtilizationCalculator;
 impl MetricCalculator for AbfAdvanceRateUtilizationCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let facility: &AssetBackedFacility = context.instrument_as()?;
-        let base = facility.borrowing_base()?.borrowing_base.amount();
-        if base <= 0.0 {
-            return Err(finstack_quant_core::Error::Validation(
-                "advance-rate utilization needs a positive borrowing base".to_string(),
-            ));
-        }
-        Ok(facility.drawn.amount() / base)
+        facility.advance_rate_utilization()?.ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "advance-rate utilization is unavailable when the borrowing base is zero"
+                    .to_string(),
+            )
+        })
     }
 }
 
@@ -108,13 +105,24 @@ impl MetricCalculator for AbfResidualIrrCalculator {
         let facility: &AssetBackedFacility = context.instrument_as()?;
         let market = Arc::clone(&context.curves);
         let deal = facility.synthesized_deal()?;
-        deal.equity_metrics(&market, context.as_of, None)?
-            .irr
-            .ok_or_else(|| {
-                finstack_quant_core::Error::Validation(
-                    "residual IRR does not solve for this projection".to_string(),
-                )
-            })
+        let residual = deal.tranches.require(super::pricing::RESIDUAL_TRANCHE_ID)?;
+        if residual.current_balance.amount() <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "residual IRR requires positive retained residual capital".to_string(),
+            ));
+        }
+        deal.equity_metrics(
+            super::pricing::RESIDUAL_TRANCHE_ID,
+            &market,
+            context.as_of,
+            100.0,
+        )?
+        .irr
+        .ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "residual IRR does not solve for this projection".to_string(),
+            )
+        })
     }
 }
 

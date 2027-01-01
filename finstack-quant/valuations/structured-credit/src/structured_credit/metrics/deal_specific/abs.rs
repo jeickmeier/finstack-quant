@@ -128,40 +128,103 @@ impl finstack_quant_valuations_core::metrics::MetricCalculator for AbsChargeOffC
 
 /// Current senior credit enhancement as a percent of collateral value.
 /// Performing par, outstanding recovery claims and funded cash accounts support
-/// the current senior note balance; future excess-spread income is not capital.
+/// all co-ranked most-senior debt tranches; future excess-spread income is not
+/// capital.
 pub(crate) struct AbsCreditEnhancementCalculator;
+
+/// Compute credit enhancement `100 × (B − D) / B` for an expressly named debt
+/// group `tranche_ids` against the deal's eligible collateral carrying value.
+///
+/// # Arguments
+///
+/// * `deal` - Resolved structured-credit deal.
+/// * `tranche_ids` - Non-empty list of distinct tranche identifiers forming
+///   the covered debt group `D`.
+pub(crate) fn abs_credit_enhancement_for_group(
+    deal: &crate::structured_credit::StructuredCredit,
+    tranche_ids: &[&str],
+) -> finstack_quant_core::Result<f64> {
+    if tranche_ids.is_empty() {
+        return Err(finstack_quant_core::Error::Validation(
+            "abs_credit_enhancement requires at least one tranche in the debt group".to_string(),
+        ));
+    }
+    let pool = &deal.pool;
+    let mut collateral = pool
+        .performing_balance()?
+        .checked_add(pool.collection_account)?
+        .checked_add(pool.reserve_account)?
+        .checked_add(pool.excess_spread_account)?;
+    for asset in &pool.assets {
+        if asset.defaulted
+            && let Some(recovery) = asset.recovery_amount
+        {
+            collateral = collateral.checked_add(recovery)?;
+        }
+    }
+    if collateral.amount() <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(
+            "abs_credit_enhancement requires positive collateral value".to_string(),
+        ));
+    }
+    let mut seen = finstack_quant_core::FxHashSet::default();
+    let mut debt = finstack_quant_core::money::Money::zero(collateral.currency());
+    for id in tranche_ids {
+        if !seen.insert(*id) {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "duplicate tranche id '{id}' in abs_credit_enhancement debt group"
+            )));
+        }
+        let tranche = deal.tranches.require(id)?;
+        debt = debt.checked_add(tranche.current_balance)?;
+    }
+    Ok((collateral.amount() - debt.amount()) / collateral.amount() * DECIMAL_TO_PERCENT)
+}
 
 impl finstack_quant_valuations_core::metrics::MetricCalculator for AbsCreditEnhancementCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let abs =
             crate::structured_credit::metrics::metric_deal(context)?.resolved_for_pricing()?;
-        let pool = &abs.pool;
-        let mut collateral = pool
-            .performing_balance()?
-            .checked_add(pool.collection_account)?
-            .checked_add(pool.reserve_account)?
-            .checked_add(pool.excess_spread_account)?;
-        for asset in &pool.assets {
-            if asset.defaulted
-                && let Some(recovery) = asset.recovery_amount
-            {
-                collateral = collateral.checked_add(recovery)?;
-            }
-        }
-        let senior = abs
+        let min_priority = abs
             .tranches
             .tranches
             .iter()
-            .min_by_key(|tranche| tranche.payment_priority);
-        match senior {
-            Some(tranche) if collateral.amount() > 0.0 => Ok((collateral.amount()
-                - tranche.current_balance.amount())
-                / collateral.amount()
-                * DECIMAL_TO_PERCENT),
-            _ => Err(finstack_quant_core::Error::Validation(
-                "abs_credit_enhancement requires a senior tranche and positive collateral value"
-                    .to_string(),
-            )),
-        }
+            .filter(|tranche| tranche.seniority != TrancheSeniority::Equity)
+            .map(|tranche| tranche.payment_priority)
+            .min()
+            .or_else(|| {
+                abs.tranches
+                    .tranches
+                    .iter()
+                    .map(|tranche| tranche.payment_priority)
+                    .min()
+            })
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(
+                    "abs_credit_enhancement requires a senior tranche and positive collateral value"
+                        .to_string(),
+                )
+            })?;
+        let senior_ids: Vec<&str> = abs
+            .tranches
+            .tranches
+            .iter()
+            .filter(|tranche| {
+                tranche.seniority != TrancheSeniority::Equity
+                    && tranche.payment_priority == min_priority
+            })
+            .map(|tranche| tranche.id.as_str())
+            .collect();
+        let group: Vec<&str> = if senior_ids.is_empty() {
+            abs.tranches
+                .tranches
+                .iter()
+                .filter(|tranche| tranche.payment_priority == min_priority)
+                .map(|tranche| tranche.id.as_str())
+                .collect()
+        } else {
+            senior_ids
+        };
+        abs_credit_enhancement_for_group(&abs, &group)
     }
 }

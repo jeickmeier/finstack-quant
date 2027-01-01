@@ -55,6 +55,11 @@ pub struct CardPortfolioSpec {
     /// `investor_interest / (investor_interest + seller_interest)`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fixed_allocation_decimal: Option<f64>,
+    /// Optional restored frozen investor principal numerator for a seasoned
+    /// master trust already past its revolving period at the valuation cut
+    /// (Record 07 item 3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opening_frozen_investor_base: Option<Money>,
 }
 
 impl CardPortfolioSpec {
@@ -78,6 +83,7 @@ impl CardPortfolioSpec {
             charge_off_rate,
             seller_interest: None,
             fixed_allocation_decimal: None,
+            opening_frozen_investor_base: None,
         }
     }
 
@@ -118,8 +124,22 @@ impl CardPortfolioSpec {
         if investor <= 0.0 {
             return Ok(balances.to_vec());
         }
-        let trust = investor + seller;
-        let allocation = self.fixed_allocation_decimal.unwrap_or(investor / trust);
+        let frozen_investor = match self.opening_frozen_investor_base {
+            Some(base) if base.currency() != currency => {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "card opening_frozen_investor_base currency {} must match the pool currency {currency}",
+                    base.currency()
+                )));
+            }
+            Some(base) => base.amount().max(0.0),
+            None => investor,
+        };
+        let trust = frozen_investor + seller;
+        let allocation = self.fixed_allocation_decimal.unwrap_or(if trust > 0.0 {
+            frozen_investor / trust
+        } else {
+            1.0
+        });
         // Each line's share of the level trust receivables times the fixed allocation.
         Ok(balances
             .iter()
@@ -167,6 +187,13 @@ impl CardPortfolioSpec {
         {
             return Err(invalid(format!(
                 "card fixed_allocation_decimal ({pct}) must be a decimal in (0, 1]"
+            )));
+        }
+        if let Some(base) = self.opening_frozen_investor_base
+            && (!base.amount().is_finite() || base.amount() < 0.0)
+        {
+            return Err(invalid(format!(
+                "card opening_frozen_investor_base ({base}) must be finite and non-negative"
             )));
         }
         Ok(())

@@ -52,6 +52,7 @@ fn window(amortizing: &[&str], assumptions: Option<ReinvestmentAssumptions>) -> 
             forward_curve_id: None,
             reset_lag_days: None,
             all_in_floor_bp: None,
+            day_count: DayCount::Act360,
         })),
     }
 }
@@ -250,6 +251,7 @@ fn reinvestment_assumptions_change_the_replacement_collateral() {
                 forward_curve_id: None,
                 reset_lag_days: None,
                 all_in_floor_bp: None,
+                day_count: DayCount::Act360,
             }),
         )),
         0.0,
@@ -294,6 +296,7 @@ fn reinvestment_all_in_floor_is_quoted_in_basis_points() {
                 forward_curve_id: None,
                 reset_lag_days: None,
                 all_in_floor_bp,
+                day_count: DayCount::Act360,
             }),
         ))
     };
@@ -329,6 +332,7 @@ fn synthetic_purchases_mature_no_later_than_legal_final() {
                 forward_curve_id: None,
                 reset_lag_days: None,
                 all_in_floor_bp: None,
+                day_count: DayCount::Act360,
             }),
         )),
         0.0,
@@ -378,11 +382,10 @@ fn reinvest_action_routes_the_cure_into_the_window_budget() {
         }],
     );
     assert_held_flat(&reinvest["A"]);
-    // Offline quarterly projection at 5% CDR, 20% CPR and 40% immediate
-    // recovery. First-quarter recoveries stay in cash, so the second
-    // quarter opens on USD 98,725,854.49 of earning assets. OC collateral
-    // including cash is USD 98,480,766.07. PayDownSenior sweeps principal
-    // plus the USD 472,030.85 cure, Reinvest retains both.
+    // Offline 50-digit Decimal quarterly projection at 5% CDR, 20% CPR and 40%
+    // immediate recovery. PayDownSenior shrinks debt by x = (L*D - N)/L =
+    // 472,030.846497; Reinvest adds x = L*D - N = 519,233.931146 to collateral
+    // (Record 12 item 4), leaving USD 61,586.692451 for equity.
     let first = pay_down["A"].principal_flows[0];
     assert_eq!(first.0, d(2024, 7, 1));
     assert!((first.1.amount() - 6_773_307.252_523_503).abs() < 1e-6);
@@ -390,7 +393,7 @@ fn reinvest_action_routes_the_cure_into_the_window_budget() {
     for (book, expected) in [
         (&control, 580_820.623_597_689_8),
         (&pay_down, 108_789.777_101_122_66),
-        (&reinvest, 108_789.777_101_122_66),
+        (&reinvest, 61_586.692_451_465_95),
     ] {
         let second = book["E"].interest_flows[1];
         assert_eq!(second.0, d(2024, 7, 1));

@@ -167,6 +167,9 @@ pub(in super::super) struct PeriodBucket {
     pub(in super::super) draw: f64,
     /// Interest capitalized into the balance (no cash).
     pub(in super::super) pik: f64,
+    /// Chronological principal events inside the period: `(date, draw, repayment)`
+    /// for event-date funding verification (Record 08 item 6).
+    pub(in super::super) dated_principal_events: Vec<(Date, f64, f64)>,
 }
 
 impl PeriodBucket {

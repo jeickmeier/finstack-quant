@@ -510,9 +510,9 @@ mod tests {
             .expect_err("unfunded draw");
         let msg = err.to_string();
         assert!(
-            msg.contains("exceed the reserve")
-                && msg.contains("2024-07-01")
-                && msg.contains("6000000.00"),
+            msg.contains("exceeds the reserve")
+                && msg.contains("2024-05-01")
+                && msg.contains("9000000.00"),
             "{msg}"
         );
     }

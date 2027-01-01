@@ -40,3 +40,4 @@ pub mod stochastic_pricing_tests;
 pub mod target_oc_tests;
 pub mod trigger_consistency_tests;
 pub mod utils_tests;
+pub mod wave7_closures;

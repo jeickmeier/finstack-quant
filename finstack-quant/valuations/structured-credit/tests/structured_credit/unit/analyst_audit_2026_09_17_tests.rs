@@ -140,6 +140,7 @@ fn p1_deal_call_proceeds_include_final_stub_collateral_interest() {
         0.0,
     );
     deal.call_assumption = Some(CallAssumption::new(d(2026, 1, 1), 100.0));
+    deal.liquidation_price_pct = Some(100.0);
 
     let results = deal
         .run_simulation(&market(close), close)
@@ -270,6 +271,7 @@ fn p2b_cleanup_call_factor_uses_original_pool_balance() {
         0.0,
     );
     deal.cleanup_call_decimal = Some(0.10);
+    deal.liquidation_price_pct = Some(100.0);
     let results = deal
         .run_simulation(&market(close), close)
         .map(|run| run.tranches)
@@ -357,7 +359,7 @@ fn p5_oc_cure_is_sized_for_an_interest_funded_paydown() {
         legal,
         DayCount::Act360,
     ));
-    let tranches = TrancheStructure::new(vec![
+    let tranches = TrancheStructure::from_balances(vec![
         tranche(
             "A",
             23.08,
@@ -631,7 +633,7 @@ fn p8_stochastic_price_uses_the_same_face_as_deterministic() {
         DayCount::Act360,
     ));
     // Notes total 60M against a 100M pool: prices are quoted on the notes.
-    let tranches = TrancheStructure::new(vec![
+    let tranches = TrancheStructure::from_balances(vec![
         tranche(
             "EQ",
             0.0,
@@ -652,7 +654,7 @@ fn p8_stochastic_price_uses_the_same_face_as_deterministic() {
         ),
     ])
     .expect("structure");
-    let deal = quiet(
+    let mut deal = quiet(
         StructuredCredit::new_standard(
             finstack_quant_valuations_structured_credit::structured_credit::DealType::Abs,
             finstack_quant_valuations_structured_credit::structured_credit::StandardDealParams {
@@ -668,6 +670,8 @@ fn p8_stochastic_price_uses_the_same_face_as_deterministic() {
         .expect("valid structured-credit dates"),
         0.0,
     );
+    deal.stochastic_seed = Some(42);
+    deal.credit_model.factor_mean_reversion = Some(0.0);
     let mkt = market(close);
     let det = deal
         .price_with_metrics(
@@ -731,6 +735,7 @@ fn card_accumulation_uses_a_fixed_investor_allocation() {
                 forward_curve_id: None,
                 reset_lag_days: None,
                 all_in_floor_bp: None,
+                day_count: finstack_quant_core::dates::DayCount::Act360,
             },
         ),
     });
@@ -777,6 +782,7 @@ fn card_accumulation_uses_a_fixed_investor_allocation() {
         controlled_accumulation: Some(ControlledAccumulationSpec {
             start: revolving_end,
             bullet_date,
+            max_deposit_per_period: None,
         }),
         ..Default::default()
     });
@@ -926,6 +932,8 @@ fn deal_call_values_unresolved_npl_rows_at_net_proceeds() {
         PoolAsset::fixed_rate_bond("N", usd(100_000_000.0), 0.06, legal, DayCount::Thirty360);
     npl.liquidation = Some(LiquidationSpec {
         months_to_resolution: 36,
+        resolution_date: None,
+        anchor: Default::default(),
         proceeds_pct: 55.0,
         carry_cost_pct: 5.0,
         reperformance_prob: 0.0,
@@ -970,6 +978,7 @@ fn deal_call_values_unresolved_npl_rows_at_net_proceeds() {
         0.0,
     );
     deal.call_assumption = Some(CallAssumption::new(d(2026, 1, 1), 100.0));
+    deal.liquidation_price_pct = Some(100.0);
     let results = deal
         .run_simulation(&market(close), close)
         .map(|run| run.tranches)
@@ -1001,7 +1010,7 @@ fn cleanup_call_feasibility_counts_the_stub_collections() {
         DayCount::Act360,
     ));
     pool.cumulative_prepayments = usd(92_000_000.0);
-    let tranches = TrancheStructure::new(vec![
+    let tranches = TrancheStructure::from_balances(vec![
         tranche(
             "A",
             0.0,
@@ -1039,6 +1048,7 @@ fn cleanup_call_feasibility_counts_the_stub_collections() {
         0.0,
     );
     deal.cleanup_call_decimal = Some(0.10);
+    deal.liquidation_price_pct = Some(100.0);
     let results = deal
         .run_simulation(&market(close), close)
         .map(|run| run.tranches)
@@ -1201,7 +1211,8 @@ fn tranche_dv01_is_per_tranche_and_sums_to_the_deal() {
 
 #[test]
 fn note_cs01_keys_carry_the_derived_note_id_unescaped() {
-    let deal = two_tranche_clo();
+    let mut deal = two_tranche_clo();
+    deal.zero_z_spread_cs01 = true;
     let close = deal.closing_date;
     let mkt = market(close);
     let note = StructuredCreditTranche::from_deal(deal, "A").expect("A");
@@ -1228,7 +1239,8 @@ fn note_cs01_keys_carry_the_derived_note_id_unescaped() {
 
 #[test]
 fn unquoted_cs01_is_signed_and_reconciles_across_notes_and_tenors() {
-    let deal = two_tranche_clo();
+    let mut deal = two_tranche_clo();
+    deal.zero_z_spread_cs01 = true;
     let close = deal.closing_date;
     let mkt = market(close);
     // The same offline ledger with a +1 bp quarterly spread change,
@@ -1355,6 +1367,7 @@ fn tranche_cs01_uses_the_explicit_note_quote_in_summary_and_registry() {
 #[test]
 fn standalone_note_uses_collateral_for_pool_metrics_and_own_cashflows_for_risk() {
     let mut deal = two_tranche_clo();
+    deal.zero_z_spread_cs01 = true;
     deal.pool.rating_factor_table = Some(crate::structured_credit::rating_factors());
     deal.pool.assets[0].rating = Some(CreditRating::B);
     deal.pool.assets[0].spread_bp = Some(325.0);
@@ -1391,13 +1404,14 @@ fn standalone_note_uses_collateral_for_pool_metrics_and_own_cashflows_for_risk()
     // Independent USD 90M bullet ledger. Quarterly coupons accrue at
     // 5% Act/360 on contractual dates. QuantLib NYSE following payments
     // after May 15 settle against a flat 5% Act/365F continuous curve.
-    // Risk references use +1 bp for CS01, on the quarterly spread, and for
-    // modified duration, and ±10 bp for convexity. The tolerances cover finite-difference roundoff.
+    // CS01 uses +1 bp on the quarterly spread; DurationMac, DurationMod, and
+    // Convexity are exact frozen-strip nominal periodic yield moments at the
+    // solved quarterly Act/360 YTM (Rec 21).
     for (metric, expected, tolerance) in [
         (MetricId::Cs01, -43_979.861_258_189_405, 1e-6),
-        (MetricId::DurationMac, 4.911_083_376_838_629, 1e-9),
-        (MetricId::DurationMod, 4.909_764_426_006_546_5, 1e-9),
-        (MetricId::Convexity, 26.383_922_726_197_24, 1e-7),
+        (MetricId::DurationMac, 4.979_292_868_183_609_6, 1e-9),
+        (MetricId::DurationMod, 4.918_281_198_114_069, 1e-9),
+        (MetricId::Convexity, 27.675_754_281_777_38, 1e-7),
     ] {
         let actual = result.get_measures()[&metric];
         assert!(

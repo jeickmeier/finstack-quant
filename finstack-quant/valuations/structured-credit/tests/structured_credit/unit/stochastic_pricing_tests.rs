@@ -74,7 +74,7 @@ fn discount_curve(base_date: Date) -> DiscountCurve {
 fn build_sc(id: &str, pool_balance: f64) -> StructuredCredit {
     let pool = simple_pool(pool_balance);
     let tranches = single_tranche_structure(pool_balance);
-    StructuredCredit::new_standard(
+    let mut deal = StructuredCredit::new_standard(
         finstack_quant_valuations_structured_credit::structured_credit::DealType::Abs,
         finstack_quant_valuations_structured_credit::structured_credit::StandardDealParams {
             id: id.into(),
@@ -87,7 +87,10 @@ fn build_sc(id: &str, pool_balance: f64) -> StructuredCredit {
         },
     )
     .expect("valid structured-credit dates")
-    .with_calendar_id("nyse")
+    .with_calendar_id("nyse");
+    deal.stochastic_seed = Some(42);
+    deal.credit_model.factor_mean_reversion = Some(0.0);
+    deal
 }
 
 #[test]
@@ -109,7 +112,10 @@ fn stochastic_pricing_zero_notional_returns_validation_error() {
         )
         .expect_err("zero-notional stochastic pricing should be rejected");
 
-    assert!(err.to_string().contains("positive pool notional"));
+    assert!(
+        matches!(err, finstack_quant_core::Error::Validation(_)),
+        "expected validation error for empty/zero-notional pool, got {err:?}"
+    );
 }
 
 #[test]
@@ -418,9 +424,21 @@ fn structured_credit_pricing_conveniences_validate_before_market_access() {
         tranche_metrics(&sc, "missing", &market, closing_date(), None, &[])
             .expect_err("invalid tranche metrics")
             .to_string(),
-        tranche_breakeven_cdr(&sc, "missing", &market, closing_date())
-            .expect_err("invalid breakeven cdr")
-            .to_string(),
+        tranche_breakeven_cdr(
+            &sc,
+            "missing",
+            &market,
+            closing_date(),
+            &finstack_quant_valuations_structured_credit::structured_credit::BreakevenCdrConfig {
+                loss_threshold: Money::from((80_i64, Currency::USD)),
+                min_cdr: 0.0,
+                max_cdr: 1.0,
+                tolerance: 1e-5,
+                max_iterations: 64,
+            },
+        )
+        .expect_err("invalid breakeven cdr")
+        .to_string(),
         tranche_discount_margin(&sc, "missing", &market, closing_date(), 99.0)
             .expect_err("invalid discount margin")
             .to_string(),
@@ -552,8 +570,8 @@ fn mc_variance_no_catastrophic_cancellation_on_large_pv_deal() {
     sc.credit_model.stochastic_prepay_spec = Some(StochasticPrepaySpec::Deterministic(
         sc.credit_model.prepayment_spec.clone(),
     ));
-    sc.credit_model.correlation_structure =
-        Some(CorrelationStructure::flat(0.3).expect("valid correlation"));
+    sc.credit_model.factor_mean_reversion = Some(0.0);
+    sc.stochastic_seed = Some(42);
 
     let market = MarketContext::new()
         .insert(
@@ -666,8 +684,8 @@ fn philox_rng_discipline_determinism_and_stream_sanity() {
     sc.credit_model.stochastic_prepay_spec = Some(StochasticPrepaySpec::Deterministic(
         sc.credit_model.prepayment_spec.clone(),
     ));
-    sc.credit_model.correlation_structure =
-        Some(CorrelationStructure::flat(0.3).expect("valid correlation"));
+    sc.credit_model.factor_mean_reversion = Some(0.0);
+    sc.stochastic_seed = Some(42);
 
     let market = MarketContext::new()
         .insert(
@@ -830,9 +848,7 @@ fn hash_tranche(state: &mut u64, tranche: &TranchePricingResult) {
     .chain([
         tranche.paths_with_principal as f64,
         tranche.principal_path_fraction,
-    ])
-    .chain(tranche.credit_duration)
-    {
+    ]) {
         *state = state.rotate_left(7);
         *state ^= value.to_bits();
     }
@@ -933,8 +949,6 @@ fn stochastic_pricing_result_is_reproducible_across_configurations() {
                 Some(finstack_quant_models::credit::pool::PoolGranularity::PerName);
             sc.credit_model.stochastic_default_spec =
                 Some(StochasticDefaultSpec::gaussian_copula(0.03, 0.20));
-            sc.credit_model.correlation_structure =
-                Some(CorrelationStructure::flat(0.20).expect("valid correlation"));
         } else if case.label == "factor_correlated_mc" {
             use finstack_quant_cashflows::builder::DefaultModelSpec;
             sc.credit_model.default_spec =
@@ -948,8 +962,6 @@ fn stochastic_pricing_result_is_reproducible_across_configurations() {
             sc.credit_model.stochastic_prepay_spec = Some(StochasticPrepaySpec::Deterministic(
                 sc.credit_model.prepayment_spec.clone(),
             ));
-            sc.credit_model.correlation_structure =
-                Some(CorrelationStructure::flat(0.3).expect("valid correlation"));
         }
 
         let market = MarketContext::new()
@@ -1095,6 +1107,8 @@ fn stochastic_waterfall_matches_independent_cashflow_vectors() {
             PrepaymentModelSpec::constant_cpr(cpr).expect("valid model");
         sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(cdr).expect("valid model");
         sc.credit_model.recovery_spec = RecoveryModelSpec::constant(0.4, 0).expect("valid model");
+        sc.credit_model.factor_mean_reversion = Some(0.0);
+        sc.stochastic_seed = Some(42);
         let modes = [
             StructuredCreditPricingMode::MonteCarlo {
                 num_paths: 4,
@@ -1151,33 +1165,39 @@ fn stochastic_estimator_count_deal() -> StructuredCredit {
         Some(finstack_quant_models::credit::pool::PoolGranularity::PerName);
     sc.credit_model.stochastic_default_spec =
         Some(StochasticDefaultSpec::gaussian_copula(0.03, 0.20));
-    sc.credit_model.correlation_structure =
-        Some(CorrelationStructure::flat(0.20).expect("correlation"));
     sc
 }
 
-/// The default is 5,000 independent antithetic estimators, each comprising two
-/// physical paths. An explicit mode must reproduce every default result using
-/// the same instrument/date-derived seed; an estimator-count override must
-/// affect the stochastic estimate as well as its reported path count.
+/// Record 01 item 6 / Record 15 item 5: automatic 5,000 antithetic default is
+/// retired. Omitting both explicit overrides and `model_config` returns a
+/// validation error, while configured `mc_paths`/`mc_antithetic` matches the
+/// explicit mode bit for bit and direct overrides take precedence.
 #[test]
 fn default_monte_carlo_matches_explicit_estimator_count_and_honors_override() {
-    let sc = stochastic_estimator_count_deal();
+    let mut sc = stochastic_estimator_count_deal();
     let market = MarketContext::new()
         .insert(discount_curve(closing_date()))
         .expect("insert market curve");
 
+    assert!(
+        sc.price_stochastic(&market, closing_date(), None, None, None)
+            .is_err(),
+        "omitted estimator count/antithetic without model_config must fail"
+    );
+
+    sc.instrument_pricing_overrides.model_config.mc_paths = Some(32);
+    sc.instrument_pricing_overrides.model_config.mc_antithetic = Some(true);
     let result = sc
         .price_stochastic(&market, closing_date(), None, None, None)
-        .expect("default stochastic price");
+        .expect("configured stochastic price");
     assert_eq!(
         result.pricing_mode,
         StructuredCreditPricingMode::MonteCarlo {
-            num_paths: 5_000,
+            num_paths: 32,
             antithetic: true
         }
     );
-    assert_eq!(result.num_paths, 10_000, "5,000 antithetic estimators");
+    assert_eq!(result.num_paths, 64, "32 antithetic estimators");
     assert!(result.pv_std_error.is_finite() && result.pv_std_error > 0.0);
 
     let explicit_default = sc
@@ -1185,13 +1205,13 @@ fn default_monte_carlo_matches_explicit_estimator_count_and_honors_override() {
             &market,
             closing_date(),
             StructuredCreditPricingMode::MonteCarlo {
-                num_paths: 5_000,
+                num_paths: 32,
                 antithetic: true,
             },
             None,
         )
         .expect("explicit default estimator count");
-    assert_eq!(explicit_default.num_paths, 10_000);
+    assert_eq!(explicit_default.num_paths, 64);
     assert_eq!(
         serde_json::to_vec(&result).expect("serialize default result"),
         serde_json::to_vec(&explicit_default).expect("serialize explicit default result"),

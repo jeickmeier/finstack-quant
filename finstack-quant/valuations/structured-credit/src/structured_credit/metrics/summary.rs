@@ -28,7 +28,6 @@ use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::lifecycle::ValidatedPricingLifecycle;
 use finstack_quant_valuations_core::metrics::{MetricContext, MetricId};
-use finstack_quant_valuations_core::results::structured_credit::TrancheSeniority;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -85,13 +84,16 @@ pub struct TrancheMetrics {
     /// `spread_duration`.
     pub spread_convexity: f64,
     /// Effective (rate) duration (years): the tranche is re-projected with
-    /// every rate curve in the market (discount and forward) bumped ±1 bp in
-    /// parallel and the dirty settlement values differenced, so a floater's
-    /// coupon resets move with the curve and its duration is short, while a
-    /// fixed-coupon note's equals its modified duration.
-    pub effective_duration: f64,
-    /// Effective convexity (years²) from the same ±1 bp re-projection.
-    pub effective_convexity: f64,
+    /// active discount and forward curves from `deal.market_dependencies()`
+    /// bumped by the configured up/down widths and differenced via the
+    /// base-centered three-point stencil. `None` when base dirty value is not
+    /// positive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effective_duration: Option<f64>,
+    /// Effective convexity (years²) from the same re-projection stencil; `None`
+    /// when base dirty value is not positive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effective_convexity: Option<f64>,
     /// Price the yield, z-spread and CS01 were solved against (% of current
     /// balance) — the supplied market price, else the deal's quote override,
     /// else the model price. Unavailable when no solve was performed.
@@ -166,11 +168,11 @@ impl TrancheMetrics {
                 ),
                 TableColumn::new(
                     "effective_duration",
-                    TableColumnData::Float64(vec![self.effective_duration]),
+                    TableColumnData::NullableFloat64(vec![self.effective_duration]),
                 ),
                 TableColumn::new(
                     "effective_convexity",
-                    TableColumnData::Float64(vec![self.effective_convexity]),
+                    TableColumnData::NullableFloat64(vec![self.effective_convexity]),
                 ),
                 TableColumn::new(
                     "target_price_pct",
@@ -195,9 +197,21 @@ impl TrancheMetrics {
     }
 }
 
-/// Every discount and forward curve in `market` bumped `bp` basis points in
-/// parallel (hazard, price, vol and other curves untouched).
-fn bump_rate_curves(market: &MarketContext, bp: f64) -> Result<MarketContext> {
+/// Bump only the active discount and forward curves referenced by
+/// `deal.market_dependencies()` in parallel by `bp` basis points.
+fn bump_active_rate_curves(
+    deal: &StructuredCredit,
+    market: &MarketContext,
+    bp: f64,
+) -> Result<MarketContext> {
+    let deps = deal.market_dependencies()?;
+    let active_ids: std::collections::HashSet<&str> = deps
+        .curves
+        .discount_curves
+        .iter()
+        .chain(deps.curves.forward_curves.iter())
+        .map(|id| id.as_str())
+        .collect();
     let spec = BumpSpec {
         mode: BumpMode::Additive,
         units: BumpUnits::RateBp,
@@ -206,6 +220,7 @@ fn bump_rate_curves(market: &MarketContext, bp: f64) -> Result<MarketContext> {
     };
     let bumps: Vec<MarketBump> = market
         .iter_curves()
+        .filter(|(id, _)| active_ids.contains(id.as_str()))
         .filter_map(|(id, storage)| match storage {
             CurveStorage::Discount(_) => {
                 Some(MarketDataTarget::DiscountCurve(id.clone()).into_bump(spec))
@@ -219,10 +234,59 @@ fn bump_rate_curves(market: &MarketContext, bp: f64) -> Result<MarketContext> {
     market.bump(bumps)
 }
 
+/// Base-centered three-point stencil for effective duration (years), unscaled
+/// effective convexity (years²), and signed DV01 (currency per bp) supporting
+/// equal or unequal positive up/down widths `down_bp` and `up_bp` (Record 21
+/// item 2).
+///
+/// # Arguments
+///
+/// * `pv_down` - Dirty present value under a `-down_bp` parallel rate shock.
+/// * `pv_base` - Unbumped dirty present value (must be strictly positive).
+/// * `pv_up` - Dirty present value under a `+up_bp` parallel rate shock.
+/// * `down_bp` - Positive downward rate shock magnitude in basis points.
+/// * `up_bp` - Positive upward rate shock magnitude in basis points.
+///
+/// # Returns
+///
+/// `(dv01, effective_duration, effective_convexity)`.
+///
+/// # Errors
+///
+/// Returns `Error::Validation` when `pv_base <= 0.0`, any PV is non-finite, or
+/// either bump width is not finite and positive.
+pub fn effective_rate_sensitivities_stencil(
+    pv_down: f64,
+    pv_base: f64,
+    pv_up: f64,
+    down_bp: f64,
+    up_bp: f64,
+) -> Result<(f64, f64, f64)> {
+    if !pv_base.is_finite() || pv_base <= 0.0 || !pv_down.is_finite() || !pv_up.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(
+            "effective rate sensitivities require finite PVs and strictly positive base PV".into(),
+        ));
+    }
+    if !down_bp.is_finite() || down_bp <= 0.0 || !up_bp.is_finite() || up_bp <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(
+            "effective rate sensitivities require finite positive up/down bump widths".into(),
+        ));
+    }
+    let h_d = down_bp * ONE_BASIS_POINT;
+    let h_u = up_bp * ONE_BASIS_POINT;
+    let denom = h_u * h_d * (h_u + h_d);
+    let dp_dr = (h_d * h_d * (pv_up - pv_base) + h_u * h_u * (pv_base - pv_down)) / denom;
+    let d2p_dr2 = 2.0 * (h_d * (pv_up - pv_base) + h_u * (pv_down - pv_base)) / denom;
+    let dv01 = (pv_up - pv_down) / (down_bp + up_bp);
+    let duration = -dp_dr / pv_base;
+    let convexity = d2p_dr2 / pv_base;
+    Ok((dv01, duration, convexity))
+}
+
 /// Effective duration and convexity of one tranche: its cashflows are
-/// re-projected with every rate curve bumped ±1 bp and the dirty settlement
-/// values (`quote`'s settlement and accrued) differenced against
-/// `base_dirty`. Both are `0.0` when the base value is not positive.
+/// re-projected with active discount and forward curves bumped by
+/// `(-down_bp, +up_bp)` and differenced via [`effective_rate_sensitivities_stencil`].
+/// Returns `(None, None)` when `base_dirty <= 0.0`.
 fn effective_rate_sensitivities(
     deal: &StructuredCredit,
     tranche_id: &str,
@@ -230,54 +294,75 @@ fn effective_rate_sensitivities(
     as_of: Date,
     quote: &super::quote::SettlementQuote,
     base_dirty: f64,
-) -> Result<(f64, f64)> {
-    if base_dirty <= 0.0 {
-        return Ok((0.0, 0.0));
+) -> Result<(Option<f64>, Option<f64>)> {
+    if !base_dirty.is_finite() || base_dirty <= 0.0 {
+        return Ok((None, None));
     }
+    let bump_bp = deal
+        .metric_pricing_overrides
+        .bump_config
+        .rate_bump_bp
+        .unwrap_or(1.0);
     let dirty_under = |bp: f64| -> Result<f64> {
-        let bumped = bump_rate_curves(market, bp)?;
+        let bumped = bump_active_rate_curves(deal, market, bp)?;
         let flows = (deal).tranche_cashflows(tranche_id, &bumped, as_of)?;
         let disc = bumped.get_discount(deal.discount_curve_id.as_str())?;
-        quote.model_dirty(&flows.cashflows, disc.as_ref())
+        quote.model_dirty_for_deal(deal, &flows.cashflows, disc.as_ref())
     };
-    let up = dirty_under(1.0)?;
-    let down = dirty_under(-1.0)?;
-    let duration = (down - up) / (2.0 * base_dirty * ONE_BASIS_POINT);
-    let convexity =
-        (up + down - 2.0 * base_dirty) / (base_dirty * ONE_BASIS_POINT * ONE_BASIS_POINT);
-    Ok((duration, convexity))
+    let up = dirty_under(bump_bp)?;
+    let down = dirty_under(-bump_bp)?;
+    let (_, duration, convexity) =
+        effective_rate_sensitivities_stencil(down, base_dirty, up, bump_bp, bump_bp)?;
+    Ok((Some(duration), Some(convexity)))
 }
 
-/// One class's cashflows truncated at its assumed call: every flow before
-/// the call payment date, then the stub accrued interest and the redemption
-/// at `price_pct` on that date. `None` when the call falls after the last
-/// payment.
+/// One class's cashflows truncated at its exact assumed call date without
+/// snapping to the next payment date (Record 20 item 4): preserves all flows
+/// before `call.date` plus any vested delayed payments whose accrual period
+/// already ended on or before `call.date`, then adds exact stub accrued
+/// interest to `call.date` and redemption at `price_pct` on `call.date`.
+/// Returns `None` when `call.date` falls after the last accrual end.
 fn truncate_at_call(
     flows: &TrancheCashflows,
     call: &CallAssumption,
 ) -> Result<Option<TrancheCashflows>> {
+    let call_date = call.date;
     let Some(period) = flows
         .accrual_periods
         .iter()
-        .find(|period| period.payment_date >= call.date)
+        .find(|period| period.end >= call_date)
     else {
         return Ok(None);
     };
-    let call_date = period.payment_date;
     let currency = period.opening_balance.currency();
     let opening = period.opening_balance.amount();
-    let accrual = period.day_count.year_fraction(
-        period.start,
-        call_date,
-        finstack_quant_core::dates::DayCountContext::default(),
-    )?;
+    let accrual = if call_date > period.start {
+        period.day_count.year_fraction(
+            period.start,
+            call_date,
+            finstack_quant_core::dates::DayCountContext::default(),
+        )?
+    } else {
+        0.0
+    };
     let interest = Money::from_model_value(opening * period.coupon_rate * accrual, currency)?;
     let principal = Money::from_model_value(opening * call.price_pct / 100.0, currency)?;
 
-    let before = |dated: &[(Date, Money)]| -> Vec<(Date, Money)> {
+    // Vested delayed payment dates: payment dates of earlier accrual periods
+    // that already ended before the called period starts (so their payment
+    // date may fall on or after `call_date` due to payment delay).
+    let vested_pay_dates: std::collections::HashSet<Date> = flows
+        .accrual_periods
+        .iter()
+        .filter(|p| p.end <= period.start)
+        .map(|p| p.payment_date)
+        .collect();
+    let keep = |date: Date| -> bool { date < call_date || vested_pay_dates.contains(&date) };
+
+    let filtered = |dated: &[(Date, Money)]| -> Vec<(Date, Money)> {
         dated
             .iter()
-            .filter(|(date, _)| *date < call_date)
+            .filter(|(date, _)| keep(*date))
             .copied()
             .collect()
     };
@@ -285,13 +370,13 @@ fn truncate_at_call(
         finstack_quant_cashflows::aggregation::cash_total(dated, currency)
     };
     let mut out = flows.clone();
-    out.cashflows = before(&flows.cashflows);
+    out.cashflows = filtered(&flows.cashflows);
     out.cashflows
         .push((call_date, interest.checked_add(principal)?));
-    out.detailed_flows
-        .retain(|flow| flow.get_date() < call_date);
+    out.cashflows.sort_by_key(|(date, _)| *date);
+    out.detailed_flows.retain(|flow| keep(flow.get_date()));
     out.accrual_periods
-        .retain(|accrued| accrued.payment_date < call_date);
+        .retain(|accrued| accrued.end <= period.start);
     out.accrual_periods.push(TrancheAccrualPeriod {
         start: period.start,
         end: call_date,
@@ -300,10 +385,12 @@ fn truncate_at_call(
         coupon_rate: period.coupon_rate,
         day_count: period.day_count,
     });
-    out.interest_flows = before(&flows.interest_flows);
+    out.interest_flows = filtered(&flows.interest_flows);
     out.interest_flows.push((call_date, interest));
-    out.principal_flows = before(&flows.principal_flows);
+    out.interest_flows.sort_by_key(|(date, _)| *date);
+    out.principal_flows = filtered(&flows.principal_flows);
     out.principal_flows.push((call_date, principal));
+    out.principal_flows.sort_by_key(|(date, _)| *date);
     // A premium or discount affects the call cash, never the outstanding
     // par retired by the call.
     out.detailed_flows.push(
@@ -318,9 +405,9 @@ fn truncate_at_call(
         .with_principal(period.opening_balance.checked_neg(), call_date)
         .build()?,
     );
-    out.pik_flows = before(&flows.pik_flows);
-    out.deferred_flows = before(&flows.deferred_flows);
-    out.writedown_flows = before(&flows.writedown_flows);
+    out.pik_flows = filtered(&flows.pik_flows);
+    out.deferred_flows = filtered(&flows.deferred_flows);
+    out.writedown_flows = filtered(&flows.writedown_flows);
     out.final_balance = Money::from((0_i64, currency));
     out.total_interest = sum(&out.interest_flows)?;
     out.total_principal = sum(&out.principal_flows)?;
@@ -410,7 +497,7 @@ pub fn tranche_metrics(
         current_balance,
         &cashflows,
     )?;
-    let model_dirty = quote.model_dirty(&cashflows.cashflows, curve)?;
+    let model_dirty = quote.model_dirty_for_deal(deal, &cashflows.cashflows, curve)?;
     let original_balance = tranche.original_balance.amount();
     let factor = if original_balance > 0.0 {
         quote.notional / original_balance
@@ -452,8 +539,8 @@ pub fn tranche_metrics(
             cs01: 0.0,
             spread_duration: 0.0,
             spread_convexity: 0.0,
-            effective_duration: 0.0,
-            effective_convexity: 0.0,
+            effective_duration: None,
+            effective_convexity: None,
             target_price_pct: None,
             wal_to_call: None,
             z_spread_to_call_bp: None,
@@ -482,22 +569,26 @@ pub fn tranche_metrics(
     };
     let target_price_pct = Some(quote.clean_price(target_value)?);
     let target_pv = Money::from_model_value(target_value, pv.currency())?;
-    let ytm = super::risk::ytm::solve_yield(
-        &cashflows.cashflows,
-        quote.settlement,
-        target_value,
-        super::risk::ytm::note_periods_per_year(tranche),
+    let entitled_flows = quote.entitled_flows(deal, &cashflows.cashflows);
+    let ytm_config = super::risk::ytm::YieldSolveConfig::standard(
+        super::risk::ytm::explicit_note_frequency(tranche)?,
         tranche.day_count,
     )?;
+    let ytm = super::risk::ytm::solve_yield(
+        &entitled_flows,
+        quote.settlement,
+        target_value,
+        &ytm_config,
+    )?;
     let z_spread_bp = calculate_tranche_z_spread(
-        &cashflows.cashflows,
+        &entitled_flows,
         curve,
         target_pv,
         quote.settlement,
         deal.quote_compounding,
     )?;
     let cs01 = calculate_tranche_cs01(
-        &cashflows.cashflows,
+        &entitled_flows,
         curve,
         z_spread_bp * ONE_BASIS_POINT,
         quote.settlement,
@@ -505,7 +596,7 @@ pub fn tranche_metrics(
     )?;
     let spread_duration = -cs01 / (target_value * ONE_BASIS_POINT);
     let spread_convexity = calculate_tranche_spread_convexity(
-        &cashflows.cashflows,
+        &entitled_flows,
         curve,
         z_spread_bp * ONE_BASIS_POINT,
         quote.settlement,
@@ -532,8 +623,9 @@ pub fn tranche_metrics(
         None => (None, None, None),
         Some(flows) => {
             let wal = calculate_tranche_wal(&flows, valuation_date)?;
+            let call_entitled = quote.entitled_flows(deal, &flows.cashflows);
             let z_spread = calculate_tranche_z_spread(
-                &flows.cashflows,
+                &call_entitled,
                 curve,
                 target_pv,
                 quote.settlement,
@@ -646,8 +738,8 @@ mod currency_stamp_tests {
             cs01: -1.0,
             spread_duration: 3.0,
             spread_convexity: 12.0,
-            effective_duration: 3.0,
-            effective_convexity: 12.0,
+            effective_duration: Some(3.0),
+            effective_convexity: Some(12.0),
             target_price_pct: Some(100.0),
             wal_to_call: None,
             z_spread_to_call_bp: None,
@@ -705,8 +797,8 @@ mod currency_stamp_tests {
             cs01: -1.0,
             spread_duration: 3.0,
             spread_convexity: 12.0,
-            effective_duration: 3.0,
-            effective_convexity: 12.0,
+            effective_duration: Some(3.0),
+            effective_convexity: Some(12.0),
             target_price_pct: Some(100.0),
             wal_to_call: None,
             z_spread_to_call_bp: None,
@@ -720,34 +812,43 @@ mod currency_stamp_tests {
     }
 }
 
-/// Equity analytics from the residual class's projected cashflows.
+/// Equity analytics from the explicitly selected residual class's projected
+/// cashflows.
 ///
-/// With nothing invested (a zero purchase price or a zero balance) `irr`, `moic` and
-/// every `cash_on_cash` share are `None`: each divides by `invested`, so none exists.
+/// With nothing invested (a zero purchase price or a zero balance) `irr`,
+/// `moic` and every `cash_on_cash` share are `None`: each divides by
+/// `invested`, so none exists. Native `nav` is always reported in deal
+/// currency; `nav_pct` is `None` when the current face is not positive.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EquityMetrics {
-    /// Identifier of the equity tranche.
+    /// Identifier of the selected residual/equity tranche.
     pub tranche_id: String,
     /// ISO-4217 code of the currency the amounts are denominated in.
     pub currency: Currency,
     /// Cash invested on the valuation date: current balance × purchase price.
     pub invested: f64,
     /// Annualized IRR of `−invested` on the valuation date against every
-    /// projected distribution (XIRR, ACT/365F), as a decimal; `None` when no rate
-    /// solves, as when nothing is invested or no distribution is projected.
+    /// eligible projected distribution (XIRR, ACT/365F), as a decimal; `None`
+    /// when no rate solves, as when nothing is invested or no distribution is
+    /// projected.
     pub irr: Option<f64>,
-    /// Multiple on invested capital: total distributions ÷ `invested`, interest
-    /// and principal together. `None` when nothing is invested; a class that
-    /// receives nothing on a positive investment has a true `0.0`.
+    /// Multiple on invested capital: total signed net distributions ÷
+    /// `invested`, interest and principal together. `None` when nothing is
+    /// invested; a class that receives nothing on a positive investment has a
+    /// true `0.0`.
     pub moic: Option<f64>,
-    /// Present value at the valuation date of the distributions on the deal's
-    /// discount curve, as a percent of the equity's current balance (`62.5` =
-    /// 62.5%). It does not depend on the purchase price.
-    pub nav_pct: f64,
-    /// Each distribution as a decimal fraction of `invested`, by payment date and
-    /// not annualized; the fractions sum to `moic`. The share is `None` when
-    /// nothing is invested.
+    /// Present value at the valuation date of eligible distributions on the
+    /// deal's discount curve, in the tranche's native currency.
+    pub nav: Money,
+    /// Present value at the valuation date of eligible distributions on the
+    /// deal's discount curve, as a percent of the equity's current balance
+    /// (`62.5` = 62.5%); `None` when current balance is not positive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nav_pct: Option<f64>,
+    /// Each eligible signed net cashflow as a decimal fraction of `invested`,
+    /// by payment date and not annualized; the fractions sum to `moic`. The
+    /// share is `None` when nothing is invested.
     #[schemars(with = "Vec<(String, Option<f64>)>")]
     pub cash_on_cash: Vec<(Date, Option<f64>)>,
 }
@@ -776,62 +877,58 @@ impl EquityMetrics {
 }
 
 impl StructuredCredit {
-    /// Equity analytics for the deal's residual class.
+    /// Equity analytics for an expressly identified residual class.
     ///
     /// # Arguments
     ///
-    /// * `market` - Market context used to project the waterfall and discount the
-    ///   distributions on `self.discount_curve_id`.
-    /// * `as_of` - Valuation date; the investment is made on this date and only
-    ///   later distributions count.
-    /// * `purchase_price_pct` - Purchase price as a percent of the equity's
-    ///   face at `as_of` (its current balance after any principal event dated
-    ///   on or before `as_of`); `None` invests at par.
+    /// * `tranche_id` - Explicit identifier of the equity/residual tranche to
+    ///   measure. Must exist in `self.tranches`.
+    /// * `market` - Market context used to project the waterfall and discount
+    ///   the distributions on `self.discount_curve_id`.
+    /// * `as_of` - Valuation date; the investment is made on this date and
+    ///   eligible cashflows on or after `as_of` count.
+    /// * `purchase_price_pct` - Explicit purchase price as a percent of the
+    ///   equity's face at `as_of` (finite and non-negative; no par default).
     ///
     /// # Returns
     ///
-    /// IRR, MOIC, NAV and the cash-on-cash series; distributions include reserve
-    /// interest routed directly to the equity class. An equity class that receives
-    /// nothing has no IRR and a true zero MOIC and NAV; one that receives little still
-    /// has an IRR, near −100%.
+    /// IRR, MOIC, native NAV, NAV per 100 face (when face > 0) and the dated
+    /// cash-on-cash series.
     ///
     /// # Errors
     ///
-    /// Returns an error when the deal fails validation, has no equity tranche (the
-    /// first tranche of `TrancheSeniority::Equity` is the class measured), the
-    /// purchase price is not a finite non-negative percent, the simulation records
-    /// no such tranche, as for a pool with no assets and no reserve, or the
-    /// projection or discount curve is unavailable.
+    /// Returns an error when the deal fails validation, `tranche_id` is not
+    /// found, `purchase_price_pct` is not a finite non-negative percent, or
+    /// the projection or discount curve is unavailable.
     pub fn equity_metrics(
         &self,
+        tranche_id: &str,
         market: &MarketContext,
         as_of: Date,
-        purchase_price_pct: Option<f64>,
+        purchase_price_pct: f64,
     ) -> Result<EquityMetrics> {
         self.validate_for_pricing()?;
-        let equity = self
-            .tranches
-            .tranches
-            .iter()
-            .find(|t| t.seniority == TrancheSeniority::Equity)
-            .ok_or_else(|| {
-                finstack_quant_core::Error::Validation("deal has no equity tranche".to_string())
-            })?;
-        let price = purchase_price_pct.unwrap_or(100.0);
-        if !price.is_finite() || price < 0.0 {
+        let equity = self.tranches.require(tranche_id)?;
+        if equity.seniority
+            != finstack_quant_valuations_core::results::structured_credit::TrancheSeniority::Equity
+        {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "purchase_price_pct ({price}) must be a finite non-negative percent"
+                "tranche '{}' is not an equity tranche",
+                equity.id
+            )));
+        }
+        if !purchase_price_pct.is_finite() || purchase_price_pct < 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "purchase_price_pct ({purchase_price_pct}) must be a finite non-negative percent"
             )));
         }
         let cashflows = self.tranche_cashflows(equity.id.as_str(), market, as_of)?;
-        // Distributions on or before `as_of` are the seller's, so the face
-        // bought is the balance after the principal events they settle.
         let current_balance = super::quote::face_at_settlement(
             equity.current_balance.amount(),
             &cashflows.detailed_flows,
             as_of,
         );
-        let invested = current_balance * price / 100.0;
+        let invested = current_balance * purchase_price_pct / 100.0;
         let disc = market.get_discount(self.discount_curve_id.as_str())?;
         let curve = disc.as_ref();
 
@@ -839,34 +936,53 @@ impl StructuredCredit {
         let mut total = 0.0_f64;
         let mut pv = 0.0_f64;
         let mut cash_on_cash = Vec::new();
+        // Record eligible signed cashflows on or after `as_of` in chronological
+        // stream order, including negative holder contributions/draws.
+        let mut eligible: Vec<(Date, f64)> = Vec::with_capacity(cashflows.cashflows.len());
         for (date, amount) in &cashflows.cashflows {
-            if *date <= as_of {
-                continue;
+            if *date >= as_of {
+                eligible.push((*date, amount.amount()));
             }
-            let cash = amount.amount();
-            flows.push((*date, cash));
-            total += cash;
-            pv += cash * curve.df_between_dates(as_of, *date)?;
-            cash_on_cash.push((*date, (invested > 0.0).then(|| cash / invested)));
         }
-        let irr = if invested > 0.0 {
+        for flow in &cashflows.detailed_flows {
+            if flow.get_kind() == finstack_quant_core::cashflow::CFKind::Notional
+                && flow.get_amount().amount() < 0.0
+                && flow.get_date() >= as_of
+            {
+                eligible.push((flow.get_date(), flow.get_amount().amount()));
+            }
+        }
+        for (date, cash) in eligible {
+            if date == as_of {
+                flows[0].1 += cash;
+            } else {
+                flows.push((date, cash));
+            }
+            total += cash;
+            let df = if date == as_of {
+                1.0
+            } else {
+                curve.df_between_dates(as_of, date)?
+            };
+            pv += cash * df;
+            cash_on_cash.push((date, (invested > 0.0).then(|| cash / invested)));
+        }
+        let irr = if invested > 0.0 && flows.first().is_some_and(|(_, amt)| *amt < 0.0) {
             finstack_quant_core::cashflow::xirr(&flows)
                 .ok()
                 .filter(|irr| irr.is_finite())
         } else {
             None
         };
+        let currency = equity.current_balance.currency();
         Ok(EquityMetrics {
             tranche_id: equity.id.to_string(),
-            currency: equity.current_balance.currency(),
+            currency,
             invested,
             irr,
             moic: (invested > 0.0).then(|| total / invested),
-            nav_pct: if current_balance > 0.0 {
-                pv / current_balance * 100.0
-            } else {
-                0.0
-            },
+            nav: Money::from_model_value(pv, currency)?,
+            nav_pct: (current_balance > 0.0).then(|| pv / current_balance * 100.0),
             cash_on_cash,
         })
     }

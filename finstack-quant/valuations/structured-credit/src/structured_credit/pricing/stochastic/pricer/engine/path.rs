@@ -30,6 +30,20 @@ const PER_NAME_SEED_SALT: u64 = 0x5350_4552_4E41_4D45; // "SPERNAME"
 /// instrument collateral never perturbs the draws of the other channels.
 const INSTRUMENT_PATH_SEED_SALT: u64 = 0x494E_5354_5255_4D50; // "INSTRUMP"
 
+/// Versioned SplitMix64 mixer for collision-free integer Philox address keys
+/// (Record 15 item 5: no `pair.to_string()` heap allocations and no
+/// `wrapping_add(period)` cross-path collisions).
+#[inline]
+fn mix_u64(mut x: u64) -> u64 {
+    x = x.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    x ^ (x >> 31)
+}
+
+/// Version tag (`v1`) for structured-credit Philox per-name addressing.
+const PER_NAME_ADDRESS_VERSION: u64 = 1;
+
 impl StochasticPricer {
     /// Extract the copula specification and asset correlation when the
     /// scenario default model is a copula.
@@ -75,7 +89,8 @@ impl StochasticPricer {
         )))
     }
 
-    /// Both members of an antithetic pair share all raw draws.
+    /// Both members of an antithetic pair share all raw draws, addressed via
+    /// versioned integer mixing of `(seed, version, estimator_id)`.
     pub(super) fn per_name_engine(
         &self,
         (simulator, granularity): &(Arc<PerNameCopulaDefault>, PoolGranularity),
@@ -88,12 +103,11 @@ impl StochasticPricer {
         } else {
             path_index
         };
-        let key = self.config.tree_config.seed
-            ^ PER_NAME_SEED_SALT
-            ^ finstack_quant_models::monte_carlo::seed::derive_stream_id(
-                &pair.to_string(),
-                "pool_path",
-            );
+        let key = mix_u64(
+            self.config.tree_config.seed
+                ^ PER_NAME_SEED_SALT
+                ^ mix_u64(PER_NAME_ADDRESS_VERSION ^ mix_u64(pair as u64)),
+        );
         let engine = PerNameDefaultEngine::new(
             Arc::clone(simulator),
             *granularity,
@@ -148,9 +162,9 @@ impl StochasticPricer {
         let run = match prepared.instrument_schedules.as_ref() {
             Some(schedules) => {
                 let (rng, negate) = self.instrument_path_rng(path_index, antithetic);
-                let replay = schedules
-                    .has_draw_option_cost()
-                    .then(|| (shocks.clone(), per_name_engine.clone(), rng.clone()));
+                let replay = (self.config.compute_draw_spread_attribution
+                    && schedules.has_draw_spread_attribution())
+                .then(|| (shocks.clone(), per_name_engine.clone(), rng.clone()));
                 let mut source = InstrumentPathFlowSource::new(
                     schedules,
                     PathShocks::new(shocks),
@@ -168,7 +182,10 @@ impl StochasticPricer {
                     collect_diagnostics,
                 )?;
                 if let Some((shocks, per_name_engine, rng)) = replay {
-                    // Same streams, same shocks: only the draw interest differs.
+                    // Matched reference-path replay (Record 16 items 5-6):
+                    // same opening state, streams and logical shocks, tagging
+                    // the reference path's OWN funded discretionary draws with
+                    // `(D - r) / D` fungible principal retirement scaling.
                     let mut replayed = InstrumentPathFlowSource::new(
                         schedules,
                         PathShocks::new(shocks),
@@ -177,7 +194,7 @@ impl StochasticPricer {
                         rng,
                         negate,
                     )
-                    .with_counterfactual(source.take_draw_records());
+                    .with_reference_attribution();
                     counterfactual = Some(simulate_prepared_with_mode(
                         instrument,
                         context,
@@ -231,6 +248,7 @@ impl StochasticPricer {
                 &self.config.discount_curve,
                 selected.as_mut().filter(|s| s.request.cashflows),
                 draw_slice,
+                self.config.include_same_day_cashflows,
             )?;
             let matched_pv = if let Some((cf, fair)) = counterfactual
                 .as_ref()
@@ -242,6 +260,7 @@ impl StochasticPricer {
                     &self.config.discount_curve,
                     None,
                     Some(cf.diagnostics.tranche_draws.as_slice()),
+                    self.config.include_same_day_cashflows,
                 )?
                 .pv;
                 metrics.option_cost = metrics.pv - fair_pv;

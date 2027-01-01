@@ -255,8 +255,11 @@ fn property_diversion_tracking() {
     assert_eq!(result.diverted_amounts.len(), 1);
     assert_eq!(result.diverted_amounts[0].target_tranche, "principal");
     assert_eq!(result.diverted_amounts[0].amount, usd(1_000_000));
-    assert_eq!(result.payment_records.len(), 1);
+    // Record 11 item 2: diverted tier pays 1M and regular empty principal tier
+    // emits an explicit zero-paid row for the unfunded recipient.
+    assert_eq!(result.payment_records.len(), 2);
     assert!(result.payment_records[0].diverted);
+    assert_eq!(result.payment_records[1].paid_amount, usd(0));
     assert_eq!(result.remaining_cash, usd(0));
 }
 

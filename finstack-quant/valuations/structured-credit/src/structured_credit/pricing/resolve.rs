@@ -52,61 +52,84 @@ pub(crate) fn apply_afc_cap(waterfall: &mut Waterfall, afc: &AfcSpec, cap_rate: 
 
 /// Per-period deal-health metrics evaluated against [`StepDownTrigger`]s.
 ///
-/// All fields are computed on the *current* period's balances. See
-/// [`StepDownTrigger`] for the exact conventions of each.
+/// Each ratio is `Option<f64>`: `None` when its required denominator is
+/// non-positive or missing, so evaluating a trigger that reads an unavailable
+/// metric fails explicitly instead of comparing against a silent `0.0` or
+/// `f64::INFINITY` sentinel (Record 13 item 1).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct StepDownMetrics {
     /// Delinquent balance as a fraction of the current pool balance.
-    pub delinquency_rate: f64,
+    pub delinquency_rate: Option<f64>,
     /// Cumulative loss as a fraction of the original pool balance.
-    pub cumulative_loss_fraction: f64,
+    pub cumulative_loss_fraction: Option<f64>,
     /// Overcollateralization ratio: current pool ÷ rated (non-equity) notes.
-    pub oc_ratio: f64,
+    pub oc_ratio: Option<f64>,
     /// Senior credit enhancement: `(pool − senior note) ÷ pool`.
-    pub credit_enhancement: f64,
+    pub credit_enhancement: Option<f64>,
 }
 
 /// Whether a single trigger passes given this period's metrics.
-fn trigger_passes(trigger: &StepDownTrigger, metrics: &StepDownMetrics) -> bool {
-    match trigger {
-        StepDownTrigger::MaxCumulativeLoss(max) => metrics.cumulative_loss_fraction <= *max,
-        StepDownTrigger::MinOcRatio(min) => metrics.oc_ratio >= *min,
-        StepDownTrigger::MinCreditEnhancement(min) => metrics.credit_enhancement >= *min,
-        StepDownTrigger::MaxDelinquency(max) => metrics.delinquency_rate <= *max,
-    }
+///
+/// Returns `Err(Validation)` when the metric required by `trigger` is
+/// unavailable (e.g. zero denominator).
+fn trigger_passes(
+    trigger: &StepDownTrigger,
+    metrics: &StepDownMetrics,
+) -> finstack_quant_core::Result<bool> {
+    let require = |val: Option<f64>, name: &str| -> finstack_quant_core::Result<f64> {
+        val.ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "step-down / shifting-interest trigger requires positive denominator for {name}"
+            ))
+        })
+    };
+    Ok(match trigger {
+        StepDownTrigger::MaxCumulativeLoss(max) => {
+            require(metrics.cumulative_loss_fraction, "cumulative_loss_fraction")? <= *max
+        }
+        StepDownTrigger::MinOcRatio(min) => require(metrics.oc_ratio, "oc_ratio")? >= *min,
+        StepDownTrigger::MinCreditEnhancement(min) => {
+            require(metrics.credit_enhancement, "credit_enhancement")? >= *min
+        }
+        StepDownTrigger::MaxDelinquency(max) => {
+            require(metrics.delinquency_rate, "delinquency_rate")? <= *max
+        }
+    })
 }
 
 /// Whether the step-down condition holds this period: seasoned past the
 /// step-down date and every configured trigger passing (vacuously true for an
 /// empty trigger list).
-fn step_down_active(spec: &StepDownSpec, date: Date, metrics: &StepDownMetrics) -> bool {
-    date >= spec.step_down_date
-        && spec
-            .triggers
-            .iter()
-            .all(|trigger| trigger_passes(trigger, metrics))
+fn step_down_active(
+    spec: &StepDownSpec,
+    date: Date,
+    metrics: &StepDownMetrics,
+) -> finstack_quant_core::Result<bool> {
+    if date < spec.step_down_date {
+        return Ok(false);
+    }
+    for trigger in &spec.triggers {
+        if !trigger_passes(trigger, metrics)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// Apply per-period step-down to the waterfall's principal allocation.
 ///
 /// Whether the deal's step-down is in effect this period: a `StepDownSpec`
 /// is configured, `date` is on or after the step-down date and every
-/// [`StepDownTrigger`] passes on `metrics`. While any trigger is breached the
-/// deal reverts to sequential (re-evaluated each period).
-///
-/// # Arguments
-///
-/// * `rules` - The deal's waterfall rules, if any.
-/// * `date` - Payment date of the period.
-/// * `metrics` - The period's deal-health metrics.
+/// [`StepDownTrigger`] passes on `metrics`.
 pub(crate) fn step_down_in_effect(
     rules: Option<&WaterfallRules>,
     date: Date,
     metrics: &StepDownMetrics,
-) -> bool {
-    rules
-        .and_then(|r| r.step_down.as_ref())
-        .is_some_and(|sd| step_down_active(sd, date, metrics))
+) -> finstack_quant_core::Result<bool> {
+    match rules.and_then(|r| r.step_down.as_ref()) {
+        Some(sd) => step_down_active(sd, date, metrics),
+        None => Ok(false),
+    }
 }
 
 /// Switch every principal tier to pro-rata allocation weighted by current
@@ -170,60 +193,84 @@ fn tranche_id_of(recipient: &Recipient, scope: TrancheRecipientScope) -> Option<
     }
 }
 
-/// Apply per-period shifting-interest weights to the principal tiers.
+/// Allocate and round scheduled and unscheduled principal separately against
+/// shared senior/subordinate caps before summing (Record 13 item 2).
 ///
-/// Rewrites the principal tiers to pro-rata with the senior tranche weighted by an *effective* share, and the
-/// remainder split across the other debt tranches **pro-rata by current
-/// balance** (`tranche_balances`).
-///
-/// # Scheduled vs prepayment split
-///
-/// The shifting-interest schedule lock-out applies only to *unscheduled*
-/// principal (prepayments and recovery/liquidation proceeds); *scheduled*
-/// amortization is always paid pro-rata. The effective senior weight blends the
-/// two by the period's unscheduled fraction `u`:
-///
-/// ```text
-/// w_senior = senior_prorata_share · (1 − u) + schedule_senior_pct · u
-/// ```
-///
-/// where `senior_prorata_share` is the senior's pro-rata share by current
-/// balance. With `u = 1` (no scheduled principal, e.g. a bullet pool) this
-/// reduces to the pure schedule share; with `u = 0` it is fully pro-rata.
-/// Applying `w_senior` to the combined principal is algebraically the same as
-/// paying scheduled and unscheduled in two buckets when the junior remainder
-/// is pro-rata by current balance. Prospectus forms that allocate juniors
-/// other than pro-rata need a custom waterfall.
-///
-/// `schedule_senior_pct` depends on the spec's [`ShiftMode`]: under
-/// `ShiftOfSubordinate` the schedule value `s` is the shifted share of the
-/// subordinates' pro-rata, so
-/// `schedule_senior_pct = senior_prorata_share + s · (1 − senior_prorata_share)`;
-/// under `SeniorShare` it is `s` itself. While any of the spec's triggers
-/// fails on `metrics`, `s` is `1.0` (full lockout).
-///
-/// # Arguments
-///
-/// * `waterfall` - Period waterfall edited in place.
-/// * `si` - Shifting-interest rule (senior class, schedule, triggers, mode).
-/// * `months_from_closing` - Deal age selecting the schedule step.
-/// * `senior_prorata_share` - Senior's share of the debt by current balance.
-/// * `unscheduled_fraction` - Unscheduled share `u` of the period's principal.
-/// * `tranche_balances` - Live note balances splitting the junior remainder.
-/// * `metrics` - Deal-health metrics tested against the lockout triggers.
+/// Returns `(senior_total, subordinate_total)` in exact currency units.
+pub(crate) fn allocate_shifting_interest_streams(
+    scheduled: Money,
+    unscheduled: Money,
+    senior_prorata_share: f64,
+    schedule_senior_pct: f64,
+    senior_cap: Money,
+    subordinate_cap: Money,
+) -> finstack_quant_core::Result<(Money, Money)> {
+    let ccy = scheduled.currency();
+    let allocate_one = |stream: Money,
+                        senior_share: f64,
+                        rem_sr: Money,
+                        rem_sub: Money|
+     -> finstack_quant_core::Result<(Money, Money)> {
+        let amt = stream.amount().max(0.0);
+        if amt <= 0.0 {
+            return Ok((Money::zero(ccy), Money::zero(ccy)));
+        }
+        let share = senior_share.clamp(0.0, 1.0);
+        let raw_sr = Money::from_model_value(amt * share, ccy)?;
+        let sr = Money::from_decimal(raw_sr.amount_decimal().min(rem_sr.amount_decimal()), ccy);
+        let left = stream.checked_sub(sr)?;
+        let sub = Money::from_decimal(left.amount_decimal().min(rem_sub.amount_decimal()), ccy);
+        // Any excess above subordinate cap spills to remaining senior capacity.
+        let spill = left.checked_sub(sub)?;
+        let sr_spill = Money::from_decimal(
+            spill
+                .amount_decimal()
+                .min(rem_sr.checked_sub(sr)?.amount_decimal()),
+            ccy,
+        );
+        Ok((sr.checked_add(sr_spill)?, sub))
+    };
+
+    let (sr_sched, sub_sched) =
+        allocate_one(scheduled, senior_prorata_share, senior_cap, subordinate_cap)?;
+    let rem_sr = senior_cap.checked_sub(sr_sched)?;
+    let rem_sub = subordinate_cap.checked_sub(sub_sched)?;
+    let (sr_unsched, sub_unsched) =
+        allocate_one(unscheduled, schedule_senior_pct, rem_sr, rem_sub)?;
+    Ok((
+        sr_sched.checked_add(sr_unsched)?,
+        sub_sched.checked_add(sub_unsched)?,
+    ))
+}
+
+/// Scheduled and unscheduled principal streams for shifting-interest allocation.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ShiftingInterestStreams {
+    /// Contractual scheduled principal for the period.
+    pub(crate) scheduled: Money,
+    /// Unscheduled principal (prepayments + released recoveries) for the period.
+    pub(crate) unscheduled: Money,
+}
+
+/// Apply per-period shifting-interest weights to the principal tiers,
+/// computing scheduled and unscheduled allocations separately and rounding
+/// each stream against shared note caps before summing (Record 13 item 2).
 pub(crate) fn apply_shifting_interest(
     waterfall: &mut Waterfall,
     si: &ShiftingInterestSpec,
     months_from_closing: u32,
     senior_prorata_share: f64,
-    unscheduled_fraction: f64,
+    streams: ShiftingInterestStreams,
     tranche_balances: &FxHashMap<String, Money>,
     metrics: &StepDownMetrics,
-) {
-    let locked_out = si
-        .triggers
-        .iter()
-        .any(|trigger| !trigger_passes(trigger, metrics));
+) -> finstack_quant_core::Result<()> {
+    let mut locked_out = false;
+    for trigger in &si.triggers {
+        if !trigger_passes(trigger, metrics)? {
+            locked_out = true;
+            break;
+        }
+    }
     let step = if locked_out {
         1.0
     } else {
@@ -234,19 +281,38 @@ pub(crate) fn apply_shifting_interest(
         ShiftMode::ShiftOfSubordinate => senior_prorata_share + step * (1.0 - senior_prorata_share),
         ShiftMode::SeniorShare => step,
     };
-    let u = unscheduled_fraction.clamp(0.0, 1.0);
-    let senior_decimal =
-        (senior_prorata_share * (1.0 - u) + schedule_senior_pct * u).clamp(0.0, 1.0);
+
+    let ccy = waterfall.currency;
+    let senior_cap = tranche_balances
+        .get(si.senior_id.as_str())
+        .copied()
+        .unwrap_or_else(|| Money::zero(ccy));
+    let other_cap_sum: f64 = tranche_balances
+        .iter()
+        .filter(|(id, _)| id.as_str() != si.senior_id.as_str())
+        .map(|(_, m)| m.amount().max(0.0))
+        .sum();
+    let other_cap = Money::from_model_value(other_cap_sum, ccy)?;
+    let (sr_alloc, sub_alloc) = allocate_shifting_interest_streams(
+        streams.scheduled,
+        streams.unscheduled,
+        senior_prorata_share,
+        schedule_senior_pct,
+        senior_cap,
+        other_cap,
+    )?;
+    let combined_alloc = sr_alloc.amount() + sub_alloc.amount();
+    let senior_decimal = if combined_alloc > 0.0 {
+        (sr_alloc.amount() / combined_alloc).clamp(0.0, 1.0)
+    } else {
+        schedule_senior_pct.clamp(0.0, 1.0)
+    };
 
     for tier in &mut waterfall.tiers {
         if tier.payment_type != PaymentType::Principal {
             continue;
         }
         tier.allocation_mode = AllocationMode::ProRata;
-        // Total current balance of the unique non-senior principal recipients,
-        // used to split the remaining `(1 − senior_decimal)` pro-rata without
-        // double-counting duplicate tranche references. Falls back to an equal
-        // split when balances are unavailable/zero.
         let other_ids: BTreeSet<&str> = tier
             .recipients
             .iter()
@@ -274,9 +340,6 @@ pub(crate) fn apply_shifting_interest(
                 };
                 recipient.weight = Some(weight);
             } else {
-                // Residual and fee recipients take only what the notes leave:
-                // a `None` weight would count as 1.0 in the pro-rata split and
-                // hand equity a share of principal during the lockout.
                 recipient.weight = Some(0.0);
             }
         }
@@ -290,35 +353,66 @@ pub(crate) fn apply_shifting_interest(
             }
         }
     }
+    Ok(())
+}
+
+/// Compute required principal paydown to reach target OC, accounting for
+/// funding cash already included in the collateral base `current_pool`
+/// (Record 13 item 3): if paying `x` consumes `c = min(x, cash_inside_base)`
+/// from `current_pool`, the post-action base is `B' = current_pool - c` and
+/// post-action notes are `N' = notes - x`, requiring `B' - N' >= target(B')`.
+///
+/// Closed-form two-branch solution for `target(B') = max(floor_amt, f · B')`:
+/// 1. Inside-cash branch (`x <= c_eff`): `B' - N' = B - N` is invariant. When
+///    `B - N >= floor_amt`, solving `f · (B - x) <= B - N` yields
+///    `x_inside = max(0, (N - (1 - f) · B) / f)` (or `0` when `f == 0`). If
+///    `x_inside <= c_eff`, that is the exact minimum paydown.
+/// 2. Outside-cash branch (`c = c_eff`): `B' = max(0, B - c_eff)` and
+///    `T' = spec.target(B', original_pool)`, yielding
+///    `x = clamp(N - max(0, B' - T'), 0, max(0, N))`.
+pub(crate) fn target_oc_required_paydown(
+    spec: &super::super::types::TargetOcSpec,
+    current_pool: f64,
+    original_pool: f64,
+    notes: f64,
+    cash_inside_base: f64,
+) -> f64 {
+    let b = current_pool.max(0.0);
+    let n = notes.max(0.0);
+    let c_eff = cash_inside_base.min(b).max(0.0);
+    if c_eff <= 0.0 {
+        let target = spec.target(b, original_pool);
+        return (n - (b - target).max(0.0)).max(0.0).min(n);
+    }
+
+    let floor_amt = (spec.floor_fraction_of_original * original_pool).max(0.0);
+    let f = spec.fraction_of_current.max(0.0);
+    let opening_oc = b - n;
+    if opening_oc >= floor_amt {
+        let x_inside = if f > 0.0 {
+            ((n - (1.0 - f) * b) / f).max(0.0)
+        } else {
+            0.0
+        };
+        if x_inside <= c_eff {
+            return x_inside.min(n);
+        }
+    }
+
+    let pool_after = (b - c_eff).max(0.0);
+    let target = spec.target(pool_after, original_pool);
+    (n - (pool_after - target).max(0.0)).max(0.0).min(n)
 }
 
 /// Apply targeted-overcollateralization amortization to the principal tiers.
-///
-/// The notes' aggregate principal this period is capped at
-/// `required = max(0, notes − max(pool − target_oc, 0))`, allocated by
-/// recipient order through each note's `target_balance`; the tiers draw on
-/// interest proceeds first so a required amount above the period's principal
-/// collections turbos from excess interest. The equity residual recipient is
-/// removed from the principal tiers and the residual tier sweeps interest
-/// then principal, so the collections above the requirement are released to
-/// the residual holder rather than carried forward.
-///
-/// # Arguments
-///
-/// * `waterfall` - Period waterfall (already carrying any step-down or
-///   shifting-interest weights), edited in place.
-/// * `spec` - Target rule.
-/// * `current_pool` - Pool balance after this period's collections.
-/// * `original_pool` - Original (cut-off) pool balance.
-/// * `tranche_balances` - Live note balances.
 pub(crate) fn apply_target_oc(
     waterfall: &mut Waterfall,
     spec: &super::super::types::TargetOcSpec,
     current_pool: f64,
     original_pool: f64,
+    cash_inside_base: f64,
     tranche_balances: &FxHashMap<String, Money>,
 ) {
-    let target_oc = spec.target(current_pool, original_pool);
     // Deduplicate tranche IDs so a class named in multiple principal tiers
     // (e.g., regular + turbo) is counted once in aggregate notes.
     let note_ids: BTreeSet<&str> = waterfall
@@ -332,7 +426,8 @@ pub(crate) fn apply_target_oc(
         .iter()
         .map(|id| tranche_balances.get(*id).map_or(0.0, |m| m.amount()))
         .sum();
-    let mut required = (notes - (current_pool - target_oc).max(0.0)).max(0.0);
+    let mut required =
+        target_oc_required_paydown(spec, current_pool, original_pool, notes, cash_inside_base);
     for tier in &mut waterfall.tiers {
         match tier.payment_type {
             PaymentType::Principal => {
@@ -481,10 +576,10 @@ mod step_down_weight_tests {
     /// Metrics that pass every trigger, so the date alone drives activation.
     fn healthy_metrics() -> StepDownMetrics {
         StepDownMetrics {
-            delinquency_rate: 0.0,
-            cumulative_loss_fraction: 0.0,
-            oc_ratio: 2.0,
-            credit_enhancement: 0.5,
+            delinquency_rate: Some(0.0),
+            cumulative_loss_fraction: Some(0.0),
+            oc_ratio: Some(2.0),
+            credit_enhancement: Some(0.5),
         }
     }
 
@@ -522,7 +617,7 @@ mod step_down_weight_tests {
         let rules = stepped_down_rules(date);
         let metrics = healthy_metrics();
 
-        assert!(step_down_in_effect(Some(&rules), date, &metrics));
+        assert!(step_down_in_effect(Some(&rules), date, &metrics).expect("step down"));
         let mut resolved = base;
         apply_step_down(&mut resolved, &balances(500.0, 50.0));
 
@@ -562,7 +657,7 @@ mod step_down_weight_tests {
             .expect("valid waterfall");
         let rules = stepped_down_rules(date);
 
-        assert!(step_down_in_effect(Some(&rules), date, &healthy_metrics()));
+        assert!(step_down_in_effect(Some(&rules), date, &healthy_metrics()).expect("step down"));
         let mut resolved = base;
         apply_step_down(&mut resolved, &balances(0.0, 0.0));
 
@@ -583,8 +678,8 @@ mod step_down_weight_tests {
         let future = Date::from_calendar_date(2030, Month::January, 1).expect("date");
         let now = Date::from_calendar_date(2026, Month::January, 1).expect("date");
         let rules = stepped_down_rules(future);
-        assert!(!step_down_in_effect(Some(&rules), now, &healthy_metrics()));
-        assert!(!step_down_in_effect(None, now, &healthy_metrics()));
+        assert!(!step_down_in_effect(Some(&rules), now, &healthy_metrics()).expect("step down"));
+        assert!(!step_down_in_effect(None, now, &healthy_metrics()).expect("step down"));
     }
 
     #[test]
@@ -610,7 +705,7 @@ mod step_down_weight_tests {
             floor_fraction_of_original: 0.0,
         };
         // Unique notes = 100 + 50 = 150; current_pool - target_oc = 100 - 20 = 80; required = 70.
-        apply_target_oc(&mut wf, &spec, 100.0, 100.0, &balances(100.0, 50.0));
+        apply_target_oc(&mut wf, &spec, 100.0, 100.0, 0.0, &balances(100.0, 50.0));
 
         let target_of = |tier_idx: usize, rec_id: &str| {
             let rec = wf.tiers[tier_idx]
@@ -659,7 +754,19 @@ mod step_down_weight_tests {
             triggers: Vec::new(),
         };
         // Unique junior total = 60 + 40 = 100; senior share = 0.5 -> junior share = 0.5.
-        apply_shifting_interest(&mut wf, &si, 0, 0.5, 1.0, &bals, &healthy_metrics());
+        apply_shifting_interest(
+            &mut wf,
+            &si,
+            0,
+            0.5,
+            ShiftingInterestStreams {
+                scheduled: Money::zero(Currency::USD),
+                unscheduled: Money::from((100_i64, Currency::USD)),
+            },
+            &bals,
+            &healthy_metrics(),
+        )
+        .expect("shifting interest");
 
         let weight_of = |rec_id: &str| {
             wf.tiers[0]
@@ -672,5 +779,32 @@ mod step_down_weight_tests {
         assert!((weight_of("A_prin") - 0.5).abs() < 1e-9);
         assert!((weight_of("B_prin_1") - 0.3).abs() < 1e-9);
         assert!((weight_of("C_prin") - 0.2).abs() < 1e-9);
+    }
+
+    #[test]
+    fn target_oc_required_paydown_exact_closed_form_branches() {
+        let linear = crate::structured_credit::types::TargetOcSpec {
+            fraction_of_current: 0.10,
+            floor_fraction_of_original: 0.0,
+        };
+        // Inside-cash branch: B=100, N=95, C=100, f=0.10 -> exact 50.0 (B'=50, N'=45, OC=5=10%*50).
+        let x1 = target_oc_required_paydown(&linear, 100.0, 100.0, 95.0, 100.0);
+        assert!((x1 - 50.0).abs() < 1e-12, "x1={x1}");
+
+        // Inside-cash branch: B=100, N=92, C=25, f=0.10 -> exact 20.0 (B'=80, N'=72, OC=8=10%*80).
+        let x2 = target_oc_required_paydown(&linear, 100.0, 100.0, 92.0, 25.0);
+        assert!((x2 - 20.0).abs() < 1e-12, "x2={x2}");
+
+        // Outside-cash branch: B=100, N=95, C=10, f=0.10 -> exact 14.0 (B'=90, T'=9, N'=81).
+        let x3 = target_oc_required_paydown(&linear, 100.0, 100.0, 95.0, 10.0);
+        assert!((x3 - 14.0).abs() < 1e-12, "x3={x3}");
+
+        // Floor binding on outside-cash branch: B=100, N=95, C=10, f=0.05, floor=8 -> B'=90, T'=8, x=13.0.
+        let floored = crate::structured_credit::types::TargetOcSpec {
+            fraction_of_current: 0.05,
+            floor_fraction_of_original: 0.08,
+        };
+        let x4 = target_oc_required_paydown(&floored, 100.0, 100.0, 95.0, 10.0);
+        assert!((x4 - 13.0).abs() < 1e-12, "x4={x4}");
     }
 }

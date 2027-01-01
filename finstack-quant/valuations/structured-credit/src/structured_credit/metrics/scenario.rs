@@ -55,6 +55,23 @@ pub struct ScenarioCell {
     pub writedown: f64,
 }
 
+/// Fraction of current pool balance governed by each deal-level scenario axis
+/// (versus asset-level overrides or instrument hazard curves), per Record 21
+/// item 7. A `0.0` fraction indicates that axis is completely overridden by
+/// asset-level assumptions.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ScenarioExposureSummary {
+    /// Total normalized current pool balance evaluated (in [`ScenarioTable::currency`]).
+    pub total_pool_balance: f64,
+    /// Fraction of pool balance affected by scenario CPR (`[0, 1]`).
+    pub cpr_affected_fraction: f64,
+    /// Fraction of pool balance affected by scenario CDR (`[0, 1]`).
+    pub cdr_affected_fraction: f64,
+    /// Fraction of pool balance affected by scenario severity (`[0, 1]`).
+    pub severity_affected_fraction: f64,
+}
+
 /// Scenario table for a single tranche.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -63,6 +80,8 @@ pub struct ScenarioTable {
     pub tranche_id: String,
     /// Currency of the tranche, which each cell's `writedown` is denominated in.
     pub currency: Currency,
+    /// Pool exposure share affected by each deal-fallback scenario axis.
+    pub affected_exposure: ScenarioExposureSummary,
     /// Evaluated cells, in CPR-major, then CDR, then severity order.
     pub cells: Vec<ScenarioCell>,
 }
@@ -193,6 +212,7 @@ pub fn tranche_scenario_table(
             finstack_quant_core::validation::validate_f64_unit_interval(value, name)?;
         }
     }
+    let affected_exposure = compute_affected_exposure(&deal)?;
     let disc = market.get_discount(deal.discount_curve_id.as_str())?;
     let mut cells = Vec::with_capacity(cell_count);
     for &cpr in &grid.cprs {
@@ -215,8 +235,11 @@ pub fn tranche_scenario_table(
                     current_balance,
                     &cashflows,
                 )?;
-                let price =
-                    quote.clean_price(quote.model_dirty(&cashflows.cashflows, disc.as_ref())?)?;
+                let price = quote.clean_price(quote.model_dirty_for_deal(
+                    &scenario,
+                    &cashflows.cashflows,
+                    disc.as_ref(),
+                )?)?;
                 let wal = calculate_tranche_wal(&cashflows, as_of)?;
 
                 cells.push(ScenarioCell {
@@ -234,10 +257,84 @@ pub fn tranche_scenario_table(
     let table = ScenarioTable {
         tranche_id: tranche_id.to_string(),
         currency,
+        affected_exposure,
         cells,
     };
     super::finite::ensure_scenario_table_finite(&table)?;
     Ok(table)
+}
+
+/// Measure what share of current pool balance is governed by deal-fallback
+/// CPR, CDR, and recovery severity (versus asset-level overrides, defaulted
+/// assets, NPL workouts, or instrument hazard curves).
+fn compute_affected_exposure(deal: &StructuredCredit) -> Result<ScenarioExposureSummary> {
+    let normalized = deal.pool.normalized(deal.closing_date)?;
+    let mut total = 0.0_f64;
+    let mut cpr_affected = 0.0_f64;
+    let mut cdr_affected = 0.0_f64;
+    let mut severity_affected = 0.0_f64;
+
+    if let Some(instruments) = &deal.pool.instruments {
+        for bond in &instruments.bonds {
+            let bal = bond.notional.amount().max(0.0);
+            total += bal;
+            cpr_affected += bal;
+            if bond.credit_curve_id.is_none() {
+                cdr_affected += bal;
+                severity_affected += bal;
+            }
+        }
+        for loan in &instruments.term_loans {
+            let bal = loan.notional_limit.amount().max(0.0);
+            total += bal;
+            cpr_affected += bal;
+            if loan.credit_curve_id.is_none() {
+                cdr_affected += bal;
+                severity_affected += bal;
+            }
+        }
+        for rev in &instruments.revolvers {
+            let bal = rev.drawn.amount().max(0.0);
+            total += bal;
+            cpr_affected += bal;
+            if rev.credit_curve_id.is_none() {
+                cdr_affected += bal;
+                severity_affected += bal;
+            }
+        }
+    } else {
+        for asset in &normalized.assets {
+            let bal = asset.balance.amount().max(0.0);
+            total += bal;
+            if asset.defaulted || asset.liquidation.is_some() {
+                continue;
+            }
+            if asset.smm_override.is_none() {
+                cpr_affected += bal;
+            }
+            if asset.mdr_override.is_none() {
+                cdr_affected += bal;
+            }
+            if asset.recovery_rate.is_none() {
+                severity_affected += bal;
+            }
+        }
+    }
+
+    if total <= 0.0 {
+        return Ok(ScenarioExposureSummary {
+            total_pool_balance: 0.0,
+            cpr_affected_fraction: 0.0,
+            cdr_affected_fraction: 0.0,
+            severity_affected_fraction: 0.0,
+        });
+    }
+    Ok(ScenarioExposureSummary {
+        total_pool_balance: total,
+        cpr_affected_fraction: cpr_affected / total,
+        cdr_affected_fraction: cdr_affected / total,
+        severity_affected_fraction: severity_affected / total,
+    })
 }
 
 #[cfg(test)]

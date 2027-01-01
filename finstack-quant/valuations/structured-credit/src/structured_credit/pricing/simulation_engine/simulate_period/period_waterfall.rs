@@ -98,28 +98,23 @@ pub(super) fn resolve_period_waterfall<'w>(
         } else {
             0.0
         };
-        // Unscheduled (prepayment + recovery) fraction of distributable principal.
-        let scheduled = flows.scheduled_principal.amount().max(0.0);
-        let unscheduled =
-            flows.prepayment.amount().max(0.0) + flows.released_recoveries.amount().max(0.0);
-        let unscheduled_fraction = if scheduled + unscheduled > 0.0 {
-            unscheduled / (scheduled + unscheduled)
-        } else {
-            1.0
-        };
+        let unscheduled_money = flows.prepayment.checked_add(flows.released_recoveries)?;
         let metrics = step_down_metrics(state);
         resolve::apply_shifting_interest(
             period_waterfall.to_mut(),
             si,
             months_from_closing,
             senior_prorata_share,
-            unscheduled_fraction,
+            resolve::ShiftingInterestStreams {
+                scheduled: flows.scheduled_principal,
+                unscheduled: unscheduled_money,
+            },
             &state.tranche_balances,
             &metrics,
-        );
+        )?;
     } else {
         let metrics = step_down_metrics(state);
-        if resolve::step_down_in_effect(rules, pay_date, &metrics) {
+        if resolve::step_down_in_effect(rules, pay_date, &metrics)? {
             resolve::apply_step_down(period_waterfall.to_mut(), &state.tranche_balances);
         }
     }
@@ -144,6 +139,7 @@ pub(super) fn resolve_period_waterfall<'w>(
             state.pool_state.balances.iter().sum::<f64>()
                 + state.principal_funding_account.amount(),
             state.original_pool_balance.amount(),
+            state.principal_funding_account.amount(),
             &state.tranche_balances,
         );
     }

@@ -5,15 +5,15 @@
 //! different risk/return profiles.
 
 use crate::cmo::PacSchedule;
+use finstack_quant_cashflows::builder::PrepaymentModelSpec;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::Date;
-use finstack_quant_core::math::units::BASIS_POINTS_PER_UNIT;
+use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CurveId, DealId, InstrumentId};
 use finstack_quant_valuations_core::impl_instrument_base;
 use finstack_quant_valuations_fixed_income::mbs_passthrough::{
-    AgencyMbsPassthrough, AgencyProgram,
+    AgencyMbsPassthrough, AgencyProgram, PoolType,
 };
 
 /// CMO tranche type enumeration.
@@ -339,22 +339,9 @@ pub struct AgencyCmo {
     pub waterfall: CmoWaterfall,
     /// Reference tranche ID for pricing (which tranche to value)
     pub reference_tranche_id: String,
-    /// Collateral pool (optional - for detailed cashflow projection)
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub collateral: Option<Box<AgencyMbsPassthrough>>,
-    /// Collateral WAC (if no explicit collateral)
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub collateral_wac: Option<f64>,
-    /// Remaining collateral WAM in months (if no explicit collateral).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub collateral_wam_months: Option<u32>,
-    /// Weighted average age of the collateral loans, in whole months, at the
-    /// start of the deal's issue month. It places the generated pool on the
-    /// PSA ramp. Use `0` for loans that begin amortizing in the issue month.
-    /// Required when `collateral` is omitted, because a seasoned pool would
-    /// otherwise price as new. Ignored when `collateral` is supplied.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub collateral_issue_loan_age_months: Option<u32>,
+    /// Authoritative underlying agency MBS collateral pool (required; inferred
+    /// collateral assumptions are retired under Record 18 item 1).
+    pub collateral: Box<AgencyMbsPassthrough>,
     /// Discount curve identifier.
     pub discount_curve_id: CurveId,
     /// Instrument-owned pricing inputs.
@@ -455,9 +442,11 @@ impl AgencyCmo {
             match (&tranche.tranche_type, &tranche.pac_schedule) {
                 (CmoTrancheType::Pac, Some(schedule)) => {
                     schedule.validate()?;
-                    if schedule.get_total() > tranche.original_face.amount() + 1e-6 {
+                    if schedule.payments.first().is_some_and(|p| {
+                        p.planned_ending_balance > tranche.original_face.amount() + 1e-6
+                    }) {
                         return Err(finstack_quant_core::Error::Validation(format!(
-                            "{context} PAC tranche '{}' targets exceed original face",
+                            "{context} PAC tranche '{}' planned ending balance exceeds original face",
                             tranche.id
                         )));
                     }
@@ -489,79 +478,86 @@ impl AgencyCmo {
                 self.reference_tranche_id
             )));
         }
-        if self
-            .collateral_wac
-            .is_some_and(|wac| !wac.is_finite() || !(0.0..=1.0).contains(&wac))
-        {
+        let pool = self.collateral.as_ref();
+        finstack_quant_valuations_core::instruments::Instrument::validate_for_pricing(pool)?;
+        if pool.current_face.currency() != currency {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "{context} collateral_wac must be a finite decimal rate in [0, 1]"
+                "{context} collateral and tranche currencies must match"
             )));
         }
-        if self.collateral_wam_months == Some(0) {
+        // The collateral backs exactly the principal tranches; IO
+        // notionals are scaled by collateral balance over this face.
+        let collateral_face = pool.current_face.amount_decimal();
+        let principal_face = self.waterfall.total_current_face()?.amount_decimal();
+        if collateral_face != principal_face {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "{context} collateral_wam_months must be positive"
+                "{context} collateral current face {collateral_face} must equal the sum \
+                 of principal-tranche current faces {principal_face}"
             )));
-        }
-        if self.collateral.is_none() {
-            self.generated_collateral_age()?;
-        }
-        if let Some(pool) = &self.collateral {
-            finstack_quant_valuations_core::instruments::Instrument::validate_for_pricing(
-                pool.as_ref(),
-            )?;
-            if pool.current_face.currency() != currency {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "{context} collateral and tranche currencies must match"
-                )));
-            }
-            // The collateral backs exactly the principal tranches; IO
-            // notionals are scaled by collateral balance over this face.
-            let collateral_face = pool.current_face.amount_decimal();
-            let principal_face = self.waterfall.total_current_face()?.amount_decimal();
-            if collateral_face != principal_face {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "{context} collateral current face {collateral_face} must equal the sum \
-                     of principal-tranche current faces {principal_face}"
-                )));
-            }
         }
         Self::validate_interest_coverage(self)
     }
 
-    /// Loan age at issue of a pool generated from the deal terms.
-    pub(crate) fn generated_collateral_age(&self) -> finstack_quant_core::Result<u32> {
-        self.collateral_issue_loan_age_months.ok_or_else(|| {
-            finstack_quant_core::Error::Validation(format!(
-                "Agency CMO '{}' needs collateral_issue_loan_age_months when it supplies no \
-                 collateral pool; use 0 for loans that are new at issue",
-                self.id.as_str()
-            ))
-        })
+    fn example_collateral(
+        id: &str,
+        pool_id: &str,
+        face: Money,
+        wac: f64,
+        pass_through: f64,
+        issue_date: Date,
+        maturity: Date,
+    ) -> finstack_quant_core::Result<Box<AgencyMbsPassthrough>> {
+        Ok(Box::new(
+            AgencyMbsPassthrough::builder()
+                .id(InstrumentId::new(id))
+                .pool_id(pool_id.into())
+                .agency(AgencyProgram::Fnma)
+                .pool_type(PoolType::Generic)
+                .original_face(face)
+                .current_face(face)
+                .wac(wac)
+                .coupon(pass_through)
+                .servicing_fee_bp(25.0)
+                .guarantee_fee_bp(25.0)
+                .wam_months(360)
+                .issue_date(issue_date)
+                .issue_loan_age_months(0)
+                .maturity(maturity)
+                .prepayment_spec(PrepaymentModelSpec::psa(1.0)?)
+                .discount_curve_id(CurveId::new("USD-OIS"))
+                .day_count(DayCount::Thirty360)
+                .build()?,
+        ))
     }
 
     /// Create a canonical example CMO for testing.
     pub fn example() -> finstack_quant_core::Result<Self> {
         use time::macros::date;
-        // Create sequential structure: A (front), B (middle), C (last).
-        // Every tranche coupon is at or below the 4.0% net pass-through
-        // (4.5% WAC less 50bp of fees), so the structure stays
-        // interest-covered for the life of the deal.
+        let issue_date = date!(2024 - 01 - 01);
+        let maturity = date!(2054 - 01 - 01);
         let tranches = vec![
             CmoTranche::sequential("A", Money::from((40_000_000_i64, Currency::USD)), 0.035, 1),
             CmoTranche::sequential("B", Money::from((30_000_000_i64, Currency::USD)), 0.04, 2),
             CmoTranche::sequential("C", Money::from((30_000_000_i64, Currency::USD)), 0.04, 3),
         ];
+        let collateral = Self::example_collateral(
+            "FNR-2024-1-COLLATERAL",
+            "FNR 2024-1-POOL",
+            Money::from((100_000_000_i64, Currency::USD)),
+            0.045,
+            0.04,
+            issue_date,
+            maturity,
+        )?;
 
         Self::builder()
             .id(InstrumentId::new("FNR-2024-1-A"))
             .deal_name("FNR 2024-1".into())
             .agency(AgencyProgram::Fnma)
-            .issue_date(date!(2024 - 01 - 01))
+            .issue_date(issue_date)
             .waterfall(CmoWaterfall::new(tranches))
             .reference_tranche_id("A".to_string())
-            .collateral_wac(0.045)
-            .collateral_wam_months(360)
-            .collateral_issue_loan_age_months(0)
+            .collateral(collateral)
             .discount_curve_id(CurveId::new("USD-OIS"))
             .attributes(
                 Attributes::new()
@@ -573,29 +569,34 @@ impl AgencyCmo {
     }
 
     /// Create an example sequential structure with an accrual (Z) tranche.
-    ///
-    /// A and B are current-pay sequentials; Z accretes at its coupon while
-    /// they are outstanding, redirecting the accrual as accretion-directed
-    /// principal that retires A and B faster than in `example()`.
     #[cfg(test)]
     pub(crate) fn example_accrual() -> finstack_quant_core::Result<Self> {
         use time::macros::date;
+        let issue_date = date!(2024 - 01 - 01);
+        let maturity = date!(2054 - 01 - 01);
         let tranches = vec![
             CmoTranche::sequential("A", Money::from((40_000_000_i64, Currency::USD)), 0.035, 1),
             CmoTranche::sequential("B", Money::from((30_000_000_i64, Currency::USD)), 0.04, 2),
             CmoTranche::accrual("Z", Money::from((30_000_000_i64, Currency::USD)), 0.04, 3),
         ];
+        let collateral = Self::example_collateral(
+            "FNR-2024-3-COLLATERAL",
+            "FNR 2024-3-POOL",
+            Money::from((100_000_000_i64, Currency::USD)),
+            0.045,
+            0.04,
+            issue_date,
+            maturity,
+        )?;
 
         Self::builder()
             .id(InstrumentId::new("FNR-2024-3-Z"))
             .deal_name("FNR 2024-3".into())
             .agency(AgencyProgram::Fnma)
-            .issue_date(date!(2024 - 01 - 01))
+            .issue_date(issue_date)
             .waterfall(CmoWaterfall::new(tranches))
             .reference_tranche_id("Z".to_string())
-            .collateral_wac(0.045)
-            .collateral_wam_months(360)
-            .collateral_issue_loan_age_months(0)
+            .collateral(collateral)
             .discount_curve_id(CurveId::new("USD-OIS"))
             .build()
     }
@@ -606,11 +607,10 @@ impl AgencyCmo {
         let mut deal = Self::example()?;
         deal.id = InstrumentId::new("FNR-2024-2-PAC");
         deal.deal_name = "FNR 2024-2".into();
-        deal.collateral_wac = Some(0.045);
-        let pool = super::pricer::resolve_collateral(&deal, deal.issue_date)?;
+        let pool = deal.collateral.as_ref();
         let dates: Vec<_> =
             finstack_quant_valuations_fixed_income::mbs_passthrough::pricer::generate_cashflows(
-                &pool,
+                pool,
                 deal.issue_date,
                 None,
             )?
@@ -644,22 +644,31 @@ impl AgencyCmo {
     #[cfg(test)]
     pub(crate) fn example_io_po() -> finstack_quant_core::Result<Self> {
         use time::macros::date;
+        let issue_date = date!(2024 - 01 - 01);
+        let maturity = date!(2054 - 01 - 01);
         // IO strips the full 3.5% pass-through (4.0% WAC less 50bp fees).
         let tranches = vec![
             CmoTranche::io_strip("IO", Money::from((100_000_000_i64, Currency::USD)), 0.035),
             CmoTranche::po_strip("PO", Money::from((100_000_000_i64, Currency::USD))),
         ];
+        let collateral = Self::example_collateral(
+            "FNS-2024-1-COLLATERAL",
+            "FNS 2024-1-POOL",
+            Money::from((100_000_000_i64, Currency::USD)),
+            0.04,
+            0.035,
+            issue_date,
+            maturity,
+        )?;
 
         Self::builder()
             .id(InstrumentId::new("FNS-2024-1-IO"))
             .deal_name("FNS 2024-1".into())
             .agency(AgencyProgram::Fnma)
-            .issue_date(date!(2024 - 01 - 01))
+            .issue_date(issue_date)
             .waterfall(CmoWaterfall::new(tranches))
             .reference_tranche_id("IO".to_string())
-            .collateral_wac(0.04)
-            .collateral_wam_months(360)
-            .collateral_issue_loan_age_months(0)
+            .collateral(collateral)
             .discount_curve_id(CurveId::new("USD-OIS"))
             .build()
     }
@@ -711,21 +720,8 @@ impl AgencyCmo {
     /// exceeds the net pass-through coupon, or when aggregate annual coupon
     /// demand exceeds `coupon × collateral face`.
     fn validate_interest_coverage(cmo: &AgencyCmo) -> finstack_quant_core::Result<()> {
-        let (pass_through, collateral_face) = match &cmo.collateral {
-            Some(pool) => (pool.coupon, pool.current_face.amount()),
-            None => {
-                // Mirror the assumed-collateral construction in the pricer.
-                let defaults = crate::structured_credit::assumptions::embedded_registry()?
-                    .cmo_collateral_defaults();
-                let wac = cmo.collateral_wac.unwrap_or(defaults.wac);
-                let pass_through = assumed_pass_through_coupon(
-                    wac,
-                    defaults.servicing_fee_bp,
-                    defaults.guarantee_fee_bp,
-                );
-                (pass_through, cmo.waterfall.total_current_face()?.amount())
-            }
-        };
+        let pool = cmo.collateral.as_ref();
+        let (pass_through, collateral_face) = (pool.coupon, pool.current_face.amount());
 
         // Structural check: a fixed-coupon tranche owed interest on its
         // principal balance can never demand more than the net pass-through,
@@ -771,14 +767,6 @@ impl AgencyCmo {
         }
         Ok(())
     }
-}
-
-pub(crate) fn assumed_pass_through_coupon(
-    wac: f64,
-    servicing_fee_bp: f64,
-    guarantee_fee_bp: f64,
-) -> f64 {
-    wac - servicing_fee_bp / BASIS_POINTS_PER_UNIT - guarantee_fee_bp / BASIS_POINTS_PER_UNIT
 }
 
 impl finstack_quant_cashflows::CashflowScheduleSource for AgencyCmo {
@@ -854,7 +842,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for AgencyCmo {
         use finstack_quant_valuations_fixed_income::mbs_passthrough::metrics::duration::rate_risk_pool;
         let collateral = crate::cmo::pricer::resolve_collateral(self, as_of)?;
         let mut rebuilt = self.clone();
-        rebuilt.collateral = Some(Box::new(rate_risk_pool(&collateral, base, bumped, as_of)?));
+        rebuilt.collateral = Box::new(rate_risk_pool(&collateral, base, bumped, as_of)?);
         Ok(Some(Box::new(rebuilt)))
     }
 
@@ -982,6 +970,7 @@ mod tests {
             CmoTranche::sequential("Z", Money::from((30_000_000_i64, Currency::USD)), 0.05, 3),
         ];
 
+        let pool = AgencyCmo::example().expect("example").collateral;
         let result = AgencyCmo::builder()
             .id(InstrumentId::new("FNR-DEFICIENT"))
             .deal_name("FNR DEFICIENT".into())
@@ -989,9 +978,7 @@ mod tests {
             .issue_date(date!(2024 - 01 - 01))
             .waterfall(CmoWaterfall::new(tranches))
             .reference_tranche_id("A".to_string())
-            .collateral_wac(0.045) // pass-through 4.0% < 4.45% demand
-            .collateral_wam_months(360)
-            .collateral_issue_loan_age_months(0)
+            .collateral(pool)
             .discount_curve_id(CurveId::new("USD-OIS"))
             .build();
 
@@ -1019,6 +1006,7 @@ mod tests {
             CmoTranche::sequential("Z", Money::from((30_000_000_i64, Currency::USD)), 0.045, 3),
         ];
 
+        let pool = AgencyCmo::example().expect("example").collateral;
         let result = AgencyCmo::builder()
             .id(InstrumentId::new("FNR-STRUCTURAL"))
             .deal_name("FNR STRUCTURAL".into())
@@ -1026,9 +1014,7 @@ mod tests {
             .issue_date(date!(2024 - 01 - 01))
             .waterfall(CmoWaterfall::new(tranches))
             .reference_tranche_id("A".to_string())
-            .collateral_wac(0.045) // net pass-through 4.0% < Z's 4.5% coupon
-            .collateral_wam_months(360)
-            .collateral_issue_loan_age_months(0)
+            .collateral(pool)
             .discount_curve_id(CurveId::new("USD-OIS"))
             .build();
 
@@ -1043,6 +1029,16 @@ mod tests {
     #[test]
     fn accreted_z_balance_survives_serialization() {
         let mut cmo = AgencyCmo::example_accrual().expect("example");
+        // Z accretes +3M of interest, directing 3M of collateral interest to
+        // pay down senior class A so total principal-tranche face equals the
+        // 100M collateral face.
+        let a = cmo
+            .waterfall
+            .tranches
+            .iter_mut()
+            .find(|t| t.id == "A")
+            .expect("A");
+        a.current_face = Money::from((37_000_000_i64, Currency::USD));
         let z = cmo
             .waterfall
             .tranches
@@ -1082,6 +1078,9 @@ mod tests {
             CmoTranche::accrual("Z", Money::from((30_000_000_i64, Currency::USD)), 0.045, 2),
         ];
 
+        let mut pool = AgencyCmo::example().expect("example").collateral;
+        pool.original_face = Money::from((70_000_000_i64, Currency::USD));
+        pool.current_face = pool.original_face;
         let result = AgencyCmo::builder()
             .id(InstrumentId::new("FNR-Z-DEFICIENT"))
             .deal_name("FNR Z DEFICIENT".into())
@@ -1089,9 +1088,7 @@ mod tests {
             .issue_date(date!(2024 - 01 - 01))
             .waterfall(CmoWaterfall::new(tranches))
             .reference_tranche_id("Z".to_string())
-            .collateral_wac(0.045) // net pass-through 4.0% < Z's 4.5% coupon
-            .collateral_wam_months(360)
-            .collateral_issue_loan_age_months(0)
+            .collateral(pool)
             .discount_curve_id(CurveId::new("USD-OIS"))
             .build();
 
@@ -1113,6 +1110,9 @@ mod tests {
             CmoTranche::accrual("Z", Money::from((30_000_000_i64, Currency::USD)), 0.04, 0),
         ];
 
+        let mut pool = AgencyCmo::example().expect("example").collateral;
+        pool.original_face = Money::from((70_000_000_i64, Currency::USD));
+        pool.current_face = pool.original_face;
         let result = AgencyCmo::builder()
             .id(InstrumentId::new("FNR-Z-PRIORITY"))
             .deal_name("FNR Z PRIORITY".into())
@@ -1120,9 +1120,7 @@ mod tests {
             .issue_date(date!(2024 - 01 - 01))
             .waterfall(CmoWaterfall::new(tranches))
             .reference_tranche_id("Z".to_string())
-            .collateral_wac(0.045)
-            .collateral_wam_months(360)
-            .collateral_issue_loan_age_months(0)
+            .collateral(pool)
             .discount_curve_id(CurveId::new("USD-OIS"))
             .build();
 
@@ -1186,8 +1184,9 @@ mod tests {
         original.attributes = Attributes::new()
             .with_tag("desk-agency")
             .with_meta("book", "cmo");
-        original.collateral_wac = Some(0.0525);
-        original.collateral_wam_months = Some(300);
+        original.collateral.wac = 0.0525;
+        original.collateral.coupon = 0.0475;
+        original.collateral.wam_months = 300;
         original.metric_pricing_overrides.theta_period =
             Some(finstack_quant_core::dates::Tenor::weekly());
 
@@ -1204,8 +1203,8 @@ mod tests {
             .expect("modified AgencyCmo");
         assert_eq!(modified.reference_tranche_id, "B");
         assert_eq!(original.reference_tranche_id, "A");
-        assert_eq!(modified.collateral_wac, Some(0.0525));
-        assert_eq!(modified.collateral_wam_months, Some(300));
+        assert_eq!(modified.collateral.wac, 0.0525);
+        assert_eq!(modified.collateral.wam_months, 300);
         assert_eq!(
             modified.metric_pricing_overrides.theta_period,
             Some(finstack_quant_core::dates::Tenor::weekly())

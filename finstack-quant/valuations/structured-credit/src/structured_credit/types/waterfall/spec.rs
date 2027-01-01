@@ -226,64 +226,89 @@ impl EquityHistory {
     }
 
     /// Cash on `payment_date` that lifts the equity IRR to `hurdle_irr`,
-    /// capped at `candidate`: zero when the hurdle is already earned, all of
-    /// `candidate` when even that much leaves the IRR below the hurdle (or no
-    /// IRR exists). The manager's incentive share applies to
-    /// `candidate − shortfall`.
+    /// capped at `candidate`, via direct ACT/365F compounding of dated
+    /// contributions and prior distributions to `payment_date` (Record 11 item 6):
     ///
-    /// Solved via Brent's method to `1e-9` relative / `1e-10` absolute IRR
-    /// accuracy (no coarse fixed-step stop or silent conversion fallback).
+    /// ```text
+    /// required = max(0, invested · (1 + r)^t_inv − Σ dist_i · (1 + r)^t_i)
+    /// shortfall = min(candidate, required)
+    /// ```
     ///
     /// # Arguments
     ///
     /// * `payment_date` - Date the candidate distribution would be paid.
     /// * `candidate` - Total cash that could reach equity on `payment_date`.
-    /// * `hurdle_irr` - Equity IRR hurdle as an annual decimal.
+    /// * `hurdle_irr` - Equity IRR hurdle as an annual decimal (`> -1.0`).
     ///
     /// # Errors
     ///
-    /// Returns `Error::Validation` when `hurdle_irr` is non-finite or the
-    /// solved shortfall cannot be represented as `Money`.
+    /// Returns `Error::Validation` when `hurdle_irr` is non-finite or `<= -1.0`,
+    /// `invested` is non-positive, any contribution/distribution date follows
+    /// `payment_date`, or currencies do not match.
     pub fn hurdle_shortfall(
         &self,
         payment_date: Date,
         candidate: Money,
         hurdle_irr: f64,
     ) -> finstack_quant_core::Result<Money> {
-        if !hurdle_irr.is_finite() {
+        use finstack_quant_core::dates::{DayCount, DayCountContext};
+
+        if !hurdle_irr.is_finite() || hurdle_irr <= -1.0 {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "equity hurdle_irr must be finite, got {hurdle_irr}"
+                "equity hurdle_irr must be finite and greater than -1.0, got {hurdle_irr}"
             )));
         }
         let currency = candidate.currency();
-        let total = candidate.amount().max(0.0);
-        let irr_at = |cash: f64| -> finstack_quant_core::Result<Option<f64>> {
-            let money = Money::from_model_value(cash, currency)?;
-            Ok(self.irr_with(payment_date, money))
+        if self.invested.currency() != currency {
+            return Err(finstack_quant_core::Error::CurrencyMismatch {
+                expected: currency,
+                actual: self.invested.currency(),
+            });
+        }
+        if self.invested.amount() <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(
+                "equity hurdle_shortfall requires positive opening equity investment".into(),
+            ));
+        }
+        if self.invested_on > payment_date {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "equity investment date {} cannot follow payment_date {payment_date}",
+                self.invested_on
+            )));
+        }
+
+        let log_factor = hurdle_irr.ln_1p();
+        let compound = |date: Date, amt: f64| -> finstack_quant_core::Result<f64> {
+            if date > payment_date {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "equity history date {date} cannot follow payment_date {payment_date}"
+                )));
+            }
+            let t =
+                DayCount::Act365F.year_fraction(date, payment_date, DayCountContext::default())?;
+            let val = amt * (t * log_factor).exp();
+            if !val.is_finite() {
+                return Err(finstack_quant_core::Error::Validation(
+                    "equity hurdle compounding overflowed".into(),
+                ));
+            }
+            Ok(val)
         };
-        if irr_at(0.0)?.is_some_and(|irr| irr >= hurdle_irr) {
-            return Ok(Money::from((0_i64, currency)));
-        }
-        if !irr_at(total)?.is_some_and(|irr| irr >= hurdle_irr) {
-            return Ok(candidate);
-        }
-        // IRR is strictly increasing in the candidate cash: bisect on
-        // `[0, total]` to tight cash/IRR precision.
-        let (mut low, mut high) = (0.0_f64, total);
-        let tol = (total * 1e-12).max(1e-9);
-        for _ in 0..128 {
-            if high - low <= tol {
-                break;
+
+        let mut net_compounded = finstack_quant_core::math::summation::NeumaierAccumulator::new();
+        net_compounded.add(compound(self.invested_on, self.invested.amount())?)?;
+        for &(date, dist) in &self.distributions {
+            if dist.currency() != currency {
+                return Err(finstack_quant_core::Error::CurrencyMismatch {
+                    expected: currency,
+                    actual: dist.currency(),
+                });
             }
-            let mid = 0.5 * (low + high);
-            if irr_at(mid)?.is_some_and(|irr| irr >= hurdle_irr) {
-                high = mid;
-            } else {
-                low = mid;
-            }
+            net_compounded.add(-compound(date, dist.amount())?)?;
         }
-        // Verify exact crossing at the returned `Money` value (no silent fallback).
-        Money::from_model_value(high, currency)
+        let required = net_compounded.get_total()?.max(0.0);
+        let capped = required.min(candidate.amount().max(0.0));
+        Money::from_model_value(capped, currency)
     }
 }
 

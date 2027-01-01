@@ -80,8 +80,10 @@ pub fn tranche_solve_field_units() -> TrancheSolveFieldUnits {
             ("oas", "decimal"),
             ("model_price", CURRENT_BALANCE),
             ("market_price", CURRENT_BALANCE),
-            ("num_paths", "paths"),
+            ("num_paths", "independent groups"),
             ("price_std_error", CURRENT_BALANCE),
+            ("residual", "currency"),
+            ("physical_paths", "paths"),
         ]
         .into_iter()
         .map(|(field, label)| MetricFieldUnit {
@@ -195,6 +197,10 @@ pub fn pool_report_field_units(currency: Currency) -> PoolReportFieldUnits {
             ("weighted_avg_spread_bp", "bp"),
             ("weighted_avg_maturity", "years"),
             ("diversity_score", "score"),
+            (
+                "identified_obligor_par_fraction",
+                "fraction of current pool balance",
+            ),
             ("num_obligors", "named obligors"),
             ("num_industries", "named industries"),
             ("defaulted_balance_pct", POOL_SHARE),
@@ -283,6 +289,8 @@ pub struct EquityMetricsFieldUnits {
     pub irr: MetricFieldUnit,
     /// Unit of `EquityMetrics::moic`.
     pub moic: MetricFieldUnit,
+    /// Unit of `EquityMetrics::nav`.
+    pub nav: MetricFieldUnit,
     /// Unit of `EquityMetrics::nav_pct`.
     pub nav_pct: MetricFieldUnit,
     /// Unit of each `EquityMetrics::cash_on_cash` value.
@@ -317,11 +325,12 @@ pub fn equity_metrics_field_units(currency: Currency) -> EquityMetricsFieldUnits
         invested: unit("invested", currency.to_string()),
         irr: unit("irr", "annual decimal, ACT/365F".to_string()),
         moic: unit("moic", "multiple of invested".to_string()),
+        nav: unit("nav", currency.to_string()),
         nav_pct: unit("nav_pct", "% of current balance".to_string()),
         cash_on_cash: unit("cash_on_cash", "decimal share of invested".to_string()),
         purchase_price: MetricFieldUnit {
             field: "purchase_price_pct".to_string(),
-            label: "% of current balance; omitted means par".to_string(),
+            label: "% of current balance; explicit".to_string(),
             source: "valuations::StructuredCredit::equity_metrics::purchase_price_pct".to_string(),
         },
     }

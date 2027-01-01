@@ -21,8 +21,7 @@ mod tests;
 
 pub(crate) use pricing::calculate_tranche_wal;
 pub(crate) use register::{
-    METRIC_TIME_BASIS, discounted_flows, metric_deal, register_structured_credit_metrics,
-    reprice_in_scope,
+    discounted_flows, metric_deal, register_structured_credit_metrics, reprice_in_scope,
 };
 pub(crate) use risk::{OasResult, calculate_tranche_cs01, calculate_tranche_z_spread};
 pub(crate) use scenario::{ScenarioCell, ScenarioTable};

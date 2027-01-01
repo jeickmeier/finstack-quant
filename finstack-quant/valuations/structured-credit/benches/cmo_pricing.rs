@@ -9,13 +9,16 @@
 mod support;
 
 use criterion::{Criterion, criterion_group, criterion_main};
+use finstack_quant_cashflows::builder::PrepaymentModelSpec;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::Date;
+use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_valuations_core::instruments::Instrument;
-use finstack_quant_valuations_fixed_income::mbs_passthrough::AgencyProgram;
+use finstack_quant_valuations_fixed_income::mbs_passthrough::{
+    AgencyMbsPassthrough, AgencyProgram, PoolType,
+};
 use finstack_quant_valuations_structured_credit::cmo::{
     AgencyCmo, CmoTranche, CmoTrancheType, CmoWaterfall,
 };
@@ -63,6 +66,28 @@ fn bench_cmo_waterfall_pv(c: &mut Criterion) {
             })
             .collect();
 
+        let collateral = Box::new(
+            AgencyMbsPassthrough::builder()
+                .id(InstrumentId::new("CMO-BENCH-POOL"))
+                .pool_id("BENCH-POOL".into())
+                .agency(AgencyProgram::Fnma)
+                .pool_type(PoolType::Generic)
+                .original_face(Money::from((50_000_000_i64, Currency::USD)))
+                .current_face(Money::from((50_000_000_i64, Currency::USD)))
+                .wac(0.045)
+                .coupon(0.04)
+                .servicing_fee_bp(25.0)
+                .guarantee_fee_bp(25.0)
+                .wam_months(360)
+                .issue_date(date!(2024 - 01 - 01))
+                .issue_loan_age_months(0)
+                .maturity(date!(2054 - 01 - 01))
+                .prepayment_spec(PrepaymentModelSpec::psa(1.0).unwrap())
+                .discount_curve_id(CurveId::new("USD-OIS"))
+                .day_count(DayCount::Thirty360)
+                .build()
+                .unwrap(),
+        );
         let cmo = AgencyCmo::builder()
             .id(InstrumentId::new("CMO-BENCH"))
             .deal_name("BENCH-CMO".into())
@@ -70,9 +95,7 @@ fn bench_cmo_waterfall_pv(c: &mut Criterion) {
             .issue_date(date!(2024 - 01 - 01))
             .waterfall(CmoWaterfall::new(tranches))
             .reference_tranche_id("T0".to_string())
-            .collateral_wac(0.045)
-            .collateral_wam_months(360)
-            .collateral_issue_loan_age_months(0)
+            .collateral(collateral)
             .discount_curve_id(CurveId::new("USD-OIS"))
             .build()
             .unwrap();
@@ -98,6 +121,27 @@ fn io_po_cmo() -> finstack_quant_core::Result<AgencyCmo> {
     io.tranche_type = CmoTrancheType::InterestOnly;
     let mut po = CmoTranche::sequential("PO", face, 0.0, 0);
     po.tranche_type = CmoTrancheType::PrincipalOnly;
+    let collateral = Box::new(
+        AgencyMbsPassthrough::builder()
+            .id(InstrumentId::new("FNS-2024-1-POOL"))
+            .pool_id("FNS-2024-1-POOL".into())
+            .agency(AgencyProgram::Fnma)
+            .pool_type(PoolType::Generic)
+            .original_face(face)
+            .current_face(face)
+            .wac(0.04)
+            .coupon(0.035)
+            .servicing_fee_bp(25.0)
+            .guarantee_fee_bp(25.0)
+            .wam_months(360)
+            .issue_date(date!(2024 - 01 - 01))
+            .issue_loan_age_months(0)
+            .maturity(date!(2054 - 01 - 01))
+            .prepayment_spec(PrepaymentModelSpec::psa(1.0)?)
+            .discount_curve_id(CurveId::new("USD-OIS"))
+            .day_count(DayCount::Thirty360)
+            .build()?,
+    );
     AgencyCmo::builder()
         .id(InstrumentId::new("FNS-2024-1-IO"))
         .deal_name("FNS 2024-1".into())
@@ -105,9 +149,7 @@ fn io_po_cmo() -> finstack_quant_core::Result<AgencyCmo> {
         .issue_date(date!(2024 - 01 - 01))
         .waterfall(CmoWaterfall::new(vec![io, po]))
         .reference_tranche_id("IO".to_string())
-        .collateral_wac(0.04)
-        .collateral_wam_months(360)
-        .collateral_issue_loan_age_months(0)
+        .collateral(collateral)
         .discount_curve_id(CurveId::new("USD-OIS"))
         .build()
 }

@@ -288,9 +288,12 @@ fn reinvest_action_retains_the_diverted_interest_as_principal_proceeds() {
 
     let breach = first_principal(&pay_down, "A").expect("PayDownSenior redeems A on the breach");
     assert_eq!(breach, d(2024, 7, 1));
-    for scenario in [&reinvest, &pay_down] {
-        assert!((cash_on(&scenario["E"].interest_flows, breach) - 108_789.777_101).abs() < 1.0);
-    }
+    // Record 12 item 4: PayDownSenior cures via x = (L*D - N)/L = 472,030.85
+    // (equity residual 108,789.78), whereas Reinvest adds cash to the
+    // collateral numerator and requires x = L*D - N = 519,233.93 (equity
+    // residual 61,586.69).
+    assert!((cash_on(&pay_down["E"].interest_flows, breach) - 108_789.777_101).abs() < 1.0);
+    assert!((cash_on(&reinvest["E"].interest_flows, breach) - 61_586.692_451).abs() < 1.0);
     assert!(
         reinvest["A"]
             .principal_flows
@@ -302,5 +305,5 @@ fn reinvest_action_retains_the_diverted_interest_as_principal_proceeds() {
     let next = first_principal(&reinvest, "A").expect("retained cash is repaid to A");
     assert_eq!(next, d(2024, 10, 1));
     assert!((cash_on(&pay_down["A"].principal_flows, breach) - 472_030.846_497).abs() < 1.0);
-    assert!((cash_on(&reinvest["A"].principal_flows, next) - 472_030.846_497).abs() < 1.0);
+    assert!((cash_on(&reinvest["A"].principal_flows, next) - 519_233.931_146).abs() < 1.0);
 }

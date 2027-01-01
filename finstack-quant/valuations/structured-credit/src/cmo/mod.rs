@@ -32,76 +32,13 @@
 //! # Examples
 //!
 //! ```rust
-//! use finstack_quant_valuations_structured_credit::cmo::{
-//!     AgencyCmo, CmoTranche, CmoWaterfall,
-//! };
-//! use finstack_quant_valuations_fixed_income::mbs_passthrough::AgencyProgram;
-//! use finstack_quant_core::currency::Currency;
-//! use finstack_quant_core::money::Money;
-//! use finstack_quant_core::dates::Date;
-//! use finstack_quant_core::types::{CurveId, InstrumentId};
-//! use time::Month;
+//! use finstack_quant_valuations_structured_credit::cmo::AgencyCmo;
 //!
-//! // Create a sequential CMO structure. Every fixed-coupon tranche must stay
-//! // at or below the net pass-through coupon (~4.0% here after 50bp of fees).
-//! let tranches = vec![
-//!     CmoTranche::sequential("A", Money::from((40_000_000_i64, Currency::USD)), 0.035, 1),
-//!     CmoTranche::sequential("B", Money::from((30_000_000_i64, Currency::USD)), 0.04, 2),
-//!     CmoTranche::sequential("C", Money::from((30_000_000_i64, Currency::USD)), 0.04, 3),
-//! ];
-//!
-//! let cmo = AgencyCmo::builder()
-//!     .id(InstrumentId::new("FNR-2024-1-A"))
-//!     .deal_name("FNR 2024-1".into())
-//!     .agency(AgencyProgram::Fnma)
-//!     .issue_date(Date::from_calendar_date(2024, Month::January, 1).unwrap())
-//!     .waterfall(CmoWaterfall::new(tranches))
-//!     .reference_tranche_id("A".to_string())
-//!     .collateral_wac(0.045)
-//!     .collateral_wam_months(360)
-//!     .collateral_issue_loan_age_months(0)
-//!     .discount_curve_id(CurveId::new("USD-OIS"))
-//!     .build()
-//!     .expect("Valid CMO");
-//! ```
-//!
-//! A sequential structure with an accrual (Z) tranche: while A and B are
-//! outstanding the Z receives no cash — its coupon accrual is capitalized
-//! into its balance and redirected as accretion-directed principal, which
-//! retires A and B faster than a plain sequential:
-//!
-//! ```rust
-//! use finstack_quant_valuations_structured_credit::cmo::{
-//!     AgencyCmo, CmoTranche, CmoTrancheType, CmoWaterfall,
-//! };
-//! use finstack_quant_valuations_fixed_income::mbs_passthrough::AgencyProgram;
-//! use finstack_quant_core::currency::Currency;
-//! use finstack_quant_core::money::Money;
-//! use finstack_quant_core::dates::Date;
-//! use finstack_quant_core::types::{CurveId, InstrumentId};
-//! use time::Month;
-//!
-//! let mut z = CmoTranche::sequential("Z", Money::from((30_000_000_i64, Currency::USD)), 0.04, 3);
-//! z.tranche_type = CmoTrancheType::Accrual;
-//! let tranches = vec![
-//!     CmoTranche::sequential("A", Money::from((40_000_000_i64, Currency::USD)), 0.035, 1),
-//!     CmoTranche::sequential("B", Money::from((30_000_000_i64, Currency::USD)), 0.04, 2),
-//!     z,
-//! ];
-//!
-//! let cmo = AgencyCmo::builder()
-//!     .id(InstrumentId::new("FNR-2024-3-Z"))
-//!     .deal_name("FNR 2024-3".into())
-//!     .agency(AgencyProgram::Fnma)
-//!     .issue_date(Date::from_calendar_date(2024, Month::January, 1).unwrap())
-//!     .waterfall(CmoWaterfall::new(tranches))
-//!     .reference_tranche_id("Z".to_string())
-//!     .collateral_wac(0.045)
-//!     .collateral_wam_months(360)
-//!     .collateral_issue_loan_age_months(0)
-//!     .discount_curve_id(CurveId::new("USD-OIS"))
-//!     .build()
-//!     .expect("Valid Z CMO");
+//! // Create a sequential CMO structure backed by an explicit agency pass-through
+//! // collateral pool. Every fixed-coupon tranche must stay at or below the
+//! // collateral's net pass-through coupon.
+//! let cmo = AgencyCmo::example().expect("Valid CMO");
+//! assert_eq!(cmo.reference_tranche_id, "A");
 //! ```
 
 pub(crate) mod metrics;

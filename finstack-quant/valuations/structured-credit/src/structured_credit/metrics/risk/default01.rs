@@ -4,36 +4,97 @@
 //! Default01 is the PV change per 1bp (0.0001) move in the default rate
 //! (CDR), in currency.
 //!
-//! # Formula
-//! ```text
-//! Default01 = (PV(CDR + 1bp) - PV(CDR - 1bp)) / achieved_bump × 1bp
-//! ```
-//! Where the nominal bump is 1bp (0.0001) of annual CDR and `achieved_bump`
-//! is the realized two-sided width after clamping at zero.
-//!
-//! For the `SdaAge` curve the bump targets `speed_multiplier` so that the
-//! peak CDR (0.60% at 100% SDA) shifts by 1bp. `Constant` bumps `cdr` directly.
+//! Vector curves are shifted by a common admissible amplitude across all
+//! entries (two-sided when both sides remain inside `[0, 1]`, or one full
+//! admissible side against base when the opposite side crosses a bound), never
+//! entrywise clamped or normalized by the maximum coordinate move (Record 21
+//! item 4).
 
 use finstack_quant_cashflows::builder::{DefaultCurve, DefaultModelSpec};
 use finstack_quant_core::Result;
 use finstack_quant_core::math::units::ONE_BASIS_POINT;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 
-/// Standard default bump: 1bp (0.0001) of annual CDR
+/// Standard default bump: 1bp (0.0001) of annual CDR.
 const DEFAULT_BUMP_CDR: f64 = 0.0001;
 
-/// Build up/down bumped specs and the achieved bump width in annual-CDR terms.
+/// Shift a bounded `[0, 1]` vector by a common admissible amplitude `step`.
+///
+/// Uses both sides `±step` when every entry stays in `[0, 1]`, else uses one
+/// full side against the unbumped base when only one side fits in `[0, 1]`,
+/// and returns `Error::Validation` when neither full side fits.
+pub(crate) fn shift_unit_interval_vector(
+    values: &[f64],
+    step: f64,
+    label: &str,
+) -> Result<(Vec<f64>, Vec<f64>, f64)> {
+    if values.is_empty() || !step.is_finite() || step <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "{label} requires a non-empty vector and positive finite bump step"
+        )));
+    }
+    let can_up = values.iter().all(|&v| v.is_finite() && v + step <= 1.0);
+    let can_down = values.iter().all(|&v| v.is_finite() && v - step >= 0.0);
+    match (can_up, can_down) {
+        (true, true) => Ok((
+            values.iter().map(|&v| v + step).collect(),
+            values.iter().map(|&v| v - step).collect(),
+            2.0 * step,
+        )),
+        (true, false) => Ok((
+            values.iter().map(|&v| v + step).collect(),
+            values.to_vec(),
+            step,
+        )),
+        (false, true) => Ok((
+            values.to_vec(),
+            values.iter().map(|&v| v - step).collect(),
+            step,
+        )),
+        (false, false) => Err(finstack_quant_core::Error::Validation(format!(
+            "{label} has no common admissible vector bump of width {step} within [0, 1]"
+        ))),
+    }
+}
+
+/// Shift a single bounded `[0, 1]` coordinate by `step` using two-sided or
+/// full one-sided stepping without crossing `[0, 1]`.
+pub(crate) fn shift_unit_interval_scalar(
+    value: f64,
+    step: f64,
+    label: &str,
+) -> Result<(f64, f64, f64)> {
+    if !value.is_finite() || !step.is_finite() || step <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "{label} requires finite base value and positive bump step"
+        )));
+    }
+    let can_up = value + step <= 1.0;
+    let can_down = value - step >= 0.0;
+    match (can_up, can_down) {
+        (true, true) => Ok((value + step, value - step, 2.0 * step)),
+        (true, false) => Ok((value + step, value, step)),
+        (false, true) => Ok((value, value - step, step)),
+        (false, false) => Err(finstack_quant_core::Error::Validation(format!(
+            "{label} has no admissible bump of width {step} within [0, 1]"
+        ))),
+    }
+}
+
+/// Build up/down bumped specs and the achieved common bump width in annual-CDR terms.
 fn bumped_default_specs(
     spec: &DefaultModelSpec,
 ) -> Result<(DefaultModelSpec, DefaultModelSpec, f64)> {
     let (up, down, bump) = match spec.curve() {
         DefaultCurve::SdaAge { speed_multiplier } => {
-            // The SDA curve derives CDR from `speed_multiplier` alone; bump the
-            // multiplier so the peak CDR moves by 1bp: Δmult = bump / peak.
             let sda_peak_cdr = finstack_quant_cashflows::builder::SDA_PEAK_CDR;
             let mult_bump = DEFAULT_BUMP_CDR / sda_peak_cdr;
             let mult_up = speed_multiplier + mult_bump;
-            let mult_down = (speed_multiplier - mult_bump).max(0.0);
+            let mult_down = if *speed_multiplier >= mult_bump {
+                speed_multiplier - mult_bump
+            } else {
+                *speed_multiplier
+            };
             let up = DefaultCurve::SdaAge {
                 speed_multiplier: mult_up,
             };
@@ -43,87 +104,93 @@ fn bumped_default_specs(
             let achieved = (mult_up - mult_down) * sda_peak_cdr;
             (up, down, achieved)
         }
-        // Explicit vectors are bumped additively, entry by entry.
         DefaultCurve::Vector { annual_cdr } => {
-            let shifted = |delta: f64| -> Vec<f64> {
-                annual_cdr
-                    .iter()
-                    .map(|cdr| (cdr + delta).clamp(0.0, 1.0))
-                    .collect()
-            };
-            let up_vec = shifted(DEFAULT_BUMP_CDR);
-            let down_vec = shifted(-DEFAULT_BUMP_CDR);
-            let achieved = up_vec
-                .iter()
-                .zip(&down_vec)
-                .map(|(u, d)| u - d)
-                .fold(0.0_f64, f64::max);
-            let up = DefaultCurve::Vector { annual_cdr: up_vec };
-            let down = DefaultCurve::Vector {
-                annual_cdr: down_vec,
-            };
-            (up, down, achieved)
+            let (up_vec, down_vec, achieved) =
+                shift_unit_interval_vector(annual_cdr, DEFAULT_BUMP_CDR, "Default01 vector")?;
+            (
+                DefaultCurve::Vector { annual_cdr: up_vec },
+                DefaultCurve::Vector {
+                    annual_cdr: down_vec,
+                },
+                achieved,
+            )
         }
-        // Lifetime curves state defaults as a share of the original balance,
-        // so the bump is 1bp of *lifetime* cumulative defaults: the loss
-        // curve is scaled so its terminal default fraction moves by the bump.
         DefaultCurve::CumulativeLoss {
             cumulative_net_loss_pct,
             severity,
         } => {
             let last = cumulative_net_loss_pct.len() - 1;
             let terminal = cumulative_net_loss_pct[last];
+            if terminal <= 0.0 {
+                return Err(finstack_quant_core::Error::Validation(
+                    "Default01 on CumulativeLoss requires a positive authored timing profile"
+                        .into(),
+                ));
+            }
             let delta_pct = DEFAULT_BUMP_CDR * severity * 100.0;
-            let scaled = |delta: f64| -> Vec<f64> {
-                if terminal > 0.0 {
-                    let factor = (terminal + delta).max(0.0) / terminal;
-                    cumulative_net_loss_pct
-                        .iter()
-                        .map(|loss| loss * factor)
-                        .collect()
-                } else {
-                    cumulative_net_loss_pct
-                        .iter()
-                        .map(|loss| (loss + delta).max(0.0))
-                        .collect()
+            let max_terminal = severity * 100.0;
+            let can_up = terminal + delta_pct <= max_terminal;
+            let can_down = terminal - delta_pct >= 0.0;
+            let (target_up, target_down) = match (can_up, can_down) {
+                (true, true) => (terminal + delta_pct, terminal - delta_pct),
+                (true, false) => (terminal + delta_pct, terminal),
+                (false, true) => (terminal, terminal - delta_pct),
+                (false, false) => {
+                    return Err(finstack_quant_core::Error::Validation(
+                        "Default01 CumulativeLoss has no admissible magnitude shock".into(),
+                    ));
                 }
             };
-            let up_vec = scaled(delta_pct);
-            let down_vec = scaled(-delta_pct);
+            let scale = |target: f64| -> Vec<f64> {
+                let factor = target / terminal;
+                cumulative_net_loss_pct
+                    .iter()
+                    .map(|loss| loss * factor)
+                    .collect()
+            };
+            let up_vec = scale(target_up);
+            let down_vec = scale(target_down);
             let achieved = (up_vec[last] - down_vec[last]) / severity / 100.0;
-            let up = DefaultCurve::CumulativeLoss {
-                cumulative_net_loss_pct: up_vec,
-                severity: *severity,
-            };
-            let down = DefaultCurve::CumulativeLoss {
-                cumulative_net_loss_pct: down_vec,
-                severity: *severity,
-            };
-            (up, down, achieved)
+            (
+                DefaultCurve::CumulativeLoss {
+                    cumulative_net_loss_pct: up_vec,
+                    severity: *severity,
+                },
+                DefaultCurve::CumulativeLoss {
+                    cumulative_net_loss_pct: down_vec,
+                    severity: *severity,
+                },
+                achieved,
+            )
         }
         DefaultCurve::Timing {
             cumulative_default_rate,
             annual_weights,
         } => {
-            let rate_up = (cumulative_default_rate + DEFAULT_BUMP_CDR).min(1.0);
-            let rate_down = (cumulative_default_rate - DEFAULT_BUMP_CDR).max(0.0);
-            let up = DefaultCurve::Timing {
-                cumulative_default_rate: rate_up,
-                annual_weights: annual_weights.clone(),
-            };
-            let down = DefaultCurve::Timing {
-                cumulative_default_rate: rate_down,
-                annual_weights: annual_weights.clone(),
-            };
-            (up, down, rate_up - rate_down)
+            let (rate_up, rate_down, achieved) = shift_unit_interval_scalar(
+                *cumulative_default_rate,
+                DEFAULT_BUMP_CDR,
+                "Default01 timing",
+            )?;
+            (
+                DefaultCurve::Timing {
+                    cumulative_default_rate: rate_up,
+                    annual_weights: annual_weights.clone(),
+                },
+                DefaultCurve::Timing {
+                    cumulative_default_rate: rate_down,
+                    annual_weights: annual_weights.clone(),
+                },
+                achieved,
+            )
         }
         DefaultCurve::Constant { cdr } => {
-            let up = (cdr + DEFAULT_BUMP_CDR).max(0.0);
-            let down = (cdr - DEFAULT_BUMP_CDR).max(0.0);
+            let (up, down, achieved) =
+                shift_unit_interval_scalar(*cdr, DEFAULT_BUMP_CDR, "Default01 constant")?;
             (
                 DefaultCurve::Constant { cdr: up },
                 DefaultCurve::Constant { cdr: down },
-                up - down,
+                achieved,
             )
         }
     };
@@ -155,10 +222,6 @@ impl MetricCalculator for Default01Calculator {
         inst_down.credit_model.default_spec = default_down;
         let pv_down = super::super::reprice_in_scope(context, &inst_down, as_of)?;
 
-        // Near CDR ≈ 0 the down bump clamps and the move becomes one-sided,
-        // so divide by the achieved width rather than the nominal 2·bump.
-        // Quant review Note: rescale the per-unit slope to the documented
-        // `$ per 1bp` convention used by model-parameter attribution.
         let default01 = (pv_up - pv_down) / achieved_bump * ONE_BASIS_POINT;
 
         Ok(default01)

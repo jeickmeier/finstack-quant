@@ -552,6 +552,7 @@ fn card_trust(spec: CardPortfolioSpec, revolving_end: Date) -> StructuredCredit 
             forward_curve_id: None,
             reset_lag_days: None,
             all_in_floor_bp: None,
+            day_count: DayCount::Act360,
         }),
     });
     let tranches = TrancheStructure::new(vec![

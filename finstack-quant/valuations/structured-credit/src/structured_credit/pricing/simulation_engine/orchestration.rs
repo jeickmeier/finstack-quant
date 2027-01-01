@@ -346,9 +346,14 @@ fn liquidate_at_legal_final(
     let Some(date) = state.prev_date else {
         return Ok(());
     };
+    let Some(liq_price_pct) = instrument.liquidation_price_pct else {
+        // Record 14 item 5: never silently auto-liquidate remaining collateral
+        // at par on legal final without an explicit liquidation authority.
+        return Ok(());
+    };
     let proceeds = liquidation_value(
         state,
-        instrument.liquidation_price_pct.unwrap_or(100.0) / 100.0,
+        liq_price_pct / 100.0,
         instrument
             .credit_model
             .recovery_spec
@@ -375,8 +380,9 @@ fn liquidate_at_legal_final(
 
 /// Redeem every note in seniority order from `proceeds` at
 /// `redemption_price_pct` (equity at par) plus deferred interest, then pay
-/// the surplus to the most junior class. Consumes the pending recoveries and
-/// every cash account so the terminal sweeps cannot pay them twice.
+/// the surplus to the most junior class. Consumes cash accounts so terminal
+/// sweeps cannot pay them twice, while preserving pending lagged recoveries
+/// in `state.recovery_queue` to settle on their contractual dates (Rec 14 item 4).
 fn redeem(
     state: &mut SimulationState<'_>,
     proceeds: f64,
@@ -384,7 +390,6 @@ fn redeem(
     pay_date: Date,
 ) -> Result<()> {
     let zero = Money::from((0_i64, state.currency));
-    let _ = state.recovery_queue.drain_pending();
     state.principal_funding_account = zero;
     state.reserve_balance = zero;
     state.spread_account = zero;
@@ -792,13 +797,22 @@ pub(crate) fn simulate_prepared_with_mode<S: PoolFlowSource + ?Sized>(
     for (period, contractual_period) in prepared.periods.iter().enumerate() {
         let pay_date = contractual_period.get_payment_date();
         // Pool exhaustion check without an arbitrary absolute threshold (Rec 14):
-        // stop only when no performing balance or pending recovery remains.
+        // stop only when performing pool, pending recoveries, accounts,
+        // undistributed cash, and scheduled draws are all exhausted.
+        let has_remaining_draws = state.next_tranche_draw < instrument.tranche_draws.len();
         if state.pool_outstanding.amount_decimal() <= rust_decimal::Decimal::ZERO
             && state
                 .recovery_queue
                 .pending_par(state.currency)?
                 .amount_decimal()
                 <= rust_decimal::Decimal::ZERO
+            && state.principal_funding_account.amount_decimal() <= rust_decimal::Decimal::ZERO
+            && (state.reserve_balance.amount_decimal() <= rust_decimal::Decimal::ZERO
+                || instrument.pool.reserve_account_rate == 0.0)
+            && state.spread_account.amount_decimal() <= rust_decimal::Decimal::ZERO
+            && state.undistributed_interest.amount_decimal() <= rust_decimal::Decimal::ZERO
+            && state.undistributed_principal.amount_decimal() <= rust_decimal::Decimal::ZERO
+            && !has_remaining_draws
         {
             state.prev_date = Some(state.prev_date.unwrap_or(as_of).max(as_of));
             break;
@@ -849,7 +863,7 @@ pub(crate) fn simulate_prepared_with_mode<S: PoolFlowSource + ?Sized>(
             } else {
                 0.0
             };
-            pool_factor < threshold && pool_factor > 0.0
+            pool_factor <= threshold && pool_factor > 0.0
         });
         let redemption_due = deal_call.is_some() || cleanup;
 
@@ -874,18 +888,29 @@ pub(crate) fn simulate_prepared_with_mode<S: PoolFlowSource + ?Sized>(
 
         if redemption_due {
             let redemption_price_pct = deal_call.map_or(100.0, |call| call.price_pct);
+            let liq_price_pct =
+                if state.pool_outstanding.amount_decimal() > rust_decimal::Decimal::ZERO {
+                    instrument.liquidation_price_pct.ok_or_else(|| {
+                        finstack_quant_core::Error::Validation(
+                            "deal call or clean-up liquidation with remaining collateral requires \
+                         an explicit liquidation_price_pct (Record 14 item 4)"
+                                .into(),
+                        )
+                    })?
+                } else {
+                    instrument.liquidation_price_pct.unwrap_or(0.0)
+                };
+            // Pending recoveries are NOT monetized immediately at call settlement
+            // without explicit assignment consideration (Record 14 item 4); they
+            // settle on their contractual lagged dates after redemption.
             let proceeds = liquidation_value(
                 &state,
-                instrument.liquidation_price_pct.unwrap_or(100.0) / 100.0,
+                liq_price_pct / 100.0,
                 instrument
                     .credit_model
                     .recovery_spec
                     .get_rate(state.seasoning_months.max(1))?,
-            ) + state
-                .recovery_queue
-                .pending_amount(state.currency)?
-                .amount()
-                + state.principal_funding_account.amount()
+            ) + state.principal_funding_account.amount()
                 + state.reserve_balance.amount()
                 + state.spread_account.amount()
                 + state.undistributed_interest.amount()
@@ -956,12 +981,15 @@ pub(crate) fn simulate_prepared_with_mode<S: PoolFlowSource + ?Sized>(
 
     // Each remaining recovery claim settles at its contractual lagged date,
     // after current terminal distributions have updated outstanding note par.
-    let final_date =
+    let last_period_date = state.prev_date.unwrap_or(state.closing_date);
+    let _recovery_tail_date =
         drain_pending_recoveries_at_end(&mut state, prepared.calendar, prepared.convention)?;
 
-    // Whatever principal the notes never received is a realized loss on the
-    // final settlement date (see `realize_principal_shortfall`).
-    realize_principal_shortfall(&mut state, final_date)?;
+    // Legal-discharge dating (Record 14 item 5): unpaid note principal at
+    // legal final is booked on the adjusted legal-final / last payment date
+    // (not pushed past legal final by lagged recovery settlements).
+    let discharge_date = last_period_date;
+    realize_principal_shortfall(&mut state, discharge_date)?;
     attach_non_waterfall_payments(&mut state)?;
 
     let (tranches, diagnostics) = state.finalize_with_diagnostics()?;

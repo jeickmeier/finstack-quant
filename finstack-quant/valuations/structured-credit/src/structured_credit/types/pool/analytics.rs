@@ -85,7 +85,28 @@ impl AssetPool {
         if let Some(original) = self.original_balance {
             return Ok(original);
         }
-        self.total_balance()?
+        let total = self.total_balance()?;
+        let performing = self.performing_balance()?;
+        let retained_defaulted = total.checked_sub(performing)?;
+        // Guard against double-counting retained defaulted par when cumulative
+        // default history is also carried on the pool (Record 02 item 2).
+        let base_balance = if self.cumulative_defaults.amount_decimal()
+            > rust_decimal::Decimal::ZERO
+            && retained_defaulted.amount_decimal() > rust_decimal::Decimal::ZERO
+        {
+            if self.cumulative_defaults.amount_decimal() < retained_defaulted.amount_decimal() {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "pool cumulative_defaults ({}) is less than retained defaulted par ({}); \
+                     supply explicit original_balance or reconcile default tallies",
+                    self.cumulative_defaults.amount(),
+                    retained_defaulted.amount()
+                )));
+            }
+            performing
+        } else {
+            total
+        };
+        base_balance
             .checked_add(self.cumulative_defaults)?
             .checked_add(self.cumulative_prepayments)?
             .checked_add(self.cumulative_scheduled_amortization)
@@ -175,7 +196,7 @@ impl AssetPool {
         if total_balance == 0.0 {
             return Ok(None);
         }
-        let basis = crate::structured_credit::metrics::METRIC_TIME_BASIS;
+        let basis = finstack_quant_core::dates::DayCount::Act365F;
         let mut weighted_sum = 0.0;
         for asset in &self.assets {
             weighted_sum += asset.remaining_term(as_of, basis)? * asset.balance.amount();
@@ -380,11 +401,24 @@ pub fn calculate_pool_stats(
         0.0
     };
 
+    let identified_obligor_balance: f64 = pool
+        .assets
+        .iter()
+        .filter(|a| a.obligor_id.is_some())
+        .map(|a| a.balance.amount().max(0.0))
+        .sum();
+    let identified_obligor_par_fraction = if total_balance > 0.0 {
+        (identified_obligor_balance / total_balance).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+
     Ok(PoolStats {
         wac: pool.wac(),
         weighted_avg_spread_bp: pool.weighted_avg_spread_bp(),
         weighted_avg_maturity: pool.weighted_avg_maturity(as_of)?,
         diversity_score: pool.diversity_score()?,
+        identified_obligor_par_fraction,
         num_obligors: obligors.len(),
         num_industries: industries.len(),
         defaulted_balance_pct,

@@ -373,12 +373,93 @@ impl StochasticPricer {
         Ok(result)
     }
 
-    /// Whether the run values revolver draws against their fair spread.
+    /// Evaluate per-independent-group tranche present values for one Monte Carlo
+    /// run with matched logical draws (antithetic pairs averaged within each
+    /// independent group before returning), used by matched stochastic risk
+    /// contrasts (Record 21 item 8).
+    pub(crate) fn monte_carlo_group_tranche_pvs(
+        &self,
+        instrument: &StructuredCredit,
+        context: &MarketContext,
+        tranche_id: &str,
+        num_paths: usize,
+        antithetic: bool,
+    ) -> Result<Vec<f64>> {
+        if num_paths < 2 {
+            return Err(finstack_quant_core::Error::Validation(
+                "matched stochastic contrast requires at least 2 independent groups".into(),
+            ));
+        }
+        let prepared = self.prepare_run(instrument, context)?;
+        let total_paths = num_paths
+            .checked_mul(if antithetic { 2 } else { 1 })
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(
+                    "Monte Carlo pricing path count overflow".to_string(),
+                )
+            })?;
+        let tranche_index = instrument
+            .tranches
+            .tranches
+            .iter()
+            .position(|t| t.id.as_str() == tranche_id)
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(format!(
+                    "stochastic contrast unknown tranche '{tranche_id}'"
+                ))
+            })?;
+        let per_name_simulator = self.per_name_simulator()?;
+        let path_pvs =
+            finstack_quant_core::parallel::try_map_ordered(0..total_paths, |path_index| {
+                let factors = self.monte_carlo_path_factors(instrument, path_index, antithetic)?;
+                let shocks = self.path_shocks_from_factors(
+                    instrument,
+                    &factors,
+                    (path_index, antithetic),
+                    &prepared,
+                    None,
+                )?;
+                let per_name_engine = per_name_simulator
+                    .as_ref()
+                    .map(|sim| self.per_name_engine(sim, path_index, antithetic, &prepared));
+                let output = self.price_path(
+                    instrument,
+                    context,
+                    &prepared,
+                    shocks,
+                    per_name_engine,
+                    (path_index, antithetic, None),
+                )?;
+                output
+                    .tranches
+                    .iter()
+                    .find(|(idx, _)| *idx == tranche_index)
+                    .map(|(_, metrics)| metrics.pv)
+                    .ok_or_else(|| {
+                        finstack_quant_core::Error::Validation(format!(
+                            "stochastic contrast omitted tranche '{tranche_id}'"
+                        ))
+                    })
+            })?;
+
+        if antithetic {
+            let mut groups = Vec::with_capacity(num_paths);
+            for &[a, b] in path_pvs.as_chunks::<2>().0 {
+                groups.push(0.5 * (a + b));
+            }
+            Ok(groups)
+        } else {
+            Ok(path_pvs)
+        }
+    }
+
+    /// Whether the run computes explicitly requested draw spread attribution.
     pub(super) fn tracks_option_cost(&self, prepared: &PreparedRun) -> bool {
-        prepared
-            .instrument_schedules
-            .as_ref()
-            .is_some_and(PreparedInstrumentSchedules::has_draw_option_cost)
+        self.config.compute_draw_spread_attribution
+            && prepared
+                .instrument_schedules
+                .as_ref()
+                .is_some_and(PreparedInstrumentSchedules::has_draw_spread_attribution)
     }
 
     pub(super) fn has_stochastic_rates(&self) -> bool {

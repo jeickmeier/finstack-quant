@@ -234,8 +234,13 @@ impl StructuredCredit {
             deal: self,
             run: &run,
         }
-        .get_settlements(market, as_of, as_of, false)?;
-        let value = finstack_quant_core::cashflow::npv(disc.as_ref(), as_of, &flows, false)?;
+        .get_settlements(market, as_of, as_of, self.include_same_day_cashflows)?;
+        let value = finstack_quant_core::cashflow::npv(
+            disc.as_ref(),
+            as_of,
+            &flows,
+            self.include_same_day_cashflows,
+        )?;
         Ok((value, SimulationMetricSeed::from_run(run)))
     }
 }
@@ -328,7 +333,7 @@ impl Instrument for StructuredCredit {
     }
 
     fn includes_valuation_date_cashflows(&self) -> bool {
-        false
+        self.include_same_day_cashflows
     }
     impl_instrument_base!(
         finstack_quant_valuations_core::pricer::InstrumentType::StructuredCredit,
@@ -348,6 +353,28 @@ impl Instrument for StructuredCredit {
 
         self.pool
             .add_market_dependencies(self.closing_date, &mut deps)?;
+        for asset in &self.pool.assets {
+            if let Some(id) = asset
+                .prepayment_penalty
+                .as_ref()
+                .and_then(|p| p.discount_curve_id())
+            {
+                deps.add_discount_curve(id.clone());
+            }
+        }
+        if let Some(reinv) = self
+            .pool
+            .reinvestment_period
+            .as_ref()
+            .and_then(|p| p.assumptions.as_ref())
+            && let Some(fwd) = &reinv.forward_curve_id
+        {
+            deps.add_forward_curve(finstack_quant_core::types::CurveId::new(fwd.clone()));
+            deps.add_series_id(fixing_series_id(fwd.as_str()));
+        }
+        for hedge in &self.hedge_swaps {
+            deps.merge(hedge.swap.market_dependencies()?);
+        }
         for tranche in &self.tranches.tranches {
             if let RateSpec::Floating(spec) = &tranche.coupon {
                 if let Some(id) = &spec.forward_curve_id {
@@ -391,6 +418,9 @@ impl Instrument for StructuredCredit {
         }
         if let Some(rules) = &self.coverage_rules {
             rules.validate()?;
+        }
+        if let Some(rules) = &self.waterfall_rules {
+            rules.validate(&self.tranches, currency)?;
         }
         self.validate_delinquency()?;
         self.validate_cmbs_terms()?;
@@ -436,9 +466,14 @@ impl Instrument for StructuredCredit {
         as_of: Date,
     ) -> finstack_quant_core::Result<Money> {
         let disc = context.get_discount(self.discount_curve_id.as_str())?;
-        let flows = self.get_settlements(context, as_of, as_of, false)?;
+        let flows = self.get_settlements(context, as_of, as_of, self.include_same_day_cashflows)?;
 
-        finstack_quant_core::cashflow::npv(disc.as_ref(), as_of, &flows, false)
+        finstack_quant_core::cashflow::npv(
+            disc.as_ref(),
+            as_of,
+            &flows,
+            self.include_same_day_cashflows,
+        )
     }
 
     fn base_value_raw_with_currency(
@@ -554,20 +589,28 @@ impl StructuredCredit {
                     asset.id
                 )));
             }
-            let months = i32::try_from(spec.months_to_resolution).map_err(|_| {
-                invalid(format!(
-                    "asset {}: months_to_resolution is too large",
-                    asset.id
-                ))
-            })?;
-            // The timeline runs from the loan's origination (acquisition
-            // date, else closing).
-            let anchor = asset.acquisition_date.unwrap_or(self.closing_date);
-            if anchor.add_months(months)? > self.maturity {
+            let resolution_date = match spec.resolution_date {
+                Some(date) => date,
+                None => {
+                    let months = i32::try_from(spec.months_to_resolution).map_err(|_| {
+                        invalid(format!(
+                            "asset {}: months_to_resolution is too large",
+                            asset.id
+                        ))
+                    })?;
+                    let anchor = match spec.anchor {
+                        super::npl::NplResolutionAnchor::Acquisition => {
+                            asset.acquisition_date.unwrap_or(self.closing_date)
+                        }
+                        super::npl::NplResolutionAnchor::Closing => self.closing_date,
+                    };
+                    anchor.add_months(months)?
+                }
+            };
+            if resolution_date > self.maturity {
                 return Err(invalid(format!(
-                    "asset {} resolves {} months after its origination {anchor}, past the deal \
-                     maturity {}",
-                    asset.id, spec.months_to_resolution, self.maturity
+                    "asset {} resolves on {resolution_date}, past the deal maturity {}",
+                    asset.id, self.maturity
                 )));
             }
         }

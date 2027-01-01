@@ -18,13 +18,21 @@ pub(super) enum RecoveryFactor {
 
 impl RecoveryFactor {
     pub(super) fn proceeds(self, par: Money) -> finstack_quant_core::Result<Money> {
+        let factor = match self {
+            Self::Rate(rate) => rate,
+            Self::Severity(severity) => severity,
+        };
+        let dec = finstack_quant_core::decimal::f64_to_decimal(factor)?;
+        let prod = match par.checked_mul(dec) {
+            Ok(v) => v,
+            Err(finstack_quant_core::Error::Input(
+                finstack_quant_core::InputError::DecimalUnderflow,
+            )) => Money::zero(par.currency()),
+            Err(e) => return Err(e),
+        };
         match self {
-            Self::Rate(rate) => {
-                par.checked_mul(finstack_quant_core::decimal::f64_to_decimal(rate)?)
-            }
-            Self::Severity(severity) => par.checked_sub(
-                par.checked_mul(finstack_quant_core::decimal::f64_to_decimal(severity)?)?,
-            ),
+            Self::Rate(_) => Ok(prod),
+            Self::Severity(_) => par.checked_sub(prod),
         }
     }
 }

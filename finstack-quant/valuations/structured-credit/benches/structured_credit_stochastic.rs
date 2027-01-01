@@ -62,7 +62,7 @@ fn single_tranche_structure(balance: f64) -> TrancheStructure {
 }
 
 fn create_deal(id: &str, balance: f64) -> StructuredCredit {
-    StructuredCredit::new_standard(
+    let mut deal = StructuredCredit::new_standard(
         DealType::Abs,
         StandardDealParams {
             id: id.into(),
@@ -74,7 +74,9 @@ fn create_deal(id: &str, balance: f64) -> StructuredCredit {
             calendar_id: Some("nyse".into()),
         },
     )
-    .expect("valid structured-credit dates")
+    .expect("valid structured-credit dates");
+    deal.stochastic_seed = Some(42);
+    deal
 }
 
 fn create_market() -> MarketContext {
@@ -109,8 +111,10 @@ fn validate_stochastic(
         result.unexpected_loss,
         result.expected_shortfall,
         result.expected_collateral_draws,
-        result.draw_spread_attribution,
-    ] {
+    ]
+    .into_iter()
+    .chain(result.draw_spread_attribution)
+    {
         validate_money(&money);
     }
     assert!(result.npv.amount() > 0.0);
@@ -140,14 +144,15 @@ fn validate_stochastic(
         tranche.expected_loss,
         tranche.unexpected_loss,
         tranche.expected_shortfall,
-        tranche.draw_spread_attribution,
-    ] {
+    ]
+    .into_iter()
+    .chain(tranche.draw_spread_attribution)
+    {
         validate_money(&money);
     }
     for value in [tranche.principal_path_fraction]
         .into_iter()
         .chain(tranche.price_pct)
-        .chain(tranche.credit_duration)
         .chain(tranche.wal)
     {
         assert!(value.is_finite());

@@ -118,11 +118,46 @@ fn create_test_market() -> MarketContext {
         .build()
         .expect("Failed to create forward curve");
 
+    let fixings = finstack_quant_core::market_data::scalars::ScalarTimeSeries::new(
+        "FIXING:SOFR-3M",
+        vec![
+            (
+                Date::from_calendar_date(2023, Month::December, 28).unwrap(),
+                0.05,
+            ),
+            (
+                Date::from_calendar_date(2024, Month::March, 28).unwrap(),
+                0.05,
+            ),
+            (
+                Date::from_calendar_date(2024, Month::June, 27).unwrap(),
+                0.05,
+            ),
+            (
+                Date::from_calendar_date(2024, Month::September, 27).unwrap(),
+                0.05,
+            ),
+            (
+                Date::from_calendar_date(2024, Month::October, 2).unwrap(),
+                0.05,
+            ),
+            (
+                Date::from_calendar_date(2024, Month::December, 30).unwrap(),
+                0.05,
+            ),
+        ],
+        None,
+        finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
+        finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
+    )
+    .expect("SOFR-3M fixing series");
+
     MarketContext::new()
         .insert(discount_curve)
         .expect("insert market curve")
         .insert(forward_curve)
         .expect("insert market curve")
+        .insert_series(fixings)
 }
 
 // Calendar Validation Tests

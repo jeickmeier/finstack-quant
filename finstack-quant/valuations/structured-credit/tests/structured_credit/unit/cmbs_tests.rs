@@ -232,26 +232,58 @@ fn balloon_extends_thirty_percent_of_the_balance_by_twenty_four_months() {
     );
 }
 
-/// An 80% appraisal reduction on one of two loans cuts interest collections
-/// to 60% of the unimpaired pool; the senior class is paid in full and the
-/// shortfall lands on the mezzanine and the residual.
+/// Record 06 item 3: ASER reduces eligible interest advances on delinquent
+/// loans without altering gross contractual interest on performing loans.
+/// With a performing loan L1 and a delinquent loan L2 whose servicer interest
+/// advance is cut 80% by ASER, the shortfall lands on the junior classes first.
 #[test]
 fn appraisal_reduction_shortfall_hits_the_junior_classes_first() {
-    let control = cmbs(
+    use finstack_quant_valuations_structured_credit::structured_credit::{
+        AdvancingPolicy, DelinquencyModel,
+    };
+
+    let mut control = cmbs(
         vec![loan("L1", maturity()), loan("L2", maturity())],
         TRANCHES_20M,
     );
-    let mut impaired_loan = loan("L2", maturity());
-    impaired_loan.special_servicing = Some(SpecialServicingSpec {
+    let mut dlq_model = DelinquencyModel::new(vec![0.0], vec![0.0]);
+    dlq_model.advancing = AdvancingPolicy::PrincipalAndInterest {
+        recoverability_cap_pct: 100.0,
+        reimburse_from_collections: false,
+    };
+    control.credit_model.delinquency = Some(dlq_model);
+    control.pool.assets[1].delinquency_buckets = Some(vec![usd(10_000_000.0)]);
+
+    let mut impaired = control.clone();
+    impaired.pool.assets[1].special_servicing = Some(SpecialServicingSpec {
         appraisal_reduction_pct: 80.0,
     });
-    let impaired = cmbs(vec![loan("L1", maturity()), impaired_loan], TRANCHES_20M);
+
+    // Performing loan L1 without delinquency is unaffected by ASER.
+    let mut perf_aser = loan("L2", maturity());
+    perf_aser.special_servicing = Some(SpecialServicingSpec {
+        appraisal_reduction_pct: 80.0,
+    });
+    let perf_control = cmbs(
+        vec![loan("L1", maturity()), loan("L2", maturity())],
+        TRANCHES_20M,
+    );
+    let perf_impaired = cmbs(vec![loan("L1", maturity()), perf_aser], TRANCHES_20M);
+    assert!(
+        (periods(&perf_control)[0].interest_collections.amount()
+            - periods(&perf_impaired)[0].interest_collections.amount())
+        .abs()
+            < 1e-9,
+        "ASER must not alter performing borrower gross interest"
+    );
 
     let control_periods = periods(&control);
     let impaired_periods = periods(&impaired);
     let control_interest = control_periods[0].interest_collections.amount();
     let impaired_interest = impaired_periods[0].interest_collections.amount();
-    // First 30/360 month of interest on USD 20M and 12M, respectively.
+    // Offline 30/360 month on USD 10M performing + USD 10M delinquent advance:
+    // control collects full 133,333.33; 80% ASER cuts L2's 66,666.67 advance to
+    // 13,333.33, leaving 80,000.00 total.
     assert!((control_interest - 133_333.333_333_333_34).abs() < 1e-6);
     assert!((impaired_interest - 80_000.0).abs() < 1e-6);
 
@@ -319,6 +351,7 @@ fn yield_maintenance_premium_is_the_lost_coupon_over_the_remaining_term() {
         reinvestment_rate: Some(0.05),
         floor_pct: None,
         through: None,
+        day_count: finstack_quant_core::dates::DayCount::Act365F,
     });
     let mut penalised = control.clone();
     penalised.pool.assets = vec![penalised_loan];
@@ -663,6 +696,7 @@ fn yield_maintenance_discounts_the_lost_coupons_on_the_curve() {
         reinvestment_rate: Some(0.05),
         floor_pct: None,
         through: None,
+        day_count: finstack_quant_core::dates::DayCount::Act365F,
     }
     .premium(1_000_000.0, 0.08, date, maturity, None)
     .expect("premium");
@@ -671,19 +705,23 @@ fn yield_maintenance_discounts_the_lost_coupons_on_the_curve() {
         reinvestment_rate: Some(0.05),
         floor_pct: None,
         through: None,
+        day_count: finstack_quant_core::dates::DayCount::Act365F,
     }
     .premium(1_000_000.0, 0.08, date, maturity, Some(&flat_curve(0.05)))
     .expect("premium");
     // Act/365F with 1,827 days remaining and USD 30,000 lost annually.
     assert!((undiscounted - 150_164.383_561_643_83).abs() < 1e-6);
-    // ACT/365F discounting on five anniversaries and a 2-day ACT/365F stub at maturity.
-    assert!((discounted - 129_536.248_924_763_96).abs() < 1e-6);
+    // Offline 50-digit Decimal ACT/365F discounting of dated annual accrual
+    // installments (366/365 on 2025 & 2028 leap years, 365/365 on 2026/2027/2029)
+    // at 5% continuous (Record 06 item 5).
+    assert!((discounted - 129_550.427_967_432_84).abs() < 1e-6);
     assert!(
         PrepaymentPenalty::YieldMaintenance {
             discount_curve_id: Some("USD-YM".into()),
             reinvestment_rate: Some(0.05),
             floor_pct: None,
             through: None,
+            day_count: finstack_quant_core::dates::DayCount::Act365F,
         }
         .premium(1_000_000.0, 0.08, date, maturity, None)
         .is_err()
@@ -699,6 +737,7 @@ fn yield_maintenance_floor_binds_when_rates_rise() {
         reinvestment_rate: None,
         floor_pct: Some(1.0),
         through: None,
+        day_count: finstack_quant_core::dates::DayCount::Act365F,
     };
     let premium = penalty
         .premium(
@@ -820,9 +859,9 @@ fn balloon_extended_past_legal_final_is_realized_on_legal_final() {
         severity_pct: 35.0,
         workout_months: 12,
     });
-    let run = cmbs(vec![extended_loan], TRANCHES_10M)
-        .run_simulation(&market(), close())
-        .expect("run");
+    let mut deal = cmbs(vec![extended_loan], TRANCHES_10M);
+    deal.liquidation_price_pct = Some(100.0);
+    let run = deal.run_simulation(&market(), close()).expect("run");
     for (id, face) in [("A", 7_000_000.0), ("B", 2_000_000.0)] {
         let note = &run.tranches[id];
         assert_eq!(note.total_writedown.amount(), 0.0, "{id}");

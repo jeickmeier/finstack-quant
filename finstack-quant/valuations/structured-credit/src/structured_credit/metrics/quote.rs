@@ -126,12 +126,36 @@ impl SettlementQuote {
         }
     }
 
-    pub(crate) fn model_dirty(
+    pub(crate) fn model_dirty_for_deal(
         &self,
+        deal: &StructuredCredit,
         flows: &[(Date, Money)],
         curve: &DiscountCurve,
     ) -> Result<f64> {
-        model_dirty(self.settlement, flows, curve)
+        model_dirty_with_cut(
+            self.settlement,
+            flows,
+            curve,
+            deal.include_same_day_cashflows,
+        )
+    }
+
+    pub(crate) fn entitled_flows(
+        &self,
+        deal: &StructuredCredit,
+        flows: &[(Date, Money)],
+    ) -> Vec<(Date, Money)> {
+        flows
+            .iter()
+            .filter(|(date, _)| {
+                if deal.include_same_day_cashflows {
+                    *date >= self.settlement
+                } else {
+                    *date > self.settlement
+                }
+            })
+            .copied()
+            .collect()
     }
 
     /// Clean settlement quote per 100 of current face.
@@ -161,16 +185,28 @@ pub(crate) fn face_at_settlement(opening_face: f64, flows: &[CashFlow], settleme
     (opening_face + settled).max(0.0)
 }
 
-pub(crate) fn model_dirty(
+pub(crate) fn model_dirty_with_cut(
     settlement: Date,
     flows: &[(Date, Money)],
     curve: &DiscountCurve,
+    include_same_day: bool,
 ) -> Result<f64> {
     flows
         .iter()
-        .filter(|(date, _)| *date > settlement)
+        .filter(|(date, _)| {
+            if include_same_day {
+                *date >= settlement
+            } else {
+                *date > settlement
+            }
+        })
         .try_fold(0.0, |pv, (date, amount)| {
-            Ok(pv + amount.amount() * curve.df_between_dates(settlement, *date)?)
+            let df = if *date == settlement {
+                1.0
+            } else {
+                curve.df_between_dates(settlement, *date)?
+            };
+            Ok(pv + amount.amount() * df)
         })
 }
 

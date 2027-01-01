@@ -1,122 +1,55 @@
-//! Modified convexity for structured-credit tranches.
+//! Frozen-strip nominal periodic yield convexity for structured-credit tranches
+//! (Record 21 item 1).
 //!
-//! Convexity is the second-order sensitivity of price to a parallel shift in
-//! the discount rate. It is computed by a central second difference of the
-//! tranche present value under a small parallel rate bump applied to the
-//! discount factors (`df · exp(∓Δy · t)`):
+//! Computes unscaled yield convexity in years² as the exact second derivative
+//! of dirty present value with respect to nominal periodic yield `y` at
+//! compounding frequency `m`:
 //!
 //! ```text
-//! Convexity = (PV(+Δy) + PV(-Δy) - 2·PV(0)) / (PV(0) · Δy²)
+//! Convexity = Σ [((t_i / b)² + t_i / (m · b²)) · PV_i] / P
 //! ```
 //!
-//! This is the *modified* convexity of the tranche's already-projected
-//! cashflows: the bump is applied to discounting only, holding the cashflows
-//! fixed (mirroring [`super::duration`]), so it is always non-negative. It is
-//! **not** an *effective* convexity — it does not re-project the cashflows under
-//! the rate shift, so prepayment-driven negative convexity does not appear here;
-//! an effective measure would reprice through the cashflow engine at ±Δy. Units
-//! are years².
+//! where `b = 1 + y / m` and `P = Σ PV_i > 0` includes entitled same-day
+//! settlement cash at `t = 0`. Discount-curve bumps are never used.
 
-use crate::structured_credit::metrics::quote::settlement_date;
-use crate::structured_credit::metrics::{discounted_flows, metric_deal};
+use super::duration::{calculate_yield_risk, context_yield_risk};
 use finstack_quant_core::Result;
-use finstack_quant_core::dates::Date;
-use finstack_quant_core::market_data::term_structures::DiscountCurve;
-use finstack_quant_core::math::summation::NeumaierAccumulator;
-use finstack_quant_core::math::units::BASIS_POINTS_PER_UNIT;
+use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, MetricId};
 
-/// Default parallel rate bump for the central second difference: 10bp.
-///
-/// Larger than the 1 bp duration bump to keep the second difference clear of
-/// floating-point cancellation noise while remaining within the `O(Δy²)`
-/// truncation tolerance.
-pub(crate) const DEFAULT_CONVEXITY_YTM_BUMP_BP: f64 = 10.0;
-
-/// Calculate the modified convexity of a tranche from its (fixed) cashflows.
+/// Calculate unscaled yield convexity in years² for a tranche from its
+/// entitled cashflows at an explicit nominal periodic yield `y`, compounding
+/// frequency `m`, and day-count convention.
 ///
 /// # Arguments
 ///
-/// * `cashflows` - The dated cashflows for the tranche.
-/// * `discount_curve` - The discount curve for PV calculation.
-/// * `as_of` - The valuation date.
-/// * `ytm_bump_bp` - Continuously compounded yield shock Δy in basis points
-///   (1.0 = 1bp); must be finite and positive. The registry `Convexity` metric passes
-///   `metric_pricing_overrides.bump_config.ytm_bump_bp`, defaulting to 10bp.
-///
-/// # Returns
-///
-/// Convexity in years². Returns `0.0` when the base PV is zero.
+/// * `cashflows` - Entitled dated cashflows in one currency.
+/// * `settlement` - Settlement date and origin for elapsed time `t`.
+/// * `yield_rate` - Annual decimal nominal periodic yield `y > -frequency`.
+/// * `frequency` - Positive integer compounding periods per year (`m`).
+/// * `day_count` - Day-count convention for settlement-relative time `t`.
 ///
 /// # Errors
 ///
-/// Returns an error if a cashflow date cannot be converted to a year fraction
-/// or a discount factor cannot be computed.
+/// Returns `Error::Validation` when parameters are invalid or the dirty PV is
+/// not positive.
 pub fn calculate_tranche_convexity(
     cashflows: &[(Date, Money)],
-    discount_curve: &DiscountCurve,
-    as_of: Date,
-    ytm_bump_bp: f64,
+    settlement: Date,
+    yield_rate: f64,
+    frequency: u32,
+    day_count: DayCount,
 ) -> Result<f64> {
-    if !ytm_bump_bp.is_finite() || ytm_bump_bp <= 0.0 {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "tranche convexity ytm_bump_bp must be finite and positive, got {ytm_bump_bp}"
-        )));
-    }
-    let bump = ytm_bump_bp / BASIS_POINTS_PER_UNIT;
-    let mut pv0 = NeumaierAccumulator::new();
-    let mut pv_up = NeumaierAccumulator::new();
-    let mut pv_dn = NeumaierAccumulator::new();
-
-    for (t, df, amount) in discounted_flows(cashflows, discount_curve, as_of)? {
-        let base = amount * df;
-        pv0.add(base)?;
-        // Higher rate -> lower PV: bump up multiplies by exp(-Δy·t).
-        pv_up.add(base * (-bump * t).exp())?;
-        pv_dn.add(base * (bump * t).exp())?;
-    }
-
-    let p0 = pv0.get_total()?;
-    // Guard relative to the cashflow scale, not `f64::EPSILON`.
-    //
-    // `f64::EPSILON` is 2.2e-16 — an absolute threshold on a CURRENCY amount.
-    // A tranche whose PV has collapsed to a residual 1e-12 sails past it and
-    // divides by that residual, producing an astronomically large convexity
-    // from what is numerically zero. Scaling to the undiscounted cashflow
-    // magnitude makes the guard meaningful at any notional, from a JPY deal to
-    // a small equity strip.
-    let scale: f64 = cashflows
-        .iter()
-        .filter(|(date, _)| *date > as_of)
-        .map(|(_, amount)| amount.amount().abs())
-        .sum();
-    if p0.abs() <= scale * 1e-12 {
-        return Ok(0.0);
-    }
-    Ok((pv_up.get_total()? + pv_dn.get_total()? - 2.0 * p0) / (p0 * bump * bump))
+    Ok(calculate_yield_risk(cashflows, settlement, yield_rate, frequency, day_count)?.convexity)
 }
 
-/// Modified convexity calculator for structured credit.
-///
-/// Reads the tranche's projected cashflows and discount curve from the metric
-/// context and returns convexity in years² via
-/// [`calculate_tranche_convexity`].
+/// Yield convexity calculator for structured credit.
 pub(crate) struct ConvexityCalculator;
 
 impl MetricCalculator for ConvexityCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
-        let flows = context.require_cashflows()?;
-
-        let disc_curve_id = context.require_discount_curve_id()?;
-        let disc = context.curves.get_discount(disc_curve_id.as_str())?;
-
-        let settlement = settlement_date(metric_deal(context)?, context.as_of)?;
-        let ytm_bump_bp =
-            finstack_quant_valuations_core::metrics::sensitivities::bump_config::resolve(context)?
-                .ytm_bump_bp
-                .unwrap_or(DEFAULT_CONVEXITY_YTM_BUMP_BP);
-        calculate_tranche_convexity(flows, disc.as_ref(), settlement, ytm_bump_bp)
+        Ok(context_yield_risk(context)?.convexity)
     }
 
     fn dependencies(&self) -> &[MetricId] {

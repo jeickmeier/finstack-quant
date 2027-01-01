@@ -73,6 +73,7 @@ fn trust(spec: CardPortfolioSpec, revolving_end: Date) -> StructuredCredit {
                 forward_curve_id: None,
                 reset_lag_days: None,
                 all_in_floor_bp: None,
+                day_count: finstack_quant_core::dates::DayCount::Act360,
             },
         ),
     });
@@ -247,6 +248,7 @@ fn controlled_accumulation_releases_the_fixed_allocation_principal_as_a_bullet()
                 controlled_accumulation: Some(ControlledAccumulationSpec {
                     start: revolving_end,
                     bullet_date,
+                    max_deposit_per_period: None,
                 }),
                 ..no_rules()
             },
@@ -333,6 +335,7 @@ fn fixed_allocation_pct_applies_to_the_level_trust_receivables() {
             controlled_accumulation: Some(ControlledAccumulationSpec {
                 start: revolving_end,
                 bullet_date,
+                max_deposit_per_period: None,
             }),
             ..no_rules()
         },
@@ -365,6 +368,7 @@ fn fixed_allocation_pct_applies_to_the_level_trust_receivables() {
             controlled_accumulation: Some(ControlledAccumulationSpec {
                 start: revolving_end,
                 bullet_date,
+                max_deposit_per_period: None,
             }),
             ..no_rules()
         },
