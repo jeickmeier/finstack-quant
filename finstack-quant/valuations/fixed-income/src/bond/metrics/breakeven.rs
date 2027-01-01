@@ -21,7 +21,25 @@ fn uses_bond_z_spread_kernel(context: &MetricContext, target: BreakevenTarget) -
     target == BreakevenTarget::ZSpread
         && context
             .instrument_as::<Bond>()
-            .is_ok_and(|bond| bond.credit_curve_id.is_none())
+            .is_ok_and(|bond| bond.credit_curve_id.is_none() && !bond.has_exercise_rights())
+}
+
+fn reject_option_bearing_plain_rate_z_spread(
+    context: &MetricContext,
+    target: BreakevenTarget,
+) -> Result<()> {
+    if target == BreakevenTarget::ZSpread
+        && let Ok(bond) = context.instrument_as::<Bond>()
+        && bond.credit_curve_id.is_none()
+        && bond.has_exercise_rights()
+    {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Breakeven target ZSpread is unavailable for option-bearing plain-rate bond '{}' \
+             (use OAS instead, matching BondCs01Calculator and bond_breakeven_ladder)",
+            bond.id.as_str()
+        )));
+    }
+    Ok(())
 }
 
 /// Compute the matched horizon slope `m_H` (currency per bp) at the held-market
@@ -31,6 +49,7 @@ pub(crate) fn try_horizon_slope(
     context: &MetricContext,
     target: BreakevenTarget,
 ) -> Result<Option<f64>> {
+    reject_option_bearing_plain_rate_z_spread(context, target)?;
     if !uses_bond_z_spread_kernel(context, target) {
         return finstack_quant_valuations_core::metrics::sensitivities::breakeven::try_horizon_slope(
             context, target,
@@ -186,6 +205,7 @@ impl MetricCalculator for BondBreakevenCalculator {
         else {
             return BreakevenCalculator.calculate(context);
         };
+        reject_option_bearing_plain_rate_z_spread(context, config.target)?;
         if !uses_bond_z_spread_kernel(context, config.target) {
             return BreakevenCalculator.calculate(context);
         }

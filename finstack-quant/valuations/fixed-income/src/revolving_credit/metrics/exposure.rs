@@ -33,26 +33,6 @@ fn pending_clean_principal(schedule: &CashFlowSchedule, as_of: Date) -> f64 {
         .sum()
 }
 
-/// Pure Rec 12 §9 immediate-default P&L calculation:
-/// `K = R * (N_funded + N_pending) + (R - 1) * (q_U * U + q_L * L)`,
-/// `JTD = K + H_surviving - H_live`.
-#[allow(clippy::too_many_arguments)]
-#[cfg(test)]
-fn compute_jump_to_default_raw(
-    n_funded: f64,
-    n_pending: f64,
-    undrawn: f64,
-    lc_face: f64,
-    q_u: f64,
-    q_l: f64,
-    recovery: f64,
-    h_surviving: f64,
-    h_live: f64,
-) -> f64 {
-    let k = recovery * (n_funded + n_pending) + (recovery - 1.0) * (q_u * undrawn + q_l * lc_face);
-    k + h_surviving - h_live
-}
-
 /// Immediate exposure components `(N_funded, N_pending, U, L)` at `as_of`.
 struct ExposureSnapshot {
     n_funded: f64,
@@ -298,10 +278,13 @@ mod stochastic_tests {
 
     #[test]
     fn rec12_arithmetic_ead_prompt_default_and_jtd() {
-        // Record 12 independent arithmetic:
+        use crate::loan_terms::LetterOfCreditSpec;
+        use crate::revolving_credit::RevolvingCreditFees;
+        use finstack_quant_core::market_data::term_structures::HazardCurve;
+
+        // Record 12 independent arithmetic on production ExposureSnapshot:
         // C=100, D=40, L=10, N_pending=7 -> U=50, q_U=0.5, q_L=0.8 -> EAD=80.
         // R=0.4 -> K = 0.4*47 - 0.6*(25 + 8) = 18.8 - 19.8 = -1.0.
-        // H_live = 34 + 3 = 37, H_surviving = 3 -> JTD = -1 + 3 - 37 = -35.
         let snap = ExposureSnapshot {
             n_funded: 40.0,
             n_pending: 7.0,
@@ -310,16 +293,108 @@ mod stochastic_tests {
         };
         assert!((snap.ead(0.5, 0.8) - 80.0).abs() < 1e-12);
         assert!((snap.prompt_default_cash(0.4, 0.5, 0.8) - (-1.0)).abs() < 1e-12);
-        let jtd = compute_jump_to_default_raw(40.0, 7.0, 50.0, 10.0, 0.5, 0.8, 0.4, 3.0, 37.0);
-        assert!((jtd - (-35.0)).abs() < 1e-12, "jtd={jtd}");
+
+        // End-to-end production ExposureAtDefaultCalculator & JumpToDefaultCalculator
+        // (ADR 0039): C=100, D=40, L=10 -> U=50, q_U=0.5, q_L=0.8, R=0.4, 0% coupon/fees,
+        // flat DF=1.0, flat hazard lambda=0.02 over 1Y (ACT/365F, 365 days):
+        //   EAD    = 40 + 0.5*50 + 0.8*10 = 73.0
+        //   K      = 0.4*40 - 0.6*33 = -3.8
+        //   H_live = 40*exp(-0.02) - 3.8*(1 - exp(-0.02)) = 39.132701890835882
+        //   JTD    = K - H_live = -43.8*exp(-0.02)        = -42.932701890835882
+        let as_of = date!(2025 - 01 - 02);
+        let mut facility = RevolvingCredit::example().expect("example");
+        facility.issue_date = as_of;
+        facility.maturity = date!(2026 - 01 - 02);
+        facility.calendar_id = Some("weekends_only".into());
+        facility.commitment = Money::from((100_i64, Currency::USD));
+        facility.drawn = Money::from((40_i64, Currency::USD));
+        facility.rate = finstack_quant_cashflows::builder::RateSpec::Fixed {
+            rate: rust_decimal::Decimal::ZERO,
+        };
+        facility.fees = RevolvingCreditFees::default();
+        facility.scheduled_fees.clear();
+        facility.lc = Some(LetterOfCreditSpec {
+            sublimit: Money::from((20_i64, Currency::USD)),
+            outstanding: Money::from((10_i64, Currency::USD)),
+            events: Vec::new(),
+            fee_bp: Some(0.0),
+            fronting_fee_bp: 0.0,
+            leq: 0.8,
+        });
+        facility.leq = 0.5;
+        facility.recovery_rate = 0.4;
+        facility.credit_curve_id = Some(CurveId::new("CORP-HAZARD"));
+        facility.draw_repay_spec = DrawRepaySpec::Deterministic(Vec::new());
+
+        let disc = DiscountCurve::builder(facility.discount_curve_id.clone())
+            .base_date(as_of)
+            .day_count(DayCount::Act365F)
+            .knots([(0.0, 1.0), (2.0, 1.0)])
+            .interp(InterpStyle::LogLinear)
+            .extrapolation(ExtrapolationPolicy::Extend)
+            .build()
+            .expect("disc");
+        let hazard = HazardCurve::builder("CORP-HAZARD")
+            .base_date(as_of)
+            .day_count(DayCount::Act365F)
+            .recovery_rate(0.4)
+            .knots([(1.0, 0.02), (2.0, 0.02)])
+            .build()
+            .expect("hazard");
+        let market = MarketContext::new()
+            .insert(disc)
+            .expect("disc")
+            .insert(hazard)
+            .expect("hazard");
+
+        let base = facility.value(&market, as_of).expect("base");
+        assert!(
+            (base.amount() - 39.132_701_890_835_88).abs() < 1e-10,
+            "base={}",
+            base.amount()
+        );
+        let mut ctx = MetricContext::new(
+            Arc::new(facility.clone()),
+            Arc::new(market.clone()),
+            as_of,
+            base,
+            MetricContext::default_config(),
+        );
+        let ead = ExposureAtDefaultCalculator
+            .calculate(&mut ctx)
+            .expect("ead");
+        assert!((ead - 73.0).abs() < 1e-12, "ead={ead}");
+        let jtd = JumpToDefaultCalculator.calculate(&mut ctx).expect("jtd");
+        assert!((jtd - (-42.932_701_890_835_88)).abs() < 1e-10, "jtd={jtd}");
+
+        // Even with a clean-price quote override, JTD reprices raw live holder PV.
+        facility
+            .instrument_pricing_overrides
+            .market_quotes
+            .quoted_clean_price_pct = Some(95.0);
+        let mut quoted_ctx = MetricContext::new(
+            Arc::new(facility),
+            Arc::new(market),
+            as_of,
+            Money::from((38_i64, Currency::USD)),
+            MetricContext::default_config(),
+        );
+        let jtd_quoted = JumpToDefaultCalculator
+            .calculate(&mut quoted_ctx)
+            .expect("jtd quoted");
+        assert!(
+            (jtd_quoted - (-42.932_701_890_835_88)).abs() < 1e-10,
+            "jtd_quoted={jtd_quoted}"
+        );
     }
 
     #[test]
     fn stochastic_spread_driven_revolver_jtd_succeeds_and_recovery01_errors() {
-        let as_of = date!(2025 - 01 - 01);
+        let as_of = date!(2025 - 01 - 02);
         let mut facility = RevolvingCredit::example().expect("example");
         facility.issue_date = as_of;
-        facility.maturity = date!(2026 - 01 - 01);
+        facility.maturity = date!(2026 - 01 - 02);
+        facility.calendar_id = Some("weekends_only".into());
         facility.commitment = Money::from((10_000_000_i64, Currency::USD));
         facility.drawn = Money::from((4_000_000_i64, Currency::USD));
         facility.rate = finstack_quant_cashflows::builder::RateSpec::Fixed {

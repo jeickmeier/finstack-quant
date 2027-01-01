@@ -259,12 +259,15 @@ pub fn compute_quotes(
             )
     ) && bond_for_metrics.custom_cashflows.is_none()
         && !bond_for_metrics.has_exercise_rights();
+    let moosmuller_applicable =
+        super::is_moosmuller_applicable(&bond_for_metrics, quote_ctx.quote_date);
     for metric_id in &metric_ids {
         // The Tokyo simple yield is defined only for straight level cash-pay bullet bonds.
         if (*metric_id == MetricId::DiscountMargin && !bond_for_metrics.has_floating_coupons())
             || ((*metric_id == MetricId::ASWPar || *metric_id == MetricId::ASWMarket)
                 && !asset_swap_applicable)
             || (*metric_id == MetricId::JapaneseSimpleYield && !japanese_simple_yield_applicable)
+            || (*metric_id == MetricId::MoosmullerYtm && !moosmuller_applicable)
         {
             continue;
         }

@@ -33,19 +33,22 @@ impl MetricCalculator for ModifiedDurationCalculator {
         let basis = super::yield_risk_basis(context)?;
         match basis.compounding {
             YieldCompounding::Moosmuller => {
-                let Some(t_min) = basis
-                    .timed
-                    .iter()
-                    .map(|&(_, yf, _)| yf)
-                    .filter(|&yf| yf > 0.0)
-                    .reduce(f64::min)
-                else {
+                let Some(w) = basis.moosmuller_w.or_else(|| {
+                    basis
+                        .timed
+                        .iter()
+                        .map(|&(_, yf, _)| yf)
+                        .filter(|&yf| yf > 0.0)
+                        .reduce(f64::min)
+                        .map(|t_min| {
+                            crate::bond::pricing::quote_conversions::moosmuller_anchor_and_k(
+                                t_min, t_min, m_coupon,
+                            )
+                            .0
+                        })
+                }) else {
                     return Ok(0.0);
                 };
-                let w = crate::bond::pricing::quote_conversions::moosmuller_anchor_and_k(
-                    t_min, t_min, m_coupon,
-                )
-                .0;
                 let simple_denom = 1.0 + basis.yield_rate * w;
                 let periodic_base = 1.0 + basis.yield_rate / m_coupon;
                 if simple_denom <= 0.0 {

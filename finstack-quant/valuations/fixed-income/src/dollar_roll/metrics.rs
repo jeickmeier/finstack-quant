@@ -153,19 +153,15 @@ mod tests {
             )
             .expect("ins");
 
-        let expected_carry = super::super::carry::surviving_face_financing_rate(
-            &roll,
-            &market,
-            &CurveId::new("REPO"),
-        )
-        .expect("carry");
-        let df = market
-            .get_discount(CurveId::new("REPO"))
-            .expect("repo")
-            .df_between_dates(date!(2026 - 03 - 11), date!(2026 - 04 - 11))
-            .expect("df");
-        let expected_repo = (-df.ln()).exp_m1() / (31.0 / 360.0);
-        let expected_spec = (expected_repo - expected_carry.implied_rate) * 10_000.0;
+        // Independent 60-digit Python Decimal reference (Rec 15 §5 surviving-face
+        // financing over 2026-03-11..2026-04-11 = 31 days ACT/360, FNMA 30Y 4%/4.5%
+        // 100 PSA front pool, month-1 pay date 2026-04-27 USNY Following, flat 3.75%
+        // continuous ACT/360 REPO curve):
+        //   implied_financing_rate = -0.01939191878484587
+        //   repo_simple            =  0.03756061209963030
+        //   roll_specialness       = 569.5253088447617 bp
+        const EXPECTED_IMPLIED_RATE: f64 = -0.019_391_918_784_845_87;
+        const EXPECTED_SPECIALNESS_BP: f64 = 569.525_308_844_761_7;
 
         let res = roll
             .price_with_metrics(
@@ -176,10 +172,15 @@ mod tests {
             )
             .expect("metrics");
         assert!(
-            (res.get_measures()["implied_financing_rate"] - expected_carry.implied_rate).abs()
-                < 1e-14
+            (res.get_measures()["implied_financing_rate"] - EXPECTED_IMPLIED_RATE).abs() < 1e-12,
+            "implied_financing_rate={}",
+            res.get_measures()["implied_financing_rate"]
         );
-        assert!((res.get_measures()["roll_specialness"] - expected_spec).abs() < 1e-11);
+        assert!(
+            (res.get_measures()["roll_specialness"] - EXPECTED_SPECIALNESS_BP).abs() < 1e-9,
+            "roll_specialness={}",
+            res.get_measures()["roll_specialness"]
+        );
     }
 
     /// Rec 15 §6: DollarRoll::rate_risk_rebuild must shift front and back legs

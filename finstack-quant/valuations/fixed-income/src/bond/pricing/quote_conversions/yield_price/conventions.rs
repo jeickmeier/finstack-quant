@@ -356,6 +356,144 @@ pub(crate) fn street_flow_times(
     Ok((timed, compounding))
 }
 
+/// Prepare Moosmüller yield cash on the bond's contractual coupon grid
+/// (VALUATIONS-BONDS-10 §5).
+///
+/// Anchors the simple-interest first-period fraction `w > 0` to the next
+/// strictly future contractual coupon date even when that coupon is zero,
+/// absent, or ex-coupon detached (e.g. inside the UK gilt 7-business-day
+/// ex-dividend window). Declines custom schedules, long first periods, later
+/// stubs, and off-grid payment dates.
+pub(crate) fn moosmuller_flow_times(
+    bond: &Bond,
+    flows: &[(Date, Money)],
+    as_of: Date,
+) -> finstack_quant_core::Result<(TimedCashflows, f64)> {
+    use finstack_quant_core::dates::{DateExt, DayCount};
+
+    if as_of < bond.issue_date || bond.maturity <= as_of {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Moosmüller yield requires settlement ({as_of}) in [issue_date {}, maturity {})",
+            bond.issue_date, bond.maturity
+        )));
+    }
+    let schedule = bond.cashflow_spec.schedule();
+    let Some(months) = schedule
+        .get_frequency()
+        .months()
+        .and_then(|months| i32::try_from(months).ok())
+    else {
+        return Err(finstack_quant_core::Error::Validation(
+            "Moosmüller yield requires a regular monthly/periodic coupon frequency".into(),
+        ));
+    };
+    if months <= 0 || 12 % months != 0 {
+        return Err(finstack_quant_core::Error::Validation(
+            "Moosmüller yield requires an integer payments-per-year frequency".into(),
+        ));
+    }
+    let frequency = f64::from(12 / months);
+
+    let mut params = BuildPeriodsParams::from_schedule(
+        schedule,
+        bond.issue_date,
+        bond.maturity,
+        None,
+        None,
+        Some(true),
+    );
+    params.adjust_accrual_dates = false;
+    let periods = build_periods(params)?;
+    if periods.is_empty() {
+        return Err(finstack_quant_core::Error::Validation(
+            "Moosmüller yield requires at least one contractual coupon period".into(),
+        ));
+    }
+    for (idx, period) in periods.iter().enumerate() {
+        let regular_start = period.get_unadjusted_end().add_months(-months)?;
+        let regular_start =
+            if schedule.get_grid() == finstack_quant_core::dates::GridMode::EndOfMonth {
+                regular_start.end_of_month()
+            } else {
+                regular_start
+            };
+        if idx == 0 {
+            if period.get_unadjusted_start() < regular_start {
+                return Err(finstack_quant_core::Error::Validation(
+                    "Moosmüller yield declines long first coupon periods (VALUATIONS-BONDS-10 §5)"
+                        .into(),
+                ));
+            }
+        } else if period.get_unadjusted_start() != regular_start {
+            return Err(finstack_quant_core::Error::Validation(
+                "Moosmüller yield declines later stub coupon periods (VALUATIONS-BONDS-10 §5)"
+                    .into(),
+            ));
+        }
+    }
+
+    let first = periods.partition_point(|period| period.get_unadjusted_end() <= as_of);
+    let broken = periods.get(first).ok_or_else(|| {
+        finstack_quant_core::Error::Validation(
+            "Moosmüller yield requires a strictly future contractual coupon slot".into(),
+        )
+    })?;
+    let next_coupon = broken.get_unadjusted_end();
+    let day_count = bond.cashflow_spec.day_count();
+    let w = match day_count {
+        DayCount::ActActIsma => IcmaClock::for_bond(bond)?.years(as_of, next_coupon)?,
+        DayCount::Act365L => {
+            let coupons = crate::bond::pricing::time_basis::bond_coupon_periods(bond)?;
+            crate::bond::pricing::time_basis::act365l_year_fraction(&coupons, as_of, next_coupon)?
+        }
+        _ => day_count.year_fraction(
+            as_of,
+            next_coupon,
+            DayCountContext {
+                frequency: Some(schedule.get_frequency()),
+                ..DayCountContext::default()
+            },
+        )?,
+    };
+    if !w.is_finite() || w <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "Moosmüller first-period fraction w must be finite and positive, got {w}"
+        )));
+    }
+
+    let mut slots =
+        finstack_quant_core::FxHashMap::with_capacity_and_hasher(periods.len(), Default::default());
+    for (slot, period) in periods.iter().enumerate() {
+        slots
+            .entry(period.get_payment_date())
+            .and_modify(|entry| *entry = None)
+            .or_insert(Some(slot));
+    }
+    let timed = flows
+        .iter()
+        .map(|&(date, amount)| {
+            if date <= as_of {
+                return Ok((date, 0.0, amount));
+            }
+            match slots.get(&date) {
+                Some(&Some(slot)) if slot >= first => {
+                    Ok((date, w + (slot - first) as f64 / frequency, amount))
+                }
+                _ => Err(finstack_quant_core::Error::Validation(format!(
+                    "Moosmüller yield cannot resolve an on-grid contractual slot for cash on {date}"
+                ))),
+            }
+        })
+        .collect::<finstack_quant_core::Result<TimedCashflows>>()?;
+
+    Ok((timed, w))
+}
+
+/// Whether `bond` satisfies the regular-grid contractual profile for Moosmüller yield.
+pub(crate) fn is_moosmuller_applicable(bond: &Bond, as_of: Date) -> bool {
+    moosmuller_flow_times(bond, &[], as_of).is_ok()
+}
+
 /// Measure ACT/365L quoted flows using explicit contractual coupon metadata.
 ///
 /// Payment adjustment does not extend the contractual yield clock. Multiple

@@ -564,35 +564,64 @@ impl Bond {
         self.cashflow_spec.floating_coupon_spec()
     }
 
-    /// Recursively validate that fixed coupon rates are non-negative.
+    /// Recursively validate fixed and step-up coupon rates (VALUATIONS-BONDS-01 §2).
     ///
-    /// Handles `Fixed`, `Floating` (no coupon rate to validate), and
-    /// `Amortizing` (recurses into the base spec).
+    /// Exact signed cash-paid rates (including negative coupons) are admitted.
+    /// PIK and split-PIK rates remain constrained to be non-negative so
+    /// capitalized principal never shrinks via negative PIK accrual.
     fn validate_coupon_rate(spec: &CashflowSpec) -> Result<()> {
+        use finstack_quant_cashflows::builder::CouponType;
+
         match spec {
             CashflowSpec::Fixed(s) => {
-                let rate = s.rate.to_f64().unwrap_or(0.0);
-                if rate < 0.0 {
+                let rate = s.rate.to_f64().ok_or_else(|| {
+                    finstack_quant_core::Error::Validation(format!(
+                        "Bond fixed coupon rate '{}' is not finite",
+                        s.rate
+                    ))
+                })?;
+                if !rate.is_finite() {
                     return Err(finstack_quant_core::Error::Validation(format!(
-                        "Bond fixed coupon rate must be non-negative, got {}",
-                        rate
+                        "Bond fixed coupon rate must be finite, got {rate}"
+                    )));
+                }
+                if !matches!(s.coupon_type, CouponType::Cash) && rate < 0.0 {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "Bond PIK/split fixed coupon rate must be non-negative, got {rate}"
                     )));
                 }
             }
             CashflowSpec::StepUp(s) => {
-                let rate = s.initial_rate.to_f64().unwrap_or(0.0);
-                if rate < 0.0 {
+                let rate = s.initial_rate.to_f64().ok_or_else(|| {
+                    finstack_quant_core::Error::Validation(format!(
+                        "Bond step-up initial coupon rate '{}' is not finite",
+                        s.initial_rate
+                    ))
+                })?;
+                if !rate.is_finite() {
                     return Err(finstack_quant_core::Error::Validation(format!(
-                        "Bond step-up initial coupon rate must be non-negative, got {}",
-                        rate
+                        "Bond step-up initial coupon rate must be finite, got {rate}"
+                    )));
+                }
+                if !matches!(s.coupon_type, CouponType::Cash) && rate < 0.0 {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "Bond PIK/split step-up initial coupon rate must be non-negative, got {rate}"
                     )));
                 }
                 for (_, step_rate) in &s.step_schedule {
-                    let r = step_rate.to_f64().unwrap_or(0.0);
-                    if r < 0.0 {
+                    let r = step_rate.to_f64().ok_or_else(|| {
+                        finstack_quant_core::Error::Validation(format!(
+                            "Bond step-up coupon rate '{step_rate}' is not finite"
+                        ))
+                    })?;
+                    if !r.is_finite() {
                         return Err(finstack_quant_core::Error::Validation(format!(
-                            "Bond step-up coupon rate must be non-negative, got {}",
-                            r
+                            "Bond step-up coupon rate must be finite, got {r}"
+                        )));
+                    }
+                    if !matches!(s.coupon_type, CouponType::Cash) && r < 0.0 {
+                        return Err(finstack_quant_core::Error::Validation(format!(
+                            "Bond PIK/split step-up coupon rate must be non-negative, got {r}"
                         )));
                     }
                 }

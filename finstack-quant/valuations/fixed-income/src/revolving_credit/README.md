@@ -209,8 +209,8 @@ the present value only while that date lies after the valuation date.
 (amendment, waiver, extension, consent) emitted as `CFKind::Fee`.
 `EffectiveInterestAdjustment` reports the origination effective interest
 rate (`oid_eir_rate`, the XIRR of the full origination flow set from the
-commitment date including fees only when `oid_eir.include_fees` is `true`;
-`OidEirSpec::default()` sets `include_fees = false`) with the dated
+commitment date including only the fee classes elected in `oid_eir.integral_fees`;
+`OidEirSpec::default()` leaves `integral_fees` empty) with the dated
 `effective_interest_adjustment` and `oid_eir_carrying_value` series. It is
 available at origination (`as_of <= issue_date`) on deterministic schedules.
 

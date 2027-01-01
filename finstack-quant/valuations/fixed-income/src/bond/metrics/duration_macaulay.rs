@@ -34,6 +34,7 @@ impl MetricCalculator for MacaulayDurationCalculator {
             timed,
             compounding,
             price,
+            moosmuller_w: basis_w,
         } = super::yield_risk_basis(context)?;
         let bond: &Bond = context.instrument_as()?;
         let frequency = bond.cashflow_spec.frequency();
@@ -42,17 +43,19 @@ impl MetricCalculator for MacaulayDurationCalculator {
             compounding,
             crate::bond::pricing::quote_conversions::YieldCompounding::Moosmuller
         ) {
-            timed
-                .iter()
-                .map(|&(_, yf, _)| yf)
-                .filter(|&yf| yf > 0.0)
-                .reduce(f64::min)
-                .map(|t_min| {
-                    crate::bond::pricing::quote_conversions::moosmuller_anchor_and_k(
-                        t_min, t_min, m,
-                    )
-                    .0
-                })
+            basis_w.or_else(|| {
+                timed
+                    .iter()
+                    .map(|&(_, yf, _)| yf)
+                    .filter(|&yf| yf > 0.0)
+                    .reduce(f64::min)
+                    .map(|t_min| {
+                        crate::bond::pricing::quote_conversions::moosmuller_anchor_and_k(
+                            t_min, t_min, m,
+                        )
+                        .0
+                    })
+            })
         } else {
             None
         };

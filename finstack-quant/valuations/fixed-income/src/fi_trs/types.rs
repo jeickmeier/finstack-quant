@@ -428,8 +428,8 @@ impl finstack_quant_valuations_core::instruments::Instrument for FiIndexTotalRet
         curves: &MarketContext,
         as_of: Date,
     ) -> Result<(f64, finstack_quant_core::currency::Currency)> {
-        let pv = self.base_value(curves, as_of)?;
-        Ok((pv.amount(), pv.currency()))
+        let raw = crate::fi_trs::pricer::base_value_raw(self, curves, as_of)?;
+        Ok((raw, self.notional.currency()))
     }
 
     fn as_marginable(&self) -> Option<&dyn finstack_quant_margin::Marginable> {

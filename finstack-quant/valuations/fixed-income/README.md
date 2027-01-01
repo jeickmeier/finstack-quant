@@ -38,7 +38,7 @@ worked examples. This file links to them and does not repeat them.
 | `inflation_linked_bond/` | TIPS, index-linked gilts and other linkers | `IndexationMethod` = `Tips`, `Uk`, `Canadian`, `French`; `DeflationProtection` = `None`, `MaturityOnly`, `AllPayments`. **Discounting is nominal** — the schedule already carries inflation-projected nominal cashflows, so `discount_curve_id` must name a nominal curve. Real yield solves against the unindexed real cashflows and the real dirty price | no |
 | `mbs_passthrough/` | Agency MBS pass-throughs (FNMA, FHLMC, GNMA I/II) | PSA / constant-CPR / CPR-vector prepayment (`PrepaymentModelSpec`), scaled by an exponential rate multiplier for MC-OAS and effective duration; stated payment delay 55d for UMBS (FNMA and FHLMC), 45d GNMA I, 50d GNMA II, overridable per pool; net coupon = WAC − servicing fee − guarantee fee | no |
 | `revolving_credit/` | Corporate revolvers with deterministic or stochastic utilization, tiered fees and optional hazard weighting | One cashflow engine drives both the deterministic and the Monte Carlo path | [yes](revolving_credit/README.md) |
-| `tba/` | Agency TBA forwards | SIFMA good-delivery conventions: third-week settlement with a 48-hour notification deadline (`TbaTerm` = 15y/20y/30y). Without an explicit delivered pool it prices a generic on-the-run pool whose assumptions load from `data/assumptions/tba_assumptions.v1.json`; an explicit `assumed_pool` must carry the TBA coupon and a deliverable agency (FNMA/FHLMC UMBS are interchangeable). No specified-pool allocation or pay-up model | no |
+| `tba/` | Agency TBA forwards | SIFMA good-delivery conventions: third-week settlement with a 48-hour notification deadline (`TbaTerm` = 15y/20y/30y). Requires an explicit `assumed_pool`, `generic_assumptions`, or SIFMA Ch. 8 `delivery_allocation` (FNMA/FHLMC UMBS 25th-day remittance pools are interchangeable) | no |
 | `term_loan/` | Institutional term loans and DDTLs — PIK and split coupons, OID, covenant events, borrower call schedules | Commitment limit plus draw calendar (contrast `bond`'s single funded notional); discounting or rates-credit tree | [yes](term_loan/README.md) |
 
 The four mortgage leaves form one stack: `mbs_passthrough` owns the cashflow
@@ -89,9 +89,9 @@ Inside a leaf, `metrics/`, `pricer.rs`/`pricing/` and `types.rs`/`types/` are
 - **Prepayment and default assumptions** are `finstack_quant_cashflows`
   specs (`PrepaymentModelSpec`, `DefaultCurve`, `PrepaymentCurve`), not
   per-instrument ad-hoc curves. Structured-credit deal-type defaults live in
-  `data/assumptions/structured_credit_assumptions.v1.json`; TBA pool assumptions
-  in `data/assumptions/tba_assumptions.v1.json`. Both are embedded with
-  `include_str!` and deserialized with `deny_unknown_fields`.
+  `data/assumptions/structured_credit_assumptions.v1.json` (embedded with
+  `include_str!` and deserialized with `deny_unknown_fields`); agency TBA
+  collateral assumptions are authored explicitly on each contract.
 - **Balances.** `cashflow_export`'s `beginning_balance` / `ending_balance`
   columns exist on every row but are filled by concrete-type downcast, and today
   only `AgencyMbsPassthrough` fills them — an amortizing `Bond` or `TermLoan`

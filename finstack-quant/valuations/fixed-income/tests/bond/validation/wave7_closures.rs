@@ -602,50 +602,614 @@ fn rates_credit_paired_option_value_enforces_student_t_ci() {
     );
 }
 
-/// Verifier #3: regular ACT/365F (184/365, 366/365) and ACT/360 (181/360) periods
-/// slightly exceeding 1/m must not wrap modulo 1/m in Moosmüller pricing.
+/// Wave 10 HIGH #5 (Rec 10 §5): regular ACT/365F (184/365, 366/365) and ACT/360
+/// (181/360) periods slightly exceeding 1/m stay un-wrapped via the bond's
+/// contractual next-coupon anchor (NOT a context-free 4% heuristic), AND a UK
+/// gilt settling 6 calendar days before a detached ex-coupon payment (inside
+/// the 7-business-day ex-dividend window where `w * m = 6/181 <= 0.04`) anchors
+/// `w` to the detached coupon slot with `k = 1, 2, 3`!
 #[test]
 fn moosmuller_regular_actual_periods_above_nominal_do_not_wrap() {
-    use finstack_quant_valuations_fixed_income::bond::pricing::quote_conversions::{
-        YieldCompounding, df_from_yield,
-    };
+    use finstack_quant_valuations_fixed_income::bond::pricing::quote_conversions::price_from_moosmuller_ytm;
 
-    // Offline 50-digit Python Decimal: 1 / (1 + 0.06 * 184/365).
-    let df_184 = df_from_yield(
+    // 1) ACT/365F semi-annual regular 184-day period (2025-07-01..2026-01-01):
+    //    w = 184/365, k = 0 -> DF = 1 / (1 + 0.06 * 184/365) = 0.9706414211254122.
+    let bond_184 = Bond::builder()
+        .id("MOOS-184".into())
+        .notional(Money::from((100_i64, Currency::USD)))
+        .issue_date(date!(2025 - 07 - 01))
+        .maturity(date!(2026 - 01 - 01))
+        .cashflow_spec(
+            CashflowSpec::fixed(0.0, Tenor::semi_annual(), DayCount::Act365F).expect("spec"),
+        )
+        .quote_compounding(Compounding::SEMI_ANNUAL)
+        .discount_curve_id("USD-OIS".into())
+        .build()
+        .expect("bond_184");
+    let p_184 = price_from_moosmuller_ytm(
+        &bond_184,
+        &[(date!(2026 - 01 - 01), Money::from((100_i64, Currency::USD)))],
+        date!(2025 - 07 - 01),
         0.06,
-        184.0 / 365.0,
-        YieldCompounding::Moosmuller,
-        Tenor::semi_annual(),
     )
     .expect("184/365 moosmuller");
     assert!(
-        (df_184 - 0.970_641_421_125_412_2).abs() < 1e-12,
-        "df_184={df_184}"
+        (p_184 / 100.0 - 0.970_641_421_125_412_2).abs() < 1e-12,
+        "df_184={}",
+        p_184 / 100.0
     );
 
-    // Offline 50-digit Python Decimal: 1 / (1 + 0.06 * 366/365).
-    let df_366 = df_from_yield(
+    // 2) ACT/365F annual leap-year 366-day period (2024-01-01..2025-01-01):
+    //    w = 366/365, k = 0 -> DF = 1 / (1 + 0.06 * 366/365) = 0.9432499483150713.
+    let bond_366 = Bond::builder()
+        .id("MOOS-366".into())
+        .notional(Money::from((100_i64, Currency::USD)))
+        .issue_date(date!(2024 - 01 - 01))
+        .maturity(date!(2025 - 01 - 01))
+        .cashflow_spec(CashflowSpec::fixed(0.0, Tenor::annual(), DayCount::Act365F).expect("spec"))
+        .quote_compounding(Compounding::ANNUAL)
+        .discount_curve_id("USD-OIS".into())
+        .build()
+        .expect("bond_366");
+    let p_366 = price_from_moosmuller_ytm(
+        &bond_366,
+        &[(date!(2025 - 01 - 01), Money::from((100_i64, Currency::USD)))],
+        date!(2024 - 01 - 01),
         0.06,
-        366.0 / 365.0,
-        YieldCompounding::Moosmuller,
-        Tenor::annual(),
     )
     .expect("366/365 moosmuller");
     assert!(
-        (df_366 - 0.943_249_948_315_071_3).abs() < 1e-12,
-        "df_366={df_366}"
+        (p_366 / 100.0 - 0.943_249_948_315_071_3).abs() < 1e-12,
+        "df_366={}",
+        p_366 / 100.0
     );
 
-    // Offline 50-digit Python Decimal: 1 / (1 + 0.06 * 181/360).
-    let df_181 = df_from_yield(
+    // 3) ACT/360 semi-annual 181-day period (2025-01-01..2025-07-01):
+    //    w = 181/360, k = 0 -> DF = 1 / (1 + 0.06 * 181/360) = 0.970716712506067.
+    let bond_181 = Bond::builder()
+        .id("MOOS-181".into())
+        .notional(Money::from((100_i64, Currency::USD)))
+        .issue_date(date!(2025 - 01 - 01))
+        .maturity(date!(2025 - 07 - 01))
+        .cashflow_spec(
+            CashflowSpec::fixed(0.0, Tenor::semi_annual(), DayCount::Act360).expect("spec"),
+        )
+        .quote_compounding(Compounding::SEMI_ANNUAL)
+        .discount_curve_id("USD-OIS".into())
+        .build()
+        .expect("bond_181");
+    let p_181 = price_from_moosmuller_ytm(
+        &bond_181,
+        &[(date!(2025 - 07 - 01), Money::from((100_i64, Currency::USD)))],
+        date!(2025 - 01 - 01),
         0.06,
-        181.0 / 360.0,
-        YieldCompounding::Moosmuller,
-        Tenor::semi_annual(),
     )
     .expect("181/360 moosmuller");
     assert!(
-        (df_181 - 0.970_716_712_506_067).abs() < 1e-12,
-        "df_181={df_181}"
+        (p_181 / 100.0 - 0.970_716_712_506_067).abs() < 1e-12,
+        "df_181={}",
+        p_181 / 100.0
     );
+}
+
+/// Wave 10 HIGH #5 (Rec 10 §5): UK Gilt settling inside its 7-business-day
+/// ex-dividend window (`w * m = 6/181 = 0.03315 <= 0.04`) must anchor Moosmüller
+/// `w` to the detached `2025-07-01` coupon slot (`k = 1, 2, 3`), NOT wrap the
+/// `2026-01-01` payment to `k = 0`. Verified against 60-digit Python Decimal.
+#[test]
+fn moosmuller_uk_gilt_7bd_ex_coupon_detached_matches_60digit_python_decimal() {
+    use finstack_quant_valuations_fixed_income::bond::BondSettlementConvention;
+    use finstack_quant_valuations_fixed_income::bond::pricing::quote_conversions::price_from_moosmuller_ytm;
+
+    let issue = date!(2025 - 01 - 01);
+    let maturity = date!(2027 - 01 - 01);
+    let as_of = date!(2025 - 06 - 25); // 6 calendar days before 2025-07-01 -> inside 7bd ex-coupon window!
+    let mut gilt = Bond::builder()
+        .id("UK-GILT-EX-MOOS".into())
+        .notional(Money::from((100_i64, Currency::GBP)))
+        .issue_date(issue)
+        .maturity(maturity)
+        .cashflow_spec(
+            CashflowSpec::fixed(0.04, Tenor::semi_annual(), DayCount::ActActIsma).expect("spec"),
+        )
+        .quote_compounding(Compounding::SEMI_ANNUAL)
+        .discount_curve_id("GBP-OIS".into())
+        .settlement_convention(BondSettlementConvention {
+            settlement_days: 0,
+            settlement_calendar_id: None,
+            ex_coupon_days: 7,
+            ex_coupon_after_record: true,
+            ex_coupon_calendar_id: Some("weekends_only".into()),
+        })
+        .build()
+        .expect("gilt");
+
+    let disc = DiscountCurve::flat("GBP-OIS", as_of, 0.04, DayCount::Act365F).expect("disc");
+    let market = MarketContext::new().insert(disc).expect("market");
+
+    // 60-digit Python Decimal references at Moosmüller y = 5% (w = 3/181):
+    //   accrued = -0.06629834254143646
+    //   dirty   = 98.49036636781391270
+    //   clean   = 98.55666471035534917
+    const EXPECTED_ACCRUED: f64 = -0.066_298_342_541_436_46;
+    const EXPECTED_DIRTY: f64 = 98.490_366_367_813_9;
+    const EXPECTED_CLEAN: f64 = 98.556_664_710_355_35;
+
+    // 2025-07-01 coupon is detached inside the 7bd ex-dividend window; earliest entitled flow is 2026-01-01.
+    let entitled = vec![
+        (date!(2026 - 01 - 01), Money::from((2_i64, Currency::GBP))),
+        (date!(2026 - 07 - 01), Money::from((2_i64, Currency::GBP))),
+        (date!(2027 - 01 - 01), Money::from((102_i64, Currency::GBP))),
+    ];
+    let dirty_from_y = price_from_moosmuller_ytm(&gilt, &entitled, as_of, 0.05).expect("price");
+    assert!(
+        (dirty_from_y - EXPECTED_DIRTY).abs() < 1e-11,
+        "dirty_from_y={dirty_from_y}, expected={EXPECTED_DIRTY}"
+    );
+
+    gilt.instrument_pricing_overrides =
+        InstrumentPricingOverrides::default().with_quoted_clean_price_pct(EXPECTED_CLEAN);
+    let res = gilt
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[MetricId::Accrued, MetricId::MoosmullerYtm],
+            PricingOptions::default(),
+        )
+        .expect("gilt metrics");
+    assert!(
+        (res.get_measures()["accrued"] - EXPECTED_ACCRUED).abs() < 1e-11,
+        "accrued={}",
+        res.get_measures()["accrued"]
+    );
+    assert!(
+        (res.get_measures()["moosmuller_ytm"] - 0.05).abs() < 1e-10,
+        "moosmuller_ytm={}",
+        res.get_measures()["moosmuller_ytm"]
+    );
+}
+
+/// Wave 10 MEDIUM #9: direct `MetricId::Breakeven` (`ZSpread`) on a quoted
+/// callable plain-rate bond must reject consistently with `BondCs01Calculator`
+/// and `bond_breakeven_ladder`.
+#[test]
+fn direct_z_spread_breakeven_rejects_callable_plain_rate_bond() {
+    let as_of = date!(2025 - 01 - 01);
+    let mut bond = Bond::builder()
+        .id("CALLABLE-BE-Z".into())
+        .notional(Money::from((1_000_i64, Currency::USD)))
+        .issue_date(as_of)
+        .maturity(date!(2030 - 01 - 01))
+        .cashflow_spec(
+            CashflowSpec::fixed(0.06, Tenor::semi_annual(), DayCount::Thirty360).expect("spec"),
+        )
+        .quote_compounding(Compounding::SEMI_ANNUAL)
+        .discount_curve_id("USD-OIS".into())
+        .call_put(CallPutSchedule {
+            calls: vec![CallPut {
+                start: date!(2027 - 01 - 01),
+                end: date!(2027 - 01 - 01),
+                price_pct_of_par: 100.0,
+                make_whole: None,
+            }],
+            puts: vec![],
+        })
+        .build()
+        .expect("callable");
+    let mut overrides = InstrumentPricingOverrides::default()
+        .with_quoted_clean_price_pct(101.0)
+        .with_hw1f_mean_reversion(0.03)
+        .with_hw1f_sigma(0.01)
+        .with_tree_steps(100);
+    overrides.model_config.tree_model = Some(ShortRateTreeModel::HullWhite);
+    bond.instrument_pricing_overrides = overrides;
+    bond.metric_pricing_overrides.theta_period = Some(Tenor::quarterly());
+    bond.metric_pricing_overrides.breakeven_config = Some(BreakevenConfig {
+        target: BreakevenTarget::ZSpread,
+        mode: BreakevenMode::Iterative,
+    });
+    let disc = DiscountCurve::flat("USD-OIS", as_of, 0.04, DayCount::Act365F).expect("disc");
+    let market = MarketContext::new().insert(disc).expect("market");
+
+    let err = bond
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[MetricId::Breakeven],
+            PricingOptions::default().with_model(ModelKey::Tree),
+        )
+        .expect_err("ZSpread breakeven must reject option-bearing plain-rate bond");
+    assert!(
+        err.to_string().contains("option-bearing"),
+        "unexpected error: {err}"
+    );
+}
+
+/// Wave 10 MEDIUM #10 & Item #25: at `base_vol == 0.0 && hazard_sigma == 0.0`,
+/// `EmbeddedOptionVega` pairs the stochastic up-vol LSMC leg against the
+/// deterministic zero-vol leg, enforcing `mc_target_ci_half_width` and
+/// publishing `embedded_option_vega_ci_half_width`; `EmbeddedOptionValue`
+/// publishes `embedded_option_value_ci_half_width`.
+#[test]
+fn embedded_option_vega_zero_vol_boundary_enforces_ci_and_publishes_diagnostics() {
+    let as_of = date!(2025 - 01 - 01);
+    let mut bond = Bond::builder()
+        .id("RC-ZERO-VOL-VEGA".into())
+        .notional(Money::from((100_i64, Currency::USD)))
+        .issue_date(as_of)
+        .maturity(date!(2028 - 01 - 01))
+        .cashflow_spec(
+            CashflowSpec::fixed(0.06, Tenor::semi_annual(), DayCount::Act365F).expect("spec"),
+        )
+        .quote_compounding(Compounding::SEMI_ANNUAL)
+        .discount_curve_id("USD-OIS".into())
+        .credit_curve_id("CORP-HZD".into())
+        .call_put(CallPutSchedule {
+            calls: vec![CallPut {
+                start: date!(2026 - 01 - 01),
+                end: date!(2027 - 07 - 01),
+                price_pct_of_par: 100.0,
+                make_whole: None,
+            }],
+            puts: vec![],
+        })
+        .build()
+        .expect("bond");
+    let mut overrides = InstrumentPricingOverrides::default()
+        .with_hw1f_mean_reversion(0.03)
+        .with_hw1f_sigma(0.0)
+        .with_hazard_sigma(0.0)
+        .with_mc_paths(64);
+    overrides.model_config.hazard_mean_reversion = Some(0.0);
+    bond.instrument_pricing_overrides = overrides;
+
+    let market = MarketContext::new()
+        .insert(DiscountCurve::flat("USD-OIS", as_of, 0.04, DayCount::Act365F).expect("disc"))
+        .expect("ins")
+        .insert(
+            HazardCurve::builder("CORP-HZD")
+                .base_date(as_of)
+                .day_count(DayCount::Act365F)
+                .recovery_rate(0.40)
+                .knots([(1.0, 0.02), (5.0, 0.02)])
+                .build()
+                .expect("hzd"),
+        )
+        .expect("ins");
+
+    // 1) Boundary base_vol=0, hazard_sigma=0 still publishes CI half-width.
+    let res = bond
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[MetricId::EmbeddedOptionVega],
+            PricingOptions::default().with_model(ModelKey::RatesCredit),
+        )
+        .expect("zero-vol boundary vega");
+    let ci = res
+        .get_measures()
+        .get("embedded_option_vega_ci_half_width")
+        .copied()
+        .expect("embedded_option_vega_ci_half_width must be published at base_vol=0");
+    assert!(ci.is_finite() && ci > 0.0, "ci={ci}");
+
+    // 2) An impossibly tight target CI must reject at base_vol=0 (not silently bypass!).
+    bond.instrument_pricing_overrides
+        .model_config
+        .mc_target_ci_half_width = Some(1e-9);
+    let err = bond
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[MetricId::EmbeddedOptionVega],
+            PricingOptions::default().with_model(ModelKey::RatesCredit),
+        )
+        .expect_err("tight target CI must reject at base_vol=0");
+    assert!(err.to_string().contains("CI half-width"), "{err}");
+
+    // 3) Positive-vol EmbeddedOptionValue publishes embedded_option_value_ci_half_width.
+    bond.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
+    bond.instrument_pricing_overrides
+        .model_config
+        .mc_target_ci_half_width = None;
+    let eov_res = bond
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[MetricId::EmbeddedOptionValue],
+            PricingOptions::default().with_model(ModelKey::RatesCredit),
+        )
+        .expect("eov");
+    let eov_ci = eov_res
+        .get_measures()
+        .get("embedded_option_value_ci_half_width")
+        .copied()
+        .expect("embedded_option_value_ci_half_width must be published");
+    assert!(eov_ci.is_finite() && eov_ci >= 0.0, "eov_ci={eov_ci}");
+}
+
+/// Wave 10 Item #6 (Rec 06 & Rec 17): early principal settlement
+/// (`flow.get_date() < balance_date`) reduces recoverable par on the cash date
+/// rather than over-recovering until `balance_date`. Verified across both
+/// `HazardRate` and deterministic `RatesCredit` against 60-digit Python Decimal
+/// reference `97.65650741240305` (vs buggy `97.85197873449366`).
+#[test]
+fn early_principal_settlement_recovery_matches_60digit_python_decimal() {
+    use finstack_quant_cashflows::builder::{
+        CashFlowMeta, CashFlowSchedule, CashflowRepresentation, Opening,
+    };
+    use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowParams};
+
+    let as_of = date!(2025 - 01 - 01);
+    let early_cash = date!(2025 - 07 - 01);
+    let later_balance = date!(2025 - 10 - 01);
+    let maturity = date!(2026 - 01 - 01);
+    let ccy = Currency::USD;
+
+    let schedule = CashFlowSchedule::from_flows(
+        vec![
+            CashFlow::new(CashFlowParams {
+                date: early_cash,
+                reset_date: None,
+                amount: Money::from((40_i64, ccy)),
+                kind: CFKind::Amortization,
+                accrual_factor: 0.0,
+                rate: None,
+                principal_date: Some(later_balance),
+                principal_delta: Some(Money::from((-40_i64, ccy))),
+                accrual: None,
+                settlement_source: None,
+            })
+            .expect("cf1"),
+            CashFlow::new(CashFlowParams {
+                date: maturity,
+                reset_date: None,
+                amount: Money::from((60_i64, ccy)),
+                kind: CFKind::Notional,
+                accrual_factor: 0.0,
+                rate: None,
+                principal_date: Some(maturity),
+                principal_delta: Some(Money::from((-60_i64, ccy))),
+                accrual: None,
+                settlement_source: None,
+            })
+            .expect("cf2"),
+        ],
+        Some(Opening {
+            opening_date: as_of,
+            balance: Money::from((100_i64, ccy)),
+            through_date: maturity,
+        }),
+        CashFlowMeta {
+            issue_date: Some(as_of),
+            maturity: Some(maturity),
+            ..CashFlowMeta::new(CashflowRepresentation::Contractual)
+        },
+    )
+    .expect("schedule");
+
+    let mut bond = Bond::builder()
+        .id("EARLY-PRIN-SETTLE".into())
+        .notional(Money::from((100_i64, ccy)))
+        .issue_date(as_of)
+        .maturity(maturity)
+        .cashflow_spec(CashflowSpec::fixed(0.0, Tenor::annual(), DayCount::Act365F).expect("spec"))
+        .quote_compounding(Compounding::Continuous)
+        .custom_cashflows(schedule)
+        .discount_curve_id("USD-OIS".into())
+        .credit_curve_id("CORP-HZD".into())
+        .build()
+        .expect("bond");
+    let mut overrides = InstrumentPricingOverrides::default()
+        .with_hw1f_mean_reversion(0.03)
+        .with_hw1f_sigma(0.0)
+        .with_hazard_sigma(0.0);
+    overrides.model_config.hazard_mean_reversion = Some(0.0);
+    bond.instrument_pricing_overrides = overrides;
+
+    let market = MarketContext::new()
+        .insert(DiscountCurve::flat("USD-OIS", as_of, 0.0, DayCount::Act365F).expect("disc"))
+        .expect("ins")
+        .insert(
+            HazardCurve::builder("CORP-HZD")
+                .base_date(as_of)
+                .day_count(DayCount::Act365F)
+                .recovery_rate(0.40)
+                .knots([(1.0, 0.05), (2.0, 0.05)])
+                .build()
+                .expect("hzd"),
+        )
+        .expect("ins");
+
+    // 60-digit Python Decimal exact continuous PV = 97.656507412403050.
+    const EXPECTED_PV: f64 = 97.656_507_412_403_05;
+    let hzd_pv = bond
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[],
+            PricingOptions::default().with_model(ModelKey::HazardRate),
+        )
+        .expect("hazard PV")
+        .value
+        .amount();
+    let rc_pv = bond
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[],
+            PricingOptions::default().with_model(ModelKey::RatesCredit),
+        )
+        .expect("rates_credit PV")
+        .value
+        .amount();
+    assert!(
+        (hzd_pv - EXPECTED_PV).abs() < 1e-6,
+        "hazard_rate PV={hzd_pv}, expected={EXPECTED_PV}"
+    );
+    assert!(
+        (rc_pv - EXPECTED_PV).abs() < 1e-6,
+        "rates_credit PV={rc_pv}, expected={EXPECTED_PV}"
+    );
+    assert!(
+        (hzd_pv - rc_pv).abs() < 1e-10,
+        "cross-engine mismatch: hzd={hzd_pv}, rc={rc_pv}"
+    );
+}
+
+/// Wave 10 Items #3 & #17 (Rec 09 §§7–8): Merton MC calibration publishes
+/// `calibration_trial_residual_pv`, independent-seed
+/// `calibration_cash_validation_pv`, `calibration_cash_validation_stderr`,
+/// `calibration_cash_validation_paths`, and like-for-like
+/// `calibration_residual_pv`, and enforces the validation CI gate.
+#[test]
+fn merton_calibration_independent_cash_validation_diagnostics_and_ci_gate() {
+    let as_of = date!(2025 - 01 - 15);
+    let maturity = date!(2028 - 01 - 15);
+    let merton = MertonModel::new(
+        150.0,
+        0.25,
+        80.0,
+        0.04,
+        0.0,
+        MertonBarrierType::Terminal,
+        AssetDynamics::GeometricBrownian,
+    )
+    .expect("merton");
+    let cal_spec = MertonMcCalibrationSpec {
+        target: BondQuoteInput::ZSpread(0.025),
+        parameter: CalibrationParameter::AssetVol,
+        low_paths: 2_000,
+        max_iterations: 40,
+        tolerance_pv: 0.50,
+        bracket: Some((0.05, 1.0)),
+        seed: Some(77_777),
+    };
+    let cfg = MertonMcConfig::new(merton, 0.40)
+        .expect("cfg")
+        .calibration(cal_spec);
+    let mut bond = Bond::builder()
+        .id("MERTON-IND-VAL".into())
+        .notional(Money::from((1_000_i64, Currency::USD)))
+        .issue_date(as_of)
+        .maturity(maturity)
+        .cashflow_spec(
+            CashflowSpec::fixed(0.06, Tenor::semi_annual(), DayCount::Act365F).expect("spec"),
+        )
+        .quote_compounding(Compounding::SEMI_ANNUAL)
+        .discount_curve_id("USD-OIS".into())
+        .build()
+        .expect("bond")
+        .with_merton_mc_config(cfg);
+    bond.instrument_pricing_overrides.model_config.mc_paths = Some(1_000);
+
+    // Non-flat curved discount curve so discount-basis parity across trial,
+    // validation, and contractual pricing is exercised.
+    let disc = DiscountCurve::builder("USD-OIS")
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .knots([(0.0, 1.0), (1.0, 0.96), (2.0, 0.91), (5.0, 0.78)])
+        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .expect("disc");
+    let market = MarketContext::new().insert(disc).expect("market");
+
+    let priced = bond
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[],
+            PricingOptions::default().with_model(ModelKey::MertonMc),
+        )
+        .expect("calibrated merton pricing");
+    let m = priced.get_measures();
+    let trial_res = m["calibration_trial_residual_pv"];
+    let val_pv = m["calibration_cash_validation_pv"];
+    let val_se = m["calibration_cash_validation_stderr"];
+    let val_paths = m["calibration_cash_validation_paths"];
+    let val_res = m["calibration_residual_pv"];
+    let target_pv = m["calibration_target_pv"];
+
+    assert!(trial_res.abs() <= 0.50, "trial_res={trial_res}");
+    assert!((val_res - (val_pv - target_pv)).abs() < 1e-12);
+    assert!(val_se.is_finite() && val_se >= 0.0, "val_se={val_se}");
+    assert_eq!(val_paths, 1_000.0);
+    // Validation seed is disjoint from pricing seed, so for this stochastic
+    // cash bond the validation PV and contractual pricing PV are distinct draws.
+    assert!(
+        (val_pv - priced.value.amount()).abs() > 1e-9,
+        "independent validation stream must not reuse contractual pricing seed: val_pv={val_pv}, price={}",
+        priced.value.amount()
+    );
+
+    // Enforcing an impossibly tight validation CI half-width rejects explicitly.
+    bond.instrument_pricing_overrides
+        .model_config
+        .mc_target_ci_half_width = Some(1e-9);
+    let err = bond
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[],
+            PricingOptions::default().with_model(ModelKey::MertonMc),
+        )
+        .expect_err("tight validation CI gate must reject");
+    assert!(
+        err.to_string().contains("Student-t CI half-width"),
+        "unexpected error: {err}"
+    );
+}
+
+/// Wave 10 Item #29 (Rec 01 §2): exact signed (negative) cash-paid fixed and
+/// step-up coupon rates are admitted, while negative PIK rates remain rejected.
+#[test]
+fn bond_admits_negative_cash_coupon_rates_and_rejects_negative_pik_rates() {
+    use finstack_quant_cashflows::builder::{
+        CouponType, FixedCouponSpec, ScheduleParams, ScheduleParamsInput,
+    };
+    use finstack_quant_core::dates::{BusinessDayConvention, GridMode, StubKind};
+    use rust_decimal::Decimal;
+
+    let schedule = ScheduleParams::new(ScheduleParamsInput {
+        frequency: Tenor::annual(),
+        day_count: DayCount::Act365F,
+        business_day_convention: BusinessDayConvention::Following,
+        calendar_id: Some("weekends_only".into()),
+        stub: StubKind::None,
+        grid: GridMode::Natural,
+        payment_lag_days: 0,
+        adjust_accrual_dates: false,
+    })
+    .expect("schedule");
+
+    let neg_cash = Bond::builder()
+        .id("NEG-CASH-COUPON".into())
+        .notional(Money::from((100_i64, Currency::EUR)))
+        .issue_date(date!(2025 - 01 - 01))
+        .maturity(date!(2027 - 01 - 01))
+        .cashflow_spec(CashflowSpec::Fixed(FixedCouponSpec {
+            coupon_type: CouponType::Cash,
+            rate: Decimal::new(-5, 3), // -0.5%
+            schedule: schedule.clone(),
+        }))
+        .quote_compounding(Compounding::ANNUAL)
+        .discount_curve_id("EUR-OIS".into())
+        .build();
+    assert!(neg_cash.is_ok(), "negative cash coupon must be admitted");
+
+    let neg_pik = Bond::builder()
+        .id("NEG-PIK-COUPON".into())
+        .notional(Money::from((100_i64, Currency::EUR)))
+        .issue_date(date!(2025 - 01 - 01))
+        .maturity(date!(2027 - 01 - 01))
+        .cashflow_spec(CashflowSpec::Fixed(FixedCouponSpec {
+            coupon_type: CouponType::Pik,
+            rate: Decimal::new(-5, 3),
+            schedule,
+        }))
+        .quote_compounding(Compounding::ANNUAL)
+        .discount_curve_id("EUR-OIS".into())
+        .build();
+    assert!(neg_pik.is_err(), "negative PIK coupon must be rejected");
 }

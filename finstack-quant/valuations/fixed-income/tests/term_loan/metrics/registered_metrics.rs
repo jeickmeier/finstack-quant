@@ -116,7 +116,7 @@ fn test_all_in_rate_unchanged_by_upfront_fee_oid_eir_captures_it() {
     );
 
     // ...whereas the fee-inclusive effective rate (IFRS-9 EIR, explicit opt-in
-    // via `include_fees: true`) amortizes the upfront fee into the borrower's
+    // via `OidEirSpec::upfront_only()`) amortizes the upfront fee into the borrower's
     // effective cost and therefore rises above the 6% coupon.
     let mut eir_loan = term_loan(
         Some(Money::new(200_000.0, Currency::USD).expect("valid money fixture")),
@@ -140,11 +140,11 @@ fn test_oid_eir_rate_is_requestable_and_equals_the_amortization_side_output() {
         false,
     );
     assert!(loan.oid_eir.is_none());
-    // Rec 06: `include_fees` defaults to `false`, so an omitted spec excludes the upfront fee.
+    // Rec 06: `integral_fees` defaults to empty, so an omitted spec excludes the upfront fee.
     let default_total = metric(&loan, MetricId::OidEirRate, "effective_interest_adjustment");
     assert!(
         default_total.abs() < 0.01,
-        "default include_fees=false should exclude upfront fee, got {default_total}"
+        "default empty integral_fees should exclude upfront fee, got {default_total}"
     );
     loan.oid_eir =
         Some(finstack_quant_valuations_fixed_income::loan_terms::OidEirSpec::upfront_only());

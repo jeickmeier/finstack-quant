@@ -152,6 +152,9 @@ pub(crate) struct YieldRiskBasis {
     pub(crate) compounding: YieldCompounding,
     /// Quote-law price at the selected yield.
     pub(crate) price: f64,
+    /// Optional explicit contractual Moosmüller first-period anchor `w`
+    /// (VALUATIONS-BONDS-10 §5).
+    pub(crate) moosmuller_w: Option<f64>,
 }
 
 /// Build the yield basis once per instrument and pricing dispatch.
@@ -197,6 +200,7 @@ pub(crate) fn yield_risk_basis(
         timed,
         compounding,
         price,
+        moosmuller_w: None,
     };
     context.set_ext(basis.clone());
     Ok(basis)

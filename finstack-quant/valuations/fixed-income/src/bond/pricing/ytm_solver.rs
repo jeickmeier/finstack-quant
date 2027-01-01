@@ -10,7 +10,9 @@ use finstack_quant_core::math::solver::BrentSolver;
 use finstack_quant_core::math::{growth, proportional_change};
 use finstack_quant_core::money::Money;
 
-use super::quote_conversions::{YieldCompounding, bond_flow_times, price_from_ytm_timed};
+use super::quote_conversions::{
+    YieldCompounding, bond_flow_times, moosmuller_flow_times, price_from_ytm_timed_with_anchor,
+};
 
 /// Specification for yield-to-maturity calculations
 #[derive(Debug, Clone, Copy)]
@@ -60,6 +62,16 @@ pub(crate) fn solve_ytm_timed(
     cashflows: &[(Date, f64, Money)],
     target_price: Money,
     spec: YtmPricingSpec,
+) -> Result<f64> {
+    solve_ytm_timed_with_anchor(cashflows, target_price, spec, None)
+}
+
+/// Solve quoted yield with an optional explicit contractual Moosmüller anchor `w`.
+pub(crate) fn solve_ytm_timed_with_anchor(
+    cashflows: &[(Date, f64, Money)],
+    target_price: Money,
+    spec: YtmPricingSpec,
+    moosmuller_w: Option<f64>,
 ) -> Result<f64> {
     let target = target_price.amount();
     if target <= 0.0 {
@@ -120,8 +132,17 @@ pub(crate) fn solve_ytm_timed(
                 //   full-precision periodic inverse.
                 // - Otherwise (fractional `w < 1/m` and `k > 0`), fall through
                 //   to Brent on the full Moosmüller factor.
-                let (w, k_minus_1) =
-                    super::quote_conversions::moosmuller_anchor_and_k(years, years, m);
+                let (w, k_minus_1) = match moosmuller_w {
+                    Some(w) => {
+                        let k_minus_1 = if years <= w + 1e-12 {
+                            0.0
+                        } else {
+                            ((years - w) * m).round().max(0.0)
+                        };
+                        (w, k_minus_1)
+                    }
+                    None => super::quote_conversions::moosmuller_anchor_and_k(years, years, m),
+                };
                 if k_minus_1 == 0.0 {
                     Some(proportional_change(target, fv)? / w)
                 } else if (w - 1.0 / m).abs() <= 1e-12 {
@@ -155,10 +176,13 @@ pub(crate) fn solve_ytm_timed(
             // so no fake root is found around it.
             BrentSolver::new(YTM_TOLERANCE, YTM_MAX_ITERATIONS)?.solve(
                 |y| {
-                    Ok(
-                        price_from_ytm_timed(cashflows, spec.frequency, y, spec.compounding)?
-                            - target,
-                    )
+                    Ok(price_from_ytm_timed_with_anchor(
+                        cashflows,
+                        spec.frequency,
+                        y,
+                        spec.compounding,
+                        moosmuller_w,
+                    )? - target)
                 },
                 initial_guess,
                 -10.0,
@@ -170,7 +194,13 @@ pub(crate) fn solve_ytm_timed(
     };
     // Post-solve dirty price residual gate for BOTH analytic and Brent paths
     // (VALUATIONS-BONDS-10 §8).
-    let repriced = price_from_ytm_timed(cashflows, spec.frequency, ytm, spec.compounding)?;
+    let repriced = price_from_ytm_timed_with_anchor(
+        cashflows,
+        spec.frequency,
+        ytm,
+        spec.compounding,
+        moosmuller_w,
+    )?;
     let residual = (repriced - target).abs();
     let tol = 1e-8
         * target
@@ -225,18 +255,27 @@ pub(crate) fn solve_bond_ytm(
     target_price: Money,
     spec: YtmPricingSpec,
 ) -> Result<f64> {
-    let (timed, compounding) = if matches!(spec.compounding, YieldCompounding::Street) {
-        super::quote_conversions::street_flow_times(bond, cashflows, as_of)?
-    } else {
-        (bond_flow_times(bond, cashflows, as_of)?, spec.compounding)
+    let (timed, compounding, moosmuller_w) = match spec.compounding {
+        YieldCompounding::Street => {
+            let (t, c) = super::quote_conversions::street_flow_times(bond, cashflows, as_of)?;
+            (t, c, None)
+        }
+        YieldCompounding::Moosmuller => {
+            let (t, w) = moosmuller_flow_times(bond, cashflows, as_of)?;
+            (t, YieldCompounding::Moosmuller, Some(w))
+        }
+        other @ YieldCompounding::Rate(_) => {
+            (bond_flow_times(bond, cashflows, as_of)?, other, None)
+        }
     };
-    solve_ytm_timed(
+    solve_ytm_timed_with_anchor(
         &timed,
         target_price,
         YtmPricingSpec {
             compounding,
             ..spec
         },
+        moosmuller_w,
     )
 }
 

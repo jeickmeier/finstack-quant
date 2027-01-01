@@ -66,19 +66,30 @@ fn populate_cashflow_dfs_if_needed(
 /// see the module-level docs for configuration details and metric outputs.
 pub(crate) struct SimpleBondMertonMcPricer;
 
+struct MertonCashValidation {
+    pv: f64,
+    stderr_currency: f64,
+    num_paths: usize,
+}
+
 impl SimpleBondMertonMcPricer {
     /// Validate, optionally calibrate, and run the Merton MC simulation.
     ///
     /// Returns the simulation result and, when the bond's Merton MC config
-    /// requests calibration, the calibration output whose Merton parameters
-    /// the simulation used.
+    /// requests calibration, the calibration output and independent cash
+    /// validation diagnostics.
     fn run(
         bond: &Bond,
         market: &MarketContext,
         as_of: finstack_quant_core::dates::Date,
         ctx: &PricingErrorContext,
-    ) -> std::result::Result<(MertonMcResult, Option<(MertonMcCalibrationOutput, f64)>), PricingError>
-    {
+    ) -> std::result::Result<
+        (
+            MertonMcResult,
+            Option<(MertonMcCalibrationOutput, MertonCashValidation)>,
+        ),
+        PricingError,
+    > {
         bond.validate_merton_mc_embedded_rights()
             .map_err(|error| PricingError::from_core(error, ctx.clone()))?;
 
@@ -119,25 +130,86 @@ impl SimpleBondMertonMcPricer {
             effective_config.merton = cal_output.calibrated_merton.clone();
             effective_config.calibration = None;
             // Independent cash-validation stage (VALUATIONS-BONDS-09 §7–§8):
-            // re-price the cash-equivalent bond under the full pricing budget
-            // so `calibration_residual_pv` compares like-for-like cash PVs
-            // even when the target bond is PIK or toggle.
+            // re-price the cash-equivalent bond under an independent seed
+            // disjoint from BOTH the trial calibration seed and the contractual
+            // pricing seed so `calibration_residual_pv` validates out-of-sample
+            // and compares like-for-like cash PVs even on PIK/toggle bonds.
             let cash_bond =
                 super::calibration::cash_equivalent_bond(bond, market, as_of).map_err(|e| {
                     PricingError::model_failure_with_context(e.to_string(), ctx.clone())
                 })?;
-            let mut val_run = full_run;
-            val_run.capture = None;
-            let cash_val_pv = super::calibration::mc_cash_pv(
-                &cash_bond,
-                as_of,
-                discount_rate,
-                &effective_config,
-                &val_run,
-                cal_output.calibrated_merton.clone(),
-            )
-            .map_err(|e| PricingError::model_failure_with_context(e.to_string(), ctx.clone()))?;
-            Some((cal_output, cash_val_pv))
+            let cal_seed = cal_spec.seed.unwrap_or_else(|| {
+                let mixed = full_run.seed ^ 0x9E37_79B9_7F4A_7C15;
+                if mixed == full_run.seed {
+                    mixed.wrapping_add(1)
+                } else {
+                    mixed
+                }
+            });
+            let mut val_seed = full_run.seed ^ 0xD1B5_4A32_D192_ED03;
+            while val_seed == full_run.seed || val_seed == cal_seed {
+                val_seed = val_seed.wrapping_add(1);
+            }
+            let val_run = crate::bond::pricing::merton_mc::MertonMcRun {
+                capture: None,
+                num_paths: full_run.num_paths,
+                seed: val_seed,
+                antithetic: full_run.antithetic,
+            };
+            let val_result = cash_bond
+                .price_merton_mc_with_run(&effective_config, &val_run, discount_rate, as_of)
+                .map_err(|e| {
+                    PricingError::model_failure_with_context(e.to_string(), ctx.clone())
+                })?;
+            let cash_val_pv = val_result.dirty_price_pct / 100.0 * cash_bond.notional.amount();
+            let val_stderr_currency =
+                val_result.standard_error / 100.0 * cash_bond.notional.amount();
+            let val_residual = cash_val_pv - cal_output.target_pv;
+            let combined_se = val_stderr_currency
+                * (1.0 + val_result.num_paths as f64 / cal_spec.low_paths.max(1) as f64).sqrt();
+            let validation_gate = cal_spec.tolerance_pv + 5.0 * combined_se;
+            if !val_residual.is_finite() || val_residual.abs() > validation_gate {
+                return Err(PricingError::model_failure_with_context(
+                    format!(
+                        "Merton MC independent cash-validation residual ({val_residual:.6e}) \
+                         exceeded gate ({validation_gate:.6e}; tolerance_pv={}, combined_se={combined_se:.6e}) \
+                         for calibrated parameter {}",
+                        cal_spec.tolerance_pv, cal_output.solved_parameter
+                    ),
+                    ctx.clone(),
+                ));
+            }
+            if let Some(target_ci) = bond
+                .instrument_pricing_overrides
+                .model_config
+                .mc_target_ci_half_width
+            {
+                let t_low = finstack_quant_core::math::special_functions::student_t_inv_cdf(
+                    0.025,
+                    (val_result.num_paths.saturating_sub(1)).max(1) as f64,
+                )
+                .map_err(|e| {
+                    PricingError::model_failure_with_context(e.to_string(), ctx.clone())
+                })?;
+                let val_ci = (-t_low) * val_stderr_currency;
+                if !val_ci.is_finite() || val_ci > target_ci {
+                    return Err(PricingError::model_failure_with_context(
+                        format!(
+                            "Merton MC cash-validation 95% Student-t CI half-width ({val_ci:.6e}) \
+                             exceeded mc_target_ci_half_width ({target_ci:.6e})"
+                        ),
+                        ctx.clone(),
+                    ));
+                }
+            }
+            Some((
+                cal_output,
+                MertonCashValidation {
+                    pv: cash_val_pv,
+                    stderr_currency: val_stderr_currency,
+                    num_paths: val_result.num_paths,
+                },
+            ))
         } else {
             None
         };
@@ -215,8 +287,8 @@ impl Pricer for SimpleBondMertonMcPricer {
             measures.insert(MetricId::custom("expected_shortfall_95"), tail);
         }
 
-        if let Some((cal_output, cash_validation_pv)) = calibration {
-            let cash_residual_pv = cash_validation_pv - cal_output.target_pv;
+        if let Some((cal_output, cash_validation)) = calibration {
+            let cash_residual_pv = cash_validation.pv - cal_output.target_pv;
             measures.insert(
                 MetricId::custom("calibrated_debt_barrier"),
                 cal_output.calibrated_merton.debt_barrier(),
@@ -231,7 +303,15 @@ impl Pricer for SimpleBondMertonMcPricer {
             );
             measures.insert(
                 MetricId::custom("calibration_cash_validation_pv"),
-                cash_validation_pv,
+                cash_validation.pv,
+            );
+            measures.insert(
+                MetricId::custom("calibration_cash_validation_stderr"),
+                cash_validation.stderr_currency,
+            );
+            measures.insert(
+                MetricId::custom("calibration_cash_validation_paths"),
+                cash_validation.num_paths as f64,
             );
             measures.insert(
                 MetricId::custom("calibration_residual_pv"),
