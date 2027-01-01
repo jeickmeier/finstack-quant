@@ -216,7 +216,7 @@ fn quantlib_parity_at_the_money() {
     let bond =
         create_quantlib_convertible("CB_ATM", base, maturity, notional, 0.05, conversion_ratio);
 
-    let parity = calculate_parity(&bond, spot).expect("parity");
+    let parity = calculate_parity(&bond, spot, base).expect("parity");
 
     // QuantLib expectation: Parity = (100 * 10) / 1000 = 1.0 (100%)
     let quantlib_parity = 1.0;
@@ -244,7 +244,7 @@ fn quantlib_parity_in_the_money() {
     let bond =
         create_quantlib_convertible("CB_ITM", base, maturity, notional, 0.05, conversion_ratio);
 
-    let parity = calculate_parity(&bond, spot).expect("parity");
+    let parity = calculate_parity(&bond, spot, base).expect("parity");
 
     // QuantLib expectation: Parity = (150 * 10) / 1000 = 1.5 (150%)
     let quantlib_parity = 1.5;
@@ -272,7 +272,7 @@ fn quantlib_parity_out_of_the_money() {
     let bond =
         create_quantlib_convertible("CB_OTM", base, maturity, notional, 0.05, conversion_ratio);
 
-    let parity = calculate_parity(&bond, spot).expect("parity");
+    let parity = calculate_parity(&bond, spot, base).expect("parity");
 
     // QuantLib expectation: Parity = (50 * 10) / 1000 = 0.5 (50%)
     let quantlib_parity = 0.5;
@@ -353,7 +353,7 @@ fn atm_greeks_sanity() {
     let conversion_ratio = 10.0;
     let spot = 100.0; // ATM
 
-    let bond = create_quantlib_convertible(
+    let mut bond = create_quantlib_convertible(
         "CB_ATM_GREEKS",
         base,
         maturity,
@@ -361,6 +361,7 @@ fn atm_greeks_sanity() {
         0.05,
         conversion_ratio,
     );
+    bond.metric_pricing_overrides.theta_period = Some(finstack_quant_core::dates::Tenor::daily());
     let market = create_convertible_market(base, spot, 0.25, 0.02, 0.03);
 
     let greeks = calculate_convertible_greeks(&bond, &market, GreekBumps::default(), base).unwrap();

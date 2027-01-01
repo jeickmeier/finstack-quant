@@ -121,18 +121,19 @@ impl MetricCalculator for ConversionPremiumCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let bond = context.instrument_as::<ConvertibleBond>()?;
         let bond_price = context.base_value.amount();
-        bond.conversion_premium(&context.curves, bond_price)
+        bond.conversion_premium_as_of(&context.curves, bond_price, context.as_of)
     }
 }
 
 /// Conversion value calculator.
 ///
-/// For standard policies: `conversion_ratio * spot`.
+/// For standard policies: `conversion_ratio * spot` using anti-dilution
+/// adjustments effective on or before `as_of`.
 /// For `MandatoryVariable` (PERCS/DECS/ACES): variable delivery ratio based
 /// on spot relative to upper/lower conversion prices.
 ///
 /// Reports the absolute conversion value based on the current spot price and
-/// conversion terms. Delegates to the canonical `compute_conversion_value`
+/// conversion terms. Delegates to the canonical `compute_conversion_value_as_of`
 /// function which handles all policies including `MandatoryVariable`
 /// (PERCS/DECS/ACES).
 pub(crate) struct ConversionValueCalculator;
@@ -143,19 +144,19 @@ impl MetricCalculator for ConversionValueCalculator {
 
         let spot = bond.spot_value(context.curves.get_price(&bond.spot_id)?)?;
 
-        crate::convertible::pricing::compute_conversion_value(bond, spot)
+        crate::convertible::pricing::compute_conversion_value_as_of(bond, spot, context.as_of)
     }
 }
 
 /// Calculator for convertible bond parity.
 ///
-/// Computes the parity ratio: equity conversion value divided by bond face value.
-/// Leverages pricing helpers from `pricing`.
+/// Computes the parity ratio: equity conversion value divided by bond face value
+/// using anti-dilution adjustments effective on or before `as_of`.
 pub(crate) struct ParityCalculator;
 
 impl MetricCalculator for ParityCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let bond = context.instrument_as::<ConvertibleBond>()?;
-        bond.parity(&context.curves)
+        bond.parity_as_of(&context.curves, context.as_of)
     }
 }

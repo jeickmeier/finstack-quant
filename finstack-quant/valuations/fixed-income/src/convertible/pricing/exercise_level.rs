@@ -47,19 +47,43 @@ pub(super) fn corrected_values(nodes: &[NodeExercise]) -> Vec<f64> {
     // min(max(H, P, X), max(K, P, X)) = max(min(H, K), P, X). Resolve the
     // cash bounds first: smoothing a superseded H/X crossing otherwise
     // leaves spurious sensitivity to the debt extinguished at exercise.
-    let holder_response = |mut values: Vec<f64>| {
-        over_runs(&mut values, nodes, |node| node.put, smoothed_max);
-        over_runs(&mut values, nodes, |node| node.conversion, smoothed_max);
+    let holder_response = |mut values: Vec<f64>, split_on_call_regime: bool| {
+        if split_on_call_regime {
+            let mut start = 0;
+            while start < nodes.len() {
+                let callable_regime = nodes[start].call.is_some();
+                let mut end = start + 1;
+                while end < nodes.len() && nodes[end].call.is_some() == callable_regime {
+                    end += 1;
+                }
+                over_runs(
+                    &mut values[start..end],
+                    &nodes[start..end],
+                    |node| node.put,
+                    smoothed_max,
+                );
+                over_runs(
+                    &mut values[start..end],
+                    &nodes[start..end],
+                    |node| node.conversion,
+                    smoothed_max,
+                );
+                start = end;
+            }
+        } else {
+            over_runs(&mut values, nodes, |node| node.put, smoothed_max);
+            over_runs(&mut values, nodes, |node| node.conversion, smoothed_max);
+        }
         values
     };
     let mut callable = hold.clone();
     over_runs(&mut callable, nodes, |node| node.call, smoothed_min);
-    let mut values = holder_response(callable);
+    let mut values = holder_response(callable, true);
     if nodes
         .iter()
         .any(|n| n.call.is_some() && n.call_probability < 1.0)
     {
-        let held = holder_response(hold);
+        let held = holder_response(hold, false);
         for ((value, held), node) in values.iter_mut().zip(held).zip(nodes) {
             *value = held + node.call_probability * (*value - held);
         }

@@ -2,110 +2,220 @@
 //!
 //! With an issuer hazard curve, parallel and bucketed CS01 delegate to the
 //! canonical quote-recalibration service. Without `credit_curve_id`, CS01 is
-//! unavailable rather than substituting a synthetic zero-hazard curve (Rec 03).
+//! unavailable rather than substituting a synthetic zero-hazard curve (Rec 03 §8).
 //!
-//! [`implied_hazard_spread`] solves for the constant flat hazard rate matching
-//! the bond's quoted clean price.
-//!
-//! [canonical]: finstack_quant_valuations_core::metrics::sensitivities::cs01
+//! [`implied_hazard_spread`] solves for the signed parallel intensity shift on
+//! the bond's active issuer hazard curve (preserving its native clock and knot
+//! structure) that reproduces the bond's quoted clean price (Rec 03 §§5–6).
 
 use crate::convertible::ConvertibleBond;
 use crate::convertible::pricing::{ConvertibleModel, price_convertible_bond_with_model};
 use finstack_quant_core::dates::Date;
+use finstack_quant_core::market_data::bumps::{BumpMode, BumpSpec, BumpType, BumpUnits, Bumpable};
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::term_structures::HazardCurve;
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::solver::BrentSolver;
-use finstack_quant_core::types::CurveId;
 use finstack_quant_core::{Error, Result};
+use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 
-/// Solve the constant flat hazard rate (decimal annual intensity) matching a
-/// convertible bond's quoted clean price on `model` (Rec 03).
+/// Explicit bracket, iteration, and native-currency residual controls for
+/// [`implied_hazard_spread`] (Rec 03 §§5–6).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HazardSpreadControls {
+    /// Lower bound of the signed annual intensity shift (decimal, on the hazard
+    /// curve's native clock). Must keep all shifted intensities non-negative.
+    pub lower_shift: f64,
+    /// Upper bound of the signed annual intensity shift (decimal, on the hazard
+    /// curve's native clock). Must exceed `lower_shift`.
+    pub upper_shift: f64,
+    /// Positive root-finder coordinate tolerance in decimal annual intensity.
+    pub solver_tol: f64,
+    /// Maximum Brent solver iterations.
+    pub max_iters: usize,
+    /// Positive dirty-price residual tolerance in native bond currency.
+    pub residual_tol: f64,
+}
+
+impl HazardSpreadControls {
+    /// Construct and validate explicit controls for [`implied_hazard_spread`].
+    ///
+    /// # Arguments
+    ///
+    /// * `lower_shift` - Finite lower bound of the signed annual intensity shift
+    ///   (decimal, e.g., `-0.01` = -100 bp) on the active hazard curve's native clock.
+    /// * `upper_shift` - Finite upper bound of the signed annual intensity shift
+    ///   (decimal), strictly greater than `lower_shift`.
+    /// * `solver_tol` - Finite positive coordinate tolerance in decimal annual
+    ///   intensity units.
+    /// * `max_iters` - Positive maximum number of Brent solver iterations.
+    /// * `residual_tol` - Finite positive absolute dirty-price residual tolerance
+    ///   in the bond's native currency.
+    pub fn new(
+        lower_shift: f64,
+        upper_shift: f64,
+        solver_tol: f64,
+        max_iters: usize,
+        residual_tol: f64,
+    ) -> Result<Self> {
+        let controls = Self {
+            lower_shift,
+            upper_shift,
+            solver_tol,
+            max_iters,
+            residual_tol,
+        };
+        controls.validate()?;
+        Ok(controls)
+    }
+
+    /// Validate that all numerical controls are finite, properly ordered, and
+    /// positive where required.
+    pub fn validate(&self) -> Result<()> {
+        if !self.lower_shift.is_finite() || !self.upper_shift.is_finite() {
+            return Err(Error::Validation(format!(
+                "HazardSpreadControls bounds must be finite, got [{}, {}]",
+                self.lower_shift, self.upper_shift
+            )));
+        }
+        if self.lower_shift >= self.upper_shift {
+            return Err(Error::Validation(format!(
+                "HazardSpreadControls.lower_shift ({}) must be strictly less than upper_shift ({})",
+                self.lower_shift, self.upper_shift
+            )));
+        }
+        for (name, value) in [
+            ("solver_tol", self.solver_tol),
+            ("residual_tol", self.residual_tol),
+        ] {
+            if !value.is_finite() || value <= 0.0 {
+                return Err(Error::Validation(format!(
+                    "HazardSpreadControls.{name} must be finite and positive, got {value}"
+                )));
+            }
+        }
+        if self.max_iters == 0 {
+            return Err(Error::Validation(
+                "HazardSpreadControls.max_iters must be positive".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Solve the signed parallel annual intensity shift (decimal, on the active
+/// issuer hazard curve's native clock) matching a convertible bond's quoted
+/// clean price on `model` (Rec 03 §§5–6).
 ///
-/// Requires `quoted_clean_price_pct` and an explicit `recovery_rate` in `[0, 1]`.
+/// Requires an active `credit_curve_id` on `bond` resolved in `market`, an
+/// explicit `recovery_rate` in `[0, 1]`, `quoted_clean_price_pct`, and an
+/// explicit finite bracket in `controls` whose entire range keeps all shifted
+/// curve intensities non-negative and inside the selected lattice's CRR support
+/// domain. Recomputes survival, prompt recovery, and conditional equity drift
+/// from the shifted curve at every trial without reconstructing a flat curve or
+/// substituting the risk-free clock.
 ///
 /// # Arguments
 ///
-/// * `bond` - Convertible bond with `quoted_clean_price_pct` and `recovery_rate`.
-/// * `market` - Market context with discount curve, spot, vol, and dividend inputs.
+/// * `bond` - Convertible bond with `credit_curve_id`, `recovery_rate`, and
+///   `quoted_clean_price_pct` populated.
+/// * `market` - Market context supplying the active issuer `HazardCurve`,
+///   discount curve, equity spot, volatility, and optional dividend yield.
 /// * `as_of` - Valuation date strictly before maturity.
-/// * `model` - Convertible pricing model (`Tree` or `TsiveriotisFernandes`).
+/// * `model` - Convertible pricing model (`DefaultableEquity` or
+///   `TsiveriotisFernandes`).
+/// * `controls` - Explicit signed shift bracket, iteration limit, coordinate
+///   tolerance, and native-currency dirty-price residual tolerance.
 pub fn implied_hazard_spread(
     bond: &ConvertibleBond,
     market: &MarketContext,
     as_of: Date,
     model: ConvertibleModel,
+    controls: HazardSpreadControls,
 ) -> Result<f64> {
+    controls.validate()?;
+    bond.validate_for_pricing()?;
+    if matches!(model, ConvertibleModel::FlatSpread { .. }) {
+        return Err(Error::Validation(format!(
+            "Convertible '{}': implied_hazard_spread requires Tree or TsiveriotisFernandes model",
+            bond.id
+        )));
+    }
     let Some(target_dirty) = super::quoted_dirty_target(bond, market, as_of)? else {
         return Err(Error::Validation(format!(
             "Convertible '{}': implied hazard spread is undefined on or after maturity ({})",
             bond.id, bond.maturity
         )));
     };
-    let recovery = bond.recovery_rate.ok_or_else(|| {
+    let credit_curve_id = bond.credit_curve_id.as_ref().ok_or_else(|| {
         Error::Validation(format!(
-            "Convertible '{}': explicit recovery_rate is required for implied_hazard_spread",
+            "Convertible '{}': active issuer credit_curve_id is required for implied_hazard_spread (Rec 03 §5)",
             bond.id
         ))
     })?;
-    if !recovery.is_finite() || !(0.0..=1.0).contains(&recovery) {
-        return Err(Error::Validation(format!(
-            "Convertible '{}': recovery_rate must be in [0, 1], got {recovery}",
-            bond.id
-        )));
-    }
-    let rf_curve = market.get_discount(bond.discount_curve_id.as_str())?;
-    let curve_id = CurveId::new(format!("{}::implied-hazard", bond.id.as_str()));
-    let maturity_t = rf_curve.time_between_dates(as_of, bond.maturity)?.max(1.0);
+    let base_hazard = market.get_hazard(credit_curve_id.as_str())?;
 
-    let evaluate = |hazard: f64| -> Result<f64> {
-        let curve = HazardCurve::builder(curve_id.clone())
-            .base_date(rf_curve.base_date())
-            .day_count(rf_curve.day_count())
-            .recovery_rate(recovery)
-            .knots([(0.01, hazard), (maturity_t, hazard)])
-            .build()?;
-        let mut trial = bond.clone();
-        trial.credit_curve_id = Some(curve_id.clone());
-        trial.recovery_rate = Some(recovery);
-        let trial_market = market.clone().insert(curve)?;
-        let price = price_convertible_bond_with_model(&trial, &trial_market, as_of, model)?;
+    let evaluate = |shift: f64| -> Result<f64> {
+        let shifted_curve = base_hazard.apply_bump(BumpSpec {
+            mode: BumpMode::Additive,
+            units: BumpUnits::Fraction,
+            value: shift,
+            bump_type: BumpType::Parallel,
+        })?;
+        let trial_market = market.clone().insert(shifted_curve)?;
+        let price = price_convertible_bond_with_model(bond, &trial_market, as_of, model)?;
         let dirty = crate::convertible::pricing::settlement_dirty_price(
-            &trial,
+            bond,
             &trial_market,
             as_of,
             price.amount(),
             model,
         )?;
-        Ok((dirty - target_dirty) / bond.notional.amount())
+        let residual = dirty - target_dirty;
+        if !residual.is_finite() {
+            return Err(Error::Validation(format!(
+                "Convertible '{}': non-finite implied hazard spread residual at shift {shift}",
+                bond.id
+            )));
+        }
+        Ok(residual)
     };
 
-    let lo = 0.0;
-    let hi = 2.0;
+    // Evaluate both endpoints in order: validates that the entire bracket keeps
+    // shifted intensities finite/non-negative and inside the CRR support domain.
+    let lo = controls.lower_shift;
+    let hi = controls.upper_shift;
     let f_lo = evaluate(lo)?;
-    if f_lo.abs() <= 1e-9 {
+    let f_hi = evaluate(hi)?;
+    let lo_matches = f_lo.abs() <= controls.residual_tol;
+    let hi_matches = f_hi.abs() <= controls.residual_tol;
+    if lo_matches && hi_matches {
+        return Err(Error::Validation(format!(
+            "Convertible '{}': implied hazard spread is unidentifiable on [{lo}, {hi}] because both endpoints match the target within tolerance {} (residuals {f_lo}, {f_hi})",
+            bond.id, controls.residual_tol
+        )));
+    }
+    if lo_matches {
         return Ok(lo);
     }
-    let f_hi = evaluate(hi)?;
-    if f_hi.abs() <= 1e-9 {
+    if hi_matches {
         return Ok(hi);
     }
     if f_lo.signum() == f_hi.signum() {
         return Err(Error::Validation(format!(
-            "Convertible '{}': clean-price quote is not bracketed for hazard intensity in [{lo}, {hi}]; residuals per unit notional are {f_lo} and {f_hi}",
+            "Convertible '{}': clean-price quote is not bracketed for hazard intensity shift in [{lo}, {hi}]; native-currency dirty-price residuals are {f_lo} and {f_hi}",
             bond.id
         )));
     }
-    let hazard = BrentSolver::new(1e-10, 100)?.solve_in_bracket(evaluate, lo, hi)?;
-    let residual = evaluate(hazard)?;
-    if !residual.is_finite() || residual.abs() > 1e-8 {
+    let shift = BrentSolver::new(controls.solver_tol, controls.max_iters)?
+        .solve_in_bracket(evaluate, lo, hi)?;
+    let residual = evaluate(shift)?;
+    if !residual.is_finite() || residual.abs() > controls.residual_tol {
         return Err(Error::Validation(format!(
-            "Convertible '{}': implied hazard spread {hazard} failed repricing residual check: {residual}",
-            bond.id
+            "Convertible '{}': implied hazard spread shift {shift} failed repricing residual check: {residual} (tolerance {})",
+            bond.id, controls.residual_tol
         )));
     }
-    Ok(hazard)
+    Ok(shift)
 }
 
 /// CS01 calculator for convertible bonds.
@@ -156,7 +266,7 @@ mod tests {
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
     use finstack_quant_core::market_data::scalars::MarketScalar;
-    use finstack_quant_core::market_data::term_structures::DiscountCurve;
+    use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve};
     use finstack_quant_core::money::Money;
     use finstack_quant_valuations_core::instruments::Instrument;
     use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
@@ -265,19 +375,28 @@ mod tests {
         assert!(err.to_string().contains("credit_curve_id"), "{err}");
     }
 
-    /// Independent closed-form TF pin (zero circularity, ADR 0039):
-    /// 1-year zero-coupon deep-OTM convertible (spot=0.001, ratio=10 -> parity 0.01),
-    /// flat continuous r = -ln(0.96) over 365/365 ACT/365F days, recovery R = 0.40,
-    /// hazard h = 0.035 -> spread = h*(1-R) = 0.021.
-    /// Closed-form TF dirty price = 1000 * exp(-(r + 0.021)*1.0) = 940.050205986681
-    /// (clean = 94.005020598668%).
+    /// Independent closed-form TF pin on a non-ACT/365F hazard clock (ACT/360)
+    /// verifying Rec 03 §5: shifts canonical intensities on the active issuer
+    /// hazard curve's native clock (both positive and negative shifts) instead
+    /// of building a fresh curve on `rf_curve.day_count()`.
+    ///
+    /// 365-day zero-coupon deep-OTM convertible (spot=0.001, ratio=10 -> parity 0.01):
+    /// - risk-free DF(365d) = 0.96 (ACT/365F)
+    /// - active issuer hazard curve on ACT/360: base lambda_0 = 0.02, T_hzd = 365/360
+    /// - recovery R = 0.40
+    /// - target total intensity lambda = 0.035 (shift = +0.015 on ACT/360):
+    ///   H = 0.035 * (365/360), TF cash factor = exp(-0.6 * H)
+    ///   dirty = 1000 * 0.96 * exp(-0.6 * 0.035 * 365 / 360) = 939.776_064_657_489_1
+    /// - target total intensity lambda = 0.010 (shift = -0.010 on ACT/360):
+    ///   dirty = 1000 * 0.96 * exp(-0.6 * 0.010 * 365 / 360) = 954.177_727_367_954_7
     #[test]
-    fn implied_hazard_spread_recovers_closed_form_zero_coupon_hazard() {
+    fn implied_hazard_spread_shifts_active_hazard_curve_on_native_clock() {
         let as_of = Date::from_calendar_date(2025, Month::June, 2).expect("valid date");
         let maturity = Date::from_calendar_date(2026, Month::June, 2).expect("valid date");
         let mut bond = make_bond_without_credit_curve();
         bond.issue_date = as_of;
         bond.maturity = maturity;
+        bond.credit_curve_id = Some("ISSUER-ACT360".into());
         bond.recovery_rate = Some(0.40);
         bond.cashflow_spec = crate::bond::CashflowSpec::Fixed(FixedCouponSpec {
             coupon_type: CouponType::Cash,
@@ -296,9 +415,6 @@ mod tests {
             )
             .expect("schedule"),
         });
-        bond.instrument_pricing_overrides
-            .market_quotes
-            .quoted_clean_price_pct = Some(94.005_020_598_668);
 
         let discount_curve = DiscountCurve::builder("USD-OIS")
             .base_date(as_of)
@@ -308,23 +424,88 @@ mod tests {
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
             .expect("valid curve");
+        let hazard_curve = HazardCurve::builder("ISSUER-ACT360")
+            .base_date(as_of)
+            .day_count(DayCount::Act360)
+            .recovery_rate(0.40)
+            .knots([(0.5, 0.02), (2.0, 0.02)])
+            .build()
+            .expect("active ACT/360 hazard curve");
         let market = finstack_quant_core::market_data::context::MarketContext::new()
             .insert(discount_curve)
             .expect("disc")
+            .insert(hazard_curve)
+            .expect("hazard")
             .insert_price("AAPL", MarketScalar::unitless(0.001).expect("spot"))
             .insert_price("AAPL-VOL", MarketScalar::unitless(0.25).expect("vol"))
             .insert_price("AAPL-DIVYIELD", MarketScalar::unitless(0.0).expect("div"));
 
-        let solved = super::implied_hazard_spread(
+        let controls =
+            super::HazardSpreadControls::new(-0.02, 0.50, 1e-12, 100, 1e-6).expect("controls");
+
+        // Positive shift (+150 bp on ACT/360):
+        bond.instrument_pricing_overrides
+            .market_quotes
+            .quoted_clean_price_pct = Some(93.977_606_465_748_9);
+        let pos_shift = super::implied_hazard_spread(
             &bond,
             &market,
             as_of,
             ConvertibleModel::TsiveriotisFernandes,
+            controls,
         )
-        .expect("implied hazard spread");
+        .expect("positive implied hazard shift");
         assert!(
-            (solved - 0.035).abs() < 1e-6,
-            "solved={solved}, expected=0.035"
+            (pos_shift - 0.015).abs() < 1e-8,
+            "pos_shift={pos_shift}, expected=0.015"
+        );
+
+        // Negative shift (-100 bp on ACT/360):
+        bond.instrument_pricing_overrides
+            .market_quotes
+            .quoted_clean_price_pct = Some(95.417_772_736_795_47);
+        let neg_shift = super::implied_hazard_spread(
+            &bond,
+            &market,
+            as_of,
+            ConvertibleModel::TsiveriotisFernandes,
+            controls,
+        )
+        .expect("negative implied hazard shift");
+        assert!(
+            (neg_shift - (-0.010)).abs() < 1e-8,
+            "neg_shift={neg_shift}, expected=-0.010"
+        );
+
+        // Lower bound pushing intensity negative (-0.03 on base 0.02) must fail!
+        let neg_domain =
+            super::HazardSpreadControls::new(-0.03, 0.50, 1e-12, 100, 1e-6).expect("controls");
+        assert!(
+            super::implied_hazard_spread(
+                &bond,
+                &market,
+                as_of,
+                ConvertibleModel::TsiveriotisFernandes,
+                neg_domain,
+            )
+            .is_err(),
+            "bracket producing negative hazard intensity must fail"
+        );
+
+        // Missing credit_curve_id must fail (never synthesize a flat curve).
+        let mut no_credit = bond;
+        no_credit.credit_curve_id = None;
+        no_credit.recovery_rate = None;
+        assert!(
+            super::implied_hazard_spread(
+                &no_credit,
+                &market,
+                as_of,
+                ConvertibleModel::TsiveriotisFernandes,
+                controls,
+            )
+            .is_err(),
+            "missing credit_curve_id must fail"
         );
     }
 }

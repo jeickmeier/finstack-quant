@@ -12,7 +12,7 @@ use super::engine::{
     ConvertibleModel, PricingInputs, entitlement_dates, interval_hazard, is_final_redemption,
     mandatory_conversion_date,
 };
-use super::soft_call::SoftCallProbability;
+use super::soft_call::SoftCallCondition;
 use crate::convertible::ConvertibleBond;
 use crate::{ConversionEvent, ConversionPolicy};
 
@@ -48,9 +48,9 @@ pub(super) struct ConvertibleBondValuator {
     conversion_window: ConversionWindow,
     /// First node at which the debt exists and conversion can be exercised.
     issue_step: usize,
-    /// Probability that the soft-call trigger is met at a node; `None` when
-    /// the bond has no soft-call trigger (calls are then unconditional).
-    soft_call: Option<SoftCallProbability>,
+    /// Single-observation soft-call trigger condition; `None` when the bond has
+    /// no soft-call trigger (calls are then unconditional).
+    soft_call: Option<SoftCallCondition>,
     /// Per-step risk-free discount factors: `rf_step_dfs[i] = curve.df(t_{i+1}) / curve.df(t_i)`.
     /// Uses the full discount curve term structure instead of a flat rate.
     pub(super) rf_step_dfs: Vec<f64>,
@@ -126,7 +126,6 @@ impl ConvertibleBondValuator {
         model: ConvertibleModel,
     ) -> Result<Self> {
         let cashflow_schedule = &inputs.cashflow_schedule;
-        let volatility = inputs.volatility;
         // Use effective conversion ratio as of the valuation date (excludes future dilution events).
         let conversion_ratio = bond
             .effective_conversion_ratio_as_of(base_date)
@@ -520,7 +519,7 @@ impl ConvertibleBondValuator {
             soft_call: bond
                 .soft_call_trigger
                 .as_ref()
-                .map(|trigger| SoftCallProbability::new(trigger, conversion_price, volatility))
+                .map(|trigger| SoftCallCondition::new(trigger, conversion_price))
                 .transpose()?,
             rf_step_dfs,
             survival_factors,
@@ -680,22 +679,18 @@ impl ConvertibleBondValuator {
         self.put_map.get(&step).copied()
     }
 
-    /// Probability that the issuer may call at a node with spot `node_spot`.
+    /// Indicator (`1.0` or `0.0`) that the issuer may call at a node with spot
+    /// `node_spot`.
     ///
-    /// Without a soft-call trigger every call is allowed (`1.0`). With one, it
-    /// is the probability that the share price closed at or above the trigger
-    /// on at least `required_days_above` of the `observation_days` trading days
-    /// ending at the node, given the node's spot; see
-    /// [`SoftCallProbability`]. A single trigger gates the whole callable life:
-    /// a soft-call period followed by an unconditional hard-call period is not
-    /// representable.
+    /// Without a soft-call trigger every call is allowed (`1.0`). With an
+    /// admitted single-observation trigger, returns `1.0` when `node_spot`
+    /// meets the trigger level and `0.0` otherwise; see [`SoftCallCondition`].
     ///
     /// # Arguments
     ///
     /// * `node_spot` - Share price at the node, in currency per share.
     pub(super) fn soft_call_probability(&self, node_spot: f64) -> f64 {
         self.soft_call
-            .as_ref()
-            .map_or(1.0, |probability| probability.at_spot(node_spot))
+            .map_or(1.0, |condition| condition.at_spot(node_spot))
     }
 }

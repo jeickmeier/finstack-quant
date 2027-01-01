@@ -24,9 +24,8 @@ use super::engine::{
 use crate::convertible::ConvertibleBond;
 use finstack_quant_valuations_core::pricer::ModelKey;
 
-/// Multiples of the market share price on the default ladder. The market share
-/// price itself is one of them.
-const DEFAULT_SPOT_MULTIPLES: [f64; 8] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0];
+/// Maximum number of spot scenarios admitted in one spot ladder (Rec 03 §9).
+const MAX_SPOT_LADDER_POINTS: usize = 10_000;
 
 /// Hedge ratio below which a convertible is [`ConvertibleRegime::Busted`].
 const BUSTED_BELOW: f64 = 0.40;
@@ -62,13 +61,24 @@ impl ConvertibleRegime {
         }
     }
 
-    fn from_hedge_ratio(hedge_ratio: f64) -> Self {
+    /// Classify a finite hedge ratio in `[0, 1]` into a presentation regime.
+    ///
+    /// Returns `None` for non-finite values or ratios outside `[0, 1]` (Rec 03 §9).
+    ///
+    /// # Arguments
+    ///
+    /// * `hedge_ratio` - Convertible delta divided by deliverable fixed shares.
+    #[must_use]
+    pub fn from_hedge_ratio(hedge_ratio: f64) -> Option<Self> {
+        if !hedge_ratio.is_finite() || !(0.0..=1.0).contains(&hedge_ratio) {
+            return None;
+        }
         if hedge_ratio < BUSTED_BELOW {
-            Self::Busted
+            Some(Self::Busted)
         } else if hedge_ratio > EQUITY_SENSITIVE_ABOVE {
-            Self::EquitySensitive
+            Some(Self::EquitySensitive)
         } else {
-            Self::Balanced
+            Some(Self::Balanced)
         }
     }
 }
@@ -275,9 +285,9 @@ impl ConvertibleSpotLadder {
 ///   between rows; volatility stays at its conversion-strike value and the hazard
 ///   curve is unchanged.
 /// * `as_of` - Valuation date and origin of the tree's ACT/365F clock.
-/// * `spots` - Share prices in the bond's currency, each finite and positive. They
-///   are sorted ascending and duplicates dropped. `None` uses
-///   0.25, 0.5, 0.75, 1, 1.25, 1.5, 2 and 3 times the market's share price.
+/// * `spots` - Explicit non-empty, bounded list of finite positive share prices
+///   in the bond's currency (sorted ascending; exact duplicates and `None` are
+///   rejected per Rec 03 §9 — no implicit default multiples).
 /// * `model` - Credit lattice every price, delta and the bond floor use:
 ///   `ModelKey::Tree` (`None` default) models a jump to zero with recovery
 ///   of principal; `ModelKey::TsiveriotisFernandes` applies the issuer spread
@@ -313,7 +323,7 @@ pub fn convertible_spot_ladder(
     let model = ConvertibleModel::from_model_key(model)?;
     bond.validate_for_pricing()?;
     let market_spot = bond.spot_value(market.get_price(&bond.spot_id)?)?;
-    let spots = ladder_spots(market_spot, spots)?;
+    let spots = ladder_spots(spots)?;
     let bumps = GreekBumps::from(&bump_config::from_context_or_default(
         &FinstackConfig::default(),
         Some(&bond.metric_pricing_overrides),
@@ -371,7 +381,8 @@ pub fn convertible_spot_ladder(
             let conversion_value =
                 super::engine::compute_conversion_value_as_of(bond, spot, as_of)?;
             let conversion_premium = if conversion_value > 0.0 {
-                Some(bond.conversion_premium(&moved, price)?).filter(|value| value.is_finite())
+                Some(bond.conversion_premium_as_of(&moved, price, as_of)?)
+                    .filter(|value| value.is_finite())
             } else {
                 None
             };
@@ -381,9 +392,9 @@ pub fn convertible_spot_ladder(
                 price,
                 delta,
                 hedge_ratio,
-                regime: hedge_ratio.map(ConvertibleRegime::from_hedge_ratio),
+                regime: hedge_ratio.and_then(ConvertibleRegime::from_hedge_ratio),
                 conversion_value,
-                parity: bond.parity(&moved)?,
+                parity: bond.parity_as_of(&moved, as_of)?,
                 conversion_premium,
                 bond_floor,
                 pnl: price - base_price,
@@ -402,29 +413,44 @@ pub fn convertible_spot_ladder(
     })
 }
 
-/// The share prices of a ladder: `spots`, or the default multiples of `market_spot`,
-/// validated, ascending and with no duplicates.
-fn ladder_spots(market_spot: f64, spots: Option<&[f64]>) -> Result<Vec<f64>> {
-    let mut spots = match spots {
-        Some(spots) => spots.to_vec(),
-        None => DEFAULT_SPOT_MULTIPLES
-            .iter()
-            .map(|multiple| multiple * market_spot)
-            .collect(),
-    };
+/// Validate explicit scenario share prices: non-empty, bounded, finite,
+/// strictly positive, sorted ascending, with exact duplicates rejected (Rec 03 §9).
+fn ladder_spots(spots: Option<&[f64]>) -> Result<Vec<f64>> {
+    let spots = spots.ok_or_else(|| {
+        Error::Validation(
+            "convertible spot ladder requires an explicit non-empty list of positive finite \
+             share prices (implicit default multiples are removed; Rec 03 §9)"
+                .into(),
+        )
+    })?;
     if spots.is_empty() {
         return Err(Error::Validation(
             "convertible spot ladder needs at least one share price".into(),
         ));
+    }
+    if spots.len() > MAX_SPOT_LADDER_POINTS {
+        return Err(Error::Validation(format!(
+            "convertible spot ladder length {} exceeds maximum allowed scenarios ({MAX_SPOT_LADDER_POINTS})",
+            spots.len()
+        )));
     }
     if let Some(bad) = spots.iter().find(|spot| !spot.is_finite() || **spot <= 0.0) {
         return Err(Error::Validation(format!(
             "convertible spot ladder share prices must be finite and positive, got {bad}"
         )));
     }
-    spots.sort_by(f64::total_cmp);
-    spots.dedup();
-    Ok(spots)
+    let mut sorted = spots.to_vec();
+    sorted.sort_by(f64::total_cmp);
+    if let Some(pair) = sorted
+        .windows(2)
+        .find(|pair| pair[0].to_bits() == pair[1].to_bits())
+    {
+        return Err(Error::Validation(format!(
+            "convertible spot ladder contains duplicate share price {} (Rec 03 §9)",
+            pair[0]
+        )));
+    }
+    Ok(sorted)
 }
 
 #[cfg(test)]
@@ -594,12 +620,19 @@ mod tests {
     #[test]
     fn market_row_is_what_the_greeks_and_terms_report() {
         let (bond, market) = (bond(), market());
-        let ladder = convertible_spot_ladder(&bond, &market, AS_OF, None, None).expect("ladder");
+        let ladder = convertible_spot_ladder(
+            &bond,
+            &market,
+            AS_OF,
+            Some(&[25.0, 50.0, 75.0, 100.0, 125.0, 150.0, 200.0, 300.0]),
+            None,
+        )
+        .expect("ladder");
         let row = ladder
             .rows
             .iter()
             .find(|row| row.is_market_spot)
-            .expect("the default ladder holds the market spot");
+            .expect("the ladder holds the market spot");
         let greeks = bond.greeks(&market, AS_OF).expect("greeks");
         // Independent 200-step NumPy CRR grid for five years, with
         // smoothing at the conversion threshold and a 1% spot bump.
@@ -641,22 +674,24 @@ mod tests {
     }
 
     #[test]
-    fn default_ladder_runs_from_a_quarter_to_three_times_the_market() {
-        let ladder =
-            convertible_spot_ladder(&bond(), &market(), AS_OF, None, None).expect("ladder");
-        let spots: Vec<f64> = ladder.rows.iter().map(|row| row.spot).collect();
-        assert_eq!(spots, [25.0, 50.0, 75.0, 100.0, 125.0, 150.0, 200.0, 300.0]);
-        assert_eq!(
-            ladder.rows.iter().filter(|row| row.is_market_spot).count(),
-            1
+    fn absent_spots_and_duplicates_are_rejected() {
+        let err = convertible_spot_ladder(&bond(), &market(), AS_OF, None, None)
+            .expect_err("implicit default multiples must be rejected (Rec 03 §9)");
+        assert!(matches!(err, Error::Validation(_)), "{err}");
+
+        let dup_err =
+            convertible_spot_ladder(&bond(), &market(), AS_OF, Some(&[150.0, 50.0, 150.0]), None)
+                .expect_err("exact duplicate spots must be rejected (Rec 03 §9)");
+        assert!(
+            matches!(dup_err, Error::Validation(_)) && dup_err.to_string().contains("duplicate"),
+            "{dup_err}"
         );
     }
 
     #[test]
-    fn supplied_spots_sort_and_drop_duplicates() {
-        let ladder =
-            convertible_spot_ladder(&bond(), &market(), AS_OF, Some(&[150.0, 50.0, 150.0]), None)
-                .expect("ladder");
+    fn supplied_spots_sort_ascending() {
+        let ladder = convertible_spot_ladder(&bond(), &market(), AS_OF, Some(&[150.0, 50.0]), None)
+            .expect("ladder");
         let spots: Vec<f64> = ladder.rows.iter().map(|row| row.spot).collect();
         assert_eq!(spots, [50.0, 150.0]);
         assert!(ladder.rows.iter().all(|row| !row.is_market_spot));
@@ -752,12 +787,24 @@ mod tests {
     }
 
     #[test]
-    fn regime_bands_include_their_balanced_edges() {
+    fn regime_bands_include_their_balanced_edges_and_reject_out_of_range() {
         use ConvertibleRegime::{Balanced, Busted, EquitySensitive};
-        assert_eq!(ConvertibleRegime::from_hedge_ratio(0.399), Busted);
-        assert_eq!(ConvertibleRegime::from_hedge_ratio(0.40), Balanced);
-        assert_eq!(ConvertibleRegime::from_hedge_ratio(0.80), Balanced);
-        assert_eq!(ConvertibleRegime::from_hedge_ratio(0.801), EquitySensitive);
+        assert_eq!(ConvertibleRegime::from_hedge_ratio(0.0), Some(Busted));
+        assert_eq!(ConvertibleRegime::from_hedge_ratio(0.399), Some(Busted));
+        assert_eq!(ConvertibleRegime::from_hedge_ratio(0.40), Some(Balanced));
+        assert_eq!(ConvertibleRegime::from_hedge_ratio(0.80), Some(Balanced));
+        assert_eq!(
+            ConvertibleRegime::from_hedge_ratio(0.801),
+            Some(EquitySensitive)
+        );
+        assert_eq!(
+            ConvertibleRegime::from_hedge_ratio(1.0),
+            Some(EquitySensitive)
+        );
+        assert_eq!(ConvertibleRegime::from_hedge_ratio(-0.01), None);
+        assert_eq!(ConvertibleRegime::from_hedge_ratio(1.01), None);
+        assert_eq!(ConvertibleRegime::from_hedge_ratio(f64::NAN), None);
+        assert_eq!(ConvertibleRegime::from_hedge_ratio(f64::INFINITY), None);
     }
 
     #[test]

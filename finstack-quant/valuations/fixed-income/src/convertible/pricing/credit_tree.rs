@@ -73,6 +73,9 @@ pub(super) struct CreditTreeEngine<'a> {
     pub(super) model: ConvertibleModel,
 }
 
+/// Step-0 lattice spot grid paired with `(total, cash)` node states.
+type StepZeroProfile = (Vec<f64>, Vec<(f64, f64)>);
+
 impl<'a> CreditTreeEngine<'a> {
     /// Per-step credit discount of the cash part, or `None` when the
     /// whole claim uses the same discount law.
@@ -84,6 +87,32 @@ impl<'a> CreditTreeEngine<'a> {
     }
 
     pub(super) fn price(&self, market: CreditTreeMarketInputs) -> Result<(f64, f64)> {
+        let (_, values) = self.price_with_width(market, 0)?;
+        Ok(values[0])
+    }
+
+    /// Run a widened common-grid CRR lattice with `extra_half_width` extra
+    /// nodes on each side of the root so that step 0 carries `2 * M + 1`
+    /// spot-aligned values `(S_0 * exp(2 * (j - M) * log_u), V_0[j])` sharing
+    /// the exact same interior lattice and free early-exercise boundary.
+    ///
+    /// Evaluating bumped spots on this shared step-0 profile eliminates the
+    /// O(1) lattice-phase second-derivative noise that causes TF ATM gamma to
+    /// oscillate across step counts (Rec 03 / Rec 17).
+    pub(super) fn price_spot_profile(
+        &self,
+        market: CreditTreeMarketInputs,
+        extra_half_width: usize,
+    ) -> Result<(Vec<f64>, Vec<f64>)> {
+        let (spots, values) = self.price_with_width(market, extra_half_width)?;
+        Ok((spots, values.into_iter().map(|(total, _)| total).collect()))
+    }
+
+    fn price_with_width(
+        &self,
+        market: CreditTreeMarketInputs,
+        extra_half_width: usize,
+    ) -> Result<StepZeroProfile> {
         let CreditTreeMarketInputs {
             spot,
             volatility,
@@ -92,6 +121,7 @@ impl<'a> CreditTreeEngine<'a> {
 
         let dt = self.time_to_maturity / self.steps as f64;
         let cash_credit_dfs = self.cash_credit_dfs();
+        let width_pad = 2 * extra_half_width;
 
         // Dividend protection does not accrete the conversion ratio via
         // continuous dividend yield (Rec 02 §6). Realized dividend events
@@ -123,33 +153,37 @@ impl<'a> CreditTreeEngine<'a> {
         }
 
         // State tracking: (Total Value, Cash Component)
-        let mut values: Vec<(f64, f64)> = Vec::with_capacity(self.steps + 1);
+        let num_nodes = self.steps + 1 + width_pad;
+        let mut values: Vec<(f64, f64)> = Vec::with_capacity(num_nodes);
 
         // CRR has d = 1/u. Preserve the quoted spot exactly at the root and
         // every central node, where an exp(ln(spot)) round trip can break a tie.
         let log_u = volatility * dt.sqrt();
         let log_spot = spot.ln();
         let get_spot = |step: usize, node: usize| -> f64 {
-            if 2 * node == step {
+            let shifted = 2 * node as isize - 2 * extra_half_width as isize - step as isize;
+            if shifted == 0 {
                 return spot;
             }
             // Combine in log space: the move alone can overflow when the
             // share price does not.
-            let net_ups = node as f64 - (step - node) as f64;
-            (log_spot + net_ups * log_u).exp()
+            (log_spot + shifted as f64 * log_u).exp()
         };
 
         // 1. Terminal Step
-        let num_nodes = self.steps + 1;
-        let mut trace = TreeRecorder::new(
-            match self.model {
-                ConvertibleModel::DefaultableEquity => "defaultable_equity",
-                ConvertibleModel::TsiveriotisFernandes => "tsiveriotis_fernandes",
-                ConvertibleModel::FlatSpread { .. } => "flat_spread",
-            },
-            self.steps,
-            |step| step + 1,
-        );
+        let mut trace = if extra_half_width == 0 {
+            TreeRecorder::new(
+                match self.model {
+                    ConvertibleModel::DefaultableEquity => "defaultable_equity",
+                    ConvertibleModel::TsiveriotisFernandes => "tsiveriotis_fernandes",
+                    ConvertibleModel::FlatSpread { .. } => "flat_spread",
+                },
+                self.steps,
+                |step| step + 1,
+            )
+        } else {
+            None
+        };
         // Keep the actual exercise decision while the kink correction updates
         // the level's total values. Never infer exercise from a smoothed mark.
         let mut decisions = Vec::<TreeNode>::new();
@@ -166,7 +200,15 @@ impl<'a> CreditTreeEngine<'a> {
         let terminal_put = self.valuator.put_price_at_step(self.steps);
 
         // Log-spot spacing between adjacent terminal nodes.
-        let terminal_log_spacing = 2.0 * log_u;
+        // Rec 02 §3: remove diagnostic terminal cash/equity split smoothing on
+        // `ModelKey::Tree` (DefaultableEquity). Rec 17 §4 retains one-cell
+        // terminal split smoothing on `ModelKey::TsiveriotisFernandes` and
+        // `FlatSpread`.
+        let terminal_log_spacing = if matches!(self.model, ConvertibleModel::DefaultableEquity) {
+            0.0
+        } else {
+            2.0 * log_u
+        };
 
         // Exercise terms of the level being resolved; `None` marks a node
         // with no decision to correct (a forced conversion).
@@ -249,7 +291,7 @@ impl<'a> CreditTreeEngine<'a> {
             Vec::new()
         };
         for step in (0..self.steps).rev() {
-            let current_num_nodes = step + 1;
+            let current_num_nodes = step + 1 + width_pad;
 
             // Per-step continuation from full term structure:
             // - DefaultableEquity: both components discounted at `rf * survival` + recovery.
@@ -497,7 +539,8 @@ impl<'a> CreditTreeEngine<'a> {
             rec.set_root(values[0].0);
             rec.publish();
         }
-        Ok(values[0])
+        let root_spots: Vec<f64> = (0..=width_pad).map(|i| get_spot(0, i)).collect();
+        Ok((root_spots, values))
     }
 
     /// Present value of the straight cash component (no conversion or options).

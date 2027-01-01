@@ -19,7 +19,9 @@ use crate::convertible::{
 use crate::{ConversionEvent, ConversionPolicy};
 use finstack_quant_cashflows::builder::CashFlowSchedule;
 use finstack_quant_valuations_core::instruments::{GreekBumps, Instrument};
-use finstack_quant_valuations_core::metrics::bump_discount_curve_parallel;
+use finstack_quant_valuations_core::metrics::{
+    bump_discount_curve_parallel, bump_surface_vol_absolute, min_grid_vol, replace_scalar_value,
+};
 
 use super::credit_tree::{CreditTreeEngine, CreditTreeMarketInputs, terminal_payoff};
 use super::valuator::ConvertibleBondValuator;
@@ -120,26 +122,26 @@ impl ConvertibleModel {
 /// `MandatoryVariable` with its three-regime variable delivery ratio. Used by both
 /// the tree terminal/interior nodes and the at-maturity early-exit path.
 ///
-/// For standard policies: `conversion_ratio * spot`.
+/// For standard policies: `conversion_ratio * spot` using dilution events
+/// effective on or before `as_of`.
 /// For `MandatoryVariable`:
 ///   - `spot <= lower_price`: `(face / lower_price) * spot` (max shares, loss)
 ///   - `lower < spot <= upper`: `face` (variable ratio delivers par)
 ///   - `spot > upper_price`: `(face / upper_price) * spot` (min shares, capped)
 ///
-/// This is the **instantaneous** conversion value at the valuation date:
-/// dividend-protection ratio accretion (`exp(q * t)`, see
-/// [`DividendAdjustment`](crate::DividendAdjustment))
-/// is 1.0 at `t = 0` and is applied per tree step inside the pricer, not here.
-pub(crate) fn compute_conversion_value(bond: &ConvertibleBond, spot: f64) -> Result<f64> {
-    compute_conversion_value_inner(bond, spot, None)
-}
-
+/// This is the **instantaneous** conversion value at `as_of`:
+/// realized anti-dilution events dated after `as_of` are excluded.
 pub(crate) fn compute_conversion_value_as_of(
     bond: &ConvertibleBond,
     spot: f64,
     as_of: Date,
 ) -> Result<f64> {
     compute_conversion_value_inner(bond, spot, Some(as_of))
+}
+
+#[cfg(test)]
+pub(crate) fn compute_conversion_value(bond: &ConvertibleBond, spot: f64) -> Result<f64> {
+    compute_conversion_value_inner(bond, spot, None)
 }
 
 fn compute_conversion_value_inner(
@@ -232,7 +234,7 @@ pub const DEFAULT_CONVERTIBLE_TREE_STEPS: usize = 200;
 
 /// Minimum lattice step count for `bond`: `model_config.tree_steps`, else
 /// [`DEFAULT_CONVERTIBLE_TREE_STEPS`].
-fn tree_steps(bond: &ConvertibleBond) -> Result<usize> {
+pub(crate) fn tree_steps(bond: &ConvertibleBond) -> Result<usize> {
     let steps = bond
         .instrument_pricing_overrides
         .model_config
@@ -248,16 +250,43 @@ fn tree_steps(bond: &ConvertibleBond) -> Result<usize> {
     Ok(steps)
 }
 
+/// Active volatility source resolved during pricing so Vega shocks the exact
+/// designated source (scalar override, market scalar, or native Black surface
+/// grid with variance-clock bridge reapplied on each trial; Rec 02 §1, Rec 03 §7).
+#[derive(Debug, Clone, Copy)]
+pub(super) enum ActiveVolSource {
+    /// Explicit scalar override on `instrument_pricing_overrides.market_quotes.implied_volatility`.
+    Override(f64),
+    /// Unitless flat market scalar stored under `bond.vol_surface_id`.
+    Scalar(f64),
+    /// Observed Black strike volatility surface under `bond.vol_surface_id`.
+    Surface,
+}
+
 /// Prepare all necessary inputs for pricing and greeks calculation: the
 /// cashflow schedule and the equity market state.
 ///
 /// Uses **Act/365F** for all process/option time calculations (time_to_maturity,
-/// vol surface lookup, drift estimation). This is deliberately decoupled from
-/// the bond's coupon accrual day count, which can be 30/360 or other conventions.
+/// drift estimation, lattice steps). When the volatility surface declares an
+/// `expiry_clock`, the surface is sampled on its source clock and bridged to
+/// the ACT/365F lattice clock via `σ_tree = σ_source * sqrt(T_source / T_tree)`
+/// (Rec 02 §1).
 pub(super) fn prepare_for_pricing(
     bond: &ConvertibleBond,
     ctx: &MarketContext,
     as_of: Date,
+) -> Result<PricingInputs> {
+    prepare_for_pricing_with_vol_override(bond, ctx, as_of, None)
+}
+
+/// Prepare pricing inputs, optionally supplying an explicit tree volatility
+/// directly (used by implied-volatility inversion where no market volatility
+/// quote is required; Rec 03 §4).
+pub(super) fn prepare_for_pricing_with_vol_override(
+    bond: &ConvertibleBond,
+    ctx: &MarketContext,
+    as_of: Date,
+    explicit_vol: Option<f64>,
 ) -> Result<PricingInputs> {
     let cashflow_schedule = build_convertible_schedule(bond, ctx, as_of)?;
 
@@ -265,7 +294,7 @@ pub(super) fn prepare_for_pricing(
     let spot_scalar = ctx.get_price(&bond.spot_id)?.clone();
     let spot = bond.spot_value(&spot_scalar)?;
 
-    // Use Act/365F for process time (tree steps, vol lookups, curve DF queries).
+    // Use Act/365F for process time (tree steps, curve DF queries).
     // This is standard for equity option models and ensures consistency with
     // discount curve time axis (which defaults to Act/365F).
     let process_day_count = DayCount::Act365F;
@@ -275,12 +304,16 @@ pub(super) fn prepare_for_pricing(
         finstack_quant_core::dates::DayCountContext::default(),
     )?;
 
-    let volatility = if let Some(volatility) = bond
+    let (volatility, vol_source) = if let Some(vol) = explicit_vol {
+        let vol = validate_convertible_sigma(vol)?;
+        (vol, ActiveVolSource::Override(vol))
+    } else if let Some(vol) = bond
         .instrument_pricing_overrides
         .market_quotes
         .implied_volatility
     {
-        volatility
+        let vol = validate_convertible_sigma(vol)?;
+        (vol, ActiveVolSource::Override(vol))
     } else {
         let ratio = bond
             .effective_conversion_ratio_as_of(as_of)
@@ -288,7 +321,14 @@ pub(super) fn prepare_for_pricing(
                 Error::Validation("convertible volatility requires a valid conversion ratio".into())
             })?;
         let strike = bond.notional.amount() / ratio;
-        resolve_volatility(ctx, bond.vol_surface_id.as_str(), time_to_maturity, strike)?
+        resolve_volatility(
+            ctx,
+            bond.vol_surface_id.as_str(),
+            as_of,
+            bond.maturity,
+            time_to_maturity,
+            strike,
+        )?
     };
 
     let dividend_yield = resolve_dividend_yield(ctx, bond)?;
@@ -297,6 +337,7 @@ pub(super) fn prepare_for_pricing(
         cashflow_schedule,
         spot,
         volatility,
+        vol_source,
         dividend_yield,
         time_to_maturity,
         spot_id: bond.spot_id.clone(),
@@ -304,23 +345,42 @@ pub(super) fn prepare_for_pricing(
     })
 }
 
-/// Resolve the equity volatility at the contractual conversion strike.
+fn validate_convertible_sigma(sigma: f64) -> Result<f64> {
+    if sigma.is_finite() && sigma >= 0.0 {
+        Ok(sigma)
+    } else {
+        Err(Error::Validation(format!(
+            "convertible volatility must be finite and non-negative, got {sigma}"
+        )))
+    }
+}
+
+/// Resolve the equity volatility at the contractual conversion strike and
+/// bridge terminal total variance from the surface's source clock to the
+/// ACT/365F lattice clock (Rec 02 §1, Decision #19A strict `get_surface_vol`).
 ///
-/// `vol_surface_id` names either a volatility surface (read at the conversion
-/// strike and maturity) or a unitless scalar holding a flat volatility.
+/// `vol_surface_id` names either a unitless scalar holding a flat ACT/365F
+/// volatility or a Black-lognormal strike volatility surface. When the surface
+/// declares an `expiry_clock`, its reference date must equal `as_of`, the
+/// surface is queried at `T_source = clock.expiry_time(maturity)`, and the
+/// lattice volatility is bridged by `σ_tree = σ_source * sqrt(T_source / T_tree)`.
 fn resolve_volatility(
     ctx: &MarketContext,
     vol_surface_id: &str,
+    as_of: Date,
+    maturity: Date,
     time_to_maturity: f64,
     strike: f64,
-) -> Result<f64> {
+) -> Result<(f64, ActiveVolSource)> {
     match ctx.get_price(vol_surface_id) {
         Ok(scalar) => {
-            return scalar.get_unitless().ok_or_else(|| {
+            let val = scalar.get_unitless().ok_or_else(|| {
                 Error::Validation(format!(
                     "ConvertibleBond vol_surface_id '{vol_surface_id}' scalar must be unitless"
                 ))
-            });
+            })?;
+            let val = validate_convertible_sigma(val)?;
+            return Ok((val, ActiveVolSource::Scalar(val)));
         }
         Err(Error::Input(InputError::NotFound { .. })) => {}
         Err(err) => return Err(err),
@@ -328,7 +388,38 @@ fn resolve_volatility(
     let surface = ctx.get_surface(vol_surface_id)?;
     surface.require_quote_type(VolQuoteType::BlackLognormal)?;
     surface.require_secondary_axis(VolSurfaceAxis::Strike)?;
-    finstack_quant_models::volatility::get_surface_vol(&surface, time_to_maturity, strike)
+    let (query_t, clock_bridge) = if let Some(clock) = surface.expiry_clock() {
+        if clock.get_reference_date() != as_of {
+            return Err(Error::Validation(format!(
+                "volatility surface '{vol_surface_id}' expiry_clock reference_date {} does not match valuation as_of {as_of}",
+                clock.get_reference_date(),
+            )));
+        }
+        if !time_to_maturity.is_finite() || time_to_maturity <= 0.0 {
+            return Err(Error::Validation(format!(
+                "convertible model time must be finite and positive for variance bridge, got {time_to_maturity}"
+            )));
+        }
+        let t_source = clock.expiry_time(maturity)?;
+        if !t_source.is_finite() || t_source <= 0.0 {
+            return Err(Error::Validation(format!(
+                "volatility surface '{vol_surface_id}' expiry_clock mapped {as_of} -> {maturity} to non-positive time {t_source}"
+            )));
+        }
+        (t_source, Some(t_source))
+    } else {
+        (time_to_maturity, None)
+    };
+    let sigma_source = validate_convertible_sigma(
+        finstack_quant_models::volatility::get_surface_vol(&surface, query_t, strike)?,
+    )?;
+    let sigma_tree = match clock_bridge {
+        Some(t_source) if sigma_source != 0.0 && !t_source.total_cmp(&time_to_maturity).is_eq() => {
+            validate_convertible_sigma(sigma_source * (t_source.sqrt() / time_to_maturity.sqrt()))?
+        }
+        _ => sigma_source,
+    };
+    Ok((sigma_tree, ActiveVolSource::Surface))
 }
 
 /// Aggregated data required for tree pricing
@@ -336,7 +427,8 @@ pub(super) struct PricingInputs {
     pub(super) cashflow_schedule: CashFlowSchedule,
     spot: f64,
     pub(super) volatility: f64,
-    dividend_yield: f64,
+    pub(super) vol_source: ActiveVolSource,
+    pub(super) dividend_yield: f64,
     pub(super) time_to_maturity: f64,
     /// Market identifier of the equity spot, for Greek bumping.
     spot_id: PriceId,
@@ -364,6 +456,8 @@ impl PricingInputs {
 pub(super) struct SpotBumpPrices {
     /// Bump width in share price, half the distance between the two prices.
     spot_bump: f64,
+    /// Center value aligned on the same lattice grid as `price_up` and `price_down`.
+    price_center: f64,
     /// Value with the share price up by the bump.
     price_up: f64,
     /// Value with the share price down by the bump.
@@ -375,12 +469,61 @@ impl SpotBumpPrices {
     pub(super) fn delta(&self) -> f64 {
         (self.price_up - self.price_down) / (2.0 * self.spot_bump)
     }
+
+    /// Central-difference gamma: `(P(S+h) - 2*P(S) + P(S-h)) / h^2`.
+    pub(super) fn gamma(&self) -> f64 {
+        (self.price_up - 2.0 * self.price_center + self.price_down)
+            / (self.spot_bump * self.spot_bump)
+    }
 }
 
+/// Evaluate a Lagrange interpolating polynomial over `(xs, ys)` at `x`.
+fn lagrange_eval(xs: &[f64], ys: &[f64], x: f64) -> f64 {
+    let mut result = 0.0;
+    for i in 0..xs.len() {
+        let mut term = ys[i];
+        let xi = xs[i];
+        for (j, &xj) in xs.iter().enumerate() {
+            if i != j {
+                term *= (x - xj) / (xi - xj);
+            }
+        }
+        result += term;
+    }
+    result
+}
+
+/// Evaluate `target` on a strictly ascending step-0 spot profile `(spots, values)`
+/// centered at index `center` using a local 5-point Lagrange polynomial in spot `S`.
+///
+/// Interpolating in `S` (rather than `ln S`) reproduces linear equity conversion
+/// payoffs `ratio * S` and constant bond floors exactly to machine precision.
+fn eval_spot_profile(spots: &[f64], values: &[f64], center: usize, target: f64) -> f64 {
+    if spots.len() >= 5 && target >= spots[center - 1] && target <= spots[center + 1] {
+        return lagrange_eval(
+            &spots[center - 2..=center + 2],
+            &values[center - 2..=center + 2],
+            target,
+        );
+    }
+    let k = spots.len().min(5);
+    let idx = spots.partition_point(|&s| s < target).saturating_sub(1);
+    let lo = idx.saturating_sub(k / 2).min(spots.len() - k);
+    lagrange_eval(&spots[lo..lo + k], &values[lo..lo + k], target)
+}
+
+/// Maximum extra half-width for a widened common-grid TF spot profile.
+const MAX_TF_PROFILE_HALF_WIDTH: usize = 64;
+
 /// Reprice `bond` either side of a relative bump of share price `spot`, or
-/// `None` when the share price is zero and has no relative bump. Only the spot
-/// identity and scalar variant of `inputs` are read, so they may come from a
-/// market at another share price.
+/// `None` when the share price is zero and has no relative bump.
+///
+/// Under `ModelKey::TsiveriotisFernandes` on a live stochastic lattice without
+/// a spot-barrier jump (`PriceTrigger`), evaluates `(S - h, S, S + h)` on a
+/// single widened common-grid CRR lattice at step 0 (`price_spot_profile`) so
+/// all three points share the exact same interior lattice and free early-exercise
+/// boundary, eliminating O(1) lattice-phase second-derivative noise in TF gamma
+/// (Rec 03 / Rec 17).
 pub(super) fn spot_bump_prices(
     bond: &ConvertibleBond,
     market: &MarketContext,
@@ -391,13 +534,68 @@ pub(super) fn spot_bump_prices(
     model: ConvertibleModel,
 ) -> Result<Option<SpotBumpPrices>> {
     let spot_bump = bump_fraction * spot;
-    if spot_bump <= 0.0 {
+    if spot_bump <= 0.0 || !spot_bump.is_finite() {
         return Ok(None);
     }
+    if !(0.0..1.0).contains(&bump_fraction) {
+        return Err(Error::Validation(format!(
+            "convertible relative spot bump must lie strictly in (0, 1), got {bump_fraction}"
+        )));
+    }
+    if matches!(model, ConvertibleModel::TsiveriotisFernandes)
+        && inputs.time_to_maturity > 0.0
+        && inputs.volatility > 0.0
+        && resolved_value(bond, market, as_of, model)?.is_none()
+        && !matches!(
+            bond.conversion.policy,
+            ConversionPolicy::UponEvent(ConversionEvent::PriceTrigger(_))
+        )
+    {
+        let steps = tree_steps(bond)?;
+        let valuator = ConvertibleBondValuator::new(bond, inputs, steps, as_of, market, model)?;
+        let aligned_steps = valuator.rf_step_dfs.len();
+        let dt = inputs.time_to_maturity / aligned_steps as f64;
+        let log_u = inputs.volatility * dt.sqrt();
+        if log_u > 0.0 && log_u.is_finite() {
+            let half_span = (1.0 + bump_fraction)
+                .ln()
+                .abs()
+                .max((1.0 - bump_fraction).ln().abs());
+            let extra_half_width = ((half_span / (2.0 * log_u)).ceil() as usize + 1).max(2);
+            if extra_half_width <= MAX_TF_PROFILE_HALF_WIDTH {
+                let (spots, values) = CreditTreeEngine {
+                    valuator: &valuator,
+                    steps: aligned_steps,
+                    time_to_maturity: inputs.time_to_maturity,
+                    model,
+                }
+                .price_spot_profile(
+                    CreditTreeMarketInputs {
+                        spot,
+                        volatility: inputs.volatility,
+                        dividend_yield: inputs.dividend_yield,
+                    },
+                    extra_half_width,
+                )?;
+                let center = extra_half_width;
+                let price_center = values[center];
+                let price_up = eval_spot_profile(&spots, &values, center, spot + spot_bump);
+                let price_down = eval_spot_profile(&spots, &values, center, spot - spot_bump);
+                return Ok(Some(SpotBumpPrices {
+                    spot_bump,
+                    price_center,
+                    price_up,
+                    price_down,
+                }));
+            }
+        }
+    }
+    let price_center = price_convertible_bond_with_model(bond, market, as_of, model)?.amount();
     let market_up = inputs.market_at_spot(market, spot + spot_bump)?;
     let market_down = inputs.market_at_spot(market, spot - spot_bump)?;
     Ok(Some(SpotBumpPrices {
         spot_bump,
+        price_center,
         price_up: price_convertible_bond_with_model(bond, &market_up, as_of, model)?.amount(),
         price_down: price_convertible_bond_with_model(bond, &market_down, as_of, model)?.amount(),
     }))
@@ -767,6 +965,60 @@ fn price_convertible_bond_with_inputs(
     Money::from_model_value(pv_amount, bond.notional.currency())
 }
 
+/// Compute the exact CRR domain lower volatility bound `max_i |b_i| / sqrt(h_i)`
+/// on the aligned convertible lattice without requiring a market volatility quote
+/// (Rec 03 §4).
+///
+/// Under `DefaultableEquity`, `b_i = -log D_i + H_i - q h_i`.
+/// Under `TsiveriotisFernandes` and `FlatSpread`, `b_i = -log D_i - q h_i`.
+pub(crate) fn crr_domain_lower_bound(
+    bond: &ConvertibleBond,
+    market: &MarketContext,
+    as_of: Date,
+    model: ConvertibleModel,
+) -> Result<f64> {
+    bond.validate_for_pricing()?;
+    let steps = tree_steps(bond)?;
+    if as_of >= bond.maturity {
+        return Err(Error::Validation(format!(
+            "Convertible '{}': CRR domain lower bound is undefined on or after maturity ({})",
+            bond.id, bond.maturity
+        )));
+    }
+    let inputs = prepare_for_pricing_with_vol_override(bond, market, as_of, Some(0.0))?;
+    let valuator = ConvertibleBondValuator::new(bond, &inputs, steps, as_of, market, model)?;
+    let aligned_steps = valuator.rf_step_dfs.len();
+    let dt = inputs.time_to_maturity / aligned_steps as f64;
+    let sqrt_dt = dt.sqrt();
+    if !sqrt_dt.is_finite() || sqrt_dt <= 0.0 {
+        return Err(Error::Validation(format!(
+            "Convertible '{}': invalid lattice step length {dt}",
+            bond.id
+        )));
+    }
+    let mut min_vol = 0.0_f64;
+    for (&df, &survival) in valuator.rf_step_dfs.iter().zip(&valuator.survival_factors) {
+        if df <= 0.0 || !df.is_finite() {
+            return Err(Error::Validation(format!(
+                "convertible tree requires positive per-step risk-free discount factors, got {df}"
+            )));
+        }
+        let mut b = -df.ln() - inputs.dividend_yield * dt;
+        if matches!(model, ConvertibleModel::DefaultableEquity) {
+            b -= survival.ln();
+        }
+        let bound = b.abs() / sqrt_dt;
+        if !bound.is_finite() {
+            return Err(Error::Validation(format!(
+                "Convertible '{}': non-finite CRR domain bound on lattice step",
+                bond.id
+            )));
+        }
+        min_vol = min_vol.max(bound);
+    }
+    Ok(min_vol)
+}
+
 /// Price a convertible on the default jump-to-default equity tree.
 /// Select [`ModelKey::TsiveriotisFernandes`] through the pricer registry
 /// for separate cash and equity discounting.
@@ -998,43 +1250,91 @@ pub(crate) fn calculate_convertible_greeks_with_model(
         model,
     )? {
         greeks.delta = bump.delta();
-        greeks.gamma = (bump.price_up - 2.0 * greeks.price + bump.price_down)
-            / (bump.spot_bump * bump.spot_bump);
+        greeks.gamma = bump.gamma();
     }
 
-    // ---- Vega: bump volatility (B1: central differences) ----
+    // ---- Vega: shock active volatility source (Rec 03 §7) ----
     {
-        let h_vol = bumps.vol_bump_decimal; // absolute vol
-        let vol_down = inputs.volatility - h_vol;
-        if vol_down <= 0.0 {
-            return Err(Error::Validation(format!(
-                "Convertible '{}': central-difference vega bump {h_vol} yields non-positive lower volatility {vol_down} from {}",
-                bond.id, inputs.volatility
-            )));
-        }
-        let vol_up = inputs.volatility + h_vol;
+        let h_vol = bumps.vol_bump_decimal; // absolute vol in source clock
+        let (price_vol_up, price_vol_down) = match inputs.vol_source {
+            ActiveVolSource::Override(vol) => {
+                let vol_down = vol - h_vol;
+                if vol_down <= 0.0 {
+                    return Err(Error::Validation(format!(
+                        "Convertible '{}': central-difference vega bump {h_vol} yields non-positive lower volatility {vol_down} from {}",
+                        bond.id, vol
+                    )));
+                }
+                let vol_up = vol + h_vol;
+                let mut bond_up = bond.clone();
+                bond_up
+                    .instrument_pricing_overrides
+                    .market_quotes
+                    .implied_volatility = Some(vol_up);
+                let mut bond_down = bond.clone();
+                bond_down
+                    .instrument_pricing_overrides
+                    .market_quotes
+                    .implied_volatility = Some(vol_down);
+                (
+                    price_convertible_bond_with_model(&bond_up, market, as_of, model)?.amount(),
+                    price_convertible_bond_with_model(&bond_down, market, as_of, model)?.amount(),
+                )
+            }
+            ActiveVolSource::Scalar(vol) => {
+                let vol_down = vol - h_vol;
+                if vol_down <= 0.0 {
+                    return Err(Error::Validation(format!(
+                        "Convertible '{}': central-difference vega bump {h_vol} yields non-positive lower volatility {vol_down} from {}",
+                        bond.id, vol
+                    )));
+                }
+                let current_scalar = market.get_price(bond.vol_surface_id.as_str())?;
+                let market_up = replace_scalar_value(
+                    market,
+                    bond.vol_surface_id.as_str(),
+                    current_scalar,
+                    vol + h_vol,
+                )?;
+                let market_down = replace_scalar_value(
+                    market,
+                    bond.vol_surface_id.as_str(),
+                    current_scalar,
+                    vol_down,
+                )?;
+                (
+                    price_convertible_bond_with_model(bond, &market_up, as_of, model)?.amount(),
+                    price_convertible_bond_with_model(bond, &market_down, as_of, model)?.amount(),
+                )
+            }
+            ActiveVolSource::Surface => {
+                let surface = market.get_surface(bond.vol_surface_id.as_str())?;
+                let min_vol = min_grid_vol(&surface)?.ok_or_else(|| {
+                    Error::Validation(format!(
+                        "Convertible '{}': volatility surface '{}' has no grid values",
+                        bond.id, bond.vol_surface_id
+                    ))
+                })?;
+                if min_vol - h_vol <= 0.0 {
+                    return Err(Error::Validation(format!(
+                        "Convertible '{}': central-difference vega bump {h_vol} crosses non-positive lower surface volatility (min grid vol {min_vol})",
+                        bond.id
+                    )));
+                }
+                let market_up =
+                    bump_surface_vol_absolute(market, bond.vol_surface_id.as_str(), h_vol)?;
+                let market_down =
+                    bump_surface_vol_absolute(market, bond.vol_surface_id.as_str(), -h_vol)?;
+                (
+                    price_convertible_bond_with_model(bond, &market_up, as_of, model)?.amount(),
+                    price_convertible_bond_with_model(bond, &market_down, as_of, model)?.amount(),
+                )
+            }
+        };
+        let actual_width = 2.0 * h_vol;
 
-        let mut bond_up = bond.clone();
-        bond_up
-            .instrument_pricing_overrides
-            .market_quotes
-            .implied_volatility = Some(vol_up);
-        let mut bond_down = bond.clone();
-        bond_down
-            .instrument_pricing_overrides
-            .market_quotes
-            .implied_volatility = Some(vol_down);
-        let price_vol_up =
-            price_convertible_bond_with_model(&bond_up, market, as_of, model)?.amount();
-        let price_vol_down =
-            price_convertible_bond_with_model(&bond_down, market, as_of, model)?.amount();
-        let actual_width = vol_up - vol_down;
-
-        // Vega per 1% vol move: central difference with actual bump width.
-        // (P_up - P_down) / actual_width gives per-unit-vol sensitivity;
-        // multiply by 0.01 to convert to "per 1% absolute vol move" convention.
-        // When bumps are symmetric (actual_width == 0.02), this simplifies to
-        // (P_up - P_down) / 2.0 as expected.
+        // Vega per 1% vol move (0.01 in the active source's clock):
+        // central difference over 2 * h_vol, scaled by 0.01.
         greeks.vega = (price_vol_up - price_vol_down) / actual_width * 0.01;
     }
 
@@ -1054,23 +1354,31 @@ pub(crate) fn calculate_convertible_greeks_with_model(
         greeks.rho = (price_rate_up - price_rate_down) / (2.0 * h_rate);
     }
 
-    // ---- Theta: 1-day roll (forward difference), reported per calendar day ----
-    if include_theta
-        && inputs.time_to_maturity > 1.0 / 365.25
-        && let Some(next_day) = as_of.next_day()
-    {
-        // `condition(next_day)` evaluates every discount/forward/hazard
-        // curve from the next day as its conditional reference date while
-        // leaving frozen curves unchanged, so theta = price(conditioned, t+1d) - price(t)
-        // captures carry and roll-down.
-        //
-        // Conditioning fails when a curve cannot support the horizon
-        // (for example, `ExtrapolationPolicy::None` past the final knot);
-        // that error propagates rather than repricing on `t`.
-        let rolled_market = market.condition(next_day)?;
-        let fwd_price = price_convertible_bond_with_model(bond, &rolled_market, next_day, model)?;
-        // Theta = P(t+1d) - P(t), reported as change per calendar day.
-        greeks.theta = fwd_price.amount() - greeks.price;
+    // ---- Theta: explicit dated horizon roll only (Rec 03 §7) ----
+    // Never run an implicit 1-day roll when `theta_period` is unset; only roll
+    // when the caller explicitly requests a horizon via
+    // `metric_pricing_overrides.theta_period`, counting entitled cash once.
+    if include_theta && let Some(period) = bond.metric_pricing_overrides.theta_period {
+        let close_date =
+            finstack_quant_valuations_core::metrics::sensitivities::theta::calculate_theta_date(
+                as_of,
+                period,
+                Some(bond.maturity),
+            )?;
+        let rolled_market = market.condition(close_date)?;
+        let fwd_price = price_convertible_bond_with_model(bond, &rolled_market, close_date, model)?;
+        let entitled_cash: f64 = inputs
+            .cashflow_schedule
+            .get_flows()
+            .iter()
+            .filter(|cf| {
+                cf.get_date() > as_of
+                    && cf.get_date() <= close_date
+                    && cf.get_kind().is_cash_settlement()
+            })
+            .map(|cf| cf.get_amount().amount())
+            .sum();
+        greeks.theta = entitled_cash + fwd_price.amount() - greeks.price;
     }
 
     Ok(greeks)
@@ -1087,9 +1395,10 @@ pub(crate) fn build_convertible_schedule(
         .project_as_of(market, as_of)
 }
 
-/// Calculate convertible bond parity
+/// Calculate convertible bond parity as of `as_of`.
 ///
-/// Returns the instantaneous policy-specific conversion value divided by face
+/// Returns the instantaneous policy-specific conversion value (filtering
+/// recorded anti-dilution events to `event.date <= as_of`) divided by face
 /// amount. Mandatory-variable contracts use their price-dependent delivery
 /// ratio. Invalid conversion terms or negative/non-finite spot prices fail.
 ///
@@ -1099,14 +1408,15 @@ pub(crate) fn build_convertible_schedule(
 ///   normalize the equity conversion value.
 /// * `current_spot` - Current conversion-share price in the bond's quote
 ///   currency; finite and nonnegative.
-pub fn calculate_parity(bond: &ConvertibleBond, current_spot: f64) -> Result<f64> {
+/// * `as_of` - Cutoff date for anti-dilution adjustments (`event.date <= as_of`).
+pub fn calculate_parity(bond: &ConvertibleBond, current_spot: f64, as_of: Date) -> Result<f64> {
     bond.validate_for_pricing()?;
     if !current_spot.is_finite() || current_spot < 0.0 {
         return Err(Error::Validation(
             "conversion-share price must be finite and nonnegative".into(),
         ));
     }
-    Ok(compute_conversion_value(bond, current_spot)? / bond.notional.amount())
+    Ok(compute_conversion_value_as_of(bond, current_spot, as_of)? / bond.notional.amount())
 }
 
 /// Compute the settlement date for a convertible bond.
@@ -1143,9 +1453,29 @@ pub fn settlement_date(bond: &ConvertibleBond, as_of: Date) -> Result<Date> {
     )
 }
 
-/// Forward a valuation-date PV to the buyer's settlement-date dirty price.
-/// Exclude delivered claims and discount any retained cash under the selected
-/// model before financing the buyer's claim at the risk-free rate.
+/// Build default first-ex dates under the completed-period entitlement profile:
+/// a coupon whose accrual period ends before its rolled payment date detaches
+/// on its entitlement date (`accrual_end`), while unlagged coupons remain cum
+/// through payment (`None`).
+fn completed_period_ex_dates(schedule: &CashFlowSchedule) -> Result<Vec<Option<Date>>> {
+    let entitlements = entitlement_dates(schedule)?;
+    Ok(schedule
+        .get_flows()
+        .iter()
+        .zip(entitlements)
+        .filter(|(flow, _)| flow.get_kind().is_coupon())
+        .map(|(flow, entitled)| (entitled < flow.get_date()).then_some(entitled))
+        .collect())
+}
+
+/// Forward a valuation-date PV to the buyer's settlement-date dirty price
+/// using the completed-period entitlement profile (Rec 03 §2).
+///
+/// Excludes delivered claims, rejects unmodeled intervening call/put windows
+/// overlapping `(as_of, settle]`, and deducts seller-retained cashflows
+/// (including detached coupons payable after settlement and recoverable
+/// interim principal under `DefaultableEquity`) before dividing by the
+/// risk-free financing factor `D_fin(as_of, settle)`.
 pub(crate) fn settlement_dirty_price(
     bond: &ConvertibleBond,
     market: &MarketContext,
@@ -1153,32 +1483,104 @@ pub(crate) fn settlement_dirty_price(
     present_value: f64,
     model: ConvertibleModel,
 ) -> Result<f64> {
+    settlement_dirty_price_with_ex_dates(bond, market, as_of, present_value, model, &[])
+}
+
+/// Forward a valuation-date PV to the buyer's settlement-date dirty price with
+/// explicit per-coupon first-ex dates (Rec 03 §§1–2).
+pub(crate) fn settlement_dirty_price_with_ex_dates(
+    bond: &ConvertibleBond,
+    market: &MarketContext,
+    as_of: Date,
+    present_value: f64,
+    model: ConvertibleModel,
+    first_ex_dates: &[Option<Date>],
+) -> Result<f64> {
     let settle = settlement_date(bond, as_of)?;
-    if settle <= as_of {
-        return Ok(present_value);
-    }
     let claim = bond.settlement_claim(as_of)?;
-    if claim.is_some_and(|claim| claim.delivery_date <= settle) {
+    if settle > as_of && claim.is_some_and(|claim| claim.delivery_date <= settle) {
         return Ok(0.0);
     }
-    let discount = market.get_discount(bond.discount_curve_id.as_str())?;
-    let financing = discount.df_between_dates(as_of, settle)?;
+    let financing = if settle <= as_of {
+        1.0
+    } else {
+        let discount = market.get_discount(bond.discount_curve_id.as_str())?;
+        let df = discount.df_between_dates(as_of, settle)?;
+        if !df.is_finite() || df <= 0.0 {
+            return Err(Error::Validation(format!(
+                "Convertible '{}': settlement financing factor D({as_of}, {settle}) must be finite and positive, got {df}",
+                bond.id
+            )));
+        }
+        df
+    };
     if claim.is_some() {
         return Ok(present_value / financing);
     }
-    // Every exercise is delivered to the seller once the contract has ended.
-    if mandatory_conversion_date(&bond.conversion.policy).unwrap_or(bond.maturity) <= settle {
-        return Ok(pending_cash_value(bond, market, as_of, settle, model)? / financing);
+    if settle > as_of {
+        // Every exercise is delivered to the seller once the contract has ended.
+        if mandatory_conversion_date(&bond.conversion.policy).unwrap_or(bond.maturity) <= settle {
+            return Ok(pending_cash_value(bond, market, as_of, settle, model)? / financing);
+        }
+        // Rec 03 §2: intervening call/put exercise windows over (as_of, settle]
+        // create state-contingent transfers not captured by additive flow subtraction.
+        if let Some(call_put) = &bond.call_put
+            && call_put
+                .calls
+                .iter()
+                .chain(&call_put.puts)
+                .any(|right| right.start <= settle && right.end > as_of)
+        {
+            return Err(Error::Validation(format!(
+                "Convertible '{}': model-derived settlement quote is unavailable across \
+                 ({as_of}, {settle}] while a call or put window is live (Rec 03 §2); \
+                 use raw holder PV instead",
+                bond.id
+            )));
+        }
     }
     let schedule = build_convertible_schedule(bond, market, as_of)?;
-    let mut interim = 0.0;
-    for cf in schedule.get_flows().iter().filter(|cf| {
-        cf.get_date() > as_of && cf.get_date() <= settle && cf.get_kind().is_cash_settlement()
-    }) {
-        let factors = cash_factors(model, bond, market, as_of, cf.get_date())?;
-        interim += cf.get_amount().amount() * factors.df * factors.credit;
+    let entitlements = entitlement_dates(&schedule)?;
+    let effective_ex = if first_ex_dates.is_empty() {
+        completed_period_ex_dates(&schedule)?
+    } else {
+        let coupon_count = schedule.coupons().count();
+        if first_ex_dates.len() != coupon_count {
+            return Err(Error::Validation(format!(
+                "Convertible '{}': expected {coupon_count} first-ex dates (one per cash coupon), got {}",
+                bond.id,
+                first_ex_dates.len()
+            )));
+        }
+        first_ex_dates.to_vec()
+    };
+    let mut coupon_idx = 0usize;
+    let mut retained = 0.0;
+    for (cf, entitlement) in schedule.get_flows().iter().zip(entitlements) {
+        let coupon_first_ex = if cf.get_kind().is_coupon() {
+            let ex = effective_ex[coupon_idx];
+            coupon_idx += 1;
+            ex
+        } else {
+            None
+        };
+        if cf.get_date() <= as_of || !cf.get_kind().is_cash_settlement() {
+            continue;
+        }
+        let paid_by_settle = cf.get_date() <= settle;
+        let detached_by_ex = coupon_first_ex.is_some_and(|ex| ex <= settle);
+        let detached_by_entitlement = settle > as_of && entitlement <= settle;
+        if paid_by_settle || detached_by_ex || detached_by_entitlement {
+            let factors = cash_factors(model, bond, market, as_of, cf.get_date())?;
+            let recovery = if cf.get_kind().is_principal_like() {
+                factors.recovery
+            } else {
+                0.0
+            };
+            retained += cf.get_amount().amount() * (factors.df * factors.credit + recovery);
+        }
     }
-    Ok((present_value - interim) / financing)
+    Ok((present_value - retained) / financing)
 }
 
 /// Calculate accrued interest for a convertible bond.
@@ -1187,8 +1589,9 @@ pub(crate) fn settlement_dirty_price(
 /// `settlement_days` business days). If `settlement_days` is not set, `as_of`
 /// is used directly.
 ///
-/// Finds the accrual period containing the settlement date from the cashflow
-/// schedule and computes the pro-rata portion of the coupon that has accrued.
+/// Applies the completed-period entitlement rule so delayed/weekend-rolled
+/// coupons whose accrual period ended on or before settlement detach cleanly,
+/// and delegates to [`calculate_accrued_interest_with_ex_dates`].
 ///
 /// Returns zero outside all accrual periods, for zero-coupon convertibles,
 /// and after the debt is replaced by a delivery claim.
@@ -1206,6 +1609,33 @@ pub fn calculate_accrued_interest(
     market: &MarketContext,
     as_of: Date,
 ) -> Result<f64> {
+    calculate_accrued_interest_with_ex_dates(bond, market, as_of, &[])
+}
+
+/// Calculate accrued interest for a convertible bond with explicit per-coupon
+/// first-ex dates (Rec 03 §1).
+///
+/// Computes `C × [f(S) − 1_{X ≤ S}]` on each original cash coupon parent before
+/// its payment date, producing negative accrued when settlement falls on or
+/// after an explicit first-ex date `X` and resetting on payment date. Passing
+/// an empty `first_ex_dates` slice applies the completed-period rule (detached
+/// on accrual end when payment lags, all-cum otherwise).
+///
+/// # Arguments
+///
+/// * `bond` - Convertible bond whose coupon schedule and settlement lag define
+///   the accrued-interest period.
+/// * `market` - Forward curves and realized index fixings used to determine
+///   floating coupon amounts; unused for fixed coupons.
+/// * `as_of` - Trade or valuation date from which settlement date is resolved.
+/// * `first_ex_dates` - Optional inclusive first-ex date per cash coupon in
+///   schedule order, or empty slice for completed-period default entitlement.
+pub fn calculate_accrued_interest_with_ex_dates(
+    bond: &ConvertibleBond,
+    market: &MarketContext,
+    as_of: Date,
+    first_ex_dates: &[Option<Date>],
+) -> Result<f64> {
     bond.validate_for_pricing()?;
     let settle = settlement_date(bond, as_of)?;
     if bond.settlement_claim(as_of)?.is_some()
@@ -1215,11 +1645,18 @@ pub fn calculate_accrued_interest(
     }
 
     let schedule = build_convertible_schedule(bond, market, as_of)?;
+    let derived;
+    let ex_dates = if first_ex_dates.is_empty() {
+        derived = completed_period_ex_dates(&schedule)?;
+        derived.as_slice()
+    } else {
+        first_ex_dates
+    };
     Ok(crate::bond::pricing::settlement::settlement_accrual(
         &schedule,
         settle,
         bond.notional.currency(),
-        &[],
+        ex_dates,
     )?
     .amount())
 }
@@ -1244,6 +1681,8 @@ mod tests {
 
     #[test]
     fn volatility_resolution_rejects_incompatible_surface_contracts() {
+        let as_of = time::macros::date!(2025 - 01 - 01);
+        let maturity = time::macros::date!(2026 - 01 - 01);
         let base = VolSurface::builder("EQUITY-VOL")
             .expiries(&[1.0])
             .secondary_values(&[100.0])
@@ -1255,7 +1694,9 @@ mod tests {
             .expect("Black surface");
         let market = MarketContext::new().insert_surface(base.clone());
         assert_eq!(
-            resolve_volatility(&market, "EQUITY-VOL", 1.0, 100.0).expect("volatility"),
+            resolve_volatility(&market, "EQUITY-VOL", as_of, maturity, 1.0, 100.0)
+                .expect("volatility")
+                .0,
             0.2
         );
 
@@ -1303,8 +1744,9 @@ mod tests {
         ];
         for (surface, expected) in incompatible {
             let invalid_market = market.clone().insert_surface(surface);
-            let error = resolve_volatility(&invalid_market, "EQUITY-VOL", 1.0, 100.0)
-                .expect_err("convertible tree requires unshifted Black strike surfaces");
+            let error =
+                resolve_volatility(&invalid_market, "EQUITY-VOL", as_of, maturity, 1.0, 100.0)
+                    .expect_err("convertible tree requires unshifted Black strike surfaces");
             let message = error.to_string();
             assert!(message.contains("EQUITY-VOL"), "{message}");
             assert!(message.contains(expected), "{message}");
@@ -1313,6 +1755,8 @@ mod tests {
 
     #[test]
     fn volatility_resolution_rejects_expiry_outside_surface_domain() {
+        let as_of = time::macros::date!(2025 - 01 - 01);
+        let maturity = time::macros::date!(2028 - 01 - 01);
         let base = VolSurface::builder("EQUITY-VOL")
             .expiries(&[0.25, 1.0, 2.0])
             .secondary_values(&[50.0, 100.0, 150.0])
@@ -1325,9 +1769,66 @@ mod tests {
             .build()
             .expect("Black surface");
         let market = MarketContext::new().insert_surface(base);
-        let error = resolve_volatility(&market, "EQUITY-VOL", 3.0, 100.0)
+        let error = resolve_volatility(&market, "EQUITY-VOL", as_of, maturity, 3.0, 100.0)
             .expect_err("out-of-range expiry must error without clamping");
         let message = error.to_string();
         assert!(message.contains("out of bounds"), "{message}");
+    }
+
+    #[test]
+    fn volatility_resolution_bridges_source_clock_variance_to_act365f() {
+        use finstack_quant_core::dates::{DayCountContextState, VolatilityClock};
+        let as_of = time::macros::date!(2025 - 01 - 01);
+        let maturity = time::macros::date!(2026 - 01 - 01); // 365 days -> ACT/365F = 1.0, ACT/360 = 365/360
+        let clock = VolatilityClock::new(as_of, DayCount::Act360, DayCountContextState::default())
+            .expect("ACT/360 clock");
+        let surface = VolSurface::builder("EQUITY-VOL")
+            .expiries(&[0.5, 1.5])
+            .secondary_values(&[80.0, 120.0])
+            .secondary_axis(VolSurfaceAxis::Strike)
+            .quote_type(VolQuoteType::BlackLognormal)
+            .interpolation_mode(VolInterpolationMode::Vol)
+            .expiry_clock(clock)
+            .row(&[0.20, 0.20])
+            .row(&[0.20, 0.20])
+            .build()
+            .expect("clocked surface");
+        let market = MarketContext::new().insert_surface(surface);
+        let (bridged, _) = resolve_volatility(&market, "EQUITY-VOL", as_of, maturity, 1.0, 100.0)
+            .expect("variance-bridged sigma");
+        // 0.20 * sqrt(365 / 360) = 0.2013840995599095
+        assert!(
+            (bridged - 0.201_384_099_559_909_5).abs() < 1e-12,
+            "bridged={bridged}"
+        );
+
+        // Mismatched reference_date must fail loudly.
+        let stale_clock = VolatilityClock::new(
+            time::macros::date!(2024 - 12 - 31),
+            DayCount::Act360,
+            DayCountContextState::default(),
+        )
+        .expect("stale clock");
+        let stale_surface = VolSurface::builder("EQUITY-VOL")
+            .expiries(&[0.5, 1.5])
+            .secondary_values(&[80.0, 120.0])
+            .secondary_axis(VolSurfaceAxis::Strike)
+            .quote_type(VolQuoteType::BlackLognormal)
+            .interpolation_mode(VolInterpolationMode::Vol)
+            .expiry_clock(stale_clock)
+            .row(&[0.20, 0.20])
+            .row(&[0.20, 0.20])
+            .build()
+            .expect("stale surface");
+        let err = resolve_volatility(
+            &MarketContext::new().insert_surface(stale_surface),
+            "EQUITY-VOL",
+            as_of,
+            maturity,
+            1.0,
+            100.0,
+        )
+        .expect_err("mismatched reference_date must fail");
+        assert!(err.to_string().contains("reference_date"), "{err}");
     }
 }
