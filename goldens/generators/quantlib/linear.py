@@ -284,22 +284,25 @@ def _fx_matrix(spot: float) -> dict[str, Any]:
 
 
 def build_fx_spot() -> dict[str, Any]:
-    """Build a EUR/USD spot fixture settling two joint business days ahead."""
-    spot, notional, rate = 1.10, 1_000_000.0, 0.04
+    """Build a EUR/USD booked two-leg spot fixture settling two joint business days ahead."""
+    spot, notional, contract_rate, rate = 1.10, 1_000_000.0, 1.0, 0.04
     calendar = ql.JointCalendar(ql.TARGET(), ql.UnitedStates(ql.UnitedStates.FederalReserve))
     settlement = ql_date_to_iso(calendar.advance(ql_date(VALUATION_DATE), 2, ql.Days, ql.Following))
-    # `spot_rate` and `inverse_rate` are left out: Finstack derives them from the
-    # discounted value, so with a discount curve they are not the market spot.
-    expected = {"npv": notional * spot * _discount(rate, settlement)}
+    # Two-leg deliverable FX spot: receive `notional` base (no foreign discount curve -> DF_for = 1)
+    # and pay `notional * contract_rate` quote discounted on USD-OIS to settlement.
+    expected = {"npv": notional * spot - notional * contract_rate * _discount(rate, settlement)}
     return _fixture(
         name="eurusd_spot_quantlib",
         domain="fx.fx_spot",
-        description="EUR/USD spot position valued as its USD proceeds discounted from the spot settlement date.",
+        description=(
+            "Booked two-leg EUR/USD spot exchange (long EUR 1,000,000 against USD at contract rate 1.0) "
+            "valued as cash-equivalent base leg minus discounted quote leg."
+        ),
         product="fx_spot",
         source_detail=(
             f"QuantLib {ql.__version__}: settlement {settlement}, two business days after {VALUATION_DATE} on the "
-            f"joint TARGET and US Federal Reserve calendar; NPV = {notional:.0f} * {spot} * FlatForward discount "
-            f"factor (continuous Act/365F, {rate})."
+            f"joint TARGET and US Federal Reserve calendar; two-leg FX spot NPV = {notional:.0f} * {spot} - "
+            f"{notional:.0f} * {contract_rate} * FlatForward discount factor (continuous Act/365F, {rate})."
         ),
         market=market_snapshot([flat_discount_curve("USD-OIS", rate)], fx=_fx_matrix(spot)),
         instrument_type="fx_spot",
@@ -310,7 +313,7 @@ def build_fx_spot() -> dict[str, Any]:
             "settlement_date": settlement,
             "position": "long",
             "spot_basis": {"type": "cash"},
-            "contract_rate": 1.0,
+            "contract_rate": contract_rate,
             "notional": {"amount": f"{notional:.0f}", "currency": "EUR"},
             "base_calendar_id": "target2",
             "quote_calendar_id": "usny",
@@ -318,8 +321,9 @@ def build_fx_spot() -> dict[str, Any]:
         },
         expected=expected,
         reason=(
-            "One quote-currency cash flow at the market spot rate, discounted on the same flat curve to a "
-            "settlement date both sides derive from the joint calendar; only floating-point evaluation order differs."
+            "Two-leg FX spot exchange (undiscounted base cash equivalent at market spot minus booked quote leg "
+            "discounted on the same flat curve to the joint-calendar settlement date); only floating-point "
+            "evaluation order differs."
         ),
     )
 

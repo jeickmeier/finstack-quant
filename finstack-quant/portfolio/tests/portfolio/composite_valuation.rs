@@ -107,7 +107,7 @@ fn nesting_does_not_hide_qualified_equity_delta() {
         CompositeLegSpec::new(
             id,
             InstrumentJson::Equity(
-                Equity::new(id, "AAPL", Currency::USD, "USD").with_spot_id("AAPL-SPOT"),
+                Equity::new(id, "AAPL", Currency::USD, 1.0, "USD").with_spot_id("AAPL-SPOT"),
             ),
             1.0,
         )

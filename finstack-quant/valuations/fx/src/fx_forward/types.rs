@@ -88,6 +88,11 @@ pub struct FxForward {
     pub position: finstack_quant_valuations_core::instruments::Position,
     /// Booked contract forward rate (quote per base, strictly positive finite).
     pub contract_rate: f64,
+    /// Optional explicitly rounded booked quote-currency leg magnitude (positive, in `quote_currency`).
+    ///
+    /// When omitted, the quote leg magnitude is materialized from `notional * contract_rate`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quote_amount: Option<Money>,
     /// Explicit settlement disposition on or after `maturity`.
     ///
     /// Ordinary clean-close valuation (`None`) excludes same-day cash. Set
@@ -215,6 +220,16 @@ impl FxForward {
 
         // Contract rate must be positive and finite
         validation::validate_f64_positive(self.contract_rate, "FX forward contract_rate")?;
+
+        if let Some(q) = self.quote_amount {
+            if q.currency() != self.quote_currency {
+                return Err(finstack_quant_core::Error::CurrencyMismatch {
+                    expected: self.quote_currency,
+                    actual: q.currency(),
+                });
+            }
+            validation::validate_money_gt(q, 0.into(), "FX forward quote_amount")?;
+        }
 
         // Spot rate override must be positive if provided
         if let Some(rate) = self.quoted_spot {
@@ -390,7 +405,19 @@ impl FxForward {
             )));
         }
         self.contract_rate = contract_rate;
+        self.quote_amount = None;
         Ok(self)
+    }
+
+    /// Effective booked quote-currency leg magnitude (positive).
+    ///
+    /// Prefers the explicitly booked [`Self::quote_amount`] when set; otherwise
+    /// computes `notional * contract_rate`.
+    fn effective_quote_amount(&self) -> f64 {
+        match self.quote_amount {
+            Some(q) => q.amount(),
+            None => self.notional.amount() * self.contract_rate,
+        }
     }
 
     /// Create an FX forward from spot plus forward points quoted in pips.
@@ -612,9 +639,10 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxForward {
         }
 
         let inputs = self.pricing_inputs(market, as_of)?;
+        let quote_mag = self.effective_quote_amount();
         let pv = self.position.sign()
-            * self.notional.amount()
-            * (inputs.spot * inputs.df_foreign - self.contract_rate * inputs.df_domestic);
+            * (self.notional.amount() * inputs.spot * inputs.df_foreign
+                - quote_mag * inputs.df_domestic);
 
         Ok((pv, self.quote_currency))
     }
@@ -649,12 +677,19 @@ impl finstack_quant_cashflows::CashflowScheduleSource for FxForward {
             return crate::market_inputs::settled_schedule();
         }
         let sign = self.position.sign();
-        let base_amount =
-            Money::from_model_value(sign * self.notional.amount(), self.base_currency)?;
-        let quote_amount = Money::from_model_value(
-            -sign * self.notional.amount() * self.contract_rate,
-            self.quote_currency,
-        )?;
+        let base_amount = if sign >= 0.0 {
+            self.notional
+        } else {
+            self.notional.checked_neg()
+        };
+        let quote_amount = match self.quote_amount {
+            Some(q) if sign >= 0.0 => q.checked_neg(),
+            Some(q) => q,
+            None => Money::from_model_value(
+                -sign * self.notional.amount() * self.contract_rate,
+                self.quote_currency,
+            )?,
+        };
 
         let base_flow = (self.maturity, base_amount);
         let quote_schedule = (self.maturity, quote_amount);
@@ -759,6 +794,7 @@ mod tests {
             notional: Money::from((1_000_000_i64, Currency::EUR)),
             position: finstack_quant_valuations_core::instruments::Position::Long,
             contract_rate: 1.10,
+            quote_amount: None,
             payment_status: None,
             domestic_discount_curve_id: CurveId::new("EUR-OIS"),
             foreign_discount_curve_id: CurveId::new("EUR-OIS"),
@@ -792,6 +828,7 @@ mod tests {
             notional: Money::from((1_000_000_i64, Currency::USD)), // Wrong currency
             position: finstack_quant_valuations_core::instruments::Position::Long,
             contract_rate: 1.10,
+            quote_amount: None,
             payment_status: None,
             domestic_discount_curve_id: CurveId::new("USD-OIS"),
             foreign_discount_curve_id: CurveId::new("EUR-OIS"),
@@ -825,6 +862,7 @@ mod tests {
             notional: Money::from((1_000_000_i64, Currency::EUR)),
             position: finstack_quant_valuations_core::instruments::Position::Long,
             contract_rate: -1.10, // Negative rate - invalid
+            quote_amount: None,
             payment_status: None,
             domestic_discount_curve_id: CurveId::new("USD-OIS"),
             foreign_discount_curve_id: CurveId::new("EUR-OIS"),
@@ -853,6 +891,7 @@ mod tests {
             notional: Money::from((1_000_000_i64, Currency::EUR)),
             position: finstack_quant_valuations_core::instruments::Position::Long,
             contract_rate: 1.10,
+            quote_amount: None,
             payment_status: None,
             domestic_discount_curve_id: CurveId::new("USD-OIS"),
             foreign_discount_curve_id: CurveId::new("EUR-OIS"),
@@ -1001,5 +1040,154 @@ mod tests {
             Some(&CurveId::new("USD-OIS"))
         );
         assert_eq!(export.reporting_currency, Some(Currency::USD));
+    }
+
+    #[test]
+    fn booked_quote_amount_takes_precedence_in_pricing_cashflows_and_validation() {
+        let as_of = Date::from_calendar_date(2025, Month::January, 15).expect("valid date");
+        let maturity = Date::from_calendar_date(2025, Month::July, 15).expect("valid date");
+        let t = finstack_quant_core::dates::DayCount::Act365F
+            .year_fraction(as_of, maturity, Default::default())
+            .expect("t");
+        let usd = DiscountCurve::builder("USD-OIS")
+            .base_date(as_of)
+            .knots([(0.0, 1.0), (t, 0.975)])
+            .day_count(finstack_quant_core::dates::DayCount::Act365F)
+            .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .expect("usd");
+        let eur = DiscountCurve::builder("EUR-OIS")
+            .base_date(as_of)
+            .knots([(0.0, 1.0), (t, 0.985)])
+            .day_count(finstack_quant_core::dates::DayCount::Act365F)
+            .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .expect("eur");
+        let fx_provider = Arc::new(SimpleFxProvider::new());
+        fx_provider
+            .set_quotes(&[(Currency::EUR, Currency::USD, 1.15)])
+            .expect("fx");
+        let market = MarketContext::new()
+            .insert(usd)
+            .expect("usd")
+            .insert(eur)
+            .expect("eur")
+            .insert_fx(FxMatrix::new(fx_provider, None));
+
+        // 1_000_000 * 1.123456789 = 1_123_456.789 vs booked cent-rounded 1_123_456.79 USD.
+        let booked_quote =
+            Money::from_decimal_str("1123456.79", Currency::USD).expect("booked quote");
+        let rate_only = FxForward::builder()
+            .spot_basis(crate::market_inputs::FxSpotBasis::Cash)
+            .id(InstrumentId::new("FWD-RATE-ONLY"))
+            .base_currency(Currency::EUR)
+            .quote_currency(Currency::USD)
+            .maturity(maturity)
+            .notional(Money::from((1_000_000_i64, Currency::EUR)))
+            .contract_rate(1.123_456_789)
+            .domestic_discount_curve_id(CurveId::new("USD-OIS"))
+            .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
+            .build()
+            .expect("rate_only");
+        let booked = FxForward::builder()
+            .spot_basis(crate::market_inputs::FxSpotBasis::Cash)
+            .id(InstrumentId::new("FWD-BOOKED"))
+            .base_currency(Currency::EUR)
+            .quote_currency(Currency::USD)
+            .maturity(maturity)
+            .notional(Money::from((1_000_000_i64, Currency::EUR)))
+            .contract_rate(1.123_456_789)
+            .quote_amount(booked_quote)
+            .domestic_discount_curve_id(CurveId::new("USD-OIS"))
+            .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
+            .build()
+            .expect("booked");
+
+        // Offline 60-digit Decimal references:
+        // rate-only PV = 1e6 * 1.15 * 0.985 - 1_123_456.789 * 0.975 = 37379.630725
+        // booked PV    = 1e6 * 1.15 * 0.985 - 1_123_456.79  * 0.975 = 37379.62975
+        let pv_rate = rate_only.value_raw(&market, as_of).expect("pv_rate");
+        let pv_booked = booked.value_raw(&market, as_of).expect("pv_booked");
+        assert!(
+            (pv_rate - 37_379.630_725).abs() < 1e-9,
+            "rate PV mismatch: {pv_rate}"
+        );
+        assert!(
+            (pv_booked - 37_379.629_75).abs() < 1e-9,
+            "booked PV mismatch: {pv_booked}"
+        );
+        assert!(
+            ((pv_booked - pv_rate) - (-0.000_975)).abs() < 1e-9,
+            "rounding diff mismatch: {}",
+            pv_booked - pv_rate
+        );
+
+        // Cashflow schedule preserves exact booked Decimal Money without float round-trip.
+        let flows = booked
+            .get_settlements(&market, as_of, as_of, true)
+            .expect("settlements");
+        assert_eq!(flows.len(), 2);
+        let usd_leg = flows
+            .iter()
+            .find(|(_, m)| m.currency() == Currency::USD)
+            .expect("usd leg");
+        assert_eq!(usd_leg.1, booked_quote.checked_neg());
+
+        // Short position negates both PV and exact booked quote cashflow.
+        let mut booked_short = booked;
+        booked_short.position = finstack_quant_valuations_core::instruments::Position::Short;
+        let pv_short = booked_short.value_raw(&market, as_of).expect("pv_short");
+        assert!(
+            (pv_short - (-37_379.629_75)).abs() < 1e-9,
+            "short booked PV mismatch: {pv_short}"
+        );
+        let short_flows = booked_short
+            .get_settlements(&market, as_of, as_of, true)
+            .expect("short settlements");
+        let short_usd = short_flows
+            .iter()
+            .find(|(_, m)| m.currency() == Currency::USD)
+            .expect("short usd leg");
+        assert_eq!(short_usd.1, booked_quote);
+
+        // Validation rejects wrong currency and non-positive quote_amount.
+        let wrong_currency = FxForward::builder()
+            .spot_basis(crate::market_inputs::FxSpotBasis::Cash)
+            .id(InstrumentId::new("FWD-BAD-CCY"))
+            .base_currency(Currency::EUR)
+            .quote_currency(Currency::USD)
+            .maturity(maturity)
+            .notional(Money::from((1_000_000_i64, Currency::EUR)))
+            .contract_rate(1.12)
+            .quote_amount(Money::from((1_120_000_i64, Currency::EUR)))
+            .domestic_discount_curve_id(CurveId::new("USD-OIS"))
+            .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
+            .build();
+        assert!(matches!(
+            wrong_currency,
+            Err(finstack_quant_core::Error::CurrencyMismatch { .. })
+        ));
+
+        for bad_amt in [
+            Money::from((0_i64, Currency::USD)),
+            Money::from((-100_i64, Currency::USD)),
+        ] {
+            let err = FxForward::builder()
+                .spot_basis(crate::market_inputs::FxSpotBasis::Cash)
+                .id(InstrumentId::new("FWD-BAD-AMT"))
+                .base_currency(Currency::EUR)
+                .quote_currency(Currency::USD)
+                .maturity(maturity)
+                .notional(Money::from((1_000_000_i64, Currency::EUR)))
+                .contract_rate(1.12)
+                .quote_amount(bad_amt)
+                .domestic_discount_curve_id(CurveId::new("USD-OIS"))
+                .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
+                .build()
+                .expect_err("non-positive quote_amount must fail");
+            assert!(err.to_string().contains("quote_amount"), "{err}");
+        }
     }
 }

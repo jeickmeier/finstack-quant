@@ -37,8 +37,9 @@ pub struct Equity {
     pub ticker: String,
     /// Currency in which the equity is quoted
     pub currency: Currency,
-    /// Optional number of shares held (defaults to 1 if not specified).
-    pub quantity: Option<f64>,
+    /// Signed number of shares held (finite; fractional shares and `0.0` are
+    /// permitted, negative for a short position).
+    pub quantity: f64,
     /// Optional quoted spot price per share in `currency`. When set it wins
     /// over the `spot_id` market lookup.
     pub quoted_spot: Option<f64>,
@@ -96,9 +97,7 @@ impl Equity {
                 "Equity requires a non-empty ticker".to_string(),
             ));
         }
-        if let Some(quantity) = self.quantity {
-            validation::validate_f64_finite(quantity, "Equity quantity")?;
-        }
+        validation::validate_f64_finite(self.quantity, "Equity quantity")?;
         if let Some(price) = self.quoted_spot {
             validation::validate_f64_non_negative(price, "Equity quoted_spot")?;
         }
@@ -129,18 +128,22 @@ impl Equity {
     ///
     /// Returns a 100-share position in AAPL with realistic market data IDs.
     pub fn example() -> finstack_quant_core::Result<Self> {
-        Ok(Self::new("EQUITY-AAPL", "AAPL", Currency::USD, "USD")
-            .with_quantity(100.0)
-            .with_spot_id("AAPL-SPOT")
-            .with_div_yield_id("AAPL-DIV"))
+        Ok(
+            Self::new("EQUITY-AAPL", "AAPL", Currency::USD, 100.0, "USD")
+                .with_spot_id("AAPL-SPOT")
+                .with_div_yield_id("AAPL-DIV"),
+        )
     }
 
-    /// Create an equity position whose default quantity is one share.
+    /// Create an equity position with an explicit signed share count.
     ///
     /// # Arguments
     /// * `id` - Stable instrument identifier for pricing and portfolio positions.
     /// * `ticker` - Symbol identifying the share class or index.
     /// * `currency` - Quote and pricing currency of the spot price per share.
+    /// * `quantity` - Finite signed share count (fractional shares and `0.0`
+    ///   are permitted; negative for a short position). Pass `1.0` explicitly
+    ///   for a per-share position.
     /// * `discount_curve_id` - Exact identifier of the discount curve used for
     ///   forward prices and rate sensitivities in `currency`. No curve id is
     ///   inferred from the currency code.
@@ -148,13 +151,14 @@ impl Equity {
         id: impl Into<InstrumentId>,
         ticker: impl Into<String>,
         currency: Currency,
+        quantity: f64,
         discount_curve_id: impl Into<CurveId>,
     ) -> Self {
         Self {
             id: id.into(),
             ticker: ticker.into(),
             currency,
-            quantity: None,
+            quantity,
             quoted_spot: None,
             spot_id: None,
             div_yield_id: None,
@@ -173,7 +177,7 @@ impl Equity {
     ///
     /// * `quantity` - Share count (finite; negative for a short position).
     pub fn with_quantity(mut self, quantity: f64) -> Self {
-        self.quantity = Some(quantity);
+        self.quantity = quantity;
         self
     }
 
@@ -231,11 +235,6 @@ impl Equity {
             "Equity market price",
         )?;
         Ok(price)
-    }
-
-    /// Get the effective number of shares held (defaults to 1).
-    pub fn effective_quantity(&self) -> f64 {
-        self.quantity.unwrap_or(1.0)
     }
 
     /// Resolve price per share for the equity.
@@ -420,7 +419,8 @@ impl finstack_quant_valuations_core::instruments::Instrument for Equity {
                 v
             }
         };
-        let raw = spot * self.effective_quantity();
+        finstack_quant_core::validation::validate_f64_finite(self.quantity, "Equity quantity")?;
+        let raw = spot * self.quantity;
         if !raw.is_finite() {
             return Err(finstack_quant_core::Error::Validation(
                 "Equity raw value must be finite".to_string(),
@@ -437,7 +437,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for Equity {
         // Equity notional is shares * price (market value)
         // If price not quoted, return None to avoid incorrect estimation
         self.quoted_spot
-            .map(|p| Money::new(self.effective_quantity() * p, self.currency))
+            .map(|p| Money::new(self.quantity * p, self.currency))
             .transpose()
     }
 
@@ -464,14 +464,13 @@ mod tests {
 
     #[test]
     fn test_equity_creation() {
-        let equity = Equity::new("AAPL", "AAPL", Currency::USD, "USD")
-            .with_quantity(100.0)
-            .with_quoted_spot(150.0);
+        let equity =
+            Equity::new("AAPL", "AAPL", Currency::USD, 100.0, "USD").with_quoted_spot(150.0);
 
         assert_eq!(equity.id.as_str(), "AAPL");
         assert_eq!(equity.ticker, "AAPL");
         assert_eq!(equity.currency, Currency::USD);
-        assert_eq!(equity.effective_quantity(), 100.0);
+        assert_eq!(equity.quantity, 100.0);
         assert_eq!(equity.quoted_spot, Some(150.0));
     }
 
@@ -490,7 +489,8 @@ mod tests {
 
     #[test]
     fn missing_explicit_price_id_does_not_use_global_fallback() {
-        let equity = Equity::new("AAPL", "AAPL", Currency::USD, "USD").with_spot_id("AAPL-PRIMARY");
+        let equity =
+            Equity::new("AAPL", "AAPL", Currency::USD, 1.0, "USD").with_spot_id("AAPL-PRIMARY");
         let market = MarketContext::new().insert_price(
             "EQUITY-SPOT",
             finstack_quant_core::market_data::scalars::MarketScalar::unitless(999.0)
@@ -505,16 +505,58 @@ mod tests {
     }
 
     #[test]
-    fn test_equity_default_shares() {
-        let equity = Equity::new("MSFT", "MSFT", Currency::USD, "USD");
-        assert_eq!(equity.effective_quantity(), 1.0);
+    fn quantity_is_required_finite_signed_and_rejects_missing_or_non_finite() {
+        // Explicit short fractional share count (-2.5 shares at 120 -> -300.0; record 02 check #1).
+        let short =
+            Equity::new("SHORT", "AAPL", Currency::USD, -2.5, "USD").with_quoted_spot(120.0);
+        let market = MarketContext::new();
+        let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
+        let pv =
+            finstack_quant_valuations_core::instruments::Instrument::value(&short, &market, as_of)
+                .expect("short fractional shares");
+        assert_eq!(pv.amount(), -300.0);
+
+        // Literal zero shares is valid.
+        let zero = Equity::new("ZERO", "AAPL", Currency::USD, 0.0, "USD").with_quoted_spot(120.0);
+        let zero_pv =
+            finstack_quant_valuations_core::instruments::Instrument::value(&zero, &market, as_of)
+                .expect("zero shares");
+        assert_eq!(zero_pv.amount(), 0.0);
+
+        // Non-finite quantities are rejected by validate(), builder, and pricing.
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let eq = Equity::new("BAD", "AAPL", Currency::USD, bad, "USD").with_quoted_spot(100.0);
+            assert!(eq.validate().is_err(), "validate must reject {bad}");
+            assert!(
+                finstack_quant_valuations_core::instruments::Instrument::value(&eq, &market, as_of)
+                    .is_err(),
+                "pricing must reject {bad}"
+            );
+            assert!(
+                Equity::builder()
+                    .id(InstrumentId::new("BAD"))
+                    .ticker("AAPL".to_string())
+                    .currency(Currency::USD)
+                    .quantity(bad)
+                    .discount_curve_id(CurveId::new("USD"))
+                    .build()
+                    .is_err(),
+                "builder must reject {bad}"
+            );
+        }
+
+        // Omitting `quantity` on wire JSON is rejected by serde deserialization.
+        let mut json = serde_json::to_value(Equity::example().expect("example")).expect("json");
+        json.as_object_mut().expect("object").remove("quantity");
+        let err = serde_json::from_value::<Equity>(json)
+            .expect_err("omitting quantity on wire must fail");
+        assert!(err.to_string().contains("quantity"), "{err}");
     }
 
     #[test]
     fn test_equity_valuation() {
-        let equity = Equity::new("AAPL", "AAPL", Currency::USD, "USD")
-            .with_quantity(100.0)
-            .with_quoted_spot(150.0);
+        let equity =
+            Equity::new("AAPL", "AAPL", Currency::USD, 100.0, "USD").with_quoted_spot(150.0);
 
         let curves = MarketContext::new();
         let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
@@ -527,7 +569,7 @@ mod tests {
 
     #[test]
     fn test_equity_no_cashflows() {
-        let equity = Equity::new("AAPL", "AAPL", Currency::USD, "USD");
+        let equity = Equity::new("AAPL", "AAPL", Currency::USD, 1.0, "USD");
         let curves = MarketContext::new();
         let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
 
@@ -539,9 +581,8 @@ mod tests {
 
     #[test]
     fn test_equity_metrics() {
-        let equity = Equity::new("AAPL", "AAPL", Currency::USD, "USD")
-            .with_quantity(50.0)
-            .with_quoted_spot(200.0);
+        let equity =
+            Equity::new("AAPL", "AAPL", Currency::USD, 50.0, "USD").with_quoted_spot(200.0);
 
         let curves = MarketContext::new();
         let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
@@ -579,7 +620,7 @@ mod lifecycle_tests {
     use time::Month;
 
     fn create_test_equity() -> Equity {
-        Equity::new("AAPL", "Apple Inc.", Currency::USD, "USD").with_quoted_spot(150.0)
+        Equity::new("AAPL", "Apple Inc.", Currency::USD, 1.0, "USD").with_quoted_spot(150.0)
     }
 
     fn create_test_market_context() -> MarketContext {
@@ -625,7 +666,8 @@ mod lifecycle_tests {
 
     #[test]
     fn test_equity_pricing_with_different_currencies() {
-        let eur_equity = Equity::new("SAP", "SAP SE", Currency::EUR, "EUR").with_quoted_spot(120.0);
+        let eur_equity =
+            Equity::new("SAP", "SAP SE", Currency::EUR, 1.0, "EUR").with_quoted_spot(120.0);
 
         let market = MarketContext::new(); // No discount curve for EUR
         let as_of =
@@ -649,7 +691,7 @@ mod lifecycle_tests {
             equity.value(&market, as_of).expect("quoted share").amount(),
             150.0
         );
-        let unquoted = Equity::new("AAPL", "Apple Inc.", Currency::USD, "USD");
+        let unquoted = Equity::new("AAPL", "Apple Inc.", Currency::USD, 1.0, "USD");
         let error = unquoted
             .value(&market, as_of)
             .expect_err("missing quote and price key");
@@ -663,8 +705,8 @@ mod lifecycle_tests {
     fn forward_price_per_share_skips_historical_dividends() {
         let as_of = create_date(2025, Month::March, 1).expect("valid date");
         let market = create_test_market_context();
-        let mut equity =
-            Equity::new("AAPL", "Apple Inc.", Currency::USD, "USD-OIS").with_quoted_spot(150.0);
+        let mut equity = Equity::new("AAPL", "Apple Inc.", Currency::USD, 1.0, "USD-OIS")
+            .with_quoted_spot(150.0);
         equity.discrete_dividends = vec![
             finstack_quant_core::market_data::dividends::DividendEvent::new(
                 "div-0",

@@ -144,7 +144,7 @@ impl Instrument for RegisteredProbe {
 fn native_portfolio_borrows_the_same_instrument_for_signed_lots_and_risk() {
     use finstack_quant_portfolio::valuation::value_portfolio;
     let probe = RegisteredProbe::shared(
-        Equity::new("B", "AAPL", Currency::USD, "USD").with_spot_id("AAPL"),
+        Equity::new("B", "AAPL", Currency::USD, 1.0, "USD").with_spot_id("AAPL"),
     );
     let mut builder = Portfolio::builder("PF")
         .base_currency(Currency::USD)
@@ -214,7 +214,7 @@ fn native_portfolio_borrows_the_same_instrument_for_signed_lots_and_risk() {
 #[test]
 fn standalone_pricing_borrows_for_pv_and_owns_one_copy_only_for_native_risk() {
     let probe = RegisteredProbe::shared(
-        Equity::new("B", "AAPL", Currency::USD, "USD").with_spot_id("AAPL"),
+        Equity::new("B", "AAPL", Currency::USD, 1.0, "USD").with_spot_id("AAPL"),
     );
     let borrowed: &dyn Instrument = probe.as_ref();
     let market = market_with_usd().insert_price(
@@ -231,7 +231,7 @@ fn standalone_pricing_borrows_for_pv_and_owns_one_copy_only_for_native_risk() {
     assert!(pv.explanation.is_some());
     assert_eq!(probe.counts.clones.load(Ordering::SeqCst), 0);
     let other = RegisteredProbe::shared(
-        Equity::new("B", "AAPL", Currency::USD, "USD").with_spot_id("AAPL"),
+        Equity::new("B", "AAPL", Currency::USD, 1.0, "USD").with_spot_id("AAPL"),
     );
     for owner in [None, Some(Arc::clone(&other) as Arc<dyn Instrument>)] {
         let mut options = options.clone();
@@ -379,7 +379,7 @@ fn best_effort_withholds_a_failed_batch_without_repricing_the_base() {
 #[test]
 fn canonical_base_failure_aborts_both_policies_with_or_without_risk() {
     let instrument = RegisteredProbe::shared(
-        Equity::new("VO", "UNKNOWN", Currency::USD, "USD").with_spot_id("UNPUBLISHED-SPOT"),
+        Equity::new("VO", "UNKNOWN", Currency::USD, 1.0, "USD").with_spot_id("UNPUBLISHED-SPOT"),
     );
     let position = Position::new(
         "P",
@@ -476,7 +476,7 @@ fn scenario_pnl_rejects_noncanonical_pv_fallback() {
         "E_SCENARIO_STRICT",
         "SCENARIO_STRICT",
         RegisteredProbe::shared(
-            Equity::new("SCENARIO_STRICT", "UNKNOWN", Currency::USD, "USD")
+            Equity::new("SCENARIO_STRICT", "UNKNOWN", Currency::USD, 1.0, "USD")
                 .with_spot_id("UNPUBLISHED-SPOT"),
         ),
         1.0,

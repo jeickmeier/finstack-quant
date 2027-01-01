@@ -192,9 +192,10 @@ fn exact_money_reduction_preserves_sub_ulp_cents_across_entities() {
             MarketScalar::price(Money::from_decimal_str("0.01", Currency::USD).expect("0.01 USD")),
         );
 
-    let big_long = Equity::new("EQ_BIG_LONG", "BIG", Currency::USD, "USD").with_spot_id("BIG");
-    let cent = Equity::new("EQ_CENT", "CENT", Currency::USD, "USD").with_spot_id("CENT");
-    let big_short = Equity::new("EQ_BIG_SHORT", "BIG", Currency::USD, "USD").with_spot_id("BIG");
+    let big_long = Equity::new("EQ_BIG_LONG", "BIG", Currency::USD, 1.0, "USD").with_spot_id("BIG");
+    let cent = Equity::new("EQ_CENT", "CENT", Currency::USD, 1.0, "USD").with_spot_id("CENT");
+    let big_short =
+        Equity::new("EQ_BIG_SHORT", "BIG", Currency::USD, 1.0, "USD").with_spot_id("BIG");
 
     let portfolio = Portfolio::builder("EXACT_REDUCTION")
         .base_currency(Currency::USD)

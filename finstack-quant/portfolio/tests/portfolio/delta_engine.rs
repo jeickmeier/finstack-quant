@@ -160,6 +160,7 @@ fn test_delta_based_engine_equity_spot_sensitivity() -> Result<()> {
         "spot-inst",
         "SPOT",
         Currency::USD,
+        1.0,
         "USD",
     )
     .with_spot_id("SPOT");

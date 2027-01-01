@@ -228,6 +228,7 @@ fn equity_never_prices_off_a_derived_or_global_spot_id() {
         "AAPL",
         "AAPL",
         finstack_quant_core::currency::Currency::USD,
+        1.0,
         "USD",
     );
     let err = equity

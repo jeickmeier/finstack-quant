@@ -20,13 +20,13 @@ impl MetricCalculator for PricePerShareCalculator {
     }
 }
 
-/// Computes the effective number of shares for an `Equity`.
+/// Computes the signed number of shares for an `Equity`.
 pub(crate) struct SharesCalculator;
 
 impl MetricCalculator for SharesCalculator {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let equity: &Equity = context.instrument_as()?;
-        Ok(equity.effective_quantity())
+        Ok(equity.quantity)
     }
 }
 
@@ -76,7 +76,7 @@ impl MetricCalculator for DeltaCalculator {
         let delta = if equity.quoted_spot.is_some() {
             0.0
         } else {
-            let shares = equity.effective_quantity();
+            let shares = equity.quantity;
             let fx_rate = if let Some(price) = context.curves.get_price(key)?.get_price()
                 && price.currency() != equity.currency
             {
@@ -151,7 +151,8 @@ mod tests {
             ])
             .build()
             .expect("discount curve");
-        let equity = Equity::new("EQ-AAPL", "AAPL", Currency::USD, "USD").with_quoted_spot(100.0);
+        let equity =
+            Equity::new("EQ-AAPL", "AAPL", Currency::USD, 1.0, "USD").with_quoted_spot(100.0);
         let market = MarketContext::new().insert(disc).expect("insert discount");
         (equity, market, as_of)
     }
@@ -224,9 +225,8 @@ mod tests {
             "ASML-EUR",
             MarketScalar::price(Money::new(100.0, Currency::EUR).expect("eur price")),
         );
-        let equity = Equity::new("EQ-ASML-USD", "ASML", Currency::USD, "USD")
-            .with_spot_id("ASML-EUR")
-            .with_quantity(10.0);
+        let equity =
+            Equity::new("EQ-ASML-USD", "ASML", Currency::USD, 10.0, "USD").with_spot_id("ASML-EUR");
         let base_value = equity.value(&market, as_of).expect("pv");
         assert!((base_value.amount() - 1_250.0).abs() < 1e-12);
         let mut ctx = MetricContext::new(

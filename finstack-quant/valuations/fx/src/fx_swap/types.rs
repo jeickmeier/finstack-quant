@@ -58,6 +58,18 @@ pub struct FxSwap {
     pub near_rate: f64,
     /// Booked far leg FX rate (quote per base, strictly positive finite).
     pub far_rate: f64,
+    /// Optional explicitly rounded booked quote-currency leg magnitude on the near leg
+    /// (positive, in `quote_currency`).
+    ///
+    /// When omitted, the near quote leg magnitude is materialized from `notional * near_rate`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub near_quote_amount: Option<Money>,
+    /// Optional explicitly rounded booked quote-currency leg magnitude on the far leg
+    /// (positive, in `quote_currency`).
+    ///
+    /// When omitted, the far quote leg magnitude is materialized from `notional * far_rate`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub far_quote_amount: Option<Money>,
     /// Explicit settlement disposition on or after `near_date`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub near_payment_status:
@@ -180,6 +192,24 @@ impl FxSwap {
                 rate,
                 &format!("FxSwap {name}"),
             )?;
+        }
+        for (name, quote_amt) in [
+            ("near_quote_amount", self.near_quote_amount),
+            ("far_quote_amount", self.far_quote_amount),
+        ] {
+            if let Some(q) = quote_amt {
+                if q.currency() != self.quote_currency {
+                    return Err(finstack_quant_core::Error::CurrencyMismatch {
+                        expected: self.quote_currency,
+                        actual: q.currency(),
+                    });
+                }
+                finstack_quant_core::validation::validate_money_gt(
+                    q,
+                    0.into(),
+                    &format!("FxSwap {name}"),
+                )?;
+            }
         }
         Ok(())
     }
@@ -433,29 +463,36 @@ impl finstack_quant_cashflows::CashflowScheduleSource for FxSwap {
         }
 
         let sign = self.position.sign();
-        let base_amount = sign * self.notional.amount();
-        let near_quote = sign * self.notional.amount() * self.near_rate;
-        let far_quote = sign * self.notional.amount() * self.far_rate;
+        let base_near = if sign >= 0.0 {
+            self.notional
+        } else {
+            self.notional.checked_neg()
+        };
+        let base_far = base_near.checked_neg();
+        let quote_near = match self.near_quote_amount {
+            Some(q) if sign >= 0.0 => q.checked_neg(),
+            Some(q) => q,
+            None => Money::from_model_value(
+                -sign * self.notional.amount() * self.near_rate,
+                self.quote_currency,
+            )?,
+        };
+        let quote_far = match self.far_quote_amount {
+            Some(q) if sign >= 0.0 => q,
+            Some(q) => q.checked_neg(),
+            None => Money::from_model_value(
+                sign * self.notional.amount() * self.far_rate,
+                self.quote_currency,
+            )?,
+        };
         let mut flows = Vec::with_capacity(4);
         if include_near {
-            flows.push(Self::exchange_flow(
-                self.near_date,
-                Money::from_model_value(base_amount, self.base_currency)?,
-            )?);
-            flows.push(Self::exchange_flow(
-                self.near_date,
-                Money::from_model_value(-near_quote, self.quote_currency)?,
-            )?);
+            flows.push(Self::exchange_flow(self.near_date, base_near)?);
+            flows.push(Self::exchange_flow(self.near_date, quote_near)?);
         }
         if include_far {
-            flows.push(Self::exchange_flow(
-                self.far_date,
-                Money::from_model_value(-base_amount, self.base_currency)?,
-            )?);
-            flows.push(Self::exchange_flow(
-                self.far_date,
-                Money::from_model_value(far_quote, self.quote_currency)?,
-            )?);
+            flows.push(Self::exchange_flow(self.far_date, base_far)?);
+            flows.push(Self::exchange_flow(self.far_date, quote_far)?);
         }
 
         CashFlowSchedule::from_flows(
@@ -785,6 +822,172 @@ mod tests {
         assert!(
             (fx01 - 4.848_979_591_837).abs() < 1e-8,
             "expected FX01 4.848979591837, got {fx01}"
+        );
+    }
+
+    #[test]
+    fn booked_quote_amounts_take_precedence_in_pricing_cashflows_and_validation() {
+        use finstack_quant_core::dates::DayCount;
+
+        let as_of = date(2025, Month::January, 1);
+        let near = date(2025, Month::January, 3);
+        let far = date(2025, Month::July, 3);
+        let t_near = DayCount::Act365F
+            .year_fraction(as_of, near, Default::default())
+            .expect("t_near");
+        let t_far = DayCount::Act365F
+            .year_fraction(as_of, far, Default::default())
+            .expect("t_far");
+        let usd = DiscountCurve::builder("USD-OIS")
+            .base_date(as_of)
+            .day_count(DayCount::Act365F)
+            .knots([(0.0, 1.0), (t_near, 0.998), (t_far, 0.960)])
+            .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .expect("usd");
+        let eur = DiscountCurve::builder("EUR-OIS")
+            .base_date(as_of)
+            .day_count(DayCount::Act365F)
+            .knots([(0.0, 1.0), (t_near, 0.999), (t_far, 0.980)])
+            .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .expect("eur");
+        let provider = Arc::new(SimpleFxProvider::new());
+        provider
+            .set_quotes(&[(Currency::EUR, Currency::USD, 1.11)])
+            .expect("fx");
+        let market = MarketContext::new()
+            .insert(usd)
+            .expect("usd")
+            .insert(eur)
+            .expect("eur")
+            .insert_fx(FxMatrix::new(provider, None));
+
+        // 1_000_000 * 1.1012345 = 1_101_234.50 vs booked 1_101_235.00 USD;
+        // 1_000_000 * 1.1234567 = 1_123_456.70 vs booked 1_123_457.00 USD.
+        let near_booked =
+            Money::from_decimal_str("1101235.00", Currency::USD).expect("near booked");
+        let far_booked = Money::from_decimal_str("1123457.00", Currency::USD).expect("far booked");
+        let rate_only = FxSwap::builder()
+            .id(InstrumentId::new("SWAP-RATE-ONLY"))
+            .base_currency(Currency::EUR)
+            .quote_currency(Currency::USD)
+            .near_date(near)
+            .far_date(far)
+            .notional(Money::from((1_000_000_i64, Currency::EUR)))
+            .domestic_discount_curve_id(CurveId::new("USD-OIS"))
+            .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
+            .near_rate(1.101_234_5)
+            .far_rate(1.123_456_7)
+            .build()
+            .expect("rate_only");
+        let booked = FxSwap::builder()
+            .id(InstrumentId::new("SWAP-BOOKED"))
+            .base_currency(Currency::EUR)
+            .quote_currency(Currency::USD)
+            .near_date(near)
+            .far_date(far)
+            .notional(Money::from((1_000_000_i64, Currency::EUR)))
+            .domestic_discount_curve_id(CurveId::new("USD-OIS"))
+            .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
+            .near_rate(1.101_234_5)
+            .far_rate(1.123_456_7)
+            .near_quote_amount(near_booked)
+            .far_quote_amount(far_booked)
+            .build()
+            .expect("booked");
+
+        // Offline 60-digit Decimal references:
+        // rate-only PV = 1e6*1.11*(0.999-0.980) - 1_101_234.50*0.998 + 1_123_456.70*0.960 = 576.401
+        // booked PV    = 1e6*1.11*(0.999-0.980) - 1_101_235.00*0.998 + 1_123_457.00*0.960 = 576.19
+        let pv_rate = rate_only.value_raw(&market, as_of).expect("pv_rate");
+        let pv_booked = booked.value_raw(&market, as_of).expect("pv_booked");
+        assert!(
+            (pv_rate - 576.401).abs() < 1e-9,
+            "rate PV mismatch: {pv_rate}"
+        );
+        assert!(
+            (pv_booked - 576.19).abs() < 1e-9,
+            "booked PV mismatch: {pv_booked}"
+        );
+        assert!(
+            ((pv_booked - pv_rate) - (-0.211)).abs() < 1e-9,
+            "rounding diff mismatch: {}",
+            pv_booked - pv_rate
+        );
+
+        // Cashflow schedule preserves exact booked Decimal Money on both legs.
+        let flows = booked
+            .get_settlements(&market, as_of, as_of, true)
+            .expect("flows");
+        assert_eq!(flows.len(), 4);
+        assert!(
+            flows
+                .iter()
+                .any(|(d, m)| *d == near && *m == near_booked.checked_neg())
+        );
+        assert!(flows.iter().any(|(d, m)| *d == far && *m == far_booked));
+
+        // Short position negates PV and reverses exact booked quote legs.
+        let mut booked_short = booked;
+        booked_short.position = finstack_quant_valuations_core::instruments::Position::Short;
+        let pv_short = booked_short.value_raw(&market, as_of).expect("pv_short");
+        assert!(
+            (pv_short - (-576.19)).abs() < 1e-9,
+            "short booked PV mismatch: {pv_short}"
+        );
+        let short_flows = booked_short
+            .get_settlements(&market, as_of, as_of, true)
+            .expect("short flows");
+        assert!(
+            short_flows
+                .iter()
+                .any(|(d, m)| *d == near && *m == near_booked)
+        );
+        assert!(
+            short_flows
+                .iter()
+                .any(|(d, m)| *d == far && *m == far_booked.checked_neg())
+        );
+
+        // Validation rejects wrong currency and non-positive booked quote amounts.
+        let bad_near_currency = FxSwap::builder()
+            .id(InstrumentId::new("SWAP-BAD-NEAR-CCY"))
+            .base_currency(Currency::EUR)
+            .quote_currency(Currency::USD)
+            .near_date(near)
+            .far_date(far)
+            .notional(Money::from((1_000_000_i64, Currency::EUR)))
+            .domestic_discount_curve_id(CurveId::new("USD-OIS"))
+            .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
+            .near_rate(1.10)
+            .far_rate(1.12)
+            .near_quote_amount(Money::from((1_100_000_i64, Currency::EUR)))
+            .build();
+        assert!(matches!(
+            bad_near_currency,
+            Err(finstack_quant_core::Error::CurrencyMismatch { .. })
+        ));
+
+        let bad_far_amt = FxSwap::builder()
+            .id(InstrumentId::new("SWAP-BAD-FAR-AMT"))
+            .base_currency(Currency::EUR)
+            .quote_currency(Currency::USD)
+            .near_date(near)
+            .far_date(far)
+            .notional(Money::from((1_000_000_i64, Currency::EUR)))
+            .domestic_discount_curve_id(CurveId::new("USD-OIS"))
+            .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
+            .near_rate(1.10)
+            .far_rate(1.12)
+            .far_quote_amount(Money::from((0_i64, Currency::USD)))
+            .build()
+            .expect_err("zero far_quote_amount must fail");
+        assert!(
+            bad_far_amt.to_string().contains("far_quote_amount"),
+            "{bad_far_amt}"
         );
     }
 }

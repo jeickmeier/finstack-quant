@@ -2510,7 +2510,7 @@ fn equity_factor_stress_rejects_full_downward_move() {
 
     let as_of = date!(2024 - 01 - 01);
     let market = MarketContext::new().insert_price("SPX", MarketScalar::unitless(100.0).unwrap());
-    let spx = Equity::new("SPX", "SPX", Currency::USD, "USD").with_spot_id("SPX");
+    let spx = Equity::new("SPX", "SPX", Currency::USD, 1.0, "USD").with_spot_id("SPX");
     let portfolio = Portfolio::builder("eq-stress")
         .base_currency(Currency::USD)
         .as_of(as_of)

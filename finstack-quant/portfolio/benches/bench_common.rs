@@ -759,7 +759,7 @@ fn institutional_portfolio(
     // 4. Equities
     for i in 0..positions_per_common {
         let equity_id = format!("EQUITY_{}", i);
-        let equity = Equity::new(equity_id.clone(), "AAPL", Currency::USD, "USD-OIS")
+        let equity = Equity::new(equity_id.clone(), "AAPL", Currency::USD, 1.0, "USD-OIS")
             .with_spot_id("AAPL")
             .with_div_yield_id("AAPL-DIVYIELD");
         let entity_id = format!("FUND_{}", (i % 5) + 1);

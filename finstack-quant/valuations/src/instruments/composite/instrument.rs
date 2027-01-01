@@ -353,6 +353,7 @@ impl CompositeInstrument {
             "COMPOSITE-LONG",
             "LONG",
             Currency::USD,
+            1.0,
             "USD",
         )
         .with_quantity(1.0)
@@ -361,6 +362,7 @@ impl CompositeInstrument {
             "COMPOSITE-SHORT",
             "SHORT",
             Currency::USD,
+            1.0,
             "USD",
         )
         .with_quantity(1.0)
@@ -1793,10 +1795,15 @@ mod tests {
         composite.state.resolved_legs.swap(0, 1);
         assert_current_definition(&composite, 110.0);
 
-        let added_equity =
-            crate::instruments::equity::spot::Equity::new("THIRD", "THIRD", Currency::USD, "USD")
-                .with_quantity(1.0)
-                .with_quoted_spot(25.0);
+        let added_equity = crate::instruments::equity::spot::Equity::new(
+            "THIRD",
+            "THIRD",
+            Currency::USD,
+            1.0,
+            "USD",
+        )
+        .with_quantity(1.0)
+        .with_quoted_spot(25.0);
         composite.spec.legs.push(CompositeLegSpec::new(
             "THIRD",
             InstrumentJson::Equity(added_equity),

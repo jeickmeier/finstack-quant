@@ -819,7 +819,8 @@ fn factor_quantity_delta_is_not_fx_converted() {
     use finstack_quant_valuations::instruments::equity::spot::Equity;
 
     let as_of = base_date();
-    let equity = Equity::new("EQ-AAPL", "AAPL", Currency::USD, "USD").with_spot_id("AAPL-SPOT");
+    let equity =
+        Equity::new("EQ-AAPL", "AAPL", Currency::USD, 1.0, "USD").with_spot_id("AAPL-SPOT");
     let position = Position::new(
         "POS_AAPL",
         "E1",
@@ -1263,10 +1264,10 @@ fn direct_and_wrapped_eur_shares_are_quantities_in_usd_book() {
     use finstack_quant_valuations::instruments::equity::spot::Equity;
     use finstack_quant_valuations::instruments::json_loader::InstrumentJson;
 
-    let eur = Equity::new("EUR-LEG", "EUR-LEG", Currency::EUR, "EUR")
+    let eur = Equity::new("EUR-LEG", "EUR-LEG", Currency::EUR, 1.0, "EUR")
         .with_quantity(1.0)
         .with_spot_id("EUR-LEG-SPOT");
-    let usd = Equity::new("USD-LEG", "USD-LEG", Currency::USD, "USD")
+    let usd = Equity::new("USD-LEG", "USD-LEG", Currency::USD, 1.0, "USD")
         .with_quantity(1.0)
         .with_spot_id("USD-LEG-SPOT");
     let wrapped = CompositeSpec::new(

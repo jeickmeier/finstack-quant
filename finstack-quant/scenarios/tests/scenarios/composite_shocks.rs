@@ -100,6 +100,7 @@ fn descendant_shocks_refresh_warmed_nested_composite_values() {
                         "PARENT-SPOT",
                         "PARENT-SPOT",
                         Currency::USD,
+                        1.0,
                         "USD",
                     )
                     .with_quantity(1.0)

@@ -575,6 +575,7 @@ mod replay_tests {
                     "REPLAY_PROBE",
                     "SPOT",
                     Currency::USD,
+                    1.0,
                     "USD",
                 )
                 .with_spot_id("SPOT"),

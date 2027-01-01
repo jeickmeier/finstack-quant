@@ -17,7 +17,7 @@ fn build_flat_curve(rate: f64, base_date: Date, curve_id: &str) -> DiscountCurve
 
 #[test]
 fn test_equity_pricer_with_quoted_spot() {
-    let equity = Equity::new("AAPL", "AAPL", Currency::USD, "USD")
+    let equity = Equity::new("AAPL", "AAPL", Currency::USD, 1.0, "USD")
         .with_quantity(100.0)
         .with_quoted_spot(150.0);
 
@@ -37,7 +37,7 @@ fn test_equity_pricer_with_quoted_spot() {
 
 #[test]
 fn test_equity_pricer_from_market_data() {
-    let equity = Equity::new("AAPL", "AAPL", Currency::USD, "USD")
+    let equity = Equity::new("AAPL", "AAPL", Currency::USD, 1.0, "USD")
         .with_quantity(50.0)
         .with_spot_id("AAPL");
 
@@ -58,7 +58,7 @@ fn test_equity_pricer_from_market_data() {
 
 #[test]
 fn test_equity_pricer_with_custom_price_id() {
-    let equity = Equity::new("EQUITY1", "AAPL", Currency::USD, "USD")
+    let equity = Equity::new("EQUITY1", "AAPL", Currency::USD, 1.0, "USD")
         .with_quantity(25.0)
         .with_spot_id("CUSTOM_PRICE_ID");
 
@@ -79,7 +79,7 @@ fn test_equity_pricer_with_custom_price_id() {
 #[test]
 fn test_equity_dividend_yield_from_market() {
     let equity =
-        Equity::new("AAPL", "AAPL", Currency::USD, "USD").with_div_yield_id("AAPL-DIVYIELD");
+        Equity::new("AAPL", "AAPL", Currency::USD, 1.0, "USD").with_div_yield_id("AAPL-DIVYIELD");
     let market = MarketContext::new().insert_price(
         "AAPL-DIVYIELD",
         MarketScalar::unitless(0.025).expect("valid scalar"),
@@ -91,8 +91,8 @@ fn test_equity_dividend_yield_from_market() {
 
 #[test]
 fn test_equity_dividend_yield_with_custom_id() {
-    let equity =
-        Equity::new("EQUITY1", "AAPL", Currency::USD, "USD").with_div_yield_id("CUSTOM_DIV_YIELD");
+    let equity = Equity::new("EQUITY1", "AAPL", Currency::USD, 1.0, "USD")
+        .with_div_yield_id("CUSTOM_DIV_YIELD");
 
     let market = MarketContext::new().insert_price(
         "CUSTOM_DIV_YIELD",
@@ -105,7 +105,7 @@ fn test_equity_dividend_yield_with_custom_id() {
 
 #[test]
 fn test_equity_forward_price() {
-    let equity = Equity::new("AAPL", "AAPL", Currency::USD, "USD")
+    let equity = Equity::new("AAPL", "AAPL", Currency::USD, 1.0, "USD")
         .with_quoted_spot(100.0)
         .with_div_yield_id("AAPL-DIVYIELD");
 
@@ -144,7 +144,7 @@ fn test_simple_equity_pricer_key() {
 
 #[test]
 fn test_simple_equity_pricer_price_dyn() {
-    let equity = Equity::new("AAPL", "AAPL", Currency::USD, "USD")
+    let equity = Equity::new("AAPL", "AAPL", Currency::USD, 1.0, "USD")
         .with_quantity(100.0)
         .with_quoted_spot(150.0);
 
@@ -187,7 +187,7 @@ fn test_simple_equity_pricer_type_mismatch() {
 
 #[test]
 fn test_equity_pricer_zero_shares() {
-    let equity = Equity::new("AAPL", "AAPL", Currency::USD, "USD")
+    let equity = Equity::new("AAPL", "AAPL", Currency::USD, 1.0, "USD")
         .with_quantity(0.0)
         .with_quoted_spot(150.0);
 
@@ -201,7 +201,7 @@ fn test_equity_pricer_zero_shares() {
 #[test]
 fn test_equity_pricer_negative_shares() {
     // Short position
-    let equity = Equity::new("AAPL", "AAPL", Currency::USD, "USD")
+    let equity = Equity::new("AAPL", "AAPL", Currency::USD, 1.0, "USD")
         .with_quantity(-10.0)
         .with_quoted_spot(150.0);
 
@@ -215,7 +215,7 @@ fn test_equity_pricer_negative_shares() {
 #[test]
 fn test_equity_pricer_different_currencies() {
     // EUR equity
-    let equity = Equity::new("SAP", "SAP", Currency::EUR, "EUR")
+    let equity = Equity::new("SAP", "SAP", Currency::EUR, 1.0, "EUR")
         .with_quantity(20.0)
         .with_quoted_spot(120.0);
 
@@ -229,7 +229,7 @@ fn test_equity_pricer_different_currencies() {
 
 #[test]
 fn test_equity_forward_price_zero_rates() {
-    let equity = Equity::new("AAPL", "AAPL", Currency::USD, "USD").with_quoted_spot(100.0);
+    let equity = Equity::new("AAPL", "AAPL", Currency::USD, 1.0, "USD").with_quoted_spot(100.0);
 
     let base_date = Date::from_calendar_date(2024, time::Month::January, 1).unwrap();
     let curve = build_flat_curve(0.0, base_date, "USD");
@@ -250,7 +250,7 @@ fn test_equity_forward_price_zero_rates() {
 
 #[test]
 fn test_equity_forward_price_high_dividend() {
-    let equity = Equity::new("AAPL", "AAPL", Currency::USD, "USD")
+    let equity = Equity::new("AAPL", "AAPL", Currency::USD, 1.0, "USD")
         .with_quoted_spot(100.0)
         .with_div_yield_id("AAPL-DIVYIELD");
 
@@ -283,7 +283,7 @@ fn test_equity_forward_price_high_dividend() {
 #[test]
 fn test_equity_forward_price_with_discrete_dividend() {
     let base_date = Date::from_calendar_date(2024, time::Month::January, 1).unwrap();
-    let mut equity = Equity::new("AAPL", "AAPL", Currency::USD, "USD").with_quoted_spot(100.0);
+    let mut equity = Equity::new("AAPL", "AAPL", Currency::USD, 1.0, "USD").with_quoted_spot(100.0);
     equity.discrete_dividends = vec![
         finstack_quant_core::market_data::dividends::DividendEvent::new(
             "div-0",

@@ -552,7 +552,7 @@ fn composite_reuses_leaf_results_only_within_one_request() {
     assert_eq!(detail.leg_results[1].reporting_value.amount(), -90.0);
     assert_eq!(detail.leg_results[0].native_value.amount(), 100.0);
     *composite.spec.legs[0].instrument = InstrumentJson::Equity(
-        Equity::new("COMPOSITE-LONG", "LONG", Currency::USD, "USD")
+        Equity::new("COMPOSITE-LONG", "LONG", Currency::USD, 1.0, "USD")
             .with_quantity(1.0)
             .with_quoted_spot(120.0),
     );

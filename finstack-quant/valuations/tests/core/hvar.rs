@@ -179,7 +179,7 @@ fn hvar_requires_explicit_var_config() -> Result<()> {
 #[test]
 fn hvar_and_es_match_independent_reference_without_leaking_unrequested_metrics() -> Result<()> {
     let as_of = sample_as_of();
-    let mut equity = Equity::new("EQ", "EQ", Currency::USD, "USD-OIS")
+    let mut equity = Equity::new("EQ", "EQ", Currency::USD, 1.0, "USD-OIS")
         .with_quantity(10.0)
         .with_spot_id("EQ-SPOT");
     equity.metric_pricing_overrides.var_config =
@@ -243,7 +243,7 @@ fn request_config_confidence_applies_to_both_metrics_in_either_order() -> Result
     //   R-7 rank = 3 * 0.25 = 0.75 -> VaR = -400 + 0.75 * 100 = -325.0
     //   Empirical ES = -400.0
     let as_of = sample_as_of();
-    let mut equity = Equity::new("EQ-75", "EQ-75", Currency::USD, "USD-OIS")
+    let mut equity = Equity::new("EQ-75", "EQ-75", Currency::USD, 1.0, "USD-OIS")
         .with_quantity(10.0)
         .with_spot_id("EQ-SPOT");
     equity.metric_pricing_overrides.var_config =

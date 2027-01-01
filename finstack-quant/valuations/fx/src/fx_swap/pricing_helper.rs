@@ -33,6 +33,10 @@ pub(crate) struct FxSwapPricingContext {
     pub(crate) include_far: bool,
     /// Signed base notional (`position.sign() * notional`)
     pub(crate) signed_notional: f64,
+    /// Signed booked quote-currency leg magnitude on the near leg
+    pub(crate) signed_near_quote: f64,
+    /// Signed booked quote-currency leg magnitude on the far leg
+    pub(crate) signed_far_quote: f64,
 }
 
 impl FxSwapPricingContext {
@@ -98,7 +102,18 @@ impl FxSwapPricingContext {
             as_of,
         )?;
 
-        let signed_notional = swap.position.sign() * swap.notional.amount();
+        let sign = swap.position.sign();
+        let signed_notional = sign * swap.notional.amount();
+        let signed_near_quote = sign
+            * match swap.near_quote_amount {
+                Some(q) => q.amount(),
+                None => swap.notional.amount() * swap.near_rate,
+            };
+        let signed_far_quote = sign
+            * match swap.far_quote_amount {
+                Some(q) => q.amount(),
+                None => swap.notional.amount() * swap.far_rate,
+            };
 
         Ok(Self {
             df_dom_near,
@@ -111,6 +126,8 @@ impl FxSwapPricingContext {
             include_near,
             include_far,
             signed_notional,
+            signed_near_quote,
+            signed_far_quote,
         })
     }
 
@@ -131,10 +148,10 @@ impl FxSwapPricingContext {
         let pv_foreign_dom = self.pv_foreign_leg_base() * self.model_spot;
         let mut pv_dom_leg = 0.0;
         if self.include_near {
-            pv_dom_leg -= self.signed_notional * self.contract_near_rate * self.df_dom_near;
+            pv_dom_leg -= self.signed_near_quote * self.df_dom_near;
         }
         if self.include_far {
-            pv_dom_leg += self.signed_notional * self.contract_far_rate * self.df_dom_far;
+            pv_dom_leg += self.signed_far_quote * self.df_dom_far;
         }
         pv_foreign_dom + pv_dom_leg
     }

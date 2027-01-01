@@ -27,7 +27,7 @@ fn equity_leg(id: &str, shares: f64, price: f64, score: f64) -> CompositeLegSpec
     CompositeLegSpec::new(
         id,
         InstrumentJson::Equity(
-            crate::instruments::equity::spot::Equity::new(id, id, Currency::USD, "USD")
+            crate::instruments::equity::spot::Equity::new(id, id, Currency::USD, 1.0, "USD")
                 .with_quantity(shares)
                 .with_quoted_spot(price),
         ),
@@ -674,6 +674,7 @@ fn cross_currency_values_and_dependencies_use_reporting_fx() -> Result<()> {
                         "EUR-LEG",
                         "EUR-LEG",
                         Currency::EUR,
+                        1.0,
                         "EUR",
                     )
                     .with_quantity(1.0)
@@ -760,7 +761,7 @@ fn neutral_scores_split_butterfly_wings() -> Result<()> {
         CompositeLegSpec::new(
             "A",
             InstrumentJson::Equity(
-                crate::instruments::equity::spot::Equity::new("A", "A", Currency::USD, "USD")
+                crate::instruments::equity::spot::Equity::new("A", "A", Currency::USD, 1.0, "USD")
                     .with_quantity(1.0)
                     .with_quoted_spot(1.0),
             ),
@@ -769,7 +770,7 @@ fn neutral_scores_split_butterfly_wings() -> Result<()> {
         CompositeLegSpec::new(
             "B",
             InstrumentJson::Equity(
-                crate::instruments::equity::spot::Equity::new("B", "B", Currency::USD, "USD")
+                crate::instruments::equity::spot::Equity::new("B", "B", Currency::USD, 1.0, "USD")
                     .with_quantity(1.0)
                     .with_quoted_spot(1.0),
             ),
@@ -778,7 +779,7 @@ fn neutral_scores_split_butterfly_wings() -> Result<()> {
         CompositeLegSpec::new(
             "C",
             InstrumentJson::Equity(
-                crate::instruments::equity::spot::Equity::new("C", "C", Currency::USD, "USD")
+                crate::instruments::equity::spot::Equity::new("C", "C", Currency::USD, 1.0, "USD")
                     .with_quantity(1.0)
                     .with_quoted_spot(1.0),
             ),
@@ -837,18 +838,30 @@ fn delta_neutral_weighting_uses_unit_metrics_and_anchor_scale() -> Result<()> {
             CompositeLegSpec::new(
                 "A",
                 InstrumentJson::Equity(
-                    crate::instruments::equity::spot::Equity::new("A", "A", Currency::USD, "USD")
-                        .with_quantity(2.0)
-                        .with_spot_id("A-SPOT"),
+                    crate::instruments::equity::spot::Equity::new(
+                        "A",
+                        "A",
+                        Currency::USD,
+                        1.0,
+                        "USD",
+                    )
+                    .with_quantity(2.0)
+                    .with_spot_id("A-SPOT"),
                 ),
                 1.0,
             ),
             CompositeLegSpec::new(
                 "B",
                 InstrumentJson::Equity(
-                    crate::instruments::equity::spot::Equity::new("B", "B", Currency::USD, "USD")
-                        .with_quantity(4.0)
-                        .with_spot_id("B-SPOT"),
+                    crate::instruments::equity::spot::Equity::new(
+                        "B",
+                        "B",
+                        Currency::USD,
+                        1.0,
+                        "USD",
+                    )
+                    .with_quantity(4.0)
+                    .with_spot_id("B-SPOT"),
                 ),
                 -1.0,
             ),
@@ -876,7 +889,7 @@ fn volatility_weighting_uses_one_unit_total_pnl() -> Result<()> {
         CompositeLegSpec::new(
             "A",
             InstrumentJson::Equity(
-                crate::instruments::equity::spot::Equity::new("A", "A", Currency::USD, "USD")
+                crate::instruments::equity::spot::Equity::new("A", "A", Currency::USD, 1.0, "USD")
                     .with_spot_id("A"),
             ),
             1.0,
@@ -884,7 +897,7 @@ fn volatility_weighting_uses_one_unit_total_pnl() -> Result<()> {
         CompositeLegSpec::new(
             "B",
             InstrumentJson::Equity(
-                crate::instruments::equity::spot::Equity::new("B", "B", Currency::USD, "USD")
+                crate::instruments::equity::spot::Equity::new("B", "B", Currency::USD, 1.0, "USD")
                     .with_spot_id("B"),
             ),
             -1.0,
@@ -906,7 +919,8 @@ fn volatility_weighting_uses_one_unit_total_pnl() -> Result<()> {
             let market = MarketContext::new()
                 .insert_price("A", MarketScalar::unitless(a).expect("valid scalar"))
                 .insert_price("B", MarketScalar::unitless(b).expect("valid scalar"));
-            CompositeMarketObservation::new(date, &market)
+            Ok(CompositeMarketObservation::new(date, &market)?
+                .with_confirmed_zero_cashflows_for(["A", "B"]))
         })
         .collect::<Result<Vec<_>>>()?;
     let market = observations
@@ -1398,8 +1412,14 @@ fn joint_history_reprices_the_hedge_before_measuring_tail_losses() -> Result<()>
             CompositeLegSpec::new(
                 id,
                 InstrumentJson::Equity(
-                    crate::instruments::equity::spot::Equity::new(id, id, Currency::USD, "USD")
-                        .with_spot_id(id),
+                    crate::instruments::equity::spot::Equity::new(
+                        id,
+                        id,
+                        Currency::USD,
+                        1.0,
+                        "USD",
+                    )
+                    .with_spot_id(id),
                 ),
                 weight,
             )
@@ -1659,7 +1679,9 @@ fn price_history(prices: &[f64]) -> Vec<CompositeMarketObservation> {
             let market = MarketContext::new()
                 .insert_price("A", MarketScalar::unitless(*price).expect("valid scalar"))
                 .insert_price("B", MarketScalar::unitless(*price).expect("valid scalar"));
-            CompositeMarketObservation::new(date, &market).expect("coherent market snapshot")
+            CompositeMarketObservation::new(date, &market)
+                .expect("coherent market snapshot")
+                .with_confirmed_zero_cashflows_for(["A", "B"])
         })
         .collect()
 }
@@ -1673,7 +1695,7 @@ fn user_defined_volatility_column_uses_annualization_factor() -> Result<()> {
         CompositeLegSpec::new(
             "A",
             InstrumentJson::Equity(
-                crate::instruments::equity::spot::Equity::new("A", "A", Currency::USD, "USD")
+                crate::instruments::equity::spot::Equity::new("A", "A", Currency::USD, 1.0, "USD")
                     .with_spot_id("A"),
             ),
             1.0,
@@ -1681,7 +1703,7 @@ fn user_defined_volatility_column_uses_annualization_factor() -> Result<()> {
         CompositeLegSpec::new(
             "B",
             InstrumentJson::Equity(
-                crate::instruments::equity::spot::Equity::new("B", "B", Currency::USD, "USD")
+                crate::instruments::equity::spot::Equity::new("B", "B", Currency::USD, 1.0, "USD")
                     .with_spot_id("B"),
             ),
             -1.0,

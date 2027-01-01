@@ -872,7 +872,7 @@ mod tests {
         // ACT/365F at days 0, 90 and 181.
         let times = vec![0., 0.2465753424657534, 0.4958904109589041];
         let equity =
-            Equity::new("equity", "STOCK", Currency::USD, "USD").with_spot_id("STOCK-SPOT");
+            Equity::new("equity", "STOCK", Currency::USD, 1.0, "USD").with_spot_id("STOCK-SPOT");
         let position = Position::new(
             "short-stock",
             "entity",
@@ -967,7 +967,7 @@ mod tests {
             .expect("dated EUR/USD fixing");
         }
         let equity =
-            Equity::new("eur-equity", "STOCK", Currency::EUR, "EUR").with_spot_id("EURO-SPOT");
+            Equity::new("eur-equity", "STOCK", Currency::EUR, 1.0, "EUR").with_spot_id("EURO-SPOT");
         let market = MarketContext::new()
             .insert_price(
                 "EURO-SPOT",
@@ -1446,7 +1446,7 @@ mod tests {
 
         // 1. Non-mutating portfolio (Equity + Bond): exercises zero-clone Cow::Borrowed across 300 paths.
         let equity =
-            Equity::new("spx-eq", "SPX", Currency::USD, "USD-OIS").with_spot_id("SPX-SPOT");
+            Equity::new("spx-eq", "SPX", Currency::USD, 1.0, "USD-OIS").with_spot_id("SPX-SPOT");
         let bond = Bond::zero_coupon(
             "zc-bond",
             Money::from((1_000_i64, Currency::USD)),
@@ -1557,7 +1557,7 @@ mod tests {
         let as_of = date!(2025 - 01 - 02);
         let dates = vec![as_of, date!(2025 - 01 - 12), date!(2025 - 07 - 02)];
         let equity =
-            Equity::new("equity", "STOCK", Currency::USD, "USD").with_spot_id("STOCK-SPOT");
+            Equity::new("equity", "STOCK", Currency::USD, 1.0, "USD").with_spot_id("STOCK-SPOT");
         let market = MarketContext::new().insert_price(
             "STOCK-SPOT",
             MarketScalar::price(Money::new(1_000.0, Currency::USD).expect("spot")),

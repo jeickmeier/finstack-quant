@@ -693,8 +693,8 @@ mod tests {
         use time::macros::date;
 
         let as_of = date!(2024 - 01 - 01);
-        let eq_a = Equity::new("EQ_A", "EQ_A", Currency::USD, "USD").with_quoted_spot(100.0);
-        let eq_c = Equity::new("EQ_C", "EQ_C", Currency::USD, "USD").with_quoted_spot(50.0);
+        let eq_a = Equity::new("EQ_A", "EQ_A", Currency::USD, 1.0, "USD").with_quoted_spot(100.0);
+        let eq_c = Equity::new("EQ_C", "EQ_C", Currency::USD, 1.0, "USD").with_quoted_spot(50.0);
         let mut pos_a = Position::new(
             "POS_A",
             "ENT_A",
@@ -827,7 +827,7 @@ mod tests {
                 id,
                 "ENT_A",
                 id,
-                Arc::new(Equity::new(id, id, Currency::USD, "USD").with_quoted_spot(100.0)),
+                Arc::new(Equity::new(id, id, Currency::USD, 1.0, "USD").with_quoted_spot(100.0)),
                 1.0,
                 PositionUnit::Units,
             )

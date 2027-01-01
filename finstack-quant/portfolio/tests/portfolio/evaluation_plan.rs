@@ -187,6 +187,7 @@ fn build_probed_portfolio(
                     instrument_id.as_str(),
                     "UNKNOWN",
                     Currency::USD,
+                    1.0,
                     "USD",
                 )
                 .with_spot_id("MISSING"),

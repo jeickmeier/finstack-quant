@@ -109,7 +109,7 @@ pub use instrument::CompositeInstrument;
 pub use reporting::{CompositeRebalanceResult, CompositeTrade};
 pub use spec::CompositeSpec;
 pub use spec_support::{
-    CompositeLegSpec, CompositeMarketObservation, CompositeState, MAX_COMPOSITE_DEPTH,
-    MAX_COMPOSITE_LEGS, RebalanceRule, WeightingMethod,
+    CompositeLegSpec, CompositeMarketObservation, CompositeSettledCashflow, CompositeState,
+    MAX_COMPOSITE_DEPTH, MAX_COMPOSITE_LEGS, RebalanceRule, WeightingMethod,
 };
-pub(crate) use spec_support::{cashflows_between, validate_history};
+pub(crate) use spec_support::{IntervalCashflowContext, cashflows_between, validate_history};

@@ -33,7 +33,7 @@ fn usd_ois_market(as_of: finstack_quant_core::dates::Date) -> Result<MarketConte
 }
 
 fn position(id: &str, spot_id: &str, currency: Currency) -> Equity {
-    Equity::new(id, id, currency, currency.to_string()).with_spot_id(spot_id)
+    Equity::new(id, id, currency, 1.0, currency.to_string()).with_spot_id(spot_id)
 }
 
 #[test]

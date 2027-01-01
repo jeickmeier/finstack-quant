@@ -1,6 +1,6 @@
 {
   "expected": {
-    "npv": 1099397.4253779866
+    "npv": 100547.7951109212
   },
   "instrument": {
     "instrument": {
@@ -89,7 +89,7 @@
   "metadata": {
     "captured_by": "finstack-quant",
     "captured_on": "2026-11-24",
-    "description": "EUR/USD spot position valued as its USD proceeds discounted from the spot settlement date.",
+    "description": "Booked two-leg EUR/USD spot exchange (long EUR 1,000,000 against USD at contract rate 1.0) valued as cash-equivalent base leg minus discounted quote leg.",
     "domain": "fx.fx_spot",
     "last_reviewed_by": "finstack-quant",
     "last_reviewed_on": "2026-11-24",
@@ -98,7 +98,7 @@
     "review_interval_months": 6,
     "screenshots": [],
     "source": "quantlib",
-    "source_detail": "QuantLib 1.43: settlement 2026-05-05, two business days after 2026-04-30 on the joint TARGET and US Federal Reserve calendar; NPV = 1000000 * 1.1 * FlatForward discount factor (continuous Act/365F, 0.04).",
+    "source_detail": "QuantLib 1.43: settlement 2026-05-05, two business days after 2026-04-30 on the joint TARGET and US Federal Reserve calendar; two-leg FX spot NPV = 1000000 * 1.1 - 1000000 * 1.0 * FlatForward discount factor (continuous Act/365F, 0.04).",
     "valuation_date": "2026-04-30"
   },
   "model": "discounting",
@@ -106,7 +106,7 @@
   "tolerances": {
     "npv": {
       "rel": 1e-09,
-      "tolerance_reason": "One quote-currency cash flow at the market spot rate, discounted on the same flat curve to a settlement date both sides derive from the joint calendar; only floating-point evaluation order differs."
+      "tolerance_reason": "Two-leg FX spot exchange (undiscounted base cash equivalent at market spot minus booked quote leg discounted on the same flat curve to the joint-calendar settlement date); only floating-point evaluation order differs."
     }
   }
 }

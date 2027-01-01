@@ -9,7 +9,7 @@
 //! Period return is `pnl / capital` for one composite unit. The chained
 //! `return_index` starts at `100` on the first output row.
 use super::{CompositeInstrument, CompositeMarketObservation, CompositeSpec, CompositeTrade};
-use super::{cashflows_between, validate_history};
+use super::{IntervalCashflowContext, cashflows_between, validate_history};
 use crate::instruments::{Instrument, PricingOptions};
 use crate::metrics::MetricId;
 use crate::results::composite::CompositeExposureReport;
@@ -287,6 +287,7 @@ fn history_with_warmup(
     let mut available_history = warmup.to_vec();
     let mut previous_value = None::<f64>;
     let mut previous_date = None::<Date>;
+    let mut previous_market = None::<finstack_quant_core::market_data::context::MarketContext>;
     let mut return_index = 100.0;
 
     for observation in observations {
@@ -299,9 +300,19 @@ fn history_with_warmup(
             metrics,
             options.clone(),
         )?;
-        let cashflows = match previous_date {
-            Some(start) => composite_cashflows_between(&state, &market, start, observation.date)?,
-            None => 0.0,
+        let cashflows = match (previous_date, previous_market.as_ref()) {
+            (Some(start), Some(start_market)) => {
+                let ctx = IntervalCashflowContext {
+                    reporting_currency: state.spec.reporting_currency,
+                    start_market,
+                    end_observation: observation,
+                    end_market: &market,
+                    start,
+                    end: observation.date,
+                };
+                composite_cashflows_between(&state, &ctx)?
+            }
+            _ => 0.0,
         };
         let pnl = previous_value.map_or(0.0, |previous| value.amount() - previous + cashflows);
         let period_return = if previous_value.is_some() {
@@ -370,6 +381,7 @@ fn history_with_warmup(
         });
         previous_value = Some(financed_close_value);
         previous_date = Some(observation.date);
+        previous_market = Some(market);
     }
     Ok(rows)
 }
@@ -408,9 +420,7 @@ fn rebalance_due(instrument: &CompositeInstrument, date: Date) -> Result<bool> {
 
 fn composite_cashflows_between(
     instrument: &CompositeInstrument,
-    market: &finstack_quant_core::market_data::context::MarketContext,
-    start: Date,
-    end: Date,
+    ctx: &IntervalCashflowContext<'_>,
 ) -> Result<f64> {
     let primitives = instrument.flatten_primitives()?;
     let amounts = primitives
@@ -419,14 +429,7 @@ fn composite_cashflows_between(
             let primitive_instrument = primitive.instrument.as_deref().ok_or_else(|| {
                 Error::Internal("primitive exposure lost its runtime instrument".to_string())
             })?;
-            cashflows_between(
-                primitive_instrument,
-                primitive.quantity,
-                instrument.spec.reporting_currency,
-                market,
-                start,
-                end,
-            )
+            cashflows_between(primitive_instrument, primitive.quantity, ctx)
         })
         .collect::<Result<Vec<_>>>()?;
     neumaier_sum(amounts)
@@ -449,7 +452,8 @@ mod tests {
         let initial = CompositeInstrument::example()?;
         let observations = vec![
             CompositeMarketObservation::new(date!(2025 - 01 - 01), &MarketContext::new())?,
-            CompositeMarketObservation::new(date!(2025 - 01 - 02), &MarketContext::new())?,
+            CompositeMarketObservation::new(date!(2025 - 01 - 02), &MarketContext::new())?
+                .with_confirmed_zero_cashflows_for(["COMPOSITE-LONG", "COMPOSITE-SHORT"]),
         ];
         let rows = history(&initial, &observations, &[], PricingOptions::default())?;
         assert_eq!(rows.len(), 2);
@@ -460,21 +464,185 @@ mod tests {
     }
 
     #[test]
+    fn history_rejects_missing_settled_cash_for_no_residual_legs() -> Result<()> {
+        let initial = CompositeInstrument::example()?;
+        let observations = vec![
+            CompositeMarketObservation::new(date!(2025 - 01 - 01), &MarketContext::new())?,
+            CompositeMarketObservation::new(date!(2025 - 01 - 02), &MarketContext::new())?,
+        ];
+        let err = history(&initial, &observations, &[], PricingOptions::default())
+            .expect_err("NoResidual equity legs without confirmed settled cash must fail");
+        assert!(err.to_string().contains("NoResidual"), "{err}");
+        Ok(())
+    }
+
+    #[test]
+    fn history_matches_record_24_cross_currency_coupon_and_rebalance_check() -> Result<()> {
+        use super::super::CompositeSettledCashflow;
+        use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
+        use std::sync::Arc;
+
+        // Independent numerical check from VALUATIONS-EQUITY-AND-COMPOSITION-24:
+        // USD 1,000 fixed capital; opens at 170 (1.0 * EUR 100 @ 1.20 = 120 + 1.0 * USD 50 = 50);
+        // close 2 (rebalance date): old holdings worth 187.20 (1.0 * EUR 106 @ 1.20 = 127.20 + 1.0 * USD 60 = 60)
+        // and receive EUR 8.00 coupon settled mid-interval at FX 1.15 -> USD 9.20.
+        // First interval P&L = 187.20 - 170 + 9.20 = 26.40; return = 0.0264; index = 102.64.
+        // Rebalance sets new close value to 21.60 (0.5 * 127.20 - 0.7 * 60 = 63.60 - 42.00 = 21.60),
+        // signed financing transfer = 21.60 - 187.20 = -165.60.
+        // Close 3: EUR leg 111 @ 1.20 = 133.20 (0.5 -> 66.60), USD leg 60.50 (-0.7 -> -42.35),
+        // total value = 24.25, zero settled cash -> P&L = 2.65, return = 0.00265,
+        // final index = 100 * 1.0264 * 1.00265 = 102.911996.
+        let legs = vec![
+            CompositeLegSpec::new(
+                "EUR-LEG",
+                crate::instruments::json_loader::InstrumentJson::Equity(
+                    crate::instruments::equity::spot::Equity::new(
+                        "EUR-LEG",
+                        "EUR-LEG",
+                        Currency::EUR,
+                        1.0,
+                        "EUR-OIS",
+                    )
+                    .with_quantity(1.0)
+                    .with_spot_id("EUR-PX"),
+                ),
+                1.0,
+            ),
+            CompositeLegSpec::new(
+                "USD-LEG",
+                crate::instruments::json_loader::InstrumentJson::Equity(
+                    crate::instruments::equity::spot::Equity::new(
+                        "USD-LEG",
+                        "USD-LEG",
+                        Currency::USD,
+                        1.0,
+                        "USD-OIS",
+                    )
+                    .with_quantity(1.0)
+                    .with_spot_id("USD-PX"),
+                ),
+                1.0,
+            ),
+        ];
+        let spec = CompositeSpec::new(
+            "RECORD-24-CHECK",
+            Currency::USD,
+            Money::from((1_000_i64, Currency::USD)),
+            legs,
+            WeightingMethod::UserDefined {
+                required_metrics: Vec::new(),
+                quantity_expressions: IndexMap::from([
+                    ("EUR-LEG".to_string(), Expr::literal(0.5)),
+                    ("USD-LEG".to_string(), Expr::literal(-0.7)),
+                ]),
+                annualization_factor: 252.0,
+            },
+            RebalanceRule::Dates {
+                dates: vec![date!(2025 - 02 - 01)],
+            },
+        );
+        let initial = CompositeInstrument {
+            spec,
+            state: super::super::CompositeState {
+                effective_date: date!(2025 - 01 - 01),
+                resolved_legs: vec![
+                    crate::results::composite::ResolvedCompositeLeg {
+                        instrument_id: "EUR-LEG".into(),
+                        quantity: 1.0,
+                    },
+                    crate::results::composite::ResolvedCompositeLeg {
+                        instrument_id: "USD-LEG".into(),
+                        quantity: 1.0,
+                    },
+                ],
+                weighting_inputs: IndexMap::new(),
+            },
+            instrument_pricing_overrides: Default::default(),
+            metric_pricing_overrides: Default::default(),
+            scenario_pricing_overrides: Default::default(),
+        };
+
+        let make_market = |eur_px: f64, usd_px: f64, eur_usd: f64| -> Result<MarketContext> {
+            let provider = Arc::new(SimpleFxProvider::new());
+            provider.set_quotes(&[(Currency::EUR, Currency::USD, eur_usd)])?;
+            Ok(MarketContext::new()
+                .insert_fx(FxMatrix::new(provider, Some(Currency::USD)))
+                .insert_price("EUR-PX", MarketScalar::unitless(eur_px)?)
+                .insert_price("USD-PX", MarketScalar::unitless(usd_px)?))
+        };
+
+        let obs1 = CompositeMarketObservation::new(
+            date!(2025 - 01 - 01),
+            &make_market(100.0, 50.0, 1.20)?,
+        )?;
+        let obs2 = CompositeMarketObservation::new(
+            date!(2025 - 02 - 01),
+            &make_market(106.0, 60.0, 1.20)?,
+        )?
+        .with_settled_cashflows(
+            "EUR-LEG",
+            vec![
+                CompositeSettledCashflow::new(
+                    date!(2025 - 01 - 15),
+                    Money::from((8_i64, Currency::EUR)),
+                )
+                .with_fx_rate(1.15),
+            ],
+        )
+        .with_confirmed_zero_cashflows("USD-LEG");
+        let obs3 = CompositeMarketObservation::new(
+            date!(2025 - 03 - 01),
+            &make_market(111.0, 60.5, 1.20)?,
+        )?
+        .with_confirmed_zero_cashflows_for(["EUR-LEG", "USD-LEG"]);
+
+        let rows = history(
+            &initial,
+            &[obs1, obs2, obs3],
+            &[],
+            PricingOptions::default(),
+        )?;
+        assert_eq!(rows.len(), 3);
+        assert!((rows[0].value.amount() - 170.0).abs() < 1e-12);
+        assert!((rows[1].pre_trade_value.amount() - 187.20).abs() < 1e-12);
+        assert!((rows[1].cashflows.amount() - 9.20).abs() < 1e-12);
+        assert!((rows[1].pnl.amount() - 26.40).abs() < 1e-12);
+        assert!((rows[1].post_trade_value.amount() - 21.60).abs() < 1e-12);
+        assert!((rows[1].financing_transfer.amount() - (-165.60)).abs() < 1e-12);
+        assert!((rows[2].value.amount() - 24.25).abs() < 1e-12);
+        assert!((rows[2].pnl.amount() - 2.65).abs() < 1e-12);
+        assert!((rows[2].return_index - 102.911_996).abs() < 1e-9);
+        Ok(())
+    }
+
+    #[test]
     fn scheduled_rebalance_is_close_effective_and_principal_is_not_pnl() -> Result<()> {
         let legs = vec![
             CompositeLegSpec::new(
                 "A",
                 crate::instruments::json_loader::InstrumentJson::Equity(
-                    crate::instruments::equity::spot::Equity::new("A", "A", Currency::USD, "USD")
-                        .with_spot_id("A"),
+                    crate::instruments::equity::spot::Equity::new(
+                        "A",
+                        "A",
+                        Currency::USD,
+                        1.0,
+                        "USD",
+                    )
+                    .with_spot_id("A"),
                 ),
                 1.0,
             ),
             CompositeLegSpec::new(
                 "B",
                 crate::instruments::json_loader::InstrumentJson::Equity(
-                    crate::instruments::equity::spot::Equity::new("B", "B", Currency::USD, "USD")
-                        .with_spot_id("B"),
+                    crate::instruments::equity::spot::Equity::new(
+                        "B",
+                        "B",
+                        Currency::USD,
+                        1.0,
+                        "USD",
+                    )
+                    .with_spot_id("B"),
                 ),
                 -1.0,
             ),
@@ -524,7 +692,8 @@ mod tests {
             let market = MarketContext::new()
                 .insert_price("A", MarketScalar::unitless(a).expect("valid scalar"))
                 .insert_price("B", MarketScalar::unitless(b).expect("valid scalar"));
-            CompositeMarketObservation::new(date, &market)
+            Ok(CompositeMarketObservation::new(date, &market)?
+                .with_confirmed_zero_cashflows_for(["A", "B"]))
         })
         .collect::<Result<Vec<_>>>()?;
 
@@ -585,16 +754,28 @@ mod tests {
             CompositeLegSpec::new(
                 "A",
                 crate::instruments::json_loader::InstrumentJson::Equity(
-                    crate::instruments::equity::spot::Equity::new("A", "A", Currency::USD, "USD")
-                        .with_spot_id("A"),
+                    crate::instruments::equity::spot::Equity::new(
+                        "A",
+                        "A",
+                        Currency::USD,
+                        1.0,
+                        "USD",
+                    )
+                    .with_spot_id("A"),
                 ),
                 1.0,
             ),
             CompositeLegSpec::new(
                 "B",
                 crate::instruments::json_loader::InstrumentJson::Equity(
-                    crate::instruments::equity::spot::Equity::new("B", "B", Currency::USD, "USD")
-                        .with_spot_id("B"),
+                    crate::instruments::equity::spot::Equity::new(
+                        "B",
+                        "B",
+                        Currency::USD,
+                        1.0,
+                        "USD",
+                    )
+                    .with_spot_id("B"),
                 ),
                 -1.0,
             ),
@@ -641,7 +822,8 @@ mod tests {
             let market = MarketContext::new()
                 .insert_price("A", MarketScalar::unitless(a).expect("valid scalar"))
                 .insert_price("B", MarketScalar::unitless(b).expect("valid scalar"));
-            CompositeMarketObservation::new(date, &market)
+            Ok(CompositeMarketObservation::new(date, &market)?
+                .with_confirmed_zero_cashflows_for(["A", "B"]))
         })
         .collect::<Result<Vec<_>>>()?;
 

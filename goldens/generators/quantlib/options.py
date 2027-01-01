@@ -79,7 +79,14 @@ def build_european_equity_option() -> dict[str, Any]:
                 "SPX-DIVYIELD": {"unitless": dividend_yield},
                 "SPX-SPOT": {"price": {"amount": str(spot), "currency": "USD"}},
             },
-            surfaces=[constant_vol_surface("SPX-VOL-QL", volatility, reference_date=VALUATION_DATE)],
+            surfaces=[
+                constant_vol_surface(
+                    "SPX-VOL-QL",
+                    volatility,
+                    strikes=[50.0, 100.0, 200.0],
+                    reference_date=VALUATION_DATE,
+                )
+            ],
         ),
         "instrument": {
             "schema": "finstack_quant.instrument/1",
@@ -99,7 +106,6 @@ def build_european_equity_option() -> dict[str, Any]:
                     "spot_id": "SPX-SPOT",
                     "vol_surface_id": "SPX-VOL-QL",
                     "div_yield_id": "SPX-DIVYIELD",
-                    "instrument_pricing_overrides": {"model_config": {"vol_surface_extrapolation": "clamp"}},
                     "attributes": {"tags": ["golden", "quantlib"], "meta": {}},
                 },
             },
@@ -165,7 +171,14 @@ def build_dividend_european_equity_option() -> dict[str, Any]:
         "market": market_snapshot(
             [flat_discount_curve("USD-OIS", rate)],
             prices={"SPX-SPOT": {"price": {"amount": str(spot), "currency": "USD"}}},
-            surfaces=[constant_vol_surface("SPX-VOL-QL", volatility, reference_date=VALUATION_DATE)],
+            surfaces=[
+                constant_vol_surface(
+                    "SPX-VOL-QL",
+                    volatility,
+                    strikes=[50.0, 100.0, 200.0],
+                    reference_date=VALUATION_DATE,
+                )
+            ],
         ),
         "instrument": {
             "schema": "finstack_quant.instrument/1",
@@ -193,7 +206,6 @@ def build_dividend_european_equity_option() -> dict[str, Any]:
                         }
                         for idx, (date, amount) in enumerate(dividends, start=1)
                     ],
-                    "instrument_pricing_overrides": {"model_config": {"vol_surface_extrapolation": "clamp"}},
                     "attributes": {"tags": ["golden", "quantlib"], "meta": {}},
                 },
             },

@@ -1,8 +1,6 @@
 //! Private markets fund metrics: IRR, DPI, TVPI, carry calculations, and theta.
 
-use crate::private_markets_fund::waterfall::{
-    FundEventKind, PeFundWaterfallSpec, PeFundWaterfallTranche,
-};
+use crate::private_markets_fund::waterfall::{PeFundWaterfallSpec, PeFundWaterfallTranche};
 use crate::private_markets_fund::{AllocationLedger, CatchUpMode, PrivateMarketsFund};
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::{Date, DayCount};
@@ -462,55 +460,41 @@ impl MetricCalculator for Hurdle01Calculator {
 // NAV01 calculator for PrivateMarketsFund.
 //
 // Computes NAV01 (residual NAV sensitivity) using finite differences:
-// the LP position's PV change for a 1% proportional move in fund value.
+// the LP position's PV change for a 1% proportional move in the qualified
+// current LP `unrealized_nav`, holding ledger cash fixed.
 //
 // # Formula
 // ```text
-// NAV01 = (PV(value scaled * (1 + h)) - PV(value scaled * (1 - h))) / 2
+// NAV01 = (PV(unrealized_nav * (1 + h)) - PV(unrealized_nav * (1 - h))) / 2
 // ```
 // Where the FD bump h is 1% (0.01). The central difference is divided by 2
 // (not 2h), so the result is the PV change *per 1% move*, in currency
 // units, consistent with the per-1bp `Dv01` convention.
 //
-// # Note
-// Both value inputs are scaled by ±1%: every distribution/proceeds event
-// (which drives the waterfall and future LP cashflows) and the fund's
-// stated `unrealized_nav` (the residual mark that dominates holder-view PV
-// for an unrealized fund). Contributions are unchanged.
+// When `unrealized_nav` is `None`, the NAV sensitivity axis is unavailable
+// and an explicit validation error is returned (no fallback to scaling
+// projected future distributions).
 
 /// Standard NAV bump: 1% (0.01)
 const NAV_BUMP_FRACTION: f64 = 0.01;
 
-/// Return a copy of the fund with future (after `as_of`) distribution/proceeds
-/// events and the stated `unrealized_nav` scaled by `1 + bump`. Historical
-/// distributions on or before `as_of` are left fixed.
-fn scaled_fund(
+/// Return a copy of the fund with the qualified `unrealized_nav` scaled by
+/// `1 + bump`, holding all ledger events fixed.
+fn scaled_nav_fund(
     fund: &PrivateMarketsFund,
-    as_of: Date,
     bump: f64,
 ) -> finstack_quant_core::Result<PrivateMarketsFund> {
+    let nav = fund.unrealized_nav.ok_or_else(|| {
+        finstack_quant_core::Error::Validation(format!(
+            "PrivateMarketsFund '{}' Nav01 requires an explicit unrealized_nav mark; missing NAV axis is unavailable",
+            fund.id
+        ))
+    })?;
     let mut scaled = fund.clone();
-    if let Some(nav) = scaled.unrealized_nav {
-        // In NAV-mark mode, Nav01 shocks only the qualified LP NAV, holding ledger cash fixed.
-        scaled.unrealized_nav = Some(Money::from_model_value(
-            nav.amount() * (1.0 + bump),
-            nav.currency(),
-        )?);
-        return Ok(scaled);
-    }
-    for event in &mut scaled.events {
-        if event.date > as_of
-            && matches!(
-                event.kind,
-                FundEventKind::Distribution | FundEventKind::Proceeds
-            )
-        {
-            event.amount = Money::from_model_value(
-                event.amount.amount() * (1.0 + bump),
-                event.amount.currency(),
-            )?;
-        }
-    }
+    scaled.unrealized_nav = Some(Money::from_model_value(
+        nav.amount() * (1.0 + bump),
+        nav.currency(),
+    )?);
     Ok(scaled)
 }
 
@@ -522,10 +506,10 @@ impl MetricCalculator for Nav01Calculator {
         let fund: &PrivateMarketsFund = context.instrument_as()?;
         let as_of = context.as_of;
 
-        let pv_up = scaled_fund(fund, as_of, NAV_BUMP_FRACTION)?
+        let pv_up = scaled_nav_fund(fund, NAV_BUMP_FRACTION)?
             .value(context.curves.as_ref(), as_of)?
             .amount();
-        let pv_down = scaled_fund(fund, as_of, -NAV_BUMP_FRACTION)?
+        let pv_down = scaled_nav_fund(fund, -NAV_BUMP_FRACTION)?
             .value(context.curves.as_ref(), as_of)?
             .amount();
 
@@ -924,7 +908,7 @@ mod tests {
     }
 
     #[test]
-    fn nav01_leaves_historical_distributions_fixed_and_dpi_tvpi_reject_zero_paid_in() {
+    fn nav01_requires_unrealized_nav_and_shocks_only_nav_while_dpi_tvpi_reject_zero_paid_in() {
         use finstack_quant_core::currency::Currency;
         use finstack_quant_core::types::{Attributes, InstrumentId};
 
@@ -944,31 +928,81 @@ mod tests {
             ],
             ..Default::default()
         };
-        let events = vec![
-            FundEvent::contribution(test_date(2021, 1, 1), Money::from((100_i64, Currency::USD))),
-            FundEvent::distribution(test_date(2022, 1, 1), Money::from((50_i64, Currency::USD))),
-            FundEvent::distribution(test_date(2024, 1, 1), Money::from((200_i64, Currency::USD))),
-        ];
-        let fund = PrivateMarketsFund::builder()
-            .id(InstrumentId::new("NAV01-FUTURE-ONLY"))
+        // Projected-cashflow mode (unrealized_nav = None): Nav01 must return an explicit error,
+        // never silently fall back to scaling future distributions.
+        let projected_fund = PrivateMarketsFund::builder()
+            .id(InstrumentId::new("NAV01-NO-MARK"))
             .currency(Currency::USD)
             .waterfall_spec(spec.clone())
-            .events(events)
+            .events(vec![
+                FundEvent::contribution(
+                    test_date(2021, 1, 1),
+                    Money::from((100_i64, Currency::USD)),
+                ),
+                FundEvent::distribution(
+                    test_date(2022, 1, 1),
+                    Money::from((50_i64, Currency::USD)),
+                ),
+                FundEvent::distribution(
+                    test_date(2024, 1, 1),
+                    Money::from((200_i64, Currency::USD)),
+                ),
+            ])
             .discount_curve_id(finstack_quant_core::types::CurveId::new("USD-OIS"))
             .attributes(Attributes::default())
             .build()
-            .expect("fund");
-        let value = fund.value(&curves, as_of).expect("value");
-        let mut ctx = MetricContext::new(
-            Arc::new(fund),
+            .expect("projected fund");
+        let proj_value = projected_fund.value(&curves, as_of).expect("value");
+        let mut proj_ctx = MetricContext::new(
+            Arc::new(projected_fund),
             Arc::new(curves.clone()),
             as_of,
-            value,
+            proj_value,
             MetricContext::default_config(),
         );
-        // Only the future 200 distribution scales by ±1% → ±2.0 (historical 50 fixed).
-        let nav01 = Nav01Calculator.calculate(&mut ctx).expect("nav01");
-        assert!((nav01 - 2.0).abs() < 1e-9, "expected 2.0, got {nav01}");
+        let nav01_err = Nav01Calculator
+            .calculate(&mut proj_ctx)
+            .expect_err("Nav01 must fail when unrealized_nav is None");
+        assert!(
+            nav01_err.to_string().contains("unrealized_nav"),
+            "unexpected error: {nav01_err}"
+        );
+
+        // NAV-mark mode: shocks only unrealized_nav by ±1% (+1.10 on 110.0), holding historical
+        // distributions and separately owed future capital calls fixed (record 19 check #1).
+        let marked_fund = PrivateMarketsFund::builder()
+            .id(InstrumentId::new("NAV01-MARKED"))
+            .currency(Currency::USD)
+            .waterfall_spec(spec.clone())
+            .events(vec![
+                FundEvent::contribution(
+                    test_date(2021, 1, 1),
+                    Money::from((100_i64, Currency::USD)),
+                ),
+                FundEvent::distribution(
+                    test_date(2022, 1, 1),
+                    Money::from((20_i64, Currency::USD)),
+                ),
+                FundEvent::contribution(
+                    test_date(2024, 1, 1),
+                    Money::from((30_i64, Currency::USD)),
+                ),
+            ])
+            .unrealized_nav(Money::from((110_i64, Currency::USD)))
+            .discount_curve_id(finstack_quant_core::types::CurveId::new("USD-OIS"))
+            .attributes(Attributes::default())
+            .build()
+            .expect("marked fund");
+        let marked_value = marked_fund.value(&curves, as_of).expect("marked pv");
+        let mut marked_ctx = MetricContext::new(
+            Arc::new(marked_fund),
+            Arc::new(curves.clone()),
+            as_of,
+            marked_value,
+            MetricContext::default_config(),
+        );
+        let nav01 = Nav01Calculator.calculate(&mut marked_ctx).expect("nav01");
+        assert!((nav01 - 1.1).abs() < 1e-12, "expected 1.1, got {nav01}");
 
         // Zero paid-in capital to date rejects DPI and TVPI instead of returning 0.0.
         let future_only = PrivateMarketsFund::builder()

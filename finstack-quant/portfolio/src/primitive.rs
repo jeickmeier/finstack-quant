@@ -459,8 +459,9 @@ mod tests {
     fn same_owner_still_requires_compatible_risk_and_checked_sums() -> Result<()> {
         use finstack_quant_valuations::instruments::equity::spot::Equity;
         use finstack_quant_valuations::metrics::ShockBasis;
-        let owner: Arc<dyn Instrument> =
-            Arc::new(Equity::new("SHARED", "EQ", Currency::USD, "USD").with_quoted_spot(100.0));
+        let owner: Arc<dyn Instrument> = Arc::new(
+            Equity::new("SHARED", "EQ", Currency::USD, 1.0, "USD").with_quoted_spot(100.0),
+        );
         let path = |quantity: f64, shock| PricedPath {
             owner: Arc::clone(&owner),
             bases: Arc::new(
@@ -509,7 +510,8 @@ mod tests {
             .entity(Entity::new("ENTITY"));
         for i in 0..64 {
             let spot = if i == 63 { 101.0 } else { 100.0 };
-            let equity = Equity::new("SHARED", "EQ", Currency::USD, "USD").with_quoted_spot(spot);
+            let equity =
+                Equity::new("SHARED", "EQ", Currency::USD, 1.0, "USD").with_quoted_spot(spot);
             builder = builder.position(Position::new(
                 format!("P{i}"),
                 "ENTITY",
@@ -720,7 +722,7 @@ mod tests {
 
         let as_of = date!(2025 - 01 - 01);
         let market = MarketContext::new();
-        let equity = Equity::new("EQ-USD", "EQ", Currency::USD, "USD").with_quoted_spot(100.0);
+        let equity = Equity::new("EQ-USD", "EQ", Currency::USD, 1.0, "USD").with_quoted_spot(100.0);
 
         let direct_bad = Portfolio::builder("direct-mismatch")
             .base_currency(Currency::USD)
@@ -860,7 +862,8 @@ mod tests {
         let mut bond = Bond::example()?;
         bond.id = "BOND-LEG".into();
         bond.discount_curve_id = "USD-OIS".into();
-        let eq_leg = Equity::new("EQ-LEG", "EQ", Currency::USD, "USD-OIS").with_quoted_spot(100.0);
+        let eq_leg =
+            Equity::new("EQ-LEG", "EQ", Currency::USD, 1.0, "USD-OIS").with_quoted_spot(100.0);
         let bond_comp = CompositeSpec::new(
             "COMP-BOND",
             Currency::USD,
@@ -1076,12 +1079,14 @@ mod tests {
         fx_provider.set_quotes(&[(Currency::EUR, Currency::USD, 1.15)])?;
         let market = MarketContext::new().insert_fx(FxMatrix::new(Arc::new(fx_provider), None));
 
-        let usd_eq: Arc<dyn Instrument> =
-            Arc::new(Equity::new("USD-EQ", "USD", Currency::USD, "USD").with_quoted_spot(100.01));
-        let eur_eq: Arc<dyn Instrument> =
-            Arc::new(Equity::new("EUR-EQ", "EUR", Currency::EUR, "EUR").with_quoted_spot(50.0));
+        let usd_eq: Arc<dyn Instrument> = Arc::new(
+            Equity::new("USD-EQ", "USD", Currency::USD, 1.0, "USD").with_quoted_spot(100.01),
+        );
+        let eur_eq: Arc<dyn Instrument> = Arc::new(
+            Equity::new("EUR-EQ", "EUR", Currency::EUR, 1.0, "EUR").with_quoted_spot(50.0),
+        );
         let big_eq: Arc<dyn Instrument> = Arc::new(
-            Equity::new("CANCEL-EQ", "CAN", Currency::USD, "USD")
+            Equity::new("CANCEL-EQ", "CAN", Currency::USD, 1.0, "USD")
                 .with_quoted_spot(1_000_000_000_000_000.0),
         );
 

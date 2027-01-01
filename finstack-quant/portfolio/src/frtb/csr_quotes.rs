@@ -892,8 +892,9 @@ mod tests {
         expired_cds.premium_leg.end = as_of;
 
         // Unexposed equity whose spot price is intentionally absent from `combined_market`.
-        let unpriced_equity = Equity::new("UNPRICED-EQ", "NO_SPOT", Currency::USD, "MISSING-DISC")
-            .with_spot_id("MISSING-SPOT");
+        let unpriced_equity =
+            Equity::new("UNPRICED-EQ", "NO_SPOT", Currency::USD, 1.0, "MISSING-DISC")
+                .with_spot_id("MISSING-SPOT");
         // Unexposed rate-only bond whose discount curve is also absent from `combined_market`.
         let unpriced_bond = Bond::zero_coupon(
             "UNPRICED-BOND",

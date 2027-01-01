@@ -123,7 +123,7 @@ fn usd_ois_rate_scenario(date: Date, shift: f64) -> MarketScenario {
 fn eur_equity_plus_fx_bilinear_joint_scenario_matches_exact_full_and_directional_taylor()
 -> Result<()> {
     let as_of = sample_as_of();
-    let equity = Equity::new("EUR-EQ", "EUR-EQ", Currency::EUR, "EUR-OIS")
+    let equity = Equity::new("EUR-EQ", "EUR-EQ", Currency::EUR, 1.0, "EUR-OIS")
         .with_quantity(1.0)
         .with_spot_id("EUR-SPOT");
     let fx_provider = SimpleFxProvider::new();
@@ -288,7 +288,7 @@ fn fx_spot_quote_override_handles_direct_and_reciprocal_shocks() -> Result<()> {
 fn triangulated_fx_cross_leg_joint_scenario_matches_exact_full_and_directional_taylor() -> Result<()>
 {
     let as_of = sample_as_of();
-    let equity = Equity::new("EUR-EQ-JPY", "EUR-EQ-JPY", Currency::EUR, "EUR-OIS")
+    let equity = Equity::new("EUR-EQ-JPY", "EUR-EQ-JPY", Currency::EUR, 1.0, "EUR-OIS")
         .with_quantity(1.0)
         .with_spot_id("EUR-SPOT");
     let fx_provider = SimpleFxProvider::new();
@@ -344,16 +344,16 @@ fn triangulated_fx_cross_leg_joint_scenario_matches_exact_full_and_directional_t
 #[test]
 fn taylor_equity_pnl_uses_market_spot_ids_and_aggregates_shared_spots() -> Result<()> {
     let as_of = sample_as_of();
-    let a = Equity::new("position-a", "DISPLAY-A", Currency::USD, "USD-OIS")
+    let a = Equity::new("position-a", "DISPLAY-A", Currency::USD, 1.0, "USD-OIS")
         .with_quantity(10.0)
         .with_spot_id("SPOT-A")
         .with_div_yield_id("DIV-A");
-    let b = Equity::new("position-b", "DISPLAY-B", Currency::USD, "USD-OIS")
+    let b = Equity::new("position-b", "DISPLAY-B", Currency::USD, 1.0, "USD-OIS")
         .with_quantity(-10.0)
         .with_spot_id("SPOT-B");
     let mut second_a = a.clone();
     second_a.id = "another-position-a".into();
-    second_a.quantity = Some(3.0);
+    second_a.quantity = 3.0;
     let market = usd_ois_market(as_of)?
         .insert_price("SPOT-A", MarketScalar::unitless(100.0)?)
         .insert_price("SPOT-B", MarketScalar::unitless(80.0)?)
@@ -414,7 +414,7 @@ fn taylor_equity_pnl_uses_market_spot_ids_and_aggregates_shared_spots() -> Resul
 #[test]
 fn taylor_quoted_equity_has_no_market_spot_sensitivity() -> Result<()> {
     let as_of = sample_as_of();
-    let equity = Equity::new("position", "DISPLAY", Currency::USD, "USD-OIS")
+    let equity = Equity::new("position", "DISPLAY", Currency::USD, 1.0, "USD-OIS")
         .with_quantity(10.0)
         .with_spot_id("SPOT")
         .with_quoted_spot(120.0);
@@ -840,7 +840,7 @@ fn test_portfolio_var_with_diversification() -> Result<()> {
 #[test]
 fn var_preserves_chronological_scenario_order_and_rejects_empty_history() -> Result<()> {
     let as_of = sample_as_of();
-    let equity = Equity::new("POS", "POS", Currency::USD, "USD-OIS")
+    let equity = Equity::new("POS", "POS", Currency::USD, 1.0, "USD-OIS")
         .with_quantity(10.0)
         .with_spot_id("POS-SPOT");
     let market = usd_ois_market(as_of)?.insert_price("POS-SPOT", MarketScalar::unitless(100.0)?);

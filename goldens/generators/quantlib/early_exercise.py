@@ -168,7 +168,14 @@ def _fixture(
                 "SPX-DIVYIELD": {"unitless": dividend_yield},
                 "SPX-SPOT": {"price": {"amount": str(SPOT), "currency": "USD"}},
             },
-            surfaces=[constant_vol_surface("SPX-VOL-QL", VOLATILITY, reference_date=VALUATION_DATE)],
+            surfaces=[
+                constant_vol_surface(
+                    "SPX-VOL-QL",
+                    VOLATILITY,
+                    strikes=[50.0, 100.0, 200.0],
+                    reference_date=VALUATION_DATE,
+                )
+            ],
         ),
         "instrument": {
             "schema": "finstack_quant.instrument/1",
@@ -190,7 +197,6 @@ def _fixture(
                     "spot_id": "SPX-SPOT",
                     "vol_surface_id": "SPX-VOL-QL",
                     "div_yield_id": "SPX-DIVYIELD",
-                    "instrument_pricing_overrides": {"model_config": {"vol_surface_extrapolation": "clamp"}},
                     "attributes": {"tags": ["golden", "quantlib"], "meta": {}},
                 },
             },
@@ -280,7 +286,7 @@ def build_american_equity_put_pde() -> dict[str, Any]:
     converged = _price(_converged, ql.Option.Put, SPOT, rate, q, VOLATILITY) * QUANTITY
     abs_diff = abs(PDE_RICHARDSON_ACTUAL - PDE_RICHARDSON_EXPECTED)
     rel_diff = abs_diff / PDE_RICHARDSON_EXPECTED
-    return _fixture(
+    fixture = _fixture(
         product="american_equity_put_pde",
         name="spx_american_atm_put_1y_pde_quantlib",
         description=(
@@ -309,6 +315,8 @@ def build_american_equity_put_pde() -> dict[str, Any]:
             }
         },
     )
+    fixture["metadata"]["last_reviewed_on"] = "2026-12-31"
+    return fixture
 
 
 EARLY_EXERCISE_BUILDERS: dict[str, tuple[str, Callable[[], dict[str, Any]]]] = {

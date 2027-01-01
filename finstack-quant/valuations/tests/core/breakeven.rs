@@ -345,16 +345,19 @@ fn linear_targets_compute_end_to_end_across_all_eight_non_bond_instruments() {
         assert!((res.get_measures()[&MetricId::Breakeven] - 0.508_713_073_8).abs() < 1e-6);
     }
 
-    // 7. Nav -> PrivateMarketsFund (ReturnOfCapital: 7M paid-in, 4M distribution in 2027)
+    // 7. Nav -> PrivateMarketsFund (NAV-mark mode: 7M paid-in, 4M unrealized NAV, 1M future call in 2027)
     {
         let as_of = date!(2025 - 01 - 15);
         let mut fund = PrivateMarketsFund::example().expect("pmf example");
-        fund.events.retain(|e| {
-            matches!(
-                e.kind,
-                FundEventKind::Contribution | FundEventKind::Distribution
-            )
-        });
+        fund.events
+            .retain(|e| matches!(e.kind, FundEventKind::Contribution));
+        fund.events.push(
+            finstack_quant_valuations::instruments::equity::private_markets_fund::FundEvent::contribution(
+                date!(2027 - 01 - 01),
+                Money::from((1_000_000_i64, Currency::USD)),
+            ),
+        );
+        fund.unrealized_nav = Some(Money::from((4_000_000_i64, Currency::USD)));
         fund.metric_pricing_overrides = cfg(BreakevenTarget::Nav);
         let market = MarketContext::new()
             .insert(flat_discount_curve("USD-OIS", 0.04, as_of))
@@ -367,9 +370,11 @@ fn linear_targets_compute_end_to_end_across_all_eight_non_bond_instruments() {
                 PricingOptions::default(),
             )
             .expect("Nav breakeven");
-        assert!((res.get_measures()[&MetricId::CarryTotal] - 405.297_263_665).abs() < 1e-4);
-        assert!((res.get_measures()[&MetricId::Nav01] - 36_981.348_860_1).abs() < 1e-4);
-        assert!((res.get_measures()[&MetricId::Breakeven] - (-0.010_959_504_62)).abs() < 1e-7);
+        // Offline 60-digit Decimal references for 4M NAV + 1M call on 2027-01-01 at 4% Act/365F:
+        // CarryTotal = -101.324315916249, Nav01 = 40_000.0, Breakeven = 0.0025331078979
+        assert!((res.get_measures()[&MetricId::CarryTotal] - (-101.324_315_916)).abs() < 1e-4);
+        assert!((res.get_measures()[&MetricId::Nav01] - 40_000.0).abs() < 1e-6);
+        assert!((res.get_measures()[&MetricId::Breakeven] - 0.002_533_107_898).abs() < 1e-7);
     }
 
     // 8. BasketMark -> 1-constituent Basket wrapping plain_bond("BASKET-BOND")
@@ -731,7 +736,7 @@ fn test_zero_sensitivity_error_names_the_metric_and_value() {
     use finstack_quant_core::market_data::scalars::MarketScalar;
     use finstack_quant_valuations::instruments::equity::spot::Equity;
     let as_of = date!(2025 - 01 - 15);
-    let mut equity = Equity::new("FLAT", "EQ", Currency::USD, "USD").with_spot_id("EQ-SPOT");
+    let mut equity = Equity::new("FLAT", "EQ", Currency::USD, 1.0, "USD").with_spot_id("EQ-SPOT");
     equity.metric_pricing_overrides =
         equity
             .metric_pricing_overrides

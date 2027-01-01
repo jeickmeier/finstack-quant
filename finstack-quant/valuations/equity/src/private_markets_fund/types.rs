@@ -387,11 +387,6 @@ impl finstack_quant_cashflows::CashflowScheduleSource for PrivateMarketsFund {
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
         let mut flows = self.lp_cashflows()?;
         flows.retain(|(d, _)| *d > as_of);
-        if let Some(nav) = self.unrealized_nav
-            && nav.amount() != 0.0
-        {
-            flows.push((as_of, nav));
-        }
         flows.sort_by_key(|(d, _)| *d);
         finstack_quant_cashflows::schedule_from_dated_flows(
             flows,
@@ -546,5 +541,46 @@ mod pricing_tests {
             result,
             Err(finstack_quant_core::Error::CurrencyMismatch { .. })
         ));
+    }
+
+    #[test]
+    fn raw_cashflow_schedule_excludes_unrealized_nav_as_settlement_cash() {
+        use finstack_quant_cashflows::CashflowProvider;
+
+        let as_of = date!(2025 - 06 - 01);
+        let market = MarketContext::new();
+        // Realized history + unrealized NAV + one future capital call.
+        let mut fund =
+            fully_realized_fund().with_unrealized_nav(Money::from((750_000_i64, Currency::USD)));
+        let call_date = date!(2026 - 01 - 01);
+        fund.events.push(FundEvent::contribution(
+            call_date,
+            Money::from((100_000_i64, Currency::USD)),
+        ));
+
+        // Holder PV includes both unrealized NAV (750k) and future call (-100k) = 650k.
+        let pv = fund.value(&market, as_of).expect("pv");
+        assert!(
+            (pv.amount() - 650_000.0).abs() < 1e-9,
+            "got {}",
+            pv.amount()
+        );
+
+        // Cashflow schedule contains ONLY the dated future LP capital call, NOT unrealized_nav at as_of.
+        let schedule = fund.cashflow_schedule(&market, as_of).expect("schedule");
+        assert_eq!(schedule.get_flows().len(), 1);
+        assert_eq!(schedule.get_flows()[0].get_date(), call_date);
+        assert_eq!(
+            schedule.get_flows()[0].get_amount(),
+            Money::from((-100_000_i64, Currency::USD))
+        );
+
+        // With no future LP events, schedule is empty even when unrealized_nav is non-zero.
+        let nav_only =
+            fully_realized_fund().with_unrealized_nav(Money::from((750_000_i64, Currency::USD)));
+        let empty_sched = nav_only
+            .cashflow_schedule(&market, as_of)
+            .expect("schedule");
+        assert!(empty_sched.get_flows().is_empty());
     }
 }
