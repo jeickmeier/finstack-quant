@@ -228,20 +228,15 @@ impl JsMertonMcConfig {
 json_round_trip!(JsMertonMcConfig, MertonMcConfig, validate);
 
 /// Split a coupon between immediate payment and capitalization.
-/// @param cashFraction - Decimal fraction paid in cash, in [0, 1].
-/// @param pikFraction - Decimal fraction capitalized into principal, in [0, 1].
+/// @param cashFraction - Exact decimal string fraction paid in cash in `[0, 1]` (e.g. `"0.5"`); the PIK fraction is `1 - cashFraction`.
 /// @returns A checked split coupon mode.
-/// @throws Error - Throws with kind `invalid_type` for non-numbers or `validation` for invalid fractions or a sum differing from one by more than 1e-10.
+/// @throws Error - Throws with kind `invalid_type` for a non-string or `validation` for an invalid decimal or a fraction outside `[0, 1]`.
 #[wasm_bindgen(js_name = pikModeSplit, unchecked_return_type = "generated.valuations.PikMode")]
 pub fn pik_mode_split(
-    #[wasm_bindgen(js_name = cashFraction, unchecked_param_type = "number")] cash_fraction: JsValue,
-    #[wasm_bindgen(js_name = pikFraction, unchecked_param_type = "number")] pik_fraction: JsValue,
+    #[wasm_bindgen(js_name = cashFraction, unchecked_param_type = "string")] cash_fraction: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let mode = PikMode::split(
-        js_f64(&cash_fraction, "cashFraction")?,
-        js_f64(&pik_fraction, "pikFraction")?,
-    )
-    .map_err(to_js_err)?;
+    let cash_fraction = crate::utils::wire::js_decimal(&cash_fraction, "cashFraction")?.0;
+    let mode = PikMode::split(cash_fraction).map_err(to_js_err)?;
     to_js_value(&mode)
 }
 

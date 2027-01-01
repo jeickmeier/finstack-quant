@@ -74,16 +74,13 @@ test('AgencyMbsPassthrough.issueLoanAgeMonths has no default', () => {
   example.free();
 });
 
-test('AgencyCmo without a pool needs the loan age at issue', () => {
+test('AgencyCmo carries required underlying collateral pool', () => {
   const deal = instruments.AgencyCmo.example();
-  assert.equal(deal.collateral ?? null, null);
-  const aged = deal.toBuilder().collateralIssueLoanAgeMonths(10).build();
-  assert.equal(aged.collateralIssueLoanAgeMonths, 10);
-  assert.throws(
-    () => deal.toBuilder().collateralIssueLoanAgeMonths(null).build(),
-    /collateral_issue_loan_age_months/
-  );
-  aged.free();
+  assert.ok(deal.collateral && typeof deal.collateral === 'object');
+  assert.equal('collateralIssueLoanAgeMonths' in deal, false);
+  const rebuilt = deal.toBuilder().collateral(deal.collateral).build();
+  assert.deepEqual(rebuilt.collateral, deal.collateral);
+  rebuilt.free();
   deal.free();
 });
 

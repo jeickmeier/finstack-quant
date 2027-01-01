@@ -426,4 +426,59 @@ impl JsTermLoan {
             .prepayment_price(&schedule.inner, &market, exercise, purpose)
             .map_err(crate::utils::to_js_err)
     }
+
+    /// Evaluate yield-to-worst across all eligible call cuts and scheduled maturity (mirrors Rust `evaluate_ytw`).
+    /// @param schedule - Full contractual `CashFlowSchedule` with historical fixings applied.
+    /// @param marketJson - Canonical market-context JSON holding reference curves for make-whole calls.
+    /// @param asOf - ISO-8601 trade/valuation date used to resolve settlement.
+    /// @param targetPrice - Dirty purchase price at settlement as a `Money` handle in the loan currency.
+    /// @returns `TermLoanYtwResult` plain object with `ytw`, co-minimizing `worst_candidates`, and all evaluated `candidates`.
+    /// @throws Error - Throws with kind `validation` if inputs are malformed or no finite workout exists, and kind `not_found` if a make-whole curve is missing.
+    #[wasm_bindgen(js_name = evaluateYtw, unchecked_return_type = "TermLoanYtwResult")]
+    pub fn evaluate_ytw(
+        &self,
+        schedule: &crate::api::cashflows::schedule::JsCashFlowSchedule,
+        #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "JsonInput")]
+        market_json: JsValue,
+        #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
+        #[wasm_bindgen(js_name = "targetPrice")] target_price: &JsMoney,
+    ) -> Result<JsValue, JsValue> {
+        let market = crate::api::core::market_context::load_market(&market_json, "marketJson")?;
+        let as_of = crate::utils::wire::js_date(&as_of, "asOf")?;
+        let result = finstack_quant_valuations::instruments::fixed_income::term_loan::evaluate_ytw(
+            &self.inner,
+            &schedule.inner,
+            &market,
+            as_of,
+            target_price.inner,
+        )
+        .map_err(crate::utils::to_js_err)?;
+        #[derive(serde::Serialize)]
+        struct CandidateWire {
+            kind: &'static str,
+            date: String,
+            yield_rate: f64,
+        }
+        #[derive(serde::Serialize)]
+        struct TermLoanYtwResultWire {
+            yield_to_worst: f64,
+            co_minimizers: Vec<CandidateWire>,
+            candidates: Vec<CandidateWire>,
+        }
+        let convert = |c: finstack_quant_valuations::instruments::fixed_income::term_loan::TermLoanWorkoutCandidate| {
+            CandidateWire {
+                kind: match c.kind {
+                    finstack_quant_valuations::instruments::fixed_income::term_loan::TermLoanWorkoutKind::Call => "call",
+                    finstack_quant_valuations::instruments::fixed_income::term_loan::TermLoanWorkoutKind::Maturity => "maturity",
+                },
+                date: crate::utils::date_to_iso(c.date),
+                yield_rate: c.yield_rate,
+            }
+        };
+        crate::utils::to_js_value(&TermLoanYtwResultWire {
+            yield_to_worst: result.yield_to_worst,
+            co_minimizers: result.co_minimizers.into_iter().map(convert).collect(),
+            candidates: result.candidates.into_iter().map(convert).collect(),
+        })
+    }
 }

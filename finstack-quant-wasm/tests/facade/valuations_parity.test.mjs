@@ -677,7 +677,7 @@ test('structured-credit deal analytics match Python', () => {
   const deal = instruments.StructuredCredit.fromJson(sc.deal);
   assert.equal(deal.toJson(), sc.deal);
   same(plain(deal.toDict()), sc.to_dict, 'toDict');
-  const equity = plain(deal.equityMetrics(sc.market, sc.as_of));
+  const equity = plain(deal.equityMetrics('E', sc.market, sc.as_of, 100.0));
   same(equity, sc.equity_metrics, 'equity', LOOSE);
   const simulation = deal.runSimulation(sc.market, sc.as_of);
   same(plain(simulation.tranches.A), sc.tranche_cashflows, 'simulation flows', LOOSE);
@@ -696,6 +696,11 @@ test('structured-credit deal analytics match Python', () => {
     .instrumentPricingOverrides({
       model_config: { structured_credit_pool_granularity: 'per_name' },
     })
+    .creditModel({
+      ...deal.creditModel,
+      factor_mean_reversion: 0.0,
+    })
+    .stochasticSeed('16461712379803975443')
     .stochasticPrepaySpec({
       model: 'factor_correlated',
       base_spec: { curve: 'constant', cpr: 0.2 },
@@ -707,10 +712,9 @@ test('structured-credit deal analytics match Python', () => {
       base_cdr: 0.02,
       correlation: 0.2,
     })
-    .correlationStructure({ structure: 'flat', asset_correlation: 0.2 })
     .build();
   assert.equal(stochastic.toJson(), sc.stochastic_deal);
-  const priced = stochastic.priceStochastic(sc.market, sc.as_of, 8);
+  const priced = stochastic.priceStochastic(sc.market, sc.as_of, 8, true);
   assert.equal(priced.num_paths, sc.stochastic_paths);
   assert.deepEqual(
     priced.tranche_results.map((tranche) => tranche.tranche_id),
@@ -721,13 +725,13 @@ test('structured-credit deal analytics match Python', () => {
   });
   assert.equal(observed.capture.error, null);
   assert.equal(observed.capture.paths.paths.length, 16);
-  assert.equal('draw_option_cost_paths' in observed, false);
+  assert.equal('draw_spread_attribution_paths' in observed, false);
   // No revolving collateral means no matched counterfactual. Distinguish the
-  // absent per-path option cost from a measured zero collateral draw.
+  // absent per-path spread attribution from a measured zero collateral draw.
   const outcomes = observed.capture.paths.paths;
-  assert.ok(outcomes.every((path) => path.draw_option_cost === null));
+  assert.ok(outcomes.every((path) => path.draw_spread_attribution == null));
   assert.ok(outcomes.every((path) => path.outcomes.collateral_draws === 0));
-  assert.equal(Number(observed.draw_option_cost.amount), 0);
+  assert.equal(observed.draw_spread_attribution ?? null, null);
   const expected = pathPins.clo_per_name;
   const distribution = observed.capture.paths.distribution;
   assert.equal(distribution.count, 16);
@@ -966,7 +970,7 @@ test('Merton bond pricing matches independent PCG64 paths and PIK cashflows', ()
 test('PIK terms reject malformed alternatives and unordered steps before pricing', () => {
   const invalid = (error) => error.kind === 'validation';
   assert.throws(() => instruments.pikModeToggle(NaN, 0.1), invalid);
-  assert.throws(() => instruments.pikModeSplit(0.2, 0.3), invalid);
+  assert.throws(() => instruments.pikModeSplit('1.2'), invalid);
   const unordered = [
     [1, 'pik'],
     [0.5, 'cash'],
@@ -974,7 +978,7 @@ test('PIK terms reject malformed alternatives and unordered steps before pricing
   assert.throws(() => instruments.pikScheduleStepped(unordered), invalid);
   for (const schedule of [
     { stepped: unordered },
-    { uniform: { split: { cash_fraction: 0.2, pik_fraction: 0.3 } } },
+    { uniform: { split: { cash_fraction: '1.2' } } },
     { uniform: { toggle: { cash_rate: -0.1, pik_rate: 0.1 } } },
   ]) {
     assert.throws(() => instruments.pikScheduleModeAt(schedule, 0.75), invalid);
@@ -988,12 +992,7 @@ test('instrument data-type constructors match Python', () => {
   const usd = (amount) => ({ amount: String(amount), currency: 'USD' });
   same(['discrete', 'brownian_bridge'], data.barrier_crossing, 'BarrierCrossing');
   same(
-    plain([
-      'cash',
-      'pik',
-      instruments.pikModeSplit(0.6, 0.4),
-      instruments.pikModeToggle(0.08, 0.1),
-    ]),
+    plain(['cash', 'pik', instruments.pikModeSplit('0.6'), instruments.pikModeToggle(0.08, 0.1)]),
     data.pik_mode,
     'PikMode'
   );
@@ -1127,7 +1126,7 @@ test('instrument data-type constructors match Python', () => {
         ['2026-01-15', 3.0],
         ['2027-01-15', 1.0],
       ]),
-      instruments.prepaymentPenaltyYieldMaintenance(0.03, null, 1.0),
+      instruments.prepaymentPenaltyYieldMaintenance('act_365f', 0.03, null, 1.0),
     ]),
     data.prepayment_penalty,
     'PrepaymentPenalty'
@@ -1291,6 +1290,7 @@ test('commodity spot cash claim survives JSON replay without an optionality mark
     )
   );
   Object.assign(envelope.instrument.spec, {
+    position: 'long',
     exercise_style: 'american',
     spot_id: 'WTI-SPOT',
     exercise: { date: '2024-01-15', spot: 85, settlement_date: '2024-01-20', exercised: true },
@@ -1360,13 +1360,20 @@ test('commodity spot money currency is checked at expiry and in Monte Carlo', ()
       )
     )
   );
-  // Expiry intrinsic on 1000 barrels and the independent 2000-path NumPy
-  // Schwartz-Smith reference documented in valuations_audit_regressions.
+  // Expiry intrinsic on 1000 barrels and the independent 2000-path Python
+  // single-step Schwartz-Smith reference documented in valuations_audit_regressions.
   for (const [model, asOf, expected] of [
     ['black76', '2025-06-15', 5000],
-    ['monte_carlo_schwartz_smith', '2025-01-02', 9106.132254747929],
+    ['monte_carlo_schwartz_smith', '2025-01-02', 9535.518853626683],
   ]) {
-    const instrument = fixtures.commodity;
+    const instrument = structuredClone(fixtures.commodity);
+    instrument.instrument.spec.position = 'long';
+    instrument.instrument.spec.mc_params = {
+      params: { kappa: 1.0, sigma_x: 0.3, mu_y: 0.0, sigma_y: 0.15, rho_xy: 0.3, lambda_x: 0.0 },
+      initial_short_deviation: 0.0,
+      num_paths: 2000,
+      seed: '42',
+    };
     const market = structuredClone(fixtures.market);
     const price = () =>
       instruments.priceInstrument(JSON.stringify(instrument), JSON.stringify(market), asOf, model);
@@ -1647,20 +1654,16 @@ test('computeQuotes matches Python, a null field included, and rejects a kind th
   }
 });
 
-test('convertibleSpotLadder matches Python, the default grid included', () => {
-  const {
-    market,
-    as_of: asOf,
-    bond: bondJson,
-    spots,
-    supplied,
-    default: grid,
-  } = parity.convertible_spot_ladder;
+test('convertibleSpotLadder matches Python with explicit spots', () => {
+  const { market, as_of: asOf, bond: bondJson, spots, supplied } = parity.convertible_spot_ladder;
   const bond = instruments.ConvertibleBond.fromJson(bondJson);
   try {
     const ladder = instruments.convertibleSpotLadder(bond, market, asOf, spots);
     same(plain(ladder), supplied, 'supplied spots');
-    same(plain(instruments.convertibleSpotLadder(bond, market, asOf)), grid, 'default grid');
+    assert.throws(
+      () => instruments.convertibleSpotLadder(bond, market, asOf, []),
+      (error) => error.kind === 'validation'
+    );
     assert.deepEqual(instruments.convertibleSpotLadder(bond, market, asOf, spots, 'tree'), ladder);
     const model = 'tsiveriotis_fernandes';
     const [tf] = instruments.convertibleSpotLadder(

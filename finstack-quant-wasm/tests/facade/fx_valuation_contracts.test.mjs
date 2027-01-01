@@ -53,6 +53,9 @@ function market() {
 
 test('typed FX Monte Carlo pricing preserves full-width seeds like generic pricing', () => {
   const envelope = instrument('fx_barrier_option');
+  envelope.instrument.spec.position = 'long';
+  envelope.instrument.spec.spot_basis = { type: 'cash' };
+  envelope.instrument.spec.payment_date = envelope.instrument.spec.expiry;
   envelope.instrument.spec.instrument_pricing_overrides = {
     model_config: { mc_paths: 32 },
     market_quotes: { implied_volatility: 0.2 },
@@ -113,7 +116,10 @@ test('typed FX Greeks use volatility points, basis points, and daily theta', () 
 
 test('typed quanto theta preserves configured period P&L and the capped horizon', () => {
   const envelope = instrument('quanto_option');
+  envelope.instrument.spec.position = 'long';
+  envelope.instrument.spec.spot_basis = { type: 'cash' };
   envelope.instrument.spec.expiry = '2025-01-01';
+  envelope.instrument.spec.payment_date = '2025-01-01';
   const quantoMarket = (base, clock) => {
     const state = market();
     state.curves[1].id = 'JPY-OIS';
@@ -155,10 +161,12 @@ test('typed quanto theta preserves configured period P&L and the capped horizon'
   // Offline Black quanto call values at 366, 365, 359, 2 and 0 ACT/365F days.
   // Fixed FX of 1/140, 4% domestic discounting and 1.4% adjusted asset carry.
   // The 1e-10 relative tolerance allows for cancellation in the daily USD P&L.
+  // Across expiry/payment, dated theta rolls through the full 7-day horizon
+  // with terminal settlement cashflow (0 intrinsic here) and discharged PV=0.
   for (const [period, asOf, expectedDays, expected, opening] of [
     [null, '2024-01-01', 1, -116.88247825362487, 84149.64928837802],
     [{ count: 1, unit: 'weeks' }, '2024-01-01', 7, -821.6927855179674, 84149.64928837802],
-    [{ count: 1, unit: 'weeks' }, '2024-12-30', 2, -5943.513201146313, 5943.513201146303],
+    [{ count: 1, unit: 'weeks' }, '2024-12-30', 7, -5943.513201146313, 5943.513201146303],
   ]) {
     const configured = structuredClone(envelope);
     configured.instrument.spec.metric_pricing_overrides = { theta_period: period };

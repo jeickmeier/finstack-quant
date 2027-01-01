@@ -1,10 +1,16 @@
 //! Typed contracts and fluent builders for inflation-linked bonds.
 
+use super::fixed_income::JsBond;
 use crate::api::core::dates::JsTenor;
+use crate::api::core::market_context::load_market;
 use crate::api::core::money::JsMoney;
+use crate::utils::input::{from_js_json, js_f64, opt_from_js_json};
+use crate::utils::to_js_err;
+use crate::utils::wire::{js_date, js_parse, js_wire};
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::fixed_income::inflation_linked_bond::{
-    InflationLinkedBond, InflationLinkedBondBuilder,
+    self as ilb, InflationLinkedBond, InflationLinkedBondBuilder, RealYieldConvention,
+    RealYieldSolverControls,
 };
 use wasm_bindgen::prelude::*;
 
@@ -97,6 +103,15 @@ getters!(JsInflationLinkedBond, "InflationLinkedBond", |i| {
     /// @returns Series, reference base, seasonal adjustment, currency and release selection.
     /// @throws FinstackError when the identity cannot be serialized.
     inflation_series as inflationSeries: "InflationSeries" => json(i.inflation_series),
+    /// Read the elected real-yield quoting convention.
+    /// @returns `"street"`, `"tips_auction"`, `"uk_dmo3_month"`, or `"french_cno_annual"`.
+    real_yield_convention as realYieldConvention: "RealYieldConvention" => json(i.real_yield_convention),
+    /// Read the optional explicit real-yield solver controls.
+    /// @returns `RealYieldSolverControls` plain object, or null.
+    real_yield_solver_controls as realYieldSolverControls: "RealYieldSolverControls | null" => json(i.real_yield_solver_controls),
+    /// Read the optional index-ratio reference date override.
+    /// @returns ISO-8601 date, or null.
+    index_ratio_reference_date as indexRatioReferenceDate: "string | null" => opt_date(i.index_ratio_reference_date),
 });
 common_getters!(JsInflationLinkedBond, "InflationLinkedBond");
 to_builder_method!(
@@ -199,6 +214,21 @@ setters!(JsInflationLinkedBondBuilder, "InflationLinkedBondBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError when the identity cannot be converted or the builder has already been consumed.
     inflation_series as inflationSeries: "InflationSeries" => js_wire,
+    /// Select the real-yield quoting convention.
+    /// @param value - `"street"`, `"tips_auction"`, `"uk_dmo3_month"`, or `"french_cno_annual"`.
+    /// @returns The active builder.
+    /// @throws FinstackError when the convention cannot be converted or the builder has already been consumed.
+    real_yield_convention as realYieldConvention: "RealYieldConvention" => js_wire,
+    /// Set optional explicit real-yield solver controls.
+    /// @param value - `RealYieldSolverControls` plain object, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    real_yield_solver_controls as realYieldSolverControls: "RealYieldSolverControls | null" => opt_wire via real_yield_solver_controls_opt,
+    /// Set the optional index-ratio reference date override.
+    /// @param value - ISO-8601 date, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    index_ratio_reference_date as indexRatioReferenceDate: "string | null" => opt_date via index_ratio_reference_date_opt,
     /// Set the exact annual real coupon.
     /// @param value - Decimal string in rate units. Use "0.025" for 2.5 percent.
     /// @returns The builder for chaining.
@@ -223,3 +253,173 @@ handle_setters!(JsInflationLinkedBondBuilder, "InflationLinkedBondBuilder", {
     /// @throws FinstackError for a consumed builder.
     frequency as frequency => JsTenor,
 });
+
+#[wasm_bindgen(js_class = InflationLinkedBond)]
+impl JsInflationLinkedBond {
+    /// Solve real yield under an explicit market quoting convention and solver controls (mirrors Rust `InflationLinkedBond::real_yield_with_convention`).
+    /// @param cleanPrice - Unindexed real clean price as percentage of par (positive, finite).
+    /// @param asOf - ISO-8601 settlement date for real accrued interest and yield timing.
+    /// @param convention - Elected real-yield formula (`"street"`, `"tips_auction"`, `"uk_dmo3_month"`, or `"french_cno_annual"`).
+    /// @param controls - `RealYieldSolverControls` object or JSON (`bracket`, `yield_tolerance`, `price_residual_tolerance`, `max_iterations`).
+    /// @returns Solved annualized real yield as a decimal.
+    /// @throws Error - Throws with kind `validation` if inputs or controls are invalid or the convention mismatches the bond's indexation/frequency, and kind `computation` if root finding does not converge.
+    #[wasm_bindgen(js_name = realYieldWithConvention)]
+    pub fn real_yield_with_convention(
+        &self,
+        #[wasm_bindgen(js_name = "cleanPrice", unchecked_param_type = "number")]
+        clean_price: JsValue,
+        #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "RealYieldConvention")] convention: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "RealYieldSolverControls | string")]
+        controls: JsValue,
+    ) -> Result<f64, JsValue> {
+        let clean_price = js_f64(&clean_price, "cleanPrice")?;
+        let as_of = js_date(&as_of, "asOf")?;
+        let convention: RealYieldConvention = js_wire(&convention, "convention")?;
+        let controls: RealYieldSolverControls = from_js_json(&controls, "controls")?;
+        self.inner
+            .real_yield_with_convention(clean_price, as_of, convention, controls)
+            .map_err(to_js_err)
+    }
+
+    /// Analytic modified real duration `-P'(y) / P(y)` under an explicit market convention (mirrors Rust `InflationLinkedBond::real_duration_with_convention`).
+    /// @param asOf - ISO-8601 settlement date for real yield inversion and duration timing.
+    /// @param convention - Elected real-yield formula (`"street"`, `"tips_auction"`, `"uk_dmo3_month"`, or `"french_cno_annual"`).
+    /// @param controls - Required explicit `RealYieldSolverControls` for non-Street conventions (or when same-day cash is present); optional for Street.
+    /// @returns Modified real duration in years.
+    /// @throws Error - Throws with kind `validation` if quoted clean price or required controls are missing or invalid, and kind `computation` if yield inversion fails.
+    #[wasm_bindgen(js_name = realDurationWithConvention)]
+    pub fn real_duration_with_convention(
+        &self,
+        #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "RealYieldConvention")] convention: JsValue,
+        #[wasm_bindgen(unchecked_optional_param_type = "RealYieldSolverControls | string | null")]
+        controls: Option<JsValue>,
+    ) -> Result<f64, JsValue> {
+        let as_of = js_date(&as_of, "asOf")?;
+        let convention: RealYieldConvention = js_wire(&convention, "convention")?;
+        let controls: Option<RealYieldSolverControls> =
+            opt_from_js_json(controls.as_ref(), "controls")?;
+        self.inner
+            .real_duration_with_convention(as_of, convention, controls)
+            .map_err(to_js_err)
+    }
+
+    /// Calculate breakeven inflation against an explicitly identified comparable nominal coupon bond (mirrors Rust `InflationLinkedBond::breakeven_inflation_vs_bond`).
+    /// @param nominalBond - Borrowed comparable nominal `Bond` handle in the same currency.
+    /// @param nominalCleanPricePct - Clean quote of the nominal bond (% of par).
+    /// @param marketJson - Canonical market-context JSON used to resolve the nominal bond's YTM and UK DMO pre-fixing state.
+    /// @param asOf - Common ISO-8601 valuation/quote date.
+    /// @returns Effective annual breakeven inflation rate `expm1(g_nominal - g_real)` as a decimal.
+    /// @throws Error - Throws with kind `validation` on currency mismatch, non-positive horizon, or missing quotes, and kind `not_found` if required market data is missing.
+    #[wasm_bindgen(js_name = breakevenInflationVsBond)]
+    pub fn breakeven_inflation_vs_bond(
+        &self,
+        #[wasm_bindgen(js_name = "nominalBond")] nominal_bond: &JsBond,
+        #[wasm_bindgen(js_name = "nominalCleanPricePct", unchecked_param_type = "number")]
+        nominal_clean_price_pct: JsValue,
+        #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "JsonInput")]
+        market_json: JsValue,
+        #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
+    ) -> Result<f64, JsValue> {
+        let nominal_clean_price_pct = js_f64(&nominal_clean_price_pct, "nominalCleanPricePct")?;
+        let market = load_market(&market_json, "marketJson")?;
+        let as_of = js_date(&as_of, "asOf")?;
+        self.inner
+            .breakeven_inflation_vs_bond(
+                &nominal_bond.inner,
+                nominal_clean_price_pct,
+                &market,
+                as_of,
+            )
+            .map_err(to_js_err)
+    }
+}
+
+/// Apply issue-specific legal reference-CPI rounding (mirrors Rust `round_reference_for_issue`).
+/// @param method - Issue indexation convention (`"tips"`, `"canadian"`, `"uk"`, `"french"`, or `"japanese"`).
+/// @param lag - Contractual observation lag string (e.g. `"3M"`, `"8M"`, `"none"`).
+/// @param referenceCpi - Unrounded finite positive reference CPI level.
+/// @returns Legally rounded reference CPI level.
+/// @throws Error - Throws with kind `validation` if `method`, `lag`, or `referenceCpi` is invalid.
+#[wasm_bindgen(js_name = roundReferenceForIssue)]
+pub fn round_reference_for_issue(
+    #[wasm_bindgen(
+        unchecked_param_type = "NonNullable<generated.valuations.InflationLinkedBond['indexation_method']>"
+    )]
+    method: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "string")] lag: JsValue,
+    #[wasm_bindgen(js_name = "referenceCpi", unchecked_param_type = "number")]
+    reference_cpi: JsValue,
+) -> Result<f64, JsValue> {
+    let method = js_wire(&method, "method")?;
+    let lag = js_parse(&lag, "lag")?;
+    let reference_cpi = js_f64(&reference_cpi, "referenceCpi")?;
+    ilb::round_reference_for_issue(method, lag, reference_cpi).map_err(to_js_err)
+}
+
+/// Apply issue-specific legal index-ratio rounding (mirrors Rust `round_index_ratio_for_issue`).
+/// @param method - Issue indexation convention (`"tips"`, `"canadian"`, `"uk"`, `"french"`, or `"japanese"`).
+/// @param lag - Contractual observation lag string (e.g. `"3M"`, `"8M"`, `"none"`).
+/// @param ratio - Unrounded finite positive dimensionless index ratio.
+/// @returns Legally rounded index ratio.
+/// @throws Error - Throws with kind `validation` if `method`, `lag`, or `ratio` is invalid.
+#[wasm_bindgen(js_name = roundIndexRatioForIssue)]
+pub fn round_index_ratio_for_issue(
+    #[wasm_bindgen(
+        unchecked_param_type = "NonNullable<generated.valuations.InflationLinkedBond['indexation_method']>"
+    )]
+    method: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "string")] lag: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "number")] ratio: JsValue,
+) -> Result<f64, JsValue> {
+    let method = js_wire(&method, "method")?;
+    let lag = js_parse(&lag, "lag")?;
+    let ratio = js_f64(&ratio, "ratio")?;
+    ilb::round_index_ratio_for_issue(method, lag, ratio).map_err(to_js_err)
+}
+
+/// Apply issue-specific legal index-ratio rounding accounting for issue date (mirrors Rust `round_index_ratio_for_issue_dated`).
+/// @param method - Issue indexation convention (`"tips"`, `"canadian"`, `"uk"`, `"french"`, or `"japanese"`).
+/// @param lag - Contractual observation lag string (e.g. `"3M"`, `"8M"`, `"none"`).
+/// @param issueDate - Original ISO-8601 issue date of the bond (distinguishes pre-April-2016 JGBi 3-dp rounding).
+/// @param ratio - Unrounded finite positive dimensionless index ratio.
+/// @returns Legally rounded index ratio.
+/// @throws Error - Throws with kind `validation` if `method`, `lag`, `issueDate`, or `ratio` is invalid.
+#[wasm_bindgen(js_name = roundIndexRatioForIssueDated)]
+pub fn round_index_ratio_for_issue_dated(
+    #[wasm_bindgen(
+        unchecked_param_type = "NonNullable<generated.valuations.InflationLinkedBond['indexation_method']>"
+    )]
+    method: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "string")] lag: JsValue,
+    #[wasm_bindgen(js_name = "issueDate", unchecked_param_type = "string")] issue_date: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "number")] ratio: JsValue,
+) -> Result<f64, JsValue> {
+    let method = js_wire(&method, "method")?;
+    let lag = js_parse(&lag, "lag")?;
+    let issue_date = js_date(&issue_date, "issueDate")?;
+    let ratio = js_f64(&ratio, "ratio")?;
+    ilb::round_index_ratio_for_issue_dated(method, lag, issue_date, ratio).map_err(to_js_err)
+}
+
+/// Apply issue-specific per-100 legal cash rounding for known payments (mirrors Rust `round_cash_per_100_for_issue`).
+/// @param method - Issue indexation convention (`"tips"`, `"canadian"`, `"uk"`, `"french"`, or `"japanese"`).
+/// @param lag - Contractual observation lag string (e.g. `"3M"`, `"8M"`, `"none"`).
+/// @param cashPer100 - Unrounded finite non-negative nominal cash per 100 real face.
+/// @returns Legally rounded nominal cash per 100 real face.
+/// @throws Error - Throws with kind `validation` if `method`, `lag`, or `cashPer100` is invalid.
+#[wasm_bindgen(js_name = roundCashPer100ForIssue)]
+pub fn round_cash_per_100_for_issue(
+    #[wasm_bindgen(
+        unchecked_param_type = "NonNullable<generated.valuations.InflationLinkedBond['indexation_method']>"
+    )]
+    method: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "string")] lag: JsValue,
+    #[wasm_bindgen(js_name = "cashPer100", unchecked_param_type = "number")] cash_per_100: JsValue,
+) -> Result<f64, JsValue> {
+    let method = js_wire(&method, "method")?;
+    let lag = js_parse(&lag, "lag")?;
+    let cash_per_100 = js_f64(&cash_per_100, "cashPer100")?;
+    ilb::round_cash_per_100_for_issue(method, lag, cash_per_100).map_err(to_js_err)
+}

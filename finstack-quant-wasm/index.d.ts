@@ -291,6 +291,13 @@ declare module './pkg/finstack_quant_wasm.js' {
      */
     insertSeries(series: ScalarTimeSeries): this;
     /**
+     * Insert or replace a complete stochastic-volatility parameter block (mirrors Rust `MarketContext::insert_stochastic_vol_model_mut`).
+     * @param model - Complete `StochasticVolModel` object or JSON string (`heston`, `rough_heston`, or `rough_bergomi` with underlying, origin date, and model clock).
+     * @returns This context, updated in place, so calls can be chained.
+     * @throws Error - Throws with kind `validation` if `model` is malformed, its underlying is blank, or parameters lie outside the admissible domain.
+     */
+    insertStochasticVolModel(model: generated.core.StochasticVolModel | string): this;
+    /**
      * Attach a tagged tree of market data, so scenarios can select by tag
      * (Rust `MarketContext::set_hierarchy`).
      *
@@ -7843,7 +7850,7 @@ export interface ModelsCaptureNamespace {
   /**
    * Summary of each per-path outcome over the retained paths.
    *
-   * Twin of Python `PathDataset.outcome_statistics`: one row per outcome (`pv`, `settlement`, `draw_option_cost`, `control`, `termination_step`, then named outcomes). The `termination_step` count is the number of paths that stopped early.
+   * Twin of Python `PathDataset.outcome_statistics`: one row per outcome (`pv`, `settlement`, `draw_spread_attribution`, `control`, `termination_step`, then named outcomes). The `termination_step` count is the number of paths that stopped early.
    * @param dataset - Captured path dataset as an object or canonical JSON string.
    * @returns `TableEnvelope` with columns `outcome`, `count`, `mean`, `std_dev`, `min`, `q25`, `q50`, `q75` (R7 quartiles), `max`, `zero_count` and `share_zero`.
    * @throws FinstackError for malformed data or non-finite outcomes.
@@ -9576,7 +9583,7 @@ export interface ModelsVolatilityNamespace {
    *   [0.2, 0.2, 0.2, 0.15, 0.15, 0.15],
    *   { secondaryAxis: "strike", quoteType: "black_lognormal", interpolationMode: "vol" });
    * const local = models.volatility.calibrateLocalVol(market, 100, [100, 100], [0.98, 0.95], 1e-10);
-   * console.log(models.volatility.localVolValue(local, 0, 100)); // 0.2
+   * console.log(models.volatility.localVolValue(local, 0, 100, "flat")); // 0.2
    * ```
    */
   readonly calibrateLocalVol: typeof wasm.calibrateLocalVol;
@@ -11167,12 +11174,32 @@ export interface MarginNamespace {
    */
   readonly marginUtilizationShortfall: typeof wasm.marginUtilizationShortfall;
   /**
+   * Construct a cleared `NettingSetId` with explicit member, account, and service partitions (mirrors Rust `NettingSetId::cleared_partitioned`).
+   * @param ccpId - Central counterparty identifier (e.g. `"LCH"`, `"ICE"`).
+   * @param clearingMemberId - Optional clearing member identifier, or null.
+   * @param accountId - Optional clearing account identifier (e.g. house vs segregated client), or null.
+   * @param serviceId - Optional clearing service identifier (e.g. `"SwapClear"`), or null.
+   * @returns Canonical cleared `NettingSetId` plain object.
+   * @throws Error - Throws with kind `invalid_type` for a non-string argument.
+   */
+  readonly nettingSetIdClearedPartitioned: typeof wasm.nettingSetIdClearedPartitioned;
+  /**
    * Resolve the legal counterparty for a margin netting set.
    * @param nettingSetId - Canonical bilateral or cleared `NettingSetId` object or JSON.
    * @returns The bilateral counterparty identifier or the clearing house's CCP identifier.
    * @throws FinstackError if the value does not match the netting-set schema, or TypeError for a non-JSON argument.
    */
   readonly nettingSetIdCounterpartyId: typeof wasm.nettingSetIdCounterpartyId;
+  /**
+   * Construct a cleared `ClearingStatus` with explicit member, account, and service partitions.
+   * @param ccp - Central counterparty identifier (e.g. `"LCH"`, `"CME"`, `"ICE"`).
+   * @param clearingMemberId - Optional clearing member identifier, or null.
+   * @param accountId - Optional clearing account identifier (e.g. house vs segregated client), or null.
+   * @param serviceId - Optional CCP clearing service identifier (e.g. `"SwapClear"`), or null.
+   * @returns Canonical cleared `ClearingStatus` plain object.
+   * @throws Error - Throws with kind `invalid_type` for a non-string argument.
+   */
+  readonly clearingStatusClearedPartitioned: typeof wasm.clearingStatusClearedPartitioned;
   /**
    * Margined SA-CCR netting-set configuration.
    * @param nettingSetId - `NettingSetId` (object or JSON), bilateral or cleared.
@@ -11855,8 +11882,9 @@ export interface ValuationsInstrumentsNamespace {
    * @param trancheId - Stable tranche identifier used to select the required domain object.
    * @param marketJson - Canonical market-context JSON supplying curves, quotes, and FX data.
    * @param asOf - ISO-8601 valuation date used to resolve date-dependent market data.
-   * @returns Tagged `BreakevenCdrOutcome` object (`{ status: "cdr", cdr }`, `{ status: "loss_remote_above", upper_bound }`, or `{ status: "already_impaired" }`).
-   * @throws Error - Throws with kind `invalid_type` for mistyped arguments, kind `validation` if the market JSON or `asOf` is malformed or the deal fails pricing validation, kind `not_found` if the tranche or required market data is missing, or kind `computation` if the break-even calculation fails.
+   * @param config - Explicit `BreakevenCdrConfig` object or JSON (`loss_threshold`, `min_cdr`, `max_cdr`, `tolerance`, `max_iterations`).
+   * @returns Tagged `BreakevenCdrOutcome` object (`{ status: "cdr", cdr, safe_cdr, breached_cdr }`, `{ status: "loss_remote_above", upper_bound }`, or `{ status: "already_impaired", lower_bound }`).
+   * @throws Error - Throws with kind `invalid_type` for mistyped arguments, kind `validation` if the market JSON, `config`, or `asOf` is malformed or the deal fails pricing validation, kind `not_found` if the tranche or required market data is missing, or kind `computation` if the break-even calculation fails.
    */
   readonly trancheBreakevenCdr: typeof wasm.trancheBreakevenCdr;
   /**
@@ -12130,10 +12158,9 @@ export interface ValuationsInstrumentsNamespace {
   readonly MertonMcConfig: typeof wasm.MertonMcConfig;
   /**
    * Split a coupon between immediate payment and capitalization.
-   * @param cashFraction - Decimal fraction paid in cash, in [0, 1].
-   * @param pikFraction - Decimal fraction capitalized into principal, in [0, 1].
+   * @param cashFraction - Exact decimal string fraction paid in cash in `[0, 1]` (e.g. `"0.5"`); the PIK fraction is `1 - cashFraction`.
    * @returns A checked split coupon mode.
-   * @throws Error - Throws with kind `invalid_type` for non-numbers or `validation` for invalid fractions or a sum differing from one by more than 1e-10.
+   * @throws Error - Throws with kind `invalid_type` for a non-string or `validation` for an invalid decimal or a fraction outside `[0, 1]`.
    */
   readonly pikModeSplit: typeof wasm.pikModeSplit;
   /**
@@ -12423,6 +12450,19 @@ export interface ValuationsInstrumentsNamespace {
    */
   readonly bondFutureBasisTable: typeof wasm.bondFutureBasisTable;
   /**
+   * Compute the delivery invoice for an assigned deliverable bond on a delivery date (mirrors Rust `delivery_invoice`).
+   * @param future - Borrowed `BondFuture` handle governing the delivery window and basket.
+   * @param bondId - Identifier of the assigned eligible bond in the basket.
+   * @param invoiceMark - Official settlement price in points per 100 face (finite, positive).
+   * @param deliveredFace - Face amount delivered (finite, positive).
+   * @param deliveryDate - Actual ISO-8601 delivery date within `[delivery_start, terms.settlement_date]`.
+   * @param marketJson - Canonical market-context JSON used to resolve the bond's schedule and delivery accrued interest.
+   * @param asOf - ISO-8601 valuation/information date for schedule resolution.
+   * @returns `BondFutureDeliveryInvoice` plain object with clean invoice, accrued interest, and total dirty invoice.
+   * @throws Error - Throws with kind `validation` if `bondId` is not in the basket, `deliveryDate` is outside the delivery window, or numeric inputs are non-positive, and kind `not_found` if required market data is missing.
+   */
+  readonly deliveryInvoice: typeof wasm.deliveryInvoice;
+  /**
    * CME conversion factor of a U.S. Treasury security for one delivery month (mirrors Rust `ust_conversion_factor`).
    *
    * The price per 1 of face at which the security yields 6% on the first day of the delivery month. For a listed contract the factor CME publishes is authoritative.
@@ -12434,13 +12474,13 @@ export interface ValuationsInstrumentsNamespace {
    */
   readonly ustConversionFactor: typeof wasm.ustConversionFactor;
   /**
-   * Price, delta, parity, conversion premium, regime and bond floor of a convertible at a ladder of share prices (mirrors Rust `convertible_spot_ladder`).
+   * Price, delta, parity, conversion premium, regime and bond floor of a convertible at an explicit ladder of share prices (mirrors Rust `convertible_spot_ladder`).
    *
    * Each row reprices on the market with only the share price moved, on the lattice `model` selects; volatility, rates and credit stay as supplied.
    * @param bond - Borrowed `ConvertibleBond` handle; it is not consumed. Its `metric_pricing_overrides.bump_config` sets the spot bump behind delta (default 1% of each row's share price).
    * @param marketJson - Canonical market-context JSON holding the bond's discount curve, share price, volatility and any dividend yield, hazard curve and floating index.
    * @param asOf - ISO-8601 valuation date and origin of the tree's ACT/365F clock.
-   * @param spots - Share prices in the bond's currency, each finite and positive, sorted ascending with duplicates dropped; omit for 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2 and 3 times the market's share price.
+   * @param spots - Required non-empty array of finite positive share prices in the bond's currency, sorted ascending with duplicates dropped.
    * @param model - Lattice for every price, delta and bond floor. `"tree"` (omitted or `null`) models a jump to zero with principal recovery. `"tsiveriotis_fernandes"` applies the issuer spread only to cash, with no default event. Without credit the two coincide.
    * @returns `ConvertibleSpotLadder` plain object: `instrument_id`, `as_of`, `currency`, `market_spot` and `rows` in ascending share price, each with `spot`, `is_market_spot`, `price`, `conversion_value` and `bond_floor` in `currency`, `parity` over notional, and `delta` per unit of share price, `hedge_ratio` as a decimal share of the conversion ratio, `regime` (`busted` below 0.40, `balanced` to 0.80, `equity_sensitive` above) and `conversion_premium` as a decimal, each `null` where undefined: a mandatory-variable bond has no hedge ratio or regime; `pnl` is the price change from the market share price, `hedge_pnl` the gain on a short of the market-spot delta in shares and `hedged_pnl` their sum, `null` when the market-spot delta is.
    * @throws Error - Throws with kind `validation` if `spots` is empty or holds a value that is not finite and positive, `model` is not a convertible lattice, the grid has no step for a coupon after an earlier exercise expiry, or the bond or market JSON is invalid, and kind `not_found` if market data the bond needs is missing.
@@ -12473,11 +12513,21 @@ export interface ValuationsInstrumentsNamespace {
    * @param bond - Borrowed `Bond` handle; it is not consumed. A bond with exercise rights needs HW1F parameters on the bond or in the market, because its `oas` is part of the set.
    * @param marketJson - Canonical market-context JSON holding the bond's discount curve, the source of the swap par rates, and any floating index curve.
    * @param asOf - ISO-8601 valuation date; the quote date and accrued interest follow the bond's settlement convention.
-   * @param quoteInput - One `BondQuoteInput`, a plain object or JSON string with exactly one key: `clean_price_pct` (percent of par), `dirty_price_currency` (currency, the whole notional), `ytm`, `ytw`, `z_spread`, `discount_margin`, `oas`, `asw_market`, `i_spread` or `japanese_simple_yield` (decimals, `0.01` = 100bp).
+   * @param quoteInput - One `BondQuoteInput`, a plain object or JSON string with exactly one key: `clean_price_pct` (percent of par), `dirty_price_currency` (currency, the whole notional), `ytm`, `ytw`, `z_spread`, `discount_margin`, `oas`, `asw_par`, `asw_market`, `i_spread` or `japanese_simple_yield` (decimals, `0.01` = 100bp).
    * @returns `BondQuoteSet` plain object: `clean_price_currency`, `clean_price_pct`, `dirty_price_currency`, and `ytm`, `ytw`, `z_spread`, `discount_margin`, `oas`, `asw_par`, `asw_market`, `i_spread`, `japanese_simple_yield` and `moosmuller_ytm` as decimals, each `null` when it does not apply to the bond or has no finite value.
-   * @throws Error - Throws with kind `validation` if `quoteInput` has an unknown or second key or a non-finite value, a dirty price is not positive, the market JSON or `asOf` is malformed, the quote kind does not apply to the bond (`discount_margin` with no floating coupons, `asw_market` or `japanese_simple_yield` on a floating coupon, `asw_market` on an amortizing or PIK bond, `z_spread` or `asw_market` with exercise rights, whose workout path depends on the price), or a metric of the set cannot be solved, which fails the whole set (`z_spread` with a call or put on the quote date below the price, `oas` with exercise rights and no HW1F parameters); and with kind `not_found` if a curve the bond needs to normalize the quote is missing.
+   * @throws Error - Throws with kind `validation` if `quoteInput` has an unknown or second key or a non-finite value, a dirty price is not positive, the market JSON or `asOf` is malformed, the quote kind does not apply to the bond (`discount_margin` with no floating coupons, `asw_par`/`asw_market` or `japanese_simple_yield` on a floating coupon, `asw_par`/`asw_market` on a PIK bond or custom cashflows, `z_spread` or `asw_par`/`asw_market` with exercise rights, whose workout path depends on the price), or a metric of the set cannot be solved, which fails the whole set (`z_spread` with a call or put on the quote date below the price, `oas` with exercise rights and no HW1F parameters); and with kind `not_found` if a curve the bond needs to normalize the quote is missing.
    */
   readonly computeQuotes: typeof wasm.computeQuotes;
+  /**
+   * Dirty currency price of a fixed-coupon bullet or amortizing bond from a par asset swap spread (mirrors Rust `price_from_asw_par`).
+   * @param bond - Borrowed `Bond` handle; must be a deterministic fixed-coupon bond without custom cashflows or exercise rights.
+   * @param marketJson - Canonical market-context JSON supplying discount and forward curves.
+   * @param asOf - ISO-8601 valuation date used to derive settlement and entitled flows.
+   * @param aswPar - Par asset swap spread as a decimal (e.g. `0.01` = 100 bp).
+   * @returns Dirty price in the bond's currency for the whole notional.
+   * @throws Error - Throws with kind `validation` if the bond has floating coupons, custom cashflows, PIK, or exercise rights, or an input is malformed, and kind `not_found` if a required curve is missing.
+   */
+  readonly priceFromAswPar: typeof wasm.priceFromAswPar;
   /**
    * The quote set of a bond as a one-row table (mirrors Rust `BondQuoteSet::to_table`).
    *
@@ -12487,6 +12537,54 @@ export interface ValuationsInstrumentsNamespace {
    * @throws Error - Throws with kind `validation` if `quotes` does not match the `BondQuoteSet` schema.
    */
   readonly bondQuoteSetTable: typeof wasm.bondQuoteSetTable;
+  /**
+   * Apply issue-specific legal reference-CPI rounding (mirrors Rust `round_reference_for_issue`).
+   * @param method - Issue indexation convention (`"tips"`, `"canadian"`, `"uk"`, `"french"`, or `"japanese"`).
+   * @param lag - Contractual observation lag string (e.g. `"3M"`, `"8M"`, `"none"`).
+   * @param referenceCpi - Unrounded finite positive reference CPI level.
+   * @returns Legally rounded reference CPI level.
+   * @throws Error - Throws with kind `validation` if `method`, `lag`, or `referenceCpi` is invalid.
+   */
+  readonly roundReferenceForIssue: typeof wasm.roundReferenceForIssue;
+  /**
+   * Apply issue-specific legal index-ratio rounding (mirrors Rust `round_index_ratio_for_issue`).
+   * @param method - Issue indexation convention (`"tips"`, `"canadian"`, `"uk"`, `"french"`, or `"japanese"`).
+   * @param lag - Contractual observation lag string (e.g. `"3M"`, `"8M"`, `"none"`).
+   * @param ratio - Unrounded finite positive dimensionless index ratio.
+   * @returns Legally rounded index ratio.
+   * @throws Error - Throws with kind `validation` if `method`, `lag`, or `ratio` is invalid.
+   */
+  readonly roundIndexRatioForIssue: typeof wasm.roundIndexRatioForIssue;
+  /**
+   * Apply issue-specific legal index-ratio rounding accounting for issue date (mirrors Rust `round_index_ratio_for_issue_dated`).
+   * @param method - Issue indexation convention (`"tips"`, `"canadian"`, `"uk"`, `"french"`, or `"japanese"`).
+   * @param lag - Contractual observation lag string (e.g. `"3M"`, `"8M"`, `"none"`).
+   * @param issueDate - Original ISO-8601 issue date of the bond (distinguishes pre-April-2016 JGBi 3-dp rounding).
+   * @param ratio - Unrounded finite positive dimensionless index ratio.
+   * @returns Legally rounded index ratio.
+   * @throws Error - Throws with kind `validation` if `method`, `lag`, `issueDate`, or `ratio` is invalid.
+   */
+  readonly roundIndexRatioForIssueDated: typeof wasm.roundIndexRatioForIssueDated;
+  /**
+   * Apply issue-specific per-100 legal cash rounding for known payments (mirrors Rust `round_cash_per_100_for_issue`).
+   * @param method - Issue indexation convention (`"tips"`, `"canadian"`, `"uk"`, `"french"`, or `"japanese"`).
+   * @param lag - Contractual observation lag string (e.g. `"3M"`, `"8M"`, `"none"`).
+   * @param cashPer100 - Unrounded finite non-negative nominal cash per 100 real face.
+   * @returns Legally rounded nominal cash per 100 real face.
+   * @throws Error - Throws with kind `validation` if `method`, `lag`, or `cashPer100` is invalid.
+   */
+  readonly roundCashPer100ForIssue: typeof wasm.roundCashPer100ForIssue;
+  /**
+   * Compute frozen-strip Macaulay duration, modified duration, unscaled convexity, and yield DV01 at an explicit nominal periodic yield, compounding frequency, and day-count convention (mirrors Rust `calculate_yield_risk`).
+   * @param cashflows - Array of `[isoDate, Money]` pairs representing entitled dated cashflows in one currency.
+   * @param settlement - ISO-8601 settlement date and origin for elapsed time.
+   * @param yieldRate - Annual decimal nominal periodic yield (`y > -frequency`).
+   * @param frequency - Positive integer compounding periods per year (e.g. `12` for monthly).
+   * @param dayCount - Day-count convention label for settlement-relative elapsed time (e.g. `"act_365f"` or `"30_360"`).
+   * @returns `YieldRiskMetrics` plain object with `macaulay_duration`, `modified_duration`, `convexity`, and `yield_dv01`.
+   * @throws Error - Throws with kind `invalid_type` for mistyped arguments or kind `validation` if `frequency` is zero, `1 + yieldRate / frequency <= 0`, `dayCount` is unknown, any flow is non-finite, or the resulting dirty PV is not positive.
+   */
+  readonly calculateYieldRisk: typeof wasm.calculateYieldRisk;
   /**
    * One row per payment date of a tranche's flows (mirrors Rust `TrancheCashflows::to_table`).
    *
@@ -12528,12 +12626,13 @@ export interface ValuationsInstrumentsNamespace {
   readonly prepaymentPenaltyStepDown: typeof wasm.prepaymentPenaltyStepDown;
   /**
    * `PrepaymentPenalty::YieldMaintenance`: the lender is made whole on lost interest.
+   * @param dayCount - Required day-count convention for discounting the lost coupon stream (e.g. `"act_365f"` or `"30_360"`).
    * @param reinvestmentRate - Optional flat reinvestment rate as a decimal; omit to discount on `discountCurveId`.
    * @param discountCurveId - Optional discount curve used for the reinvestment yield; omit to use `reinvestmentRate`.
    * @param floorPct - Optional minimum penalty in percent of the prepaid balance.
    * @param through - Optional last date the penalty applies, as an ISO-8601 string; omit for the life of the loan.
    * @returns The `PrepaymentPenalty` plain object.
-   * @throws Error - Throws with kind `validation` if neither or both of `reinvestmentRate` and `discountCurveId` are usable, a value is negative or not finite, or `through` is malformed; and kind `invalid_type` for a wrong argument type.
+   * @throws Error - Throws with kind `validation` if `dayCount` is unknown, neither or both of `reinvestmentRate` and `discountCurveId` are usable, a value is negative or not finite, or `through` is malformed; and kind `invalid_type` for a wrong argument type.
    */
   readonly prepaymentPenaltyYieldMaintenance: typeof wasm.prepaymentPenaltyYieldMaintenance;
   /**
@@ -12786,6 +12885,19 @@ export interface ValuationsNamespace {
    */
   readonly calculateSimm: typeof wasm.calculateSimm;
   /**
+   * Calculate model SIMM for a netting set using an explicit prepared valuation model basis (mirrors Rust `calculate_simm_with_model`).
+   * @param instruments - Canonical instrument envelopes from one netting set. Each trades at its own contractual amount and direction. The whole array is capped at 64 MiB.
+   * @param market - MarketContext supplying the trades' SIMM risk factors.
+   * @param asOf - ISO-8601 valuation date used for sensitivities and the result.
+   * @param version - Embedded SIMM label, omitted for the registered default.
+   * @param mporDays - Positive margin period of risk in business days, omitted for the version's default.
+   * @param currency - USD calculation currency, omitted for USD. Sensitivities must already be USD.
+   * @param model - Optional explicit pricing model key selecting the prepared valuation basis (`"discounting"`, etc.); omitted uses each instrument's default model.
+   * @returns Initial margin in USD, with breakdown, methodology, valuation date and approximation flag.
+   * @throws TypeError for a mistyped input, or FinstackError for an invalid instrument, empty set, non-default model mismatch, unsupported currency, invalid version or margin period, missing market data or failed repricing.
+   */
+  readonly calculateSimmWithModel: typeof wasm.calculateSimmWithModel;
+  /**
    * Historical VaR and expected shortfall of a list of instruments.
    *
    * Mirrors Rust `pricer::calculate_var`: every instrument
@@ -12820,6 +12932,13 @@ export interface ValuationsNamespace {
    * @throws Error - Throws with kind `validation` if `result` does not match the `ValuationResult` schema (for example a seed given as a number), or kind `internal` if the canonical result cannot be serialized.
    */
   readonly valuationResultToJson: typeof wasm.valuationResultToJson;
+  /**
+   * Metric conventions stamped on a valuation result (mirrors Rust `ValuationResult::get_metric_conventions`).
+   * @param result - `ValuationResult` object returned by `priceInstrument` (or its canonical JSON).
+   * @returns Map from metric key to its stamped `MetricConvention` metadata (unit, normalization, denominator).
+   * @throws Error - Throws with kind `validation` if `result` does not match the `ValuationResult` schema.
+   */
+  readonly valuationResultMetricConventions: typeof wasm.valuationResultMetricConventions;
   /**
    * Decoded series of one composite base metric from a valuation result.
    *
@@ -12856,7 +12975,7 @@ export interface ValuationsNamespace {
    * Named Monte Carlo estimates the pricer reported beside the value.
    *
    * Twin of Python `ValuationResult.estimates` (Rust `ValuationResult::estimates`).
-   * A stochastically drawn revolving facility reports `pv` and `draw_option_cost`
+   * A stochastically drawn revolving facility reports `pv` and `draw_spread_attribution`
    * from the same paths; every other result returns an empty object, and a
    * single-estimate Monte Carlo pricer publishes its estimate as the `mc_*` measures.
    * @param result - `ValuationResult` object returned by `priceInstrument` (or its canonical JSON).

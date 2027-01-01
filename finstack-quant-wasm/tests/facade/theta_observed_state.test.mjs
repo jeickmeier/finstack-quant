@@ -21,6 +21,7 @@ const inputs = JSON.parse(
     )
   )
 );
+inputs.market.surfaces[0].expiries[0] = 0.2;
 const AS_OF = '2026-04-30';
 const ROLLED = '2026-05-01';
 const MARKET = JSON.stringify(inputs.market);
@@ -43,12 +44,15 @@ function touchEnvelope(fields = {}) {
       type: 'fx_touch_option',
       spec: {
         attributes: {},
+        position: 'long',
+        spot_basis: { type: 'cash' },
         barrier: 1.25,
         barrier_direction: 'up',
         base_currency: 'EUR',
         day_count: 'act_365f',
         domestic_discount_curve_id: 'USD-OIS',
         expiry: '2026-07-30',
+        payment_date: '2026-07-30',
         foreign_discount_curve_id: 'EUR-OIS',
         id: 'FXTOUCH-EURUSD-UP-THETA',
         monitoring_start_date: AS_OF,
@@ -73,7 +77,14 @@ test('FxBarrierOption theta rolls the barrier state with spot held fixed', () =>
 
   // Spot 1.10 sits below the 1.25 barrier, so the roll observes no breach.
   const observed = valuations.instruments.FxBarrierOption.fromJson(
-    withSpec(inputs.instrument, { observed_barrier_breached: false })
+    withSpec(inputs.instrument, {
+      barrier_observation: {
+        status: 'not_breached',
+        as_of: AS_OF,
+        benchmark: 'WMR-4PM',
+        cut: 'london_4pm',
+      },
+    })
   );
   assert.equal(theta, thetaOf(observed, MARKET));
   assert.equal(
@@ -83,7 +94,7 @@ test('FxBarrierOption theta rolls the barrier state with spot held fixed', () =>
     ]).measures.theta
   );
   // Ordinary seasoned pricing still requires the recorded state.
-  assert.throws(() => option.price(MARKET, ROLLED), /observed_barrier_breached/);
+  assert.throws(() => option.price(MARKET, ROLLED), /barrier_observation/);
 });
 
 test('FxTouchOption theta rolls the touch state with spot held fixed', () => {
@@ -92,10 +103,19 @@ test('FxTouchOption theta rolls the touch state with spot held fixed', () => {
   // Offline lognormal first-passage quote on the same dates and curves.
   assert.ok(Math.abs(theta - -469.97376472822) < 1e-9);
   const observed = valuations.instruments.FxTouchOption.fromJson(
-    JSON.stringify(touchEnvelope({ observed_barrier_breached: false }))
+    JSON.stringify(
+      touchEnvelope({
+        barrier_observation: {
+          status: 'not_breached',
+          as_of: AS_OF,
+          benchmark: 'WMR-4PM',
+          cut: 'london_4pm',
+        },
+      })
+    )
   );
   assert.equal(theta, thetaOf(observed, MARKET));
-  assert.throws(() => option.price(MARKET, ROLLED), /observed_barrier_breached/);
+  assert.throws(() => option.price(MARKET, ROLLED), /barrier_observation/);
 });
 
 test('standard option Greeks include theta for an FX barrier quoted through fx_spot_id', () => {

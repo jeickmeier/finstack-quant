@@ -49,6 +49,9 @@ getters!(JsVolatilityIndexFuture, "VolatilityIndexFuture", |i| {
     /// Return the optional cash settlement payment date.
     /// @returns ISO-8601 payment date, or `null` when settled on expiry.
     payment_date as paymentDate: "string | null" => opt_date(i.payment_date),
+    /// Return the optional discount curve identifier for post-expiry deferred cash settlement.
+    /// @returns Discount curve identifier, or `null`.
+    discount_curve_id as discountCurveId: "string | null" => opt_text(i.discount_curve_id),
 });
 common_getters!(JsVolatilityIndexFuture, "VolatilityIndexFuture");
 
@@ -102,6 +105,11 @@ setters!(JsVolatilityIndexFutureBuilder, "VolatilityIndexFutureBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError for invalid inputs or an inactive builder.
     payment_date as paymentDate: "string | null" => opt_date via payment_date_opt,
+    /// Set the optional discount curve identifier for post-expiry deferred cash settlement.
+    /// @param value - Discount curve identifier, or `null` to clear.
+    /// @returns The active builder.
+    /// @throws FinstackError for invalid inputs or an inactive builder.
+    discount_curve_id as discountCurveId: "string | null" => optional_id via discount_curve_id_opt,
 });
 common_setters!(
     JsVolatilityIndexFutureBuilder,

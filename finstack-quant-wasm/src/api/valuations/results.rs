@@ -49,7 +49,7 @@ pub fn valuation_result_metric_units(
 /// Named Monte Carlo estimates the pricer reported beside the value.
 ///
 /// Twin of Python `ValuationResult.estimates` (Rust `ValuationResult::estimates`).
-/// A stochastically drawn revolving facility reports `pv` and `draw_option_cost`
+/// A stochastically drawn revolving facility reports `pv` and `draw_spread_attribution`
 /// from the same paths; every other result returns an empty object, and a
 /// single-estimate Monte Carlo pricer publishes its estimate as the `mc_*` measures.
 /// @param result - `ValuationResult` object returned by `priceInstrument` (or its canonical JSON).
@@ -115,4 +115,15 @@ pub fn valuation_result_metric_series(
     let base: finstack_quant_valuations::metrics::MetricId =
         js_string(&base, "base")?.parse().map_err(to_js_err)?;
     to_js_value(&result.metric_series(&base))
+}
+
+/// Metric conventions stamped on a valuation result (mirrors Rust `ValuationResult::get_metric_conventions`).
+/// @param result - `ValuationResult` object returned by `priceInstrument` (or its canonical JSON).
+/// @returns Map from metric key to its stamped `MetricConvention` metadata (unit, normalization, denominator).
+/// @throws Error - Throws with kind `validation` if `result` does not match the `ValuationResult` schema.
+#[wasm_bindgen(js_name = valuationResultMetricConventions, unchecked_return_type = "Record<string, generated.valuations.MetricConvention>")]
+pub fn valuation_result_metric_conventions(
+    #[wasm_bindgen(unchecked_param_type = "ValuationResult | string")] result: JsValue,
+) -> Result<JsValue, JsValue> {
+    to_js_value(parse(&result)?.get_metric_conventions())
 }

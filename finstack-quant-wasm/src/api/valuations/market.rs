@@ -6,7 +6,7 @@
 //! TypeScript types.
 
 use crate::utils::input::{js_currency, js_opt_string, js_string};
-use crate::utils::wire::js_wire;
+use crate::utils::wire::{js_date, js_wire};
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_valuations::market::conventions::ConventionRegistry;
 use finstack_quant_valuations::market::conventions::ids::{
@@ -132,6 +132,133 @@ impl JsConventionRegistry {
     ) -> Result<JsValue, JsValue> {
         let id = XccyConventionId::new(js_string(&id, "id")?);
         to_js_value(registry()?.require_xccy(&id).map_err(to_js_err)?)
+    }
+
+    /// Dated rate-index conventions effective on `governingDate` (mirrors Rust `ConventionRegistry::require_rate_index_on`).
+    /// @param id - Exact case-sensitive rate-index identifier, e.g. `"USD-SOFR-OIS"`.
+    /// @param governingDate - ISO-8601 trade, issue, or rule-application date.
+    /// @returns `DatedConvention<RateIndexConventions>` plain object with effective window and convention record.
+    /// @throws Error - Throws with kind `not_found` if `id` is unknown, kind `validation` if `governingDate` is malformed or no single entry covers it, and kind `invalid_type` for a non-string argument.
+    #[wasm_bindgen(js_name = requireRateIndexOn, unchecked_return_type = "DatedConvention<generated.valuations.RateIndexConventions>")]
+    pub fn require_rate_index_on(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "string")] id: JsValue,
+        #[wasm_bindgen(js_name = "governingDate", unchecked_param_type = "string")]
+        governing_date: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let id = finstack_quant_core::types::IndexId::new(js_string(&id, "id")?);
+        let date = js_date(&governing_date, "governingDate")?;
+        to_js_value(
+            registry()?
+                .require_rate_index_on(&id, date)
+                .map_err(to_js_err)?,
+        )
+    }
+
+    /// Dated CDS conventions effective on `governingDate` (mirrors Rust `ConventionRegistry::resolve_cds_on`).
+    /// @param currency - ISO-4217 currency code of the contract, e.g. `"USD"`.
+    /// @param docClause - Documentation clause wire label (`cr14`, `mr14`, `mm14`, `xr14`, `isda_na`, `isda_eu`, `isda_as`, `isda_au`, `isda_nz`, or `custom`).
+    /// @param governingDate - ISO-8601 trade, issue, or rule-application date.
+    /// @returns `DatedConvention<CdsConventionSpec>` plain object with effective window and CDS conventions.
+    /// @throws Error - Throws with kind `validation` if `currency`, `docClause`, or `governingDate` is invalid or no single entry covers it, kind `not_found` if the pair is unregistered, and kind `invalid_type` for a non-string argument.
+    #[wasm_bindgen(js_name = resolveCdsOn, unchecked_return_type = "DatedConvention<generated.valuations.CdsConventionSpec>")]
+    pub fn resolve_cds_on(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "string")] currency: JsValue,
+        #[wasm_bindgen(
+            js_name = "docClause",
+            unchecked_param_type = "generated.valuations.CdsDocClause"
+        )]
+        doc_clause: JsValue,
+        #[wasm_bindgen(js_name = "governingDate", unchecked_param_type = "string")]
+        governing_date: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let key = CdsConventionKey {
+            currency: js_currency(&currency, "currency")?,
+            doc_clause: js_wire(&doc_clause, "docClause")?,
+        };
+        let date = js_date(&governing_date, "governingDate")?;
+        to_js_value(registry()?.resolve_cds_on(&key, date).map_err(to_js_err)?)
+    }
+
+    /// Dated swaption conventions effective on `governingDate` (mirrors Rust `ConventionRegistry::require_swaption_on`).
+    /// @param id - Exact case-sensitive swaption convention identifier, e.g. `"USD"`.
+    /// @param governingDate - ISO-8601 governing convention date.
+    /// @returns `DatedConvention<SwaptionConventions>` plain object with effective window and swaption conventions.
+    /// @throws Error - Throws with kind `not_found` if `id` is unknown, kind `validation` if `governingDate` is malformed or no single entry covers it, and kind `invalid_type` for a non-string argument.
+    #[wasm_bindgen(js_name = requireSwaptionOn, unchecked_return_type = "DatedConvention<generated.valuations.SwaptionConventions>")]
+    pub fn require_swaption_on(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "string")] id: JsValue,
+        #[wasm_bindgen(js_name = "governingDate", unchecked_param_type = "string")]
+        governing_date: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let id = SwaptionConventionId::new(js_string(&id, "id")?);
+        let date = js_date(&governing_date, "governingDate")?;
+        to_js_value(
+            registry()?
+                .require_swaption_on(&id, date)
+                .map_err(to_js_err)?,
+        )
+    }
+
+    /// Dated inflation-swap conventions effective on `governingDate` (mirrors Rust `ConventionRegistry::require_inflation_swap_on`).
+    /// @param id - Exact case-sensitive inflation-swap convention identifier, e.g. `"USD-CPI"`.
+    /// @param governingDate - ISO-8601 governing convention date.
+    /// @returns `DatedConvention<InflationSwapConventions>` plain object with effective window and inflation-swap conventions.
+    /// @throws Error - Throws with kind `not_found` if `id` is unknown, kind `validation` if `governingDate` is malformed or no single entry covers it, and kind `invalid_type` for a non-string argument.
+    #[wasm_bindgen(js_name = requireInflationSwapOn, unchecked_return_type = "DatedConvention<generated.valuations.InflationSwapConventions>")]
+    pub fn require_inflation_swap_on(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "string")] id: JsValue,
+        #[wasm_bindgen(js_name = "governingDate", unchecked_param_type = "string")]
+        governing_date: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let id = InflationSwapConventionId::new(js_string(&id, "id")?);
+        let date = js_date(&governing_date, "governingDate")?;
+        to_js_value(
+            registry()?
+                .require_inflation_swap_on(&id, date)
+                .map_err(to_js_err)?,
+        )
+    }
+
+    /// Dated interest-rate future conventions effective on `governingDate` (mirrors Rust `ConventionRegistry::require_ir_future_on`).
+    /// @param id - Exact case-sensitive IR future contract identifier, e.g. `"CME:SR3"`.
+    /// @param governingDate - ISO-8601 governing convention date.
+    /// @returns `DatedConvention<IrFutureConventions>` plain object with effective window and IR future conventions.
+    /// @throws Error - Throws with kind `not_found` if `id` is unknown, kind `validation` if `governingDate` is malformed or no single entry covers it, and kind `invalid_type` for a non-string argument.
+    #[wasm_bindgen(js_name = requireIrFutureOn, unchecked_return_type = "DatedConvention<generated.valuations.IrFutureConventions>")]
+    pub fn require_ir_future_on(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "string")] id: JsValue,
+        #[wasm_bindgen(js_name = "governingDate", unchecked_param_type = "string")]
+        governing_date: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let id = IrFutureContractId::new(js_string(&id, "id")?);
+        let date = js_date(&governing_date, "governingDate")?;
+        to_js_value(
+            registry()?
+                .require_ir_future_on(&id, date)
+                .map_err(to_js_err)?,
+        )
+    }
+
+    /// Dated cross-currency swap conventions effective on `governingDate` (mirrors Rust `ConventionRegistry::require_xccy_on`).
+    /// @param id - Exact case-sensitive cross-currency convention identifier, e.g. `"EUR/USD-XCCY"`.
+    /// @param governingDate - ISO-8601 governing convention date.
+    /// @returns `DatedConvention<XccyConventions>` plain object with effective window and cross-currency conventions.
+    /// @throws Error - Throws with kind `not_found` if `id` is unknown, kind `validation` if `governingDate` is malformed or no single entry covers it, and kind `invalid_type` for a non-string argument.
+    #[wasm_bindgen(js_name = requireXccyOn, unchecked_return_type = "DatedConvention<generated.valuations.XccyConventions>")]
+    pub fn require_xccy_on(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "string")] id: JsValue,
+        #[wasm_bindgen(js_name = "governingDate", unchecked_param_type = "string")]
+        governing_date: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let id = XccyConventionId::new(js_string(&id, "id")?);
+        let date = js_date(&governing_date, "governingDate")?;
+        to_js_value(registry()?.require_xccy_on(&id, date).map_err(to_js_err)?)
     }
 }
 

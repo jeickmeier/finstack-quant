@@ -133,6 +133,7 @@ chain(wasm.MarketContext, [
   'insertSeries',
   'insertFixing',
   'insertInflationIndex',
+  'insertStochasticVolModel',
   'setHierarchy',
 ]);
 chain(wasm.ScheduleBuilder, [

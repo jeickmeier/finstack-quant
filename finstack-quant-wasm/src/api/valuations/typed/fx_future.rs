@@ -53,6 +53,27 @@ getters!(JsFxFuture, "FxFuture", |i| {
     /// Read the contract's quoted spot.
     /// @returns Optional positive spot override in quote currency per unit of base currency, or null.
     quoted_spot as quotedSpot: "number | null" => json(i.quoted_spot),
+    /// Read the mark source election.
+    /// @returns `"observed_mark"` or `"cip_proxy"`.
+    mark_source as markSource: "FxFutureMarkSource" => json(i.mark_source),
+    /// Read the FX spot basis election.
+    /// @returns `FxSpotBasis` tagged plain object.
+    spot_basis as spotBasis: "generated.valuations.FxSpotBasis" => json(i.spot_basis),
+    /// Read the contract settlement type.
+    /// @returns `"cash"` or `"physical"`.
+    settlement_type as settlementType: "generated.valuations.SettlementType" => json(i.settlement_type),
+    /// Read the applied clearing price for variation margin settlement.
+    /// @returns Positive finite clearing price, or null.
+    applied_clearing_price as appliedClearingPrice: "number | null" => json(i.applied_clearing_price),
+    /// Read the variation-margin payment date override.
+    /// @returns ISO-8601 date, or null.
+    variation_margin_payment_date as variationMarginPaymentDate: "string | null" => opt_date(i.variation_margin_payment_date),
+    /// Read the variation-margin settlement disposition.
+    /// @returns `"pending"`, `"discharged"`, or null.
+    variation_margin_status as variationMarginStatus: "generated.valuations.PaymentDisposition | null" => json(i.variation_margin_status),
+    /// Read the physical delivery settlement disposition.
+    /// @returns `"pending"`, `"discharged"`, or null.
+    delivery_payment_status as deliveryPaymentStatus: "generated.valuations.PaymentDisposition | null" => json(i.delivery_payment_status),
 });
 common_getters!(JsFxFuture, "FxFuture");
 
@@ -116,5 +137,40 @@ setters!(JsFxFutureBuilder, "FxFutureBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError for invalid inputs or an inactive builder.
     quoted_spot as quotedSpot: "number | null" => opt_f64 via quoted_spot_opt,
+    /// Set the mark source election.
+    /// @param value - `"observed_mark"` or `"cip_proxy"`.
+    /// @returns The active builder.
+    /// @throws FinstackError for invalid inputs or an inactive builder.
+    mark_source as markSource: "FxFutureMarkSource" => js_wire,
+    /// Set the FX spot basis election.
+    /// @param value - `FxSpotBasis` tagged plain object.
+    /// @returns The active builder.
+    /// @throws FinstackError for invalid inputs or an inactive builder.
+    spot_basis as spotBasis: "generated.valuations.FxSpotBasis" => js_wire,
+    /// Set the contract settlement type.
+    /// @param value - `"cash"` or `"physical"`.
+    /// @returns The active builder.
+    /// @throws FinstackError for invalid inputs or an inactive builder.
+    settlement_type as settlementType: "generated.valuations.SettlementType" => js_wire,
+    /// Set the applied clearing price for variation margin settlement.
+    /// @param value - Positive finite clearing price, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError for invalid inputs or an inactive builder.
+    applied_clearing_price as appliedClearingPrice: "number | null" => opt_f64 via applied_clearing_price_opt,
+    /// Set the variation-margin payment date override.
+    /// @param value - ISO-8601 date, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError for invalid inputs or an inactive builder.
+    variation_margin_payment_date as variationMarginPaymentDate: "string | null" => opt_date via variation_margin_payment_date_opt,
+    /// Set the variation-margin settlement disposition.
+    /// @param value - `"pending"`, `"discharged"`, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError for invalid inputs or an inactive builder.
+    variation_margin_status as variationMarginStatus: "generated.valuations.PaymentDisposition | null" => opt_wire via variation_margin_status_opt,
+    /// Set the physical delivery settlement disposition.
+    /// @param value - `"pending"`, `"discharged"`, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError for invalid inputs or an inactive builder.
+    delivery_payment_status as deliveryPaymentStatus: "generated.valuations.PaymentDisposition | null" => opt_wire via delivery_payment_status_opt,
 });
 common_setters!(JsFxFutureBuilder, "FxFutureBuilder");

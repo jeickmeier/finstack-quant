@@ -1,5 +1,6 @@
 //! A fixed-for-floating commodity swap across delivery periods.
 
+use crate::api::core::dates::JsDayCount;
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::commodity::commodity_swap::{
     CommoditySwap, CommoditySwapBuilder,
@@ -79,6 +80,27 @@ getters!(JsCommoditySwap, "CommoditySwap", |i| {
     /// Read the contract's past fixings.
     /// @returns Realized floating-index fixings as (date, price) pairs. Floating-leg observations with date strictly before the valuation date read from this store; a missing past fixing is an error — no silent substitution of today's spot . Observations on or after the valuation date project from the price curve.
     past_fixings as pastFixings: "generated.valuations.CommoditySwap['past_fixings']" => dated_nums(i.past_fixings),
+    /// Read the optional per-period commodity quantities.
+    /// @returns Array of per-period quantities, or null when uniform `quantity` applies.
+    period_quantities as periodQuantities: "number[] | null" => json(i.period_quantities),
+    /// Read the schedule stub rule.
+    /// @returns Stub convention wire string.
+    stub as stub: "generated.core.StubKind" => json(i.stub),
+    /// Read the day count convention used for period timing.
+    /// @returns Day count convention handle.
+    day_count as dayCount: "DayCount" => day_count(i.day_count),
+    /// Read the optional holiday calendar used for daily pricing observations.
+    /// @returns Calendar identifier, or null.
+    observation_calendar_id as observationCalendarId: "string | null" => opt_text(i.observation_calendar_id),
+    /// Read the payment lag in business days after each delivery period end.
+    /// @returns Non-negative payment lag in business days.
+    payment_lag_days as paymentLagDays: "number" => json(i.payment_lag_days),
+    /// Read whether the period end date is included in the daily averaging window.
+    /// @returns `true` if the period end date is included.
+    include_end as includeEnd: "boolean" => json(i.include_end),
+    /// Read recorded per-payment-date settlement dispositions.
+    /// @returns Array of `[isoDate, PaymentDisposition]` pairs.
+    payment_dispositions as paymentDispositions: "[string, generated.valuations.PaymentDisposition][]" => json(i.payment_dispositions),
 });
 common_getters!(JsCommoditySwap, "CommoditySwap");
 
@@ -182,5 +204,43 @@ setters!(JsCommoditySwapBuilder, "CommoditySwapBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     past_fixings as pastFixings: "generated.valuations.CommoditySwap['past_fixings']" => js_wire,
+    /// Set the optional per-period commodity quantities.
+    /// @param value - Array of per-period quantities, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    period_quantities as periodQuantities: "number[] | null" => opt_wire via period_quantities_opt,
+    /// Set the schedule stub rule.
+    /// @param value - Stub convention wire string.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    stub as stub: "generated.core.StubKind" => js_wire,
+    /// Set the optional holiday calendar used for daily pricing observations.
+    /// @param value - Calendar identifier, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    observation_calendar_id as observationCalendarId: "string | null" => optional_id via observation_calendar_id_opt,
+    /// Set the payment lag in business days after each delivery period end.
+    /// @param value - Non-negative payment lag in business days.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    payment_lag_days as paymentLagDays: "number" => js_uint,
+    /// Set whether the period end date is included in the daily averaging window.
+    /// @param value - `true` to include the period end date in the averaging window.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    include_end as includeEnd: "boolean" => js_bool,
+    /// Set recorded per-payment-date settlement dispositions.
+    /// @param value - Array of `[isoDate, PaymentDisposition]` pairs.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    payment_dispositions as paymentDispositions: "[string, generated.valuations.PaymentDisposition][]" => js_wire,
 });
 common_setters!(JsCommoditySwapBuilder, "CommoditySwapBuilder");
+
+handle_setters!(JsCommoditySwapBuilder, "CommoditySwapBuilder", {
+    /// Set the day count convention used for period timing.
+    /// @param value - Day count convention handle.
+    /// @returns The active builder.
+    /// @throws FinstackError if the builder has already been consumed.
+    day_count as dayCount => JsDayCount,
+});

@@ -63,12 +63,30 @@ getters!(JsFxBarrierOption, "FxBarrierOption", |i| {
     /// Read the contract's expiry.
     /// @returns Option expiry date
     expiry as expiry: "string" => date(i.expiry),
+    /// Read the contract's position direction.
+    /// @returns Holder direction (`long` receives option/rebate, `short` owes option/rebate).
+    position as position: "generated.valuations.Position" => json(i.position),
+    /// Read the contract's spot value-date basis.
+    /// @returns Value-date basis of the selected ordered FX spot quote.
+    spot_basis as spotBasis: "generated.valuations.FxSpotBasis" => json(i.spot_basis),
+    /// Read the contract's settlement type.
+    /// @returns Settlement method for an active exercised option (`cash` or `physical`).
+    settlement_type as settlementType: "generated.valuations.SettlementType" => json(i.settlement_type),
+    /// Read the contract's payment date.
+    /// @returns Contractual delivery / deferred-rebate payment date.
+    payment_date as paymentDate: "string" => date(i.payment_date),
     /// Read the contract's monitoring start date.
-    /// @returns First date on which barrier monitoring is active. When set, a live valuation after this date requires observed_barrier_breached.
+    /// @returns First date on which barrier monitoring is active.
     monitoring_start_date as monitoringStartDate: "string | null" => opt_date(i.monitoring_start_date),
-    /// Read the processed hit state independently of payment.
-    /// @returns Prior breach history, or null before monitoring begins.
-    observed_barrier_breached as observedBarrierBreached: "boolean | null" => json(i.observed_barrier_breached),
+    /// Read the provenance-backed barrier observation state.
+    /// @returns Breach or certified no-breach coverage record, or null before monitoring begins.
+    barrier_observation as barrierObservation: "FxBarrierObservation | null" => json(i.barrier_observation),
+    /// Read the authorized expiry fixing.
+    /// @returns Quote-per-base expiry fixing establishing an active option's earned claim, or null.
+    observed_fixing as observedFixing: "number | null" => json(i.observed_fixing),
+    /// Read the settlement disposition for deferred rebate or earned option delivery.
+    /// @returns Explicit payment status, or null.
+    payment_status as paymentStatus: "generated.valuations.PaymentDisposition | null" => json(i.payment_status),
     /// Read the dated disposition of earned at-hit cash.
     /// @returns Unpaid or discharged cash with a hit date and due or discharge date, or null if no claim was earned.
     at_hit_payment as atHitPayment: "NonNullable<generated.valuations.FxBarrierOption['at_hit_payment']> | null" => json(i.at_hit_payment),
@@ -172,16 +190,46 @@ setters!(JsFxBarrierOptionBuilder, "FxBarrierOptionBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     expiry as expiry: "string" => js_date,
+    /// Set the contract's position direction.
+    /// @param value - Holder direction (`long` or `short`).
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    position as position: "generated.valuations.Position" => js_wire,
+    /// Set the contract's spot value-date basis.
+    /// @param value - Value-date basis of the selected ordered FX spot quote.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    spot_basis as spotBasis: "generated.valuations.FxSpotBasis" => js_wire,
+    /// Set the contract's settlement type.
+    /// @param value - Settlement method (`cash` or `physical`).
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    settlement_type as settlementType: "generated.valuations.SettlementType" => js_wire,
+    /// Set the contract's payment date.
+    /// @param value - Contractual delivery / deferred-rebate payment date.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    payment_date as paymentDate: "string" => js_date,
     /// Set the contract's monitoring start date.
-    /// @param value - First date on which barrier monitoring is active. When set, a live valuation after this date requires observed_barrier_breached.
+    /// @param value - First date on which barrier monitoring is active.
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     monitoring_start_date as monitoringStartDate: "string | null" => opt_date via monitoring_start_date_opt,
-    /// Set the processed hit state independently of payment.
-    /// @param value - Prior breach history, or null before monitoring begins.
+    /// Set the provenance-backed barrier observation state.
+    /// @param value - Breach or certified no-breach coverage record, or null.
     /// @returns The active builder.
     /// @throws FinstackError for invalid input or a consumed builder.
-    observed_barrier_breached as observedBarrierBreached: "boolean | null" => opt_bool via observed_barrier_breached_opt,
+    barrier_observation as barrierObservation: "FxBarrierObservation | null" => opt_wire via barrier_observation_opt,
+    /// Set the authorized expiry fixing.
+    /// @param value - Quote-per-base expiry fixing establishing an active option's earned claim, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    observed_fixing as observedFixing: "number | null" => opt_f64 via observed_fixing_opt,
+    /// Set the settlement disposition for deferred rebate or earned option delivery.
+    /// @param value - Explicit payment status, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    payment_status as paymentStatus: "generated.valuations.PaymentDisposition | null" => opt_wire via payment_status_opt,
     /// Set the dated disposition of earned at-hit cash.
     /// @param value - Unpaid or discharged cash with a hit date and due or discharge date, or null if no claim was earned.
     /// @returns The active builder.

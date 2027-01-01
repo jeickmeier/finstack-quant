@@ -250,18 +250,22 @@ test('portfolio aggregation keeps factor quantities and records a withheld risk 
     const priced = portfolio.valuePortfolio(book, market, true, ['delta']);
     const row = priced.position_values.holding;
     assert.equal(row.fx_rate, 0.92);
-    assert.deepEqual(row.metric_bases['delta::AAPL'], {
+    assert.deepEqual(row.metric_bases['delta::AAPL-SPOT'], {
       aggregation: 'factor_quantity',
       shock: 'none',
     });
     const totals = portfolio.aggregateMetrics(priced);
-    assert.equal(portfolio.portfolioMetricsRequireTotal(totals, 'delta::AAPL'), 1);
-    assert.equal(totals.aggregated['delta::AAPL'].currency, null);
+    assert.equal(portfolio.portfolioMetricsRequireTotal(totals, 'delta::AAPL-SPOT'), 1);
+    assert.equal(totals.aggregated['delta::AAPL-SPOT'].currency, null);
     assert.equal(totals.subtotals, undefined);
 
     market.insertPrice('AAPL-FWD_T', 1, 'USD');
     const menu = ['delta', 'equity_forward_price'];
-    throwsKind(() => portfolio.valuePortfolio(book, market, true, menu), 'validation', /unitless/);
+    throwsKind(
+      () => portfolio.valuePortfolio(book, market, true, menu),
+      'validation',
+      /delivery_date/
+    );
     const degraded = portfolio.valuePortfolio(book, market, false, menu);
     assert.deepEqual(degraded.total_base_currency, priced.total_base_currency);
     assert.deepEqual(degraded.degraded_positions, ['holding']);

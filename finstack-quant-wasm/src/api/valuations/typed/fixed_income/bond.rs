@@ -17,16 +17,7 @@ instrument_class!(
     /// ```typescript
     /// import init, { core, valuations } from "finstack-quant-wasm";
     /// await init();
-    /// const usd = new core.Currency("USD");
-    /// const bond = valuations.instruments.Bond.fixed(
-    ///   "BOND-1",
-    ///   new core.Money(1_000_000, usd),
-    ///   new core.Rate(0.05),
-    ///   "2024-01-01",
-    ///   "2034-01-01",
-    ///   "none",
-    ///   "USD-OIS"
-    /// );
+    /// const bond = valuations.instruments.Bond.example();
     /// const market = new core.MarketContext();
     /// market.insert(core.DiscountCurve.flat("USD-OIS", "2024-06-30", 0.03, "act_365f"));
     /// const result = valuations.instruments.priceInstrument(bond.toJson(), market.toJson(), "2024-06-30", "default");
@@ -39,157 +30,6 @@ instrument_class!(
 
 #[wasm_bindgen(js_class = Bond)]
 impl JsBond {
-    /// Construct a typed bond from an explicit cashflow schedule.
-    /// @param id - Stable bond identifier used for pricing and metric keys.
-    /// @param schedule - Validated principal and coupon schedule, copied into the bond.
-    /// @param quoteDayCount - Day count for yield quotation, such as "act_365f" or "30_360". Each scheduled coupon retains its original accrual convention.
-    /// @param quoteCompounding - Spread quote compounding. Use "continuous", "simple" or an object with periodic payments per year.
-    /// @param discountCurveId - Identifier of the market discount curve for the scheduled cashflows.
-    /// @param quotedCleanPricePct - Optional clean price in percent of par (99.5 means 99.5%).
-    /// @returns A bond ready to price against the discount curve.
-    /// @throws Error - Throws with kind `invalid_type` for a mistyped argument, or kind `validation` if the schedule, quote day count, compounding or bond terms are invalid.
-    #[wasm_bindgen(js_name = fromCashflows)]
-    pub fn from_cashflows(
-        #[wasm_bindgen(unchecked_param_type = "string")] id: JsValue,
-        schedule: &crate::api::cashflows::schedule::JsCashFlowSchedule,
-        #[wasm_bindgen(
-            js_name = "quoteDayCount",
-            unchecked_param_type = "generated.core.DayCount"
-        )]
-        quote_day_count: JsValue,
-        #[wasm_bindgen(
-            js_name = "quoteCompounding",
-            unchecked_param_type = "generated.valuations.Bond['quote_compounding']"
-        )]
-        quote_compounding: JsValue,
-        #[wasm_bindgen(js_name = "discountCurveId", unchecked_param_type = "string")]
-        discount_curve_id: JsValue,
-        #[wasm_bindgen(
-            js_name = "quotedCleanPricePct",
-            unchecked_optional_param_type = "number | null"
-        )]
-        quoted_clean_price_pct: Option<JsValue>,
-    ) -> Result<JsBond, JsValue> {
-        let id = js_string(&id, "id")?;
-        let quote_day_count = crate::utils::wire::js_wire(&quote_day_count, "quoteDayCount")?;
-        let quote_compounding =
-            crate::utils::wire::js_wire(&quote_compounding, "quoteCompounding")?;
-        let discount_curve_id = js_string(&discount_curve_id, "discountCurveId")?;
-        let quoted_clean_price_pct = crate::utils::input::js_opt_f64(
-            quoted_clean_price_pct.as_ref(),
-            "quotedCleanPricePct",
-        )?;
-        finstack_quant_valuations::instruments::fixed_income::bond::Bond::from_cashflows(
-            id,
-            schedule.inner.clone(),
-            quote_day_count,
-            quote_compounding,
-            discount_curve_id,
-            quoted_clean_price_pct,
-        )
-        .map(|inner| JsBond { inner })
-        .map_err(to_js_err)
-    }
-
-    /// Create a US corporate fixed-rate bond (semi-annual, 30/360, T+1).
-    ///
-    /// Mirrors Rust `Bond::fixed` and requires an explicit stub policy.
-    /// @param id - Unique instrument identifier.
-    /// @param notional - Principal amount of the bond.
-    /// @param couponRate - Annual coupon rate.
-    /// @param issueDate - Issue date as an ISO-8601 string (`"YYYY-MM-DD"`).
-    /// @param maturity - Maturity date as an ISO-8601 string (`"YYYY-MM-DD"`).
-    /// @param stub - Stub policy: `none`, `short_front`, `short_back`,
-    /// `long_front`, or `long_back`.
-    /// @param discountCurveId - Discount curve identifier used for pricing.
-    /// @returns The validated fixed-rate bond.
-    /// @throws If validation fails (e.g. maturity not after issue_date).
-    pub fn fixed(
-        #[wasm_bindgen(unchecked_param_type = "string")] id: JsValue,
-        notional: &JsMoney,
-        #[wasm_bindgen(js_name = "couponRate")] coupon_rate: &JsRate,
-        #[wasm_bindgen(js_name = "issueDate", unchecked_param_type = "string")] issue_date: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "string")] maturity: JsValue,
-        #[wasm_bindgen(
-            unchecked_param_type = "'none' | 'short_front' | 'short_back' | 'long_front' | 'long_back'"
-        )]
-        stub: JsValue,
-        #[wasm_bindgen(js_name = "discountCurveId", unchecked_param_type = "string")]
-        discount_curve_id: JsValue,
-    ) -> Result<JsBond, JsValue> {
-        let id: &str = &js_string(&id, "id")?;
-        let issue_date = js_date(&issue_date, "issueDate")?;
-        let maturity = js_date(&maturity, "maturity")?;
-        let stub: &str = &js_string(&stub, "stub")?;
-        let discount_curve_id: &str = &js_string(&discount_curve_id, "discountCurveId")?;
-        let inner = finstack_quant_valuations::instruments::fixed_income::bond::Bond::fixed(
-            id,
-            notional.inner,
-            coupon_rate.inner,
-            issue_date,
-            maturity,
-            stub.parse::<StubKind>().map_err(to_js_err)?,
-            discount_curve_id,
-        )
-        .map_err(to_js_err)?;
-        Ok(JsBond { inner })
-    }
-
-    /// Create a fixed-rate bond from a named market convention preset.
-    ///
-    /// Mirrors Rust `Bond::with_convention`: frequency, day count, calendar,
-    /// business-day convention, settlement lag and stub rule all come from the
-    /// preset. Treasury and USD Fed book-entry agency bonds use `usny` for
-    /// payments and `ficc_gsd` for regular-way settlement. Chain `withStub` to
-    /// override the preset's stub rule.
-    /// @param id - Unique instrument identifier.
-    /// @param notional - Principal amount of the bond.
-    /// @param couponRate - Annual coupon rate.
-    /// @param issueDate - Issue date as an ISO-8601 string (`"YYYY-MM-DD"`).
-    /// @param maturity - Maturity date as an ISO-8601 string (`"YYYY-MM-DD"`).
-    /// @param convention - Bond convention preset: `us_treasury`, `us_agency`,
-    /// `german_bund`, `uk_gilt`, `french_oat`, `jgb`, `us_corporate`, or
-    /// `eur_corporate`.
-    /// @param discountCurveId - Discount curve identifier used for pricing.
-    /// @returns The validated fixed-rate bond.
-    /// @throws Error - Throws with kind `validation` if `convention` is not a
-    /// known preset, a date is malformed, or bond validation fails (e.g.
-    /// maturity not after issue_date).
-    #[wasm_bindgen(js_name = withConvention)]
-    pub fn with_convention(
-        #[wasm_bindgen(unchecked_param_type = "string")] id: JsValue,
-        notional: &JsMoney,
-        #[wasm_bindgen(js_name = "couponRate")] coupon_rate: &JsRate,
-        #[wasm_bindgen(js_name = "issueDate", unchecked_param_type = "string")] issue_date: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "string")] maturity: JsValue,
-        #[wasm_bindgen(
-            unchecked_param_type = "'us_treasury' | 'us_agency' | 'german_bund' | 'uk_gilt' | 'french_oat' | 'jgb' | 'us_corporate' | 'eur_corporate'"
-        )]
-        convention: JsValue,
-        #[wasm_bindgen(js_name = "discountCurveId", unchecked_param_type = "string")]
-        discount_curve_id: JsValue,
-    ) -> Result<JsBond, JsValue> {
-        let id: &str = &js_string(&id, "id")?;
-        let issue_date = js_date(&issue_date, "issueDate")?;
-        let maturity = js_date(&maturity, "maturity")?;
-        let convention: &str = &js_string(&convention, "convention")?;
-        let discount_curve_id: &str = &js_string(&discount_curve_id, "discountCurveId")?;
-        let inner =
-            finstack_quant_valuations::instruments::fixed_income::bond::Bond::with_convention(
-                id,
-                notional.inner,
-                coupon_rate.inner,
-                issue_date,
-                maturity,
-                convention
-                    .parse::<finstack_quant_valuations::instruments::fixed_income::BondConvention>()
-                    .map_err(to_js_err)?,
-                discount_curve_id,
-            )
-            .map_err(to_js_err)?;
-        Ok(JsBond { inner })
-    }
-
     /// Return a copy of this bond with a different coupon-schedule stub rule.
     ///
     /// Mirrors Rust `Bond::with_stub`; the receiver is not modified.
@@ -214,51 +54,14 @@ impl JsBond {
         })
     }
 
-    /// Create a floating-rate bond (FRN) linked to a forward index.
-    ///
-    /// Mirrors Rust `Bond::floating`. Settlement, calendar, and
-    /// business-day convention come from the notional currency: USD
-    /// UsCorporate (T+1, usny), EUR EurCorporate (T+2, target2), GBP
-    /// UkGilt (T+1), JPY Jgb (T+2). Unmapped currencies throw.
-    /// @param params - `FloatingBondParams` (plain object or JSON text), every key
-    /// required: `id`; `notional` - Money wire object
-    /// `{ amount: "1000000", currency: "USD" }` (decimal string amount), the
-    /// coupon and redemption currency; `forward_curve_id` - projection curve and
-    /// rate index, a term index (e.g. `"USD-SOFR-3M"`) or an overnight index
-    /// (e.g. `"USD-SOFR"`, compounded in arrears with no lookback on the
-    /// registry's day count and fixing calendar); `spread_bp` - exact basis-point spread over
-    /// the index, as a decimal string such as `"25.125"`;
-    /// `issue_date` / `maturity` - ISO-8601 dates; `frequency` - coupon tenor
-    /// object (e.g. `{ count: 3, unit: "months" }`); `day_count` - accrual day
-    /// count label (e.g. `"act_360"`);
-    /// `discount_curve_id` - pricing curve.
-    /// @returns The validated floating-rate note.
-    /// @throws Error - Throws with kind `validation` if `params` is malformed,
-    /// the notional currency has no mapped settlement convention, or bond
-    /// validation fails, and kind `invalid_type` if `params` is not an object or
-    /// JSON text.
-    pub fn floating(
-        #[wasm_bindgen(
-            unchecked_param_type = "generated.valuations.FloatingBondParams | JsonInput"
-        )]
-        params: JsValue,
-    ) -> Result<JsBond, JsValue> {
-        let params: finstack_quant_valuations::instruments::fixed_income::bond::FloatingBondParams =
-            from_js_json(&params, "params")?;
-        finstack_quant_valuations::instruments::fixed_income::bond::Bond::floating(params)
-            .map(|inner| JsBond { inner })
-            .map_err(to_js_err)
-    }
-
     /// Create a floating-rate bond (FRN) from a named market convention preset.
     ///
     /// Mirrors Rust `Bond::floating_with_convention`. The preset supplies the
     /// payment and settlement calendars, business-day convention and settlement lag. The coupon is
     /// `forward index + spread_bp`.
-    /// @param params - `FloatingBondParams` (plain object or JSON text) with the
-    /// same keys as `Bond.floating`: `id`, `notional` (Money wire object),
+    /// @param params - `FloatingBondParams` (plain object or JSON text): `id`, `notional` (Money wire object),
     /// `forward_curve_id`, `spread_bp` (basis points as a decimal string), `issue_date`,
-    /// `maturity`, `frequency`, `day_count` and `discount_curve_id`.
+    /// `maturity`, `frequency`, `day_count`, `quote_compounding`, and `discount_curve_id`.
     /// @param convention - Bond convention preset: `us_treasury`, `us_agency`,
     /// `german_bund`, `uk_gilt`, `french_oat`, `jgb`, `us_corporate`, or
     /// `eur_corporate`.

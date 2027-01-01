@@ -14,23 +14,31 @@ use wasm_bindgen_test::*;
 
 fn bond_instrument_json() -> String {
     use finstack_quant_core::currency::Currency;
+    use finstack_quant_core::dates::{DayCount, StubKind, Tenor};
+    use finstack_quant_core::math::Compounding;
     use finstack_quant_core::money::Money;
-    use finstack_quant_core::types::Rate;
-    use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
+    use finstack_quant_valuations::instruments::fixed_income::bond::{Bond, CashflowSpec};
     use finstack_quant_valuations::instruments::json_loader::{InstrumentEnvelope, InstrumentJson};
 
-    let bond = Bond::fixed(
-        "TEST-BOND",
-        Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
-        Rate::from_decimal(0.05).expect("valid rate fixture"),
-        finstack_quant_core::dates::Date::from_calendar_date(2024, time::Month::January, 1)
-            .unwrap(),
-        finstack_quant_core::dates::Date::from_calendar_date(2034, time::Month::January, 1)
-            .unwrap(),
-        finstack_quant_core::dates::StubKind::ShortFront,
-        "USD-OIS",
-    )
-    .unwrap();
+    let bond = Bond::builder()
+        .id("TEST-BOND".into())
+        .notional(Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"))
+        .issue_date(
+            finstack_quant_core::dates::Date::from_calendar_date(2024, time::Month::January, 1)
+                .unwrap(),
+        )
+        .maturity(
+            finstack_quant_core::dates::Date::from_calendar_date(2034, time::Month::January, 1)
+                .unwrap(),
+        )
+        .cashflow_spec(
+            CashflowSpec::fixed(0.05, Tenor::semi_annual(), DayCount::Thirty360).unwrap(),
+        )
+        .quote_compounding(Compounding::SEMI_ANNUAL)
+        .discount_curve_id("USD-OIS".into())
+        .build()
+        .unwrap()
+        .with_stub(StubKind::ShortFront);
     serde_json::to_string(&InstrumentEnvelope::new(InstrumentJson::Bond(bond))).unwrap()
 }
 
@@ -131,9 +139,13 @@ fn structured_credit_instrument_json() -> String {
     sc.credit_model.stochastic_default_spec = Some(StochasticDefaultSpec::Deterministic(
         sc.credit_model.default_spec.clone(),
     ));
-    // Sampling diagnostics require two independent estimators. Default
-    // antithetic pairing prices four identical paths for this deterministic deal.
-    sc.instrument_pricing_overrides = InstrumentPricingOverrides::default().with_mc_paths(2);
+    // Sampling diagnostics require two independent estimators and explicit
+    // antithetic pairing, seed, and factor mean reversion.
+    sc.credit_model.factor_mean_reversion = Some(0.0);
+    sc.stochastic_seed = Some(42);
+    sc.instrument_pricing_overrides = InstrumentPricingOverrides::default()
+        .with_mc_paths(2)
+        .with_mc_antithetic(true);
 
     serde_json::to_string(&InstrumentEnvelope::new(InstrumentJson::StructuredCredit(
         Box::new(sc),
@@ -420,11 +432,19 @@ fn structured_credit_tranche_metrics_borrow_typed_deal() {
     let deal = JsStructuredCredit::from_json(JsValue::from(&inst)).expect("typed deal");
     let mkt = market_context_json();
 
+    let cdr_config = serde_json::json!({
+        "loss_threshold": {"amount": "1.0", "currency": "USD"},
+        "min_cdr": 0.0,
+        "max_cdr": 0.5,
+        "tolerance": 1e-4,
+        "max_iterations": 60,
+    });
     let breakeven = tranche_breakeven_cdr(
         &deal,
         JsValue::from("SR"),
         JsValue::from(&mkt),
         JsValue::from("2024-01-01"),
+        JsValue::from(cdr_config.to_string()),
     )
     .expect("breakeven cdr");
     let status = js_sys::Reflect::get(&breakeven, &JsValue::from("status"))

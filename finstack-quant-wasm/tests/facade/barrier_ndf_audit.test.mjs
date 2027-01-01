@@ -15,6 +15,9 @@ function fixture(kind) {
   const instrument = read(
     `../../../finstack-quant/valuations/tests/instruments/json_examples/${kind}.json`
   );
+  if (kind === 'barrier_option' && instrument.instrument.spec.position == null) {
+    instrument.instrument.spec.position = 'long';
+  }
   const { market } = read(
     '../../../finstack-quant/valuations/tests/fixtures/production_convertible.json'
   );
@@ -44,6 +47,7 @@ function pdeFixture() {
   f.instrument = fixture('barrier_option').instrument;
   f.market.prices['SPX-SPOT'] = { unitless: 100 };
   Object.assign(f.instrument.instrument.spec, {
+    position: 'long',
     strike: 100,
     barrier: 120,
     quantity: 1,
@@ -56,6 +60,14 @@ function pdeFixture() {
     barrier_type: 'up_and_out',
     observed_barrier_breached: false,
     expiry_fixing: null,
+    pde_config: {
+      space_points: 200,
+      time_steps: 200,
+      truncation_std_devs: 6.0,
+      min_truncation_half_width: 0.5,
+      grid_concentration: 2.0,
+      max_grid_work: 500000,
+    },
   });
   return f;
 }
@@ -194,12 +206,14 @@ test('expired at-hit rebate has already been paid', () => {
 
 test('quanto range requires actual FX market inputs', () => {
   const f = read('../../../finstack-quant/valuations/tests/fixtures/production_quanto_range.json');
+  f.instrument.instrument.spec.position = 'long';
   delete f.market.prices.EURUSD;
   assert.throws(() => value(f, f.as_of, 'static_replication'), /EURUSD/);
 });
 
 test('quanto range rejects the wrong monetary asset currency', () => {
   const f = read('../../../finstack-quant/valuations/tests/fixtures/production_quanto_range.json');
+  f.instrument.instrument.spec.position = 'long';
   f.market.prices['SPX-SPOT'].price.currency = 'USD';
   assert.throws(() => value(f, f.as_of, 'static_replication'), /currency/i);
 });

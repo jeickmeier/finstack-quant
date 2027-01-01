@@ -52,23 +52,31 @@ fn public_json_routes_validate_instrument_before_market_json() {
 
 fn bond_instrument_json() -> String {
     use finstack_quant_core::currency::Currency;
+    use finstack_quant_core::dates::{DayCount, StubKind, Tenor};
+    use finstack_quant_core::math::Compounding;
     use finstack_quant_core::money::Money;
-    use finstack_quant_core::types::Rate;
-    use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
+    use finstack_quant_valuations::instruments::fixed_income::bond::{Bond, CashflowSpec};
     use finstack_quant_valuations::instruments::json_loader::InstrumentJson;
 
-    let bond = Bond::fixed(
-        "TEST-BOND",
-        Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
-        Rate::from_decimal(0.05).expect("valid rate fixture"),
-        finstack_quant_core::dates::Date::from_calendar_date(2024, time::Month::January, 1)
-            .expect("date"),
-        finstack_quant_core::dates::Date::from_calendar_date(2034, time::Month::January, 1)
-            .expect("date"),
-        finstack_quant_core::dates::StubKind::ShortFront,
-        "USD-OIS",
-    )
-    .expect("bond");
+    let spec = CashflowSpec::fixed(0.05, Tenor::semi_annual(), DayCount::Thirty360)
+        .expect("fixed cashflow spec");
+    let bond = Bond::builder()
+        .id("TEST-BOND".into())
+        .notional(Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"))
+        .issue_date(
+            finstack_quant_core::dates::Date::from_calendar_date(2024, time::Month::January, 1)
+                .expect("date"),
+        )
+        .maturity(
+            finstack_quant_core::dates::Date::from_calendar_date(2034, time::Month::January, 1)
+                .expect("date"),
+        )
+        .cashflow_spec(spec)
+        .quote_compounding(Compounding::SEMI_ANNUAL)
+        .discount_curve_id("USD-OIS".into())
+        .build()
+        .expect("bond")
+        .with_stub(StubKind::ShortFront);
     envelope_json(InstrumentJson::Bond(bond))
 }
 
@@ -139,9 +147,10 @@ fn tarn_json() -> String {
 
     let tarn = Tarn {
         id: InstrumentId::new("TARN-WASM-E2E"),
+        position: finstack_quant_valuations::instruments::Position::Long,
         fixed_rate: "0.06".parse().expect("rate"),
-        coupon_floor: 0.0,
-        target_coupon: 1.0,
+        coupon_floor: rust_decimal::Decimal::ZERO,
+        target_coupon: rust_decimal::Decimal::ONE,
         notional: Money::new(1_000_000.0, finstack_quant_core::currency::Currency::USD)
             .expect("valid money fixture"),
         start_date: Date::from_calendar_date(2025, Month::January, 1).expect("date"),
@@ -150,6 +159,9 @@ fn tarn_json() -> String {
             Date::from_calendar_date(2026, Month::January, 1).expect("date"),
             Date::from_calendar_date(2026, Month::July, 1).expect("date"),
         ],
+        periods: None,
+        seasoned_state: None,
+        principal_status: None,
         index_tenor: Tenor::semi_annual(),
         forward_curve_id: CurveId::new("USD-SOFR-6M"),
         discount_curve_id: CurveId::new("USD-OIS"),
@@ -180,11 +192,12 @@ fn snowball_json() -> String {
 
     let snowball = Snowball {
         id: InstrumentId::new("SNOWBALL-WASM-E2E"),
-        variant: SnowballVariant::Snowball,
-        initial_coupon: 0.03,
+        position: finstack_quant_valuations::instruments::Position::Long,
+        variant: SnowballVariant::Snowball {
+            initial_coupon: "0.03".parse().expect("initial coupon"),
+        },
         fixed_rate: "0.05".parse().expect("rate"),
-        gearing: 1.0,
-        coupon_floor: 0.0,
+        coupon_floor: rust_decimal::Decimal::ZERO,
         coupon_cap: None,
         notional: Money::new(1_000_000.0, finstack_quant_core::currency::Currency::USD)
             .expect("valid money fixture"),
@@ -194,6 +207,9 @@ fn snowball_json() -> String {
             Date::from_calendar_date(2026, Month::January, 1).expect("date"),
             Date::from_calendar_date(2026, Month::July, 1).expect("date"),
         ],
+        periods: None,
+        seasoned_state: None,
+        principal_status: None,
         forward_curve_id: CurveId::new("USD-SOFR-6M"),
         index_tenor: Tenor::semi_annual(),
         discount_curve_id: CurveId::new("USD-OIS"),
@@ -217,12 +233,13 @@ fn inverse_floater_json() -> String {
 
     let inverse_floater = Snowball {
         id: InstrumentId::new("INV-FLOATER-WASM-E2E"),
-        variant: SnowballVariant::InverseFloater,
-        initial_coupon: 0.0,
+        position: finstack_quant_valuations::instruments::Position::Long,
+        variant: SnowballVariant::InverseFloater {
+            gearing: "1.5".parse().expect("gearing"),
+        },
         fixed_rate: "0.08".parse().expect("rate"),
-        gearing: 1.5,
-        coupon_floor: 0.0,
-        coupon_cap: Some(0.10),
+        coupon_floor: rust_decimal::Decimal::ZERO,
+        coupon_cap: Some("0.10".parse().expect("cap")),
         notional: Money::new(500_000.0, finstack_quant_core::currency::Currency::USD)
             .expect("valid money fixture"),
         start_date: Date::from_calendar_date(2025, Month::January, 1).expect("date"),
@@ -231,6 +248,9 @@ fn inverse_floater_json() -> String {
             Date::from_calendar_date(2026, Month::January, 1).expect("date"),
             Date::from_calendar_date(2026, Month::July, 1).expect("date"),
         ],
+        periods: None,
+        seasoned_state: None,
+        principal_status: None,
         forward_curve_id: CurveId::new("USD-SOFR-6M"),
         index_tenor: Tenor::semi_annual(),
         discount_curve_id: CurveId::new("USD-OIS"),
@@ -262,6 +282,9 @@ fn callable_range_accrual_json() -> String {
         .model_config
         .hw1f_mean_reversion = Some(0.05);
     instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
+    instrument_pricing_overrides
+        .model_config
+        .hw1f_training_groups = Some(8);
 
     let range_accrual = RangeAccrualTerms::builder()
         .underlying_ticker("SOFR".to_string())
@@ -301,12 +324,15 @@ fn callable_range_accrual_json() -> String {
 
     let callable = CallableRangeAccrual {
         id: InstrumentId::new("CALLABLE-RA-WASM-E2E"),
+        position: finstack_quant_valuations::instruments::Position::Long,
         range_accrual,
         call_provision: BermudanCallProvision::new(
             vec![Date::from_calendar_date(2025, Month::July, 1).expect("date")],
             100.0,
             None,
         ),
+        call_state: None,
+        payment_status: None,
         instrument_pricing_overrides,
         metric_pricing_overrides: Default::default(),
         scenario_pricing_overrides: Default::default(),
@@ -687,7 +713,7 @@ fn price_instrument_callable_range_accrual_hull_white_mc() {
 }
 
 #[test]
-fn price_instrument_cms_spread_option_static_replication() {
+fn price_instrument_cms_spread_option_cms_spread_lognormal() {
     let parsed = priced_document(
         &cms_spread_option_json(),
         &cms_spread_market_context_json(),
@@ -760,6 +786,21 @@ fn return_floor_bond_instrument_json(return_floor: serde_json::Value) -> String 
         "instrument_pricing_overrides": {
             "market_quotes": { "quoted_clean_price_pct": 100.0 },
             "model_config": { "hw1f_mean_reversion": 0.03, "hw1f_sigma": 0.0 }
+        },
+        "call_put": {
+            "calls": [
+                {
+                    "start": "2026-01-01",
+                    "end": "2026-01-01",
+                    "price_pct_of_par": 100.0
+                },
+                {
+                    "start": "2027-01-01",
+                    "end": "2027-01-01",
+                    "price_pct_of_par": 100.0
+                }
+            ],
+            "puts": []
         },
         "return_floor": return_floor
     });

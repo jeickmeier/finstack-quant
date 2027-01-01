@@ -105,15 +105,7 @@ perf.free();
 
 // Typed instruments round-trip through the canonical `finstack_quant.instrument/1`
 // envelope.
-const bond = valuations.instruments.Bond.fixed(
-  'BOND-1',
-  new core.Money(1_000_000, usd),
-  new core.Rate(0.05),
-  '2024-01-01',
-  '2034-01-01',
-  'none',
-  'USD-OIS'
-);
+const bond = valuations.instruments.Bond.example();
 JSON.parse(bond.toJson()).schema; // 'finstack_quant.instrument/1'
 
 // Every typed instrument has one getter per Rust field, `price`,
@@ -147,18 +139,11 @@ await init();
 const market = new core.MarketContext();
 market.insert(core.DiscountCurve.flat('USD-OIS', '2025-06-15', 0.03, 'act_365f'));
 
-const usd = new core.Currency('USD');
+const baseBond = valuations.instruments.Bond.example();
 const instruments = ['2030-01-01', '2035-01-01'].map((maturity) =>
-  valuations.instruments.Bond.fixed(
-    `BOND-${maturity}`,
-    new core.Money(1_000_000, usd),
-    new core.Rate(0.05),
-    '2025-01-01',
-    maturity,
-    'none',
-    'USD-OIS'
-  ).toJson()
+  baseBond.toBuilder().id(`BOND-${maturity}`).maturity(maturity).build().toJson()
 );
+baseBond.free();
 
 for (const instrumentJson of instruments) {
   const instrument = new valuations.instruments.ParsedInstrument(instrumentJson);

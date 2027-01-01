@@ -132,6 +132,9 @@ getters!(JsFxVarianceSwap, "FxVarianceSwap", |i| {
     /// Read the contract's day count.
     /// @returns Day count convention for time calculations (defaults to ACT/365F).
     day_count as dayCount: "DayCount" => day_count(i.day_count),
+    /// Read the Carr-Madan strike-strip wing extrapolation policy.
+    /// @returns `"finite_strip"` or `"flat_black"`.
+    wing_policy as wingPolicy: "VarianceWingPolicy" => json(i.wing_policy),
 });
 common_getters!(JsFxVarianceSwap, "FxVarianceSwap");
 
@@ -300,6 +303,11 @@ setters!(JsFxVarianceSwapBuilder, "FxVarianceSwapBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     vol_surface_id as volSurfaceId: "string" => id,
+    /// Set the Carr-Madan strike-strip wing extrapolation policy.
+    /// @param value - `"finite_strip"` or `"flat_black"`.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    wing_policy as wingPolicy: "VarianceWingPolicy" => js_wire,
 });
 common_setters!(JsFxVarianceSwapBuilder, "FxVarianceSwapBuilder");
 

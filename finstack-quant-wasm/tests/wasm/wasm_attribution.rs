@@ -8,27 +8,44 @@
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::market_data::context::{MarketContext, MarketContextState};
 use finstack_quant_core::money::Money;
-use finstack_quant_core::types::Rate;
 use finstack_quant_wasm::api::attribution::*;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::JsValue;
 use wasm_bindgen_test::*;
 
 fn bond_json() -> String {
-    use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
+    use finstack_quant_core::math::Compounding;
+    use finstack_quant_valuations::instruments::fixed_income::bond::{Bond, CashflowSpec};
     use finstack_quant_valuations::instruments::json_loader::{InstrumentEnvelope, InstrumentJson};
     use time::macros::date;
 
-    let bond = Bond::fixed(
-        "WASM-ATTR-BOND",
-        Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
-        Rate::from_decimal(0.05).expect("valid rate fixture"),
-        date!(2024 - 01 - 15),
-        date!(2029 - 01 - 15),
-        finstack_quant_core::dates::StubKind::ShortFront,
-        "USD-OIS",
-    )
-    .expect("bond construction");
+    let cashflow_spec: CashflowSpec = serde_json::from_value(serde_json::json!({
+        "fixed": {
+            "coupon_type": "cash",
+            "rate": "0.05",
+            "schedule": {
+                "frequency": {"count": 6, "unit": "months"},
+                "day_count": "30_360",
+                "business_day_convention": "following",
+                "stub": "short_front",
+                "grid": "natural",
+                "payment_lag_days": 0,
+                "adjust_accrual_dates": false,
+                "calendar_id": "usny"
+            }
+        }
+    }))
+    .expect("fixed cashflow spec");
+    let bond = Bond::builder()
+        .id("WASM-ATTR-BOND".into())
+        .notional(Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"))
+        .issue_date(date!(2024 - 01 - 15))
+        .maturity(date!(2029 - 01 - 15))
+        .cashflow_spec(cashflow_spec)
+        .quote_compounding(Compounding::SEMI_ANNUAL)
+        .discount_curve_id("USD-OIS".into())
+        .build()
+        .expect("bond construction");
     serde_json::to_string(&InstrumentEnvelope::new(InstrumentJson::Bond(bond)))
         .expect("instrument envelope JSON")
 }
@@ -147,20 +164,26 @@ fn assert_redemption_attribution(result: &serde_json::Value) {
 
 #[wasm_bindgen_test]
 fn principal_redemption_preserves_total_return_without_coupon_income() {
-    use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
+    use finstack_quant_core::dates::{DayCount, StubKind, Tenor};
+    use finstack_quant_core::math::Compounding;
+    use finstack_quant_valuations::instruments::fixed_income::bond::{Bond, CashflowSpec};
     use finstack_quant_valuations::instruments::json_loader::{InstrumentEnvelope, InstrumentJson};
     use time::macros::date;
 
-    let bond = Bond::fixed(
-        "WASM-PRINCIPAL",
-        Money::from((1_000_000_i64, Currency::USD)),
-        Rate::from_decimal(0.0).expect("zero coupon"),
-        date!(2024 - 01 - 15),
-        date!(2025 - 01 - 15),
-        finstack_quant_core::dates::StubKind::ShortFront,
-        "USD-OIS",
-    )
-    .expect("bond");
+    let bond = Bond::builder()
+        .id("WASM-PRINCIPAL".into())
+        .notional(Money::from((1_000_000_i64, Currency::USD)))
+        .issue_date(date!(2024 - 01 - 15))
+        .maturity(date!(2025 - 01 - 15))
+        .cashflow_spec(
+            CashflowSpec::fixed(0.0, Tenor::semi_annual(), DayCount::Thirty360)
+                .expect("zero coupon spec"),
+        )
+        .quote_compounding(Compounding::SEMI_ANNUAL)
+        .discount_curve_id("USD-OIS".into())
+        .build()
+        .expect("bond")
+        .with_stub(StubKind::ShortFront);
     assert_redemption_cash(&bond);
     let instrument = serde_json::to_string(&InstrumentEnvelope::new(InstrumentJson::Bond(bond)))
         .expect("instrument JSON");

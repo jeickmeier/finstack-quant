@@ -52,7 +52,7 @@ test('the TypeScript report prices and renders its four examples', () => {
   assert.match(report, /Annualized variance/);
   assert.match(report, /Discounted call payoff/);
   assert.match(report, /Exercise at/);
-  assert.match(report, /Draw option cost/);
+  assert.match(report, /Draw spread attribution/);
   assert.match(report, /American put · Three-step tree/);
   assert.match(report, /<line x1=/);
 });

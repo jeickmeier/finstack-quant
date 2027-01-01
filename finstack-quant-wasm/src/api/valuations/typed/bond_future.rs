@@ -192,3 +192,46 @@ pub fn ust_conversion_factor(
     let delivery_month = js_date(&delivery_month, "deliveryMonth")?;
     rust::ust_conversion_factor(contract, &bond.inner, delivery_month).map_err(to_js_err)
 }
+
+/// Compute the delivery invoice for an assigned deliverable bond on a delivery date (mirrors Rust `delivery_invoice`).
+/// @param future - Borrowed `BondFuture` handle governing the delivery window and basket.
+/// @param bondId - Identifier of the assigned eligible bond in the basket.
+/// @param invoiceMark - Official settlement price in points per 100 face (finite, positive).
+/// @param deliveredFace - Face amount delivered (finite, positive).
+/// @param deliveryDate - Actual ISO-8601 delivery date within `[delivery_start, terms.settlement_date]`.
+/// @param marketJson - Canonical market-context JSON used to resolve the bond's schedule and delivery accrued interest.
+/// @param asOf - ISO-8601 valuation/information date for schedule resolution.
+/// @returns `BondFutureDeliveryInvoice` plain object with clean invoice, accrued interest, and total dirty invoice.
+/// @throws Error - Throws with kind `validation` if `bondId` is not in the basket, `deliveryDate` is outside the delivery window, or numeric inputs are non-positive, and kind `not_found` if required market data is missing.
+#[wasm_bindgen(js_name = deliveryInvoice, unchecked_return_type = "BondFutureDeliveryInvoice")]
+pub fn delivery_invoice(
+    future: &JsBondFuture,
+    #[wasm_bindgen(js_name = "bondId", unchecked_param_type = "string")] bond_id: JsValue,
+    #[wasm_bindgen(js_name = "invoiceMark", unchecked_param_type = "number")] invoice_mark: JsValue,
+    #[wasm_bindgen(js_name = "deliveredFace", unchecked_param_type = "number")]
+    delivered_face: JsValue,
+    #[wasm_bindgen(js_name = "deliveryDate", unchecked_param_type = "string")]
+    delivery_date: JsValue,
+    #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "JsonInput")]
+    market_json: JsValue,
+    #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
+) -> Result<JsValue, JsValue> {
+    let bond_id = js_string(&bond_id, "bondId")?;
+    let invoice_mark = crate::utils::input::js_f64(&invoice_mark, "invoiceMark")?;
+    let delivered_face = crate::utils::input::js_f64(&delivered_face, "deliveredFace")?;
+    let delivery_date = js_date(&delivery_date, "deliveryDate")?;
+    let market = load_market(&market_json, "marketJson")?;
+    let as_of = js_date(&as_of, "asOf")?;
+    to_js_value(
+        &rust::delivery_invoice(
+            &future.inner,
+            &bond_id,
+            invoice_mark,
+            delivered_face,
+            delivery_date,
+            &market,
+            as_of,
+        )
+        .map_err(to_js_err)?,
+    )
+}

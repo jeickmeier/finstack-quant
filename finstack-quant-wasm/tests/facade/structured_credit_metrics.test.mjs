@@ -33,6 +33,7 @@ test('Cox pool pricing distinguishes annual intensities above one', () => {
     first_payment_date: maturity,
     maturity,
     recovery_spec: { curve: 'constant', rate: 0, lag_months: 0 },
+    stochastic_seed: 42,
   });
   Object.assign(spec.pool.assets[0], { maturity, rate: 0 });
   Object.assign(spec.tranches.tranches[0], { maturity, coupon: { fixed: { rate: '0' } } });
@@ -153,6 +154,7 @@ test('a deal call adds the to-call twins next to the to-maturity metrics', () =>
   assert.equal(toMaturity.z_spread_to_call_bp, undefined);
 
   spec.call_assumption = { date: '2026-02-15', price_pct: 100.0, scope: 'deal' };
+  spec.liquidation_price_pct = 100.0;
   const callDeal = valuations.instruments.StructuredCredit.fromJson(JSON.stringify(f.instrument));
   try {
     const toCall = valuations.instruments.trancheMetrics(
@@ -230,7 +232,7 @@ test('clean and dirty targets share coupon-crossing settlement', () => {
       prepay_beta: 7,
       credit_loading: 0.3,
       seed: '42',
-      tolerance: 1e-10,
+      tolerance: 1e-12,
     };
     const oas = valuations.instruments.trancheOas(
       deal,
@@ -246,9 +248,22 @@ test('clean and dirty targets share coupon-crossing settlement', () => {
       deal,
       id,
       JSON.stringify(f.market),
-      asOf
+      asOf,
+      {
+        loss_threshold: { amount: '1', currency: 'USD' },
+        min_cdr: 0.0,
+        max_cdr: 0.5,
+        tolerance: 1e-4,
+        max_iterations: 40,
+      }
     );
-    assert.ok(breakeven.status === 'cdr' && Number.isFinite(breakeven.cdr) && breakeven.cdr >= 0);
+    assert.ok(
+      breakeven.status === 'cdr' &&
+        Number.isFinite(breakeven.cdr) &&
+        breakeven.cdr >= 0 &&
+        Number.isFinite(breakeven.safe_cdr) &&
+        Number.isFinite(breakeven.breached_cdr)
+    );
     // A discount margin exists for floating-rate tranches only; this one is fixed.
     assert.throws(
       () =>

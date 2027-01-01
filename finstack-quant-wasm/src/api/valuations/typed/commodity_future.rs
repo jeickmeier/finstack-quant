@@ -52,6 +52,18 @@ getters!(JsCommodityFuture, "CommodityFuture", |i| {
     /// Read the contract's fixing.
     /// @returns Final-settlement price fixing rule (single observation or average).
     fixing as fixing: "generated.valuations.CommodityFuture['fixing']" => json(i.fixing),
+    /// Read the mark basis election.
+    /// @returns `"observed_mark"` or `"curve_projection"`.
+    mark_basis as markBasis: "CommodityFutureMarkBasis" => json(i.mark_basis),
+    /// Read the optional discount curve identifier for post-expiry or deferred settlement discounting.
+    /// @returns Discount curve identifier, or null.
+    discount_curve_id as discountCurveId: "string | null" => opt_text(i.discount_curve_id),
+    /// Read the variation-margin settlement disposition.
+    /// @returns `"pending"`, `"discharged"`, or null.
+    variation_margin_status as variationMarginStatus: "generated.valuations.PaymentDisposition | null" => json(i.variation_margin_status),
+    /// Read whether physical delivery obligations have been fulfilled.
+    /// @returns `true` if delivery is fulfilled, otherwise `false`.
+    delivery_fulfilled as deliveryFulfilled: "boolean" => json(i.delivery_fulfilled),
 });
 common_getters!(JsCommodityFuture, "CommodityFuture");
 
@@ -110,5 +122,25 @@ setters!(JsCommodityFutureBuilder, "CommodityFutureBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     fixing as fixing: "generated.valuations.CommodityFuture['fixing']" => js_wire,
+    /// Set the mark basis election.
+    /// @param value - `"observed_mark"` or `"curve_projection"`.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    mark_basis as markBasis: "CommodityFutureMarkBasis" => js_wire,
+    /// Set the optional discount curve identifier for post-expiry or deferred settlement discounting.
+    /// @param value - Discount curve identifier, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    discount_curve_id as discountCurveId: "string | null" => optional_id via discount_curve_id_opt,
+    /// Set the variation-margin settlement disposition.
+    /// @param value - `"pending"`, `"discharged"`, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    variation_margin_status as variationMarginStatus: "generated.valuations.PaymentDisposition | null" => opt_wire via variation_margin_status_opt,
+    /// Set whether physical delivery obligations have been fulfilled.
+    /// @param value - `true` if delivery is fulfilled, otherwise `false`.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    delivery_fulfilled as deliveryFulfilled: "boolean" => js_bool,
 });
 common_setters!(JsCommodityFutureBuilder, "CommodityFutureBuilder");

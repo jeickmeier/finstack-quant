@@ -40,12 +40,21 @@ getters!(JsCallableRangeAccrual, "CallableRangeAccrual", |i| {
     /// Registered pricing model for the contract.
     /// @returns The registered default pricing model name.
     default_model as defaultModel: "string" => text(Instrument::default_model(i)),
+    /// Read the contract's position direction.
+    /// @returns Holder position direction (`long` receives coupon and principal; `short` pays).
+    position as position: "generated.valuations.Position" => json(i.position),
     /// Read the contract's range accrual.
     /// @returns Range accrual contract terms (no identity, attributes or overrides of their own).
     range_accrual as rangeAccrual: "generated.valuations.CallableRangeAccrual['range_accrual']" => json(i.range_accrual),
     /// Read the contract's call provision.
     /// @returns Bermudan call provision.
     call_provision as callProvision: "generated.valuations.CallableRangeAccrual['call_provision']" => json(i.call_provision),
+    /// Read the recorded outcome of elapsed issuer call decisions.
+    /// @returns Recorded issuer call state, or null.
+    call_state as callState: "IssuerCallState | null" => json(i.call_state),
+    /// Read the recorded settlement disposition once final or called cash is due.
+    /// @returns Explicit payment status, or null.
+    payment_status as paymentStatus: "generated.valuations.PaymentDisposition | null" => json(i.payment_status),
 });
 common_getters!(JsCallableRangeAccrual, "CallableRangeAccrual");
 
@@ -84,6 +93,11 @@ setters!(JsCallableRangeAccrualBuilder, "CallableRangeAccrualBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError for invalid inputs or an inactive builder.
     id as id: "string" => id,
+    /// Set the contract's position direction.
+    /// @param value - Holder position direction (`long` or `short`).
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    position as position: "generated.valuations.Position" => js_wire,
     /// Set the contract's range accrual.
     /// @param value - Range accrual contract terms (no identity, attributes or overrides of their own).
     /// @returns The active builder.
@@ -94,5 +108,15 @@ setters!(JsCallableRangeAccrualBuilder, "CallableRangeAccrualBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     call_provision as callProvision: "generated.valuations.CallableRangeAccrual['call_provision']" => js_wire,
+    /// Set the recorded outcome of elapsed issuer call decisions.
+    /// @param value - Recorded issuer call state, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    call_state as callState: "IssuerCallState | null" => opt_wire via call_state_opt,
+    /// Set the recorded settlement disposition once final or called cash is due.
+    /// @param value - Explicit payment status, or null.
+    /// @returns The active builder.
+    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
+    payment_status as paymentStatus: "generated.valuations.PaymentDisposition | null" => opt_wire via payment_status_opt,
 });
 common_setters!(JsCallableRangeAccrualBuilder, "CallableRangeAccrualBuilder");

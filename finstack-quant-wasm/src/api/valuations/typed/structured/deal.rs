@@ -115,6 +115,21 @@ getters!(JsStructuredCredit, "StructuredCredit", |i| {
         /// Deal metadata as its serde plain object.
         /// @returns `Metadata` fields.
         deal_metadata as dealMetadata: "NonNullable<generated.valuations.StructuredCredit['deal_metadata']>" => json(i.deal_metadata),
+        /// Provenance of the versioned starter profile when constructed via `newStandard`.
+        /// @returns `StarterProfileProvenance` plain object, or `null`.
+        starter_profile as starterProfile: "StarterProfileProvenance | null" => json(i.starter_profile),
+        /// Explicit valuation-date cashflow entitlement cut.
+        /// @returns `true` if cashflows payable on `as_of` are included in PV.
+        include_same_day_cashflows as includeSameDayCashflows: "boolean" => json(i.include_same_day_cashflows),
+        /// Explicit `u64` Philox RNG seed for stochastic Monte Carlo pricing.
+        /// @returns Seed integer, or `null` when unset.
+        stochastic_seed as stochasticSeed: "number | null" => json(i.stochastic_seed),
+        /// Whether matched reference-path draw spread attribution is computed for pools containing stochastic revolvers.
+        /// @returns `true` when enabled, otherwise `false`.
+        compute_draw_spread_attribution as computeDrawSpreadAttribution: "boolean" => json(i.compute_draw_spread_attribution),
+        /// Whether zero z-spread CS01 reporting is enabled.
+        /// @returns `true` when enabled, otherwise `false`.
+        zero_z_spread_cs01 as zeroZSpreadCs01: "boolean" => json(i.zero_z_spread_cs01),
         /// Hedges settled through the waterfall.
         /// @returns One typed `HedgeSwap` per hedge (empty when unhedged).
         hedge_swaps as hedgeSwaps: "NonNullable<generated.valuations.StructuredCredit['hedge_swaps']>" => json(i.hedge_swaps),
@@ -278,6 +293,26 @@ setters!(JsStructuredCreditBuilder, "StructuredCreditBuilder", {
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         market_conditions as marketConditions: "NonNullable<generated.valuations.StructuredCredit['market_conditions']>" => from_js_json,
+        /// Set starter profile provenance metadata (set by `newStandard`).
+        /// @param value - `StarterProfileProvenance` plain object, or `null` to clear.
+        /// @returns The builder, for chaining.
+        /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
+        starter_profile as starterProfile: "StarterProfileProvenance | null" => opt_wire via starter_profile_opt,
+        /// Set the explicit Philox RNG seed for stochastic Monte Carlo pricing.
+        /// @param value - Non-negative 64-bit integer seed (safe number or decimal string), or `null` to clear.
+        /// @returns The builder, for chaining.
+        /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
+        stochastic_seed as stochasticSeed: "number | string | null" => opt_u64 via stochastic_seed_opt,
+        /// Set the explicit valuation-date cashflow entitlement cut.
+        /// @param value - `true` to include cashflows payable on `as_of` in PV, `false` to exclude them.
+        /// @returns The builder, for chaining.
+        /// @throws Error - Throws with kind `invalid_type` if `value` is not a boolean, or kind `validation` if the builder was already consumed by `build()`.
+        include_same_day_cashflows as includeSameDayCashflows: "boolean" => js_bool,
+        /// Set whether matched reference-path draw spread attribution is computed for pools with stochastic revolvers.
+        /// @param value - `true` to enable draw spread attribution, `false` to omit it.
+        /// @returns The builder, for chaining.
+        /// @throws Error - Throws with kind `invalid_type` if `value` is not a boolean, or kind `validation` if the builder was already consumed by `build()`.
+        compute_draw_spread_attribution as computeDrawSpreadAttribution: "boolean" => js_bool,
         /// Set declarative waterfall rules from a JSON object.
         /// @param value - JSON-encoded `WaterfallRules` object (available-funds caps, step-down, shifting interest, controlled accumulation), layered onto the base waterfall.
         /// @returns The builder, for chaining.
@@ -403,6 +438,11 @@ setters!(JsStructuredCreditBuilder, "StructuredCreditBuilder", {
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
         deal_metadata as dealMetadata: "NonNullable<generated.valuations.StructuredCredit['deal_metadata']>" => from_js_json,
+        /// Set whether zero z-spread CS01 reporting is enabled.
+        /// @param value - `true` to enable zero z-spread CS01 reporting.
+        /// @returns The builder, for chaining.
+        /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if the builder was already consumed by `build()`.
+        zero_z_spread_cs01 as zeroZSpreadCs01: "boolean" => js_bool,
         /// Set free-form attributes (tags and metadata) on the deal.
         /// @param value - Attribute bag; a plain object populates `meta` (an optional `"tags"` list populates `tags`).
         /// @returns The builder, for chaining.
@@ -501,31 +541,31 @@ impl JsStructuredCredit {
     }
 
     /// Equity-tranche return metrics (mirrors Rust `StructuredCredit::equity_metrics`).
+    /// @param trancheId - Explicit identifier of the equity/residual tranche to measure.
     /// @param marketJson - Canonical market-context JSON (string or plain object) supplying the discount and forward curves.
     /// @param asOf - ISO-8601 valuation date.
-    /// @param purchasePricePct - Optional equity purchase price in percent of its current balance (`60` = 60%); omit to invest at par. Must be finite and non-negative.
-    /// @returns `EquityMetrics` plain object: `invested`; `irr`, an annual XIRR (ACT/365F) decimal or `null` when no rate solves; `moic`, a multiple of invested; `nav_pct`, the distributions discounted on the deal's discount curve as a percent of current balance; and `cash_on_cash`, each distribution as an unannualized decimal share of invested. `equityMetricsFieldUnits` states the units.
-    /// @throws Error - Throws with kind `not_found` if a curve is missing or the simulation records no equity tranche, kind `validation` if an input is malformed or the deal has no equity tranche, and kind `computation` if the simulation fails.
+    /// @param purchasePricePct - Explicit equity purchase price in percent of its face at `asOf` (`60` = 60%, finite and non-negative; no par default).
+    /// @returns `EquityMetrics` plain object: `invested`; `irr`, an annual XIRR (ACT/365F) decimal or `null` when no rate solves; `moic`, a multiple of invested; `nav` and `nav_pct`; and `cash_on_cash`. `equityMetricsFieldUnits` states the units.
+    /// @throws Error - Throws with kind `not_found` if a curve or `trancheId` is missing, kind `validation` if an input is malformed or `trancheId` is not an equity tranche, and kind `computation` if the simulation fails.
     #[wasm_bindgen(js_name = equityMetrics, unchecked_return_type = "generated.valuations.EquityMetrics")]
     pub fn equity_metrics(
         &self,
+        #[wasm_bindgen(js_name = "trancheId", unchecked_param_type = "string")] tranche_id: JsValue,
         #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "JsonInput")]
         market_json: JsValue,
         #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
-        #[wasm_bindgen(
-            js_name = "purchasePricePct",
-            unchecked_optional_param_type = "number | null"
-        )]
-        purchase_price_pct: Option<JsValue>,
+        #[wasm_bindgen(js_name = "purchasePricePct", unchecked_param_type = "number")]
+        purchase_price_pct: JsValue,
     ) -> Result<JsValue, JsValue> {
+        let tranche_id = crate::utils::input::js_string(&tranche_id, "trancheId")?;
         let market = load_market(&market_json, "marketJson")?;
         let as_of = js_date(&as_of, "asOf")?;
         let purchase_price_pct =
-            crate::utils::input::js_opt_f64(purchase_price_pct.as_ref(), "purchasePricePct")?;
+            crate::utils::input::js_f64(&purchase_price_pct, "purchasePricePct")?;
         to_js_value(
             &self
                 .inner
-                .equity_metrics(&market, as_of, purchase_price_pct)
+                .equity_metrics(&tranche_id, &market, as_of, purchase_price_pct)
                 .map_err(to_js_err)?,
         )
     }

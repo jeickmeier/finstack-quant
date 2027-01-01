@@ -550,14 +550,17 @@ pub fn prepayment_penalty_step_down(
 }
 
 /// `PrepaymentPenalty::YieldMaintenance`: the lender is made whole on lost interest.
+/// @param dayCount - Required day-count convention for discounting the lost coupon stream (e.g. `"act_365f"` or `"30_360"`).
 /// @param reinvestmentRate - Optional flat reinvestment rate as a decimal; omit to discount on `discountCurveId`.
 /// @param discountCurveId - Optional discount curve used for the reinvestment yield; omit to use `reinvestmentRate`.
 /// @param floorPct - Optional minimum penalty in percent of the prepaid balance.
 /// @param through - Optional last date the penalty applies, as an ISO-8601 string; omit for the life of the loan.
 /// @returns The `PrepaymentPenalty` plain object.
-/// @throws Error - Throws with kind `validation` if neither or both of `reinvestmentRate` and `discountCurveId` are usable, a value is negative or not finite, or `through` is malformed; and kind `invalid_type` for a wrong argument type.
+/// @throws Error - Throws with kind `validation` if `dayCount` is unknown, neither or both of `reinvestmentRate` and `discountCurveId` are usable, a value is negative or not finite, or `through` is malformed; and kind `invalid_type` for a wrong argument type.
 #[wasm_bindgen(js_name = prepaymentPenaltyYieldMaintenance, unchecked_return_type = "generated.valuations.PrepaymentPenalty")]
 pub fn prepayment_penalty_yield_maintenance(
+    #[wasm_bindgen(js_name = "dayCount", unchecked_param_type = "generated.core.DayCount")]
+    day_count: JsValue,
     #[wasm_bindgen(
         js_name = "reinvestmentRate",
         unchecked_optional_param_type = "number | null"
@@ -572,12 +575,14 @@ pub fn prepayment_penalty_yield_maintenance(
     floor_pct: Option<JsValue>,
     #[wasm_bindgen(unchecked_optional_param_type = "string | null")] through: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
+    let day_count = crate::utils::wire::js_wire(&day_count, "dayCount")?;
     penalty(PrepaymentPenalty::YieldMaintenance {
         discount_curve_id: js_opt_string(discount_curve_id.as_ref(), "discountCurveId")?
             .map(Into::into),
         reinvestment_rate: js_opt_f64(reinvestment_rate.as_ref(), "reinvestmentRate")?,
         floor_pct: js_opt_f64(floor_pct.as_ref(), "floorPct")?,
         through: js_opt_date(through.as_ref(), "through")?,
+        day_count,
     })
 }
 

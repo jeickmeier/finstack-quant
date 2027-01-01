@@ -353,6 +353,72 @@ pub fn netting_set_id_counterparty_id(
     Ok(id.counterparty_id().to_owned())
 }
 
+/// Construct a cleared `NettingSetId` with explicit member, account, and service partitions (mirrors Rust `NettingSetId::cleared_partitioned`).
+/// @param ccpId - Central counterparty identifier (e.g. `"LCH"`, `"ICE"`).
+/// @param clearingMemberId - Optional clearing member identifier, or null.
+/// @param accountId - Optional clearing account identifier (e.g. house vs segregated client), or null.
+/// @param serviceId - Optional clearing service identifier (e.g. `"SwapClear"`), or null.
+/// @returns Canonical cleared `NettingSetId` plain object.
+/// @throws Error - Throws with kind `invalid_type` for a non-string argument.
+#[wasm_bindgen(js_name = nettingSetIdClearedPartitioned, unchecked_return_type = "NettingSetId")]
+pub fn netting_set_id_cleared_partitioned(
+    #[wasm_bindgen(js_name = "ccpId", unchecked_param_type = "string")] ccp_id: JsValue,
+    #[wasm_bindgen(
+        js_name = "clearingMemberId",
+        unchecked_optional_param_type = "string | null"
+    )]
+    clearing_member_id: Option<JsValue>,
+    #[wasm_bindgen(js_name = "accountId", unchecked_optional_param_type = "string | null")]
+    account_id: Option<JsValue>,
+    #[wasm_bindgen(js_name = "serviceId", unchecked_optional_param_type = "string | null")]
+    service_id: Option<JsValue>,
+) -> Result<JsValue, JsValue> {
+    let ccp_id = js_string(&ccp_id, "ccpId")?;
+    let clearing_member_id =
+        crate::utils::input::js_opt_string(clearing_member_id.as_ref(), "clearingMemberId")?;
+    let account_id = crate::utils::input::js_opt_string(account_id.as_ref(), "accountId")?;
+    let service_id = crate::utils::input::js_opt_string(service_id.as_ref(), "serviceId")?;
+    to_js_value(&fm::types::NettingSetId::cleared_partitioned(
+        ccp_id,
+        clearing_member_id,
+        account_id,
+        service_id,
+    ))
+}
+
+/// Construct a cleared `ClearingStatus` with explicit member, account, and service partitions.
+/// @param ccp - Central counterparty identifier (e.g. `"LCH"`, `"CME"`, `"ICE"`).
+/// @param clearingMemberId - Optional clearing member identifier, or null.
+/// @param accountId - Optional clearing account identifier (e.g. house vs segregated client), or null.
+/// @param serviceId - Optional CCP clearing service identifier (e.g. `"SwapClear"`), or null.
+/// @returns Canonical cleared `ClearingStatus` plain object.
+/// @throws Error - Throws with kind `invalid_type` for a non-string argument.
+#[wasm_bindgen(js_name = clearingStatusClearedPartitioned, unchecked_return_type = "ClearingStatus")]
+pub fn clearing_status_cleared_partitioned(
+    #[wasm_bindgen(unchecked_param_type = "string")] ccp: JsValue,
+    #[wasm_bindgen(
+        js_name = "clearingMemberId",
+        unchecked_optional_param_type = "string | null"
+    )]
+    clearing_member_id: Option<JsValue>,
+    #[wasm_bindgen(js_name = "accountId", unchecked_optional_param_type = "string | null")]
+    account_id: Option<JsValue>,
+    #[wasm_bindgen(js_name = "serviceId", unchecked_optional_param_type = "string | null")]
+    service_id: Option<JsValue>,
+) -> Result<JsValue, JsValue> {
+    let ccp = js_string(&ccp, "ccp")?;
+    let clearing_member_id =
+        crate::utils::input::js_opt_string(clearing_member_id.as_ref(), "clearingMemberId")?;
+    let account_id = crate::utils::input::js_opt_string(account_id.as_ref(), "accountId")?;
+    let service_id = crate::utils::input::js_opt_string(service_id.as_ref(), "serviceId")?;
+    to_js_value(&fm::types::ClearingStatus::Cleared {
+        ccp,
+        clearing_member_id,
+        account_id,
+        service_id,
+    })
+}
+
 // ---------------------------------------------------------------------------
 // EligibleCollateralSchedule
 // ---------------------------------------------------------------------------

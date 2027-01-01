@@ -94,7 +94,7 @@ function distribution(data: PathDataset) {
 /** Use the dated cashflow projection and link a single path by its physical ID. */
 function payments(data: PathDataset) {
   const first = data.paths[0];
-  if (first.draw_option_cost == null) throw new Error('Missing draw option cost');
+  if (first.draw_spread_attribution == null) throw new Error('Missing draw spread attribution');
   const { columns } = data.cashflowsTable();
   const column = (name: string) => {
     const col = columns.find((c) => c.name === name);
@@ -112,7 +112,7 @@ function payments(data: PathDataset) {
       : []
   );
   if (!rows.length) throw new Error('Missing cashflows');
-  return `<figure><figcaption>Path ${first.path_id} · Draw option cost ${usd.format(first.draw_option_cost)}</figcaption>
+  return `<figure><figcaption>Path ${first.path_id} · Draw spread attribution ${usd.format(first.draw_spread_attribution)}</figcaption>
     <table><thead><tr><th>Date</th><th>Component</th><th>Contractual cash</th></tr></thead>
     <tbody>${rows.slice(0, 6).join('')}</tbody></table></figure>`;
 }
@@ -232,6 +232,9 @@ export function pricingReport(): string {
         },
       },
     })
+    .instrumentPricingOverrides({
+      model_config: { mc_paths: 64, mc_antithetic: true, mc_seed_scenario: 'capture-example' },
+    })
     .build();
   example.free();
   const loan = facility.price(snapshot, asOf, 'monte_carlo_three_factor', [], {
@@ -248,6 +251,8 @@ export function pricingReport(): string {
     .optionType('put')
     .exerciseStyle('american')
     .expiry('2024-12-31')
+    .dayCount(core.DayCount.act365f())
+    .settlement('cash')
     .quantity(1)
     .currency('USD')
     .discountCurveId('USD-OIS')

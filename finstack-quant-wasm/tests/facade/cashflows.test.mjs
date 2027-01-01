@@ -339,14 +339,33 @@ test('cashflows end-to-end build/validate/flows/accrual from JSON spec', () => {
   assert.ok(accrued > 0);
 
   const typedSchedule = cashflows.CashFlowSchedule.fromJson(scheduleJson);
-  const bond = valuations.instruments.Bond.fromCashflows(
-    'CUSTOM-CF',
-    typedSchedule,
-    'act_365f',
-    { periodic: 2 },
-    'USD-OIS',
-    99.0
-  );
+  const bond = valuations.instruments.Bond.builder()
+    .id('CUSTOM-CF')
+    .notional(new core.Money(1_000_000, new core.Currency('USD')))
+    .issueDate('2024-08-31')
+    .maturity('2025-08-31')
+    .cashflowSpec({
+      fixed: {
+        coupon_type: 'cash',
+        rate: '0',
+        schedule: {
+          frequency: { count: 6, unit: 'months' },
+          day_count: 'act_365f',
+          business_day_convention: 'following',
+          calendar_id: 'weekends_only',
+          stub: 'none',
+          grid: 'natural',
+          payment_lag_days: 0,
+          adjust_accrual_dates: false,
+        },
+      },
+    })
+    .customCashflows(JSON.parse(typedSchedule.toJson()))
+    .quoteCompounding({ periodic: 2 })
+    .discountCurveId('USD-OIS')
+    .settlementConvention({ settlement_days: 0, ex_coupon_days: 0 })
+    .instrumentPricingOverrides({ market_quotes: { quoted_clean_price_pct: 99.0 } })
+    .build();
   const instrument = JSON.parse(bond.toJson());
   assert.equal(instrument.schema, 'finstack_quant.instrument/1');
   assert.equal(instrument.instrument.type, 'bond');
@@ -354,14 +373,28 @@ test('cashflows end-to-end build/validate/flows/accrual from JSON spec', () => {
   assert.deepEqual(instrument.instrument.spec.custom_cashflows, schedule);
   assert.throws(
     () =>
-      valuations.instruments.Bond.fromCashflows(
-        'BAD-QUOTE',
-        typedSchedule,
-        'unknown_day_count',
-        { periodic: 2 },
-        'USD-OIS'
-      ),
-    (error) => error.kind === 'validation' && error.message.includes('quoteDayCount')
+      valuations.instruments.Bond.builder()
+        .id('BAD-QUOTE')
+        .notional(new core.Money(1_000_000, new core.Currency('USD')))
+        .issueDate('2024-08-31')
+        .maturity('2025-08-31')
+        .cashflowSpec({
+          fixed: {
+            coupon_type: 'cash',
+            rate: '0',
+            schedule: {
+              frequency: { count: 6, unit: 'months' },
+              day_count: 'unknown_day_count',
+              business_day_convention: 'following',
+              calendar_id: 'weekends_only',
+              stub: 'none',
+              grid: 'natural',
+              payment_lag_days: 0,
+              adjust_accrual_dates: false,
+            },
+          },
+        }),
+    (error) => error.kind === 'validation'
   );
 });
 

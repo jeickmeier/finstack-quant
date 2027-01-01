@@ -300,8 +300,17 @@ test('metric fixing requirement preserves validation', () => {
   );
 });
 
+const COMMODITY_MC_PARAMS = {
+  params: { kappa: 1.0, sigma_x: 0.3, mu_y: 0.0, sigma_y: 0.15, rho_xy: 0.3, lambda_x: 0.0 },
+  initial_short_deviation: 0.0,
+  num_paths: 2000,
+  seed: '42',
+};
+
 test('commodity MC diagnostics survive serialization and position scaling', () => {
   const instrument = structuredClone(fixtures.commodity);
+  instrument.instrument.spec.position = 'long';
+  instrument.instrument.spec.mc_params = COMMODITY_MC_PARAMS;
   const run = () => price(instrument, fixtures.market, 'monte_carlo_schwartz_smith');
   const base = run();
   const replay = run();
@@ -313,23 +322,26 @@ test('commodity MC diagnostics survive serialization and position scaling', () =
   assert.equal(Number(details.estimator_paths), 2000);
   assert.equal(Number(details.simulated_paths), 2000);
   assert.equal(details.seed, '42');
-  assert.equal(details.time_grid.length, 253);
+  assert.equal(details.time_grid.length, 2);
   assert.equal(details.time_grid[0], 0);
   assert.equal(details.sampling.type, 'independent');
-  // Independent NumPy terminal log-price convolution using Random123
-  // Philox4x32-10 path streams, Box-Muller and exact OU covariance.
-  // Terminal log variance 0.04656111877908, DF 0.986402162279486.
-  assert.ok(Math.abs(Number(base.value.amount) - 9106.132254747929) < 1e-8);
-  assert.ok(Math.abs(details.standard_error - 285.85765772283474) < 1e-9);
+  // Independent Python single-step exact joint Gaussian terminal transition
+  // using Random123 Philox4x32-10 path streams, Box-Muller (ln(1-u1)) and exact
+  // OU covariance (closed-form Black-76 price 9324.394832693875, terminal log
+  // variance 0.04656111877908, DF 0.986402162279486).
+  assert.ok(Math.abs(Number(base.value.amount) - 9535.518853626683) < 1e-8);
+  assert.ok(Math.abs(details.standard_error - 291.94404709833026) < 1e-9);
   instrument.instrument.spec.quantity = 10_000;
   const scaled = run();
-  assert.ok(Math.abs(Number(scaled.value.amount) - 91_061.3225474793) < 1e-7);
-  assert.ok(Math.abs(scaled.details.data.standard_error - 2858.576577228348) < 1e-8);
+  assert.ok(Math.abs(Number(scaled.value.amount) - 95_355.18853626683) < 1e-7);
+  assert.ok(Math.abs(scaled.details.data.standard_error - 2919.4404709833025) < 1e-8);
 });
 
 test('metric missing volatility preserves not_found', () => {
+  const instrument = structuredClone(fixtures.commodity);
+  instrument.instrument.spec.position = 'long';
   assert.throws(
-    () => price(fixtures.commodity, fixtures.market, 'black76', ['vega']),
+    () => price(instrument, fixtures.market, 'black76', ['vega']),
     (error) => {
       assert.equal(error.kind, 'not_found');
       assert.match(error.message, /WTI-VOL/);
@@ -339,8 +351,11 @@ test('metric missing volatility preserves not_found', () => {
 });
 
 test('commodity MC rejects Black surface volatility risk', () => {
+  const instrument = structuredClone(fixtures.commodity);
+  instrument.instrument.spec.position = 'long';
+  instrument.instrument.spec.mc_params = COMMODITY_MC_PARAMS;
   assert.throws(
-    () => price(fixtures.commodity, fixtures.market, 'monte_carlo_schwartz_smith', ['vega']),
+    () => price(instrument, fixtures.market, 'monte_carlo_schwartz_smith', ['vega']),
     (error) => {
       assert.equal(error.kind, 'validation');
       assert.match(error.message, /Black surface vega, vanna and volga are not supported/);
@@ -364,6 +379,7 @@ for (const [strike, expected] of [
     instrument.instrument.spec.strike = strike;
     instrument.instrument.spec.replication_support = { lower: 0.000001, upper: 0.2 };
     const market = structuredClone(fixtures.market);
+    market.surfaces[0].secondary_values[0] = 0.000002;
     market.surfaces[0].vols_row_major.fill(0);
     const analytic = price(instrument, market, 'black76');
     const replicated = price(instrument, market, 'static_replication');
@@ -513,6 +529,7 @@ test('callable Hull–White pricing requires independent policy training groups'
     hw1f_sigma: 0.01,
     hw1f_training_groups: 1,
   };
+  trade.instrument.spec.position = 'long';
   trade.instrument.spec.instrument_pricing_overrides = { model_config: controls };
   const price = () =>
     valuations.instruments.priceInstrument(
@@ -547,6 +564,7 @@ test('inflation swap requires historical CPI', () => {
       []
     );
   assert.equal(core.DayCount.oneOne().toString(), 'one_one');
+  fixture.instrument.instrument.spec.business_day_convention = 'unadjusted';
   delete fixture.instrument.instrument.spec.base_cpi;
   assert.throws(price, /US-CPI/);
 });
@@ -560,6 +578,13 @@ test('mortgage pool duration and DV01 have market signs', () => {
       )
     )
   );
+  delete fixture.mbs.instrument.spec.stated_delay_days;
+  fixture.mbs.instrument.spec.payment_rule = {
+    month_offset: 1,
+    payment_day: { exact_day: 25 },
+    business_day_convention: 'following',
+    calendar_id: 'usny',
+  };
   const mbs = valuations.instruments.priceInstrument(
     JSON.stringify(fixture.mbs),
     JSON.stringify(fixture.market),

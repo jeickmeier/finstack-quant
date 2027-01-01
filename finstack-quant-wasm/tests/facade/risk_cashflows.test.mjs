@@ -234,7 +234,7 @@ function loanMeasures(face, coupon, fee) {
     notional_limit: { amount: face, currency: 'USD' },
     rate: { fixed: { rate: coupon } },
     upfront_fee: { amount: { amount: fee, currency: 'USD' } },
-    oid_eir: { include_fees: true },
+    oid_eir: { integral_fees: ['upfront_and_origination'] },
   });
   return valuations.instruments.priceInstrument(
     JSON.stringify(loan),
@@ -278,12 +278,19 @@ for (const [wac, principal] of [
 ]) {
   test(`mortgage first scheduled principal at WAC ${wac}`, () => {
     const pool = example('agency_mbs_passthrough');
+    delete pool.instrument.spec.stated_delay_days;
     Object.assign(pool.instrument.spec, {
       original_face: { amount: '100000000', currency: 'USD' },
       current_face: { amount: '100000000', currency: 'USD' },
       issue_date: '2024-01-01',
       maturity: '2054-01-01',
       wam_months: 360,
+      payment_rule: {
+        month_offset: 1,
+        payment_day: { exact_day: 25 },
+        business_day_convention: 'following',
+        calendar_id: 'usny',
+      },
       prepayment_spec: { curve: 'constant', cpr: 0 },
       servicing_fee_bp: 0,
       guarantee_fee_bp: 0,

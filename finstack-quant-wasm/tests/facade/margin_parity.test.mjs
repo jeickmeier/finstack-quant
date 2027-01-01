@@ -1093,8 +1093,8 @@ test('standalone SIMM nets opposing contractual sensitivities before calculating
   receiver.instrument.spec.side = 'receive';
   const single = valuations.calculateSimm([payer], snapshot, asOf);
   const net = valuations.calculateSimm([payer, receiver], snapshot, asOf);
-  // Independent QuantLib 1.43 Fed/SOFR schedule, central 1 bp zero-rate
-  // shocks and SIMM 2.6 D.2 aggregation with subcurve correlation phi = 0.993.
+  // Independent QuantLib 1.43 Fed/SOFR schedule, upward +1 bp exact-vertex
+  // zero-rate shocks and SIMM 2.6 D.2 aggregation with subcurve correlation phi = 0.993.
   // Half-cent finite-difference allowance.
   assert.ok(Math.abs(Number(single.amount.amount) - 275068.36607229937) <= 0.005);
   assert.ok(Math.abs(Number(net.amount.amount)) < 1e-5);

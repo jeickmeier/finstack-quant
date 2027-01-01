@@ -114,7 +114,7 @@ const FX_MARKET = JSON.stringify({
   surfaces: [
     {
       id: 'EURUSD-VOL',
-      expiries: [0.5, 1.0, 2.0],
+      expiries: [0.25, 1.0, 2.0],
       secondary_values: [1.0, 1.12, 1.3],
       secondary_axis: 'strike',
       quote_type: 'black_lognormal',
@@ -311,7 +311,7 @@ test('AssetBackedFacility exposes undrawn, revolving end, projection and IRR', (
   assert.equal(facility.effectiveRevolvingEnd, '2026-01-15');
   const projection = facility.project(FLAT_USD_MARKET, '2024-01-15');
   assert.equal(projection.commitment_fees.length, 8);
-  close(facility.facilityIrr(FLAT_USD_MARKET, '2024-01-15'), 0.06261943398520163, 1e-12, 'IRR');
+  close(facility.facilityIrr(FLAT_USD_MARKET, '2024-01-15'), 0.06412482229620677, 1e-12, 'IRR');
   const dealJson = facility.synthesizedDealJson();
   const deal = JSON.parse(dealJson);
   assert.equal(deal.schema, 'finstack_quant.instrument/1');
@@ -357,6 +357,7 @@ test('FxForward presets and the CIP market forward match Python', () => {
     trade_date: '2025-01-15',
     tenor: { count: 3, unit: 'months' },
     notional: { amount: '1000000', currency: 'EUR' },
+    contract_rate: 1.1,
     domestic_discount_curve_id: 'USD-OIS',
     foreign_discount_curve_id: 'EUR-OIS',
     base_calendar_id: 'weekends_only',
@@ -404,7 +405,18 @@ test('FxOption.european and impliedVol recover the surface vol', () => {
   const option = FxOption.european(optionParams);
   const price = Number(option.price(FX_MARKET, '2025-01-15').value.amount);
   close(price, 23106.07324729069, 1e-6, 'price');
-  close(option.impliedVol(FX_MARKET, '2025-01-15', price), 0.1, 1e-9, 'iv');
+  close(
+    option.impliedVol(FX_MARKET, '2025-01-15', price, {
+      max_vol: 5.0,
+      vol_tol: 1e-12,
+      max_iterations: 100,
+      price_abs_tol: 1e-8,
+      price_rel_tol: 1e-12,
+    }),
+    0.1,
+    1e-9,
+    'iv'
+  );
   close(
     option.price(FX_MARKET, '2025-01-15', null, ['delta']).measures.delta,
     448773.4593981477,
@@ -436,6 +448,8 @@ test('FxSwap, Ndf, CmsSwap and Repo convention constructors match Rust', () => {
     trade_date: '2025-01-15',
     far_tenor: { count: 6, unit: 'months' },
     notional: { amount: '1000000', currency: 'EUR' },
+    near_rate: 1.1,
+    far_rate: 1.11,
     domestic_discount_curve_id: 'USD-OIS',
     foreign_discount_curve_id: 'EUR-OIS',
     base_calendar_id: 'target2',
@@ -496,7 +510,7 @@ test('FxSwap, Ndf, CmsSwap and Repo convention constructors match Rust', () => {
   );
   assert.equal(cms.payment_dates.length, 20);
 
-  const cash = new core.Money(10_000_000, usd());
+  const cash = { amount: '10000000', currency: 'USD' };
   const collateral = {
     collateral_type: 'general',
     instrument_id: 'UST-10Y',
@@ -505,34 +519,65 @@ test('FxSwap, Ndf, CmsSwap and Repo convention constructors match Rust', () => {
   };
   // A Saturday start rolls to Monday; the overnight maturity is the next business day.
   const overnight = spec(
-    Repo.overnight('REPO-ON', cash, collateral, 0.0525, '2024-01-06', 'usny', 'USD-OIS')
+    Repo.overnight({
+      id: 'REPO-ON',
+      cash_amount: cash,
+      collateral,
+      repo_rate: 0.0525,
+      start_date: '2024-01-06',
+      haircut: 0.02,
+      day_count: 'act_360',
+      business_day_convention: 'following',
+      calendar_id: 'usny',
+      discount_curve_id: 'USD-OIS',
+    })
   );
   assert.deepEqual([overnight.start_date, overnight.maturity], ['2024-01-08', '2024-01-09']);
-  const term = Repo.term(
-    'REPO-GC-7D',
-    cash,
+  const term = Repo.term({
+    id: 'REPO-GC-7D',
+    cash_amount: cash,
     collateral,
-    0.0525,
-    '2024-01-02',
-    '2024-01-09',
-    'USD-OIS'
-  );
+    repo_rate: 0.0525,
+    start_date: '2024-01-02',
+    maturity: '2024-01-09',
+    haircut: 0.02,
+    day_count: 'act_360',
+    business_day_convention: 'following',
+    calendar_id: 'usny',
+    discount_curve_id: 'USD-OIS',
+  });
   assert.equal(term.toJson(), Repo.example().toJson());
   assert.throws(
     () =>
-      Repo.term(
-        'R',
-        cash,
-        { instrument_id: 'UST-10Y' },
-        0.0525,
-        '2024-01-02',
-        '2024-01-09',
-        'USD-OIS'
-      ),
+      Repo.term({
+        id: 'R',
+        cash_amount: cash,
+        collateral: { instrument_id: 'UST-10Y' },
+        repo_rate: 0.0525,
+        start_date: '2024-01-02',
+        maturity: '2024-01-09',
+        haircut: 0.02,
+        day_count: 'act_360',
+        business_day_convention: 'following',
+        calendar_id: 'usny',
+        discount_curve_id: 'USD-OIS',
+      }),
     (e) => e.kind === 'validation'
   );
   assert.throws(
-    () => Repo.overnight('R', cash, collateral, 0.0525, '2024-01-05', 'nowhere', 'USD-OIS'),
+    () =>
+      Repo.overnight({
+        id: 'R',
+        cash_amount: cash,
+        collateral,
+        repo_rate: 0.0525,
+        start_date: '2024-01-05',
+        haircut: 0.02,
+        day_count: 'act_360',
+        business_day_convention: 'following',
+        calendar_id: 'nowhere',
+        discount_curve_id: 'USD-OIS',
+      }),
     (e) => e.kind === 'not_found'
   );
 });
@@ -1185,6 +1230,7 @@ test('agency WAL dates the outstanding May principal at its June remittance', ()
     maturity: '2025-05-31',
     wam_months: 1,
     last_paid_accrual_end: '2025-04-30',
+    factor_vintage: { effective_year: 2025, effective_month: 5 },
   });
   const market = JSON.parse(FLAT_USD_MARKET);
   market.curves = [

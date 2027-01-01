@@ -267,7 +267,7 @@ pub fn path_dataset_statistics(
 
 /// Summary of each per-path outcome over the retained paths.
 ///
-/// Twin of Python `PathDataset.outcome_statistics`: one row per outcome (`pv`, `settlement`, `draw_option_cost`, `control`, `termination_step`, then named outcomes). The `termination_step` count is the number of paths that stopped early.
+/// Twin of Python `PathDataset.outcome_statistics`: one row per outcome (`pv`, `settlement`, `draw_spread_attribution`, `control`, `termination_step`, then named outcomes). The `termination_step` count is the number of paths that stopped early.
 /// @param dataset - Captured path dataset as an object or canonical JSON string.
 /// @returns `TableEnvelope` with columns `outcome`, `count`, `mean`, `std_dev`, `min`, `q25`, `q50`, `q75` (R7 quartiles), `max`, `zero_count` and `share_zero`.
 /// @throws FinstackError for malformed data or non-finite outcomes.

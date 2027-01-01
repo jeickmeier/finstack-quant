@@ -1,8 +1,39 @@
 //! An equity holding with a quoted or market-observed share price.
 
+use crate::api::core::market_context::load_market;
+use crate::api::core::money::JsMoney;
+use crate::utils::to_js_err;
+use crate::utils::wire::js_date;
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::equity::spot::{Equity, EquityBuilder};
 use wasm_bindgen::prelude::*;
+
+#[wasm_bindgen(js_class = Equity)]
+impl JsEquity {
+    /// Calculate the dated forward price per share to `deliveryDate` (mirrors Rust `Equity::forward_price_per_share`).
+    /// @param marketJson - Canonical market-context JSON supplying spot, discount curve, and optional dividend yield.
+    /// @param asOf - ISO-8601 valuation date.
+    /// @param deliveryDate - Contractual forward delivery date as an ISO-8601 string (`deliveryDate >= asOf`).
+    /// @returns Forward price per share as a `Money` handle in the equity's currency.
+    /// @throws Error - Throws with kind `not_found` if spot or discount curve is missing, and kind `validation` if `deliveryDate` precedes `asOf`, an input is malformed, or the prepaid spot after discrete dividends is negative.
+    #[wasm_bindgen(js_name = forwardPricePerShare)]
+    pub fn forward_price_per_share(
+        &self,
+        #[wasm_bindgen(js_name = "marketJson", unchecked_param_type = "JsonInput")]
+        market_json: JsValue,
+        #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
+        #[wasm_bindgen(js_name = "deliveryDate", unchecked_param_type = "string")]
+        delivery_date: JsValue,
+    ) -> Result<JsMoney, JsValue> {
+        let market = load_market(&market_json, "marketJson")?;
+        let as_of = js_date(&as_of, "asOf")?;
+        let delivery_date = js_date(&delivery_date, "deliveryDate")?;
+        self.inner
+            .forward_price_per_share(&market, as_of, delivery_date)
+            .map(|inner| JsMoney { inner })
+            .map_err(to_js_err)
+    }
+}
 
 instrument_class!(
     /// An equity holding with a quoted or market-observed share price.
