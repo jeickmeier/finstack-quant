@@ -262,8 +262,13 @@ pub(crate) fn effective_duration_convexity_with_shocks(
         unequal_grid_effective_stencil(base_price, price_up, price_down, down_shock, up_shock)?;
 
     let (duration_stencil_ci, convexity_stencil_ci) = match (base_est, up_est, down_est) {
-        (Some(b), Some(u), Some(d)) => {
-            let (d1_ci, d2_ci) = paired_effective_stencil_cis(&b, &u, &d, down_shock, up_shock)?;
+        (None, None, None) => (None, None),
+        (b, u, d) => {
+            let len = b.as_ref().or(u.as_ref()).or(d.as_ref()).map_or(0, Vec::len);
+            let bv = b.unwrap_or_else(|| vec![base_price; len]);
+            let uv = u.unwrap_or_else(|| vec![price_up; len]);
+            let dv = d.unwrap_or_else(|| vec![price_down; len]);
+            let (d1_ci, d2_ci) = paired_effective_stencil_cis(&bv, &uv, &dv, down_shock, up_shock)?;
             if let Some(target) = target_ci {
                 // Convert raw currency-per-decimal-rate CI to 1 bp units (`* 1e-4`)
                 // when gating against `mc_target_ci_half_width` (currency units).
@@ -275,15 +280,6 @@ pub(crate) fn effective_duration_convexity_with_shocks(
                     )));
                 }
             }
-            (Some(d1_ci), Some(d2_ci))
-        }
-        (None, None, None) => (None, None),
-        (b, u, d) => {
-            let len = b.as_ref().or(u.as_ref()).or(d.as_ref()).map_or(0, Vec::len);
-            let bv = b.unwrap_or_else(|| vec![base_price; len]);
-            let uv = u.unwrap_or_else(|| vec![price_up; len]);
-            let dv = d.unwrap_or_else(|| vec![price_down; len]);
-            let (d1_ci, d2_ci) = paired_effective_stencil_cis(&bv, &uv, &dv, down_shock, up_shock)?;
             (Some(d1_ci), Some(d2_ci))
         }
     };

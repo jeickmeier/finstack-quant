@@ -16,7 +16,6 @@ use crate::bond::Bond;
 use crate::bond::pricing::tree::lsmc;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations_core::metrics::sensitivities::recovery01::{
     hazard_recovery01, recovery_stencil,
@@ -57,42 +56,18 @@ fn reprice_on(
 }
 
 /// Decompose raw holder value `H_0 = H_terminated + H_surviving` for immediate
-/// jump-to-default (VALUATIONS-BONDS-17 §6).
+/// jump-to-default (VALUATIONS-BONDS-17 §5–§6).
 ///
-/// Promised default-contingent coupons, principal, and detached defaultable
-/// claims belong in `H_terminated` (terminated by immediate default). Legally
-/// default-independent rights (`CFKind::Fee` unconditional receipts present
-/// in the holder schedule after `as_of`, discounted risk-free) remain in
-/// `H_surviving` and survive into `H_default = R * N_rec + H_surviving`.
-fn decompose_jtd_holder_claim(
-    bond: &Bond,
-    schedule: &finstack_quant_cashflows::builder::CashFlowSchedule,
-    curves: &MarketContext,
-    as_of: Date,
-    h_total: f64,
-) -> finstack_quant_core::Result<(f64, f64)> {
-    use finstack_quant_core::cashflow::CFKind;
-
-    let mut h_surviving = finstack_quant_core::math::summation::NeumaierAccumulator::new();
-    let mut has_unconditional_fee = false;
-    for cf in schedule.get_flows() {
-        if cf.get_date() > as_of && cf.get_kind() == CFKind::Fee {
-            has_unconditional_fee = true;
-            break;
-        }
-    }
-    if has_unconditional_fee {
-        let disc = curves.get_discount(&bond.discount_curve_id)?;
-        for cf in schedule.get_flows() {
-            if cf.get_date() > as_of && cf.get_kind() == CFKind::Fee {
-                let df = disc.df_between_dates(as_of, cf.get_date())?;
-                h_surviving.add(cf.get_amount().amount() * df)?;
-            }
-        }
-    }
-    let surviving = h_surviving.get_total()?;
-    let terminated = h_total - surviving;
-    Ok((terminated, surviving))
+/// Every holder cashflow currently priced into `H_0` by `hazard_rate` and
+/// `rates_credit` (promised coupons, principal, fees, and future detached
+/// defaultable claims) is discounted with survival probability `S(t)` and is
+/// extinguished upon immediate default at `as_of`, so `H_surviving = 0.0` and
+/// `H_terminated = H_0`. Separating this hook explicitly guarantees that
+/// `H_terminated` is never under-stated by subtracting risk-free `CF * DF` for
+/// a survival-discounted flow while providing the exact slot for any future
+/// survival-free right.
+fn decompose_jtd_holder_claim(h_total: f64) -> (f64, f64) {
+    (h_total, 0.0)
 }
 
 /// `recovery01`: PV change in currency per +1% (0.01 absolute) move in the
@@ -283,13 +258,7 @@ impl MetricCalculator for BondJumpToDefaultCalculator {
                 Some(center) => center,
                 None => reprice_on(context, bond, model, &context.curves, context.as_of)?,
             };
-            let (h_terminated, _h_surviving) = decompose_jtd_holder_claim(
-                bond,
-                &schedule,
-                &context.curves,
-                context.as_of,
-                h_total,
-            )?;
+            let (h_terminated, _h_surviving) = decompose_jtd_holder_claim(h_total);
             Ok((principal, h_terminated))
         })?;
         Ok(recovery * principal - h_terminated)

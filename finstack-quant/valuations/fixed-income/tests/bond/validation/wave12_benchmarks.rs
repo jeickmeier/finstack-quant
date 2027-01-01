@@ -21,27 +21,38 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::{
     ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
 };
-use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve, HazardCurve};
+use finstack_quant_core::market_data::term_structures::{
+    DiscountCurve, ForwardCurve, HazardCalibrationInput, HazardCalibrationOrigin,
+    HazardCalibrationRecipe, HazardCurve,
+};
 use finstack_quant_core::math::Compounding;
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CurveId, Rate};
 use finstack_quant_models::credit::{AssetDynamics, MertonBarrierType, MertonModel};
-use finstack_quant_valuations_core::instruments::pricing_overrides::ShortRateTreeModel;
+use finstack_quant_valuations_core::instruments::pricing_overrides::{
+    MetricPricingOverrides, ShortRateTreeModel,
+};
 use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
 use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_core::pricer::ModelKey;
+use finstack_quant_valuations_core::recalibration::{
+    DiscountCurveRecalibrationRequest, HazardRecalibrationAction, HazardRecalibrationRequest,
+    HazardSpreadRiskBucket, QuoteBump, RateMarketRecalibrationRequest, RecalibrationProvider,
+};
 use finstack_quant_valuations_fixed_income::bond::pricing::quote_conversions::{
     YieldCompounding, compute_quotes,
 };
 use finstack_quant_valuations_fixed_income::bond::{
     AswSwapLegSpec, Bond, BondSettlementConvention, CallPut, CallPutSchedule, CashflowSpec,
-    IssuePrice, asw_market_with_spec, asw_par_with_spec, horizon_constant_yield_value,
-    moic_to_worst_with_issue_basis, moic_with_issue_basis,
+    IssuePrice, asw_market_with_spec, asw_par_with_spec, bond_yield_risk,
+    horizon_constant_yield_value, moic_to_worst_with_issue_basis, moic_with_issue_basis,
+    resolve_settlement_date_strict,
 };
 use finstack_quant_valuations_fixed_income::{
     BondQuoteInput, CalibrationParameter, MertonMcCalibrationSpec, MertonMcConfig,
 };
+use std::sync::Arc;
 use time::macros::date;
 
 fn unadjusted_fixed_bond(
@@ -708,9 +719,89 @@ fn horizon_constant_yield_and_explicit_moic_issue_basis_behave_per_spec() {
     );
 }
 
-/// #23 & #24 — Verifies paired-group Student-t CI publication on positive-vol
-/// `RatesCredit` CS01 and Recovery01, and verifies JTD `H_surviving` separation
-/// on an ex-coupon bond whose detached coupon survives immediate default.
+/// Exact continuous-time flat-CDS recalibration provider (`lambda = s / (1 - R)`)
+/// used to exercise production `BondCs01Calculator` and `BondRecovery01Calculator`
+/// paired-group LSMC Student-t CI publication, `bump_bp` scaling, and
+/// `mc_target_ci_half_width` enforcement inside `fixed-income`.
+struct FlatCdsRecalibrationProvider {
+    base_spread_bp: f64,
+}
+
+impl RecalibrationProvider for FlatCdsRecalibrationProvider {
+    fn rebuild_rate_market(
+        &self,
+        _request: &RateMarketRecalibrationRequest,
+    ) -> finstack_quant_core::Result<Arc<MarketContext>> {
+        Err(finstack_quant_core::Error::Validation(
+            "rate replay unused in credit CI test".into(),
+        ))
+    }
+
+    fn rebuild_discount_curve(
+        &self,
+        _request: &DiscountCurveRecalibrationRequest,
+    ) -> finstack_quant_core::Result<Arc<DiscountCurve>> {
+        Err(finstack_quant_core::Error::Validation(
+            "discount replay unused in credit CI test".into(),
+        ))
+    }
+
+    fn rebuild_hazard_curve(
+        &self,
+        request: &HazardRecalibrationRequest,
+    ) -> finstack_quant_core::Result<Arc<HazardCurve>> {
+        let base_rec = request.hazard.recovery_rate();
+        let (spread_bp, recovery) = match &request.action {
+            HazardRecalibrationAction::SpreadBump(QuoteBump::ParallelBp(bp)) => {
+                (self.base_spread_bp + *bp, base_rec)
+            }
+            HazardRecalibrationAction::SpreadRiskCenterReplay => (self.base_spread_bp, base_rec),
+            HazardRecalibrationAction::RecoveryRateReplay { recovery_rate } => {
+                (self.base_spread_bp, *recovery_rate)
+            }
+            other => {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "unsupported test hazard action: {other:?}"
+                )));
+            }
+        };
+        let lambda = (spread_bp / 10_000.0) / (1.0 - recovery);
+        let recipe = request
+            .hazard
+            .hazard_calibration()
+            .cloned()
+            .ok_or_else(|| finstack_quant_core::Error::Validation("missing recipe".into()))?;
+        let rebuilt = HazardCurve::builder(request.hazard.id().clone())
+            .base_date(request.hazard.base_date())
+            .day_count(request.hazard.day_count())
+            .recovery_rate(recovery)
+            .knots([(1.0, lambda), (5.0, lambda)])
+            .hazard_calibration(recipe)
+            .build()?;
+        Ok(Arc::new(rebuilt))
+    }
+
+    fn get_hazard_discount_curve_id(
+        &self,
+        _hazard: &HazardCurve,
+    ) -> finstack_quant_core::Result<CurveId> {
+        Ok(CurveId::new("USD-OIS"))
+    }
+
+    fn hazard_spread_risk_buckets(
+        &self,
+        _hazard: &HazardCurve,
+    ) -> finstack_quant_core::Result<Vec<HazardSpreadRiskBucket>> {
+        Ok(Vec::new())
+    }
+}
+
+/// #23 & #24 — Verifies paired-group Student-t CI publication, `bump_bp`
+/// scaling, and `mc_target_ci_half_width` enforcement on positive-vol
+/// `RatesCredit` CS01 and Recovery01 (with recipe-backed hazard curve),
+/// verifies uncalibrated hazard rejection, and verifies JTD `H_terminated`
+/// consistency on an ex-coupon bond (where future detached defaultable coupons
+/// remain survival-discounted in `H_0` and thus belong in `H_terminated`).
 #[test]
 fn rates_credit_cs01_recovery01_publish_paired_ci_and_jtd_separates_surviving_claims() {
     let issue = date!(2025 - 01 - 15);
@@ -730,7 +821,7 @@ fn rates_credit_cs01_recovery01_publish_paired_ci_and_jtd_separates_surviving_cl
         calls: vec![CallPut {
             start: date!(2026 - 01 - 15),
             end: date!(2026 - 01 - 15),
-            price_pct_of_par: 100.0,
+            price_pct_of_par: 200.0,
             make_whole: None,
         }],
         puts: vec![],
@@ -750,7 +841,7 @@ fn rates_credit_cs01_recovery01_publish_paired_ci_and_jtd_separates_surviving_cl
     bond.instrument_pricing_overrides.model_config.mc_antithetic = Some(true);
     bond.instrument_pricing_overrides.model_config.tree_steps = Some(12);
 
-    let market = MarketContext::new()
+    let uncalibrated_market = MarketContext::new()
         .insert(DiscountCurve::flat("USD-OIS", as_of, 0.04, DayCount::Act365F).expect("disc"))
         .expect("insert disc")
         .insert(
@@ -758,13 +849,13 @@ fn rates_credit_cs01_recovery01_publish_paired_ci_and_jtd_separates_surviving_cl
         )
         .expect("insert hazard");
 
-    // Uncalibrated HazardCurve::flat must cleanly reject both CS01 and Recovery01
+    // 1) Uncalibrated HazardCurve::flat must cleanly reject both CS01 and Recovery01
     // (no frozen-intensity shortcut; quote-space recalibration requires a lossless
     // calibration recipe).
     for metric in [MetricId::Cs01, MetricId::Recovery01] {
         let err = bond
             .price_with_metrics(
-                &market,
+                &uncalibrated_market,
                 as_of,
                 std::slice::from_ref(&metric),
                 PricingOptions::default().with_model(ModelKey::RatesCredit),
@@ -777,9 +868,114 @@ fn rates_credit_cs01_recovery01_publish_paired_ci_and_jtd_separates_surviving_cl
         );
     }
 
-    // JTD with surviving detached ex-coupon: trade 2025-07-03, T+1 2025-07-04,
-    // 7bd ex-coupon before 2025-07-15 coupon (detached coupon survives immediate
-    // default as H_surviving so JTD = R*N - (H_total - H_surviving)).
+    // 2) Recipe-backed hazard curve with recalibration provider: verify both
+    // `cs01_ci_half_width` (with 1 bp and 5 bp bump scaling) and
+    // `recovery01_ci_half_width`, plus `mc_target_ci_half_width` enforcement.
+    let recipe_input = HazardCalibrationInput {
+        quote: serde_json::json!({
+            "type": "cds_par_spread",
+            "id": "CDS-5Y",
+            "entity": "ACME",
+            "convention": {"currency": "USD", "doc_clause": "isda_na"},
+            "recovery_rate": 0.40,
+            "spread_bp": 120.0,
+            "pillar": {"date": "2030-01-15"}
+        }),
+        pillar_date: date!(2030 - 01 - 15),
+        pillar_time: 5.0,
+    };
+    let recipe = HazardCalibrationRecipe::new(
+        HazardCalibrationOrigin::Benchmark,
+        serde_json::json!({"curve_id": "ACME-HZD"}),
+        vec![recipe_input.clone()],
+        vec![recipe_input],
+        serde_json::json!({"fail_on_bad_fit": true}),
+    )
+    .expect("valid recipe");
+    let calibrated_hazard = HazardCurve::builder("ACME-HZD")
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .recovery_rate(0.40)
+        .knots([(1.0, 0.02), (5.0, 0.02)])
+        .hazard_calibration(recipe)
+        .build()
+        .expect("recipe-backed hazard");
+    let calibrated_market = MarketContext::new()
+        .insert(DiscountCurve::flat("USD-OIS", as_of, 0.04, DayCount::Act365F).expect("disc"))
+        .expect("insert disc")
+        .insert(calibrated_hazard)
+        .expect("insert calibrated hazard");
+    let provider: Arc<dyn RecalibrationProvider> = Arc::new(FlatCdsRecalibrationProvider {
+        base_spread_bp: 120.0,
+    });
+    let opts = PricingOptions::default()
+        .with_model(ModelKey::RatesCredit)
+        .with_recalibration_provider(Arc::clone(&provider));
+
+    let res_1bp = bond
+        .price_with_metrics(
+            &calibrated_market,
+            as_of,
+            &[MetricId::Cs01, MetricId::Recovery01],
+            opts.clone(),
+        )
+        .expect("calibrated RatesCredit CS01 and Recovery01");
+    let cs01_1bp = res_1bp.get_measures()[&MetricId::Cs01];
+    let cs01_ci_1bp = res_1bp.get_measures()[&MetricId::custom("cs01_ci_half_width")];
+    let rec01_ci = res_1bp.get_measures()[&MetricId::custom("recovery01_ci_half_width")];
+    assert!(cs01_1bp.is_finite() && cs01_1bp < 0.0, "cs01={cs01_1bp}");
+    assert!(
+        cs01_ci_1bp.is_finite() && cs01_ci_1bp > 0.0,
+        "cs01_ci_1bp={cs01_ci_1bp}"
+    );
+    assert!(
+        rec01_ci.is_finite() && rec01_ci > 0.0,
+        "rec01_ci={rec01_ci}"
+    );
+
+    // Non-unit credit_spread_bump_bp = 5.0 must divide CI half-width by 2 * bump_bp
+    // (0.5 / 5.0 = 0.1), keeping the per-1bp CI of the same order as 1 bp rather
+    // than 5x inflated.
+    let mut bond_5bp = bond.clone();
+    bond_5bp.metric_pricing_overrides =
+        MetricPricingOverrides::default().with_credit_spread_bump_bp(5.0);
+    let res_5bp = bond_5bp
+        .price_with_metrics(&calibrated_market, as_of, &[MetricId::Cs01], opts.clone())
+        .expect("calibrated RatesCredit CS01 at 5bp bump");
+    let cs01_ci_5bp = res_5bp.get_measures()[&MetricId::custom("cs01_ci_half_width")];
+    assert!(
+        cs01_ci_5bp.is_finite()
+            && cs01_ci_5bp > cs01_ci_1bp * 0.85
+            && cs01_ci_5bp < cs01_ci_1bp * 1.15,
+        "5bp CS01 CI must be normalized per bp (scale = 0.5 / bump_bp): 1bp={cs01_ci_1bp}, 5bp={cs01_ci_5bp}"
+    );
+
+    // Impossibly tight `mc_target_ci_half_width` must fail the paired CI gate on
+    // both CS01 and Recovery01.
+    let mut tight_bond = bond;
+    tight_bond
+        .instrument_pricing_overrides
+        .model_config
+        .mc_target_ci_half_width = Some(1e-12);
+    for metric in [MetricId::Cs01, MetricId::Recovery01] {
+        assert!(
+            tight_bond
+                .price_with_metrics(
+                    &calibrated_market,
+                    as_of,
+                    std::slice::from_ref(&metric),
+                    opts.clone(),
+                )
+                .is_err(),
+            "{metric} must enforce mc_target_ci_half_width on paired LSMC CI"
+        );
+    }
+
+    // 3) JTD on an ex-coupon bond: trade 2025-07-03, T+1 2025-07-04, 7bd
+    // ex-coupon before 2025-07-15 coupon. Every future holder coupon in `H_0`
+    // (including a coupon detached from a T+1 buyer) is survival-discounted by
+    // the hazard kernel and extinguished upon immediate default at `as_of`, so
+    // `H_surviving = 0` and `JTD = R * N - H_total`.
     let ex_as_of = date!(2025 - 07 - 03);
     let mut ex_bond = unadjusted_fixed_bond(
         "JTD-EX-COUPON-W12",
@@ -819,22 +1015,44 @@ fn rates_credit_cs01_recovery01_publish_paired_ci_and_jtd_separates_surviving_cl
     let jtd = jtd_res.get_measures()[&MetricId::JumpToDefault];
     let h_surviving_implied = jtd - (0.40 * 100.0 - h_total);
     assert!(jtd.is_finite() && jtd < 0.0, "jtd={jtd}");
-    // A future detached defaultable coupon (2025-07-15) is terminated by immediate
-    // default at as_of (2025-07-03), so it belongs in H_terminated (H_surviving = 0).
     assert!(
         h_surviving_implied.abs() < 1e-10,
         "detached future defaultable coupon must belong to H_terminated (H_surviving=0): implied={h_surviving_implied}"
     );
 }
 
-/// #20 & #21 — Verifies Moosmüller yield-risk basis resolves contractual
-/// `moosmuller_w` (distinct from Street yield risk on a mid-period bond) and
-/// verifies T+2 settled callable OAS roundtrip under `Tree`.
+/// #9, #20 & #21 — Verifies order-independent registered yield-risk metrics (no
+/// `MoosmullerYtm` hijacking or order sensitivity), explicit `bond_yield_risk`
+/// with contractual `moosmuller_w`, public `resolve_settlement_date_strict`,
+/// and T+2 settled callable OAS roundtrip under `Tree`.
 #[test]
 fn moosmuller_yield_risk_basis_and_settled_oas_roundtrip() {
     let issue = date!(2025 - 01 - 15);
     let as_of = date!(2025 - 04 - 15);
     let maturity = date!(2027 - 01 - 15);
+
+    // Public strict settlement resolver (#9): rolls zero-lag weekend and rejects pre-issue.
+    let sat = date!(2025 - 04 - 12);
+    let rolled = resolve_settlement_date_strict(
+        0,
+        "weekends_only",
+        BusinessDayConvention::Following,
+        issue,
+        sat,
+    )
+    .expect("zero-lag strict BDC roll");
+    assert_eq!(rolled, date!(2025 - 04 - 14));
+    assert!(
+        resolve_settlement_date_strict(
+            0,
+            "weekends_only",
+            BusinessDayConvention::Following,
+            issue,
+            date!(2025 - 01 - 10),
+        )
+        .is_err(),
+        "pre-issue settlement must be rejected by resolve_settlement_date_strict"
+    );
 
     let mut bond = unadjusted_fixed_bond(
         "MOOS-RISK-W12",
@@ -851,15 +1069,17 @@ fn moosmuller_yield_risk_basis_and_settled_oas_roundtrip() {
         .insert(DiscountCurve::flat("USD-OIS", as_of, 0.04, DayCount::Act365F).expect("disc"))
         .expect("insert disc");
 
-    let street_res = bond
+    // Registered yield-risk metrics must be strictly order-independent and never
+    // silently hijacked by `MoosmullerYtm`.
+    let r_ytm_first = bond
         .price_with_metrics(
             &market,
             as_of,
             &[MetricId::Ytm, MetricId::DurationMod, MetricId::Convexity],
             PricingOptions::default(),
         )
-        .expect("Street yield risk");
-    let moos_res = bond
+        .expect("Ytm + DurationMod");
+    let r_moos_first = bond
         .price_with_metrics(
             &market,
             as_of,
@@ -870,13 +1090,53 @@ fn moosmuller_yield_risk_basis_and_settled_oas_roundtrip() {
             ],
             PricingOptions::default(),
         )
-        .expect("Moosmuller yield risk");
-    let d_street = street_res.get_measures()[&MetricId::DurationMod];
-    let d_moos = moos_res.get_measures()[&MetricId::DurationMod];
-    assert!(d_street.is_finite() && d_moos.is_finite());
+        .expect("MoosmullerYtm + DurationMod");
+    let r_dur_first = bond
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[
+                MetricId::DurationMod,
+                MetricId::MoosmullerYtm,
+                MetricId::Convexity,
+            ],
+            PricingOptions::default(),
+        )
+        .expect("DurationMod + MoosmullerYtm");
+    let r_both = bond
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[
+                MetricId::MoosmullerYtm,
+                MetricId::Ytm,
+                MetricId::DurationMod,
+            ],
+            PricingOptions::default(),
+        )
+        .expect("MoosmullerYtm + Ytm + DurationMod");
+    let d_reg = r_ytm_first.get_measures()[&MetricId::DurationMod];
+    assert!((r_moos_first.get_measures()[&MetricId::DurationMod] - d_reg).abs() < 1e-14);
+    assert!((r_dur_first.get_measures()[&MetricId::DurationMod] - d_reg).abs() < 1e-14);
+    assert!((r_both.get_measures()[&MetricId::DurationMod] - d_reg).abs() < 1e-14);
+
+    // Explicit `bond_yield_risk` cleanly elects Moosmüller with contractual `moosmuller_w`.
+    let street_risk =
+        bond_yield_risk(&bond, &market, as_of, YieldCompounding::Street).expect("Street risk");
+    let moos_risk = bond_yield_risk(&bond, &market, as_of, YieldCompounding::Moosmuller)
+        .expect("Moosmuller risk");
+    assert!((street_risk.duration_mod - d_reg).abs() < 1e-12);
     assert!(
-        (d_street - d_moos).abs() > 1e-5,
-        "Moosmuller yield risk must use contractual moosmuller_w, not Street: street={d_street}, moos={d_moos}"
+        (street_risk.duration_mod - moos_risk.duration_mod).abs() > 1e-5,
+        "explicit Moosmuller yield risk must use contractual moosmuller_w, not Street: street={}, moos={}",
+        street_risk.duration_mod,
+        moos_risk.duration_mod
+    );
+    assert!(
+        (street_risk.convexity - moos_risk.convexity).abs() > 1e-5,
+        "explicit Moosmuller convexity must differ from Street: street={}, moos={}",
+        street_risk.convexity,
+        moos_risk.convexity
     );
 
     // Settled (T+2) callable OAS roundtrip under Tree
@@ -904,6 +1164,10 @@ fn moosmuller_yield_risk_basis_and_settled_oas_roundtrip() {
         }],
         puts: vec![],
     });
+    assert!(
+        bond_yield_risk(&callable, &market, as_of, YieldCompounding::Moosmuller).is_err(),
+        "Moosmuller yield risk must reject option-bearing workout bonds instead of mismatching maturity yield with workout flows"
+    );
     callable
         .instrument_pricing_overrides
         .model_config

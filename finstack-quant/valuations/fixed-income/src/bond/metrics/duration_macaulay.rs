@@ -22,76 +22,80 @@ use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, M
 /// Requires `Ytm` metric to be computed first.
 pub(crate) struct MacaulayDurationCalculator;
 
+pub(crate) fn duration_macaulay_from_basis(
+    bond: &Bond,
+    basis: &super::YieldRiskBasis,
+) -> finstack_quant_core::Result<f64> {
+    let super::YieldRiskBasis {
+        yield_rate,
+        timed,
+        compounding,
+        price,
+        moosmuller_w: basis_w,
+    } = basis;
+    let yield_rate = *yield_rate;
+    let compounding = *compounding;
+    let price = *price;
+    let frequency = bond.cashflow_spec.frequency();
+    let m = frequency.payments_per_year()?.max(1.0);
+    let moosmuller_w = if matches!(
+        compounding,
+        crate::bond::pricing::quote_conversions::YieldCompounding::Moosmuller
+    ) {
+        (*basis_w).or_else(|| {
+            timed
+                .iter()
+                .map(|&(_, yf, _)| yf)
+                .filter(|&yf| yf > 0.0)
+                .reduce(f64::min)
+                .map(|t_min| {
+                    crate::bond::pricing::quote_conversions::moosmuller_anchor_and_k(
+                        t_min, t_min, m,
+                    )
+                    .0
+                })
+        })
+    } else {
+        None
+    };
+
+    let mut weighted_time = finstack_quant_core::math::summation::NeumaierAccumulator::new();
+
+    for &(_, t, amount) in timed.iter() {
+        if t <= 0.0 {
+            continue;
+        }
+        let df = match (compounding, moosmuller_w) {
+            (crate::bond::pricing::quote_conversions::YieldCompounding::Moosmuller, Some(w)) => {
+                let k_minus_1 = if t <= w + 1e-12 {
+                    0.0
+                } else {
+                    ((t - w) * m).round().max(0.0)
+                };
+                crate::bond::pricing::quote_conversions::moosmuller_df(yield_rate, m, w, k_minus_1)?
+            }
+            _ => crate::bond::pricing::quote_conversions::df_from_yield(
+                yield_rate,
+                t,
+                compounding,
+                frequency,
+            )?,
+        };
+        weighted_time.add(t * amount.amount() * df)?;
+    }
+
+    Ok(weighted_time.get_total()? / price)
+}
+
 impl MetricCalculator for MacaulayDurationCalculator {
     fn dependencies(&self) -> &[MetricId] {
         &[MetricId::Ytm]
     }
 
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
-        // YTM dependency ensures cashflows are already built and cached
-        let super::YieldRiskBasis {
-            yield_rate,
-            timed,
-            compounding,
-            price,
-            moosmuller_w: basis_w,
-        } = super::yield_risk_basis(context)?;
+        let basis = super::yield_risk_basis(context)?;
         let bond: &Bond = context.instrument_as()?;
-        let frequency = bond.cashflow_spec.frequency();
-        let m = frequency.payments_per_year()?.max(1.0);
-        let moosmuller_w = if matches!(
-            compounding,
-            crate::bond::pricing::quote_conversions::YieldCompounding::Moosmuller
-        ) {
-            basis_w.or_else(|| {
-                timed
-                    .iter()
-                    .map(|&(_, yf, _)| yf)
-                    .filter(|&yf| yf > 0.0)
-                    .reduce(f64::min)
-                    .map(|t_min| {
-                        crate::bond::pricing::quote_conversions::moosmuller_anchor_and_k(
-                            t_min, t_min, m,
-                        )
-                        .0
-                    })
-            })
-        } else {
-            None
-        };
-
-        // Calculate Macaulay duration using quote_date as time origin
-        let mut weighted_time = finstack_quant_core::math::summation::NeumaierAccumulator::new();
-
-        for &(_, t, amount) in timed.iter() {
-            if t <= 0.0 {
-                continue;
-            }
-            let df = match (compounding, moosmuller_w) {
-                (
-                    crate::bond::pricing::quote_conversions::YieldCompounding::Moosmuller,
-                    Some(w),
-                ) => {
-                    let k_minus_1 = if t <= w + 1e-12 {
-                        0.0
-                    } else {
-                        ((t - w) * m).round().max(0.0)
-                    };
-                    crate::bond::pricing::quote_conversions::moosmuller_df(
-                        yield_rate, m, w, k_minus_1,
-                    )?
-                }
-                _ => crate::bond::pricing::quote_conversions::df_from_yield(
-                    yield_rate,
-                    t,
-                    compounding,
-                    frequency,
-                )?,
-            };
-            weighted_time.add(t * amount.amount() * df)?;
-        }
-
-        Ok(weighted_time.get_total()? / price)
+        duration_macaulay_from_basis(bond, &basis)
     }
 }
 

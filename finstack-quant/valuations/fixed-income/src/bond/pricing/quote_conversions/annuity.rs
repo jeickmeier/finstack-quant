@@ -805,12 +805,6 @@ fn overnight_period_growth(
     Ok(factor - 1.0)
 }
 
-/// Build amortizing/bullet buyer-side [`AssetSwapTerms`] discounted to `settlement`.
-///
-/// Uses the actual buyer-entitled coupon cash, actual contractual principal
-/// repayments, and floating notional `N_{i-1}` following outstanding principal
-/// after each prior repayment. When `workout_end` is `Some(date)`, truncates
-/// the swap and treats `workout_redemption` as the terminal repayment.
 /// Explicit multi-curve swap discounting and floating-leg schedule terms for
 /// bond asset swaps (VALUATIONS-BONDS-13 §4–§5).
 ///

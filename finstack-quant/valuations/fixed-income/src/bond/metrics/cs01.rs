@@ -237,13 +237,16 @@ impl MetricCalculator for BondCs01Calculator {
                         Ok(pv)
                     })?;
                     let captured = legs.into_inner();
+                    let bump_bp = finstack_quant_valuations_core::metrics::sensitivities::bump_config::resolve(ctx)?
+                        .credit_spread_bump_bp;
+                    let scale = 0.5 / bump_bp;
                     let ci = if captured.len() == 2 {
                         match (&captured[0].1, &captured[1].1) {
                             (Some(up), Some(down)) => {
                                 let diff = crate::bond::pricing::tree::lsmc::paired_difference(
                                     up,
                                     down,
-                                    0.5,
+                                    scale,
                                     target_ci,
                                     "bond_cs01",
                                 )?;
@@ -254,7 +257,7 @@ impl MetricCalculator for BondCs01Calculator {
                                 let diff = crate::bond::pricing::tree::lsmc::paired_difference(
                                     up,
                                     &down,
-                                    0.5,
+                                    scale,
                                     target_ci,
                                     "bond_cs01",
                                 )?;
@@ -265,7 +268,7 @@ impl MetricCalculator for BondCs01Calculator {
                                 let diff = crate::bond::pricing::tree::lsmc::paired_difference(
                                     &up,
                                     down,
-                                    0.5,
+                                    scale,
                                     target_ci,
                                     "bond_cs01",
                                 )?;

@@ -50,8 +50,20 @@ pub(crate) fn settlement_accrual(
 /// Applies business-day adjustment even when `settlement_days == 0`, and
 /// rejects settlements preceding `issue_date` (pre-issue trades require
 /// explicit when-issued settlement dates).
-#[cfg(test)]
-pub(crate) fn resolve_settlement_date_strict(
+///
+/// # Arguments
+///
+/// * `settlement_days` - Non-negative settlement lag in business days (0 applies BDC adjustment directly).
+/// * `calendar_id` - Registered settlement holiday calendar identifier (unknown calendars error).
+/// * `business_day_convention` - Business-day adjustment convention applied after advancing.
+/// * `issue_date` - Bond issue date; resolved settlements strictly earlier than `issue_date` error.
+/// * `as_of` - Trade/valuation date from which settlement is advanced.
+///
+/// # Errors
+///
+/// Returns `Err` when `calendar_id` is unknown, `settlement_days` overflows, or
+/// the adjusted settlement date precedes `issue_date`.
+pub fn resolve_settlement_date_strict(
     settlement_days: u32,
     calendar_id: &str,
     business_day_convention: BusinessDayConvention,
