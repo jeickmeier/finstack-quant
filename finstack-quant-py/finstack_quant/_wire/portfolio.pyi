@@ -319,7 +319,9 @@ from finstack_quant._wire._common import (
     ExplanationTrace as ExplanationTrace,
     Expr as Expr,
     ExprNode as ExprNode,
+    FactorBasis as FactorBasis,
     FactorContribution as FactorContribution,
+    FactorCoordinate as FactorCoordinate,
     FactorDescriptor as FactorDescriptor,
     FactorVintage as FactorVintage,
     FeeStep as FeeStep,
@@ -580,6 +582,7 @@ from finstack_quant._wire._common import (
     ReserveTarget as ReserveTarget,
     ResettingSide as ResettingSide,
     ResidualContributionSource as ResidualContributionSource,
+    ResidualSource as ResidualSource,
     ResolvedCompositeLeg as ResolvedCompositeLeg,
     ResultsMeta as ResultsMeta,
     ReturnFloorKind as ReturnFloorKind,
@@ -722,6 +725,7 @@ from finstack_quant._wire._common import (
     ValuationResult as ValuationResult,
     VarConfig as VarConfig,
     VarMethod as VarMethod,
+    VarianceAmount as VarianceAmount,
     VariancePayment as VariancePayment,
     VariancePhase as VariancePhase,
     VariancePublication as VariancePublication,
@@ -1796,9 +1800,13 @@ class FactorPnlProfileDict(TypedDict):
     """
     bump_units: BumpUnits
     """
-    Units of `bump_size` and of every market move: `rate_bp` for rates
-    and credit, `percent` for equity, commodity and FX spot, and the
-    factor type's own units otherwise.
+    Conversion unit of `bump_size` and every move, checked against `coordinate`.
+    One percent denotes 0.01 additive sigma for `vol_points`, or a relative
+    1% for equity, commodity and FX spot.
+    """
+    coordinate: FactorCoordinate
+    """
+    Financial operation, including relative spot moves and absolute sigma points.
     """
     factor_id: Id
     """
@@ -2247,6 +2255,66 @@ class MarketFactorKeySeries(TypedDict):
     """
 
     series: str
+
+class MappingTable(TypedDict):
+    overlaps: list[int]
+    """
+    Later matching rule indices shadowed by the winning rule.
+    """
+    rule: int
+    """
+    Zero-based index of the first matching rule.
+    """
+
+class MatchSelectionMappingTable(TypedDict):
+    """
+    All matching rules, in authored priority order.
+    """
+
+    mapping_table: MappingTable
+
+class Hierarchical(TypedDict):
+    path: list[int]
+    """
+    Zero-based child indices from the root. Empty selects the root.
+    """
+
+class MatchSelectionHierarchical(TypedDict):
+    """
+    Deepest eligible factor-bearing node, first in authored order on ties.
+    """
+
+    hierarchical: Hierarchical
+
+class Credit(TypedDict):
+    folded_levels: list[int]
+    """
+    Zero-based hierarchy indices skipped by a structural fold.
+    """
+    issuer_id: str
+    """
+    Exact issuer metadata key value.
+    """
+    proxy_source: NotRequired[str | None]
+    """
+    Proxy authorization source, absent for a known issuer row.
+    """
+    zero_levels: list[int]
+    """
+    Zero-based hierarchy indices omitted because of a zero loading.
+    """
+
+class MatchSelectionCredit(TypedDict):
+    """
+    Issuer row or explicitly authorized new-name proxy.
+    """
+
+    credit: Credit
+
+MatchSelection: TypeAlias = MatchSelectionMappingTable | MatchSelectionHierarchical | MatchSelectionCredit
+"""
+Evidence retained for a single winning matcher.
+"""
 
 class MaterializationPhases(TypedDict):
     """
@@ -2855,24 +2923,6 @@ class PortfolioPrimitivePath(TypedDict):
     value: Money
     """
     Signed primitive value in portfolio base currency.
-    """
-
-class PositionAssignmentDict(TypedDict):
-    """
-    Matched factor assignments for a single portfolio position.
-
-    Every factor matched for a dependency is recorded — hierarchical matchers
-    (e.g. the credit matcher) emit one `(dependency, factor_id, beta)` triple
-    per level, so a single dependency may appear in several mappings.
-    """
-
-    mappings: list[tuple[MarketDependency, Id, float] | list[MarketDependency | Id | float]]
-    """
-    Matched `(dependency, factor_id, beta)` triples for this position.
-    """
-    position_id: Id
-    """
-    Portfolio position identifier.
     """
 
 class PositionChangeRemove(TypedDict):
@@ -4144,6 +4194,10 @@ class CreditVolReportDict(TypedDict):
     """
     Contribution from the generic credit factor.
     """
+    horizon_years: float
+    """
+    Common covariance and residual forecast horizon, in years.
+    """
     idiosyncratic_total: float
     """
     Portfolio idiosyncratic contribution.
@@ -4151,6 +4205,10 @@ class CreditVolReportDict(TypedDict):
     measure: RiskMeasure
     """
     Risk measure used by the underlying decomposition.
+    """
+    reporting_currency: Currency
+    """
+    Currency of the monetary risk, squared for variance.
     """
     total: float
     """
@@ -4214,20 +4272,6 @@ class ExcessReturnResultDict(TypedDict):
     positions: list[PositionExcess]
     """
     Per-position results, in input order.
-    """
-
-class FactorAssignmentReportDict(TypedDict):
-    """
-    Assignment results for a portfolio-level factor mapping pass.
-    """
-
-    assignments: list[PositionAssignment]
-    """
-    Per-position matched dependencies and factor identifiers.
-    """
-    unmatched: list[UnmatchedEntry]
-    """
-    Dependencies that did not match any configured factor.
     """
 
 class FiAttributionConfigDict(TypedDict):
@@ -4369,6 +4413,20 @@ MarketFactorKey: TypeAlias = (
 """
 Normalized market factor key for portfolio-level dependency tracking.
 """
+
+class MatchEvidence(TypedDict):
+    """
+    Authored matcher positions for one dependency and instrument.
+    """
+
+    cascade: list[int]
+    """
+    Zero-based matcher indices, outermost cascade first.
+    """
+    selection: MatchSelection
+    """
+    Winner within the selected matcher.
+    """
 
 class NonPercentageMaterializedPositionWire(TypedDict):
     artifact_id: str
@@ -4603,6 +4661,28 @@ class PortfolioValuationOptions(TypedDict):
     instrument type has no calculator for is never requested of it in the
     first place (see [`RequestedMetrics`]) and so fails neither mode; it is
     reported on [`PositionValue::inapplicable_metrics`].
+    """
+
+class PositionAssignmentDict(TypedDict):
+    """
+    Matched factor assignments for a single portfolio position.
+
+    Every factor matched for a dependency is recorded — hierarchical matchers
+    (e.g. the credit matcher) emit one `(dependency, factor_id, beta)` triple
+    per level, so a single dependency may appear in several mappings.
+    """
+
+    evidence: list[tuple[MarketDependency, MatchEvidence] | list[MarketDependency | MatchEvidence]]
+    """
+    Selected rule, hierarchy path or issuer authorization per matched dependency.
+    """
+    mappings: list[tuple[MarketDependency, Id, float] | list[MarketDependency | Id | float]]
+    """
+    Matched `(dependency, factor_id, beta)` triples for this position.
+    """
+    position_id: Id
+    """
+    Portfolio position identifier.
     """
 
 class PositionFilterByAttribute(TypedDict):
@@ -4903,6 +4983,20 @@ class CsrQuoteDeltaDict(TypedDict):
     sources: list[CsrQuoteSource]
     """
     Qualified issuer, currency, seniority, curve and exact quote evidence.
+    """
+
+class FactorAssignmentReportDict(TypedDict):
+    """
+    Assignment results for a portfolio-level factor mapping pass.
+    """
+
+    assignments: list[PositionAssignment]
+    """
+    Per-position matched dependencies and factor identifiers.
+    """
+    unmatched: list[UnmatchedEntry]
+    """
+    Dependencies that did not match any configured factor.
     """
 
 class FiAttributionSource(TypedDict):
@@ -6091,11 +6185,13 @@ __all__ = [
     "Expr",
     "ExprNode",
     "FactorAssignmentReport",
+    "FactorBasis",
     "FactorBrinsonContribution",
     "FactorBrinsonInput",
     "FactorBrinsonResult",
     "FactorContribution",
     "FactorContributionDelta",
+    "FactorCoordinate",
     "FactorDescriptor",
     "FactorPnlProfile",
     "FactorVintage",
@@ -6248,6 +6344,8 @@ __all__ = [
     "MarketDependency",
     "MarketFactorKey",
     "MarketQuoteOverrides",
+    "MatchEvidence",
+    "MatchSelection",
     "MaterializationPhases",
     "MaterializationReport",
     "MaterializedPosition",
@@ -6440,6 +6538,7 @@ __all__ = [
     "ReserveTarget",
     "ResettingSide",
     "ResidualContributionSource",
+    "ResidualSource",
     "ResolvedCompositeLeg",
     "ResultsMeta",
     "ReturnFloorKind",
@@ -6600,6 +6699,7 @@ __all__ = [
     "ValuationResult",
     "VarConfig",
     "VarMethod",
+    "VarianceAmount",
     "VariancePayment",
     "VariancePhase",
     "VariancePublication",

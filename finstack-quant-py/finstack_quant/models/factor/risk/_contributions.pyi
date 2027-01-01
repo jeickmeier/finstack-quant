@@ -7,6 +7,7 @@ import pandas as pd
 import polars as pl
 
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant._wire.factor import FactorBasis, ResidualSource, VarianceAmount
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.models.factor.risk._functions import RiskMeasure
 from finstack_quant.reporting.accessors import PositionRiskDecompositionPlots, RiskDecompositionPlots
@@ -19,7 +20,7 @@ class FactorContribution(_FactoryOnly):
     --------
     >>> from finstack_quant.models.factor.risk import FactorContribution
     >>> item = FactorContribution.from_json(
-    ...     '{"factor_id":"Rates","absolute_risk":1.0,"relative_risk":0.5,"marginal_risk":0.2}'
+    ...     '{"factor_id":"Rates","variance_contribution":1.0,"variance_derivative":0.2,"absolute_risk":1.0,"relative_risk":0.5,"marginal_risk":0.2}'
     ... )
     >>> (item.factor_id, item.relative_risk)
     ('Rates', 0.5)
@@ -50,7 +51,7 @@ class FactorContribution(_FactoryOnly):
         --------
         >>> from finstack_quant.models.factor.risk import FactorContribution
         >>> item = FactorContribution.from_json(
-        ...     '{"factor_id":"Rates","absolute_risk":1.0,"relative_risk":0.5,"marginal_risk":0.2}'
+        ...     '{"factor_id":"Rates","variance_contribution":1.0,"variance_derivative":0.2,"absolute_risk":1.0,"relative_risk":0.5,"marginal_risk":0.2}'
         ... )
         >>> item.absolute_risk
         1.0
@@ -100,6 +101,36 @@ class FactorContribution(_FactoryOnly):
         Notes
         -----
         This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def variance_contribution(self) -> VarianceAmount:
+        """Return the signed variance allocation before transforming risk.
+
+        Returns
+        -------
+        VarianceAmount
+            Squared reporting currency. Values beyond binary64 use a significand and exponent.
+
+        Notes
+        -----
+        Reading this stored field does not raise.
+        """
+        ...
+
+    @property
+    def variance_derivative(self) -> VarianceAmount:
+        """Return the variance derivative with respect to factor exposure.
+
+        Returns
+        -------
+        VarianceAmount
+            Twice the covariance-weighted exposure, retained at zero risk.
+
+        Notes
+        -----
+        Reading this stored field does not raise.
         """
         ...
 
@@ -160,7 +191,7 @@ class FactorContribution(_FactoryOnly):
         Returns
         -------
         ArrowTable
-            One row with columns ``factor_id``, ``absolute_risk``, ``relative_risk``, ``marginal_risk``.
+            One row with columns ``factor_id``, ``absolute_risk``, ``relative_risk``, ``marginal_risk``, ``variance_contribution``, ``variance_derivative``.
 
         Raises
         ------
@@ -176,7 +207,7 @@ class FactorContribution(_FactoryOnly):
         Returns
         -------
         pd.DataFrame
-            One row with columns ``factor_id``, ``absolute_risk``, ``relative_risk``, ``marginal_risk``.
+            One row with columns ``factor_id``, ``absolute_risk``, ``relative_risk``, ``marginal_risk``, ``variance_contribution``, ``variance_derivative``.
 
         Raises
         ------
@@ -194,7 +225,7 @@ class FactorContribution(_FactoryOnly):
         Returns
         -------
         polars.DataFrame
-            One row with columns ``factor_id``, ``absolute_risk``, ``relative_risk``, ``marginal_risk``.
+            One row with columns ``factor_id``, ``absolute_risk``, ``relative_risk``, ``marginal_risk``, ``variance_contribution``, ``variance_derivative``.
 
         Raises
         ------
@@ -212,7 +243,7 @@ class FactorContribution(_FactoryOnly):
         Returns
         -------
         pyarrow.Table
-            One row with columns ``factor_id``, ``absolute_risk``, ``relative_risk``, ``marginal_risk``.
+            One row with columns ``factor_id``, ``absolute_risk``, ``relative_risk``, ``marginal_risk``, ``variance_contribution``, ``variance_derivative``.
 
         Raises
         ------
@@ -241,7 +272,9 @@ class PositionFactorContribution(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.models.factor.risk import PositionFactorContribution
-    >>> item = PositionFactorContribution.from_json('{"position_id":"P1","factor_id":"Rates","risk_contribution":1.0}')
+    >>> item = PositionFactorContribution.from_json(
+    ...     '{"position_id":"P1","factor_id":"Rates","variance_contribution":1.0,"risk_contribution":1.0}'
+    ... )
     >>> (item.position_id, item.factor_id)
     ('P1', 'Rates')
     """
@@ -271,7 +304,7 @@ class PositionFactorContribution(_FactoryOnly):
         --------
         >>> from finstack_quant.models.factor.risk import PositionFactorContribution
         >>> item = PositionFactorContribution.from_json(
-        ...     '{"position_id":"P1","factor_id":"Rates","risk_contribution":1.0}'
+        ...     '{"position_id":"P1","factor_id":"Rates","variance_contribution":1.0,"risk_contribution":1.0}'
         ... )
         >>> item.risk_contribution
         1.0
@@ -341,6 +374,21 @@ class PositionFactorContribution(_FactoryOnly):
         ...
 
     @property
+    def variance_contribution(self) -> VarianceAmount:
+        """Return the signed variance allocation before transforming risk.
+
+        Returns
+        -------
+        VarianceAmount
+            Squared reporting currency. Values beyond binary64 use a significand and exponent.
+
+        Notes
+        -----
+        Reading this stored field does not raise.
+        """
+        ...
+
+    @property
     def risk_contribution(self) -> float:
         """
         Risk contribution for this position-factor pair.
@@ -363,7 +411,7 @@ class PositionFactorContribution(_FactoryOnly):
         Returns
         -------
         ArrowTable
-            One row with columns ``position_id``, ``factor_id``, ``risk_contribution``.
+            One row with columns ``position_id``, ``factor_id``, ``risk_contribution``, ``variance_contribution``.
 
         Raises
         ------
@@ -379,7 +427,7 @@ class PositionFactorContribution(_FactoryOnly):
         Returns
         -------
         pd.DataFrame
-            One row with columns ``position_id``, ``factor_id``, ``risk_contribution``.
+            One row with columns ``position_id``, ``factor_id``, ``risk_contribution``, ``variance_contribution``.
 
         Raises
         ------
@@ -397,7 +445,7 @@ class PositionFactorContribution(_FactoryOnly):
         Returns
         -------
         polars.DataFrame
-            One row with columns ``position_id``, ``factor_id``, ``risk_contribution``.
+            One row with columns ``position_id``, ``factor_id``, ``risk_contribution``, ``variance_contribution``.
 
         Raises
         ------
@@ -415,7 +463,7 @@ class PositionFactorContribution(_FactoryOnly):
         Returns
         -------
         pyarrow.Table
-            One row with columns ``position_id``, ``factor_id``, ``risk_contribution``.
+            One row with columns ``position_id``, ``factor_id``, ``risk_contribution``, ``variance_contribution``.
 
         Raises
         ------
@@ -439,13 +487,13 @@ class PositionFactorContribution(_FactoryOnly):
 
 class PositionResidualContribution(_FactoryOnly):
     """
-    Annualized residual variance contributed by a single position.
+    Residual variance contributed by one position over the model horizon.
 
     Examples
     --------
     >>> from finstack_quant.models.factor.risk import PositionResidualContribution
     >>> item = PositionResidualContribution.from_json(
-    ...     '{"position_id":"P1","residual_variance":0.1,"source":{"kind":"other"}}'
+    ...     '{"position_id":"P1","residual_variance":0.1,"risk_contribution":0.1,"source":{"kind":"other"}}'
     ... )
     >>> (item.position_id, item.source_kind)
     ('P1', 'other')
@@ -476,7 +524,7 @@ class PositionResidualContribution(_FactoryOnly):
         --------
         >>> from finstack_quant.models.factor.risk import PositionResidualContribution
         >>> item = PositionResidualContribution.from_json(
-        ...     '{"position_id":"P1","residual_variance":0.1,"source":{"kind":"other"}}'
+        ...     '{"position_id":"P1","residual_variance":0.1,"risk_contribution":0.1,"source":{"kind":"other"}}'
         ... )
         >>> item.residual_variance
         0.1
@@ -530,14 +578,29 @@ class PositionResidualContribution(_FactoryOnly):
         ...
 
     @property
-    def residual_variance(self) -> float:
-        """
-        Residual variance assigned to this position.
+    def risk_contribution(self) -> float:
+        """Return the transformed allocation for this residual position.
 
         Returns
         -------
         float
-            Residual variance assigned to this position.
+            Signed component in the selected risk measure, after combining variances.
+
+        Notes
+        -----
+        Reading this stored field does not raise.
+        """
+        ...
+
+    @property
+    def residual_variance(self) -> float:
+        """
+        Signed allocation of a net residual variance to this position.
+
+        Returns
+        -------
+        float
+            Signed allocation of a net residual variance to this position.
 
         Notes
         -----
@@ -583,7 +646,7 @@ class PositionResidualContribution(_FactoryOnly):
         Returns
         -------
         ArrowTable
-            One row with columns ``position_id``, ``residual_variance``, ``source_kind``, ``source_issuer_id``.
+            One row with columns ``position_id``, ``residual_variance``, ``source_kind``, ``source_issuer_id``, ``risk_contribution``.
 
         Raises
         ------
@@ -599,7 +662,7 @@ class PositionResidualContribution(_FactoryOnly):
         Returns
         -------
         pd.DataFrame
-            One row with columns ``position_id``, ``residual_variance``, ``source_kind``, ``source_issuer_id``.
+            One row with columns ``position_id``, ``residual_variance``, ``source_kind``, ``source_issuer_id``, ``risk_contribution``.
 
         Raises
         ------
@@ -617,7 +680,7 @@ class PositionResidualContribution(_FactoryOnly):
         Returns
         -------
         polars.DataFrame
-            One row with columns ``position_id``, ``residual_variance``, ``source_kind``, ``source_issuer_id``.
+            One row with columns ``position_id``, ``residual_variance``, ``source_kind``, ``source_issuer_id``, ``risk_contribution``.
 
         Raises
         ------
@@ -635,7 +698,7 @@ class PositionResidualContribution(_FactoryOnly):
         Returns
         -------
         pyarrow.Table
-            One row with columns ``position_id``, ``residual_variance``, ``source_kind``, ``source_issuer_id``.
+            One row with columns ``position_id``, ``residual_variance``, ``source_kind``, ``source_issuer_id``, ``risk_contribution``.
 
         Raises
         ------
@@ -664,7 +727,7 @@ class RiskDecomposition(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.models.factor.risk import RiskDecomposition
-    >>> doc = '{"total_risk":1.0,"measure":"variance","factor_contributions":[],"residual_risk":1.0,"position_factor_contributions":[],"position_residual_contributions":[]}'
+    >>> doc = '{"total_risk":1.0,"measure":"variance","factor_contributions":[],"residual_risk":1.0,"position_factor_contributions":[],"position_residual_contributions":[{"position_id":"P1","residual_variance":1.0,"risk_contribution":1.0,"source":{"kind":"other"}}],"basis":{"reporting_currency":"USD","horizon_years":1.0,"sensitivity_units":[],"covariance_units":[]},"position_ids":["P1"],"systematic_variance":0.0,"residual_variance":1.0,"residual_sources":[{"source":{"kind":"other"},"variance":1.0}]}'
     >>> decomposition = RiskDecomposition.from_json(doc)
     >>> (decomposition.total_risk, decomposition.residual_risk)
     (1.0, 1.0)
@@ -694,7 +757,7 @@ class RiskDecomposition(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.factor.risk import RiskDecomposition
-        >>> doc = '{"total_risk":1.0,"measure":"variance","factor_contributions":[],"residual_risk":1.0,"position_factor_contributions":[],"position_residual_contributions":[]}'
+        >>> doc = '{"total_risk":1.0,"measure":"variance","factor_contributions":[],"residual_risk":1.0,"position_factor_contributions":[],"position_residual_contributions":[{"position_id":"P1","residual_variance":1.0,"risk_contribution":1.0,"source":{"kind":"other"}}],"basis":{"reporting_currency":"USD","horizon_years":1.0,"sensitivity_units":[],"covariance_units":[]},"position_ids":["P1"],"systematic_variance":0.0,"residual_variance":1.0,"residual_sources":[{"source":{"kind":"other"},"variance":1.0}]}'
         >>> RiskDecomposition.from_json(doc).measure.kind
         'variance'
         """
@@ -747,6 +810,81 @@ class RiskDecomposition(_FactoryOnly):
         -----
         This accessor does not raise and does not import Matplotlib. Drawing a
         chart does.
+        """
+        ...
+
+    @property
+    def position_ids(self) -> list[str]:
+        """Return the exact position axis.
+
+        Returns
+        -------
+        list[str]
+            Ordered position IDs, including positions with zero exposure.
+
+        Notes
+        -----
+        Reading this stored field does not raise.
+        """
+        ...
+
+    @property
+    def basis(self) -> FactorBasis:
+        """Return the monetary and factor coordinates of the result.
+
+        Returns
+        -------
+        FactorBasis
+            Reporting currency, horizon in years and ordered sensitivity and covariance units.
+
+        Notes
+        -----
+        Reading this stored field does not raise.
+        """
+        ...
+
+    @property
+    def systematic_variance(self) -> VarianceAmount:
+        """Return the factor variance before any residual overlay.
+
+        Returns
+        -------
+        VarianceAmount
+            Squared reporting currency. Extreme values use a significand and exponent.
+
+        Notes
+        -----
+        Reading this stored field does not raise.
+        """
+        ...
+
+    @property
+    def residual_variance(self) -> float:
+        """Return the aggregate residual variance.
+
+        Returns
+        -------
+        float
+            Nonnegative sum of source variances in squared reporting currency.
+
+        Notes
+        -----
+        Reading this stored field does not raise.
+        """
+        ...
+
+    @property
+    def residual_sources(self) -> list[ResidualSource] | None:
+        """Return the independent residual sources and their variance totals.
+
+        Returns
+        -------
+        list[ResidualSource] | None
+            Applied sources, including covered zeros, or None when no overlay was applied.
+
+        Notes
+        -----
+        Reading this stored field does not raise.
         """
         ...
 
@@ -880,7 +1018,7 @@ class RiskDecomposition(_FactoryOnly):
         -------
         ArrowTable
             Table with columns ``factor_id``, ``absolute_risk``,
-            ``relative_risk``, ``marginal_risk``.
+            ``relative_risk``, ``marginal_risk``, ``variance_contribution``, ``variance_derivative``.
 
         Raises
         ------
@@ -894,7 +1032,13 @@ class RiskDecomposition(_FactoryOnly):
         >>> matrix = SensitivityMatrix.from_json(
         ...     '{"base_currency":"USD","position_ids":["P"],"factor_ids":["Rates"],"data":[[2.0]]}'
         ... )
-        >>> result = decompose_factors(matrix, FactorCovarianceMatrix(["Rates"], [[0.04]]))
+        >>> basis = {
+        ...     "reporting_currency": "USD",
+        ...     "horizon_years": 1.0,
+        ...     "sensitivity_units": ["rates_bp"],
+        ...     "covariance_units": ["rates_bp"],
+        ... }
+        >>> result = decompose_factors(matrix, FactorCovarianceMatrix(["Rates"], [[0.04]]), "variance", basis)
         >>> table = result.to_arrow().to_dict()
         >>> table["factor_id"], table["absolute_risk"], table["relative_risk"]
         (['Rates'], [0.16], [1.0])
@@ -965,7 +1109,7 @@ class RiskDecomposition(_FactoryOnly):
         Export factor contributions as an :class:`~finstack_quant.core.table.ArrowTable`.
 
         Columns: ``factor_id``, ``absolute_risk``, ``relative_risk``,
-        ``marginal_risk``. Identical to :meth:`to_arrow`.
+        ``marginal_risk``, ``variance_contribution``, ``variance_derivative``. Identical to :meth:`to_arrow`.
 
         Returns
         -------
@@ -983,7 +1127,7 @@ class RiskDecomposition(_FactoryOnly):
         """
         Export position x factor contributions as an :class:`~finstack_quant.core.table.ArrowTable`.
 
-        Columns: ``position_id``, ``factor_id``, ``risk_contribution``.
+        Columns: ``position_id``, ``factor_id``, ``risk_contribution``, ``variance_contribution``.
 
         Returns
         -------
@@ -1001,10 +1145,10 @@ class RiskDecomposition(_FactoryOnly):
         """
         Export per-position residual variance contributions as an :class:`~finstack_quant.core.table.ArrowTable`.
 
-        Columns: ``position_id``, ``residual_variance`` (annualized variance,
-        non-negative), ``source_kind`` (``"from_credit_model"`` or
+        Columns: ``position_id``, ``residual_variance`` (signed allocation of
+        horizon variance, negative for a hedge), ``source_kind`` (``"from_credit_model"`` or
         ``"other"``), ``source_issuer_id`` (null unless ``source_kind`` is
-        ``"from_credit_model"``).
+        ``"from_credit_model"``), ``risk_contribution`` in the reported measure.
 
         Returns
         -------
@@ -1503,10 +1647,18 @@ class PositionRiskDecomposition(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.models.factor.risk import PositionRiskDecomposition
-    >>> doc = '{"raw_portfolio_var":-1.0,"raw_portfolio_es":-1.2,"portfolio_var":-1.0,"portfolio_es":-1.2,"confidence":0.95,"tail_mass":null,"method":"parametric","var_contributions":[],"es_contributions":[],"n_positions":0,"euler_residual":0.0}'
+    >>> from finstack_quant.models.factor.risk import position_risk_report
+    >>> source = {"kind": "parametric", "weights": [1.0], "covariance": [[1.0]]}
+    >>> doc = position_risk_report({
+    ...     "source": source,
+    ...     "confidence": 0.95,
+    ...     "position_ids": ["P1"],
+    ...     "horizon_years": 1.0,
+    ...     "units": "USD",
+    ... }).decomposition.to_json()
     >>> result = PositionRiskDecomposition.from_json(doc)
-    >>> (result.portfolio_var, result.method)
-    (-1.0, 'parametric')
+    >>> (abs(result.portfolio_var + 1.6448536269514722) < 1e-12, result.method)
+    (True, 'parametric')
     """
 
     @staticmethod
@@ -1534,7 +1686,15 @@ class PositionRiskDecomposition(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.factor.risk import PositionRiskDecomposition
-        >>> doc = '{"raw_portfolio_var":-1.0,"raw_portfolio_es":-1.2,"portfolio_var":-1.0,"portfolio_es":-1.2,"confidence":0.95,"tail_mass":null,"method":"parametric","var_contributions":[],"es_contributions":[],"n_positions":0,"euler_residual":0.0}'
+        >>> from finstack_quant.models.factor.risk import position_risk_report
+        >>> source = {"kind": "parametric", "weights": [1.0], "covariance": [[1.0]]}
+        >>> doc = position_risk_report({
+        ...     "source": source,
+        ...     "confidence": 0.95,
+        ...     "position_ids": ["P1"],
+        ...     "horizon_years": 1.0,
+        ...     "units": "USD",
+        ... }).decomposition.to_json()
         >>> PositionRiskDecomposition.from_json(doc).confidence
         0.95
         """
@@ -1703,6 +1863,21 @@ class PositionRiskDecomposition(_FactoryOnly):
         Notes
         -----
         This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def var_allocation(self) -> str:
+        """Identify how component VaR is allocated.
+
+        Returns
+        -------
+        str
+            "euler" for covariance risk or "es_proportional" for empirical tails.
+
+        Notes
+        -----
+        Reading this stored field does not raise.
         """
         ...
 

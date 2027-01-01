@@ -68,7 +68,7 @@ impl fmt::Display for DependencyType {
 }
 
 /// A single market dependency extracted from an instrument.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum MarketDependency {
     /// Discount, forward, or other rate curve.

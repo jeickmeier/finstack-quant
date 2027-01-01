@@ -41,10 +41,10 @@
       "description": "Per-level minimum-bucket-size thresholds used to gate fold-up of sparse\nhierarchy buckets.",
       "properties": {
         "per_level": {
-          "description": "Threshold per hierarchy level. Levels beyond `per_level.len()` use the\ndefault of 5.",
+          "description": "One strictly positive membership threshold per hierarchy level, in order.",
           "items": {
             "format": "uint",
-            "minimum": 0,
+            "minimum": 1,
             "type": "integer"
           },
           "type": "array"
@@ -72,29 +72,33 @@
     },
     "CorrelationRepairConfig": {
       "additionalProperties": false,
-      "description": "Controls for nearest-correlation PSD projection under\n[`CovarianceStrategy::FullSampleRepaired`] and [`CovarianceStrategy::Ridge`].",
+      "description": "Controls for nearest-correlation PSD projection under\n[`CovarianceStrategy::FullSampleRepaired`] and [`CovarianceStrategy::Ridge`].\n\nA computed negative pivot or nonzero residual in a discarded block triggers\nprojection. Both input and projected correlations require zero pivot tolerance.\nThe symmetric eigensolver uses binary64 machine epsilon and a 1,000-iteration\nbudget per projection step. Other numerical failures propagate directly.",
       "properties": {
         "max_distance": {
-          "default": 0.25,
           "description": "Maximum allowed Frobenius distance `||rho_repaired - rho_raw||_F`.",
           "format": "double",
           "minimum": 0.0,
           "type": "number"
         },
         "max_iter": {
-          "default": 200,
           "description": "Maximum Higham alternating-projection iterations (must be `>= 1`).",
           "format": "uint",
-          "minimum": 0,
+          "minimum": 1,
           "type": "integer"
         },
         "tol": {
-          "default": 1e-10,
           "description": "Frobenius convergence tolerance in `(0, 1)`.",
+          "exclusiveMaximum": 1.0,
+          "exclusiveMinimum": 0.0,
           "format": "double",
           "type": "number"
         }
       },
+      "required": [
+        "max_iter",
+        "tol",
+        "max_distance"
+      ],
       "type": "object"
     },
     "CovarianceStrategy": {
@@ -223,7 +227,7 @@
               "additionalProperties": false,
               "properties": {
                 "min_history": {
-                  "description": "Minimum number of monthly return observations needed to attempt OLS.\n\nDefault is 24 months.",
+                  "description": "Minimum observations in the elected panel space for automatic issuer fitting.\nCounts levels or consecutive changes at the chosen frequency. Each fitted\ncoefficient also requires at least three identifiable paired observations.",
                   "format": "uint",
                   "minimum": 0,
                   "type": "integer"
@@ -232,7 +236,7 @@
                   "additionalProperties": {
                     "$ref": "#/$defs/IssuerBetaOverride"
                   },
-                  "description": "Per-issuer overrides that can force or suppress per-issuer regression.\n\nKeys without an entry default to [`IssuerBetaOverride::Auto`].",
+                  "description": "Per-issuer overrides that can force or suppress per-issuer regression.\n\nKeys must identify observed panel issuers. Other observed issuers\nuse [`IssuerBetaOverride::Auto`].",
                   "type": "object"
                 }
               },
@@ -260,7 +264,7 @@
       "oneOf": [
         {
           "const": "daily",
-          "description": "One observation per business day (Monday–Friday; market holidays may\nbe absent). Annualizes with the market-standard 252.\n\nThe grid check accepts any strictly increasing weekday series whose\nconsecutive gaps are at most 7 calendar days, tolerating weekends and\nholiday closures up to a full week. It does not attempt to distinguish\na weekly weekday series from a daily one — the frequency label is a\ncaller contract, and mislabeling it mis-scales every annualized\nvariance by the ratio of true to declared periods per year.",
+          "description": "One observation per session in the explicit daily calendar.\nAnnualizes with 252. Missing sessions or observations on closed\ndates are invalid, including within short gaps.",
           "type": "string"
         },
         {
@@ -276,7 +280,7 @@
       ]
     },
     "PanelSpace": {
-      "description": "Whether the calibrator works in price-difference (return) or raw-level space.\n\n`Returns` (the default) matches the spec's reference math: `r_i(t) =\nS_i(t) - S_i(t-1)` and the generic factor is differenced the same way.",
+      "description": "Whether the calibrator works in price-difference (return) or raw-level space.\n\n`Returns` matches the spec's reference math: `r_i(t) =\nS_i(t) - S_i(t-1)` and the generic factor is differenced the same way.",
       "oneOf": [
         {
           "const": "returns",
@@ -369,44 +373,36 @@
     },
     "beta_shrinkage": {
       "$ref": "#/$defs/BetaShrinkage",
-      "default": "none",
       "description": "Optional shrinkage applied to OLS β estimates."
     },
     "bucket_weighting": {
       "$ref": "#/$defs/BucketWeighting",
-      "default": "dts",
-      "description": "Bucket-mean weighting. Default [`BucketWeighting::Dts`].\n\n[`BucketWeighting::Dts`] requires [`super::inputs::CreditCalibrationInputs::spread_durations`]."
+      "description": "Bucket-mean weighting on the declared panel.\n\n[`BucketWeighting::Dts`] requires [`super::inputs::CreditCalibrationInputs::spread_durations`]."
     },
     "correlation_repair": {
       "$ref": "#/$defs/CorrelationRepairConfig",
-      "default": {
-        "max_distance": 0.25,
-        "max_iter": 200,
-        "tol": 1e-10
-      },
       "description": "Nearest-correlation PSD projection limits and maximum distance cap."
     },
     "covariance_strategy": {
       "$ref": "#/$defs/CovarianceStrategy",
-      "default": "full_sample_repaired",
       "description": "Covariance assembly strategy."
+    },
+    "daily_calendar": {
+      "description": "Registry calendar ID for Daily, including holidays and dated exceptions.\nRequired for Daily and absent for Monthly or Quarterly.",
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "hierarchy": {
       "$ref": "#/$defs/CreditHierarchySpec",
-      "default": {
-        "levels": []
-      },
       "description": "Hierarchy specification (broadest → narrowest)."
     },
     "min_bucket_size_per_level": {
       "$ref": "#/$defs/BucketSizeThresholds",
-      "default": {
-        "per_level": []
-      },
       "description": "Per-level minimum-bucket-size thresholds."
     },
     "min_residual_peers": {
-      "default": null,
       "description": "Minimum qualified own-history peers for residual volatility, at least two.\nOmission disables peer estimates. Bucket search proceeds deepest first.",
       "format": "uint",
       "minimum": 2,
@@ -417,25 +413,33 @@
     },
     "panel_frequency": {
       "$ref": "#/$defs/PanelFrequency",
-      "default": "monthly",
       "description": "Regular observation frequency of the history panel.\n\nDerives the annualization used for variance and Ledoit-Wolf\n(`252` / `12` / `4`). The panel dates must form a complete regular\ngrid of this frequency from `dates[0]`."
     },
     "policy": {
       "$ref": "#/$defs/IssuerBetaPolicy",
-      "default": "globally_off",
       "description": "Issuer-beta classification policy."
     },
     "use_returns_or_levels": {
       "$ref": "#/$defs/PanelSpace",
-      "default": "returns",
       "description": "Whether to differentiate the panel before peeling."
     },
     "vol_model": {
       "$ref": "#/$defs/VolModelChoice",
-      "default": "sample",
       "description": "Vol-model choice for the per-factor variance forecast (sample or EWMA)."
     }
   },
+  "required": [
+    "policy",
+    "hierarchy",
+    "min_bucket_size_per_level",
+    "vol_model",
+    "covariance_strategy",
+    "beta_shrinkage",
+    "use_returns_or_levels",
+    "panel_frequency",
+    "bucket_weighting",
+    "correlation_repair"
+  ],
   "title": "CreditCalibrationConfig",
   "type": "object"
 }

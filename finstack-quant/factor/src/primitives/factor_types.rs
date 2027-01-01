@@ -18,8 +18,8 @@ mod factor_id {
 pub use factor_id::FactorId;
 
 /// Broad classification of a risk factor.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum FactorType {
     /// Interest-rate factor.
     Rates,
@@ -36,26 +36,27 @@ pub enum FactorType {
     /// Inflation factor.
     Inflation,
     /// User-defined factor bucket.
-    Custom(String),
+    Custom {
+        /// Nonblank user-defined risk family.
+        #[schemars(regex(pattern = r"\S"))]
+        name: String,
+        /// Declared additive curve coordinate, independent of rate-factor settings.
+        units: BumpUnits,
+    },
 }
 
 impl FactorType {
-    /// Canonical unit of a bump magnitude for this factor type.
+    /// Conversion unit used by the core market bump dispatcher.
     ///
-    /// The unit matches the [`crate::BumpSizeConfig`] field that sizes
-    /// the bump:
-    ///
-    /// * Rates / Credit / Inflation / Custom → [`BumpUnits::RateBp`]
-    ///   (`rates_bp`, `credit_bp`; `1.0` = 1 bp = `0.0001`).
-    /// * Equity / Commodity / FX → [`BumpUnits::Percent`] (`equity_pct`,
-    ///   `fx_pct`; `1.0` = 1 % = `0.01` of the base).
-    /// * Volatility → [`BumpUnits::Percent`] (`vol_points`; an additive
-    ///   percent bump on a vol surface is one vol point = `0.01` absolute vol).
+    /// The operation supplies the mode. One volatility point is additive
+    /// (0.01 in decimal sigma), while one percent on spot is relative.
+    /// Use [`crate::FactorCoordinate`] for covariance and sensitivity axes.
     #[must_use]
     pub fn bump_units(&self) -> BumpUnits {
         match self {
-            Self::Rates | Self::Credit | Self::Inflation | Self::Custom(_) => BumpUnits::RateBp,
+            Self::Rates | Self::Credit | Self::Inflation => BumpUnits::RateBp,
             Self::Equity | Self::Commodity | Self::Fx | Self::Volatility => BumpUnits::Percent,
+            Self::Custom { units, .. } => *units,
         }
     }
 }
@@ -70,7 +71,7 @@ impl fmt::Display for FactorType {
             Self::Volatility => write!(f, "volatility"),
             Self::Commodity => write!(f, "commodity"),
             Self::Inflation => write!(f, "inflation"),
-            Self::Custom(name) => write!(f, "custom:{name}"),
+            Self::Custom { name, .. } => write!(f, "custom:{name}"),
         }
     }
 }
@@ -135,7 +136,10 @@ mod tests {
 
     #[test]
     fn test_factor_type_custom() {
-        let ft = FactorType::Custom("Weather".into());
+        let ft = FactorType::Custom {
+            name: "Weather".into(),
+            units: BumpUnits::Fraction,
+        };
         let json_result = serde_json::to_string(&ft);
         assert!(json_result.is_ok());
         let Ok(json) = json_result else {

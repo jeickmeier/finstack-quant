@@ -479,6 +479,9 @@ fn bench_remediation(c: &mut Criterion) {
         group.bench_function(BenchmarkId::new("scaled_dot", label), |b| {
             let factors = [2.0; 252];
             let run = || scaled_float_dot(black_box(&factors), black_box(&terms)).expect("dot");
+            // Every triple cancels its outer terms, leaving 84 copies
+            // of the middle product 2, even with exponent 2001.
+            assert_eq!(run(), ScaledFloat::new(168.0));
             b.iter(run);
         });
     }

@@ -2,7 +2,9 @@
 
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::dataframe_utils::integer;
-use crate::bindings::macros::{plot_accessor, py_getters, tabular_methods, wire_methods};
+use crate::bindings::macros::{
+    plot_accessor, py_getters, serde_getters, tabular_methods, wire_methods,
+};
 use crate::errors::{core_to_py, serde_json_to_py};
 use pyo3::prelude::*;
 
@@ -14,24 +16,17 @@ use pyo3::prelude::*;
 )]
 #[derive(Clone)]
 pub(crate) struct PySensitivityMatrix {
-    base_currency: finstack_quant_core::currency::Currency,
     pub(crate) inner: finstack_quant_factor::SensitivityMatrix,
 }
 
 impl PySensitivityMatrix {
-    pub(crate) fn from_inner(
-        inner: finstack_quant_factor::SensitivityMatrix,
-        base_currency: finstack_quant_core::currency::Currency,
-    ) -> Self {
-        Self {
-            inner,
-            base_currency,
-        }
+    pub(crate) fn from_inner(inner: finstack_quant_factor::SensitivityMatrix) -> Self {
+        Self { inner }
     }
 }
 
 py_getters!(PySensitivityMatrix("SensitivityMatrix", module = "finstack_quant.models.factor._sensitivity") |s| {
-    base_currency -> String = s.base_currency.to_string();
+    base_currency -> Option<String> = s.inner.get_base_currency().map(|currency| currency.to_string());
     position_ids -> Vec<String> = s.inner.position_ids().to_vec();
     factor_ids -> Vec<String> = s
         .inner
@@ -43,6 +38,16 @@ py_getters!(PySensitivityMatrix("SensitivityMatrix", module = "finstack_quant.mo
     n_factors -> usize = s.inner.n_factors();
 });
 
+serde_getters!(
+    PySensitivityMatrix(
+        "SensitivityMatrix",
+        module = "finstack_quant.models.factor._sensitivity"
+    ) | s
+        | {
+            sensitivity_units = &s.inner.get_sensitivity_units();
+        }
+);
+
 #[pymethods]
 impl PySensitivityMatrix {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.models.factor._sensitivity", "SensitivityMatrix.delta")]
@@ -53,16 +58,12 @@ impl PySensitivityMatrix {
         factor_idx: &Bound<'_, PyAny>,
     ) -> PyResult<f64> {
         let position_idx = if let Ok(id) = position_idx.extract::<String>() {
-            self.inner
-                .position_index(&id)
-                .ok_or_else(|| crate::errors::key_error(id))?
+            self.inner.position_index(&id).map_err(core_to_py)?
         } else {
             integer(position_idx)?
         };
         let factor_idx = if let Ok(id) = factor_idx.extract::<String>() {
-            self.inner
-                .factor_index(&id)
-                .ok_or_else(|| crate::errors::key_error(id))?
+            self.inner.factor_index(&id).map_err(core_to_py)?
         } else {
             integer(factor_idx)?
         };
@@ -107,13 +108,8 @@ impl PySensitivityMatrix {
     }
 
     fn encode_json(&self, py: Python<'_>) -> PyResult<String> {
-        py.detach(|| {
-            serde_json::to_string(&finstack_quant_factor::SensitivityMatrixJson::from_matrix(
-                &self.inner,
-                self.base_currency,
-            ))
-        })
-        .map_err(|err| serde_json_to_py(err, "failed to serialize SensitivityMatrix"))
+        py.detach(|| serde_json::to_string(&self.inner))
+            .map_err(|err| serde_json_to_py(err, "failed to serialize SensitivityMatrix"))
     }
 
     fn decode_json(py: Python<'_>, json: &str) -> PyResult<Self> {
@@ -125,10 +121,9 @@ impl PySensitivityMatrix {
         py.detach(|| {
             let wire: finstack_quant_factor::SensitivityMatrixJson =
                 serde_json::from_str(json).map_err(DecodeError::Json)?;
-            let base_currency = wire.base_currency;
             let inner = finstack_quant_factor::SensitivityMatrix::try_from(wire)
                 .map_err(DecodeError::Core)?;
-            Ok(Self::from_inner(inner, base_currency))
+            Ok(Self::from_inner(inner))
         })
         .map_err(|err| match err {
             DecodeError::Json(e) => serde_json_to_py(e, "invalid SensitivityMatrix JSON"),

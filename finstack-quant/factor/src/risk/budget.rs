@@ -4,96 +4,281 @@
 //! position (or group of positions). The budgeting engine compares actual
 //! component VaR against targets and computes utilization ratios.
 
-use super::kernel::validate_position_ids;
+use super::kernel::{validate_position_ids, verify_net_conservation};
 use super::position::engine::PositionRiskDecomposition;
 use finstack_quant_core::wire::NonFiniteFields;
-use serde::{Deserialize, Serialize};
+use finstack_quant_core::{
+    Error,
+    decimal::f64_to_decimal,
+    math::{stats::exact, summation::scaled_sum},
+};
+use num_rational::BigRational;
+use std::collections::BTreeMap;
 
-/// Result of comparing actual risk decomposition against a risk budget.
-///
-/// Utilization is measured on the *consuming* side: a position's component
-/// VaR is positive utilization when it carries the same sign as the portfolio
-/// VaR (it consumes risk) and negative utilization when it offsets portfolio
-/// risk (a diversifier / hedge). Diversifiers can never breach the budget and
-/// never contribute to [`Self::total_overbudget`].
-#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct RiskBudgetResult {
-    /// Per-position budget comparison in source order, with unique nonblank IDs.
-    #[serde(
-        serialize_with = "serialize_positions",
-        deserialize_with = "deserialize_positions"
-    )]
-    pub positions: Vec<PositionBudgetEntry>,
-
-    /// Total over-budget amount: sum of positive consuming-side exceedances.
-    pub total_overbudget: f64,
-
-    /// Whether any position exceeds its utilization threshold.
-    pub has_breach: bool,
-
-    /// Utilization ratio above which a position breaches, as supplied to the
-    /// evaluation (`1.10` flags component VaR more than 10% above target).
-    pub utilization_threshold: f64,
-}
-
-fn serialize_positions<S: serde::Serializer>(
-    positions: &[PositionBudgetEntry],
-    serializer: S,
-) -> Result<S::Ok, S::Error> {
-    validate_position_ids(positions.iter().map(|row| &row.position_id))
-        .map_err(serde::ser::Error::custom)?;
-    positions.serialize(serializer)
-}
-
-fn deserialize_positions<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Vec<PositionBudgetEntry>, D::Error> {
-    let positions = Vec::<PositionBudgetEntry>::deserialize(deserializer)?;
-    validate_position_ids(positions.iter().map(|row| &row.position_id))
-        .map_err(serde::de::Error::custom)?;
-    Ok(positions)
-}
-
-/// Budget comparison for a single position.
-#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PositionBudgetEntry {
-    /// Position identifier.
-    pub position_id: String,
-
-    /// Actual component VaR from the decomposition, signed as reported by
-    /// the engine (loss convention: negative for risk consumers when the
-    /// portfolio VaR is negative).
-    pub actual_component_var: f64,
-
-    /// Target component VaR level: target fraction times |portfolio VaR|.
-    pub target_component_var: f64,
-
-    /// Utilization ratio: consuming-side component VaR over the target level.
+finstack_quant_core::wire_fields! {
+    /// Comparison of a signed portfolio VaR allocation to an explicit budget.
     ///
-    /// The component is measured on the consuming side (positive when it has
-    /// the same sign as portfolio VaR). Values > 1.0 indicate the position
-    /// uses more risk than budgeted; values in (0, 1) indicate unused
-    /// budget; **negative values indicate a diversifier** whose component
-    /// VaR offsets portfolio risk — a diversifier can never breach.
-    /// `±inf` marks a non-zero component against a zero target.
-    #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
-    #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
-    pub utilization: f64,
+    /// Exposure that offsets the portfolio loss earns hedge credit and never
+    /// contributes to the sum of positive exceedances.
+    #[derive(Debug, Clone, schemars::JsonSchema)]
+    #[schemars(deny_unknown_fields)]
+    pub struct RiskBudgetResult {
+        /// Signed portfolio VaR on which the targets are based. Keep this
+        /// amount because the individually rounded allocations need not sum
+        /// to its exact last bit.
+        #[schemars(range(max = 0.0))]
+        pub portfolio_var: f64,
+        /// Per-position comparison in source order, with unique nonblank IDs.
+        pub positions: Vec<PositionBudgetEntry>,
+        /// Sum of positive consuming-side excesses, in the portfolio VaR units.
+        #[schemars(range(min = 0.0))]
+        pub total_overbudget: f64,
+        /// Whether any position exceeds its utilization threshold.
+        pub has_breach: bool,
+        /// Positive utilization ratio above which a position breaches.
+        #[schemars(extend("exclusiveMinimum" = 0.0))]
+        pub utilization_threshold: f64,
+    }
 
-    /// Over/under-budget amount on the consuming side: consuming component
-    /// VaR minus the target level. Negative when under budget, and always
-    /// negative for diversifiers.
-    pub excess: f64,
+    #[serde(remote = "RiskBudgetResult", deny_unknown_fields)]
+    struct BudgetResultWire;
+}
 
-    /// Whether utilization strictly exceeds the threshold used to evaluate
-    /// this budget. A position can be over target without breaching.
-    pub breach: bool,
+finstack_quant_core::checked_wire!(
+    RiskBudgetResult,
+    BudgetResultWire,
+    RiskBudgetResult::validate
+);
+
+impl RiskBudgetResult {
+    // A restored result must be reproducible from its own published inputs.
+    // Never replace the supplied result with the replay.
+    pub(super) fn validate(&self) -> finstack_quant_core::Result<()> {
+        let ids = self
+            .positions
+            .iter()
+            .map(|row| row.position_id.clone())
+            .collect();
+        let (actual, targets): (Vec<_>, Vec<_>) = self
+            .positions
+            .iter()
+            .map(|row| (row.actual_component_var, row.target_var_share))
+            .unzip();
+        let checked = evaluate_risk_budget(
+            ids,
+            &actual,
+            &targets,
+            self.portfolio_var,
+            self.utilization_threshold,
+        )?;
+        if (checked.has_breach, checked.total_overbudget)
+            != (self.has_breach, self.total_overbudget)
+            || checked
+                .positions
+                .iter()
+                .map(PositionBudgetEntry::outcome)
+                .ne(self.positions.iter().map(PositionBudgetEntry::outcome))
+        {
+            return Err(Error::Validation(
+                "risk budget amounts, utilization and breaches must match the signed VaR allocation".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    pub(super) fn check_against(
+        &self,
+        decomposition: &PositionRiskDecomposition,
+    ) -> finstack_quant_core::Result<()> {
+        if self.portfolio_var.partial_cmp(&decomposition.portfolio_var)
+            != Some(std::cmp::Ordering::Equal)
+            || self
+                .positions
+                .iter()
+                .map(|row| (&row.position_id, row.actual_component_var))
+                .ne(decomposition
+                    .var_contributions
+                    .iter()
+                    .map(|row| (&row.position_id, row.component_var)))
+        {
+            return Err(Error::Validation(
+                "budget position_ids and signed VaR must match the decomposition in order".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+finstack_quant_core::wire_fields! {
+    /// Budget comparison for a single position.
+    #[derive(Debug, Clone, schemars::JsonSchema)]
+    #[schemars(deny_unknown_fields)]
+    pub struct PositionBudgetEntry {
+        /// Position identifier.
+        #[schemars(regex(pattern = r"\S"))]
+        pub position_id: String,
+
+        /// Actual component VaR from the decomposition, signed as reported by
+        /// the engine (loss convention: negative for risk consumers when the
+        /// portfolio VaR is negative).
+        pub actual_component_var: f64,
+
+        /// Applied fraction of portfolio VaR for this exact position ID.
+        #[schemars(range(min = 0.0, max = 1.0))]
+        pub target_var_share: f64,
+
+        /// Target component VaR level: target fraction times |portfolio VaR|.
+        pub target_component_var: f64,
+
+        /// Utilization ratio: consuming-side component VaR over the target level.
+        ///
+        /// The component is measured on the consuming side (positive when it has
+        /// the same sign as portfolio VaR). Values > 1.0 indicate the position
+        /// uses more risk than budgeted; values in (0, 1) indicate unused
+        /// budget; **negative values indicate a diversifier** whose component
+        /// VaR offsets portfolio risk — a diversifier can never breach.
+        /// At zero target, `inf` indicates consumption, `-inf` a hedge and
+        /// `nan` undefined utilization for zero use. Only consumption breaches.
+        #[schemars(with = "finstack_quant_core::wire::NonFiniteF64Wire")]
+        #[serde(with = "finstack_quant_core::wire::non_finite_f64")]
+        pub utilization: f64,
+
+        /// Over/under-budget amount on the consuming side: consuming component
+        /// VaR minus the target level. Negative when under budget, and always
+        /// negative for diversifiers.
+        pub excess: f64,
+
+        /// Whether utilization strictly exceeds the threshold used to evaluate
+        /// this budget. A position can be over target without breaching.
+        pub breach: bool,
+    }
+
+    #[serde(remote = "PositionBudgetEntry", deny_unknown_fields)]
+    struct BudgetEntryWire;
+}
+
+finstack_quant_core::checked_wire!(
+    PositionBudgetEntry,
+    BudgetEntryWire,
+    PositionBudgetEntry::validate
+);
+
+impl PositionBudgetEntry {
+    fn outcome(&self) -> (f64, finstack_quant_core::wire::NonFiniteF64Wire, f64, bool) {
+        // Undefined (0/0) utilization compares as the typed wire sentinel.
+        (
+            self.target_component_var,
+            self.utilization.into(),
+            self.excess,
+            self.breach,
+        )
+    }
+
+    // A standalone row has no threshold or portfolio total. Its parent checks
+    // those inputs, including the precise breach rule for positive consumption.
+    pub(super) fn validate(&self) -> finstack_quant_core::Result<()> {
+        if self.position_id.trim().is_empty() {
+            return Err(Error::Validation("position_id must not be blank".into()));
+        }
+        if !self.actual_component_var.is_finite()
+            || !(0.0..=1.0).contains(&self.target_var_share)
+            || !self.target_component_var.is_finite()
+            || self.target_component_var < 0.0
+            || (self.target_var_share == 0.0 && self.target_component_var != 0.0)
+            || (self.target_var_share > 0.0
+                && self.target_component_var == 0.0
+                && self.actual_component_var != 0.0)
+        {
+            return Err(Error::Validation(
+                "inconsistent risk budget share or signed amount".into(),
+            ));
+        }
+        f64_to_decimal(self.target_var_share)?;
+        let (ratio, excess) =
+            utilization_and_excess(-self.actual_component_var, self.target_component_var)?;
+        if self.outcome() != (self.target_component_var, ratio.into(), excess, self.breach)
+            || (self.actual_component_var >= 0.0 && self.breach)
+            || (self.target_component_var == 0.0 && self.actual_component_var < 0.0 && !self.breach)
+        {
+            return Err(Error::Validation(
+                "risk budget utilization, excess or breach is inconsistent".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+fn utilization_and_excess(
+    consumption: f64,
+    target: f64,
+) -> finstack_quant_core::Result<(f64, f64)> {
+    let ratio = if target == 0.0 {
+        if consumption > 0.0 {
+            f64::INFINITY
+        } else if consumption < 0.0 {
+            f64::NEG_INFINITY
+        } else {
+            f64::NAN
+        }
+    } else {
+        let ratio = consumption / target;
+        if !ratio.is_finite() || (ratio == 0.0 && consumption != 0.0) {
+            return Err(Error::Internal("unrepresentable budget utilization".into()));
+        }
+        ratio
+    };
+    let excess = consumption - target;
+    if !excess.is_finite() {
+        return Err(Error::Internal("nonfinite budget excess".into()));
+    }
+    Ok((ratio, excess))
 }
 
 impl NonFiniteFields for PositionBudgetEntry {
     const NON_FINITE_FIELDS: &'static [&'static str] = &["utilization"];
+}
+
+// Like tail confidence, a share is the shortest round-trip decimal spelling
+// of the admitted number. Even 0.29 * 100.0 rounds below 29 if multiplied
+// as two binary floats, which can incorrectly trigger a breach at equality.
+pub(super) fn checked_targets(
+    targets: impl IntoIterator<Item = f64>,
+    utilization_threshold: f64,
+) -> finstack_quant_core::Result<Vec<BigRational>> {
+    if !utilization_threshold.is_finite() || utilization_threshold <= 0.0 {
+        return Err(Error::Validation(
+            "utilization_threshold must be finite and strictly positive".into(),
+        ));
+    }
+    let mut sum = f64_to_decimal(0.0)?;
+    let one = f64_to_decimal(1.0)?;
+    let mut shares = Vec::new();
+    for target in targets {
+        if !(0.0..=1.0).contains(&target) {
+            return Err(Error::Validation(
+                "risk budget targets must be finite and in [0, 1]".into(),
+            ));
+        }
+        let decimal = f64_to_decimal(target)?;
+        // Each addend and the running total lie in [0,1], so adding at
+        // Decimal's maximum scale of 28 places fits its 96-bit coefficient.
+        sum += decimal;
+        if sum > one {
+            return Err(Error::Validation(
+                "risk budget targets must sum to exactly one".into(),
+            ));
+        }
+        shares.push(BigRational::new(
+            decimal.mantissa().into(),
+            10_u128.pow(decimal.scale()).into(),
+        ));
+    }
+    if !shares.is_empty() && sum != one {
+        return Err(Error::Validation(
+            "risk budget targets must sum to exactly one".into(),
+        ));
+    }
+    Ok(shares)
 }
 
 /// Evaluate a per-position risk budget from parallel binding-style arrays.
@@ -111,9 +296,9 @@ impl NonFiniteFields for PositionBudgetEntry {
 ///   signs are kept — a component whose sign opposes `portfolio_var` is a
 ///   diversifier and reports negative utilization).
 /// * `target_var_share` - Finite target fraction in `[0, 1]` per position; a
-///   non-empty budget must sum to ~1.0 (within 0.05).
-/// * `portfolio_var` - Finite total portfolio VaR used to convert target fractions
-///   into levels.
+///   non-empty budget must sum to one exactly in shortest round-trip decimal notation.
+/// * `portfolio_var` - Finite, nonpositive total signed VaR in the same units
+///   and horizon as the components, which must reconcile to this value.
 /// * `utilization_threshold` - Finite, strictly positive utilization ratio above which a breach is
 ///   flagged.
 ///
@@ -121,9 +306,10 @@ impl NonFiniteFields for PositionBudgetEntry {
 ///
 /// Returns [`finstack_quant_core::Error::Validation`] when the array lengths
 /// disagree, a position id is duplicated, the non-empty targets do not sum to
-/// ~1.0, numeric inputs are non-finite, a target fraction is outside `[0, 1]`,
+/// exactly one, numeric inputs are non-finite, a target fraction is outside `[0, 1]`,
 /// the threshold is non-positive, or non-zero component VaR is paired with
-/// zero portfolio VaR.
+/// zero portfolio VaR. Also rejects inconsistent signed components or
+/// a nonrepresentable level, utilization or excess.
 pub fn evaluate_risk_budget(
     position_ids: Vec<String>,
     actual_var: &[f64],
@@ -151,24 +337,7 @@ pub fn evaluate_risk_budget(
             "portfolio_var must be finite".into(),
         ));
     }
-    if !utilization_threshold.is_finite() || utilization_threshold <= 0.0 {
-        return Err(finstack_quant_core::Error::Validation(
-            "utilization_threshold must be finite and strictly positive".into(),
-        ));
-    }
-    for (position_id, target) in position_ids.iter().zip(target_var_share) {
-        if !target.is_finite() || !(0.0..=1.0).contains(target) {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "risk budget target for '{position_id}' must be finite and in [0, 1]"
-            )));
-        }
-    }
-    let target_sum: f64 = target_var_share.iter().sum();
-    if n > 0 && (target_sum - 1.0).abs() > 0.05 {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "risk budget targets must sum to ~1.0, got {target_sum}"
-        )));
-    }
+    let shares = checked_targets(target_var_share.iter().copied(), utilization_threshold)?;
     for (position_id, component) in position_ids.iter().zip(actual_var) {
         if !component.is_finite() {
             return Err(finstack_quant_core::Error::Validation(format!(
@@ -176,72 +345,49 @@ pub fn evaluate_risk_budget(
             )));
         }
     }
-    let portfolio_var_magnitude = portfolio_var.abs();
-    if portfolio_var_magnitude == 0.0 && actual_var.iter().any(|&c| c != 0.0) {
-        return Err(finstack_quant_core::Error::Validation(
+    if portfolio_var > 0.0 {
+        return Err(Error::Validation(
+            "portfolio_var must be nonpositive on the signed P&L basis".into(),
+        ));
+    }
+    if portfolio_var == 0.0 && actual_var.iter().any(|&c| c != 0.0) {
+        return Err(Error::Validation(
             "portfolio VaR must be non-zero when component VaR is non-zero".to_string(),
         ));
     }
-
-    // Consuming-side orientation: a component VaR with the same sign as
-    // the portfolio VaR consumes risk; the opposite sign diversifies.
-    // The magnitude of the portfolio VaR is used only to convert target
-    // fractions into levels.
-    let portfolio_sign = if portfolio_var < 0.0 { -1.0 } else { 1.0 };
-
+    verify_net_conservation(portfolio_var, actual_var, "component VaR")?;
+    let magnitude = exact::rational(-portfolio_var)?;
     let mut positions = Vec::with_capacity(n);
-    let mut total_overbudget = 0.0;
+    let mut positive_excess = Vec::new();
     let mut has_breach = false;
-
-    for ((position_id, &signed_actual), &target_frac) in position_ids
-        .into_iter()
-        .zip(actual_var)
-        .zip(target_var_share)
-    {
-        // Positive when the position consumes portfolio risk, negative
-        // for diversifiers.
-        let consuming_actual = signed_actual * portfolio_sign;
-
-        let target_component = target_frac * portfolio_var_magnitude;
-
-        let utilization = if target_component != 0.0 {
-            consuming_actual / target_component
-        } else if consuming_actual != 0.0 {
-            // Zero target, non-zero component: infinitely over budget on
-            // the consuming side, infinitely under on the diversifying
-            // side.
-            if consuming_actual > 0.0 {
-                f64::INFINITY
-            } else {
-                f64::NEG_INFINITY
-            }
+    for (index, position_id) in position_ids.into_iter().enumerate() {
+        let signed_actual = actual_var[index];
+        let consumption = -signed_actual;
+        let target_component = exact::rational_to_f64(&(&shares[index] * &magnitude))?;
+        let (utilization, excess) = utilization_and_excess(consumption, target_component)?;
+        let breach = if target_component == 0.0 {
+            consumption > 0.0
         } else {
-            // No budget and no use: nothing consumed, so no utilization
-            // (and no breach under any threshold).
-            0.0
+            utilization > utilization_threshold
         };
-
-        // Over-budget only on the consuming side: a diversifier's excess
-        // is always negative and never breaches.
-        let excess = consuming_actual - target_component;
         if excess > 0.0 {
-            total_overbudget += excess;
+            positive_excess.push(excess);
         }
-
-        let breach = utilization > utilization_threshold;
         has_breach |= breach;
-
         positions.push(PositionBudgetEntry {
             position_id,
             actual_component_var: signed_actual,
+            target_var_share: target_var_share[index],
             target_component_var: target_component,
             utilization,
             excess,
             breach,
         });
     }
+    let total_overbudget = scaled_sum(&positive_excess)?;
 
     Ok(RiskBudgetResult {
+        portfolio_var,
         positions,
         total_overbudget,
         has_breach,
@@ -258,34 +404,56 @@ pub fn evaluate_risk_budget(
 ///
 /// # Arguments
 ///
-/// * `decomposition` - Decomposition supplying the position ids, component VaRs
-///   (losses negative) and portfolio VaR.
-/// * `target_var_share` - Finite target fraction in `[0, 1]` per position, aligned
-///   with `decomposition.var_contributions`; a non-empty budget must sum to ~1.0
-///   (within 0.05).
+/// * `decomposition` - Complete VaR and ES allocation for every position. ES
+///   rows allow the signed component VaRs to be checked against the selected
+///   allocation method before applying the budget.
+/// * `target_var_share` - Decimal VaR fraction in `[0, 1]` keyed by each exact
+///   position ID. For a nonempty book the fractions must sum to exactly one.
 /// * `utilization_threshold` - Finite, strictly positive utilization ratio above
 ///   which a breach is flagged.
 ///
 /// # Errors
 ///
 /// Returns [`finstack_quant_core::Error::Validation`] under the conditions
-/// listed on [`evaluate_risk_budget`], including when `target_var_share` does not
-/// have one entry per position.
+/// listed on [`evaluate_risk_budget`], or if any position lacks an ES allocation
+/// or an entry in `target_var_share`.
 pub fn evaluate_risk_budget_from_decomposition(
     decomposition: &PositionRiskDecomposition,
-    target_var_share: &[f64],
+    target_var_share: &BTreeMap<String, f64>,
     utilization_threshold: f64,
 ) -> finstack_quant_core::Result<RiskBudgetResult> {
     decomposition.validate_positions()?;
+    // A display projection may omit ES rows. Net VaR closure alone cannot
+    // detect allocations moved between the positions missing those rows.
+    if decomposition.es_contributions.len() != decomposition.n_positions {
+        return Err(Error::Validation(
+            "a risk budget requires an ES allocation for every position_id".into(),
+        ));
+    }
     let (position_ids, actual_var): (Vec<String>, Vec<f64>) = decomposition
         .var_contributions
         .iter()
         .map(|contribution| (contribution.position_id.clone(), contribution.component_var))
         .unzip();
+    if target_var_share.len() != position_ids.len() {
+        return Err(Error::Validation(format!(
+            "target_var_share length ({}) must match position_ids length ({})",
+            target_var_share.len(),
+            position_ids.len()
+        )));
+    }
+    let shares = position_ids
+        .iter()
+        .map(|id| {
+            target_var_share.get(id).copied().ok_or_else(|| {
+                Error::Validation(format!("missing target_var_share for position_id '{id}'"))
+            })
+        })
+        .collect::<finstack_quant_core::Result<Vec<_>>>()?;
     evaluate_risk_budget(
         position_ids,
         &actual_var,
-        target_var_share,
+        &shares,
         decomposition.portfolio_var,
         utilization_threshold,
     )
@@ -293,9 +461,8 @@ pub fn evaluate_risk_budget_from_decomposition(
 
 #[cfg(test)]
 mod tests {
-    use super::super::position::engine::{
-        DecompositionMethod, PositionRiskDecomposition, PositionVarContribution,
-        parametric_var_decomposition,
+    use super::super::{
+        PositionRiskRequest, PositionRiskSource, parametric_var_decomposition, position_risk_report,
     };
     use super::*;
 
@@ -303,15 +470,9 @@ mod tests {
 
     #[test]
     fn position_budget_entry_non_finite_fields_match_serde_sentinels() {
-        let entry = PositionBudgetEntry {
-            position_id: "P".to_string(),
-            actual_component_var: f64::NAN,
-            target_component_var: f64::NAN,
-            utilization: f64::NAN,
-            excess: f64::NAN,
-            breach: false,
-        };
-        let json = serde_json::to_value(&entry).expect("serialize");
+        let result = evaluate_risk_budget(vec!["P".into()], &[0.0], &[1.0], 0.0, 1.2)
+            .expect("zero-risk book");
+        let json = serde_json::to_value(&result.positions[0]).expect("serialize");
         let mut sentinels: Vec<&str> = json
             .as_object()
             .expect("object")
@@ -321,6 +482,188 @@ mod tests {
             .collect();
         sentinels.sort_unstable();
         assert_eq!(sentinels, PositionBudgetEntry::NON_FINITE_FIELDS);
+    }
+
+    #[test]
+    fn signed_budget_matches_factor_010_and_preserves_hedge_credit() -> TestResult {
+        // FACTOR-010 §2. Integer targets of 50, 40 and 10 on a loss of 100.
+        // The exact rational utilizations round to the literals below.
+        let result = evaluate_risk_budget(
+            vec!["A".into(), "B".into(), "H".into()],
+            &[-80., -40., 20.],
+            &[0.5, 0.4, 0.1],
+            -100.,
+            1.2,
+        )?;
+        assert_eq!(result.total_overbudget, 30.);
+        assert!(result.has_breach);
+        for (row, (level, ratio, excess, breach)) in result.positions.iter().zip([
+            (50., 1.6, 30., true),
+            (40., 1., 0., false),
+            (10., -2., -30., false),
+        ]) {
+            assert_eq!(row.target_component_var, level);
+            assert_eq!(row.utilization, ratio);
+            assert_eq!(row.excess, excess);
+            assert_eq!(row.breach, breach);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn decimal_threshold_equality_and_tiny_target_mismatch() -> TestResult {
+        // Decimal 29% of a 100 loss is 29 exactly. Binary multiplication of
+        // 0.29 by 100 rounds downward and can produce a spurious breach.
+        let ids = vec!["A".into(), "B".into()];
+        let result = evaluate_risk_budget(ids.clone(), &[-29., -71.], &[0.29, 0.71], -100., 1.)?;
+        assert!(!result.has_breach);
+        assert_eq!(result.total_overbudget, 0.);
+        assert_eq!(result.positions[0].target_component_var, 29.);
+        assert_eq!(result.positions[0].utilization, 1.);
+        // Even if binary addition rounds to one the decimal discrepancy persists.
+        for targets in [
+            [0.5, 0.5000000000000001],
+            [0.5, 0.49999999999999994],
+            [0.5, 0.49],
+        ] {
+            assert!(evaluate_risk_budget(ids.clone(), &[-29., -71.], &targets, -100., 1.).is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn zero_target_distinguishes_consumption_hedge_and_undefined() -> TestResult {
+        // A carries exactly the threshold amount, B and H offset, C is idle.
+        let result = evaluate_risk_budget(
+            vec!["A".into(), "B".into(), "H".into(), "C".into()],
+            &[-10., -2., 2., 0.],
+            &[1., 0., 0., 0.],
+            -10.,
+            1.,
+        )?;
+        assert_eq!(result.total_overbudget, 2.);
+        assert!(!result.positions[0].breach);
+        assert_eq!(result.positions[1].utilization, f64::INFINITY);
+        assert!(result.positions[1].breach);
+        assert_eq!(result.positions[2].utilization, f64::NEG_INFINITY);
+        assert!(!result.positions[2].breach);
+        assert!(result.positions[3].utilization.is_nan());
+        assert!(!result.positions[3].breach);
+        let wire = serde_json::to_value(result).expect("wire");
+        assert_eq!(wire["positions"][1]["utilization"], "inf");
+        assert_eq!(wire["positions"][2]["utilization"], "-inf");
+        assert_eq!(wire["positions"][3]["utilization"], "nan");
+        Ok(())
+    }
+
+    #[test]
+    fn checked_excess_rejects_overflow_after_signed_cancellation() {
+        // Two exactly hedged pairs plus a loss of 10 reconcile. Their
+        // positive excesses alone total 2e308, outside the binary64 range.
+        let err = evaluate_risk_budget(
+            vec!["A".into(), "HA".into(), "B".into(), "HB".into(), "C".into()],
+            &[-1e308, 1e308, -1e308, 1e308, -10.],
+            &[0., 0., 0., 0., 1.],
+            -10.,
+            1.2,
+        )
+        .expect_err("aggregate positive excess must be representable");
+        assert!(matches!(err, Error::Internal(_)));
+    }
+
+    #[test]
+    fn cancellation_cannot_erase_or_reverse_the_declared_loss() {
+        // The huge legs cancel exactly. The third component discloses
+        // either zero net loss or a gain, never the declared loss of one.
+        for third in [0., 1.] {
+            let err = evaluate_risk_budget(
+                vec!["A".into(), "B".into(), "C".into()],
+                &[-1e16, 1e16, third],
+                &[0.5, 0.5, 0.],
+                -1.,
+                1.2,
+            )
+            .expect_err("wrong aggregate sign");
+            assert!(err.to_string().contains("component VaR"));
+        }
+    }
+
+    #[test]
+    fn large_offsetting_legs_do_not_hide_a_net_shortfall() -> TestResult {
+        // Exact cancellation leaves a loss of 1. A 100 loss would allocate
+        // 99 of budget that the supplied components do not explain.
+        let ids = vec!["A".into(), "B".into(), "C".into()];
+        let amounts = [-1e16, 1e16, -1.];
+        let targets = [0., 0., 1.];
+        let err = evaluate_risk_budget(ids.clone(), &amounts, &targets, -100., 1.2)
+            .expect_err("99 of unexplained loss");
+        assert!(err.to_string().contains("component VaR"));
+        let budget = evaluate_risk_budget(ids, &amounts, &targets, -1., 1.2)?;
+        assert_eq!(budget.portfolio_var, -1.);
+        assert_eq!(budget.positions[2].target_component_var, 1.);
+        assert_eq!(budget.positions[2].utilization, 1.);
+        assert_eq!(budget.total_overbudget, 1e16);
+        Ok(())
+    }
+
+    #[test]
+    fn nonclosing_components_and_unrepresentable_positive_target_are_rejected() {
+        let ids = vec!["A".into(), "B".into()];
+        let err = evaluate_risk_budget(ids.clone(), &[-30., -69.], &[0.5, 0.5], -100., 1.2)
+            .expect_err("components sum to -99");
+        assert!(err.to_string().contains("component VaR"));
+        // Neither half of the least positive subnormal is representable.
+        assert!(evaluate_risk_budget(ids, &[-5e-324, 0.], &[0.5, 0.5], -5e-324, 1.2).is_err());
+    }
+
+    #[test]
+    fn standalone_budget_rejects_stale_amounts_utilization_and_alerts() -> TestResult {
+        // Two signed losses of 8 and 2 on a budget of 5 each give ratios
+        // 1.6 and 0.4, one breach, and total positive excess 3.
+        let mut result = evaluate_risk_budget(
+            vec!["A".into(), "B".into()],
+            &[-8., -2.],
+            &[0.5, 0.5],
+            -10.,
+            1.1,
+        )?;
+        let wire = serde_json::to_value(&result).expect("budget");
+        assert_eq!(wire["portfolio_var"], -10.);
+        assert_eq!(wire["total_overbudget"], 3.);
+        assert_eq!(wire["positions"][0]["utilization"], 1.6);
+        assert_eq!(wire["positions"][1]["utilization"], 0.4);
+        assert!(serde_json::from_value::<RiskBudgetResult>(wire.clone()).is_ok());
+        for (path, value) in [
+            ("/positions/0/utilization", "nan".into()),
+            ("/positions/0/utilization", "-inf".into()),
+            ("/positions/1/breach", true.into()),
+            ("/positions/0/breach", false.into()),
+            ("/positions/1/target_var_share", 0.49.into()),
+            ("/positions/0/target_component_var", 6.0.into()),
+            ("/positions/0/actual_component_var", 8.0.into()),
+            ("/positions/0/excess", 2.0.into()),
+            ("/total_overbudget", 2.0.into()),
+            ("/has_breach", false.into()),
+            ("/portfolio_var", 10.0.into()),
+            ("/utilization_threshold", 1.6.into()),
+        ] {
+            let mut bad = wire.clone();
+            *bad.pointer_mut(path).expect("budget field") = value;
+            assert!(
+                serde_json::from_value::<RiskBudgetResult>(bad).is_err(),
+                "{path}"
+            );
+        }
+        let mut row = wire["positions"][0].clone();
+        row["utilization"] = "nan".into();
+        assert!(serde_json::from_value::<PositionBudgetEntry>(row).is_err());
+        result.positions[0].breach = false;
+        assert!(serde_json::to_string(&result).is_err());
+        assert!(result.to_table().is_err());
+        result.positions[0].breach = true;
+        result.total_overbudget = f64::INFINITY;
+        assert!(serde_json::to_string(&result).is_err());
+        Ok(())
     }
 
     #[test]
@@ -363,67 +706,128 @@ mod tests {
                 .map(|c| c.position_id.as_str())
                 .eq(targets.iter().map(|(id, _)| *id))
         );
-        let target_share: Vec<f64> = targets.iter().map(|(_, pct)| *pct).collect();
+        let target_share = targets
+            .iter()
+            .map(|(id, pct)| ((*id).to_owned(), *pct))
+            .collect();
         evaluate_risk_budget_from_decomposition(decomposition, &target_share, utilization_threshold)
     }
 
-    /// S18 (F4-9). A position with no budget (target 0) that uses none
-    /// (component 0) has utilization 0 and does not breach. Portfolio VaR −10:
-    /// A uses −9 of a 100% target (utilization 0.9, not above 0.9).
-    ///
-    /// (Before: 0/0 reported utilization 1.0, a breach under threshold 0.9.)
     #[test]
-    fn zero_target_with_zero_use_is_not_a_breach() {
-        let result = evaluate_risk_budget(
+    fn zero_target_with_zero_use_is_not_a_breach() -> TestResult {
+        // The original -9,0 allocation does not explain the full loss of 10.
+        let err = evaluate_risk_budget(
             vec!["A".into(), "B".into()],
             &[-9.0, 0.0],
             &[1.0, 0.0],
             -10.0,
             0.9,
         )
-        .expect("budget");
-        assert_eq!(result.positions[1].utilization, 0.0);
+        .expect_err("non-closing signed allocation");
+        assert!(err.to_string().contains("component VaR"));
+        // The additional -1 position closes the book. A is exactly on the
+        // threshold, B has no budget and no use, C alone consumes unbudgeted risk.
+        let result = evaluate_risk_budget(
+            vec!["A".into(), "B".into(), "C".into()],
+            &[-9.0, 0.0, -1.0],
+            &[1.0, 0.0, 0.0],
+            -10.0,
+            0.9,
+        )?;
+        assert_eq!(result.positions[0].utilization, 0.9);
+        assert!(!result.positions[0].breach);
+        assert!(result.positions[1].utilization.is_nan());
         assert!(!result.positions[1].breach);
-        assert!(!result.has_breach);
+        assert!(result.positions[2].breach);
+        assert!(result.has_breach);
+        let idle = evaluate_risk_budget(
+            vec!["A".into(), "B".into()],
+            &[0.0, 0.0],
+            &[1.0, 0.0],
+            0.0,
+            0.9,
+        )?;
+        assert!(!idle.has_breach);
+        assert!(idle.positions.iter().all(|row| row.utilization.is_nan()));
+        Ok(())
+    }
+
+    #[test]
+    fn positive_loss_magnitudes_are_not_signed_var() {
+        for (ids, components, targets, threshold) in [
+            (
+                vec!["A".into(), "B".into(), "C".into()],
+                vec![40., 35., 25.],
+                vec![0.33, 0.34, 0.33],
+                1.2,
+            ),
+            (
+                vec!["A".into(), "B".into(), "C".into()],
+                vec![40., 35., 25.],
+                vec![0.2, 0.4, 0.4],
+                1.5,
+            ),
+            (
+                vec!["A".into(), "B".into()],
+                vec![40., 60.],
+                vec![0.2, 0.8],
+                1.5,
+            ),
+        ] {
+            let err = evaluate_risk_budget(ids, &components, &targets, 100., threshold)
+                .expect_err("positive portfolio VaR");
+            assert!(err.to_string().contains("nonpositive"));
+        }
     }
 
     fn sample_decomposition() -> PositionRiskDecomposition {
-        // Manually construct a decomposition for budget tests.
-        PositionRiskDecomposition {
-            raw_portfolio_var: 100.0,
-            raw_portfolio_es: 120.0,
-            portfolio_var: 100.0,
-            portfolio_es: 120.0,
+        // Constant losses in all 40 scenarios. The two observation-equivalents
+        // in the 95% tail have the same -100 loss and -40/-35/-25 allocation.
+        let request = PositionRiskRequest {
+            position_ids: vec!["A".into(), "B".into(), "C".into()],
+            source: PositionRiskSource::Historical {
+                pnls: vec![vec![-40.; 40], vec![-35.; 40], vec![-25.; 40]],
+                scenario_ids: None,
+            },
             confidence: 0.95,
-            tail_mass: None,
-            method: DecompositionMethod::Parametric,
-            var_contributions: vec![
-                PositionVarContribution {
-                    position_id: String::from("A"),
-                    component_var: 40.0,
-                    relative_var: Some(0.40),
-                    marginal_var: Some(0.10),
-                    incremental_var: None,
-                },
-                PositionVarContribution {
-                    position_id: String::from("B"),
-                    component_var: 35.0,
-                    relative_var: Some(0.35),
-                    marginal_var: Some(0.09),
-                    incremental_var: None,
-                },
-                PositionVarContribution {
-                    position_id: String::from("C"),
-                    component_var: 25.0,
-                    relative_var: Some(0.25),
-                    marginal_var: Some(0.08),
-                    incremental_var: None,
-                },
-            ],
-            es_contributions: Vec::new(),
-            n_positions: 3,
-            euler_residual: Some(0.0),
+            units: "USD".into(),
+            horizon_years: 1.,
+            budget: None,
+        };
+        position_risk_report(&request)
+            .expect("constant losses")
+            .decomposition
+    }
+
+    #[test]
+    fn historical_display_projection_cannot_hide_swapped_var_allocations() -> TestResult {
+        // The historical source loses 40, 35 and 25 in every scenario.
+        // Relabelling the last two losses would move the breach from B to C
+        // while conserving the full loss and all signed shares.
+        let full = sample_decomposition();
+        let targets = BTreeMap::from([("A".into(), 0.4), ("B".into(), 0.3), ("C".into(), 0.3)]);
+        let budget = evaluate_risk_budget_from_decomposition(&full, &targets, 1.0)?;
+        assert_eq!(budget.positions[1].actual_component_var, -35.0);
+        assert!(budget.positions[1].breach);
+        assert_eq!(budget.positions[2].actual_component_var, -25.0);
+        assert!(!budget.positions[2].breach);
+
+        for retained in [0, 1] {
+            let mut wire = serde_json::to_value(&full).expect("complete historical allocation");
+            wire["es_contributions"]
+                .as_array_mut()
+                .expect("ES rows")
+                .truncate(retained);
+            let mut display: PositionRiskDecomposition =
+                serde_json::from_value(wire).expect("display projection");
+            let (left, right) = display.var_contributions.split_at_mut(2);
+            std::mem::swap(&mut left[1].component_var, &mut right[0].component_var);
+            std::mem::swap(&mut left[1].relative_var, &mut right[0].relative_var);
+            let error = evaluate_risk_budget_from_decomposition(&display, &targets, 1.0)
+                .expect_err("the missing ES rows prevent position-level verification");
+            assert!(error.to_string().contains("ES allocation"));
         }
+        Ok(())
     }
 
     #[test]
@@ -443,7 +847,7 @@ mod tests {
                 finstack_quant_core::Error::Validation("Position A not found".to_string())
             })?;
         assert!(
-            (a_entry.actual_component_var - 40.0).abs() < 1e-10,
+            (a_entry.actual_component_var - (-40.0)).abs() < 1e-10,
             "actual_component_var = {}",
             a_entry.actual_component_var
         );
@@ -535,6 +939,14 @@ mod tests {
 
         // B is a hedge: its component VaR carries the opposite sign of the
         // portfolio VaR.
+        // Litterman Euler shares are 85/79 and -6/79 at variance 0.0316.
+        // R qnorm(0.95) gives the loss-signed components below. Allow
+        // 2e-15 absolute for the normal quantile and binary64 arithmetic.
+        assert!((decomp.portfolio_var - (-0.29239557648742737)).abs() <= 2e-15);
+        assert!(
+            (decomp.var_contributions[0].component_var - (-0.31460283546115597)).abs() <= 2e-15
+        );
+        assert!((decomp.var_contributions[1].component_var - 0.022207258973728654).abs() <= 2e-15);
         assert!(decomp.portfolio_var < 0.);
         let b_component = decomp
             .var_contributions
@@ -571,6 +983,7 @@ mod tests {
             "A utilization = {}",
             a_entry.utilization
         );
+        assert!((b_entry.utilization - (-0.7594936708860757)).abs() <= 2e-15);
         assert!(
             b_entry.utilization < 0.0,
             "diversifier utilization must be negative, got {}",
@@ -588,15 +1001,16 @@ mod tests {
 
     #[test]
     fn risk_budget_entry_serializes_non_finite_utilization() {
-        let entry = PositionBudgetEntry {
-            position_id: String::from("A"),
-            actual_component_var: 1.0,
-            target_component_var: 0.0,
-            utilization: f64::INFINITY,
-            excess: 1.0,
-            breach: true,
-        };
-        let json = serde_json::to_string(&entry).expect("serialize");
+        let result = evaluate_risk_budget(
+            vec!["A".into(), "B".into()],
+            &[-1., -1.],
+            &[0., 1.],
+            -2.,
+            1.2,
+        )
+        .expect("zero target");
+        let entry = &result.positions[0];
+        let json = serde_json::to_string(entry).expect("serialize");
         assert!(
             json.contains("\"utilization\":\"inf\""),
             "infinite utilization must survive the wire, got {json}"
@@ -635,18 +1049,37 @@ mod tests {
             decomposition.portfolio_var,
             1.2,
         )?;
-        let result = evaluate_risk_budget_from_decomposition(&decomposition, &[0.5, 0.5], 1.2)?;
+        let targets = BTreeMap::from([("A".into(), 0.5), ("B".into(), 0.5)]);
+        let result = evaluate_risk_budget_from_decomposition(&decomposition, &targets, 1.2)?;
         assert_eq!(
             serde_json::to_value(&result).expect("serializes"),
             serde_json::to_value(&joined).expect("serializes")
         );
         assert_eq!(result.positions[0].position_id.as_str(), "A");
 
-        let strict = evaluate_risk_budget_from_decomposition(&decomposition, &[0.5, 0.5], 0.01)?;
+        // Litterman (1996), reproduced by risk_budget_reference.py. The Gaussian
+        // calculation allows 2e-15 absolute quantile and allocation roundoff.
+        for budget in [&joined, &result] {
+            assert!((budget.total_overbudget - 0.0832237420600892).abs() <= 2e-15);
+            assert!((budget.positions[0].utilization - 1.8).abs() <= 2e-15);
+            assert!((budget.positions[1].utilization - 0.2).abs() <= 2e-15);
+            assert!(
+                (budget.positions[0].actual_component_var - (-0.1872534196352007)).abs() <= 2e-15
+            );
+            assert!(
+                (budget.positions[1].actual_component_var - (-0.0208059355150223)).abs() <= 2e-15
+            );
+        }
+
+        let strict = evaluate_risk_budget_from_decomposition(&decomposition, &targets, 0.01)?;
         assert!(strict.has_breach);
 
-        let err = evaluate_risk_budget_from_decomposition(&decomposition, &[1.0], 1.2)
-            .expect_err("one target per position");
+        let err = evaluate_risk_budget_from_decomposition(
+            &decomposition,
+            &BTreeMap::from([("A".into(), 1.)]),
+            1.2,
+        )
+        .expect_err("one target per position");
         assert!(err.to_string().contains("target_var_share length"));
         Ok(())
     }
@@ -702,9 +1135,9 @@ mod tests {
     fn evaluate_risk_budget_flags_breach_over_threshold() -> TestResult {
         let result = evaluate_risk_budget(
             vec!["A".to_string(), "B".to_string()],
-            &[40.0, 60.0],
+            &[-40.0, -60.0],
             &[0.2, 0.8],
-            100.0,
+            -100.0,
             1.50,
         )?;
         assert_eq!(result.positions.len(), 2);

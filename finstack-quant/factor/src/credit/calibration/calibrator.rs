@@ -10,14 +10,14 @@ use super::assemble::{
 };
 use super::config::CreditCalibrationConfig;
 use super::inputs::CreditCalibrationInputs;
-use super::inventory::{apply_fold_up, build_bucket_inventory};
+use super::inventory::{BucketInventory, apply_fold_up, build_bucket_inventory};
 use super::panel::{build_working_panel, classify_mode, issuer_bucket_weight_series};
-use super::peel_fit::run_peel;
+use super::peel_fit::{PeelOutcome, run_peel};
 use super::statistics::{AlignedFactorChanges, factor_variances, residual_volatilities};
 use super::validation::{validate_calibration_config, validate_calibration_inputs};
 use crate::credit::hierarchy::{
-    CreditFactorModel, CreditFactorModelSchema, CreditModelData, DateRange, IssuerBetaMode,
-    IssuerBetaRow,
+    CreditFactorModel, CreditFactorModelSchema, CreditModelData, DateRange, FoldUpRecord,
+    IssuerBetaMode, IssuerBetaRow,
 };
 use crate::credit::units::decimal_to_bp;
 
@@ -27,6 +27,24 @@ use crate::credit::units::decimal_to_bp;
 #[derive(Debug, Clone)]
 pub struct CreditCalibrator {
     config: CreditCalibrationConfig,
+}
+
+/// A complete panel after fitting, with the inventory and weights used by the anchor.
+pub(super) struct PeeledPanel {
+    pub(super) outcome: PeelOutcome,
+    modes: BTreeMap<IssuerId, IssuerBetaMode>,
+    inventory: BucketInventory,
+    folded: BTreeMap<IssuerId, Vec<bool>>,
+    fold_ups: Vec<FoldUpRecord>,
+    as_of_spreads: BTreeMap<IssuerId, f64>,
+    anchor_weights: BTreeMap<IssuerId, f64>,
+}
+
+fn to_bp(spreads: &BTreeMap<IssuerId, f64>) -> BTreeMap<IssuerId, f64> {
+    spreads
+        .iter()
+        .map(|(id, value)| (id.clone(), decimal_to_bp(*value)))
+        .collect()
 }
 
 impl CreditCalibrator {
@@ -46,43 +64,10 @@ impl CreditCalibrator {
         &self.config
     }
 
-    /// Run the full calibration pipeline.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`finstack_quant_core::Error::Validation`] when:
-    /// - the calibration config fails validation (e.g. an out-of-range
-    ///   [`VolModelChoice::Ewma`][super::super::calibration::VolModelChoice] `lambda`),
-    /// - the inputs are structurally malformed (length mismatches, missing
-    ///   `as_of` in the date grid, missing tags),
-    /// - the assembled [`CreditFactorModel::validate`] check fails.
-    ///
-    /// # Arguments
-    ///
-    /// * `inputs` - History panel, tags, generic series, `as_of` cross-section,
-    ///   and optional idiosyncratic-vol overrides. Spreads and the generic
-    ///   series are **decimal** (`0.01` = 100 bp), and volatility overrides
-    ///   are decimal spread per square-root year. All are converted to bp
-    ///   immediately after validation. The panel must be a complete regular
-    ///   grid of `config.panel_frequency` with no `None` issuer observations.
-    pub fn calibrate(&self, inputs: CreditCalibrationInputs) -> Result<CreditFactorModel> {
+    /// Validate one observed panel before resolving issuer modes, folds and loadings.
+    pub(super) fn peel(&self, inputs: &CreditCalibrationInputs) -> Result<PeeledPanel> {
         validate_calibration_config(&self.config)?;
-        validate_calibration_inputs(&inputs, &self.config)?;
-        // Keep the authoritative decimal source intact. Only derived working
-        // rows and anchor inputs are expressed in basis points.
-        let source = crate::credit::hierarchy::CreditModelSource::calibrated(&self.config, inputs)?;
-        let crate::credit::hierarchy::CreditModelSource::CalibratedV1 { inputs, .. } = &source
-        else {
-            return Err(finstack_quant_core::Error::Internal(
-                "missing calibration source".into(),
-            ));
-        };
-        let to_bp = |spreads: &BTreeMap<IssuerId, f64>| {
-            spreads
-                .iter()
-                .map(|(id, value)| (id.clone(), decimal_to_bp(*value)))
-                .collect::<BTreeMap<_, _>>()
-        };
+        validate_calibration_inputs(inputs, &self.config)?;
         let as_of_spreads = to_bp(&inputs.as_of_spreads);
 
         // As-of cross-section weights, used only for the anchor peel (step 7).
@@ -95,9 +80,6 @@ impl CreditCalibrator {
             &inputs.spread_durations,
             &as_of_spreads,
         )?;
-
-        let dates = &inputs.history_panel.dates;
-        let asof_idx = dates.len() - 1;
 
         // -- 1. Mode classification. ----------------------------------------
         let mut modes: BTreeMap<IssuerId, IssuerBetaMode> = BTreeMap::new();
@@ -137,7 +119,7 @@ impl CreditCalibrator {
         let (folded, fold_ups) = apply_fold_up(&inventory, &self.config.min_bucket_size_per_level);
 
         // -- 4 + 5. PC peel + per-level peel. -------------------------------
-        let mut peel_outcome = run_peel(
+        let outcome = run_peel(
             &self.config,
             panel,
             &modes,
@@ -145,6 +127,61 @@ impl CreditCalibrator {
             &folded,
             &peel_weights,
         )?;
+
+        Ok(PeeledPanel {
+            outcome,
+            modes,
+            inventory,
+            folded,
+            fold_ups,
+            as_of_spreads,
+            anchor_weights,
+        })
+    }
+
+    /// Run the full calibration pipeline.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`finstack_quant_core::Error::Validation`] when:
+    /// - the calibration config fails validation (e.g. an out-of-range
+    ///   [`VolModelChoice::Ewma`][super::super::calibration::VolModelChoice] `lambda`),
+    /// - the inputs are structurally malformed (length mismatches, missing
+    ///   `as_of` in the date grid, missing tags),
+    /// - the assembled [`CreditFactorModel::validate`] check fails.
+    ///
+    /// # Arguments
+    ///
+    /// * `inputs` - History panel, tags, generic series, `as_of` cross-section,
+    ///   and optional idiosyncratic-vol overrides. Spreads and the generic
+    ///   series are **decimal** (`0.01` = 100 bp), and volatility overrides
+    ///   are decimal spread per square-root year. All are converted to bp
+    ///   immediately after validation. The panel must be a complete regular
+    ///   grid of `config.panel_frequency` with no `None` issuer observations.
+    ///   Both sources must name the same observation cut. The selected Daily
+    ///   calendar admits exactly one observation per session. The anchor
+    ///   must equal the complete panel's final cross-section.
+    pub fn calibrate(&self, inputs: CreditCalibrationInputs) -> Result<CreditFactorModel> {
+        let PeeledPanel {
+            outcome: mut peel_outcome,
+            modes,
+            inventory,
+            folded,
+            fold_ups,
+            as_of_spreads,
+            anchor_weights,
+        } = self.peel(&inputs)?;
+        // Keep the authoritative decimal source intact. Only derived working
+        // rows and anchor inputs are expressed in basis points.
+        let source = crate::credit::hierarchy::CreditModelSource::calibrated(&self.config, inputs)?;
+        let crate::credit::hierarchy::CreditModelSource::CalibratedV1 { inputs, .. } = &source
+        else {
+            return Err(finstack_quant_core::Error::Internal(
+                "missing calibration source".into(),
+            ));
+        };
+        let dates = &inputs.history_panel.dates;
+        let asof_idx = dates.len() - 1;
 
         // All variance/correlation estimation operates on factor and adder
         // *moves*. In `Returns` space the peeled series already are moves; a
@@ -155,32 +192,27 @@ impl CreditCalibrator {
         // that keeps the covariance in the canonical
         // annualized-variance-of-moves units documented on
         // [`crate::FactorCovarianceMatrix`].
-        let (stat_factor_returns, stat_adder_series) = match self.config.use_returns_or_levels {
-            super::config::PanelSpace::Returns => (
-                Cow::Borrowed(&peel_outcome.factor_returns),
-                Cow::Borrowed(&peel_outcome.adder_series),
-            ),
-            super::config::PanelSpace::Levels => (
+        let stat_factor_returns = match self.config.use_returns_or_levels {
+            super::config::PanelSpace::Returns => Cow::Borrowed(&peel_outcome.factor_returns),
+            super::config::PanelSpace::Levels => {
+                // Every residual is present on the same grid. Difference the
+                // dense series in place before choosing any residual source.
+                for series in peel_outcome.adder_series.values_mut() {
+                    super::panel::changes_in_place(series)?;
+                }
                 Cow::Owned(
                     peel_outcome
                         .factor_returns
                         .iter()
                         .map(|(fid, series)| (fid.clone(), super::panel::diff_sparse(series)))
                         .collect(),
-                ),
-                Cow::Owned(
-                    peel_outcome
-                        .adder_series
-                        .iter()
-                        .map(|(issuer, series)| (issuer.clone(), super::panel::diff_sparse(series)))
-                        .collect(),
-                ),
-            ),
+                )
+            }
         };
 
         // -- 6. Adder series → idiosyncratic vol. ---------------------------
         let mut residual_vols = residual_volatilities(
-            &stat_adder_series,
+            &peel_outcome.adder_series,
             &peel_outcome.structural_singletons,
             &inventory.bucket_paths,
             &to_bp(&inputs.idiosyncratic_overrides),
@@ -247,17 +279,7 @@ impl CreditCalibrator {
                     .remove(issuer_id)
                     .ok_or_else(|| missing("level diagnostics"))?,
             };
-            let spread_duration = match self.config.bucket_weighting {
-                super::config::BucketWeighting::Dts => *inputs
-                    .spread_durations
-                    .get(issuer_id)
-                    .ok_or_else(|| missing("DTS duration"))?,
-                super::config::BucketWeighting::Equal => inputs
-                    .spread_durations
-                    .get(issuer_id)
-                    .copied()
-                    .unwrap_or(1.0),
-            };
+            let spread_duration = inputs.spread_durations.get(issuer_id).copied();
             issuer_betas.push(IssuerBetaRow {
                 issuer_id: issuer_id.clone(),
                 tags,

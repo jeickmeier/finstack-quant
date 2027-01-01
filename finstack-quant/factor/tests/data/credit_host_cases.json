@@ -1,6 +1,12 @@
 {
   "reference": "Hand-computed monthly bp changes. Generic [1,-1,0] and rating [2,-2,0] have unbiased variances 1 and 4 and covariance 2. Annualize at 12, add 0.5 bp² to the diagonal, then scale the annual matrix by one quarter. ISSUER-A has a 10 bp annual override. Before overrides the two residuals are opposite unit moves [1,-1,0] and [-1,1,0].",
   "config": {
+    "policy": "globally_off",
+    "vol_model": "sample",
+    "beta_shrinkage": "none",
+    "use_returns_or_levels": "returns",
+    "panel_frequency": "monthly",
+    "correlation_repair": {"max_iter": 200, "tol": 1e-10, "max_distance": 0.25},
     "hierarchy": { "levels": ["rating"] },
     "min_bucket_size_per_level": { "per_level": [2] },
     "covariance_strategy": { "ridge": { "alpha": 0.5 } },
@@ -8,6 +14,7 @@
   },
   "inputs": {
     "history_panel": {
+      "observation_cut": "close",
       "dates": ["2024-01-01", "2024-02-01", "2024-03-01", "2024-04-01"],
       "spreads": {
         "ISSUER-A": [0.011, 0.0114, 0.011, 0.011],
@@ -15,7 +22,7 @@
       }
     },
     "issuer_tags": { "tags": { "ISSUER-A": { "rating": "IG" }, "ISSUER-B": { "rating": "IG" } } },
-    "generic_factor": { "spec": { "name": "CDX", "series_id": "cdx" }, "values": [0.01, 0.0101, 0.01, 0.01] },
+    "generic_factor": { "observation_cut": "close", "spec": { "name": "CDX", "series_id": "cdx" }, "values": [0.01, 0.0101, 0.01, 0.01] },
     "as_of": "2024-04-01",
     "as_of_spreads": { "ISSUER-A": 0.011, "ISSUER-B": 0.011 },
     "idiosyncratic_overrides": { "ISSUER-A": 0.001 }
@@ -25,6 +32,12 @@
   "pre_ridge_correlation": 1,
   "post_ridge_correlation": 0.9747323185282742,
   "peer_config": {
+    "policy": "globally_off",
+    "vol_model": "sample",
+    "beta_shrinkage": "none",
+    "use_returns_or_levels": "returns",
+    "panel_frequency": "monthly",
+    "correlation_repair": {"max_iter": 200, "tol": 1e-10, "max_distance": 0.25},
     "hierarchy": { "levels": ["rating"] },
     "min_bucket_size_per_level": { "per_level": [1] },
     "covariance_strategy": "diagonal",
@@ -33,6 +46,7 @@
   },
   "peer_inputs": {
     "history_panel": {
+      "observation_cut": "close",
       "dates": ["2024-01-01", "2024-02-01", "2024-03-01", "2024-04-01"],
       "spreads": {
         "ISSUER-A": [0.011, 0.0114, 0.011, 0.011],
@@ -43,21 +57,34 @@
     "issuer_tags": {
       "tags": { "ISSUER-A": { "rating": "IG" }, "ISSUER-B": { "rating": "IG" }, "ISSUER-C": { "rating": "HY" } }
     },
-    "generic_factor": { "spec": { "name": "CDX", "series_id": "cdx" }, "values": [0.01, 0.0101, 0.01, 0.01] },
+    "generic_factor": { "observation_cut": "close", "spec": { "name": "CDX", "series_id": "cdx" }, "values": [0.01, 0.0101, 0.01, 0.01] },
     "as_of": "2024-04-01",
     "as_of_spreads": { "ISSUER-A": 0.011, "ISSUER-B": 0.011, "ISSUER-C": 0.015 },
     "idiosyncratic_overrides": {}
   },
   "global_peer_volatility": 3.4641016151377544,
   "tiny_reference": "The generic changes are [0, 2^-537] bp. A flat issuer with elected generic loading one has the opposite residual. Both monthly sample variances annualize to six binary64 subnormal units. Quarterly volatility is half the square root of that annual value.",
-  "tiny_config": { "covariance_strategy": "diagonal", "bucket_weighting": "equal" },
+  "tiny_config": {
+    "policy": "globally_off",
+    "hierarchy": {"levels": []},
+    "min_bucket_size_per_level": {"per_level": []},
+    "vol_model": "sample",
+    "beta_shrinkage": "none",
+    "use_returns_or_levels": "returns",
+    "panel_frequency": "monthly",
+    "correlation_repair": {"max_iter": 200, "tol": 1e-10, "max_distance": 0.25},
+    "covariance_strategy": "diagonal",
+    "bucket_weighting": "equal"
+  },
   "tiny_inputs": {
     "history_panel": {
+      "observation_cut": "close",
       "dates": ["2024-01-01", "2024-02-01", "2024-03-01"],
       "spreads": { "A": [0.01, 0.01, 0.01] }
     },
     "issuer_tags": { "tags": { "A": {} } },
     "generic_factor": {
+      "observation_cut": "close",
       "spec": { "name": "CDX", "series_id": "cdx" },
       "values": [0, 0, 2.2227587494850776e-166]
     },
@@ -77,28 +104,37 @@
   },
   "fit_reference": "Generic moves [-1,0,1], issuer moves [8,10,12]. The centered slope is 2. Applying only the slope leaves [10,10,10] with RMS 10, application R² of -36.5 and zero sample volatility.",
   "fit_config": {
+    "hierarchy": {"levels": []},
+    "min_bucket_size_per_level": {"per_level": []},
+    "vol_model": "sample",
+    "beta_shrinkage": "none",
+    "use_returns_or_levels": "returns",
+    "panel_frequency": "monthly",
+    "correlation_repair": {"max_iter": 200, "tol": 1e-10, "max_distance": 0.25},
     "policy": { "dynamic": { "min_history": 2, "overrides": {} } },
     "covariance_strategy": "diagonal",
     "bucket_weighting": "equal"
   },
   "fit_inputs": {
     "history_panel": {
+      "observation_cut": "close",
       "dates": ["2024-01-01", "2024-02-01", "2024-03-01", "2024-04-01"],
       "spreads": { "A": [0.01, 0.0108, 0.0118, 0.013] }
     },
     "issuer_tags": { "tags": { "A": {} } },
-    "generic_factor": { "spec": { "name": "CDX", "series_id": "cdx" }, "values": [0.0101, 0.01, 0.01, 0.0101] },
+    "generic_factor": { "observation_cut": "close", "spec": { "name": "CDX", "series_id": "cdx" }, "values": [0.0101, 0.01, 0.01, 0.0101] },
     "as_of": "2024-04-01",
     "as_of_spreads": { "A": 0.013 },
     "idiosyncratic_overrides": {}
   },
   "short_inputs": {
     "history_panel": {
+      "observation_cut": "close",
       "dates": ["2024-01-01", "2024-02-01", "2024-03-01"],
       "spreads": { "A": [0.01, 0.0108, 0.0118] }
     },
     "issuer_tags": { "tags": { "A": {} } },
-    "generic_factor": { "spec": { "name": "CDX", "series_id": "cdx" }, "values": [0.0101, 0.01, 0.01] },
+    "generic_factor": { "observation_cut": "close", "spec": { "name": "CDX", "series_id": "cdx" }, "values": [0.0101, 0.01, 0.01] },
     "as_of": "2024-03-01",
     "as_of_spreads": { "A": 0.0118 },
     "idiosyncratic_overrides": {}

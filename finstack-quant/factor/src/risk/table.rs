@@ -31,7 +31,7 @@ impl FactorContribution {
 
     /// Export factor contributions in slice order as a [`TableEnvelope`].
     ///
-    /// Columns are `factor_id`, `absolute_risk`, `relative_risk`, and `marginal_risk`.
+    /// Columns are `factor_id`, `absolute_risk`, `relative_risk`, `marginal_risk` and `variance_contribution`, `variance_derivative`.
     ///
     /// # Arguments
     ///
@@ -67,6 +67,22 @@ impl FactorContribution {
                         rows.iter().map(|c| c.marginal_risk).collect(),
                     ),
                 ),
+                TableColumn::new(
+                    "variance_contribution",
+                    TableColumnData::NullableFloat64(
+                        rows.iter()
+                            .map(|c| c.variance_contribution.as_f64())
+                            .collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "variance_derivative",
+                    TableColumnData::NullableFloat64(
+                        rows.iter()
+                            .map(|c| c.variance_derivative.as_f64())
+                            .collect(),
+                    ),
+                ),
             ],
             Default::default(),
         )
@@ -85,7 +101,7 @@ impl PositionFactorContribution {
 
     /// Export position-factor contributions in slice order as a [`TableEnvelope`].
     ///
-    /// Columns are `position_id`, `factor_id`, and `risk_contribution`.
+    /// Columns are `position_id`, `factor_id`, `risk_contribution` and `variance_contribution`.
     ///
     /// # Arguments
     ///
@@ -117,6 +133,14 @@ impl PositionFactorContribution {
                     "risk_contribution",
                     TableColumnData::Float64(rows.iter().map(|c| c.risk_contribution).collect()),
                 ),
+                TableColumn::new(
+                    "variance_contribution",
+                    TableColumnData::NullableFloat64(
+                        rows.iter()
+                            .map(|c| c.variance_contribution.as_f64())
+                            .collect(),
+                    ),
+                ),
             ],
             Default::default(),
         )
@@ -135,7 +159,7 @@ impl PositionResidualContribution {
 
     /// Export position residual contributions in slice order as a [`TableEnvelope`].
     ///
-    /// Columns are `position_id`, `residual_variance`, `source_kind`, and nullable `source_issuer_id`.
+    /// Columns are `position_id`, `residual_variance`, `source_kind`, nullable `source_issuer_id` and signed `risk_contribution`.
     ///
     /// # Arguments
     ///
@@ -171,6 +195,10 @@ impl PositionResidualContribution {
                     "source_issuer_id",
                     TableColumnData::NullableString(source_issuer_ids),
                 ),
+                TableColumn::new(
+                    "risk_contribution",
+                    TableColumnData::Float64(rows.iter().map(|c| c.risk_contribution).collect()),
+                ),
             ],
             Default::default(),
         )
@@ -184,6 +212,7 @@ impl RiskDecomposition {
     ///
     /// Returns a validation error if the table columns cannot be constructed.
     pub fn to_factor_table(&self) -> Result<TableEnvelope> {
+        self.validate()?;
         FactorContribution::table_from_rows(&self.factor_contributions)
     }
 
@@ -193,6 +222,7 @@ impl RiskDecomposition {
     ///
     /// Returns a validation error if the table columns cannot be constructed.
     pub fn to_position_factor_table(&self) -> Result<TableEnvelope> {
+        self.validate()?;
         PositionFactorContribution::table_from_rows(&self.position_factor_contributions)
     }
 
@@ -202,8 +232,36 @@ impl RiskDecomposition {
     ///
     /// Returns a validation error if the table columns cannot be constructed.
     pub fn to_position_residual_table(&self) -> Result<TableEnvelope> {
+        self.validate()?;
         PositionResidualContribution::table_from_rows(&self.position_residual_contributions)
     }
+}
+
+// A standalone projection has no portfolio total. Check the invariants
+// available on the row itself. Full report export also verifies magnitude,
+// method, portfolio closure and ordered IDs.
+fn check_loss_row(
+    id: &str,
+    component: f64,
+    share: Option<f64>,
+    marginal: Option<f64>,
+) -> Result<()> {
+    if id.trim().is_empty()
+        || !component.is_finite()
+        || marginal.is_some_and(|x| !x.is_finite())
+        || !match share {
+            None => component == 0. && marginal.is_none(),
+            Some(s) if component == 0. => s == 0.,
+            Some(s) => {
+                s.is_finite() && s != 0. && s.is_sign_negative() != component.is_sign_negative()
+            }
+        }
+    {
+        return Err(finstack_quant_core::Error::Validation(
+            "invalid signed position risk row".into(),
+        ));
+    }
+    Ok(())
 }
 
 impl PositionVarContribution {
@@ -214,8 +272,20 @@ impl PositionVarContribution {
     ///
     /// # Errors
     ///
-    /// Returns a validation error if the table columns cannot be constructed.
+    /// Returns a validation error for an invalid position, component or signed share,
+    /// nonfinite values or inconsistent table columns.
     pub fn to_table(&self) -> Result<TableEnvelope> {
+        check_loss_row(
+            &self.position_id,
+            self.component_var,
+            self.relative_var,
+            self.marginal_var,
+        )?;
+        if self.incremental_var.is_some_and(|x| !x.is_finite()) {
+            return Err(finstack_quant_core::Error::Validation(
+                "nonfinite removal VaR".into(),
+            ));
+        }
         TableEnvelope::new(
             vec![
                 TableColumn::new(
@@ -251,8 +321,15 @@ impl PositionEsContribution {
     ///
     /// # Errors
     ///
-    /// Returns a validation error if the table columns cannot be constructed.
+    /// Returns a validation error for an invalid position, component or signed share,
+    /// nonfinite values or inconsistent table columns.
     pub fn to_table(&self) -> Result<TableEnvelope> {
+        check_loss_row(
+            &self.position_id,
+            self.component_es,
+            self.relative_es,
+            self.marginal_es,
+        )?;
         TableEnvelope::new(
             vec![
                 TableColumn::new(
@@ -282,14 +359,14 @@ impl PositionBudgetEntry {
     ///
     /// # Errors
     ///
-    /// Returns a validation error if the table columns cannot be constructed.
+    /// Rejects inconsistent budget rows or invalid table columns.
     pub fn to_table(&self) -> Result<TableEnvelope> {
         Self::table_from_rows(std::slice::from_ref(self))
     }
 
     /// Export risk-budget entries in slice order as a [`TableEnvelope`].
     ///
-    /// Columns are `position_id`, `actual_component_var`, `target_component_var`,
+    /// Columns are `position_id`, `actual_component_var`, `target_var_share`, `target_component_var`,
     /// `utilization`, `excess` and `breach` (utilization above the budget's
     /// threshold). `actual_component_var` keeps the
     /// decomposition's sign (losses negative); `target_component_var` is the
@@ -303,8 +380,9 @@ impl PositionBudgetEntry {
     ///
     /// # Errors
     ///
-    /// Returns a validation error if the table columns cannot be constructed.
+    /// Rejects inconsistent budget rows or invalid table columns.
     pub fn table_from_rows(rows: &[Self]) -> Result<TableEnvelope> {
+        rows.iter().try_for_each(PositionBudgetEntry::validate)?;
         TableEnvelope::new(
             vec![
                 TableColumn::new(
@@ -318,6 +396,10 @@ impl PositionBudgetEntry {
                 TableColumn::new(
                     "actual_component_var",
                     TableColumnData::Float64(rows.iter().map(|e| e.actual_component_var).collect()),
+                ),
+                TableColumn::new(
+                    "target_var_share",
+                    TableColumnData::Float64(rows.iter().map(|e| e.target_var_share).collect()),
                 ),
                 TableColumn::new(
                     "target_component_var",
@@ -346,9 +428,9 @@ impl RiskBudgetResult {
     ///
     /// # Errors
     ///
-    /// Returns a validation error if the table columns cannot be constructed.
+    /// Rejects invalid signed amounts, target shares, utilization, alerts or table columns.
     pub fn to_table(&self) -> Result<TableEnvelope> {
-        super::kernel::validate_position_ids(self.positions.iter().map(|row| &row.position_id))?;
+        self.validate()?;
         PositionBudgetEntry::table_from_rows(&self.positions)
     }
 }

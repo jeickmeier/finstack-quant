@@ -16,7 +16,8 @@ fn empty_factor_model_config() -> FactorModelConfig {
         covariance: FactorCovarianceMatrix::new(vec![], vec![]).unwrap(),
         matching: MatchingConfig::MappingTable(vec![]),
 
-        risk_measure: Default::default(),
+        horizon_years: 1.0,
+        risk_measure: crate::RiskMeasure::Variance,
         bump_config: None,
         unmatched_policy: None,
     }
@@ -52,7 +53,7 @@ fn minimal_model() -> CreditFactorModel {
             pc: 0.0,
             by_level: vec![],
         },
-        static_correlation: FactorCorrelationMatrix::identity(vec![]),
+        static_correlation: FactorCorrelationMatrix::identity(vec![]).unwrap(),
         vol_state: VolState {
             factors: BTreeMap::new(),
             idiosyncratic: BTreeMap::new(),
@@ -86,7 +87,7 @@ fn issuer_row(id: &str, mode: IssuerBetaMode) -> IssuerBetaRow {
         adder_vol_source: AdderVolSource::CallerSupplied,
         fit_quality: None,
         level_fit_quality: vec![],
-        spread_duration: 1.0,
+        spread_duration: Some(1.0),
     }
 }
 
@@ -273,13 +274,15 @@ fn credit_factor_ids_are_stable_for_same_hierarchy() {
             covariance,
             matching: MatchingConfig::MappingTable(vec![]),
 
-            risk_measure: Default::default(),
+            horizon_years: 1.0,
+            risk_measure: crate::RiskMeasure::Variance,
             bump_config: None,
             unmatched_policy: None,
         };
         let mut model = minimal_model();
         model.config = config;
-        model.static_correlation = FactorCorrelationMatrix::identity(vec![factor_id.clone()]);
+        model.static_correlation =
+            FactorCorrelationMatrix::identity(vec![factor_id.clone()]).unwrap();
         model
             .vol_state
             .factors
@@ -316,9 +319,42 @@ fn validate_rejects_duplicate_hierarchy_dimensions() {
 
 // Additional: FactorCorrelationMatrix constructors
 #[test]
+fn correlation_validation_never_edits_the_submitted_block() {
+    // These entries violate the exact unit diagonal, mirrored off-diagonals
+    // and Cauchy-Schwarz bounds, respectively, inside the old tolerances.
+    for data in [
+        vec![
+            vec![Some(0.9999999999), Some(0.0)],
+            vec![Some(0.0), Some(1.0)],
+        ],
+        vec![
+            vec![Some(1.0), Some(0.5)],
+            vec![Some(0.5000000001), Some(1.0)],
+        ],
+        vec![
+            vec![Some(1.0), Some(1.00000000001)],
+            vec![Some(1.00000000001), Some(1.0)],
+        ],
+    ] {
+        let ids = vec![FactorId::new("A"), FactorId::new("B")];
+        assert!(FactorCorrelationMatrix::new(ids, data.clone()).is_err());
+        let wire = serde_json::json!({"factor_ids": ["A", "B"], "data": data});
+        assert!(serde_json::from_value::<FactorCorrelationMatrix>(wire).is_err());
+    }
+}
+
+#[test]
+fn correlation_identity_rejects_invalid_axes() {
+    assert!(FactorCorrelationMatrix::identity(vec![FactorId::new(" ")]).is_err());
+    assert!(
+        FactorCorrelationMatrix::identity(vec![FactorId::new("A"), FactorId::new("A")]).is_err()
+    );
+}
+
+#[test]
 fn factor_correlation_matrix_identity_roundtrips() {
     let fids = vec![FactorId::new("f1"), FactorId::new("f2")];
-    let m = FactorCorrelationMatrix::identity(fids.clone());
+    let m = FactorCorrelationMatrix::identity(fids.clone()).unwrap();
     assert_eq!(m.data[0][0], Some(1.0));
     assert_eq!(m.data[0][1], Some(0.0));
     assert_eq!(m.data[1][0], Some(0.0));
@@ -500,7 +536,6 @@ fn bucket_path_empty_hierarchy_returns_none() {
 #[test]
 fn validate_rejects_covariance_factor_id_mismatch() {
     use crate::{FactorDefinition, FactorType, MarketMapping};
-    use finstack_quant_core::market_data::bumps::BumpUnits;
 
     let declared = FactorId::new("credit::generic");
     let uncovered = FactorId::new("credit::level0::Rating::IG");
@@ -510,10 +545,7 @@ fn validate_rejects_covariance_factor_id_mismatch() {
         .map(|id| FactorDefinition {
             id: id.clone(),
             factor_type: FactorType::Credit,
-            market_mapping: MarketMapping::CurveParallel {
-                curve_ids: vec![],
-                units: BumpUnits::RateBp,
-            },
+            market_mapping: MarketMapping::AssignmentCredit,
             description: None,
         })
         .collect();
@@ -521,7 +553,7 @@ fn validate_rejects_covariance_factor_id_mismatch() {
     // has no variance.
     model.config.covariance =
         FactorCovarianceMatrix::new(vec![declared.clone()], vec![400.0]).unwrap();
-    model.static_correlation = FactorCorrelationMatrix::identity(vec![declared.clone()]);
+    model.static_correlation = FactorCorrelationMatrix::identity(vec![declared.clone()]).unwrap();
     model
         .vol_state
         .factors
@@ -539,24 +571,21 @@ fn validate_rejects_covariance_factor_id_mismatch() {
 #[test]
 fn validate_rejects_static_correlation_and_vol_state_mismatch() {
     use crate::{FactorDefinition, FactorType, MarketMapping};
-    use finstack_quant_core::market_data::bumps::BumpUnits;
 
     let declared = FactorId::new("credit::generic");
     let mut model = minimal_model();
     model.config.factors = vec![FactorDefinition {
         id: declared.clone(),
         factor_type: FactorType::Credit,
-        market_mapping: MarketMapping::CurveParallel {
-            curve_ids: vec![],
-            units: BumpUnits::RateBp,
-        },
+        market_mapping: MarketMapping::AssignmentCredit,
         description: None,
     }];
     model.config.covariance =
         FactorCovarianceMatrix::new(vec![declared.clone()], vec![400.0]).unwrap();
 
     // Correlation matrix over a disjoint id set.
-    model.static_correlation = FactorCorrelationMatrix::identity(vec![FactorId::new("unrelated")]);
+    model.static_correlation =
+        FactorCorrelationMatrix::identity(vec![FactorId::new("unrelated")]).unwrap();
     model
         .vol_state
         .factors
@@ -567,7 +596,7 @@ fn validate_rejects_static_correlation_and_vol_state_mismatch() {
     );
 
     // Fix the correlation; break vol_state instead.
-    model.static_correlation = FactorCorrelationMatrix::identity(vec![declared.clone()]);
+    model.static_correlation = FactorCorrelationMatrix::identity(vec![declared.clone()]).unwrap();
     model.vol_state.factors.clear();
     model.vol_state.factors.insert(
         FactorId::new("unrelated"),
@@ -793,6 +822,8 @@ fn replay_rejects_post_load_mutation_even_when_the_matching_view_agrees() {
                 level_index: 0,
                 original_bucket: "HY".into(),
                 folded_to: "<root>".into(),
+                member_count: 3,
+                threshold: 4,
                 reason: "small bucket".into(),
             })
         },
@@ -843,4 +874,58 @@ fn restoring_a_calibrated_model_distinguishes_optional_histories_and_required_ev
     omitted.as_object_mut().unwrap().remove("factor_histories");
     let model = CreditFactorModel::from_json(&omitted.to_string()).unwrap();
     assert!(model.factor_histories.is_none());
+}
+
+#[test]
+fn supplied_fold_records_require_the_whole_bucket_and_explicit_folded_loadings() {
+    let mut model = minimal_model();
+    model.hierarchy.levels = vec![HierarchyDimension::Rating];
+    let generic = FactorId::new("credit::generic");
+    model.config.factors = vec![FactorDefinition {
+        id: generic.clone(),
+        factor_type: FactorType::Credit,
+        market_mapping: MarketMapping::AssignmentCredit,
+        description: None,
+    }];
+    model.config.covariance =
+        FactorCovarianceMatrix::new(vec![generic.clone()], vec![100.0]).unwrap();
+    model.static_correlation = FactorCorrelationMatrix::identity(vec![generic.clone()]).unwrap();
+    model
+        .vol_state
+        .factors
+        .insert(generic, VolModel::Sample { variance: 100.0 });
+    // A and B are the entire IG bucket. Threshold three folds both names.
+    // Supplied annual issuer volatility is 0.01 bp (variance 0.0001 bp²).
+    for name in ["A", "B"] {
+        let mut row = issuer_row(name, IssuerBetaMode::BucketOnly);
+        row.betas.levels = vec![0.0];
+        row.loadings = vec![
+            LoadingDecision::fixed(BetaSource::Supplied, 1.0),
+            LoadingDecision::fixed(BetaSource::Folded, 0.0),
+        ];
+        model.diagnostics.fold_ups.push(FoldUpRecord {
+            issuer_id: row.issuer_id.clone(),
+            level_index: 0,
+            original_bucket: "IG".into(),
+            folded_to: "<root>".into(),
+            member_count: 2,
+            threshold: 3,
+            reason: "two members, minimum three".into(),
+        });
+        model
+            .vol_state
+            .idiosyncratic
+            .insert(row.issuer_id.clone(), VolModel::Sample { variance: 0.0001 });
+        model.issuer_betas.push(row);
+    }
+    let wire = model.to_json().unwrap();
+    let mut understated = CreditFactorModel::from_json(&wire).unwrap();
+    understated.diagnostics.fold_ups[0].member_count = 1;
+    assert!(understated.validate().is_err());
+    let mut missing = CreditFactorModel::from_json(&wire).unwrap();
+    missing.diagnostics.fold_ups.pop();
+    assert!(missing.validate().is_err());
+    let mut mislabeled = CreditFactorModel::from_json(&wire).unwrap();
+    mislabeled.issuer_betas[0].loadings[1].source = BetaSource::Supplied;
+    assert!(mislabeled.validate().is_err());
 }

@@ -3133,8 +3133,10 @@
     "observation_count",
     "observation_span",
     "pre_ridge_correlation",
+    "raw_active_correlation",
     "repair_applied",
     "repair_distance",
+    "repaired_active_correlation",
     "shrinkage_intensity",
     "standalone_factor_variances",
     "strategy",
@@ -3387,6 +3389,7 @@
     "bucket_weighting",
     "correlation_repair",
     "covariance_strategy",
+    "daily_calendar",
     "hierarchy",
     "min_bucket_size_per_level",
     "min_residual_peers",
@@ -3611,8 +3614,10 @@
     "by_level",
     "by_position",
     "generic",
+    "horizon_years",
     "idiosyncratic_total",
     "measure",
+    "reporting_currency",
     "total"
   ],
   "CreditWatchlistSpec": ["as_of", "borrowers", "flags", "maximum_filing_age", "minimum_headroom"],
@@ -5095,6 +5100,7 @@
   "FacilitySelection": [],
   "FactorAggregation": [],
   "FactorAssignmentReport": ["assignments", "unmatched"],
+  "FactorBasis": ["covariance_units", "horizon_years", "reporting_currency", "sensitivity_units"],
   "FactorBlock": ["cap", "columns", "method"],
   "FactorBlockTest": ["block_length", "replications", "seed"],
   "FactorBrinsonContribution": ["active_loading", "contribution", "factor", "factor_return"],
@@ -5115,10 +5121,19 @@
     "portfolio_return",
     "selection"
   ],
-  "FactorContribution": ["absolute_risk", "factor_id", "marginal_risk", "relative_risk"],
+  "FactorContribution": [
+    "absolute_risk",
+    "factor_id",
+    "marginal_risk",
+    "relative_risk",
+    "variance_contribution",
+    "variance_derivative"
+  ],
   "FactorContributionDelta": ["absolute_change", "factor_id", "relative_change"],
+  "FactorCoordinate": [],
   "FactorCorrelationMatrix": ["data", "factor_ids"],
-  "FactorCovarianceMatrix": ["data", "factor_ids", "n"],
+  "FactorCovarianceMatrix": ["data", "factor_ids", "n", "origin"],
+  "FactorCovarianceOrigin": ["covariance_units", "horizon_years"],
   "FactorDefinition": ["description", "factor_type", "id", "market_mapping"],
   "FactorDescriptor": ["name", "unit"],
   "FactorDesign": [
@@ -5160,6 +5175,7 @@
     "bump_config",
     "covariance",
     "factors",
+    "horizon_years",
     "matching",
     "risk_measure",
     "unmatched_policy"
@@ -5174,6 +5190,7 @@
     "base_currency",
     "bump_size",
     "bump_units",
+    "coordinate",
     "factor_id",
     "position_ids",
     "position_pnls",
@@ -5547,7 +5564,15 @@
   ],
   "FlowSign": [],
   "FoldRow": ["available", "entity", "period", "through"],
-  "FoldUpRecord": ["folded_to", "issuer_id", "level_index", "original_bucket", "reason"],
+  "FoldUpRecord": [
+    "folded_to",
+    "issuer_id",
+    "level_index",
+    "member_count",
+    "original_bucket",
+    "reason",
+    "threshold"
+  ],
   "FoldsFit": ["folds", "holdout", "refit"],
   "FoldsSpec": ["as_of", "gap", "holdouts", "origins", "rows", "window"],
   "FootprintChange": ["change", "direct", "effects", "factors", "residual", "totals", "year"],
@@ -6426,7 +6451,7 @@
   "GeneratorOutcome": ["error", "replicate", "sample"],
   "GeneratorSource": ["kind"],
   "GeneratorSpec": ["burn_in", "design", "mask", "observations", "source"],
-  "GenericFactorSeries": ["spec", "values"],
+  "GenericFactorSeries": ["observation_cut", "spec", "values"],
   "GenericFactorSpec": ["name", "series_id"],
   "GenericPoolAssumptions": [
     "guarantee_fee_bp",
@@ -6708,7 +6733,7 @@
   "HierarchyNode": ["children", "tags", "targets"],
   "HierarchyNodeEntry": ["name", "node"],
   "HierarchyTarget": ["path", "tag_filter"],
-  "HistoryPanel": ["dates", "spreads"],
+  "HistoryPanel": ["dates", "observation_cut", "spreads"],
   "HorizonBreakeven": ["result", "shift_bp"],
   "HorizonReport": [
     "attribution",
@@ -8140,6 +8165,7 @@
   "MasterScale": ["grades", "probability_basis", "snapshot"],
   "MasterScaleGrade": ["central_pd", "label", "upper_pd"],
   "MasterScaleResult": ["central_pd", "grade", "grade_index", "input_pd", "scale"],
+  "MatchEvidence": ["cascade", "selection"],
   "MatchFit": [
     "estimates",
     "fitted",
@@ -8151,6 +8177,7 @@
     "sensitivity",
     "singular_values"
   ],
+  "MatchSelection": [],
   "MatchSpec": ["burn", "draws", "model", "parameters", "targets", "weight"],
   "MatchTarget": ["kind", "value", "variable"],
   "MatchingConfig": [],
@@ -10082,19 +10109,25 @@
   ],
   "PortfolioValuationOptions": ["metrics", "strict_risk"],
   "Position": [],
-  "PositionAssignment": ["mappings", "position_id"],
+  "PositionAssignment": ["evidence", "mappings", "position_id"],
   "PositionBudgetEntry": [
     "actual_component_var",
     "breach",
     "excess",
     "position_id",
     "target_component_var",
+    "target_var_share",
     "utilization"
   ],
   "PositionChange": ["kind", "position_id"],
   "PositionEsContribution": ["component_es", "marginal_es", "position_id", "relative_es"],
   "PositionExcess": ["base_return", "cell", "excess_return", "id"],
-  "PositionFactorContribution": ["factor_id", "position_id", "risk_contribution"],
+  "PositionFactorContribution": [
+    "factor_id",
+    "position_id",
+    "risk_contribution",
+    "variance_contribution"
+  ],
   "PositionFilter": [],
   "PositionMetrics": [
     "currency",
@@ -10104,7 +10137,12 @@
     "metrics",
     "unrepresentable_metrics"
   ],
-  "PositionResidualContribution": ["position_id", "residual_variance", "source"],
+  "PositionResidualContribution": [
+    "position_id",
+    "residual_variance",
+    "risk_contribution",
+    "source"
+  ],
   "PositionRiskBudget": ["targets", "utilization_threshold"],
   "PositionRiskDecomposition": [
     "confidence",
@@ -10117,10 +10155,18 @@
     "raw_portfolio_es",
     "raw_portfolio_var",
     "tail_mass",
+    "var_allocation",
     "var_contributions"
   ],
-  "PositionRiskReport": ["budget", "decomposition", "stress"],
-  "PositionRiskRequest": ["budget", "confidence", "position_ids", "source"],
+  "PositionRiskReport": ["budget", "decomposition", "horizon_years", "stress", "units"],
+  "PositionRiskRequest": [
+    "budget",
+    "confidence",
+    "horizon_years",
+    "position_ids",
+    "source",
+    "units"
+  ],
   "PositionRiskSource": ["kind"],
   "PositionSpec": [
     "attributes",
@@ -11219,6 +11265,7 @@
   "ResidualCointSpec": ["bandwidth", "bootstrap", "data", "kernel", "lags", "regression", "test"],
   "ResidualContributionSource": ["kind"],
   "ResidualDependence": ["max_absolute_correlation", "n_obs", "pairs"],
+  "ResidualSource": ["source", "variance"],
   "ResidualUnavailable": [],
   "ResidualUnits": [],
   "ResidualWeightingScheme": [],
@@ -11452,13 +11499,24 @@
     "sweeps",
     "tolerance"
   ],
-  "RiskBudgetResult": ["has_breach", "positions", "total_overbudget", "utilization_threshold"],
+  "RiskBudgetResult": [
+    "has_breach",
+    "portfolio_var",
+    "positions",
+    "total_overbudget",
+    "utilization_threshold"
+  ],
   "RiskDecomposition": [
+    "basis",
     "factor_contributions",
     "measure",
     "position_factor_contributions",
+    "position_ids",
     "position_residual_contributions",
     "residual_risk",
+    "residual_sources",
+    "residual_variance",
+    "systematic_variance",
     "total_risk",
     "unmodelled_risk"
   ],
@@ -12091,7 +12149,13 @@
     "ytm_bump_bp"
   ],
   "SensitivityConfig": ["mode", "parameters", "target_metrics"],
-  "SensitivityMatrixJson": ["base_currency", "data", "factor_ids", "position_ids"],
+  "SensitivityMatrixJson": [
+    "base_currency",
+    "data",
+    "factor_ids",
+    "position_ids",
+    "sensitivity_units"
+  ],
   "SensitivityMode": [],
   "SensitivityResult": ["baseline", "config", "scenarios"],
   "SensitivityScenario": ["parameter_values", "results"],
@@ -12743,7 +12807,10 @@
   ],
   "StrategyAllocationInput": ["fixed_weight", "id", "returns", "risk_budget"],
   "StressAttribution": [
+    "confidence",
+    "n_scenarios",
     "n_tail_scenarios",
+    "portfolio_tail_mean",
     "position_contributions",
     "position_ids",
     "tail_mass",
@@ -13895,6 +13962,7 @@
     "vs1"
   ],
   "ValueChainSpec": ["exporter", "table"],
+  "VarAllocation": [],
   "VarAnalysisFit": [
     "bootstrap",
     "candidate_log_likelihoods",
@@ -13987,6 +14055,7 @@
   ],
   "VarScenarioPnl": ["date", "id", "index", "pnl"],
   "VarSpec": ["horizon", "intercept", "lags", "names"],
+  "VarianceAmount": [],
   "VarianceConfig": ["baseline_label", "comparison_label", "metrics", "periods"],
   "VarianceDriver": [],
   "VarianceEstimation": ["estimate_mean", "estimate_shape"],

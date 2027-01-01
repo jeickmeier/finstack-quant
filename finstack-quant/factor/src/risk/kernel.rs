@@ -5,6 +5,7 @@ use finstack_quant_core::math::{
     summation::scaled_sum,
 };
 use finstack_quant_core::{Error, decimal::f64_to_decimal};
+use num_rational::BigRational;
 use std::collections::BTreeSet;
 use tracing::warn;
 
@@ -40,7 +41,10 @@ pub(super) fn tail_multipliers(confidence: f64) -> finstack_quant_core::Result<(
 // The supplied confidence is a decimal fraction. Count full observations
 // and the remainder before converting to f64 so adjacent confidence inputs
 // remain distinct even when a product rounds to an integer.
-fn tail_mass(confidence: f64, count: usize) -> finstack_quant_core::Result<(usize, f64)> {
+pub(super) fn tail_mass(
+    confidence: f64,
+    count: usize,
+) -> finstack_quant_core::Result<(usize, BigRational)> {
     let decimal = f64_to_decimal(confidence)?;
     // A validated confidence in (0.5, 1) has at most 17 decimal places.
     // Its numerator times a usize count therefore fits in u128.
@@ -48,7 +52,7 @@ fn tail_mass(confidence: f64, count: usize) -> finstack_quant_core::Result<(usiz
     let numerator = (scale - decimal.mantissa().unsigned_abs()) * count as u128;
     Ok((
         (numerator / scale) as usize,
-        (numerator % scale) as f64 / scale as f64,
+        BigRational::new((numerator % scale).into(), scale.into()),
     ))
 }
 
@@ -67,34 +71,47 @@ pub(super) struct TailWeights {
     /// Sorted ranks below this index carry weight; ranks in
     /// `before_boundary..after_boundary` share `boundary_mass` equally.
     pub(super) after_boundary: usize,
-    // Store before adding full scenarios so a tiny fraction is not rounded away.
-    boundary_mass: f64,
+    // A tie can contain both whole observations and a fractional remainder
+    // below one ulp of their count. Retain the decimal mass for cancellation.
+    boundary_mass: BigRational,
+    boundary_weight: f64,
 }
 
 impl TailWeights {
-    fn from_tie_group(whole: usize, fraction: f64, group: TieGroup) -> Self {
+    fn from_tie_group(
+        whole: usize,
+        fraction: BigRational,
+        group: TieGroup,
+    ) -> finstack_quant_core::Result<Self> {
         let before_boundary = group.start;
         let after_boundary = group.end;
-        let boundary_mass = (whole - before_boundary) as f64 + fraction;
-        Self {
-            tail_mass: whole as f64 + fraction,
+        let boundary_mass = BigRational::from_integer((whole - before_boundary).into()) + &fraction;
+        let count = BigRational::from_integer((after_boundary - before_boundary).into());
+        Ok(Self {
+            tail_mass: exact::rational_to_f64(
+                &(BigRational::from_integer(whole.into()) + fraction),
+            )?,
             before_boundary,
             after_boundary,
+            boundary_weight: exact::rational_to_f64(&(&boundary_mass / count))?,
             boundary_mass,
-        }
+        })
     }
 
-    #[cfg(test)]
-    fn from_order(whole: usize, fraction: f64, order: &RankedOrder) -> Self {
-        let boundary = whole + usize::from(fraction > 0.0) - 1;
+    pub(super) fn from_order(
+        whole: usize,
+        fraction: BigRational,
+        order: &RankedOrder,
+    ) -> finstack_quant_core::Result<Self> {
+        let boundary = whole + usize::from(fraction != BigRational::default()) - 1;
         let group = order
             .tie_groups()
             .find(|g| boundary >= g.start && boundary < g.end)
-            .expect("boundary rank must lie in an ordered tie group");
+            .ok_or_else(|| Error::Internal("missing boundary tie group".into()))?;
         Self::from_tie_group(whole, fraction, group)
     }
 
-    fn mean(&self, values: &[f64]) -> finstack_quant_core::Result<f64> {
+    pub(super) fn mean(&self, values: &[f64]) -> finstack_quant_core::Result<f64> {
         // A constant tail is exact even if the shared boundary weight is
         // recurring in binary or the unscaled sum would overflow.
         if let Some(&first) = values.first()
@@ -117,22 +134,25 @@ impl TailWeights {
                 .ok()
                 .map(|total| total / self.tail_mass)
         } else if self.before_boundary == 0
-            || self.boundary_mass >= (self.after_boundary - self.before_boundary) as f64
+            || self.boundary_mass.is_integer()
+                && self.boundary_weight.to_bits() == 1.0_f64.to_bits()
         {
             // All weights are equal and cancel in the average.
             scaled_sum(values).ok().map(|sum| sum / values.len() as f64)
         } else {
             None
         };
-        if let Some(mean) = mean.filter(|m| m.is_normal()) {
+        if let Some(mean) = mean.filter(|m| m.is_normal())
+            && values.iter().any(|&x| x <= mean)
+            && values.iter().any(|&x| x >= mean)
+        {
             return Ok(mean);
         }
         // Apply the shared weight once to the exact boundary sum. This also
         // handles totals outside the floating-point range with a finite mean.
         let (full, tied) = values.split_at(self.before_boundary);
-        let boundary = exact::rational(self.boundary_mass)?;
-        let mass = exact::rational(full.len() as f64)? + &boundary;
-        let weight = boundary / exact::rational(tied.len() as f64)?;
+        let mass = exact::rational(full.len() as f64)? + &self.boundary_mass;
+        let weight = &self.boundary_mass / exact::rational(tied.len() as f64)?;
         let total = exact::sum(full)? + weight * exact::sum(tied)?;
         exact::rational_to_f64(&(total / mass))
     }
@@ -142,31 +162,55 @@ impl TailWeights {
         if rank < self.before_boundary {
             1.0
         } else if rank < self.after_boundary {
-            self.boundary_mass / (self.after_boundary - self.before_boundary) as f64
+            self.boundary_weight
         } else {
             0.0
         }
     }
 }
 
-/// Reconcile a compensated sum of signed contributions against `total` with a
-/// cancellation-aware tolerance proportional to the largest term magnitude.
+/// Reconcile the compensated signed allocation on the declared net scale.
+/// Large offsetting legs cannot justify losing a material part of the net.
+/// Zero risk requires exact closure.
 pub(super) fn verify_conservation(
     total: f64,
     terms: &[f64],
     label: &str,
 ) -> finstack_quant_core::Result<f64> {
     let sum = scaled_sum(terms)?;
-    let peak = terms
-        .iter()
-        .fold(total.abs(), |acc, &term| acc.max(term.abs()));
-    let tol = (64.0 * f64::EPSILON * (terms.len() as f64 + 1.0)) * peak;
-    if (sum - total).abs() > tol {
+    let tol = (64.0 * f64::EPSILON * (terms.len() as f64 + 1.0)) * total.abs();
+    if !total.is_finite()
+        || (total < 0.0 && sum >= 0.0)
+        || (total > 0.0 && sum <= 0.0)
+        || (sum - total).abs() > tol
+    {
         return Err(Error::Internal(format!(
             "{label}: contribution sum ({sum}) failed conservation against total ({total})"
         )));
     }
     Ok(sum)
+}
+
+/// Reconcile signed risk allocations against their net total.
+///
+/// # Arguments
+///
+/// * `total` - Finite reported amount in the common allocation unit.
+/// * `terms` - Signed contributions in the same unit, including covered zeros.
+/// * `label` - Name of the allocation in validation diagnostics.
+///
+/// # Errors
+///
+/// Rejects nonfinite amounts, a reversed sign, or a discrepancy exceeding
+/// the factor kernel's rounding bound on the net scale. Zero closes exactly.
+pub fn verify_net_conservation(
+    total: f64,
+    terms: &[f64],
+    label: &str,
+) -> finstack_quant_core::Result<()> {
+    verify_conservation(total, terms, label)
+        .map(|_| ())
+        .map_err(|e| Error::Validation(e.to_string()))
 }
 
 /// Signed `σ` multiplier under the P&L-loss sign convention (`None` for `Variance`).
@@ -186,6 +230,24 @@ pub(super) fn signed_sigma_multiplier(
     }
 }
 
+/// Signed fraction of a portfolio loss, unavailable for flat and gain tails.
+pub(super) fn loss_share(component: f64, total: f64) -> finstack_quant_core::Result<Option<f64>> {
+    if total >= 0.0 {
+        return Ok(None);
+    }
+    let share = component / total;
+    if !share.is_finite() || (share == 0.0 && component != 0.0) {
+        return Err(Error::Validation(
+            "unrepresentable historical tail risk share".into(),
+        ));
+    }
+    Ok(Some(share))
+}
+
+pub(super) fn scenario_pnl(row: &[f64]) -> finstack_quant_core::Result<f64> {
+    scaled_sum(row).or_else(|_| exact::rational_to_f64(&exact::sum(row)?))
+}
+
 pub(super) struct PreparedHistoricalScenarios<'a> {
     pub(super) position_ids: &'a [String],
     pub(super) position_pnls: &'a [f64],
@@ -195,6 +257,7 @@ pub(super) struct PreparedHistoricalScenarios<'a> {
     pub(super) portfolio_pnls: Vec<(usize, f64)>,
     pub(super) portfolio_tail_mean: f64,
     pub(super) position_tail_means: Vec<f64>,
+    pub(super) position_loss_shares: Vec<Option<f64>>,
 }
 
 impl<'a> PreparedHistoricalScenarios<'a> {
@@ -232,6 +295,7 @@ impl<'a> PreparedHistoricalScenarios<'a> {
                 portfolio_pnls: Vec::new(),
                 portfolio_tail_mean: 0.0,
                 position_tail_means: Vec::new(),
+                position_loss_shares: Vec::new(),
             });
         }
 
@@ -265,33 +329,27 @@ impl<'a> PreparedHistoricalScenarios<'a> {
         // here changes both the tail membership and the attribution weights.
         let mut raw_portfolio_pnls = Vec::with_capacity(n_scenarios);
         for row in position_pnls.chunks_exact(n_positions) {
-            let pnl = scaled_sum(row).or_else(|_| exact::rational_to_f64(&exact::sum(row)?))?;
-            raw_portfolio_pnls.push(pnl);
+            raw_portfolio_pnls.push(scenario_pnl(row)?);
         }
         let order = RankedOrder::new(&raw_portfolio_pnls)?;
-        let boundary = whole + usize::from(fraction > 0.0) - 1;
-        let group = order
-            .tie_groups()
-            .find(|g| boundary >= g.start && boundary < g.end)
-            .ok_or_else(|| Error::Internal("missing boundary tie group".into()))?;
-        let tail = TailWeights::from_tie_group(whole, fraction, group);
+        let tail = TailWeights::from_order(whole, fraction, &order)?;
         let portfolio_pnls = order.entries().to_vec();
         let rows = &portfolio_pnls[..tail.after_boundary];
         let mut values: Vec<_> = rows.iter().map(|&(_, pnl)| pnl).collect();
         let portfolio_tail_mean = tail.mean(&values)?;
         let mut position_tail_means = Vec::with_capacity(n_positions);
+        let mut position_loss_shares = Vec::with_capacity(n_positions);
         for i in 0..n_positions {
             for (entry, &(s, _)) in values.iter_mut().zip(rows) {
                 *entry = position_pnls[s * n_positions + i];
             }
             let mean = tail.mean(&values)?;
-            if portfolio_tail_mean != 0.0 && !(mean / portfolio_tail_mean).is_finite() {
-                return Err(Error::Validation(
-                    "nonfinite historical tail risk share".into(),
-                ));
-            }
+            position_loss_shares.push(loss_share(mean, portfolio_tail_mean)?);
             position_tail_means.push(mean);
         }
+        // Stress reports raw signed means, including on gain and flat tails
+        // where historical risk allocations are clipped to zero.
+        verify_conservation(portfolio_tail_mean, &position_tail_means, "stress tail P&L")?;
         Ok(Self {
             position_ids,
             position_pnls,
@@ -300,6 +358,7 @@ impl<'a> PreparedHistoricalScenarios<'a> {
             tail,
             portfolio_tail_mean,
             position_tail_means,
+            position_loss_shares,
             portfolio_pnls,
         })
     }
@@ -346,30 +405,43 @@ mod tests {
 
     #[test]
     fn mixed_tail_keeps_fraction_below_one_ulp_of_mass() -> finstack_quant_core::Result<()> {
-        let (whole, fraction) = super::tail_mass(0.5714285714285714, 7)?;
-        let order = super::RankedOrder::new(&[-4.0, -3.0, -2.0, -1.0])?;
-        let weights = super::TailWeights::from_order(whole, fraction, &order);
-        // The 2e-16 fourth weight is lost if reconstructed from rounded 3.0.
-        let mean = weights.mean(&[1.0, -1.0, 0.0, 1e16])?;
-        assert!((mean - 2.0 / 3.0).abs() < f64::EPSILON);
+        // The fourth weight 2e-16 times 1e16 contributes 2 to A.
+        // A and B offset on the fourth observation. C fixes the portfolio
+        // rank, so the three full A observations net to zero.
+        let ids = ["A".into(), "B".into(), "C".into()];
+        let rows = [
+            [1.0, -1.0, -4.0],
+            [-1.0, 1.0, -3.0],
+            [0.0, 0.0, -2.0],
+            [1e16, -1e16, -1.0],
+            [0., 0., 0.],
+            [0., 0., 1.],
+            [0., 0., 2.],
+        ]
+        .concat();
+        let risk = super::PreparedHistoricalScenarios::prepare(&ids, &rows, 7, 0.5714285714285714)?;
+        assert!((risk.position_tail_means[0] - 0.6666666666666666).abs() < f64::EPSILON);
         Ok(())
     }
 
     #[test]
     fn decimal_tail_boundaries_keep_small_fractions() -> finstack_quant_core::Result<()> {
-        assert_eq!(super::tail_mass(0.99, 1000)?, (10, 0.0));
-        assert_eq!(super::tail_mass(0.90, 20)?, (2, 0.0));
-        assert_eq!(super::tail_mass(0.99, 250)?, (2, 0.5));
+        use num_rational::BigRational;
+        let zero = BigRational::default();
+        let half = BigRational::new(1.into(), 2.into());
+        assert_eq!(super::tail_mass(0.99, 1000)?, (10, zero.clone()));
+        assert_eq!(super::tail_mass(0.90, 20)?, (2, zero.clone()));
+        assert_eq!(super::tail_mass(0.99, 250)?, (2, half));
         for conf in [0.95_f64, 0.99_f64] {
             let (w_dn, f_dn) = super::tail_mass(conf.next_down(), 200)?;
             let (w_ex, f_ex) = super::tail_mass(conf, 200)?;
             let (w_up, f_up) = super::tail_mass(conf.next_up(), 200)?;
-            assert!(w_dn as f64 + f_dn > w_ex as f64 + f_ex);
-            assert!(w_ex as f64 + f_ex > w_up as f64 + f_up);
+            assert!((w_dn, f_dn) > (w_ex, f_ex.clone()));
+            assert!((w_ex, f_ex) > (w_up, f_up));
         }
         let (whole, fraction) = super::tail_mass(0.99_f64.next_down(), 200)?;
         assert_eq!(whole, 2);
-        assert!(fraction > 0.0 && fraction < 1e-9);
+        assert!(fraction > zero && fraction < BigRational::new(1.into(), 1_000_000_000.into()));
         Ok(())
     }
 }

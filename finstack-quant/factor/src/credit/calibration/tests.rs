@@ -10,12 +10,34 @@ use super::config::{
 use super::inputs::HistoryPanel;
 use super::statistics::{
     AlignedFactorChanges, ewma_variance_annualized, factor_variances, ledoit_wolf_cov,
-    sample_variance_annualized,
 };
 use super::validation::validate_calibration_config;
 use crate::FactorCovarianceMatrix;
 use crate::FactorId;
 use crate::credit::hierarchy::{CreditHierarchySpec, FactorCorrelationMatrix, IssuerBetaPolicy};
+
+pub(crate) fn monthly_config() -> CreditCalibrationConfig {
+    CreditCalibrationConfig {
+        policy: IssuerBetaPolicy::GloballyOff,
+        allow_unit_beta_proxy: false,
+        min_residual_peers: None,
+        allow_global_residual_proxy: false,
+        hierarchy: CreditHierarchySpec { levels: vec![] },
+        min_bucket_size_per_level: BucketSizeThresholds { per_level: vec![] },
+        vol_model: VolModelChoice::Sample,
+        covariance_strategy: CovarianceStrategy::FullSampleRepaired,
+        beta_shrinkage: BetaShrinkage::None,
+        use_returns_or_levels: PanelSpace::Returns,
+        panel_frequency: PanelFrequency::Monthly,
+        daily_calendar: None,
+        bucket_weighting: BucketWeighting::Dts,
+        correlation_repair: CorrelationRepairConfig {
+            max_iter: 200,
+            tol: 1e-10,
+            max_distance: 0.25,
+        },
+    }
+}
 
 #[test]
 fn aligned_factor_changes_rejects_incomplete_or_short_panels() {
@@ -59,7 +81,8 @@ fn factor_variances_use_unbiased_n_minus_one_estimator() {
         (var_a - 2.0).abs() < 1e-12,
         "expected unbiased variance 2.0 (n-1), got {var_a}"
     );
-    let annual_b = sample_variance_annualized(&[2.0, 2.0], 12.0).unwrap();
+    let annual_b =
+        finstack_quant_core::math::stats::exact::sample_variance(&[2.0, 2.0], 12.0).unwrap();
     assert_eq!(annual_b, 0.0);
 }
 
@@ -154,7 +177,7 @@ fn correlation_repair_config_validation_rejects_invalid_bounds() {
             tol: 1e-10,
             max_distance: 0.25,
         },
-        ..CreditCalibrationConfig::default()
+        ..crate::credit::calibration::monthly_config()
     };
     assert!(validate_calibration_config(&bad).is_err());
 
@@ -164,7 +187,7 @@ fn correlation_repair_config_validation_rejects_invalid_bounds() {
             tol: 1e-10,
             max_distance: -0.01,
         },
-        ..CreditCalibrationConfig::default()
+        ..crate::credit::calibration::monthly_config()
     };
     assert!(validate_calibration_config(&bad_dist).is_err());
 }
@@ -177,7 +200,7 @@ fn correlation_repair_enforces_max_distance_cap() {
     let non_psd = vec![1.0, 0.9, 0.9, 0.9, 1.0, -0.9, 0.9, -0.9, 1.0];
 
     let err = super::assemble::repair_correlation_if_needed(
-        non_psd.clone(),
+        &non_psd,
         3,
         CorrelationRepairConfig {
             max_iter: 200,
@@ -185,11 +208,11 @@ fn correlation_repair_enforces_max_distance_cap() {
             max_distance: 0.25,
         },
     )
-    .expect_err("default cap 0.25 must reject large projection");
+    .expect_err("cap 0.25 must reject large projection");
     assert!(err.to_string().contains("max_distance"));
 
-    let (repaired, applied, dist) = super::assemble::repair_correlation_if_needed(
-        non_psd,
+    let (repaired, d) = super::assemble::repair_correlation_if_needed(
+        &non_psd,
         3,
         CorrelationRepairConfig {
             max_iter: 200,
@@ -197,9 +220,8 @@ fn correlation_repair_enforces_max_distance_cap() {
             max_distance: 1.0,
         },
     )
-    .expect("sufficiently large cap allows repair");
-    assert!(applied);
-    let d = dist.expect("repair distance recorded");
+    .expect("sufficiently large cap allows repair")
+    .expect("projection applied and distance recorded");
     // A diagonal sign change maps this to equicorrelation -0.9.
     // The PSD boundary is -1/2. All six coefficients move by 0.4,
     // so the full Frobenius displacement is sqrt(6) times 0.4.
@@ -217,17 +239,46 @@ fn correlation_repair_enforces_max_distance_cap() {
 }
 
 #[test]
-fn credit_calibration_config_default_values() {
-    let config = CreditCalibrationConfig::default();
+fn explicit_monthly_configuration_retains_method_selections() {
+    let wire = serde_json::to_value(crate::credit::calibration::monthly_config()).unwrap();
+    let config: CreditCalibrationConfig = serde_json::from_value(wire.clone()).unwrap();
+    for field in [
+        "policy",
+        "hierarchy",
+        "min_bucket_size_per_level",
+        "vol_model",
+        "covariance_strategy",
+        "beta_shrinkage",
+        "use_returns_or_levels",
+        "panel_frequency",
+        "bucket_weighting",
+        "correlation_repair",
+    ] {
+        let mut missing = wire.clone();
+        missing.as_object_mut().unwrap().remove(field);
+        assert!(
+            serde_json::from_value::<CreditCalibrationConfig>(missing).is_err(),
+            "{field}"
+        );
+    }
+    for field in ["tol", "max_iter", "max_distance"] {
+        let mut missing = wire.clone();
+        missing["correlation_repair"]
+            .as_object_mut()
+            .unwrap()
+            .remove(field);
+        assert!(
+            serde_json::from_value::<CreditCalibrationConfig>(missing).is_err(),
+            "{field}"
+        );
+    }
     assert_eq!(config.policy, IssuerBetaPolicy::GloballyOff);
     assert!(!config.allow_unit_beta_proxy);
     assert_eq!(config.min_residual_peers, None);
     assert!(!config.allow_global_residual_proxy);
     assert!(config.hierarchy.levels.is_empty());
     assert_eq!(config.vol_model, VolModelChoice::Sample);
-    // Default must retain sample factor correlation: a Diagonal default
-    // silently ignores cross-factor correlation and understates the vol of
-    // any correlated long book.
+    // Explicitly elected sample correlation must survive serialization.
     assert_eq!(
         config.covariance_strategy,
         CovarianceStrategy::FullSampleRepaired
@@ -248,8 +299,15 @@ fn panel_space_serde_roundtrip() {
 }
 
 #[test]
-fn panel_space_default_is_returns() {
-    assert_eq!(PanelSpace::default(), PanelSpace::Returns);
+fn panel_space_requires_an_explicit_returns_election() {
+    let mut wire = serde_json::to_value(crate::credit::calibration::monthly_config()).unwrap();
+    wire.as_object_mut()
+        .unwrap()
+        .remove("use_returns_or_levels");
+    assert!(serde_json::from_value::<CreditCalibrationConfig>(wire.clone()).is_err());
+    wire["use_returns_or_levels"] = "returns".into();
+    let config: CreditCalibrationConfig = serde_json::from_value(wire).unwrap();
+    assert_eq!(config.use_returns_or_levels, PanelSpace::Returns);
 }
 
 #[test]
@@ -273,7 +331,7 @@ fn ewma_lambda_must_be_in_open_unit_interval() {
     for bad in [0.0, 1.0, -0.5, 1.5, f64::NAN] {
         let config = CreditCalibrationConfig {
             vol_model: VolModelChoice::Ewma { lambda: bad },
-            ..CreditCalibrationConfig::default()
+            ..crate::credit::calibration::monthly_config()
         };
         assert!(
             validate_calibration_config(&config).is_err(),
@@ -282,7 +340,7 @@ fn ewma_lambda_must_be_in_open_unit_interval() {
     }
     let good = CreditCalibrationConfig {
         vol_model: VolModelChoice::Ewma { lambda: 0.94 },
-        ..CreditCalibrationConfig::default()
+        ..crate::credit::calibration::monthly_config()
     };
     assert!(validate_calibration_config(&good).is_ok());
 }
@@ -341,8 +399,7 @@ fn credit_calibration_config_serde_roundtrip() {
         use_returns_or_levels: PanelSpace::Returns,
         panel_frequency: PanelFrequency::Monthly,
         bucket_weighting: BucketWeighting::Equal,
-        correlation_repair: Default::default(),
-        ..CreditCalibrationConfig::default()
+        ..crate::credit::calibration::monthly_config()
     };
     let json = serde_json::to_string(&config).unwrap();
     let back: CreditCalibrationConfig = serde_json::from_str(&json).unwrap();
@@ -355,23 +412,33 @@ fn credit_calibration_config_serde_roundtrip() {
 }
 
 #[test]
-fn bucket_size_thresholds_default_missing_levels_to_five() {
-    let thresholds = BucketSizeThresholds {
-        per_level: Vec::new(),
-    };
-    assert_eq!(thresholds.threshold_for_level(0), 5);
-    assert_eq!(thresholds.threshold_for_level(2), 5);
-    assert_eq!(thresholds.threshold_for_level(99), 5);
+fn bucket_size_thresholds_never_infer_an_unset_level() {
+    use crate::credit::hierarchy::HierarchyDimension;
+    for last in [0, 2, 99] {
+        let mut config = crate::credit::calibration::monthly_config();
+        config.hierarchy.levels = (0..=last)
+            .map(|i| HierarchyDimension::Custom(format!("segment_{i}")))
+            .collect();
+        let err = validate_calibration_config(&config).unwrap_err();
+        assert!(err.to_string().contains("threshold"), "{err}");
+    }
 }
 
 #[test]
 fn bucket_size_thresholds_custom_values() {
-    let thresholds = BucketSizeThresholds {
-        per_level: vec![3, 7],
-    };
-    assert_eq!(thresholds.threshold_for_level(0), 3);
-    assert_eq!(thresholds.threshold_for_level(1), 7);
-    assert_eq!(thresholds.threshold_for_level(2), 5);
+    use crate::credit::hierarchy::HierarchyDimension;
+    let mut config = crate::credit::calibration::monthly_config();
+    config.hierarchy.levels = vec![HierarchyDimension::Rating, HierarchyDimension::Region];
+    config.min_bucket_size_per_level.per_level = vec![3, 7];
+    validate_calibration_config(&config).unwrap();
+    let wire = serde_json::to_value(&config).unwrap();
+    assert_eq!(
+        wire["min_bucket_size_per_level"]["per_level"],
+        serde_json::json!([3, 7])
+    );
+    config.hierarchy.levels.push(HierarchyDimension::Sector);
+    let err = validate_calibration_config(&config).unwrap_err();
+    assert!(err.to_string().contains("threshold"), "{err}");
 }
 
 #[test]
@@ -380,6 +447,7 @@ fn history_panel_serde_roundtrip() {
     spreads.insert(IssuerId::new("A"), vec![Some(0.0100), Some(0.0101)]);
     spreads.insert(IssuerId::new("B"), vec![Some(0.0200), None]);
     let panel = HistoryPanel {
+        observation_cut: "close".into(),
         dates: vec![
             Date::from_calendar_date(2024, time::Month::January, 31).unwrap(),
             Date::from_calendar_date(2024, time::Month::February, 29).unwrap(),
@@ -407,6 +475,7 @@ fn inputs_from_panel_anchor_at_last_date() {
     spreads.insert(IssuerId::new("A"), vec![Some(0.0100), Some(0.0101)]);
     spreads.insert(IssuerId::new("B"), vec![Some(0.0200), None]);
     let generic = GenericFactorSeries {
+        observation_cut: "close".into(),
         spec: GenericFactorSpec {
             name: "CDX IG 5Y".into(),
             series_id: "cdx.ig.5y".into(),
@@ -418,6 +487,7 @@ fn inputs_from_panel_anchor_at_last_date() {
     };
     let inputs = CreditCalibrationInputs::from_panel(
         HistoryPanel {
+            observation_cut: "close".into(),
             dates: dates.clone(),
             spreads,
         },
@@ -436,6 +506,7 @@ fn inputs_from_panel_anchor_at_last_date() {
 
     let empty = CreditCalibrationInputs::from_panel(
         HistoryPanel {
+            observation_cut: "close".into(),
             dates: Vec::new(),
             spreads: BTreeMap::new(),
         },
@@ -541,16 +612,17 @@ mod calibration_pipeline {
             use_returns_or_levels: PanelSpace::Returns,
             panel_frequency: PanelFrequency::Monthly,
             bucket_weighting: BucketWeighting::Equal,
-            correlation_repair: Default::default(),
-            ..CreditCalibrationConfig::default()
+            ..crate::credit::calibration::monthly_config()
         };
         CreditCalibrator::new(config).calibrate(CreditCalibrationInputs {
             history_panel: HistoryPanel {
+                observation_cut: "close".into(),
                 dates: dates.clone(),
                 spreads,
             },
             issuer_tags: IssuerTagPanel { tags },
             generic_factor: GenericFactorSeries {
+                observation_cut: "close".into(),
                 spec: GenericFactorSpec {
                     name: "CDX IG".into(),
                     series_id: "cdx.ig".into(),
@@ -603,7 +675,7 @@ mod calibration_pipeline {
         ));
     }
 
-    /// Fold-up must gate on the full bucket membership. Under the default
+    /// Fold-up must gate on the full bucket membership. Under the
     /// `GloballyOff` policy every issuer is `BucketOnly`; two singleton sector
     /// buckets against a threshold of 5 must fold, and the folded sector
     /// factors must not survive into `config.factors`.
@@ -661,12 +733,11 @@ mod calibration_pipeline {
             Some(2),
             "level-1 bucket size must count both BucketOnly members"
         );
-        // Calibrated artifacts explicitly opt into Warn so dropped credit
-        // exposure is surfaced instead of silently omitted.
+        // FACTOR-001 requires explicit opt-in for incomplete coverage.
         assert_eq!(
             model.config.unmatched_policy,
-            Some(crate::UnmatchedPolicy::Warn),
-            "calibrated artifacts must default to the Warn unmatched policy"
+            Some(crate::UnmatchedPolicy::Strict),
+            "calibrated artifacts must require full dependency coverage"
         );
     }
 
@@ -813,17 +884,18 @@ mod calibration_pipeline {
             use_returns_or_levels: PanelSpace::Levels,
             panel_frequency: PanelFrequency::Monthly,
             bucket_weighting: BucketWeighting::Equal,
-            correlation_repair: Default::default(),
-            ..CreditCalibrationConfig::default()
+            ..crate::credit::calibration::monthly_config()
         };
         let model = CreditCalibrator::new(config)
             .calibrate(CreditCalibrationInputs {
                 history_panel: HistoryPanel {
+                    observation_cut: "close".into(),
                     dates: dates.clone(),
                     spreads,
                 },
                 issuer_tags: IssuerTagPanel { tags },
                 generic_factor: GenericFactorSeries {
+                    observation_cut: "close".into(),
                     spec: GenericFactorSpec {
                         name: "CDX IG".into(),
                         series_id: "cdx.ig".into(),
@@ -857,7 +929,7 @@ mod calibration_pipeline {
         let config = CreditCalibrationConfig {
             vol_model: VolModelChoice::Ewma { lambda: 0.94 },
             use_returns_or_levels: PanelSpace::Levels,
-            ..CreditCalibrationConfig::default()
+            ..crate::credit::calibration::monthly_config()
         };
         assert!(
             crate::credit::calibration::validation::validate_calibration_config(&config).is_ok(),
@@ -1016,17 +1088,18 @@ mod calibration_pipeline {
             use_returns_or_levels: PanelSpace::Levels,
             panel_frequency: PanelFrequency::Monthly,
             bucket_weighting: BucketWeighting::Equal,
-            correlation_repair: Default::default(),
-            ..CreditCalibrationConfig::default()
+            ..crate::credit::calibration::monthly_config()
         };
         let model = CreditCalibrator::new(config)
             .calibrate(CreditCalibrationInputs {
                 history_panel: HistoryPanel {
+                    observation_cut: "close".into(),
                     dates: dates.clone(),
                     spreads,
                 },
                 issuer_tags: IssuerTagPanel { tags },
                 generic_factor: GenericFactorSeries {
+                    observation_cut: "close".into(),
                     spec: GenericFactorSpec {
                         name: "CDX IG".into(),
                         series_id: "cdx.ig".into(),
@@ -1104,14 +1177,18 @@ mod calibration_pipeline {
             use_returns_or_levels: PanelSpace::Returns,
             panel_frequency: PanelFrequency::Monthly,
             bucket_weighting: BucketWeighting::Equal,
-            correlation_repair: Default::default(),
-            ..CreditCalibrationConfig::default()
+            ..crate::credit::calibration::monthly_config()
         };
         let err = CreditCalibrator::new(config)
             .calibrate(CreditCalibrationInputs {
-                history_panel: HistoryPanel { dates, spreads },
+                history_panel: HistoryPanel {
+                    observation_cut: "close".into(),
+                    dates,
+                    spreads,
+                },
                 issuer_tags: IssuerTagPanel { tags },
                 generic_factor: GenericFactorSeries {
+                    observation_cut: "close".into(),
                     spec: GenericFactorSpec {
                         name: "CDX IG".into(),
                         series_id: "cdx.ig".into(),
@@ -1165,17 +1242,18 @@ mod calibration_pipeline {
             use_returns_or_levels: PanelSpace::Levels,
             panel_frequency: PanelFrequency::Monthly,
             bucket_weighting: BucketWeighting::Dts,
-            correlation_repair: Default::default(),
-            ..CreditCalibrationConfig::default()
+            ..crate::credit::calibration::monthly_config()
         };
         let model = CreditCalibrator::new(config)
             .calibrate(CreditCalibrationInputs {
                 history_panel: HistoryPanel {
+                    observation_cut: "close".into(),
                     dates: dates.clone(),
                     spreads,
                 },
                 issuer_tags: IssuerTagPanel { tags },
                 generic_factor: GenericFactorSeries {
+                    observation_cut: "close".into(),
                     spec: GenericFactorSpec {
                         name: "CDX IG".into(),
                         series_id: "cdx.ig".into(),
@@ -1192,8 +1270,8 @@ mod calibration_pipeline {
         assert_eq!(model.bucket_weighting, BucketWeighting::Dts);
         for row in &model.issuer_betas {
             assert!(
-                (row.spread_duration - 5.0).abs() < 1e-15,
-                "persisted duration must be 5y, got {}",
+                (row.spread_duration.expect("DTS duration") - 5.0).abs() < 1e-15,
+                "persisted duration must be 5y, got {:?}",
                 row.spread_duration
             );
         }
@@ -1249,17 +1327,18 @@ mod calibration_pipeline {
             use_returns_or_levels: PanelSpace::Returns,
             panel_frequency: PanelFrequency::Monthly,
             bucket_weighting: BucketWeighting::Dts,
-            correlation_repair: Default::default(),
-            ..CreditCalibrationConfig::default()
+            ..crate::credit::calibration::monthly_config()
         };
         let err = CreditCalibrator::new(config)
             .calibrate(CreditCalibrationInputs {
                 history_panel: HistoryPanel {
+                    observation_cut: "close".into(),
                     dates: dates.clone(),
                     spreads,
                 },
                 issuer_tags: IssuerTagPanel { tags },
                 generic_factor: GenericFactorSeries {
+                    observation_cut: "close".into(),
                     spec: GenericFactorSpec {
                         name: "CDX IG".into(),
                         series_id: "cdx.ig".into(),
@@ -1316,17 +1395,18 @@ mod calibration_pipeline {
             use_returns_or_levels: PanelSpace::Levels,
             panel_frequency: PanelFrequency::Monthly,
             bucket_weighting: BucketWeighting::Dts,
-            correlation_repair: Default::default(),
-            ..CreditCalibrationConfig::default()
+            ..crate::credit::calibration::monthly_config()
         };
         let model = CreditCalibrator::new(config)
             .calibrate(CreditCalibrationInputs {
                 history_panel: HistoryPanel {
+                    observation_cut: "close".into(),
                     dates: dates.clone(),
                     spreads,
                 },
                 issuer_tags: IssuerTagPanel { tags },
                 generic_factor: GenericFactorSeries {
+                    observation_cut: "close".into(),
                     spec: GenericFactorSpec {
                         name: "CDX IG".into(),
                         series_id: "cdx.ig".into(),
@@ -1370,17 +1450,15 @@ mod calibration_pipeline {
     }
 
     fn weekday_dates(n: usize) -> Vec<Date> {
-        use finstack_quant_core::dates::DateExt;
-        // 2024-01-01 is a Monday.
-        let mut dates = Vec::with_capacity(n);
-        let mut date = create_date(2024, Month::January, 1).unwrap();
-        while dates.len() < n {
-            if !date.is_weekend() {
-                dates.push(date);
-            }
-            date = date.next_day().unwrap();
-        }
-        dates
+        // Explicit January 2024 weekdays and the first Thursday of February.
+        // January 1 is an open session under the weekends-only convention.
+        let mut dates = [
+            1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 15, 16, 17, 18, 19, 22, 23, 24, 25, 26, 29, 30, 31,
+        ]
+        .map(|day| create_date(2024, Month::January, day).unwrap())
+        .to_vec();
+        dates.push(create_date(2024, Month::February, 1).unwrap());
+        dates[..n].to_vec()
     }
 
     fn calibrate_daily(dates: Vec<Date>) -> finstack_quant_core::Result<CreditFactorModel> {
@@ -1406,17 +1484,19 @@ mod calibration_pipeline {
             beta_shrinkage: BetaShrinkage::None,
             use_returns_or_levels: PanelSpace::Returns,
             panel_frequency: PanelFrequency::Daily,
+            daily_calendar: Some("weekends_only".into()),
             bucket_weighting: BucketWeighting::Equal,
-            correlation_repair: Default::default(),
-            ..CreditCalibrationConfig::default()
+            ..crate::credit::calibration::monthly_config()
         };
         CreditCalibrator::new(config).calibrate(CreditCalibrationInputs {
             history_panel: HistoryPanel {
+                observation_cut: "close".into(),
                 dates: dates.clone(),
                 spreads,
             },
             issuer_tags: IssuerTagPanel { tags },
             generic_factor: GenericFactorSeries {
+                observation_cut: "close".into(),
                 spec: GenericFactorSpec {
                     name: "CDX IG".into(),
                     series_id: "cdx.ig".into(),
@@ -1430,31 +1510,30 @@ mod calibration_pipeline {
         })
     }
 
-    /// A Daily panel is a business-day series: weekends are skipped and a
-    /// mid-week holiday gap within the 7-calendar-day tolerance is accepted.
+    /// FACTOR-011 requires evidence for a holiday. A short gap alone
+    /// cannot authorize skipping an open session.
     #[test]
-    fn daily_grid_accepts_business_days_with_holiday_gap() {
+    fn daily_grid_rejects_unexplained_single_session_gap() {
         let mut dates = weekday_dates(11);
-        // Simulate a market holiday: drop one mid-week observation
-        // (Wed 2024-01-10), leaving a Tue → Thu gap of 2 calendar days.
+        // Decimal-rational sample variance of the first ten changes of
+        // monthly_credit[1], treated here as daily inputs and scaled by 252,
+        // is 84329483344450796778156114627 / 5000000000000000000000000000.
+        // 1e-10 bp² covers cancellation during binary64 differencing.
+        let complete = calibrate_daily(dates.clone()).unwrap();
+        assert!(
+            (complete.config.covariance.variance_at(0).unwrap() - 16.86589666889016).abs() < 1e-10
+        );
+        // Drop Wednesday, January 10, retaining both Tuesday and Thursday.
         dates.remove(7);
-        calibrate_daily(dates).expect("business-day panel with a holiday gap calibrates");
+        let err = calibrate_daily(dates).expect_err("Wednesday is open on weekends_only");
+        assert!(err.to_string().contains("2024-01-10"), "{err}");
     }
 
     #[test]
     fn daily_grid_rejects_weekend_dates() {
-        use finstack_quant_core::dates::DateExt;
         let mut dates = weekday_dates(10);
-        // Replace the last weekday with the following Saturday.
-        let last = *dates.last().unwrap();
-        let saturday = (0..7)
-            .scan(last, |d, _| {
-                *d = d.next_day().unwrap();
-                Some(*d)
-            })
-            .find(|d| d.is_weekend())
-            .unwrap();
-        *dates.last_mut().unwrap() = saturday;
+        // Replace Friday January 12 with the following Saturday.
+        dates[9] = create_date(2024, Month::January, 13).unwrap();
         let err = calibrate_daily(dates).expect_err("weekend date must be rejected");
         let msg = err.to_string();
         assert!(
@@ -1464,10 +1543,10 @@ mod calibration_pipeline {
     }
 
     #[test]
-    fn daily_grid_rejects_gaps_beyond_holiday_tolerance() {
+    fn daily_grid_rejects_multiple_missing_sessions() {
         let mut dates = weekday_dates(24);
         // Remove two full weeks of observations mid-panel: the surviving
-        // neighbors are 15+ calendar days apart, far beyond the tolerance.
+        // neighbors are 15+ calendar days apart.
         dates.drain(6..16);
         let err = calibrate_daily(dates).expect_err("a two-week gap must be rejected");
         let msg = err.to_string();

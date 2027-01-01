@@ -1,6 +1,7 @@
 //! Typed authoring for factor definitions and their native market mappings.
 
 use crate::bindings::core::currency::extract_currency;
+use crate::bindings::dataframe_utils::real;
 use crate::bindings::json_bridge::py_to_serde;
 use crate::bindings::macros::{py_getters, serde_getters, wire_methods};
 use crate::bindings::pydoc::pydoc;
@@ -36,13 +37,20 @@ impl PyMarketMapping {
 
     #[doc = pydoc!("finstack_quant.models.factor._definitions", "MarketMapping.curve_bucketed")]
     #[staticmethod]
-    fn curve_bucketed(curve_id: &str, tenor_weights: Vec<(f64, f64)>) -> Self {
-        Self {
+    fn curve_bucketed(
+        curve_id: &str,
+        tenor_weights: Vec<(Bound<'_, PyAny>, Bound<'_, PyAny>)>,
+    ) -> PyResult<Self> {
+        let tenor_weights = tenor_weights
+            .iter()
+            .map(|(tenor, weight)| Ok((real(tenor)?, real(weight)?)))
+            .collect::<PyResult<_>>()?;
+        Ok(Self {
             inner: MarketMapping::CurveBucketed {
                 curve_id: CurveId::new(curve_id),
                 tenor_weights,
             },
-        }
+        })
     }
 
     #[doc = pydoc!("finstack_quant.models.factor._definitions", "MarketMapping.equity_spot")]
@@ -65,13 +73,28 @@ impl PyMarketMapping {
 
     #[doc = pydoc!("finstack_quant.models.factor._definitions", "MarketMapping.vol_shift")]
     #[staticmethod]
-    fn vol_shift(vol_surface_ids: Vec<String>, units: &Bound<'_, PyAny>) -> PyResult<Self> {
-        Ok(Self {
-            inner: MarketMapping::VolShift {
-                vol_surface_ids,
-                units: py_to_serde(units.py(), units, "units")?,
+    fn vol_shift(vol_surface_ids: Vec<String>) -> Self {
+        Self {
+            inner: MarketMapping::VolShift { vol_surface_ids },
+        }
+    }
+
+    #[doc = pydoc!("finstack_quant.models.factor._definitions", "MarketMapping.credit_spread")]
+    #[staticmethod]
+    fn credit_spread(curve_ids: Vec<String>) -> Self {
+        Self {
+            inner: MarketMapping::CreditSpread {
+                curve_ids: curve_ids.into_iter().map(CurveId::new).collect(),
             },
-        })
+        }
+    }
+
+    #[doc = pydoc!("finstack_quant.models.factor._definitions", "MarketMapping.assignment_credit")]
+    #[staticmethod]
+    fn assignment_credit() -> Self {
+        Self {
+            inner: MarketMapping::AssignmentCredit,
+        }
     }
 }
 
@@ -89,6 +112,8 @@ py_getters!(PyMarketMapping("MarketMapping", module = "finstack_quant.models.fac
         MarketMapping::EquitySpot { .. } => "equity_spot",
         MarketMapping::FxRate { .. } => "fx_rate",
         MarketMapping::VolShift { .. } => "vol_shift",
+        MarketMapping::CreditSpread { .. } => "credit_spread",
+        MarketMapping::AssignmentCredit => "assignment_credit",
     };
 });
 
@@ -116,14 +141,16 @@ impl PyFactorDefinition {
         market_mapping: &PyMarketMapping,
         description: Option<String>,
     ) -> PyResult<Self> {
-        Ok(Self {
-            inner: FactorDefinition {
-                id: FactorId::new(id),
-                factor_type: py_to_serde(factor_type.py(), factor_type, "factor_type")?,
-                market_mapping: market_mapping.inner.clone(),
-                description,
-            },
-        })
+        let inner = FactorDefinition {
+            id: FactorId::new(id),
+            factor_type: py_to_serde(factor_type.py(), factor_type, "factor_type")?,
+            market_mapping: market_mapping.inner.clone(),
+            description,
+        };
+        inner
+            .validate_mapping()
+            .map_err(crate::errors::core_to_py)?;
+        Ok(Self { inner })
     }
 }
 

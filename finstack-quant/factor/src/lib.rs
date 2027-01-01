@@ -40,7 +40,7 @@
 //! # Conventions
 //!
 //! - Factor identifiers (`FactorId`) are string-backed and case-sensitive.
-//! - Covariance entries are annualized (co)variances in each factor's canonical
+//! - Covariance entries cover the declared horizon in each factor's canonical
 //!   bump unit (bp for rates/credit, % for equity/commodity/FX, vol points for
 //!   volatility). See [`FactorCovarianceMatrix`] for the units contract.
 //! - Credit callers pass decimal spreads; internals, histories, and `Σ` are
@@ -74,6 +74,8 @@
 )]
 #![doc(test(attr(allow(clippy::expect_used))))]
 
+/// Risk coordinates and reporting basis.
+mod basis;
 /// Factor-model run configuration, risk measures, and bump sizing.
 mod config;
 /// Factor covariance matrix storage and validation.
@@ -93,15 +95,17 @@ pub mod schema;
 /// Positions × factors sensitivity matrix storage.
 mod sensitivity_matrix;
 
+pub use basis::{FactorBasis, FactorCoordinate};
 pub use config::{BumpSizeConfig, FactorModelConfig, RiskMeasure, UnmatchedPolicy};
-pub use covariance::FactorCovarianceMatrix;
+pub use covariance::{FactorCovarianceMatrix, FactorCovarianceOrigin};
 pub use credit::factor_id::{CREDIT_GENERIC_FACTOR_ID, bucket_factor_id, parse_bucket_factor_id};
 pub use envelope::{FactorModelConfigEnvelope, FactorModelConfigSchema};
 pub use matching::config::{HierarchicalConfig, MatchingConfig};
 pub use matching::credit::{CreditHierarchicalConfig, ISSUER_ID_META_KEY};
 pub use matching::filter::{AttributeFilter, DependencyFilter};
 pub use matching::matchers::{
-    FactorMatchEntry, FactorMatchError, FactorMatcher, FactorNode, MappingRule,
+    FactorMatch, FactorMatchEntry, FactorMatchError, FactorMatcher, FactorNode, MappingRule,
+    MatchEvidence, MatchSelection,
 };
 pub use primitives::definition::{FactorDefinition, MarketMapping};
 pub use primitives::dependency::{CurveType, DependencyType, MarketDependency};

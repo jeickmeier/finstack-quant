@@ -1630,6 +1630,8 @@ class TestPortfolioRiskInputBenchmarks:
 
     def test_parametric_report_256x256(self, benchmark) -> None:
         request = {
+            "horizon_years": 1.0,
+            "units": "USD",
             "position_ids": _RISK_POSITION_IDS,
             "confidence": 0.95,
             "source": {"kind": "parametric", "weights": _RISK_WEIGHTS, "covariance": _RISK_COVARIANCE_LIST},
@@ -1638,6 +1640,8 @@ class TestPortfolioRiskInputBenchmarks:
 
     def test_historical_report_200x1000(self, benchmark) -> None:
         request = {
+            "horizon_years": 1.0,
+            "units": "USD",
             "position_ids": _HISTORICAL_POSITION_IDS,
             "confidence": 0.95,
             "source": {"kind": "historical", "pnls": _HISTORICAL_PNLS_LIST},

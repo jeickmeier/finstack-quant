@@ -96,6 +96,7 @@ export const portfolio = {
   creditAllocation: wasm.creditAllocation,
   creditPolicies: wasm.creditPolicies,
   buildCreditVolReport: wasm.buildCreditVolReport,
+  validateCreditVolReport: wasm.validateCreditVolReport,
   // Raw export is prefixed: `primitiveExposures` is also the composite
   // namespace name (valuations.composite), so the raw names must differ.
   primitiveExposures: wasm.portfolioPrimitiveExposures,

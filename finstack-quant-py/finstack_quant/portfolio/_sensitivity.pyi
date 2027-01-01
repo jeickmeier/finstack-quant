@@ -13,7 +13,7 @@ from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.portfolio._container import Portfolio
 from finstack_quant.reporting.accessors import FactorPnlProfilePlots
-from finstack_quant._wire.factor import BumpSizeConfig
+from finstack_quant._wire.factor import BumpSizeConfig, FactorCoordinate
 
 # Factor Sensitivity
 
@@ -31,7 +31,7 @@ class FactorPnlProfile(_FactoryOnly):
     >>> from finstack_quant.portfolio import FactorPnlProfile
     >>> profile = FactorPnlProfile.from_json(
     ...     '{"base_currency":"USD","factor_id":"USD_10Y","position_ids":["P1"],"shifts":[-1.0,0.0,1.0],'
-    ...     '"bump_size":25.0,"bump_units":"rate_bp","position_pnls":[[-1.0],[0.0],[1.0]]}'
+    ...     '"bump_size":25.0,"bump_units":"rate_bp","coordinate":"rates_bp","position_pnls":[[-1.0],[0.0],[1.0]]}'
     ... )
     >>> profile.to_pandas()["P1"].tolist()
     [-1.0, 0.0, 1.0]
@@ -194,6 +194,21 @@ class FactorPnlProfile(_FactoryOnly):
         ...
 
     @property
+    def coordinate(self) -> FactorCoordinate:
+        """Describe the economic move represented by one bump unit.
+
+        Returns
+        -------
+        FactorCoordinate
+            Distinguishes relative spot changes in percent from additive volatility points and names the basis-point curve family.
+
+        Notes
+        -----
+        Reading this stored field does not raise.
+        """
+        ...
+
+    @property
     def bump_units(self) -> Literal["rate_bp", "percent", "fraction", "factor"]:
         """
         Units of :attr:`bump_size` and of every market move.
@@ -348,18 +363,19 @@ def compute_factor_sensitivities(
     factors : list | pandas.DataFrame
         ``FactorDefinition`` array as a list of typed definitions or dicts, or
         a records ``DataFrame``. Every factor must map to market data; credit
-        hierarchy factors (``Credit`` with an empty ``curve_ids`` list) are
+        hierarchy factors (``assignment_credit``) are
         rejected, use :meth:`FactorModel.compute_sensitivities` for them.
     market : MarketContext
         Market to bump, including the FX needed for cross-currency positions.
     as_of : datetime.date | str
         Valuation date for pricing and spot FX.
     bump_config : BumpSizeConfig | None, optional
-        ``BumpSizeConfig`` as a dict. Defaults to one basis point for rates
-        and credit, 1% relative for equities, commodities and FX, and one
-        absolute volatility point. A hazard curve named by
-        a credit factor is re-solved from its shocked par spreads, so it needs
-        a calibration recipe.
+        ``BumpSizeConfig`` as a dict. Specify each active bump in basis points for rates
+        and credit, relative percent for equities, commodities and FX, or
+        additive points for volatility. Credit ``curve_parallel`` and
+        ``curve_bucketed`` shift native hazard rates (``hazard_bp``).
+        ``credit_spread`` shocks CDS par spreads (``credit_bp``) and
+        recalibrates the hazard curve from its stored recipe.
 
     Returns
     -------
@@ -372,7 +388,7 @@ def compute_factor_sensitivities(
         If ``portfolio`` or ``market`` is not its typed class.
     PortfolioError
         A ``ValueError`` subclass raised if a factor is a credit hierarchy
-        factor, a mapped hazard curve has no calibration recipe (a curve built
+        factor, a ``credit_spread`` target has no calibration recipe (a curve built
         from hazard knots has no par spreads to shock), or bump/PV validation
         fails.
     ValueError
@@ -422,9 +438,10 @@ def compute_pnl_profiles(
     as_of : datetime.date | str
         Valuation date for pricing and spot FX.
     bump_config : BumpSizeConfig | None, optional
-        ``BumpSizeConfig`` as a dict. ``equity_pct`` also sizes commodity
+        ``BumpSizeConfig`` with explicit positive magnitudes per active factor. ``equity_pct`` also sizes commodity
         price moves (``5`` moves ``80`` to ``84``). A volatility point
-        adds ``0.01`` to decimal volatility.
+        adds ``0.01`` to decimal volatility. Use the returned ``coordinate``
+        to distinguish ``hazard_bp`` from the CDS quote unit ``credit_bp``.
     n_points : int, optional
         Odd number of scenario grid points in ``3..=1001``; ``None`` selects 5
         (shifts ``[-2, -1, 0, 1, 2]``).
@@ -440,7 +457,7 @@ def compute_pnl_profiles(
         If ``portfolio`` or ``market`` is not its typed class.
     PortfolioError
         A ``ValueError`` subclass raised if a factor is a credit hierarchy
-        factor; a mapped hazard curve has no calibration recipe; ``n_points``
+        factor; a ``credit_spread`` target has no calibration recipe; ``n_points``
         is less than ``3``, greater than ``1001``, or even; the grid's largest
         move reaches 100% of an equity spot or FX rate (``n_points // 2`` times
         the bump); or bump/PV validation fails.

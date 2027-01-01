@@ -1,5 +1,5 @@
 // Generated from the finstack-quant crates' shared JSON schemas by scripts/generate-contract-types.mjs. Do not edit.
-import type { Autocallable, BalanceSheetArticulation, BarrierOption, BasisSwap, Basket, BermudanSwaption, BondFuture, BootstrapParams, BoundsParams, CalibrationOutcome, CallableRangeAccrual, CapFloor, CashReconciliation, CdsIndex, CdsOption, CdsTranche, CirParams, CliquetOption, CmsOption, CmsSpreadOption, CmsSwap, CommodityAsianOption, CommodityForward, CommodityFuture, CommodityFutureOption, CommoditySpotOption, CommoditySpreadOption, CommoditySwap, CommoditySwaption, CompositeInstrument, ConvertibleBond, CreditDefaultSwap, DealFees, DelinquencyModel, Deposit, DiscountedCashFlow, DollarRoll, Equity, EquityFuture, EquityFutureOption, EquityOption, EquityTotalReturnFuture, EquityTotalReturnSwap, Expr, FiIndexTotalReturnSwap, ForwardRateAgreement, FundingPeriod, FxBarrierOption, FxDigitalOption, FxForward, FxFuture, FxFutureOption, FxOption, FxSpot, FxSwap, FxTouchOption, FxVarianceSwap, InflationCapFloor, InflationLinkedBond, InflationSeries, InflationSwap, InterestRateFuture, InterestRateFutureOption, InterestRateSwap, LeveredRealEstateEquity, LookbackOption, MissingValueCheck, MonthlyControls, Ndf, NonFiniteCheck, ObservedCouponFixing, PendingNoteCoupon, PriceTrigger, PrivateMarketsFund, QuantoOption, RangeAccrual, RealEstateAsset, ReinvestmentCriteria, RepLine, Repo, RetainedEarningsReconciliation, SabrParameterData, SignConventionCheck, Snowball, StructuredCredit, StructuredCreditTranche, Swaption, Tarn, TaylorAttributionConfig, TermOutSpec, TrancheClaim, TrancheSlice, VarianceSwap, VolatilityIndexFuture, VolatilityIndexFutureOption, XccySwap, YoYInflationSwap } from './part-1.js';
+import type { Autocallable, BalanceSheetArticulation, BarrierOption, BasisSwap, Basket, BermudanSwaption, BondFuture, BootstrapParams, BoundsParams, CalibrationOutcome, CallableRangeAccrual, CapFloor, CashReconciliation, CdsIndex, CdsOption, CdsTranche, CirParams, CliquetOption, CmsOption, CmsSpreadOption, CmsSwap, CommodityAsianOption, CommodityForward, CommodityFuture, CommodityFutureOption, CommoditySpotOption, CommoditySpreadOption, CommoditySwap, CommoditySwaption, CompositeInstrument, ConvertibleBond, CreditDefaultSwap, DealFees, DelinquencyModel, Deposit, DiscountedCashFlow, DollarRoll, Equity, EquityFuture, EquityFutureOption, EquityOption, EquityTotalReturnFuture, EquityTotalReturnSwap, Expr, FiIndexTotalReturnSwap, ForwardRateAgreement, FundingPeriod, FxBarrierOption, FxDigitalOption, FxForward, FxFuture, FxFutureOption, FxOption, FxSpot, FxSwap, FxTouchOption, FxVarianceSwap, InflationCapFloor, InflationLinkedBond, InflationSeries, InflationSwap, InterestRateFuture, InterestRateFutureOption, InterestRateSwap, LeveredRealEstateEquity, LookbackOption, MissingValueCheck, MonthlyControls, Ndf, NonFiniteCheck, ObservedCouponFixing, PendingNoteCoupon, PriceTrigger, PrivateMarketsFund, QuantoOption, RangeAccrual, RealEstateAsset, ReinvestmentAssumptions, ReinvestmentCriteria, RepLine, Repo, RetainedEarningsReconciliation, SabrParameterData, SignConventionCheck, Snowball, StructuredCredit, StructuredCreditTranche, Swaption, Tarn, TaylorAttributionConfig, TermOutSpec, TrancheClaim, TrancheSlice, VarianceSwap, VolatilityIndexFuture, VolatilityIndexFutureOption, XccySwap, YoYInflationSwap } from './part-1.js';
 import type { CompositeValuationDetails, CreditCalibrationConfig, CreditCalibrationInputs, CreditDerivativeValuationDetails, CreditHierarchicalConfig, CreditMemberState, CurvePctParams, DiscountCurveTransform, DistributionParams, FadeToTargetParams, FiscalConfig, ForwardCurveTransform, ForwardVarianceCurve, FxDeltaVolSurface, FxValuationDetails, GbmParams, GrowthPctParams, HazardCalibrationRecipe, HazardConditionSource, HierarchicalConfig, HullWhite1FParams, HurstExponent, LocalVolSurface, MappingRule, MeanRevertingParams, MonteCarloValuationDetails, OverrideParams, PiecewiseLinearAdjustment, RateCalibrationExecution, RateCalibrationRecipe, RevolvingCreditValuationDetails, SeasonalParams, ShortRateQuotes, SobolProfile, StochasticPricingResult, TimeSeriesParams, VolCube } from './part-2.js';
 
 /**
@@ -6603,15 +6603,16 @@ export type IssuerBetaPolicy =
   | {
       dynamic: {
         /**
-         * Minimum number of monthly return observations needed to attempt OLS.
-         *
-         * Default is 24 months.
+         * Minimum observations in the elected panel space for automatic issuer fitting.
+         * Counts levels or consecutive changes at the chosen frequency. Each fitted
+         * coefficient also requires at least three identifiable paired observations.
          */
         min_history: number;
         /**
          * Per-issuer overrides that can force or suppress per-issuer regression.
          *
-         * Keys without an entry default to [`IssuerBetaOverride::Auto`].
+         * Keys must identify observed panel issuers. Other observed issuers
+         * use [`IssuerBetaOverride::Auto`].
          */
         overrides: {
           [k: string]: IssuerBetaOverride;
@@ -6632,7 +6633,7 @@ export type IssuerBetaOverride = "auto" | "force_issuer_beta" | "force_bucket_on
 /**
  * Whether the calibrator works in price-difference (return) or raw-level space.
  *
- * `Returns` (the default) matches the spec's reference math: `r_i(t) =
+ * `Returns` matches the spec's reference math: `r_i(t) =
  * S_i(t) - S_i(t-1)` and the generic factor is differenced the same way.
  */
 export type PanelSpace = "returns" | "levels";
@@ -6659,6 +6660,30 @@ export type CreditCompositionState =
       mode: "named";
     };
 /**
+ * Unit of one change on an ordered factor axis.
+ */
+export type FactorCoordinate =
+  | "rates_bp"
+  | "credit_bp"
+  | "hazard_bp"
+  | "inflation_bp"
+  | "equity_pct"
+  | "commodity_pct"
+  | "fx_pct"
+  | "vol_points"
+  | {
+      custom: {
+        /**
+         * Exact nonblank risk-family name.
+         */
+        name: string;
+        /**
+         * Basis points, percentage points, or decimal fraction.
+         */
+        units: BumpUnits;
+      };
+    };
+/**
  * Broad classification of a risk factor.
  */
 export type FactorType =
@@ -6670,18 +6695,40 @@ export type FactorType =
   | "commodity"
   | "inflation"
   | {
-      custom: string;
+      custom: {
+        /**
+         * Nonblank user-defined risk family.
+         */
+        name: string;
+        /**
+         * Declared additive curve coordinate, independent of rate-factor settings.
+         */
+        units: BumpUnits;
+      };
     };
 /**
  * How a factor movement translates to market-data perturbations.
  */
 export type MarketMapping =
+  | "assignment_credit"
+  | {
+      credit_spread: {
+        /**
+         * Exact hazard-curve IDs with qualified CDS quote replay inputs.
+         *
+         * @minItems 1
+         */
+        curve_ids: [string, ...string[]];
+      };
+    }
   | {
       curve_parallel: {
         /**
          * Curves bumped by the factor.
+         *
+         * @minItems 1
          */
-        curve_ids: Id[];
+        curve_ids: [string, ...string[]];
         /**
          * Rate and credit factors use additive basis points. Commodity price
          * curves use relative percent (`5` moves a price of `80` to `84`).
@@ -6694,23 +6741,27 @@ export type MarketMapping =
         /**
          * Curve receiving the bucketed bump.
          */
-        curve_id: Id;
+        curve_id: string;
         /**
          * `(tenor_years, weight)` pairs describing the bucketed shift.
          *
-         * Weights are typically chosen to sum to `1.0` across the buckets used
-         * by the factor so that the factor move preserves the intended overall
-         * shock size while localizing it along the tenor axis.
+         * Supply strictly increasing finite source coordinates and finite
+         * signed weights, with at least one nonzero weight. The engine
+         * preserves the supplied weights, including any net slope exposure.
+         *
+         * @minItems 1
          */
-        tenor_weights: [number, number][];
+        tenor_weights: [[number, number], ...[number, number][]];
       };
     }
   | {
       equity_spot: {
         /**
          * Tickers moved by the factor.
+         *
+         * @minItems 1
          */
-        tickers: string[];
+        tickers: [string, ...string[]];
       };
     }
   | {
@@ -6727,14 +6778,11 @@ export type MarketMapping =
   | {
       vol_shift: {
         /**
-         * Volatility factors use `Percent` as absolute percentage points
-         * (`1` shifts decimal volatility from `0.20` to `0.21`).
-         */
-        units: BumpUnits;
-        /**
          * Volatility surfaces moved by the factor.
+         *
+         * @minItems 1
          */
-        vol_surface_ids: string[];
+        vol_surface_ids: [string, ...string[]];
       };
     };
 /**
@@ -6768,7 +6816,7 @@ export type NonNegativeF64Wire = number;
 /**
  * Resolved regression mode stored in the calibrated artifact.
  *
- * A `BucketOnly` issuer's betas are all 1.0 and carry no fit statistics.
+ * A `BucketOnly` issuer uses unit loadings on active factors and has no fit statistics.
  */
 export type IssuerBetaMode = "issuer_beta" | "bucket_only";
 /**
@@ -6815,7 +6863,7 @@ export type CreditModelSource =
   | {
       calibrated_v1: {
         /**
-         * Canonical digest of the actual observed dates and sampling frequency.
+         * Canonical digest of the frequency, calendar, observation cut and exact session grid.
          */
         calendar_id: string;
         /**
@@ -6835,8 +6883,8 @@ export type CreditModelSource =
 /**
  * Volatility model for a systematic factor or an issuer's idiosyncratic adder.
  *
- * The `Sample` variant stores a single variance estimate; `Ewma` additionally
- * persists the smoothing parameter used at calibration time.
+ * Both variants hold annual variance in bp². The source settings record
+ * the smoothing parameter of a calibrated EWMA estimate.
  */
 export type VolModel =
   | {
@@ -7617,6 +7665,22 @@ export type NonFiniteF64Wire = number | NonFiniteSentinel;
  * Sentinel string the [`non_finite_f64`] adapter writes for a non-finite `f64`.
  */
 export type NonFiniteSentinel = "inf" | "-inf" | "nan";
+/**
+ * Raw variance, allocation or derivative. Use a binary exponent only when
+ * storing the amount directly in binary64 would overflow or lose precision.
+ */
+export type VarianceAmount =
+  | number
+  | {
+      /**
+       * Base-two exponent for the amount.
+       */
+      exponent: number;
+      /**
+       * Signed fraction of absolute magnitude in [0.5, 1).
+       */
+      significand: number;
+    };
 /**
  * Path of a fade to target.
  */
@@ -13903,48 +13967,4 @@ export interface ReinvestmentPeriod {
    * Whether reinvestment is currently active.
    */
   is_active: boolean;
-}
-/**
- * Terms of the collateral bought with reinvested principal.
- *
- * Each purchase creates a bullet first-lien row maturing `maturity_months`
- * after the purchase date, accruing ACT/360 at `forward_curve_id` plus `spread_bp`
- * (or at `spread_bp` as a fixed coupon when no index is given), bought at
- * `price_pct` percent of par. A discount price builds par.
- */
-export interface ReinvestmentAssumptions {
-  /**
-   * Minimum all-in annual coupon in basis points (a floor on the resolved
-   * index plus spread, 100 = 1%), if any.
-   */
-  all_in_floor_bp?: number | null;
-  /**
-   * Accrual day-count convention of replacement collateral rows (Record 10
-   * item 2). Defaults to `DayCount::Act360` when omitted on the wire.
-   */
-  day_count?: DayCount;
-  /**
-   * Floating-rate index id (a forward curve in the market context), or
-   * `None` for a fixed coupon.
-   */
-  forward_curve_id?: string | null;
-  /**
-   * Months from the purchase date to the bullet maturity.
-   */
-  maturity_months: number;
-  /**
-   * Purchase price as percent of par (`99.0` buys `100/99` of par per unit
-   * of cash); must not exceed `ReinvestmentCriteria::max_price_pct`.
-   */
-  price_pct: number;
-  /**
-   * Business-day fixing lag of the purchased rows (see
-   * `PoolAsset::reset_lag_days`); required when `forward_curve_id` is set.
-   */
-  reset_lag_days?: number | null;
-  /**
-   * Spread over the index in basis points (the whole coupon in basis
-   * points when `forward_curve_id` is `None`).
-   */
-  spread_bp: number;
 }

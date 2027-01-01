@@ -20,6 +20,9 @@ use crate::credit::hierarchy::{GenericFactorSpec, IssuerTags};
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HistoryPanel {
+    /// Nonblank source cut identifier shared by all aligned series (for example, "16:00 America/New_York").
+    #[schemars(regex(pattern = r"\S"))]
+    pub observation_cut: String,
     /// Observation dates (sorted ascending).
     #[schemars(with = "Vec<finstack_quant_core::wire::DateWire>")]
     #[serde(deserialize_with = "finstack_quant_core::wire::DateWire::deserialize_dates")]
@@ -43,6 +46,9 @@ pub struct IssuerTagPanel {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GenericFactorSeries {
+    /// Nonblank source cut identifier shared by all aligned series (for example, "16:00 America/New_York").
+    #[schemars(regex(pattern = r"\S"))]
+    pub observation_cut: String,
     /// Reference (name + series_id) embedded into the artifact.
     pub spec: GenericFactorSpec,
     /// Generic factor values aligned with [`HistoryPanel::dates`].
@@ -60,6 +66,7 @@ impl GenericFactorSeries {
     /// * `panel_dates` - Unique spread observation dates in panel order.
     /// * `observations` - Generic observations in any order, one decimal spread
     ///   per calendar date (`0.01` represents 100 bp).
+    /// * `observation_cut` - Source cut of these observations. Calibration requires an exact match to the issuer panel.
     ///
     /// # Errors
     ///
@@ -68,6 +75,7 @@ impl GenericFactorSeries {
         spec: GenericFactorSpec,
         panel_dates: &[Date],
         observations: impl IntoIterator<Item = (Date, f64)>,
+        observation_cut: String,
     ) -> finstack_quant_core::Result<Self> {
         use finstack_quant_core::Error;
         let mut by_date = BTreeMap::new();
@@ -87,7 +95,11 @@ impl GenericFactorSeries {
                 "extra generic date {date} outside spread panel"
             )));
         }
-        Ok(Self { spec, values })
+        Ok(Self {
+            spec,
+            values,
+            observation_cut,
+        })
     }
 }
 
@@ -105,7 +117,7 @@ pub struct CreditCalibrationInputs {
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
     #[serde(deserialize_with = "finstack_quant_core::wire::DateWire::deserialize_date")]
     pub as_of: Date,
-    /// Issuer spreads at `as_of` in decimal units (level space).
+    /// Decimal spread levels at `as_of`, exactly equal to each issuer’s final panel observation.
     pub as_of_spreads: BTreeMap<IssuerId, f64>,
     /// Optional annualized idiosyncratic volatility overrides, in decimal
     /// spread per square-root year (`0.001` means 10 bp per square-root year).
@@ -120,8 +132,8 @@ pub struct CreditCalibrationInputs {
     /// Required when
     /// [`CreditCalibrationConfig::bucket_weighting`][super::config::CreditCalibrationConfig::bucket_weighting]
     /// is [`BucketWeighting::Dts`][super::config::BucketWeighting::Dts].
-    /// The historical peel weights each date by contemporaneous DTS
-    /// (`SD × panel spread_bp` at that date); the anchor uses as-of DTS.
+    /// A spread change uses its opening DTS. A level, including the anchor,
+    /// uses DTS on that observation date.
     /// Persisted on each
     /// [`IssuerBetaRow`][crate::credit::hierarchy::IssuerBetaRow] so
     /// decompose can rebuild DTS from the current spread. The duration is a
@@ -181,10 +193,12 @@ impl CreditCalibrationInputs {
     ///     Date::from_calendar_date(2024, Month::February, 29)?,
     /// ];
     /// let panel = HistoryPanel {
+    ///     observation_cut: "close".into(),
     ///     dates: dates.clone(),
     ///     spreads: BTreeMap::from([(IssuerId::new("A"), vec![Some(0.010), Some(0.012)])]),
     /// };
     /// let generic = GenericFactorSeries {
+    ///     observation_cut: "close".into(),
     ///     spec: GenericFactorSpec { name: "CDX IG 5Y".into(), series_id: "cdx.ig.5y".into() },
     ///     values: vec![0.006, 0.007],
     /// };

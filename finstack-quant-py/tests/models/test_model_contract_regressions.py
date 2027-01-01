@@ -152,11 +152,23 @@ def test_risk_budget_rejects_non_finite_risk_inputs(invalid: float) -> None:
         evaluate_risk_budget(["A"], [1.0], [1.0], invalid, 1.2)
     with pytest.raises(ValueError, match="utilization_threshold"):
         evaluate_risk_budget(["A"], [1.0], [1.0], 1.0, invalid)
+    with pytest.raises(ValueError, match="component VaR"):
+        evaluate_risk_budget(["A"], [invalid], [1.0], -1.0, 1.2)
+    with pytest.raises(ValueError, match="portfolio_var"):
+        evaluate_risk_budget(["A"], [-1.0], [1.0], invalid, 1.2)
+    with pytest.raises(ValueError, match="utilization_threshold"):
+        evaluate_risk_budget(["A"], [-1.0], [1.0], -1.0, invalid)
 
 
 def test_risk_budget_rejects_negative_targets_even_if_they_sum_to_one() -> None:
     with pytest.raises(ValueError, match="risk budget target"):
         evaluate_risk_budget(["A", "B"], [1.0, 1.0], [-0.5, 1.5], 2.0, 1.2)
+    with pytest.raises(ValueError, match="risk budget target"):
+        evaluate_risk_budget(["A", "B"], [-1.0, -1.0], [-0.5, 1.5], -2.0, 1.2)
+    # Equal shares of the two-unit loss give each position its unit target.
+    control = evaluate_risk_budget(["A", "B"], [-1.0, -1.0], [0.5, 0.5], -2.0, 1.2)
+    assert control.total_overbudget == 0.0
+    assert [row.utilization for row in control.positions] == [1.0, 1.0]
 
 
 def test_rfl_tail_dependence_is_a_probability_with_exact_endpoints() -> None:

@@ -6,7 +6,7 @@ from typing import Any
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
-from finstack_quant._wire.portfolio import MarketDependency
+from finstack_quant._wire.portfolio import MarketDependency, MatchEvidence
 from finstack_quant.core.table import ArrowTable
 
 class PositionAssignment(_FactoryOnly):
@@ -19,7 +19,7 @@ class PositionAssignment(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.portfolio import PositionAssignment
-    >>> assignment = PositionAssignment.from_json('{"position_id":"P1","mappings":[]}')
+    >>> assignment = PositionAssignment.from_json('{"position_id":"P1","mappings":[],"evidence":[]}')
     >>> (assignment.position_id, assignment.n_mappings)
     ('P1', 0)
     """
@@ -43,12 +43,13 @@ class PositionAssignment(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the payload is malformed or cannot be deserialized into the documented portfolio type.
+            If the position identifier is blank, the payload is malformed or a
+            mapping lacks matching evidence.
 
         Examples
         --------
         >>> from finstack_quant.portfolio import PositionAssignment
-        >>> PositionAssignment.from_json('{"position_id":"P1","mappings":[]}').factor_ids
+        >>> PositionAssignment.from_json('{"position_id":"P1","mappings":[],"evidence":[]}').factor_ids
         []
         """
         ...
@@ -97,6 +98,21 @@ class PositionAssignment(_FactoryOnly):
         Notes
         -----
         This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def evidence(self) -> list[tuple[MarketDependency, MatchEvidence]]:
+        """Return the decision behind each matched dependency.
+
+        Returns
+        -------
+        list[tuple[MarketDependency, MatchEvidence]]
+            Ordered dependency and selection evidence pairs, including authored rule or node identity.
+
+        Notes
+        -----
+        Reading this stored field does not raise.
         """
         ...
 
@@ -269,7 +285,9 @@ class FactorAssignmentReport(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.portfolio import FactorAssignmentReport
-    >>> report = FactorAssignmentReport.from_json('{"assignments":[{"position_id":"P1","mappings":[]}],"unmatched":[]}')
+    >>> report = FactorAssignmentReport.from_json(
+    ...     '{"assignments":[{"position_id":"P1","mappings":[],"evidence":[]}],"unmatched":[]}'
+    ... )
     >>> len(report.assignments)
     1
     """
@@ -293,13 +311,14 @@ class FactorAssignmentReport(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the payload is malformed or cannot be deserialized into the documented portfolio type.
+            If the payload is malformed, a position repeats, unmatched dependencies
+            refer to a missing assignment row, or mapping evidence is inconsistent.
 
         Examples
         --------
         >>> from finstack_quant.portfolio import FactorAssignmentReport
         >>> report = FactorAssignmentReport.from_json(
-        ...     '{"assignments":[{"position_id":"P1","mappings":[]}],"unmatched":[]}'
+        ...     '{"assignments":[{"position_id":"P1","mappings":[],"evidence":[]}],"unmatched":[]}'
         ... )
         >>> report.unmatched
         []

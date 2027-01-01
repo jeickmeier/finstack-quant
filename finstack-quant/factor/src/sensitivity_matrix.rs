@@ -3,16 +3,18 @@
 //! [`SensitivityMatrix`] is the canonical row-major dense layout used by the
 //! delta-based and full-repricing factor sensitivity engines.
 
-use crate::FactorId;
-use finstack_quant_core::Error;
+use crate::{FactorCoordinate, FactorId};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+use finstack_quant_core::{Error, FxHashSet, InputError};
 use serde::ser::SerializeStruct;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// Positions x factors sensitivity matrix stored in row-major order.
 ///
-/// Serializes as `{position_ids, factor_ids, data}`, where `data` contains one
+/// Serializes as `{position_ids, factor_ids, data}` for untagged rows. A
+/// monetary matrix also carries its ISO `base_currency`. Engine-produced
+/// matrices preserve each factor's `sensitivity_units`. `data` contains one
 /// nested row per position and one finite entry per factor. Deserialization
 /// validates the complete shape through [`SensitivityMatrix::from_rows`] before
 /// flattening rows into engine storage. Host bindings exchange the
@@ -24,6 +26,8 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 /// - The storage holds exactly `n_positions() * n_factors()` values.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SensitivityMatrix {
+    base_currency: Option<Currency>,
+    sensitivity_units: Option<Vec<FactorCoordinate>>,
     position_ids: Vec<String>,
     factor_ids: Vec<FactorId>,
     data: Vec<f64>,
@@ -32,9 +36,20 @@ pub struct SensitivityMatrix {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SensitivityMatrixWire {
+    #[serde(default, deserialize_with = "read_tag")]
+    base_currency: Option<Currency>,
+    #[serde(default, deserialize_with = "read_tag")]
+    sensitivity_units: Option<Vec<FactorCoordinate>>,
     position_ids: Vec<String>,
     factor_ids: Vec<FactorId>,
     data: Vec<Vec<f64>>,
+}
+
+// Only absence denotes an unspecified tag. An explicit null is invalid.
+fn read_tag<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    deserializer: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(deserializer).map(Some)
 }
 
 impl Serialize for SensitivityMatrix {
@@ -43,7 +58,16 @@ impl Serialize for SensitivityMatrix {
         let rows: Vec<&[f64]> = (0..self.n_positions())
             .map(|index| &self.data[index * n_factors..(index + 1) * n_factors])
             .collect();
-        let mut state = serializer.serialize_struct("SensitivityMatrix", 3)?;
+        let fields = 3
+            + usize::from(self.base_currency.is_some())
+            + usize::from(self.sensitivity_units.is_some());
+        let mut state = serializer.serialize_struct("SensitivityMatrix", fields)?;
+        if let Some(currency) = self.base_currency {
+            state.serialize_field("base_currency", &currency)?;
+        }
+        if let Some(units) = &self.sensitivity_units {
+            state.serialize_field("sensitivity_units", units)?;
+        }
         state.serialize_field("position_ids", &self.position_ids)?;
         state.serialize_field("factor_ids", &self.factor_ids)?;
         state.serialize_field("data", &rows)?;
@@ -54,12 +78,64 @@ impl Serialize for SensitivityMatrix {
 impl<'de> Deserialize<'de> for SensitivityMatrix {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let wire = SensitivityMatrixWire::deserialize(deserializer)?;
-        Self::from_rows(wire.position_ids, wire.factor_ids, wire.data)
-            .map_err(serde::de::Error::custom)
+        let mut matrix = Self::from_rows(wire.position_ids, wire.factor_ids, wire.data)
+            .map_err(serde::de::Error::custom)?;
+        matrix.base_currency = wire.base_currency;
+        if let Some(units) = wire.sensitivity_units {
+            matrix = matrix
+                .with_sensitivity_units(units)
+                .map_err(serde::de::Error::custom)?;
+        }
+        Ok(matrix)
     }
 }
 
+fn validate_axis<'a>(
+    axis: &str,
+    ids: impl Iterator<Item = &'a str>,
+) -> finstack_quant_core::Result<()> {
+    let mut seen = FxHashSet::default();
+    seen.try_reserve(ids.size_hint().0).map_err(|_| {
+        Error::Validation(format!("sensitivity {axis} index exceeds storage budget"))
+    })?;
+    for id in ids {
+        if id.trim().is_empty() {
+            return Err(Error::Validation(format!(
+                "blank {axis} id in sensitivity matrix"
+            )));
+        }
+        if !seen.insert(id) {
+            return Err(Error::Validation(format!(
+                "duplicate {axis} id '{id}' in sensitivity matrix"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn allocate_storage(
+    n_positions: usize,
+    n_factors: usize,
+) -> finstack_quant_core::Result<(Vec<f64>, usize)> {
+    let length = n_positions
+        .checked_mul(n_factors)
+        .ok_or_else(|| Error::Validation("sensitivity matrix dimensions overflow usize".into()))?;
+    let mut data = Vec::new();
+    data.try_reserve_exact(length)
+        .map_err(|_| Error::Validation("sensitivity matrix exceeds storage budget".into()))?;
+    Ok((data, length))
+}
+
 impl SensitivityMatrix {
+    fn allocate(
+        position_ids: &[String],
+        factor_ids: &[FactorId],
+    ) -> finstack_quant_core::Result<(Vec<f64>, usize)> {
+        validate_axis("position", position_ids.iter().map(String::as_str))?;
+        validate_axis("factor", factor_ids.iter().map(FactorId::as_str))?;
+        allocate_storage(position_ids.len(), factor_ids.len())
+    }
+
     /// Build a matrix from one row of factor sensitivities per position.
     ///
     /// Row `i` holds the sensitivities of `position_ids[i]` to each factor in
@@ -69,8 +145,8 @@ impl SensitivityMatrix {
     ///
     /// # Arguments
     ///
-    /// * `position_ids` - Ordered position identifiers, one per row.
-    /// * `factor_ids` - Ordered factor identifiers, one per column.
+    /// * `position_ids` - Ordered, unique, nonblank position identifiers, one per row.
+    /// * `factor_ids` - Ordered, unique, nonblank factor identifiers, one per column.
     /// * `rows` - Row-major finite sensitivities, `rows[position][factor]`;
     ///   there must be one row per position and each row must hold one value
     ///   per factor. An empty factor axis requires empty rows, and an empty
@@ -81,7 +157,8 @@ impl SensitivityMatrix {
     /// Returns [`finstack_quant_core::Error::Validation`] when the row count
     /// differs from the number of positions, when a row's length differs from
     /// the number of factors (the error names the offending row), when an
-    /// entry is non-finite, or when the dimensions' product overflows `usize`.
+    /// entry is non-finite, an ID is blank or repeated, or the dimensions
+    /// exceed storage capacity.
     ///
     /// # Examples
     ///
@@ -109,11 +186,6 @@ impl SensitivityMatrix {
     ) -> finstack_quant_core::Result<Self> {
         let n_positions = position_ids.len();
         let n_factors = factor_ids.len();
-        let length = n_positions.checked_mul(n_factors).ok_or_else(|| {
-            finstack_quant_core::Error::Validation(
-                "sensitivity matrix dimensions overflow usize".to_string(),
-            )
-        })?;
         if rows.len() != n_positions {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "sensitivity data has {} row(s) but position_ids declares {n_positions} \
@@ -136,9 +208,11 @@ impl SensitivityMatrix {
                 )));
             }
         }
-        let mut data = Vec::with_capacity(length);
+        let (mut data, _) = Self::allocate(&position_ids, &factor_ids)?;
         data.extend(rows.into_iter().flatten());
         Ok(Self {
+            base_currency: None,
+            sensitivity_units: None,
             position_ids,
             factor_ids,
             data,
@@ -149,17 +223,100 @@ impl SensitivityMatrix {
     ///
     /// # Arguments
     ///
-    /// * `position_ids` - Ordered position identifiers defining the matrix rows.
-    /// * `factor_ids` - Ordered factor identifiers defining the matrix columns.
-    #[must_use]
-    pub fn zeros(position_ids: Vec<String>, factor_ids: Vec<FactorId>) -> Self {
-        let n_positions = position_ids.len();
-        let n_factors = factor_ids.len();
-        Self {
+    /// * `position_ids` - Ordered, unique, nonblank position identifiers defining the matrix rows.
+    /// * `factor_ids` - Ordered, unique, nonblank factor identifiers defining the matrix columns.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error for blank or duplicate IDs on either
+    /// axis, overflowing dimensions or insufficient storage capacity.
+    pub fn zeros(
+        position_ids: Vec<String>,
+        factor_ids: Vec<FactorId>,
+    ) -> finstack_quant_core::Result<Self> {
+        let (mut data, length) = Self::allocate(&position_ids, &factor_ids)?;
+        data.resize(length, 0.0);
+        Ok(Self {
+            base_currency: None,
+            sensitivity_units: None,
             position_ids,
             factor_ids,
-            data: vec![0.0; n_positions * n_factors],
+            data,
+        })
+    }
+
+    /// Attach the currency in which all monetary deltas were calculated.
+    ///
+    /// # Arguments
+    ///
+    /// * `base_currency` - Reporting currency of the supplied values. This
+    ///   declaration does not translate the values at an FX rate.
+    ///
+    /// # Errors
+    ///
+    /// Rejects an attempt to relabel entries already denominated in a
+    /// different currency.
+    pub fn with_base_currency(
+        mut self,
+        base_currency: Currency,
+    ) -> finstack_quant_core::Result<Self> {
+        if self
+            .base_currency
+            .is_some_and(|currency| currency != base_currency)
+        {
+            return Err(Error::Validation(
+                "cannot relabel sensitivity base_currency".into(),
+            ));
         }
+        self.base_currency = Some(base_currency);
+        Ok(self)
+    }
+
+    /// Currency of all monetary entries, or `None` for raw rows whose
+    /// reporting currency must be supplied in the risk basis.
+    #[must_use]
+    pub fn get_base_currency(&self) -> Option<Currency> {
+        self.base_currency
+    }
+
+    /// Bind each column to the shock coordinate used to calculate its delta.
+    ///
+    /// # Arguments
+    ///
+    /// * `units` - One valid sensitivity denominator per column, in exact
+    ///   factor order. Hazard intensity and CDS spread are distinct even
+    ///   when both are measured in basis points.
+    ///
+    /// # Errors
+    ///
+    /// Rejects invalid or misaligned units and attempts to change a previously
+    /// declared coordinate.
+    pub fn with_sensitivity_units(
+        mut self,
+        units: Vec<FactorCoordinate>,
+    ) -> finstack_quant_core::Result<Self> {
+        if units.len() != self.n_factors() {
+            return Err(Error::Validation(
+                "sensitivity_units must contain one coordinate per factor".into(),
+            ));
+        }
+        units.iter().try_for_each(FactorCoordinate::validate)?;
+        if self
+            .sensitivity_units
+            .as_ref()
+            .is_some_and(|existing| existing != &units)
+        {
+            return Err(Error::Validation("cannot relabel sensitivity_units".into()));
+        }
+        self.sensitivity_units = Some(units);
+        Ok(self)
+    }
+
+    /// Ordered monetary sensitivity denominators, or `None` for external
+    /// rows whose units are declared by the caller's risk basis.
+    #[must_use]
+    pub fn get_sensitivity_units(&self) -> Option<&[FactorCoordinate]> {
+        self.sensitivity_units.as_deref()
     }
 
     /// Return the ordered position identifiers.
@@ -194,24 +351,27 @@ impl SensitivityMatrix {
     /// * `factor_idx` - Zero-based factor column index.
     /// * `value` - Sensitivity in the matrix's exposure and factor bump units.
     ///
-    /// # Panics
+    /// # Errors
     ///
-    /// Panics when either index is out of bounds. The checks are hard
-    /// asserts (not `debug_assert!`): with row-major storage an
-    /// out-of-range `factor_idx` can land inside another position's row,
-    /// and a silent wrong write in release builds is a risk bug.
-    pub fn set_delta(&mut self, position_idx: usize, factor_idx: usize, value: f64) {
+    /// Returns a validation error without changing any entry if either
+    /// index is out of bounds or the proposed sensitivity is nonfinite.
+    pub fn set_delta(
+        &mut self,
+        position_idx: usize,
+        factor_idx: usize,
+        value: f64,
+    ) -> finstack_quant_core::Result<()> {
+        self.check_position(position_idx)?;
+        self.check_factor(factor_idx)?;
+        if !value.is_finite() {
+            return Err(Error::Validation(format!(
+                "sensitivity for position '{}' on factor '{}' must be finite",
+                self.position_ids[position_idx], self.factor_ids[factor_idx]
+            )));
+        }
         let n_factors = self.n_factors();
-        assert!(
-            position_idx < self.n_positions(),
-            "position_idx {position_idx} out of bounds for {} positions",
-            self.n_positions()
-        );
-        assert!(
-            factor_idx < n_factors,
-            "factor_idx {factor_idx} out of bounds for {n_factors} factors"
-        );
         self.data[position_idx * n_factors + factor_idx] = value;
+        Ok(())
     }
 
     fn check_position(&self, position_idx: usize) -> finstack_quant_core::Result<()> {
@@ -307,9 +467,19 @@ impl SensitivityMatrix {
     /// # Arguments
     ///
     /// * `position_id` - Exact position identifier to locate in [`Self::position_ids`].
-    #[must_use]
-    pub fn position_index(&self, position_id: &str) -> Option<usize> {
-        self.position_ids.iter().position(|id| id == position_id)
+    ///
+    /// # Errors
+    ///
+    /// Returns a not-found error if the position ID does not match a row.
+    pub fn position_index(&self, position_id: &str) -> finstack_quant_core::Result<usize> {
+        self.position_ids
+            .iter()
+            .position(|id| id == position_id)
+            .ok_or_else(|| {
+                Error::Input(InputError::NotFound {
+                    id: format!("position '{position_id}' in sensitivity matrix"),
+                })
+            })
     }
 
     /// Look up the zero-based column index for a factor identifier.
@@ -317,11 +487,19 @@ impl SensitivityMatrix {
     /// # Arguments
     ///
     /// * `factor_id` - Exact factor identifier string to locate in [`Self::factor_ids`].
-    #[must_use]
-    pub fn factor_index(&self, factor_id: &str) -> Option<usize> {
+    ///
+    /// # Errors
+    ///
+    /// Returns a not-found error if the factor ID does not match a column.
+    pub fn factor_index(&self, factor_id: &str) -> finstack_quant_core::Result<usize> {
         self.factor_ids
             .iter()
             .position(|id| id.as_str() == factor_id)
+            .ok_or_else(|| {
+                Error::Input(InputError::NotFound {
+                    id: format!("factor '{factor_id}' in sensitivity matrix"),
+                })
+            })
     }
 
     /// Export the sensitivity matrix as a wide table with `position_id` followed
@@ -349,7 +527,8 @@ impl SensitivityMatrix {
 
 /// Canonical wire form of a factor-sensitivity matrix, shared by both hosts.
 ///
-/// Serializes as `{base_currency, position_ids, factor_ids, data}` with `data`
+/// Serializes as `{base_currency, position_ids, factor_ids, data}` plus
+/// `sensitivity_units` for engine outputs. The matrix stores `data`
 /// as nested rows, `data[position][factor]`. It is what the WASM
 /// `computeFactorSensitivities` and `FactorModel.computeSensitivities` return and
 /// `models.factor.risk.decomposeFactors` accepts, and what the Python
@@ -375,31 +554,49 @@ impl SensitivityMatrix {
 pub struct SensitivityMatrixJson {
     /// Reporting currency of every monetary sensitivity.
     pub base_currency: Currency,
-    /// Ordered position identifiers, one per row of `data`.
+    /// Coordinate of each delta in factor order. Engine outputs always carry
+    /// this field. For external rows it may be supplied in the risk basis.
+    #[serde(
+        default,
+        deserialize_with = "read_tag",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "Vec<FactorCoordinate>")]
+    pub sensitivity_units: Option<Vec<FactorCoordinate>>,
+    /// Ordered, unique, nonblank position identifiers, one per row of `data`.
+    #[schemars(extend("uniqueItems" = true), inner(regex(pattern = r"\S")))]
     pub position_ids: Vec<String>,
-    /// Ordered factor identifiers, one per column of `data`.
+    /// Ordered, unique, nonblank factor identifiers, one per column of `data`.
+    #[schemars(with = "Vec<String>", extend("uniqueItems" = true), inner(regex(pattern = r"\S")))]
     pub factor_ids: Vec<FactorId>,
     /// Sensitivities as nested rows, `data[position][factor]`.
     pub data: Vec<Vec<f64>>,
 }
 
 impl SensitivityMatrixJson {
-    /// Tag a matrix with its monetary reporting currency for the wire.
+    /// Export a monetary matrix with its original reporting currency.
     ///
     /// # Arguments
     ///
-    /// * `matrix` - Position-by-factor monetary sensitivities to serialize.
-    /// * `base_currency` - Currency in which all matrix entries were calculated.
-    pub fn from_matrix(matrix: &SensitivityMatrix, base_currency: Currency) -> Self {
+    /// * `matrix` - Currency-tagged position-by-factor monetary sensitivities.
+    ///
+    /// # Errors
+    ///
+    /// Untagged rows need an explicit [currency declaration](SensitivityMatrix::with_base_currency).
+    pub fn from_matrix(matrix: &SensitivityMatrix) -> finstack_quant_core::Result<Self> {
+        let base_currency = matrix.get_base_currency().ok_or_else(|| {
+            Error::Validation("monetary sensitivity export requires base_currency".into())
+        })?;
         let n_factors = matrix.n_factors();
-        Self {
+        Ok(Self {
             base_currency,
+            sensitivity_units: matrix.sensitivity_units.clone(),
             position_ids: matrix.position_ids().to_vec(),
             factor_ids: matrix.factor_ids().to_vec(),
             data: (0..matrix.n_positions())
                 .map(|idx| matrix.as_slice()[idx * n_factors..(idx + 1) * n_factors].to_vec())
                 .collect(),
-        }
+        })
     }
 }
 
@@ -407,9 +604,14 @@ impl TryFrom<SensitivityMatrixJson> for SensitivityMatrix {
     type Error = Error;
 
     /// Rebuild the matrix, validating its dimensions via
-    /// [`SensitivityMatrix::from_rows`]; the reporting currency is dropped.
+    /// [`SensitivityMatrix::from_rows`] and retaining its reporting currency.
     fn try_from(wire: SensitivityMatrixJson) -> finstack_quant_core::Result<Self> {
-        SensitivityMatrix::from_rows(wire.position_ids, wire.factor_ids, wire.data)
+        let matrix = SensitivityMatrix::from_rows(wire.position_ids, wire.factor_ids, wire.data)?
+            .with_base_currency(wire.base_currency)?;
+        match wire.sensitivity_units {
+            Some(units) => matrix.with_sensitivity_units(units),
+            None => Ok(matrix),
+        }
     }
 }
 
@@ -468,7 +670,8 @@ mod tests {
 
     #[test]
     fn zero_factor_rows_survive_serde_roundtrip() {
-        let matrix = SensitivityMatrix::zeros(vec!["A".into(), "B".into()], vec![]);
+        let matrix = SensitivityMatrix::zeros(vec!["A".into(), "B".into()], vec![])
+            .expect("valid matrix input");
         let value = serde_json::to_value(&matrix).expect("serialize");
         assert_eq!(value["data"], serde_json::json!([[], []]));
         assert_eq!(
@@ -478,11 +681,102 @@ mod tests {
     }
 
     #[test]
+    fn allocation_checks_element_count_and_byte_capacity() {
+        assert!(matches!(
+            allocate_storage(usize::MAX, 2),
+            Err(Error::Validation(_))
+        ));
+        assert!(matches!(
+            allocate_storage(usize::MAX, 1),
+            Err(Error::Validation(_))
+        ));
+    }
+
+    #[test]
+    fn axis_validation_applies_on_creation_and_restore() {
+        for (positions, factors) in [
+            (["A", "A"], ["x", "y"]),
+            ([" ", "B"], ["x", "y"]),
+            (["A", "B"], ["", "y"]),
+            (["A", "B"], ["x", "x"]),
+        ] {
+            let ids = positions.map(String::from).to_vec();
+            let factors = factors.map(FactorId::new).to_vec();
+            assert!(SensitivityMatrix::zeros(ids.clone(), factors.clone()).is_err());
+            let value = serde_json::json!({
+                "position_ids": ids, "factor_ids": factors, "data": [[1., 2.], [3., 4.]],
+            });
+            assert!(serde_json::from_value::<SensitivityMatrix>(value).is_err());
+        }
+        assert!(SensitivityMatrix::zeros(vec![" ".into()], vec![]).is_err());
+        assert!(SensitivityMatrix::zeros(vec![], vec![FactorId::new("")]).is_err());
+    }
+
+    #[test]
+    fn exact_lookup_distinguishes_case_and_reports_missing_ids() {
+        let matrix = SensitivityMatrix::zeros(
+            vec!["A".into(), "a".into()],
+            vec![FactorId::new("F"), FactorId::new("f")],
+        )
+        .unwrap();
+        assert_eq!(matrix.position_index("a").unwrap(), 1);
+        assert_eq!(matrix.factor_index("F").unwrap(), 0);
+        for result in [matrix.position_index(" a"), matrix.factor_index("f ")] {
+            assert!(matches!(
+                result,
+                Err(Error::Input(InputError::NotFound { .. }))
+            ));
+        }
+    }
+
+    #[test]
+    fn empty_positions_preserve_the_factor_axis_on_restore() {
+        let mut matrix: SensitivityMatrix = serde_json::from_value(serde_json::json!({
+            "position_ids": [], "factor_ids": ["F"], "data": [],
+        }))
+        .unwrap();
+        assert_eq!(matrix.n_positions(), 0);
+        assert_eq!(matrix.factor_index("F").unwrap(), 0);
+        assert!(matrix.factor_deltas(0).unwrap().is_empty());
+        assert!(matches!(
+            matrix.set_delta(0, 0, 3.),
+            Err(Error::Validation(_))
+        ));
+        assert!(matrix.as_slice().is_empty());
+    }
+
+    #[test]
+    fn failed_writes_leave_all_rows_intact() {
+        let mut matrix = SensitivityMatrix::from_rows(
+            vec!["A".into(), "B".into()],
+            vec![FactorId::new("x"), FactorId::new("y")],
+            vec![vec![1., -2.], vec![3., 4.]],
+        )
+        .unwrap();
+        for (i, j, value) in [
+            (0, 2, 5.), // unchecked indexing would overwrite (1, 0)
+            (2, 0, 5.),
+            (usize::MAX, 0, 5.),
+            (0, usize::MAX, 5.),
+            (0, 1, f64::NAN),
+            (0, 1, f64::INFINITY),
+            (0, 1, f64::NEG_INFINITY),
+        ] {
+            assert!(matches!(
+                matrix.set_delta(i, j, value),
+                Err(Error::Validation(_))
+            ));
+            assert_eq!(matrix.as_slice(), &[1., -2., 3., 4.]);
+        }
+    }
+
+    #[test]
     fn test_matrix_construction() {
         let matrix = SensitivityMatrix::zeros(
             vec!["pos-1".into(), "pos-2".into()],
             vec![FactorId::new("Rates"), FactorId::new("Credit")],
-        );
+        )
+        .expect("valid matrix input");
         assert_eq!(matrix.n_positions(), 2);
         assert_eq!(matrix.n_factors(), 2);
         assert!(matrix.delta(0, 0).expect("in range").abs() < 1e-15);
@@ -493,9 +787,10 @@ mod tests {
         let mut matrix = SensitivityMatrix::zeros(
             vec!["pos-1".into()],
             vec![FactorId::new("Rates"), FactorId::new("Credit")],
-        );
-        matrix.set_delta(0, 0, 100.0);
-        matrix.set_delta(0, 1, -50.0);
+        )
+        .expect("valid matrix input");
+        matrix.set_delta(0, 0, 100.0).expect("valid matrix input");
+        matrix.set_delta(0, 1, -50.0).expect("valid matrix input");
 
         assert!((matrix.delta(0, 0).expect("in range") - 100.0).abs() < 1e-12);
         assert!((matrix.delta(0, 1).expect("in range") - (-50.0)).abs() < 1e-12);
@@ -511,9 +806,10 @@ mod tests {
         let mut matrix = SensitivityMatrix::zeros(
             vec!["pos-1".into(), "pos-2".into()],
             vec![FactorId::new("Rates")],
-        );
-        matrix.set_delta(0, 0, 100.0);
-        matrix.set_delta(1, 0, 200.0);
+        )
+        .expect("valid matrix input");
+        matrix.set_delta(0, 0, 100.0).expect("valid matrix input");
+        matrix.set_delta(1, 0, 200.0).expect("valid matrix input");
 
         let column = matrix.factor_deltas(0).expect("column");
         assert_eq!(column.len(), 2);
@@ -614,7 +910,7 @@ mod tests {
         assert!(matrix.position_deltas(2).is_err());
         assert!(matrix.factor_deltas(3).is_err());
 
-        let empty = SensitivityMatrix::zeros(vec![], vec![]);
+        let empty = SensitivityMatrix::zeros(vec![], vec![]).expect("valid matrix input");
         assert!(empty.position_deltas(0).is_err());
         assert!(empty.factor_deltas(0).is_err());
     }
@@ -635,7 +931,11 @@ mod tests {
             "factor_ids": ["F1", "F2"],
             "data": [[1.0, 2.0], [3.0, -1.0]],
         });
-        let wire = SensitivityMatrixJson::from_matrix(&matrix, Currency::EUR);
+        assert_eq!(matrix.get_base_currency(), None);
+        assert!(SensitivityMatrixJson::from_matrix(&matrix).is_err());
+        let matrix = matrix.with_base_currency(Currency::EUR).unwrap();
+        assert!(matrix.clone().with_base_currency(Currency::USD).is_err());
+        let wire = SensitivityMatrixJson::from_matrix(&matrix).unwrap();
         assert_eq!(serde_json::to_value(&wire).expect("serialize"), expected);
 
         let json = serde_json::to_string(&wire).expect("serialize string");
@@ -643,6 +943,11 @@ mod tests {
             serde_json::from_str(&json).expect("deserialize wire");
         assert_eq!(restored, wire);
         assert_eq!(restored.base_currency, Currency::EUR);
+        let raw = serde_json::to_value(&matrix).unwrap();
+        assert_eq!(raw, expected);
+        let decoded: SensitivityMatrix = serde_json::from_value(raw).unwrap();
+        assert_eq!(decoded.get_base_currency(), Some(Currency::EUR));
+        assert_eq!(decoded, matrix);
         assert_eq!(
             SensitivityMatrix::try_from(restored).expect("valid rows"),
             matrix
@@ -651,6 +956,12 @@ mod tests {
 
     #[test]
     fn sensitivity_wire_rejects_unknown_keys_and_bad_currency() {
+        for bad_currency in [serde_json::Value::Null, serde_json::json!("BAD")] {
+            let invalid = serde_json::json!({
+                "base_currency": bad_currency, "position_ids": [], "factor_ids": [], "data": [],
+            });
+            assert!(serde_json::from_value::<SensitivityMatrix>(invalid).is_err());
+        }
         let unknown = serde_json::json!({
             "base_currency": "USD", "position_ids": [], "factor_ids": [], "data": [],
             "n_factors": 0
@@ -670,6 +981,34 @@ mod tests {
                 serde_json::from_str::<SensitivityMatrixJson>(&invalid.to_string()).is_err(),
                 "expected invalid wire to fail: {invalid}"
             );
+        }
+    }
+
+    #[test]
+    fn restored_units_reject_invalid_shapes_and_relabelling() {
+        let raw = serde_json::json!({
+            "position_ids": ["P"], "factor_ids": ["H"], "data": [[-1.]],
+            "base_currency":"USD", "sensitivity_units":["hazard_bp"]
+        });
+        let loaded: SensitivityMatrix = serde_json::from_value(raw.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&loaded).unwrap(), raw);
+        assert_eq!(
+            serde_json::to_value(SensitivityMatrixJson::from_matrix(&loaded).unwrap()).unwrap(),
+            raw
+        );
+        assert!(
+            loaded
+                .with_sensitivity_units(vec![FactorCoordinate::CreditBp])
+                .is_err()
+        );
+        for units in [
+            serde_json::json!([]),
+            serde_json::json!(["rates_bp", "credit_bp"]),
+            serde_json::Value::Null,
+        ] {
+            let mut invalid = raw.clone();
+            invalid["sensitivity_units"] = units;
+            assert!(serde_json::from_value::<SensitivityMatrix>(invalid).is_err());
         }
     }
 

@@ -149,21 +149,21 @@
   "examples": [
     {
       "adder": {
-        "ACME": 12.5,
-        "BOREAS": -12.5
+        "ACME": 12.500000000000007,
+        "BOREAS": -12.500000000000007
       },
-      "basis": "example-frozen-credit-model",
+      "basis": "sha256:7357a8addd09554e6153d94506b3796b17d4dedfe6cef6bdfe7a3ef61fcaa357",
       "by_level": [
         {
           "dimension": "rating",
           "level_index": 0,
           "values": {
-            "ig": 7.5
+            "ig": 7.499999999999993
           }
         }
       ],
       "date": "2024-06-01",
-      "generic": 102.0,
+      "generic": 102.00000000000001,
       "issuers": {
         "ACME": {
           "betas": {

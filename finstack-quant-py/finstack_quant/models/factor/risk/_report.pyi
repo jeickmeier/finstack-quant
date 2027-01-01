@@ -102,7 +102,7 @@ class PositionRiskSource(_FactoryOnly):
         Parameters
         ----------
         weights : list[float]
-            Signed position exposures in portfolio currency, in position order.
+            Signed position exposures in portfolio currency or dimensionless weights for a returns book, in position order.
         covariance : list[list[float]]
             Symmetric positive semidefinite position-return covariance with
             both axes in position order.
@@ -138,7 +138,7 @@ class PositionRiskSource(_FactoryOnly):
             One row per position and one column per shared scenario, in
             portfolio currency. Losses have negative signs.
         scenario_ids : list[str] | None, optional
-            Nonblank label of each scenario column (for example its date), in
+            Unique nonblank label of each scenario column (for example its date), in
             the column order of ``pnls``. The stress attribution carries it
             onto each tail scenario as ``scenario_id``. ``None`` (the default)
             leaves the tail scenarios identified by index only.
@@ -153,7 +153,7 @@ class PositionRiskSource(_FactoryOnly):
         TypeError
             If the matrix cannot be converted to nested numeric sequences.
         ValueError
-            If any scenario P&L is nonfinite, a label is blank, or the label
+            If any scenario P&L is nonfinite, a label is blank or repeated, or the label
             count differs from the number of scenarios.
 
         Examples
@@ -169,7 +169,7 @@ class PositionRiskBudget:
     Examples
     --------
     >>> from finstack_quant.models.factor.risk import PositionRiskBudget
-    >>> budget = PositionRiskBudget([0.6, 0.4], utilization_threshold=1.2)
+    >>> budget = PositionRiskBudget({"A": 0.6, "B": 0.4}, utilization_threshold=1.2)
     """
 
     @staticmethod
@@ -196,7 +196,7 @@ class PositionRiskBudget:
         Examples
         --------
         >>> from finstack_quant.models.factor.risk import PositionRiskBudget
-        >>> budget = PositionRiskBudget([0.6, 0.4], utilization_threshold=1.2)
+        >>> budget = PositionRiskBudget({"A": 0.6, "B": 0.4}, utilization_threshold=1.2)
         >>> PositionRiskBudget.from_json(budget.to_json()).to_json() == budget.to_json()
         True
         """
@@ -232,34 +232,35 @@ class PositionRiskBudget:
         """
         ...
 
-    def __init__(self, targets: list[float], *, utilization_threshold: float) -> None:
+    def __init__(self, targets: dict[str, float], *, utilization_threshold: float) -> None:
         """Store VaR contribution targets and an explicit breach threshold.
 
         Parameters
         ----------
-        targets : list[float]
-            Position-ordered fractions in [0, 1] summing to one.
+        targets : dict[str, float]
+            Decimal shares by exact position ID in [0, 1], summing to exactly one for a nonempty book.
         utilization_threshold : float
             Actual-to-target utilization ratio above which to report a breach.
 
         Raises
         ------
         TypeError
-            If an argument has an incompatible Python type, including a Boolean
-            threshold. The report checks the financial inputs when evaluating the budget.
+            If position IDs are not strings or any target or threshold is
+            Boolean or nonnumeric.
         ValueError
-            If a target or the threshold is nonfinite.
+            If a target lies outside [0, 1], nonempty targets do not sum to
+            exactly one, an ID is blank, or the threshold is nonpositive or nonfinite.
         """
         ...
 
     @property
-    def targets(self) -> list[float]:
-        """Return the position-ordered target VaR contribution shares.
+    def targets(self) -> dict[str, float]:
+        """Return the ID-keyed target VaR contribution shares.
 
         Returns
         -------
-        list[float]
-            Decimal fractions in ``[0, 1]`` aligned to ``position_ids``.
+        dict[str, float]
+            Decimal fractions in ``[0, 1]`` keyed by position ID.
 
         Notes
         -----
@@ -288,7 +289,9 @@ class PositionRiskRequest:
     Examples
     --------
     >>> from finstack_quant.models.factor.risk import PositionRiskRequest, PositionRiskSource, position_risk_report
-    >>> request = PositionRiskRequest(["bond"], PositionRiskSource.parametric([100.0], [[0.04]]), confidence=0.95)
+    >>> request = PositionRiskRequest(
+    ...     ["bond"], PositionRiskSource.parametric([100.0], [[0.04]]), horizon_years=1.0, units="USD", confidence=0.95
+    ... )
     >>> assert abs(position_risk_report(request).decomposition.portfolio_var + 32.89707253902943) < 1e-9
     """
 
@@ -317,7 +320,13 @@ class PositionRiskRequest:
         --------
         >>> from finstack_quant.models.factor.risk import PositionRiskRequest
         >>> from finstack_quant.models.factor.risk import PositionRiskSource, position_risk_report
-        >>> request = PositionRiskRequest(["bond"], PositionRiskSource.parametric([100.0], [[0.04]]), confidence=0.95)
+        >>> request = PositionRiskRequest(
+        ...     ["bond"],
+        ...     PositionRiskSource.parametric([100.0], [[0.04]]),
+        ...     horizon_years=1.0,
+        ...     units="USD",
+        ...     confidence=0.95,
+        ... )
         >>> loaded = PositionRiskRequest.from_json(request.to_json())
         >>> assert abs(position_risk_report(loaded).decomposition.portfolio_var + 32.89707253902943) < 1e-9
         """
@@ -359,6 +368,8 @@ class PositionRiskRequest:
         source: PositionRiskSource,
         *,
         confidence: float,
+        horizon_years: float,
+        units: str,
         budget: PositionRiskBudget | None = None,
     ) -> None:
         """Store ordered positions, a source, required confidence and an optional budget.
@@ -371,6 +382,11 @@ class PositionRiskRequest:
             Parametric covariance inputs or historical scenario P&Ls.
         confidence : float
             One-sided loss confidence as a decimal strictly between 0.5 and 1.
+        horizon_years : float
+            Finite nonnegative year fraction covered by the source. A zero horizon
+            requires a zero covariance matrix for parametric sources.
+        units : str
+            ISO reporting currency code or "returns" for a relative-return parametric book.
         budget : PositionRiskBudget, optional
             Target contribution fractions by position. None skips evaluation.
 
@@ -380,7 +396,7 @@ class PositionRiskRequest:
             If an argument has an incompatible Python type. The report
             validates the financial inputs when it prices the loss distribution.
         ValueError
-            If confidence is nonfinite or position IDs are blank or duplicated.
+            If confidence or horizon is nonfinite, the risk basis is invalid or IDs are blank or duplicated.
         """
         ...
 
@@ -430,6 +446,36 @@ class PositionRiskRequest:
         ...
 
     @property
+    def horizon_years(self) -> float:
+        """Return the horizon of the supplied risk inputs.
+
+        Returns
+        -------
+        float
+            Finite nonnegative year fraction. No further annualization is applied.
+
+        Notes
+        -----
+        Reading this stored field does not raise.
+        """
+        ...
+
+    @property
+    def units(self) -> str:
+        """Identify the units of the risk figures.
+
+        Returns
+        -------
+        str
+            Reporting currency code or "returns" for a relative-return covariance book.
+
+        Notes
+        -----
+        Reading this stored field does not raise.
+        """
+        ...
+
+    @property
     def budget(self) -> PositionRiskBudget | None:
         """Return the optional position VaR budget specification.
 
@@ -455,6 +501,8 @@ class PositionRiskReport(_FactoryOnly):
     >>> from finstack_quant.models.factor.risk import position_risk_report
     >>> pnls = [[float(i) for i in range(-50, 50)], [2.0 * i for i in range(-50, 50)]]
     >>> report = position_risk_report({
+    ...     "horizon_years": 1.0,
+    ...     "units": "USD",
     ...     "confidence": 0.95,
     ...     "position_ids": ["A", "B"],
     ...     "source": {"kind": "historical", "pnls": pnls},
@@ -476,6 +524,36 @@ class PositionRiskReport(_FactoryOnly):
         Notes
         -----
         This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def horizon_years(self) -> float:
+        """Return the horizon of the supplied risk inputs.
+
+        Returns
+        -------
+        float
+            Finite nonnegative year fraction. No further annualization is applied.
+
+        Notes
+        -----
+        Reading this stored field does not raise.
+        """
+        ...
+
+    @property
+    def units(self) -> str:
+        """Identify the units of the risk figures.
+
+        Returns
+        -------
+        str
+            Reporting currency code or "returns" for a relative-return covariance book.
+
+        Notes
+        -----
+        Reading this stored field does not raise.
         """
         ...
 
@@ -551,7 +629,13 @@ class PositionRiskReport(_FactoryOnly):
         --------
         >>> from finstack_quant.models.factor.risk import PositionRiskReport, position_risk_report
         >>> source = {"kind": "parametric", "weights": [1.0], "covariance": [[0.04]]}
-        >>> report = position_risk_report({"confidence": 0.95, "position_ids": ["A"], "source": source})
+        >>> report = position_risk_report({
+        ...     "horizon_years": 1.0,
+        ...     "units": "USD",
+        ...     "confidence": 0.95,
+        ...     "position_ids": ["A"],
+        ...     "source": source,
+        ... })
         >>> PositionRiskReport.from_json(
         ...     report.to_json()
         ... ).decomposition.portfolio_var == report.decomposition.portfolio_var
@@ -583,15 +667,17 @@ def position_risk_report(request: PositionRiskRequest | dict[str, Any]) -> Posit
     Parameters
     ----------
     request : PositionRiskRequest | dict[str, Any]
-        ``PositionRiskRequest`` as a dict with ``position_ids``,
+        ``PositionRiskRequest`` as a dict with ``position_ids``, ``horizon_years``,
+        ``units`` (currency or parametric "returns"),
         a required ``confidence`` (decimal strictly inside ``(0.5, 1)``), a ``source`` tagged by ``kind`` and an optional
         ``budget``. ``{"kind": "parametric", "weights", "covariance",
         "compute_incremental"}`` takes exposures in portfolio currency, an
         ``n x n`` covariance in position order and an incremental-VaR flag
-        (default ``False``); ``{"kind": "historical", "pnls"}`` takes one row of
+        (default ``False``). At a zero horizon all covariances must be zero.
+        The historical input ``{"kind": "historical", "pnls"}`` takes one row of
         scenario P&L per position, losses negative. ``budget`` is
-        ``{"targets", "utilization_threshold"}``: target VaR shares in position
-        order summing to ~1 and a positive finite breach ratio.
+        ``{"targets", "utilization_threshold"}``: target VaR shares by exact position ID
+        summing to exactly one and a positive finite breach ratio.
 
     Returns
     -------
@@ -601,6 +687,8 @@ def position_risk_report(request: PositionRiskRequest | dict[str, Any]) -> Posit
 
     Raises
     ------
+    TypeError
+        If a budget target key is not a string.
     ValueError
         If the request is malformed or has an unknown field or kind, the
         position IDs are blank or repeat, the source dimensions disagree, the covariance is
@@ -611,7 +699,13 @@ def position_risk_report(request: PositionRiskRequest | dict[str, Any]) -> Posit
     --------
     >>> from finstack_quant.models.factor.risk import position_risk_report
     >>> source = {"kind": "parametric", "weights": [1.0, 2.0], "covariance": [[0.04, 0.0], [0.0, 0.01]]}
-    >>> report = position_risk_report({"confidence": 0.95, "position_ids": ["A", "B"], "source": source})
+    >>> report = position_risk_report({
+    ...     "horizon_years": 1.0,
+    ...     "units": "USD",
+    ...     "confidence": 0.95,
+    ...     "position_ids": ["A", "B"],
+    ...     "source": source,
+    ... })
     >>> assert abs(report.decomposition.portfolio_var + 0.4652348614706693) < 1e-10
     """
     ...

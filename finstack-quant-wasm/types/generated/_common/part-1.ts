@@ -1,7 +1,50 @@
 // Generated from the finstack-quant crates' shared JSON schemas by scripts/generate-contract-types.mjs. Do not edit.
-import type { AdvancingPolicy, AfcSpec, AgencyMbsPassthrough, AgencyProgram, AllocationMode, AmountOrScalar, AntiDilutionPolicy, AssetPool, AssetType, AtHitPayment, Attributes, AttributionMethod, AveragingMethod, BarrierDirection, BarrierType, BasketExpense, Bond, BorrowingBaseRules, BoundKind, BoundsType, BuiltinCheckSpec, BusinessDayConvention, CFKind, CallPutSchedule, CallScope, CapFloorHullWhiteVolatility, CapFloorVolType, CapitalFxPolicy, CardPortfolioSpec, CashFlowSchedule, CashSettlementMethod, CashTrapTrigger, CashflowSpec, CatchUpMode, CdsConvention, CdsDateRegime, CdsDocClause, CdsOptionOutcome, CdsOptionSpreadModel, CdsOptionStrike, CdsValuationConvention, CheckCategory, CheckOutcome, CheckSeverity, ClearingStatus, CliquetPayoffType, ClosedUnitIntervalF64Wire, CollateralAssetClass, CollateralType, CommodityConvention, CommodityFutureFixing, CommodityFutureMarkBasis, CommoditySwaptionSettlement, Compounding, ConsequenceApplicationOutcome, ConstituentReference, ConstituentSizing, ConversionPolicy, CorrelationStructure, CorrelationWire, CovenantConsequence, CovenantScope, CovenantStatementUnit, CovenantType, CovenantValue, CoveragePlacement, CoverageTestAction, CoverageTestType, CreditRating, CureBasis, CureRule, Currency, DateWire, DayCount, DayCountContextState, DealType, DecimalWire, DefaultModelSpec, DefaultedValuation, DeflationProtection, DigitalPayoutType, DividendAdjustment, EcfTerm, ExecutionPolicy, ExerciseStyle, ExprNode, FacilitySelection, FinalPayoffType, FinancialStatementInstrument, FixedCompoundingBasis, FlatCarryPolicy, FloatingLegCompounding, ForecastBootstrapMode, ForecastTiming, FormulaCheckMode, FundEventKind, FundingLeg, FundingSource, FutureOptionModel, FutureOptionPremiumStyle, FutureOptionSettlement, FxBarrierObservation, FxConversionPolicy, FxFutureMarkSource, FxOptionDelivery, FxSpotBasis, GenericPoolAssumptions, Id, ImMethodology, IndeterminatePolicy, IndeterminateReason, IndexEventCash, IndexPricing, IndexationMethod, InflationLag, InflationVolatilityExpiry, InstrumentJson, InstrumentPricingOverrides, IssuerCallState, ListedFutureSettlement, LoanPricingSource, LookbackType, LossAllocationPolicy, LossRecognition, MarginTenor, MaturityConflictRule, MetricPricingOverrides, MissingMetric, Money, Monitoring, NdfFixingSource, NdfQuoteConvention, NodeSelection, NotionalExchange, OptionType, OvernightSpreadCompounding, PathMode, PayReceive, PaymentCalculation, PaymentDisposition, PaymentPriority, PaymentType, PayoutTiming, PeFundWaterfallTranche, PeriodScope, Position, PositiveF64Wire, PrepaymentModelSpec, PrepaymentPrice, ProceedsSweepRule, ProtectionSettlement, ProtectionStartConvention, RateConflictRule, RateOptionType, RateSpec, RealEstateFinancing, RealEstatePropertyType, RealEstateValuationMethod, RealYieldConvention, RealizedVarMethod, RebalanceRule, RecipientType, RecoveryModelSpec, RecoverySourceKind, RecoverySpec, RefinancingLimit, RefinancingStatus, RepoDayCountWire, ReserveTarget, ReserveTargetSpec, RoundingContext, RoundingMode, SabrParameters, ScenarioPricingOverrides, ScheduleParams, SeedWire, SeriesAuthority, SeriesInterpolation, SettlementType, ShiftMode, SifmaSettlementClass, SignConventionPolicy, SimmCreditClassification, SnowballState, SnowballVariant, StepDownTrigger, StochasticDefaultSpec, StochasticPrepaySpec, StubKind, SwapNotional, SwapPriority, SweepConflictRule, TarnState, TbaDeliveryState, TbaTerm, Tenor, TerminalValueSpec, ThresholdSchedule, ThresholdSource, ThresholdTest, TouchType, TrancheClaimKind, TrancheClaims, TrancheCopula, TranchePayment, TrancheQuoteBasis, TrancheSchedule, TrancheSeniority, TriggerConsequence, TrsDividendSettlement, VariancePayment, VariancePhase, VarianceWingPolicy, VolatilityModel, WaterfallStyle, WeightingMethod } from './part-0.js';
-import type { PrimitiveAggregate, PrimitiveExposure } from './part-2.js';
+import type { AdvancingPolicy, AfcSpec, AgencyMbsPassthrough, AgencyProgram, AllocationMode, AmountOrScalar, AntiDilutionPolicy, AssetPool, AssetType, AtHitPayment, Attributes, AttributionMethod, AveragingMethod, BarrierDirection, BarrierType, BasketExpense, Bond, BorrowingBaseRules, BoundKind, BoundsType, BuiltinCheckSpec, BusinessDayConvention, CFKind, CallPutSchedule, CallScope, CapFloorHullWhiteVolatility, CapFloorVolType, CapitalFxPolicy, CardPortfolioSpec, CashFlowSchedule, CashSettlementMethod, CashTrapTrigger, CashflowSpec, CatchUpMode, CdsConvention, CdsDateRegime, CdsDocClause, CdsOptionOutcome, CdsOptionSpreadModel, CdsOptionStrike, CdsValuationConvention, CheckCategory, CheckOutcome, CheckSeverity, ClearingStatus, CliquetPayoffType, CollateralAssetClass, CollateralType, CommodityConvention, CommodityFutureFixing, CommodityFutureMarkBasis, CommoditySwaptionSettlement, Compounding, ConsequenceApplicationOutcome, ConstituentReference, ConstituentSizing, ConversionPolicy, CorrelationStructure, CorrelationWire, CovenantConsequence, CovenantScope, CovenantStatementUnit, CovenantType, CovenantValue, CoveragePlacement, CoverageTestAction, CoverageTestType, CreditRating, CureBasis, CureRule, Currency, DateWire, DayCount, DayCountContextState, DealType, DecimalWire, DefaultModelSpec, DefaultedValuation, DeflationProtection, DigitalPayoutType, DividendAdjustment, EcfTerm, ExecutionPolicy, ExerciseStyle, ExprNode, FacilitySelection, FinalPayoffType, FinancialStatementInstrument, FixedCompoundingBasis, FlatCarryPolicy, FloatingLegCompounding, ForecastBootstrapMode, ForecastTiming, FormulaCheckMode, FundEventKind, FundingLeg, FundingSource, FutureOptionModel, FutureOptionPremiumStyle, FutureOptionSettlement, FxBarrierObservation, FxConversionPolicy, FxFutureMarkSource, FxOptionDelivery, FxSpotBasis, GenericPoolAssumptions, Id, ImMethodology, IndeterminatePolicy, IndeterminateReason, IndexEventCash, IndexPricing, IndexationMethod, InflationLag, InflationVolatilityExpiry, InstrumentJson, InstrumentPricingOverrides, IssuerCallState, ListedFutureSettlement, LoanPricingSource, LookbackType, LossAllocationPolicy, LossRecognition, MarginTenor, MaturityConflictRule, MetricPricingOverrides, MissingMetric, Money, Monitoring, NdfFixingSource, NdfQuoteConvention, NodeSelection, NotionalExchange, OptionType, OvernightSpreadCompounding, PathMode, PayReceive, PaymentCalculation, PaymentDisposition, PaymentPriority, PaymentType, PayoutTiming, PeFundWaterfallTranche, PeriodScope, Position, PositiveF64Wire, PrepaymentModelSpec, PrepaymentPrice, ProceedsSweepRule, ProtectionSettlement, ProtectionStartConvention, RateConflictRule, RateOptionType, RateSpec, RealEstateFinancing, RealEstatePropertyType, RealEstateValuationMethod, RealYieldConvention, RealizedVarMethod, RebalanceRule, RecipientType, RecoveryModelSpec, RecoverySourceKind, RecoverySpec, RefinancingLimit, RefinancingStatus, RepoDayCountWire, ReserveTarget, ReserveTargetSpec, RoundingContext, RoundingMode, SabrParameters, ScenarioPricingOverrides, ScheduleParams, SeedWire, SeriesAuthority, SeriesInterpolation, SettlementType, ShiftMode, SifmaSettlementClass, SignConventionPolicy, SimmCreditClassification, SnowballState, SnowballVariant, StepDownTrigger, StochasticDefaultSpec, StochasticPrepaySpec, StubKind, SwapNotional, SwapPriority, SweepConflictRule, TarnState, TbaDeliveryState, TbaTerm, Tenor, TerminalValueSpec, ThresholdSchedule, ThresholdSource, ThresholdTest, TouchType, TrancheClaimKind, TrancheClaims, TrancheCopula, TranchePayment, TrancheQuoteBasis, TrancheSchedule, TrancheSeniority, TriggerConsequence, TrsDividendSettlement, VariancePayment, VariancePhase, VarianceWingPolicy, VolatilityModel, WaterfallStyle, WeightingMethod } from './part-0.js';
 
+/**
+ * Terms of the collateral bought with reinvested principal.
+ *
+ * Each purchase creates a bullet first-lien row maturing `maturity_months`
+ * after the purchase date, accruing ACT/360 at `forward_curve_id` plus `spread_bp`
+ * (or at `spread_bp` as a fixed coupon when no index is given), bought at
+ * `price_pct` percent of par. A discount price builds par.
+ */
+export interface ReinvestmentAssumptions {
+  /**
+   * Minimum all-in annual coupon in basis points (a floor on the resolved
+   * index plus spread, 100 = 1%), if any.
+   */
+  all_in_floor_bp?: number | null;
+  /**
+   * Accrual day-count convention of replacement collateral rows (Record 10
+   * item 2). Defaults to `DayCount::Act360` when omitted on the wire.
+   */
+  day_count?: DayCount;
+  /**
+   * Floating-rate index id (a forward curve in the market context), or
+   * `None` for a fixed coupon.
+   */
+  forward_curve_id?: string | null;
+  /**
+   * Months from the purchase date to the bullet maturity.
+   */
+  maturity_months: number;
+  /**
+   * Purchase price as percent of par (`99.0` buys `100/99` of par per unit
+   * of cash); must not exceed `ReinvestmentCriteria::max_price_pct`.
+   */
+  price_pct: number;
+  /**
+   * Business-day fixing lag of the purchased rows (see
+   * `PoolAsset::reset_lag_days`); required when `forward_curve_id` is set.
+   */
+  reset_lag_days?: number | null;
+  /**
+   * Spread over the index in basis points (the whole coupon in basis
+   * points when `forward_curve_id` is `None`).
+   */
+  spread_bp: number;
+}
 /**
  * Criteria for reinvestment during revolving period
  */
@@ -10765,8 +10808,7 @@ export interface BoundsParams {
  */
 export interface BucketSizeThresholds {
   /**
-   * Threshold per hierarchy level. Levels beyond `per_level.len()` use the
-   * default of 5.
+   * One strictly positive membership threshold per hierarchy level, in order.
    */
   per_level: number[];
 }
@@ -10978,43 +11020,37 @@ export interface NonFiniteCheck {
   [k: string]: unknown;
 }
 /**
- * Per-factor-type bump magnitudes for finite-difference sensitivity engines.
- *
- * Unknown fields are rejected on deserialization: every field here has a
- * serde default, so a typo'd key (e.g. `"credit_bp"`) would otherwise be
- * silently dropped and the bump would silently revert to 1.0.
+ * Explicit finite-difference magnitudes. A supplied ID overrides the asset
+ * class. Custom factors always require an ID-specific magnitude.
  */
 export interface BumpSizeConfig {
   /**
-   * Default credit bump in CDS par-spread basis points: the issuer's stored
-   * par spreads move by this amount and the hazard curve is re-solved, for
-   * curve-mapped and hierarchy credit factors alike (never a
-   * hazard-intensity bp, which is about `(1 − R)` of a spread bp).
+   * Basis points of hazard intensity for direct curves or CDS par spread
+   * for quote replay and assignment-driven credit. The mapping selects the route.
    */
-  credit_bp?: number;
+  credit_bp?: number | null;
   /**
-   * Relative percent bump for equities and commodity price curves (`5.0` moves `80` to `84`).
+   * Relative percent for equity and commodity prices (5 moves 80 to 84).
    */
-  equity_pct?: number;
+  equity_pct?: number | null;
   /**
-   * Relative percent bump for FX spot (`1.0` multiplies spot by `1.01`).
+   * Relative percent for FX spot (1 multiplies spot by 1.01).
    */
-  fx_pct?: number;
+  fx_pct?: number | null;
   /**
-   * Per-factor overrides that take precedence over factor-type defaults.
+   * Positive finite magnitudes in the named factors' declared units.
    */
   overrides?: {
     [k: string]: number;
   };
   /**
-   * Default rates bump in basis points.
+   * Additive basis points for rates and CPI growth.
    */
-  rates_bp?: number;
+  rates_bp?: number | null;
   /**
-   * Default volatility bump in vol points (`1.0` = one vol point =
-   * `0.01` absolute vol).
+   * Additive volatility points (1 adds 0.01 to decimal sigma).
    */
-  vol_points?: number;
+  vol_points?: number | null;
 }
 /**
  * The outcome of one calibration, independent of any later transformations.
@@ -13449,42 +13485,4 @@ export interface RecoverySource {
    * Kind of source.
    */
   kind: RecoverySourceKind;
-}
-/**
- * Assets pledged to claims.
- */
-export interface CollateralPool {
-  /**
-   * Entity that owns the assets.
-   */
-  entity: string;
-  /**
-   * Fraction of the value lost on realization, from 0 to 1.
-   */
-  haircut?: ClosedUnitIntervalF64Wire;
-  /**
-   * Identifier.
-   */
-  id: string;
-  /**
-   * Value before the haircut.
-   */
-  value: Money;
-}
-/**
- * Complete primitive decomposition with path, net, and gross views.
- */
-export interface CompositeExposureReport {
-  /**
-   * Primitive aggregates ordered by identifier.
-   */
-  aggregates: PrimitiveAggregate[];
-  /**
-   * Every primitive path before overlap netting.
-   */
-  paths: PrimitiveExposure[];
-  /**
-   * Composite reporting currency.
-   */
-  reporting_currency: Currency;
 }

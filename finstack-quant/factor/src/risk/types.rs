@@ -1,26 +1,31 @@
 //! Portfolio-level factor assignment, decomposition, and what-if analysis.
 //!
-use crate::{FactorId, RiskMeasure};
+use super::residual::{ResidualSource, VarianceAmount};
+use crate::{FactorBasis, FactorId, RiskMeasure};
 use serde::{Deserialize, Serialize};
 
-/// Portfolio-level decomposition of total risk across common factors and residuals.
+finstack_quant_core::wire_fields! {
+/// Systematic and residual allocations of one portfolio measure.
 ///
-/// # Sign convention
-///
-/// The sign of [`RiskDecomposition::total_risk`], [`FactorContribution::absolute_risk`],
-/// [`FactorContribution::marginal_risk`], and [`RiskDecomposition::residual_risk`]
-/// depends on the selected [`RiskMeasure`]:
-///
-/// * [`RiskMeasure::Variance`] and [`RiskMeasure::Volatility`] — non-negative.
-/// * [`RiskMeasure::VaR`] and [`RiskMeasure::ExpectedShortfall`] — **non-positive**
-///   (losses reported as negative numbers; see [`RiskMeasure`] for details).
-///
-/// [`FactorContribution::relative_risk`] is always a dimensionless share (`None`
-/// when total portfolio risk is verified zero) and stays non-negative for a
-/// long-risk portfolio because numerator and denominator carry the same sign.
-#[derive(Debug, Clone, PartialEq, Serialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
+/// Variance and volatility totals are nonnegative. Normal VaR and ES totals
+/// are signed P&L and nonpositive. Individual components and derivatives
+/// can have either sign. A hedge can have a negative share of total risk.
+/// Shares are undefined when portfolio risk is zero.
+#[derive(Debug, Clone, PartialEq, schemars::JsonSchema)]
+#[schemars(deny_unknown_fields)]
 pub struct RiskDecomposition {
+    /// Common monetary and factor coordinates and covariance horizon.
+    pub basis: FactorBasis,
+    /// Exact ordered holding axis, retained even for a factorless portfolio.
+    #[schemars(extend("uniqueItems" = true), inner(regex(pattern = r"\S")))]
+    pub position_ids: Vec<String>,
+    /// Untransformed systematic variance in reporting currency squared.
+    pub systematic_variance: VarianceAmount,
+    /// Sum of independently supplied source variances at the same horizon.
+    pub residual_variance: f64,
+    /// Independent residual sources. Presence records a single, possibly empty,
+    /// overlay under zero systematic and inter-source cross-covariance.
+    pub residual_sources: Option<Vec<ResidualSource>>,
     /// Total portfolio risk under the selected `measure`. Sign follows the
     /// measure's convention (see struct-level docs).
     pub total_risk: f64,
@@ -51,11 +56,22 @@ pub struct RiskDecomposition {
     pub unmodelled_risk: Vec<UnmodelledRisk>,
 }
 
+#[serde(remote="RiskDecomposition",deny_unknown_fields)]
+struct RiskDecompositionWire;
+}
+
+finstack_quant_core::checked_wire!(
+    RiskDecomposition,
+    RiskDecompositionWire,
+    RiskDecomposition::validate
+);
+
 /// One position's risk that a decomposition leaves out.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UnmodelledRisk {
     /// Portfolio position identifier.
+    #[schemars(regex(pattern = r"\S"))]
     pub position_id: String,
     /// Which part of the position's risk is missing.
     pub reason: UnmodelledReason,
@@ -92,7 +108,9 @@ pub enum UnmodelledReason {
 /// Distinguishes residuals derived from a credit factor model (where the
 /// idiosyncratic adder is calibrated per issuer) from generic / unattributed
 /// residual sources used by other decomposers.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(
+    Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ResidualContributionSource {
     /// Residual variance sourced from a `CreditFactorModel`'s idiosyncratic
@@ -106,21 +124,23 @@ pub enum ResidualContributionSource {
     Other,
 }
 
-/// Annualized residual variance contributed by a single position.
+/// Signed allocation of a net source's horizon variance to one position.
 ///
-/// `residual_variance` is reported in variance units (not vol) so that
-/// per-position residuals add linearly into a portfolio-level total. Callers
-/// that want per-position residual *vol* should take the square root of this
-/// field after summing the relevant subset.
+/// A hedge can receive a negative allocation. Only the full net source
+/// variance has a volatility given by its square root. Use
+/// `risk_contribution` for the allocation to the requested measure.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PositionResidualContribution {
     /// Portfolio position identifier.
+    #[schemars(regex(pattern = r"\S"))]
     pub position_id: String,
-    /// Annualized variance allocated to this position's idiosyncratic risk.
+    /// Horizon variance allocated to this position's idiosyncratic risk.
     /// A hedge sharing another position's issuer shock may receive a negative
     /// allocation; the total residual variance must remain non-negative.
     pub residual_variance: f64,
+    /// Signed contribution after transforming the combined variance.
+    pub risk_contribution: f64,
     /// Where the residual variance came from.
     pub source: ResidualContributionSource,
 }
@@ -131,43 +151,25 @@ pub struct PositionResidualContribution {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FactorContribution {
+    /// Signed variance allocation before applying the requested measure.
+    pub variance_contribution: VarianceAmount,
+    /// Derivative of variance with respect to portfolio exposure, twice the linear product.
+    pub variance_derivative: VarianceAmount,
     /// Identifier of the factor being reported.
+    #[schemars(with = "String", regex(pattern = r"\S"))]
     pub factor_id: FactorId,
     /// Absolute contribution of the factor to the chosen risk measure.
     /// Sign follows the measure's convention.
     pub absolute_risk: f64,
     /// Contribution expressed as a share of total portfolio risk, or `None`
-    /// when total portfolio risk is verified zero. Dimensionless, non-negative
-    /// for standard long-risk portfolios (signs of numerator and denominator cancel).
+    /// when total portfolio risk is verified zero. A diversifier has a
+    /// negative share, even if all position weights are positive.
     pub relative_risk: Option<f64>,
     /// Marginal sensitivity of portfolio risk to the factor, or `None` for
     /// transformed measures (`Volatility`, `VaR`, `ExpectedShortfall`) when total
     /// portfolio risk is verified zero. For `Variance`, `2 * (Σ b)_j` remains
     /// defined (`Some`) even at zero portfolio variance.
     pub marginal_risk: Option<f64>,
-}
-
-#[derive(Deserialize)]
-#[serde(remote = "RiskDecomposition", deny_unknown_fields)]
-struct RiskDecompositionWire {
-    total_risk: f64,
-    measure: RiskMeasure,
-    factor_contributions: Vec<FactorContribution>,
-    residual_risk: f64,
-    position_factor_contributions: Vec<PositionFactorContribution>,
-    position_residual_contributions: Vec<PositionResidualContribution>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    unmodelled_risk: Vec<UnmodelledRisk>,
-}
-
-impl<'de> Deserialize<'de> for RiskDecomposition {
-    fn deserialize<D: serde::Deserializer<'de>>(
-        deserializer: D,
-    ) -> std::result::Result<Self, D::Error> {
-        let value = RiskDecompositionWire::deserialize(deserializer)?;
-        value.validate().map_err(serde::de::Error::custom)?;
-        Ok(value)
-    }
 }
 
 impl RiskDecomposition {
@@ -179,66 +181,7 @@ impl RiskDecomposition {
     /// metrics or contributions, sign mismatches with `measure`, or defined shares/transformed
     /// marginals at zero total risk.
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
-        self.measure.validate()?;
-        if !self.total_risk.is_finite() || !self.residual_risk.is_finite() {
-            return Err(finstack_quant_core::Error::Validation(
-                "RiskDecomposition totals must be finite".into(),
-            ));
-        }
-        let sign_ok = match self.measure {
-            RiskMeasure::Variance | RiskMeasure::Volatility => {
-                self.total_risk >= 0.0 && self.residual_risk >= 0.0
-            }
-            RiskMeasure::VaR { .. } | RiskMeasure::ExpectedShortfall { .. } => {
-                self.total_risk <= 0.0 && self.residual_risk <= 0.0
-            }
-        };
-        if !sign_ok {
-            return Err(finstack_quant_core::Error::Validation(
-                "RiskDecomposition totals violate the risk measure sign convention".into(),
-            ));
-        }
-        for fc in &self.factor_contributions {
-            if !fc.absolute_risk.is_finite()
-                || fc.relative_risk.is_some_and(|v| !v.is_finite())
-                || fc.marginal_risk.is_some_and(|v| !v.is_finite())
-            {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "RiskDecomposition: non-finite contribution fields for factor {}",
-                    fc.factor_id.as_str()
-                )));
-            }
-            if self.total_risk == 0.0 {
-                if fc.relative_risk.is_some() {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "RiskDecomposition: relative_risk must be None at zero total risk (factor {})",
-                        fc.factor_id.as_str()
-                    )));
-                }
-                if !matches!(self.measure, RiskMeasure::Variance) && fc.marginal_risk.is_some() {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "RiskDecomposition: marginal_risk must be None for {:?} at zero total risk (factor {})",
-                        self.measure,
-                        fc.factor_id.as_str()
-                    )));
-                }
-            }
-        }
-        for pfc in &self.position_factor_contributions {
-            if !pfc.risk_contribution.is_finite() {
-                return Err(finstack_quant_core::Error::Validation(
-                    "RiskDecomposition: non-finite position_factor_contributions entry".into(),
-                ));
-            }
-        }
-        for prc in &self.position_residual_contributions {
-            if !prc.residual_variance.is_finite() {
-                return Err(finstack_quant_core::Error::Validation(
-                    "RiskDecomposition: non-finite position_residual_contributions entry".into(),
-                ));
-            }
-        }
-        Ok(())
+        super::residual::validate(self)
     }
 }
 
@@ -246,9 +189,13 @@ impl RiskDecomposition {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PositionFactorContribution {
+    /// Weighted position sensitivity times the factor linear product.
+    pub variance_contribution: VarianceAmount,
     /// Portfolio position identifier.
+    #[schemars(regex(pattern = r"\S"))]
     pub position_id: String,
     /// Identifier of the contributing factor.
+    #[schemars(with = "String", regex(pattern = r"\S"))]
     pub factor_id: FactorId,
     /// Risk attributed to this position-factor pair.
     pub risk_contribution: f64,
@@ -259,23 +206,25 @@ mod tests {
     use super::RiskDecomposition;
     use crate::RiskMeasure;
 
+    fn empty() -> RiskDecomposition {
+        let matrix = crate::SensitivityMatrix::zeros(vec![], vec![]).unwrap();
+        let cov = crate::FactorCovarianceMatrix::new(vec![], vec![]).unwrap();
+        let basis = crate::FactorBasis::from_definitions(
+            &[],
+            finstack_quant_core::currency::Currency::USD,
+            1.0,
+        );
+        crate::risk::decompose_factors(&matrix, &cov, &RiskMeasure::Variance, &basis).unwrap()
+    }
+
     #[test]
     fn risk_decomposition_requires_residual_contributions() {
-        let incomplete_json = r#"{
-            "total_risk": 100.0,
-            "measure": "variance",
-            "factor_contributions": [
-                {
-                    "factor_id": "Rates",
-                    "absolute_risk": 60.0,
-                    "relative_risk": 0.6,
-                    "marginal_risk": 0.3
-                }
-            ],
-            "residual_risk": 0.0,
-            "position_factor_contributions": []
-        }"#;
-        let error = serde_json::from_str::<RiskDecomposition>(incomplete_json)
+        let mut payload = serde_json::to_value(empty()).unwrap();
+        payload
+            .as_object_mut()
+            .unwrap()
+            .remove("position_residual_contributions");
+        let error = serde_json::from_value::<RiskDecomposition>(payload)
             .expect_err("position_residual_contributions is required");
         assert!(
             error
@@ -286,16 +235,7 @@ mod tests {
 
     #[test]
     fn risk_decomposition_serializes_empty_residual_contributions() {
-        let decomp = RiskDecomposition {
-            total_risk: 0.0,
-            measure: RiskMeasure::Variance,
-            factor_contributions: vec![],
-            residual_risk: 0.0,
-            position_factor_contributions: vec![],
-            position_residual_contributions: vec![],
-            unmodelled_risk: Vec::new(),
-        };
-        let json = serde_json::to_value(&decomp).expect("serialize");
+        let json = serde_json::to_value(empty()).expect("serialize");
         assert_eq!(
             json["position_residual_contributions"],
             serde_json::json!([])

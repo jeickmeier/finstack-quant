@@ -306,7 +306,13 @@ class PositionRiskDecompositionPlots(_ObjectPlots):
     --------
     >>> from matplotlib.figure import Figure
     >>> from finstack_quant.models.factor.risk import PositionRiskRequest, PositionRiskSource, position_risk_report
-    >>> request = PositionRiskRequest(["Fund"], PositionRiskSource.parametric([100.0], [[0.04]]), confidence=0.95)
+    >>> request = PositionRiskRequest(
+    ...     ["Fund"],
+    ...     PositionRiskSource.parametric([100.0], [[0.04]]),
+    ...     confidence=0.95,
+    ...     horizon_years=1.0,
+    ...     units="USD",
+    ... )
     >>> ax = position_risk_report(request).decomposition.plot(unit="USD", ax=Figure().subplots())
     >>> len(ax.containers)
     2

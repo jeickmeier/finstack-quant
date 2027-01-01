@@ -109,7 +109,7 @@ def test_constant_gain_does_not_become_a_loss_or_two_identical_markers() -> None
 
 def test_var_and_es_join_by_position_preserving_hedge_signs() -> None:
     source = PositionRiskSource.parametric([100, -20], [[0.04, 0.01], [0.01, 0.01]])
-    request = PositionRiskRequest(["Equity", "Hedge"], source, confidence=0.95)
+    request = PositionRiskRequest(["Equity", "Hedge"], source, horizon_years=1.0, units="USD", confidence=0.95)
     decomp = position_risk_report(request).decomposition
     payload = json.loads(decomp.to_json())
     payload["es_contributions"].reverse()
@@ -141,7 +141,9 @@ def test_stress_heatmap_names_rows_from_the_source_scenario_ids() -> None:
     pnl = [[-4.0, -8.0, 0.0, -2.0] + [1.0] * 6, [-6.0, 0.0, -2.0, 0.0] + [1.0] * 6]
     days = [f"2024-09-{day:02d}" for day in range(1, 11)]
     source = PositionRiskSource.historical(pnl, scenario_ids=days)
-    stress = position_risk_report(PositionRiskRequest(["Equity", "Bond"], source, confidence=0.75)).stress
+    stress = position_risk_report(
+        PositionRiskRequest(["Equity", "Bond"], source, horizon_years=1.0, units="USD", confidence=0.75)
+    ).stress
     ax = stress.plot(unit="EUR", ax=Figure().subplots())
     # Tail scenarios 0 and 1 carry full weight; the tied scenarios 2 and 3 share the remaining 0.5.
     rows = [tick.get_text() for tick in ax.get_yticklabels()]

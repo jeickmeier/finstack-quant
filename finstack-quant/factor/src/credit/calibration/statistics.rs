@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use finstack_quant_core::Result;
 use finstack_quant_core::math::scaled::ScaledFloat;
-use finstack_quant_core::math::stats::{CenterScale, mean};
+use finstack_quant_core::math::stats::{exact, mean};
 use finstack_quant_core::types::IssuerId;
 
 use super::config::{CreditCalibrationConfig, VolModelChoice};
@@ -23,6 +23,12 @@ impl AlignedFactorChanges {
         factor_id_order: &[FactorId],
         factor_returns: &BTreeMap<FactorId, Vec<Option<f64>>>,
     ) -> Result<Self> {
+        // Every strategy publishes the n × n nullable correlation as well
+        // as the covariance. Check the larger element size before allocation.
+        let n = factor_id_order.len();
+        n.checked_mul(n)
+            .and_then(|size| std::alloc::Layout::array::<Option<f64>>(size).ok())
+            .ok_or_else(|| validation_err("CreditCalibrator: covariance dimensions overflow"))?;
         let mut columns = Vec::with_capacity(factor_id_order.len());
         let mut expected_len: Option<usize> = None;
 
@@ -87,7 +93,7 @@ thread_local! {
 /// elected and fitted issuers are eligible. Neither overrides nor previously
 /// assigned proxies can contribute to any peer pool.
 pub(super) fn residual_volatilities(
-    changes: &BTreeMap<IssuerId, Vec<Option<f64>>>,
+    changes: &BTreeMap<IssuerId, Vec<f64>>,
     structural_singletons: &BTreeSet<IssuerId>,
     bucket_paths: &BTreeMap<IssuerId, Vec<String>>,
     overrides: &BTreeMap<IssuerId, f64>,
@@ -102,22 +108,20 @@ pub(super) fn residual_volatilities(
             unavailable.push((issuer, ResidualUnavailable::Singleton));
             continue;
         } else {
-            let values: Vec<_> = series.iter().flatten().copied().collect();
-            if values.len() < 2 {
+            if series.len() < 2 {
                 unavailable.push((issuer, ResidualUnavailable::InsufficientHistory));
                 continue;
             }
             let annualization = config.panel_frequency.annualization_factor();
-            let variance = match config.vol_model {
-                VolModelChoice::Sample => sample_variance_scaled(&values, annualization)?,
+            let volatility = match config.vol_model {
+                VolModelChoice::Sample => exact::sample_volatility(series, annualization)?,
                 VolModelChoice::Ewma { lambda } => {
-                    ewma_variance_scaled(&values, lambda, annualization)?
+                    ewma_variance_scaled(series, lambda, annualization)?
+                        .sqrt()?
+                        .checked_value()?
                 }
             };
-            (
-                variance.sqrt()?.checked_value()?,
-                AdderVolSource::FromHistory,
-            )
+            (volatility, AdderVolSource::FromHistory)
         };
         resolved.insert(issuer.clone(), (vol, source));
     }
@@ -195,20 +199,6 @@ pub(super) fn residual_volatilities(
     Ok(resolved)
 }
 
-fn sample_variance_scaled(values: &[f64], annualization: f64) -> Result<ScaledFloat> {
-    let centered = CenterScale::fit(values)?;
-    let variance = centered.sample_variance_scaled().ok_or_else(|| {
-        validation_err("CreditCalibrator: sample variance requires at least 2 observations")
-    })?;
-    Ok(ScaledFloat::normalize(variance, 2 * centered.exponent())
-        .mul_scaled(ScaledFloat::new(annualization)))
-}
-
-/// Annualize in the fitted binary coordinates before rounding to bp².
-pub(super) fn sample_variance_annualized(values: &[f64], annualization: f64) -> Result<f64> {
-    sample_variance_scaled(values, annualization)?.checked_value()
-}
-
 /// RiskMetrics finite, oldest-first zero-mean second moment. The weighted
 /// square sum retains its own exponent through every decay. Forming λ^k
 /// first can remove a large early move even when its contribution is finite.
@@ -260,7 +250,7 @@ pub(super) fn factor_variances(
     let mut out = BTreeMap::new();
     for (fid, series) in aligned.factor_ids.iter().zip(&aligned.columns) {
         let var = match vol_model {
-            VolModelChoice::Sample => sample_variance_annualized(series, annualization_factor)?,
+            VolModelChoice::Sample => exact::sample_variance(series, annualization_factor)?,
             VolModelChoice::Ewma { lambda } => {
                 ewma_variance_annualized(series, lambda, annualization_factor)?
             }
@@ -306,7 +296,12 @@ pub(super) fn ledoit_wolf_cov(
 ) -> Result<(f64, Vec<f64>)> {
     let n = aligned.factor_ids.len();
     let t = aligned.n_obs;
-    let mut rows = Vec::with_capacity(t * n);
+    let mut rows = Vec::new();
+    let len = t
+        .checked_mul(n)
+        .ok_or_else(|| validation_err("Ledoit-Wolf panel dimensions overflow"))?;
+    rows.try_reserve_exact(len)
+        .map_err(|_| validation_err("Ledoit-Wolf panel exceeds storage budget"))?;
     for date_idx in 0..t {
         for col in &aligned.columns {
             rows.push(col[date_idx]);
@@ -332,7 +327,7 @@ mod tests {
     #[test]
     fn annualization_precedes_sample_and_shrinkage_rounding() {
         let moves = [0.0, f64::from_bits(0x1e60_0000_0000_0000)];
-        let variance = sample_variance_annualized(&moves, 12.0).unwrap();
+        let variance = exact::sample_variance(&moves, 12.0).unwrap();
         assert_eq!(variance.to_bits(), 6);
         let aligned = AlignedFactorChanges {
             factor_ids: vec![FactorId::new("A")],
@@ -341,7 +336,32 @@ mod tests {
         };
         let (_, covariance) = ledoit_wolf_cov(&aligned, 12.0).unwrap();
         assert_eq!(covariance[0].to_bits(), 3);
-        assert!(sample_variance_annualized(&moves, 1.0).is_err());
+        assert!(exact::sample_variance(&moves, 1.0).is_err());
+    }
+
+    #[test]
+    fn near_one_decay_retains_recency_in_a_rising_volatility_window() {
+        // Fixed reference calculated with rational weights for the exact binary64
+        // decay. The normalized moment is
+        // (λ⁵ + 4λ⁴ + 9λ³ + 25λ² + 64λ + 169)/(λ⁵ + λ⁴ + λ³ + λ² + λ + 1).
+        // Equal weights instead give 544 bp² annually at monthly frequency.
+        // Eight to sixteen ulps cover six scaled accumulations and normalization.
+        let moves = [1.0, 2.0, -3.0, 5.0, -8.0, 13.0];
+        let lambda = 0.999999999999;
+        for (periods, expected, tolerance) in [
+            (252.0, 11424.000000021755, 2e-11),
+            (12.0, 544.000000001036, 1e-12),
+            (4.0, 181.33333333367867, 4e-13),
+        ] {
+            let actual = ewma_variance_annualized(&moves, lambda, periods).unwrap();
+            assert!((actual - expected).abs() < tolerance);
+        }
+        // At λ = 1/2 integer weights [1,2,4,8,16,32] give 26708 bp².
+        let recent = ewma_variance_annualized(&moves, 0.5, 252.0).unwrap();
+        assert_eq!(recent, 26708.0);
+        // Unbiased monthly sample variance annualizes to 3064/5 bp².
+        let sample = exact::sample_variance(&moves, 12.0).unwrap();
+        assert!((sample - 612.8).abs() < 1e-12);
     }
 
     /// For decay 2^-600 the weighted contribution of a 2^600 move after two
@@ -385,53 +405,113 @@ mod tests {
     /// qualify for the parent pool. Each unavailable name probes two paths.
     #[test]
     fn repeated_parent_lookups_exclude_overrides_and_existing_proxies() {
-        use super::super::config::PanelFrequency;
+        use crate::credit::calibration::{
+            BucketSizeThresholds, BucketWeighting, CovarianceStrategy, CreditCalibrationInputs,
+            CreditCalibrator, GenericFactorSeries, HistoryPanel, IssuerTagPanel, PanelFrequency,
+            monthly_config,
+        };
+        use crate::credit::hierarchy::{
+            CreditHierarchySpec, GenericFactorSpec, HierarchyDimension, IssuerBetaPolicy,
+            IssuerTags,
+        };
+        use time::macros::date;
+
         let config = CreditCalibrationConfig {
+            hierarchy: CreditHierarchySpec {
+                levels: vec![HierarchyDimension::Rating, HierarchyDimension::Region],
+            },
+            min_bucket_size_per_level: BucketSizeThresholds {
+                per_level: vec![1, 1],
+            },
+            policy: IssuerBetaPolicy::GloballyOff,
+            bucket_weighting: BucketWeighting::Dts,
+            covariance_strategy: CovarianceStrategy::Diagonal,
             vol_model: VolModelChoice::Ewma { lambda: 0.5 },
             panel_frequency: PanelFrequency::Quarterly,
             min_residual_peers: Some(2),
-            ..Default::default()
+            ..monthly_config()
         };
-        let a = IssuerId::new("A");
-        let b = IssuerId::new("B");
-        let c = IssuerId::new("C");
-        let d = IssuerId::new("D");
-        let e = IssuerId::new("E");
-        let changes = BTreeMap::from([
-            (a.clone(), vec![Some(-5.0), Some(5.0)]),
-            (b.clone(), vec![Some(15.0), Some(-15.0)]),
-            (c.clone(), vec![Some(8.0), Some(-8.0)]),
-            (d.clone(), vec![Some(0.0), Some(0.0)]),
-            (e.clone(), vec![Some(0.0), Some(0.0)]),
-        ]);
-        let paths = BTreeMap::from([
-            (a, vec!["IG".into(), "IG.1".into()]),
-            (b, vec!["IG".into(), "IG.1".into()]),
-            (c.clone(), vec!["IG".into(), "IG.1".into()]),
-            (d.clone(), vec!["IG".into(), "IG.2".into()]),
-            (e.clone(), vec!["IG".into(), "IG.3".into()]),
-        ]);
-        PEER_PROBES.set(0);
-        let result = residual_volatilities(
-            &changes,
-            &BTreeSet::from([d.clone(), e.clone()]),
-            &paths,
-            &BTreeMap::from([(c, 0.0)]),
-            &config,
+        // Changes of 101,121,114,106,106 bp and their reversals give IG
+        // moves ±106 bp. The first three names' opening DTS weights are
+        // (2970,550,825) then (5697,1155,1395). Their weighted deviations
+        // from 106 bp sum to zero on both dates, so IG.1 adds no move.
+        let mut spreads = BTreeMap::new();
+        let mut tags = BTreeMap::new();
+        let mut durations = BTreeMap::new();
+        for (id, region, duration, levels) in [
+            ("A", "1", 27., [0.0110, 0.0211, 0.0110]),
+            ("B", "1", 5., [0.0110, 0.0231, 0.0110]),
+            ("C", "1", 5., [0.0165, 0.0279, 0.0165]),
+            ("D", "2", 1., [0.0100, 0.0206, 0.0100]),
+            ("E", "3", 1., [0.0100, 0.0206, 0.0100]),
+        ] {
+            spreads.insert(IssuerId::new(id), levels.map(Some).to_vec());
+            tags.insert(
+                IssuerId::new(id),
+                IssuerTags(BTreeMap::from([
+                    ("rating".into(), "IG".into()),
+                    ("region".into(), region.into()),
+                ])),
+            );
+            durations.insert(IssuerId::new(id), duration);
+        }
+        let mut inputs = CreditCalibrationInputs::from_panel(
+            HistoryPanel {
+                observation_cut: "close".into(),
+                dates: vec![
+                    date!(2024 - 01 - 31),
+                    date!(2024 - 04 - 30),
+                    date!(2024 - 07 - 31),
+                ],
+                spreads,
+            },
+            IssuerTagPanel { tags },
+            GenericFactorSeries {
+                observation_cut: "close".into(),
+                spec: GenericFactorSpec {
+                    name: "Generic".into(),
+                    series_id: "generic".into(),
+                },
+                values: vec![0.005; 3],
+            },
+            durations,
         )
         .unwrap();
+        inputs
+            .idiosyncratic_overrides
+            .insert(IssuerId::new("C"), 0.);
+        let calibrator = CreditCalibrator::new(config);
+        let panel = calibrator.peel(&inputs).unwrap();
+        for (name, residual) in [
+            ("A", [-5., 5.]),
+            ("B", [15., -15.]),
+            ("C", [8., -8.]),
+            ("D", [0., 0.]),
+            ("E", [0., 0.]),
+        ] {
+            assert_eq!(panel.outcome.adder_series[&IssuerId::new(name)], residual);
+        }
+        PEER_PROBES.set(0);
+        let model = calibrator.calibrate(inputs).unwrap();
         assert_eq!(PEER_PROBES.get(), 4);
-        for id in [d, e] {
+        assert_eq!(model.issuer_betas[0].adder_vol_annualized, 10.);
+        assert_eq!(model.issuer_betas[1].adder_vol_annualized, 30.);
+        assert_eq!(
+            model.issuer_betas[2].adder_vol_source,
+            AdderVolSource::CallerSupplied
+        );
+        assert_eq!(model.issuer_betas[2].adder_vol_annualized, 0.);
+        for (index, name) in [(3, "D"), (4, "E")] {
+            let row = &model.issuer_betas[index];
+            assert_eq!(row.issuer_id.as_str(), name);
+            assert_eq!(row.adder_vol_annualized, 20.);
             assert_eq!(
-                result[&id],
-                (
-                    20.0,
-                    AdderVolSource::BucketPeerProxy {
-                        peer_bucket: "IG".into(),
-                        eligible_count: 2,
-                        reason: ResidualUnavailable::Singleton,
-                    }
-                )
+                row.adder_vol_source,
+                AdderVolSource::BucketPeerProxy {
+                    peer_bucket: "IG".into(),
+                    eligible_count: 2,
+                    reason: ResidualUnavailable::Singleton,
+                }
             );
         }
     }
@@ -445,7 +525,7 @@ mod tests {
         let config = CreditCalibrationConfig {
             vol_model: VolModelChoice::Ewma { lambda: 0.5 },
             panel_frequency: PanelFrequency::Quarterly,
-            ..Default::default()
+            ..crate::credit::calibration::monthly_config()
         };
         let a = IssuerId::new("A");
         let b = IssuerId::new("B");
@@ -453,8 +533,8 @@ mod tests {
         let small = f64::from_bits(0x1a70_0000_0000_0000);
         let result = residual_volatilities(
             &BTreeMap::from([
-                (a.clone(), vec![Some(large), Some(large)]),
-                (b.clone(), vec![Some(small), Some(small)]),
+                (a.clone(), vec![large, large]),
+                (b.clone(), vec![small, small]),
             ]),
             &BTreeSet::new(),
             &BTreeMap::new(),
@@ -474,12 +554,12 @@ mod tests {
                 vol_model,
                 allow_global_residual_proxy: true,
                 min_residual_peers: Some(2),
-                ..Default::default()
+                ..crate::credit::calibration::monthly_config()
             };
             let changes = BTreeMap::from([
-                (IssuerId::new("A"), vec![Some(1.0), Some(2.0)]),
-                (IssuerId::new("B"), vec![Some(2.0), Some(3.0)]),
-                (IssuerId::new("C"), vec![Some(0.0), Some(f64::MAX)]),
+                (IssuerId::new("A"), vec![1.0, 2.0]),
+                (IssuerId::new("B"), vec![2.0, 3.0]),
+                (IssuerId::new("C"), vec![0.0, f64::MAX]),
             ]);
             assert!(
                 residual_volatilities(

@@ -12,14 +12,14 @@ impl CreditFactorModel {
     ///
     /// Rows follow stored issuer order. Tags, level betas and loading decisions
     /// use compact JSON. Residual volatility sources use the variant name.
-    /// Numeric columns retain missing fit statistics and use null for
-    /// non-finite values.
+    /// Missing fit statistics and durations are null cells.
     ///
     /// # Errors
     ///
-    /// Returns an error when a calibration label has no string wire form
-    /// or a column cannot be constructed.
+    /// Returns an error when the current model is invalid, a calibration
+    /// label has no string wire form or a column cannot be constructed.
     pub fn to_table(&self) -> Result<TableEnvelope> {
+        self.validate()?;
         let count = self.issuer_betas.len();
         let mut ids = Vec::with_capacity(count);
         let mut tags = Vec::with_capacity(count);
@@ -38,19 +38,15 @@ impl CreditFactorModel {
             ids.push(Some(row.issuer_id.as_str().to_owned()));
             tags.push(Some(json_text(&row.tags)?));
             modes.push(Some(serde_label(&row.mode)?));
-            beta_pc.push(finite_cell(row.betas.pc));
+            beta_pc.push(Some(row.betas.pc));
             beta_levels.push(Some(json_text(&row.betas.levels)?));
             loadings.push(Some(json_text(&row.loadings)?));
-            adder_at_anchor.push(finite_cell(row.adder_at_anchor));
-            adder_vol_annualized.push(finite_cell(row.adder_vol_annualized));
+            adder_at_anchor.push(Some(row.adder_at_anchor));
+            adder_vol_annualized.push(Some(row.adder_vol_annualized));
             adder_vol_source.push(Some(serde_tag(&row.adder_vol_source)?));
-            r_squared.push(
-                row.fit_quality
-                    .as_ref()
-                    .and_then(|fit| finite_cell(fit.r_squared)),
-            );
+            r_squared.push(row.fit_quality.as_ref().map(|fit| fit.r_squared));
             n_obs.push(row.fit_quality.as_ref().map(|fit| fit.n_obs as f64));
-            spread_duration.push(finite_cell(row.spread_duration));
+            spread_duration.push(row.spread_duration);
         }
 
         TableEnvelope::new(
@@ -89,13 +85,13 @@ impl LevelsAtDate {
     /// Export bucket values in hierarchy level order and sorted bucket order.
     ///
     /// The date is ISO text and bucket values are expressed in basis points.
-    /// Non-finite values are represented by null cells.
     ///
     /// # Errors
     ///
-    /// Returns a validation error for a level index outside the signed
-    /// 64-bit range or if a column cannot be constructed.
+    /// Rejects invalid current state, level indices outside the signed
+    /// 64-bit range and errors constructing columns.
     pub fn to_table(&self) -> Result<TableEnvelope> {
+        self.validate()?;
         let buckets = BucketColumns::project(
             self.by_level
                 .iter()
@@ -111,13 +107,14 @@ impl PeriodDecomposition {
     /// Export bucket deltas in hierarchy level order and sorted bucket order.
     ///
     /// The earlier and later dates are ISO text. Bucket deltas are expressed
-    /// in basis points, with non-finite changes represented by null cells.
+    /// in basis points.
     ///
     /// # Errors
     ///
-    /// Returns a validation error for a level index outside the signed
-    /// 64-bit range or if a column cannot be constructed.
+    /// Rejects invalid current state, level indices outside the signed
+    /// 64-bit range and errors constructing columns.
     pub fn to_level_table(&self) -> Result<TableEnvelope> {
+        self.validate()?;
         let buckets = BucketColumns::project(
             self.by_level
                 .iter()
@@ -135,12 +132,13 @@ impl PeriodDecomposition {
     /// Export issuer adder deltas in sorted issuer order.
     ///
     /// The earlier and later dates are ISO text. Issuer adder deltas are
-    /// expressed in basis points, with non-finite changes represented by null cells.
+    /// expressed in basis points.
     ///
     /// # Errors
     ///
-    /// Returns a validation error if a column cannot be constructed.
+    /// Rejects invalid current state and errors constructing columns.
     pub fn to_adder_table(&self) -> Result<TableEnvelope> {
+        self.validate()?;
         let count = self.d_adder.len();
         TableEnvelope::new(
             vec![
@@ -158,7 +156,7 @@ impl PeriodDecomposition {
                 TableColumn::new(
                     "d_adder",
                     TableColumnData::NullableFloat64(
-                        self.d_adder.values().copied().map(finite_cell).collect(),
+                        self.d_adder.values().copied().map(Some).collect(),
                     ),
                 ),
             ],
@@ -192,7 +190,7 @@ impl BucketColumns {
                     .dimensions
                     .push(Some(dimension_key(dimension).to_owned()));
                 columns.names.push(Some(name.clone()));
-                columns.values.push(finite_cell(*value));
+                columns.values.push(Some(*value));
             }
         }
         Ok(columns)
@@ -218,10 +216,6 @@ fn date_column(name: &str, date: finstack_quant_core::dates::Date, count: usize)
     )
 }
 
-fn finite_cell(value: f64) -> Option<f64> {
-    value.is_finite().then_some(value)
-}
-
 fn json_text(value: &impl serde::Serialize) -> Result<String> {
     serde_json::to_string(value).map_err(|error| Error::Validation(error.to_string()))
 }
@@ -229,31 +223,94 @@ fn json_text(value: &impl serde::Serialize) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::credit::decomposition::LevelValuesAtDate;
-    use finstack_quant_core::dates::Date;
+    use crate::credit::calibration::{
+        BucketSizeThresholds, BucketWeighting, CovarianceStrategy, CreditCalibrationConfig,
+        CreditCalibrationInputs, CreditCalibrator, GenericFactorSeries, HistoryPanel,
+        IssuerTagPanel, monthly_config,
+    };
+    use crate::credit::decomposition::{decompose_levels, decompose_period};
+    use crate::credit::hierarchy::{CreditHierarchySpec, GenericFactorSpec, IssuerTags};
     use finstack_quant_core::types::IssuerId;
-    use time::Month;
+    use time::macros::date;
+
+    fn table_model(levels: Vec<HierarchyDimension>, thresholds: Vec<usize>) -> CreditFactorModel {
+        let a = IssuerId::new("A");
+        let b = IssuerId::new("B");
+        let tags = |name: &str| {
+            IssuerTags(BTreeMap::from([
+                ("rating".into(), "IG".into()),
+                ("region".into(), "EU".into()),
+                ("custom".into(), name.into()),
+            ]))
+        };
+        let mut inputs = CreditCalibrationInputs::from_panel(
+            HistoryPanel {
+                observation_cut: "close".into(),
+                dates: vec![
+                    date!(2024 - 04 - 30),
+                    date!(2024 - 05 - 31),
+                    date!(2024 - 06 - 30),
+                ],
+                spreads: BTreeMap::from([
+                    (a.clone(), vec![Some(0.0103), Some(0.0104), Some(0.0103)]),
+                    (b.clone(), vec![Some(0.0101), Some(0.0103), Some(0.0101)]),
+                ]),
+            },
+            IssuerTagPanel {
+                tags: BTreeMap::from([(a.clone(), tags("A")), (b.clone(), tags("B"))]),
+            },
+            GenericFactorSeries {
+                observation_cut: "close".into(),
+                spec: GenericFactorSpec {
+                    name: "Index".into(),
+                    series_id: "IG".into(),
+                },
+                values: vec![0.0100, 0.0101, 0.0100],
+            },
+            BTreeMap::new(),
+        )
+        .unwrap();
+        // Singleton bucket residuals need explicit annual volatility sources.
+        inputs.idiosyncratic_overrides = BTreeMap::from([(a, 0.001), (b, 0.001)]);
+        CreditCalibrator::new(CreditCalibrationConfig {
+            bucket_weighting: BucketWeighting::Equal,
+            covariance_strategy: CovarianceStrategy::Diagonal,
+            hierarchy: CreditHierarchySpec { levels },
+            min_bucket_size_per_level: BucketSizeThresholds {
+                per_level: thresholds,
+            },
+            ..monthly_config()
+        })
+        .calibrate(inputs)
+        .unwrap()
+    }
+
+    fn june(model: &CreditFactorModel) -> LevelsAtDate {
+        let spreads = BTreeMap::from([(IssuerId::new("B"), 0.0101), (IssuerId::new("A"), 0.0103)]);
+        decompose_levels(model, &spreads, 0.0100, date!(2024 - 06 - 30), None).unwrap()
+    }
 
     #[test]
-    fn credit_bucket_table_preserves_order_and_null_cells() {
-        let date = Date::from_calendar_date(2024, Month::June, 30).expect("test date");
-        let snapshot = LevelsAtDate {
-            basis: "test".into(),
-            issuers: BTreeMap::new(),
-            date,
-            generic: 0.0,
-            by_level: vec![LevelValuesAtDate {
-                level_index: 2,
-                dimension: HierarchyDimension::Custom("custom".to_owned()),
-                values: BTreeMap::from([("B".to_owned(), 1.0), ("A".to_owned(), f64::NAN)]),
-            }],
-            adder: BTreeMap::new(),
-        };
+    fn credit_bucket_table_preserves_order_and_rejects_invalid_state() {
+        let model = table_model(
+            vec![
+                HierarchyDimension::Rating,
+                HierarchyDimension::Region,
+                HierarchyDimension::Custom("custom".into()),
+            ],
+            vec![3, 3, 1],
+        );
+        // The first two levels fold. Relative to a 100 bp index the two
+        // singleton buckets at level two hold 3 and 1 bp respectively.
+        let mut snapshot = june(&model);
         let table = snapshot.to_table().expect("bucket table");
         assert_eq!(
             table.get_columns(),
             vec![
-                date_column("date", date, 2),
+                TableColumn::new(
+                    "date",
+                    TableColumnData::NullableString(vec![Some("2024-06-30".into()); 2])
+                ),
                 TableColumn::new(
                     "level_index",
                     TableColumnData::NullableInt64(vec![Some(2); 2])
@@ -265,34 +322,44 @@ mod tests {
                 TableColumn::new(
                     "bucket",
                     TableColumnData::NullableString(vec![
-                        Some("A".to_owned()),
-                        Some("B".to_owned())
+                        Some("IG.EU.A".to_owned()),
+                        Some("IG.EU.B".to_owned())
                     ]),
                 ),
                 TableColumn::new(
                     "value",
-                    TableColumnData::NullableFloat64(vec![None, Some(1.0)])
+                    TableColumnData::NullableFloat64(vec![Some(3.0), Some(1.0)])
                 ),
             ],
         );
+        snapshot.by_level[2]
+            .values
+            .insert("IG.EU.A".into(), f64::NAN);
+        assert!(
+            snapshot
+                .to_table()
+                .unwrap_err()
+                .to_string()
+                .contains("finite")
+        );
+        let mut invalid_shape = june(&model);
+        invalid_shape.by_level.drain(..2);
+        invalid_shape.by_level[0].values =
+            BTreeMap::from([("A".into(), f64::NAN), ("B".into(), 1.)]);
+        invalid_shape.issuers.clear();
+        invalid_shape.adder.clear();
+        assert!(invalid_shape.to_table().is_err());
     }
 
     #[test]
     fn credit_delta_tables_keep_declared_schema_and_issuer_order() {
-        let from = Date::from_calendar_date(2024, Month::June, 30).expect("test date");
-        let to = Date::from_calendar_date(2024, Month::July, 1).expect("test date");
-        let deltas = PeriodDecomposition {
-            entered_issuers: vec![],
-            exited_issuers: vec![],
-            from,
-            to,
-            d_generic: 0.0,
-            by_level: Vec::new(),
-            d_adder: BTreeMap::from([
-                (IssuerId::new("B"), f64::INFINITY),
-                (IssuerId::new("A"), 2.0),
-            ]),
-        };
+        let model = table_model(vec![], vec![]);
+        let from = june(&model);
+        // No bucket factors and an unchanged generic. A widens from 103 to
+        // 105 bp and B tightens from 101 to 100 bp.
+        let spreads = BTreeMap::from([(IssuerId::new("B"), 0.0100), (IssuerId::new("A"), 0.0105)]);
+        let to = decompose_levels(&model, &spreads, 0.0100, date!(2024 - 07 - 01), None).unwrap();
+        let mut deltas = decompose_period(&from, &to).unwrap();
         let level = deltas.to_level_table().expect("empty level table");
         assert_eq!(level.get_row_count(), 0);
         assert_eq!(
@@ -314,8 +381,14 @@ mod tests {
         assert_eq!(
             adder.get_columns(),
             vec![
-                date_column("from_date", from, 2),
-                date_column("to_date", to, 2),
+                TableColumn::new(
+                    "from_date",
+                    TableColumnData::NullableString(vec![Some("2024-06-30".into()); 2])
+                ),
+                TableColumn::new(
+                    "to_date",
+                    TableColumnData::NullableString(vec![Some("2024-07-01".into()); 2])
+                ),
                 TableColumn::new(
                     "issuer_id",
                     TableColumnData::NullableString(vec![
@@ -325,9 +398,12 @@ mod tests {
                 ),
                 TableColumn::new(
                     "d_adder",
-                    TableColumnData::NullableFloat64(vec![Some(2.0), None])
+                    TableColumnData::NullableFloat64(vec![Some(2.0), Some(-1.0)])
                 ),
             ],
         );
+        deltas.d_adder.insert(IssuerId::new("B"), f64::INFINITY);
+        assert!(deltas.to_level_table().is_err());
+        assert!(deltas.to_adder_table().is_err());
     }
 }

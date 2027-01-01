@@ -1,5 +1,30 @@
 {
   "$defs": {
+    "BumpUnits": {
+      "description": "Units for the bump magnitude. These control normalization to fraction or factor.",
+      "oneOf": [
+        {
+          "const": "rate_bp",
+          "description": "Basis points for rates/spreads (100bp = 0.01).",
+          "type": "string"
+        },
+        {
+          "const": "percent",
+          "description": "Percent units (2.0 = 2%).",
+          "type": "string"
+        },
+        {
+          "const": "fraction",
+          "description": "Direct fraction (0.02 = 2%).",
+          "type": "string"
+        },
+        {
+          "const": "factor",
+          "description": "Direct factor (1.10 = +10%). Only valid for Multiplicative mode.",
+          "type": "string"
+        }
+      ]
+    },
     "Currency": {
       "description": "ISO 4217 currency enumeration",
       "oneOf": [
@@ -810,9 +835,79 @@
         }
       ]
     },
-    "Id": {
-      "description": "A phantom-typed identifier that prevents mixing different kinds of IDs.\n\nThis type wraps a string identifier with a phantom type parameter to ensure\ntype safety at compile time. Different `Id<T>` types with different `T`\ncannot be compared or mixed accidentally, preventing entire classes of bugs.\n\n# Type Parameters\n\n* `T` - Phantom type tag that distinguishes this ID from IDs with different tags\n\n# Invariants\n\n- Storage uses `Arc<str>` for efficient cloning\n- The phantom marker has zero size and runtime cost\n- Two `Id<T>` values are equal if their string values are equal\n- IDs with different type tags (`Id<A>` vs `Id<B>`) cannot be compared\n\n# Examples\n\n```rust\nuse finstack_quant_core::types::{CurveId, InstrumentId};\n\n// Create IDs with different type tags\nlet curve = CurveId::from(\"USD-SOFR\");\nlet bond = InstrumentId::from(\"ISIN:US912828XG60\");\n\n// Can compare IDs of the same type\nassert_eq!(curve, CurveId::from(\"USD-SOFR\"));\nassert_ne!(curve, CurveId::from(\"EUR-ESTR\"));\n\n// Cannot compare IDs of different types (compile error):\n// let _ = curve == bond;  // Error: mismatched types\n```\n\n# Thread Safety\n\n`Id<T>` is `Send + Sync` as it wraps an `Arc<str>`. Multiple threads can\nsafely share and clone IDs with minimal synchronization overhead.",
-      "type": "string"
+    "FactorCoordinate": {
+      "description": "Unit of one change on an ordered factor axis.",
+      "oneOf": [
+        {
+          "const": "rates_bp",
+          "description": "One basis point of annual interest rate.",
+          "type": "string"
+        },
+        {
+          "const": "credit_bp",
+          "description": "One basis point of CDS par spread, including issuer assignments.",
+          "type": "string"
+        },
+        {
+          "const": "hazard_bp",
+          "description": "One basis point of native annual hazard intensity at fixed recovery.",
+          "type": "string"
+        },
+        {
+          "const": "inflation_bp",
+          "description": "One basis point of annual CPI growth.",
+          "type": "string"
+        },
+        {
+          "const": "equity_pct",
+          "description": "One percent relative equity spot move.",
+          "type": "string"
+        },
+        {
+          "const": "commodity_pct",
+          "description": "One percent relative commodity price move.",
+          "type": "string"
+        },
+        {
+          "const": "fx_pct",
+          "description": "One percent relative move of the ordered currency pair.",
+          "type": "string"
+        },
+        {
+          "const": "vol_points",
+          "description": "One additive volatility point, equal to 0.01 in decimal sigma.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Named user-defined additive curve coordinate.",
+          "properties": {
+            "custom": {
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "description": "Exact nonblank risk-family name.",
+                  "pattern": "\\S",
+                  "type": "string"
+                },
+                "units": {
+                  "$ref": "#/$defs/BumpUnits",
+                  "description": "Basis points, percentage points, or decimal fraction."
+                }
+              },
+              "required": [
+                "name",
+                "units"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "custom"
+          ],
+          "type": "object"
+        }
+      ]
     }
   },
   "$id": "https://finstack_quant.dev/schemas/factor_model/1/sensitivity_matrix_json.schema.json",
@@ -859,16 +954,27 @@
       "type": "array"
     },
     "factor_ids": {
-      "description": "Ordered factor identifiers, one per column of `data`.",
+      "description": "Ordered, unique, nonblank factor identifiers, one per column of `data`.",
       "items": {
-        "$ref": "#/$defs/Id"
+        "pattern": "\\S",
+        "type": "string"
       },
-      "type": "array"
+      "type": "array",
+      "uniqueItems": true
     },
     "position_ids": {
-      "description": "Ordered position identifiers, one per row of `data`.",
+      "description": "Ordered, unique, nonblank position identifiers, one per row of `data`.",
       "items": {
+        "pattern": "\\S",
         "type": "string"
+      },
+      "type": "array",
+      "uniqueItems": true
+    },
+    "sensitivity_units": {
+      "description": "Coordinate of each delta in factor order. Engine outputs always carry\nthis field. For external rows it may be supplied in the risk basis.",
+      "items": {
+        "$ref": "#/$defs/FactorCoordinate"
       },
       "type": "array"
     }

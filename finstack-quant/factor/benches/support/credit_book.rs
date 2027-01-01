@@ -10,8 +10,9 @@ use finstack_quant_core::dates::{Date, DateExt};
 use finstack_quant_core::math::random::Pcg64Rng;
 use finstack_quant_core::types::IssuerId;
 use finstack_quant_factor::credit::calibration::{
-    BucketSizeThresholds, BucketWeighting, CovarianceStrategy, CreditCalibrationConfig,
-    CreditCalibrationInputs, GenericFactorSeries, HistoryPanel, IssuerTagPanel,
+    BetaShrinkage, BucketSizeThresholds, BucketWeighting, CovarianceStrategy,
+    CreditCalibrationConfig, CreditCalibrationInputs, GenericFactorSeries, HistoryPanel,
+    IssuerTagPanel, PanelFrequency, PanelSpace, VolModelChoice,
 };
 use finstack_quant_factor::credit::hierarchy::{
     CreditHierarchySpec, GenericFactorSpec, HierarchyDimension, IssuerBetaPolicy, IssuerTags,
@@ -133,9 +134,14 @@ pub(crate) fn credit_inputs(
     }
 
     CreditCalibrationInputs::from_panel(
-        HistoryPanel { dates, spreads },
+        HistoryPanel {
+            observation_cut: "close".into(),
+            dates,
+            spreads,
+        },
         IssuerTagPanel { tags },
         GenericFactorSeries {
+            observation_cut: "close".into(),
             spec: GenericFactorSpec {
                 name: "CDX IG 5Y".into(),
                 series_id: "cdx.ig.5y".into(),
@@ -167,6 +173,18 @@ pub(crate) fn credit_config(n_levels: usize) -> CreditCalibrationConfig {
         },
         covariance_strategy: CovarianceStrategy::FullSampleRepaired,
         bucket_weighting: BucketWeighting::Equal,
-        ..CreditCalibrationConfig::default()
+        vol_model: VolModelChoice::Sample,
+        beta_shrinkage: BetaShrinkage::None,
+        use_returns_or_levels: PanelSpace::Returns,
+        panel_frequency: PanelFrequency::Monthly,
+        correlation_repair: finstack_quant_factor::credit::calibration::CorrelationRepairConfig {
+            max_iter: 200,
+            tol: 1e-10,
+            max_distance: 0.25,
+        },
+        daily_calendar: None,
+        allow_global_residual_proxy: false,
+        min_residual_peers: None,
+        allow_unit_beta_proxy: false,
     }
 }

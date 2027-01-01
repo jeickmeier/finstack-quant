@@ -589,11 +589,39 @@ test('namespace results match their published result types', () => {
     'fq.LvarBangiaScalar',
     models.liquidity.lvarBangia(-100_000, 1_000_000, 0.002),
   ]);
-  declarations.push([
-    'risk_budget',
-    'fq.RiskBudgetResult',
-    models.factor.risk.evaluateRiskBudget(['A', 'B'], [60, 40], [1, 0], 100, 1.2),
-  ]);
+  assert.throws(
+    () => models.factor.risk.evaluateRiskBudget(['A', 'B'], [60, 40], [1, 0], 100, 1.2),
+    /portfolio_var must be nonpositive/
+  );
+  // Signed losses of 60 and 40 consume a budget of 100 assigned entirely to A.
+  const budget = models.factor.risk.evaluateRiskBudget(['A', 'B'], [-60, -40], [1, 0], -100, 1.2);
+  assert.deepEqual(budget, {
+    portfolio_var: -100,
+    utilization_threshold: 1.2,
+    has_breach: true,
+    total_overbudget: 40,
+    positions: [
+      {
+        position_id: 'A',
+        actual_component_var: -60,
+        target_var_share: 1,
+        target_component_var: 100,
+        utilization: 0.6,
+        excess: -40,
+        breach: false,
+      },
+      {
+        position_id: 'B',
+        actual_component_var: -40,
+        target_var_share: 0,
+        target_component_var: 0,
+        utilization: Infinity,
+        excess: 40,
+        breach: true,
+      },
+    ],
+  });
+  declarations.push(['risk_budget', 'fq.RiskBudgetResult', budget]);
 
   // portfolio: attribution results and a Monte Carlo valuation.
   const brinsonCfg = (start, end) => ({

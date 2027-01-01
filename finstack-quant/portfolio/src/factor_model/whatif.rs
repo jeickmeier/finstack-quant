@@ -11,7 +11,7 @@ use finstack_quant_core::FxHashSet;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
-use finstack_quant_factor::risk::{FactorContribution, RiskDecomposition};
+use finstack_quant_factor::risk::RiskDecomposition;
 use finstack_quant_factor::{FactorId, SensitivityMatrix};
 
 #[derive(Clone, Copy)]
@@ -34,7 +34,7 @@ pub struct FactorContributionDelta {
 }
 
 /// Result of a position what-if scenario.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WhatIfResult {
     /// Baseline decomposition used as the comparison point.
@@ -50,13 +50,86 @@ pub struct WhatIfResult {
 /// This is the stressed-minus-base present-value path without a risk
 /// decomposition on the shocked market. Call [`FactorModel::factor_stress`]
 /// when the stressed decomposition is required.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StressPnl {
     /// Total portfolio P&L under the stressed market.
     pub total_pnl: f64,
     /// Per-position P&L contributions.
     pub position_pnl: Vec<(PositionId, f64)>,
+}
+
+impl<'de> serde::Deserialize<'de> for WhatIfResult {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Wire {
+            before: RiskDecomposition,
+            after: RiskDecomposition,
+            delta: Vec<FactorContributionDelta>,
+        }
+        let Wire {
+            before,
+            after,
+            delta,
+        } = Wire::deserialize(deserializer)?;
+        if delta != factor_deltas(&before, &after).map_err(serde::de::Error::custom)? {
+            return Err(serde::de::Error::custom(
+                "what-if deltas disagree with the reported contributions",
+            ));
+        }
+        Ok(Self {
+            before,
+            after,
+            delta,
+        })
+    }
+}
+
+impl StressPnl {
+    fn from_rows(position_pnl: Vec<(PositionId, f64)>) -> Result<Self> {
+        let mut ids = FxHashSet::default();
+        let mut total = NeumaierAccumulator::new();
+        for (id, pnl) in &position_pnl {
+            if id.as_str().trim().is_empty() || !ids.insert(id) {
+                return Err(Error::invalid_input(
+                    "stress P&L requires unique nonblank position IDs",
+                ));
+            }
+            total.add(*pnl)?;
+        }
+        Ok(Self {
+            total_pnl: total.get_total()?,
+            position_pnl,
+        })
+    }
+
+    fn restore(total_pnl: f64, position_pnl: Vec<(PositionId, f64)>) -> Result<Self> {
+        let pnl = Self::from_rows(position_pnl)?;
+        if pnl.total_pnl.partial_cmp(&total_pnl) != Some(std::cmp::Ordering::Equal) {
+            return Err(Error::invalid_input(
+                "stress P&L differs from its position total",
+            ));
+        }
+        Ok(pnl)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for StressPnl {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Wire {
+            total_pnl: f64,
+            position_pnl: Vec<(PositionId, f64)>,
+        }
+        let wire = Wire::deserialize(deserializer)?;
+        Self::restore(wire.total_pnl, wire.position_pnl).map_err(serde::de::Error::custom)
+    }
 }
 
 /// Wire representation of [`StressResult`] with flattened P&L fields and strict
@@ -83,21 +156,30 @@ impl From<StressResult> for StressResultWire {
     }
 }
 
-impl From<StressResultWire> for StressResult {
-    fn from(wire: StressResultWire) -> Self {
-        Self {
-            pnl: StressPnl {
-                total_pnl: wire.total_pnl,
-                position_pnl: wire.position_pnl,
-            },
-            stressed_decomposition: wire.stressed_decomposition,
+impl TryFrom<StressResultWire> for StressResult {
+    type Error = Error;
+    fn try_from(wire: StressResultWire) -> Result<Self> {
+        let pnl = StressPnl::restore(wire.total_pnl, wire.position_pnl)?;
+        if !pnl.position_pnl.iter().map(|(id, _)| id.as_str()).eq(wire
+            .stressed_decomposition
+            .position_ids
+            .iter()
+            .map(String::as_str))
+        {
+            return Err(Error::invalid_input(
+                "stress P&L and decomposition position axes differ",
+            ));
         }
+        Ok(Self {
+            pnl,
+            stressed_decomposition: wire.stressed_decomposition,
+        })
     }
 }
 
 /// Result of a factor-stress scenario.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-#[serde(from = "StressResultWire", into = "StressResultWire")]
+#[serde(try_from = "StressResultWire", into = "StressResultWire")]
 #[schemars(with = "StressResultWire")]
 pub struct StressResult {
     /// Total and per-position P&L under the stressed market; its fields
@@ -154,8 +236,9 @@ impl FactorModel {
     ///
     /// # Errors
     ///
-    /// Rejects unknown factors, duplicate factor IDs, non-finite shocks, and
-    /// conflicting betas on shared hazard curves. Propagates market-bump,
+    /// Rejects unknown or duplicate factors, non-finite shocks, conflicting
+    /// betas on shared hazard curves and missing issuer authorization for a
+    /// credit shock under either coverage policy. Propagates market-bump,
     /// valuation, and currency-validation failures.
     pub fn factor_stress_pnl(
         &self,
@@ -324,11 +407,21 @@ impl FactorModel {
             after_position_ids,
             sensitivities.factor_ids().to_vec(),
             after_rows,
+        )?
+        .with_base_currency(portfolio.base_currency)?
+        .with_sensitivity_units(
+            sensitivities
+                .get_sensitivity_units()
+                .ok_or_else(|| {
+                    Error::invalid_input("what-if requires original sensitivity coordinates")
+                })?
+                .to_vec(),
         )?;
         let mut after = finstack_quant_factor::risk::decompose_factors(
             &after_sensitivities,
             &self.covariance,
             &self.risk_measure,
+            &before.basis,
         )?;
         // Dropped dependencies and factors carry over for the positions that
         // remain; the residual pass re-checks every issuer's calibration.
@@ -352,7 +445,7 @@ impl FactorModel {
         )?;
 
         Ok(WhatIfResult {
-            delta: factor_deltas(&before, &after),
+            delta: factor_deltas(&before, &after)?,
             before,
             after,
         })
@@ -432,18 +525,7 @@ impl FactorModel {
             ));
         }
 
-        let mut total_pnl_acc = NeumaierAccumulator::new();
-        for (_, pnl) in &position_pnl {
-            total_pnl_acc.add(*pnl)?;
-        }
-
-        Ok((
-            StressPnl {
-                total_pnl: total_pnl_acc.get_total()?,
-                position_pnl,
-            },
-            stressed_market,
-        ))
+        Ok((StressPnl::from_rows(position_pnl)?, stressed_market))
     }
 
     /// Shock configured factors, reprice the portfolio, and decompose risk
@@ -470,8 +552,9 @@ impl FactorModel {
     ///
     /// # Errors
     ///
-    /// Rejects unknown factors, duplicate factor IDs, non-finite shocks, and
-    /// conflicting betas on shared hazard curves. Propagates market-bump,
+    /// Rejects unknown or duplicate factors, non-finite shocks, conflicting
+    /// betas on shared hazard curves and missing issuer authorization for a
+    /// credit shock under either coverage policy. Propagates market-bump,
     /// valuation, currency-validation, sensitivity, and decomposition failures.
     pub fn factor_stress(
         &self,
@@ -491,31 +574,48 @@ impl FactorModel {
     }
 }
 
-fn factor_deltas(
+pub(crate) fn factor_deltas(
     before: &RiskDecomposition,
     after: &RiskDecomposition,
-) -> Vec<FactorContributionDelta> {
-    let after_by_id: std::collections::HashMap<&FactorId, &FactorContribution> = after
-        .factor_contributions
-        .iter()
-        .map(|fc| (&fc.factor_id, fc))
-        .collect();
-
+) -> Result<Vec<FactorContributionDelta>> {
+    let mut positions = before.position_ids.iter();
+    if before.basis != after.basis
+        || before.measure != after.measure
+        || before.residual_sources.is_some() != after.residual_sources.is_some()
+        || before.factor_contributions.len() != after.factor_contributions.len()
+        || !after
+            .position_ids
+            .iter()
+            .all(|id| positions.any(|prior| prior == id))
+    {
+        return Err(Error::invalid_input(
+            "inconsistent what-if basis, coverage or position axes",
+        ));
+    }
     before
         .factor_contributions
         .iter()
-        .map(|before_factor| {
-            let (abs_after, rel_after) = after_by_id
-                .get(&before_factor.factor_id)
-                .map(|af| (af.absolute_risk, af.relative_risk))
-                .unwrap_or((0.0, None));
-            FactorContributionDelta {
-                factor_id: before_factor.factor_id.clone(),
-                absolute_change: abs_after - before_factor.absolute_risk,
-                relative_change: rel_after
-                    .zip(before_factor.relative_risk)
-                    .map(|(after_rel, before_rel)| after_rel - before_rel),
+        .zip(&after.factor_contributions)
+        .map(|(prior, scenario)| {
+            let absolute_change = scenario.absolute_risk - prior.absolute_risk;
+            let relative_change = scenario
+                .relative_risk
+                .zip(prior.relative_risk)
+                .map(|(after, before)| after - before);
+            if prior.factor_id != scenario.factor_id
+                || !absolute_change.is_finite()
+                || relative_change.is_some_and(|v| !v.is_finite())
+            {
+                return Err(Error::invalid_input(format!(
+                    "inconsistent or unrepresentable what-if change for '{}'",
+                    prior.factor_id
+                )));
             }
+            Ok(FactorContributionDelta {
+                factor_id: prior.factor_id.clone(),
+                absolute_change,
+                relative_change,
+            })
         })
         .collect()
 }

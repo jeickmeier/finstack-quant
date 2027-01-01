@@ -512,6 +512,9 @@
   ],
   "factor.stress_attribution": {
     "n_tail_scenarios": 2,
+    "confidence": 0.8,
+    "n_scenarios": 10,
+    "portfolio_tail_mean": -5.5,
     "position_contributions": [
       {
         "avg_tail_pnl": -3.5,

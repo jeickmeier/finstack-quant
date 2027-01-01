@@ -399,6 +399,41 @@ fn configured_proxy_is_used_and_conflicting_requests_are_rejected() {
 }
 
 #[test]
+fn restored_snapshots_cannot_activate_a_zero_proxy_or_alias_a_dimension() {
+    let model = rating_model();
+    let spreads = spread_map(&[("A", 0.010), ("NEW", 0.012)]);
+    let auth = BTreeMap::from([proxy(
+        "NEW",
+        tags_3d("IG", "EU", "FIN"),
+        betas(1., vec![0.]),
+    )]);
+    let snapshot = decompose_levels(&model, &spreads, 0.005, model.as_of, Some(&auth)).unwrap();
+    // Only A contributes 100 − 50 bp. NEW retains its full 120 − 50 bp residual.
+    check_buckets(&snapshot.by_level[0].values, &[("IG", 50.)]);
+    check_adders(&snapshot.adder, &[("A", 0.), ("NEW", 70.)]);
+    let mut invalid = snapshot.clone();
+    invalid
+        .issuers
+        .get_mut(&IssuerId::new("NEW"))
+        .unwrap()
+        .folded[0] = false;
+    assert!(invalid.validate().is_err());
+    let alias = HierarchyDimension::Custom("Rating".into());
+    let mut period = decompose_period(&snapshot, &snapshot).unwrap();
+    period.by_level[0].dimension = alias.clone();
+    assert!(period.validate().unwrap_err().to_string().contains("alias"));
+    let mut malformed = snapshot;
+    malformed.by_level[0].dimension = alias;
+    assert!(
+        malformed
+            .validate()
+            .unwrap_err()
+            .to_string()
+            .contains("alias")
+    );
+}
+
+#[test]
 fn dts_requires_positive_duration_and_spread_for_every_contributor() {
     let model = calibrated(
         vec![HierarchyDimension::Rating],
@@ -640,6 +675,20 @@ fn folded_parent_keeps_an_active_child_on_its_own_axis() {
         vec![5, 2],
         BucketWeighting::Equal,
     );
+    // Three IG names cannot clear five, but two IG.EU names clear two.
+    let fold = &model.diagnostics.fold_ups[0];
+    assert_eq!(fold.issuer_id, IssuerId::new("A"));
+    assert_eq!(fold.level_index, 0);
+    assert_eq!(fold.original_bucket, "IG");
+    assert_eq!(fold.member_count, 3);
+    assert_eq!(fold.threshold, 5);
+    let wire = model.to_json().unwrap();
+    for (key, value) in [("member_count", 2), ("threshold", 4)] {
+        let mut tampered: serde_json::Value = serde_json::from_str(&wire).unwrap();
+        tampered["diagnostics"]["fold_ups"][0][key] = value.into();
+        assert!(CreditFactorModel::from_json(&tampered.to_string()).is_err());
+    }
+    let model = CreditFactorModel::from_json(&wire).unwrap();
     assert_eq!(model.issuer_betas[0].loadings[1].source, BetaSource::Folded);
     assert_eq!(
         model.issuer_betas[0].loadings[2].source,

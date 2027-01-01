@@ -9,8 +9,7 @@ use finstack_quant_factor::{
 };
 
 /// S15 (S-3). A mapping that names no market object bumps nothing, so its
-/// exposure column is silently zero; only a credit hierarchy factor (a
-/// `Credit` factor with no curves) legitimately has an empty mapping.
+/// exposure column is silently zero. Assignment-driven credit has a dedicated route.
 #[test]
 fn mappings_that_name_no_market_object_are_rejected() {
     let config = |factor_type: FactorType, market_mapping: MarketMapping| FactorModelConfig {
@@ -23,6 +22,7 @@ fn mappings_that_name_no_market_object_are_rejected() {
         covariance: FactorCovarianceMatrix::new(vec![FactorId::new("F")], vec![0.04])
             .expect("covariance"),
         matching: MatchingConfig::MappingTable(vec![]),
+        horizon_years: 1.0,
         risk_measure: RiskMeasure::Variance,
         bump_config: None,
         unmatched_policy: None,
@@ -50,7 +50,6 @@ fn mappings_that_name_no_market_object_are_rejected() {
             FactorType::Volatility,
             MarketMapping::VolShift {
                 vol_surface_ids: vec![],
-                units: BumpUnits::Fraction,
             },
         ),
     ];
@@ -60,7 +59,12 @@ fn mappings_that_name_no_market_object_are_rejected() {
             .expect_err("empty mapping");
         assert!(err.to_string().contains("'F'"), "{mapping:?}: {err}");
     }
-    // A credit hierarchy factor takes its curves from the assignment.
+    // An empty parallel list cannot serve as an assignment marker (execution 012).
+    assert!(
+        config(FactorType::Credit, MarketMapping::AssignmentCredit)
+            .validate()
+            .is_ok()
+    );
     assert!(
         config(
             FactorType::Credit,
@@ -70,7 +74,7 @@ fn mappings_that_name_no_market_object_are_rejected() {
             },
         )
         .validate()
-        .is_ok()
+        .is_err()
     );
 }
 
@@ -131,8 +135,13 @@ fn test_risk_measure_serde_roundtrip_for_all_variants() {
 }
 
 #[test]
-fn test_risk_measure_default_is_variance() {
-    assert_eq!(RiskMeasure::default(), RiskMeasure::Variance);
+fn risk_measure_requires_explicit_selection() {
+    // FACTOR-001 retires the implicit variance selection.
+    assert!(serde_json::from_str::<RiskMeasure>("null").is_err());
+    assert_eq!(
+        serde_json::from_str::<RiskMeasure>(r#""variance""#).unwrap(),
+        RiskMeasure::Variance
+    );
 }
 
 #[test]
@@ -171,32 +180,59 @@ fn test_risk_measure_serde_rejects_invalid_confidence() {
         assert!(result.is_err());
     }
 }
+fn one_unit_steps() -> BumpSizeConfig {
+    BumpSizeConfig {
+        rates_bp: Some(1.0),
+        credit_bp: Some(1.0),
+        equity_pct: Some(1.0),
+        fx_pct: Some(1.0),
+        vol_points: Some(1.0),
+        overrides: Default::default(),
+    }
+}
+
 #[test]
-fn test_bump_size_config_defaults() {
-    let config = BumpSizeConfig::default();
-    assert!((config.rates_bp - 1.0).abs() < 1e-12);
-    assert!((config.credit_bp - 1.0).abs() < 1e-12);
-    assert!((config.equity_pct - 1.0).abs() < 1e-12);
-    assert!((config.fx_pct - 1.0).abs() < 1e-12);
-    assert!((config.vol_points - 1.0).abs() < 1e-12);
+fn bump_sizes_require_explicit_steps() {
+    let config = one_unit_steps();
+    for factor in [
+        FactorType::Rates,
+        FactorType::Credit,
+        FactorType::Equity,
+        FactorType::Commodity,
+        FactorType::Fx,
+        FactorType::Volatility,
+        FactorType::Inflation,
+    ] {
+        let id = FactorId::new("F");
+        assert!(
+            BumpSizeConfig::default()
+                .bump_size_for_factor(&id, &factor)
+                .is_err()
+        );
+        assert!((config.bump_size_for_factor(&id, &factor).unwrap() - 1.0).abs() < 1e-12);
+    }
     assert!(config.overrides.is_empty());
 }
 
 #[test]
 fn test_bump_size_for_factor_override() {
-    let mut config = BumpSizeConfig::default();
+    let mut config = one_unit_steps();
     config.overrides.insert(FactorId::new("USD-Rates"), 0.5);
 
-    let overridden = config.bump_size_for_factor(&FactorId::new("USD-Rates"), &FactorType::Rates);
+    let overridden = config
+        .bump_size_for_factor(&FactorId::new("USD-Rates"), &FactorType::Rates)
+        .unwrap();
     assert!((overridden - 0.5).abs() < 1e-12);
 
-    let fallback = config.bump_size_for_factor(&FactorId::new("EUR-Rates"), &FactorType::Rates);
-    assert!((fallback - 1.0).abs() < 1e-12);
+    let class_step = config
+        .bump_size_for_factor(&FactorId::new("EUR-Rates"), &FactorType::Rates)
+        .unwrap();
+    assert!((class_step - 1.0).abs() < 1e-12);
 }
 
 #[test]
 fn test_bump_size_config_serde() {
-    let config = BumpSizeConfig::default();
+    let config = one_unit_steps();
     let json_result = serde_json::to_string(&config);
     assert!(json_result.is_ok());
     let Ok(json) = json_result else {
@@ -209,11 +245,11 @@ fn test_bump_size_config_serde() {
         return;
     };
 
-    assert!((config.rates_bp - back.rates_bp).abs() < 1e-12);
-    assert!((config.credit_bp - back.credit_bp).abs() < 1e-12);
-    assert!((config.equity_pct - back.equity_pct).abs() < 1e-12);
-    assert!((config.fx_pct - back.fx_pct).abs() < 1e-12);
-    assert!((config.vol_points - back.vol_points).abs() < 1e-12);
+    assert!((config.rates_bp.unwrap() - back.rates_bp.unwrap()).abs() < 1e-12);
+    assert!((config.credit_bp.unwrap() - back.credit_bp.unwrap()).abs() < 1e-12);
+    assert!((config.equity_pct.unwrap() - back.equity_pct.unwrap()).abs() < 1e-12);
+    assert!((config.fx_pct.unwrap() - back.fx_pct.unwrap()).abs() < 1e-12);
+    assert!((config.vol_points.unwrap() - back.vol_points.unwrap()).abs() < 1e-12);
     assert_eq!(config.overrides, back.overrides);
 }
 
@@ -240,6 +276,7 @@ fn test_factor_model_config_serde_roundtrip() {
         },
         matching: MatchingConfig::MappingTable(vec![]),
 
+        horizon_years: 1.0,
         risk_measure: RiskMeasure::Variance,
         bump_config: None,
         unmatched_policy: Some(UnmatchedPolicy::Warn),
@@ -285,6 +322,7 @@ fn test_factor_model_config_deserialize_uses_defaults_for_omitted_optionals() {
         },
         matching: MatchingConfig::MappingTable(vec![]),
 
+        horizon_years: 1.0,
         risk_measure: RiskMeasure::Variance,
         bump_config: None,
         unmatched_policy: None,
@@ -299,7 +337,15 @@ fn test_factor_model_config_deserialize_uses_defaults_for_omitted_optionals() {
     let Some(object) = value.as_object_mut() else {
         return;
     };
-    object.remove("risk_measure");
+    // FACTOR-001 requires both the measure and the horizon.
+    for required in ["risk_measure", "horizon_years"] {
+        let mut missing = object.clone();
+        missing.remove(required);
+        assert!(
+            serde_json::from_value::<FactorModelConfig>(serde_json::Value::Object(missing))
+                .is_err()
+        );
+    }
     object.remove("bump_config");
     object.remove("unmatched_policy");
 
@@ -320,8 +366,9 @@ fn test_factor_model_config_deserialize_uses_defaults_for_omitted_optionals() {
 fn vol_point_resolves_to_one_percent_additive() {
     use finstack_quant_core::market_data::bumps::{BumpMode, BumpSpec, BumpType};
 
-    let size = BumpSizeConfig::default()
-        .bump_size_for_factor(&FactorId::new("VOL-1"), &FactorType::Volatility);
+    let size = one_unit_steps()
+        .bump_size_for_factor(&FactorId::new("VOL-1"), &FactorType::Volatility)
+        .unwrap();
     let units = FactorType::Volatility.bump_units();
     assert!((size - 1.0).abs() < 1e-12);
     assert_eq!(units, BumpUnits::Percent);
@@ -344,7 +391,8 @@ fn factor_model_config_rejects_retired_bump_size_key() {
         "factors": [],
         "covariance": {"data": [], "factor_ids": [], "n": 0},
         "matching": {"mapping_table": []},
-
+        "risk_measure": "variance",
+        "horizon_years": 1.0,
     });
     assert!(serde_json::from_value::<FactorModelConfig>(value.clone()).is_ok());
     value["bump_size"] = serde_json::json!({}); // schema-rejection-test
@@ -388,7 +436,7 @@ fn credit_hierarchical_config_rejects_unknown_factor_id() {
         adder_vol_source: AdderVolSource::CallerSupplied,
         fit_quality: None,
         level_fit_quality: vec![None],
-        spread_duration: 1.0,
+        spread_duration: Some(1.0),
     };
     let credit_config = CreditHierarchicalConfig {
         proxies: Default::default(),
@@ -421,6 +469,7 @@ fn credit_hierarchical_config_rejects_unknown_factor_id() {
         covariance,
         matching: MatchingConfig::CreditHierarchical(credit_config),
 
+        horizon_years: 1.0,
         risk_measure: RiskMeasure::Variance,
         bump_config: None,
         unmatched_policy: None,
@@ -461,6 +510,7 @@ fn validate_matching_factor_ids_accepts_aligned_config() {
             factor_id,
         }]),
 
+        horizon_years: 1.0,
         risk_measure: RiskMeasure::Variance,
         bump_config: None,
         unmatched_policy: None,
@@ -484,6 +534,7 @@ fn validate_rejects_covariance_axis_order_mismatch() {
         covariance: FactorCovarianceMatrix::new(vec![FactorId::new("Other")], vec![0.04]).unwrap(),
         matching: MatchingConfig::MappingTable(Vec::new()),
 
+        horizon_years: 1.0,
         risk_measure: RiskMeasure::Variance,
         bump_config: None,
         unmatched_policy: None,
@@ -516,7 +567,7 @@ fn validate_matching_factor_ids_rejects_duplicate_issuer_rows() {
         adder_vol_source: AdderVolSource::CallerSupplied,
         fit_quality: None,
         level_fit_quality: vec![None],
-        spread_duration: 1.0,
+        spread_duration: Some(1.0),
     };
     let generic = FactorId::new("credit::generic");
     let bucket = FactorId::new("credit::level0::Rating::IG");
@@ -525,10 +576,7 @@ fn validate_matching_factor_ids_rejects_duplicate_issuer_rows() {
         .map(|id| FactorDefinition {
             id: id.clone(),
             factor_type: FactorType::Credit,
-            market_mapping: MarketMapping::CurveParallel {
-                curve_ids: vec![],
-                units: BumpUnits::RateBp,
-            },
+            market_mapping: MarketMapping::AssignmentCredit,
             description: None,
         })
         .collect();
@@ -550,6 +598,7 @@ fn validate_matching_factor_ids_rejects_duplicate_issuer_rows() {
             require_issuer_id: false,
         }),
 
+        horizon_years: 1.0,
         risk_measure: RiskMeasure::Variance,
         bump_config: None,
         unmatched_policy: None,
@@ -586,7 +635,7 @@ fn validate_matching_factor_ids_rejects_duplicates_across_cascade_members() {
         adder_vol_source: AdderVolSource::CallerSupplied,
         fit_quality: None,
         level_fit_quality: vec![None],
-        spread_duration: 1.0,
+        spread_duration: Some(1.0),
     };
     let member = |r: IssuerBetaRow| {
         MatchingConfig::CreditHierarchical(CreditHierarchicalConfig {
@@ -607,10 +656,7 @@ fn validate_matching_factor_ids_rejects_duplicates_across_cascade_members() {
         .map(|id| FactorDefinition {
             id: id.clone(),
             factor_type: FactorType::Credit,
-            market_mapping: MarketMapping::CurveParallel {
-                curve_ids: vec![],
-                units: BumpUnits::RateBp,
-            },
+            market_mapping: MarketMapping::AssignmentCredit,
             description: None,
         })
         .collect();
@@ -623,6 +669,7 @@ fn validate_matching_factor_ids_rejects_duplicates_across_cascade_members() {
             .unwrap(),
         matching: MatchingConfig::Cascade(vec![member(row()), member(row())]),
 
+        horizon_years: 1.0,
         risk_measure: RiskMeasure::Variance,
         bump_config: None,
         unmatched_policy: None,
@@ -631,4 +678,130 @@ fn validate_matching_factor_ids_rejects_duplicates_across_cascade_members() {
         .validate()
         .expect_err("same issuer in two cascade members must be rejected");
     assert!(err.to_string().contains("ACME"), "must name issuer: {err}");
+}
+
+#[test]
+fn credit_hierarchy_cannot_redirect_a_loading_to_a_market_shock() {
+    let generic = FactorId::new("credit::generic");
+    let mut config = FactorModelConfig {
+        factors: vec![FactorDefinition {
+            id: generic.clone(),
+            factor_type: FactorType::Credit,
+            market_mapping: MarketMapping::AssignmentCredit,
+            description: None,
+        }],
+        covariance: FactorCovarianceMatrix::new(vec![generic], vec![1.0]).unwrap(),
+        matching: MatchingConfig::CreditHierarchical(CreditHierarchicalConfig {
+            proxies: Default::default(),
+            horizon_years: 1.0,
+            dependency_filter: DependencyFilter::default(),
+            hierarchy: finstack_quant_factor::credit::hierarchy::CreditHierarchySpec {
+                levels: vec![],
+            },
+            issuer_betas: vec![],
+            require_issuer_id: true,
+        }),
+        horizon_years: 1.0,
+        risk_measure: RiskMeasure::Variance,
+        bump_config: None,
+        unmatched_policy: None,
+    };
+    config.validate().unwrap();
+    config.factors[0].market_mapping = MarketMapping::CurveParallel {
+        curve_ids: vec![CurveId::new("ACME-HZD")],
+        units: BumpUnits::RateBp,
+    };
+    assert!(
+        config
+            .validate()
+            .unwrap_err()
+            .to_string()
+            .contains("assignment_credit")
+    );
+}
+
+#[test]
+fn descriptive_rules_cannot_authorize_credit_loading_even_in_nested_cascades() {
+    use finstack_quant_factor::credit::hierarchy::{CreditHierarchySpec, HierarchyDimension};
+    use finstack_quant_factor::{FactorNode, HierarchicalConfig};
+    let generic = FactorId::new("credit::generic");
+    let bucket = FactorId::new("credit::level0::Rating::IG");
+    let credit = MatchingConfig::CreditHierarchical(CreditHierarchicalConfig {
+        proxies: Default::default(),
+        horizon_years: 1.,
+        dependency_filter: DependencyFilter::default(),
+        hierarchy: CreditHierarchySpec {
+            levels: vec![HierarchyDimension::Rating],
+        },
+        issuer_betas: vec![],
+        require_issuer_id: true,
+    });
+    let mut config = FactorModelConfig {
+        factors: [generic.clone(), bucket.clone()]
+            .into_iter()
+            .map(|id| FactorDefinition {
+                id,
+                factor_type: FactorType::Credit,
+                market_mapping: MarketMapping::AssignmentCredit,
+                description: None,
+            })
+            .collect(),
+        covariance: FactorCovarianceMatrix::new(
+            vec![generic.clone(), bucket.clone()],
+            vec![1., 0., 0., 1.],
+        )
+        .unwrap(),
+        matching: credit.clone(),
+        horizon_years: 1.,
+        risk_measure: RiskMeasure::Variance,
+        bump_config: None,
+        unmatched_policy: Some(UnmatchedPolicy::Warn),
+    };
+    config.validate().unwrap();
+    let wildcard = MatchingConfig::MappingTable(vec![MappingRule {
+        dependency_filter: DependencyFilter::default(),
+        attribute_filter: AttributeFilter::default(),
+        factor_id: generic,
+    }]);
+    let tree = MatchingConfig::Hierarchical(HierarchicalConfig {
+        dependency_filter: DependencyFilter::default(),
+        root: FactorNode {
+            filter: AttributeFilter::default(),
+            factor_id: None,
+            children: vec![FactorNode {
+                filter: AttributeFilter::default(),
+                factor_id: Some(bucket),
+                children: vec![],
+            }],
+        },
+    });
+    for ordinary in [wildcard, tree] {
+        config.matching = MatchingConfig::Cascade(vec![
+            MatchingConfig::Cascade(vec![ordinary.clone()]),
+            credit.clone(),
+        ]);
+        assert!(
+            config
+                .matching
+                .build_matcher(config.covariance.factor_ids())
+                .is_err()
+        );
+        assert!(
+            config
+                .validate()
+                .unwrap_err()
+                .to_string()
+                .contains("assignment_credit")
+        );
+        let json = serde_json::to_string(&config).unwrap();
+        assert!(serde_json::from_str::<FactorModelConfig>(&json).is_err());
+        config.matching = ordinary;
+        assert!(
+            config
+                .validate()
+                .unwrap_err()
+                .to_string()
+                .contains("assignment_credit")
+        );
+    }
 }

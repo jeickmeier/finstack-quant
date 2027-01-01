@@ -15,7 +15,7 @@ pub(super) struct BucketInventory {
     /// bucket, regardless of [`IssuerBetaMode`](crate::credit::hierarchy::IssuerBetaMode). Bucket factors are
     /// cross-sectional means over every member, so occupancy and the fold-up
     /// threshold both use the full membership. (Counting only `IssuerBeta`
-    /// members made the threshold inert under the default `GloballyOff`
+    /// members made the threshold inert under the `GloballyOff`
     /// policy, where every issuer is `BucketOnly`.)
     pub(super) bucket_sizes_per_level: Vec<BTreeMap<String, usize>>,
     /// Membership keyed by (level_index, bucket_path) → set of all member
@@ -116,8 +116,7 @@ pub(super) fn apply_fold_up(
     }
     let mut records: Vec<FoldUpRecord> = Vec::new();
 
-    for k in 0..num_levels {
-        let threshold = thresholds.threshold_for_level(k);
+    for (k, &threshold) in thresholds.per_level.iter().enumerate() {
         for (bucket, members) in &inventory.bucket_members[k] {
             // Full bucket occupancy: the bucket factor is a cross-sectional
             // mean over every member, so the sparsity gate must see them all.
@@ -143,6 +142,8 @@ pub(super) fn apply_fold_up(
                         level_index: k,
                         original_bucket: bucket.clone(),
                         folded_to: folded_to.clone(),
+                        member_count: count,
+                        threshold,
                         reason: reason.clone(),
                     });
                 }

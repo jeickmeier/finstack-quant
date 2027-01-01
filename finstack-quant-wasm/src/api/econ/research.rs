@@ -1,9 +1,8 @@
 //! Strategy selection, joint bootstrap inference and cross-sectional signal studies.
 
-use super::evaluation::keyed_result;
 use super::input::{matrix, numbers, object, specification};
 use crate::utils::input::{call_sync, invalid_type, is_plain_object, js_f64, js_string};
-use crate::utils::{to_js_err, to_js_value};
+use crate::utils::{keyed_result, to_js_err, to_js_value};
 use finstack_quant_econ as econ;
 use js_sys::{Array, ArrayBuffer, Float64Array, Function, Object, Reflect};
 use wasm_bindgen::prelude::*;

@@ -845,6 +845,34 @@ fn sample_moments(xs: &[f64], annualization: f64) -> crate::Result<(GridSum, Big
     Ok((total, centered))
 }
 
+// Represent the annual sample variance as numerator / denominator × 2^exp.
+// Variance and volatility each round directly to their own output lattice.
+fn sample_variance_parts(xs: &[f64], annualization: f64) -> crate::Result<(BigInt, BigInt, i32)> {
+    let (total, centered) = sample_moments(xs, annualization)?;
+    let (frequency, exp) = term(annualization, 0);
+    Ok((
+        centered * frequency,
+        BigInt::from(xs.len()) * (xs.len() - 1),
+        2 * total.exp + exp,
+    ))
+}
+
+/// Demeaned sample variance with the annualization applied before rounding.
+///
+/// # Arguments
+///
+/// * `xs` - At least two equally weighted finite observations in a common unit.
+/// * `annualization` - Positive finite number of observations per year. The
+///   annual result uses the squared observation unit and the n − 1 divisor.
+///
+/// # Errors
+///
+/// Rejects invalid samples or frequencies, overflow and nonzero underflow.
+pub fn sample_variance(xs: &[f64], annualization: f64) -> crate::Result<f64> {
+    let (num, den, exp) = sample_variance_parts(xs, annualization)?;
+    rational_to_f64(&scaled_fraction(num, den, exp))
+}
+
 /// Annualized sample standard deviation with a single final rounding.
 ///
 /// # Arguments
@@ -858,13 +886,8 @@ fn sample_moments(xs: &[f64], annualization: f64) -> crate::Result<(GridSum, Big
 /// Rejects invalid samples or frequencies, overflow and nonzero underflow.
 #[cold]
 pub fn sample_volatility(xs: &[f64], annualization: f64) -> crate::Result<f64> {
-    let (total, centered) = sample_moments(xs, annualization)?;
-    let (frequency, exp) = term(annualization, 0);
-    sample_root(
-        centered * frequency,
-        BigInt::from(xs.len()) * (xs.len() - 1),
-        2 * total.exp + exp,
-    )
+    let (num, den, exp) = sample_variance_parts(xs, annualization)?;
+    sample_root(num, den, exp)
 }
 
 /// Annualized ratio of arithmetic excess to sample dispersion, rounded once.

@@ -29,7 +29,7 @@ fn commodity_factor_moves_price_knots_by_relative_percent() -> Result<()> {
         description: None,
     };
     let bumps = BumpSizeConfig {
-        equity_pct: 5.0,
+        equity_pct: Some(5.0),
         ..Default::default()
     };
     let (size, units) = factor_bump(&bumps, &factor)?;
@@ -269,4 +269,27 @@ fn non_finite_position_weights_fail_even_with_no_factors() -> Result<()> {
         );
     }
     Ok(())
+}
+
+#[test]
+fn factor_secant_preserves_extreme_finite_results() -> Result<()> {
+    // PORTFOLIO-EXECUTION-013 independent secant examples. The equal
+    // amplitudes give unit slope. For h=2 the difference is halved twice.
+    assert_eq!(unit_secant(1e308, -1e308, 1e308).checked_value()?, 1.0);
+    assert_eq!(unit_secant(1e308, -1e308, 2.0).checked_value()?, 5e307);
+    Ok(())
+}
+
+#[test]
+fn nonzero_spot_displacement_must_survive_conversion_to_a_multiplier() {
+    let as_of = date!(2025 - 01 - 01);
+    let market = MarketContext::new()
+        .insert_price("SPX", MarketScalar::unitless(100.0).expect("valid scalar"));
+    let mapping = MarketMapping::EquitySpot {
+        tickers: vec!["SPX".into()],
+    };
+    // In binary64, adding 10^-17 to one leaves one unchanged.
+    let error = mapping_to_market_bumps(&market, &mapping, 1e-15, BumpUnits::Percent, as_of)
+        .expect_err("unrepresentable bump");
+    assert!(error.to_string().contains("unit multiplier"));
 }

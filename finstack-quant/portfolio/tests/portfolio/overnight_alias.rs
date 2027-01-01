@@ -95,7 +95,7 @@ fn factor_on_the_discount_source_reaches_the_projection_alias() {
         &[factor],
         &market,
         base_date(),
-        None,
+        Some(crate::common::one_unit_bumps()),
     )
     .expect("sensitivities")
     .delta(0, 0)
@@ -252,7 +252,7 @@ fn same_id_projection_is_routed_to_forward_dependents() {
         &[factor],
         &market,
         as_of,
-        None,
+        Some(crate::common::one_unit_bumps()),
     )
     .expect("sensitivities")
     .delta(0, 0)

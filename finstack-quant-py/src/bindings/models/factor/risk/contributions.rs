@@ -54,6 +54,16 @@ py_getters!(PyFactorContribution("FactorContribution", module = "finstack_quant.
     marginal_risk -> Option<f64> = s.inner.marginal_risk;
 });
 
+serde_getters!(
+    PyFactorContribution(
+        "FactorContribution",
+        module = "finstack_quant.models.factor.risk._contributions"
+    ) | s
+        | {
+            variance_contribution = &s.inner.variance_contribution;
+            variance_derivative = &s.inner.variance_derivative;
+        }
+);
 serde_repr!(PyFactorContribution, "FactorContribution");
 
 tabular_methods!(
@@ -94,6 +104,15 @@ py_getters!(PyPositionFactorContribution("PositionFactorContribution", module = 
     risk_contribution -> f64 = s.inner.risk_contribution;
 });
 
+serde_getters!(
+    PyPositionFactorContribution(
+        "PositionFactorContribution",
+        module = "finstack_quant.models.factor.risk._contributions"
+    ) | s
+        | {
+            variance_contribution = &s.inner.variance_contribution;
+        }
+);
 serde_repr!(PyPositionFactorContribution, "PositionFactorContribution");
 
 tabular_methods!(
@@ -130,6 +149,7 @@ wire_methods!(
 
 py_getters!(PyPositionResidualContribution("PositionResidualContribution", module = "finstack_quant.models.factor.risk._contributions") |s| {
     position_id -> String = s.inner.position_id.as_str().to_owned();
+    risk_contribution -> f64 = s.inner.risk_contribution;
     residual_variance -> f64 = s.inner.residual_variance;
     source_kind -> &'static str = residual_source_parts(&s.inner.source).0;
     source_issuer_id -> Option<String> = residual_source_parts(&s.inner.source).1.map(str::to_owned);
@@ -179,6 +199,8 @@ wire_methods!(
 );
 
 py_getters!(PyRiskDecomposition("RiskDecomposition", module = "finstack_quant.models.factor.risk._contributions") |s| {
+    position_ids -> Vec<String> = s.inner.position_ids.clone();
+    residual_variance -> f64 = s.inner.residual_variance;
     total_risk -> f64 = s.inner.total_risk;
     residual_risk -> f64 = s.inner.residual_risk;
     measure -> PyRiskMeasure = PyRiskMeasure::from_inner(s.inner.measure);
@@ -211,6 +233,9 @@ serde_getters!(
         module = "finstack_quant.models.factor.risk._contributions"
     ) | s
         | {
+            systematic_variance = &s.inner.systematic_variance;
+            basis = &s.inner.basis;
+            residual_sources = &s.inner.residual_sources;
             unmodelled_risk = &s.inner.unmodelled_risk;
         }
 );
@@ -371,6 +396,7 @@ wire_methods!(
 );
 
 py_getters!(PyPositionRiskDecomposition("PositionRiskDecomposition", module = "finstack_quant.models.factor.risk._contributions") |s| {
+    var_allocation -> PyResult<String> = crate::bindings::extract::label(&s.inner.var_allocation);
     method -> PyResult<String> = crate::bindings::extract::label(&s.inner.method);
     raw_portfolio_var -> f64 = s.inner.raw_portfolio_var;
     raw_portfolio_es -> f64 = s.inner.raw_portfolio_es;

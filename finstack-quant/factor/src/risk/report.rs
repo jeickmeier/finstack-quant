@@ -18,6 +18,8 @@
 //! let report = position_risk_report(&PositionRiskRequest {
 //!     position_ids: vec!["A".into(), "B".into()],
 //!     confidence: 0.99,
+//!     horizon_years: 1.0,
+//!     units: "returns".into(),
 //!     source: PositionRiskSource::Parametric {
 //!         weights: vec![0.6, 0.4],
 //!         covariance: vec![vec![0.04, 0.01], vec![0.01, 0.09]],
@@ -32,16 +34,20 @@
 //! ```
 
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
 
 use finstack_quant_core::math::linalg::flatten_square_matrix;
 use finstack_quant_core::validation::validate_f64_finite;
+use finstack_quant_core::{Error, currency::Currency};
 
+use super::budget::checked_targets;
 use super::kernel::validate_position_ids;
 use super::position::engine::historical_var_decomposition_prepared;
 use super::stress::build_stress_attribution_prepared;
 use super::{
-    PositionRiskDecomposition, PreparedHistoricalScenarios, RiskBudgetResult, StressAttribution,
-    evaluate_risk_budget_from_decomposition, flatten_position_pnls, parametric_var_decomposition,
+    DecompositionMethod, PositionRiskDecomposition, PreparedHistoricalScenarios, RiskBudgetResult,
+    StressAttribution, evaluate_risk_budget_from_decomposition, flatten_position_pnls,
+    parametric_var_decomposition,
 };
 
 // Risk inputs are public Rust values. Guard both the authoring and wire
@@ -121,6 +127,7 @@ pub enum PositionRiskSource {
         /// column order of `pnls`. Carried onto the tail scenarios of the
         /// stress attribution; omitted leaves them unlabeled.
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(extend("uniqueItems" = true, "items" = {"type": "string", "pattern": r"\S"}))]
         scenario_ids: Option<Vec<String>>,
     },
 }
@@ -172,7 +179,7 @@ impl PositionRiskSource {
     ///
     /// * `pnls` - One row of signed reporting-currency P&L per position,
     ///   with a common column order across scenarios.
-    /// * `scenario_ids` - Optional nonblank label per scenario column (for
+    /// * `scenario_ids` - Optional unique nonblank label per scenario column (for
     ///   example its date), in the column order of `pnls`; the stress
     ///   attribution carries it onto each tail scenario. `None` leaves the
     ///   tail scenarios identified by index only.
@@ -180,7 +187,7 @@ impl PositionRiskSource {
     /// # Errors
     ///
     /// Rejects nonfinite P&L before the source can be serialized, and labels
-    /// that are blank or whose count differs from the scenario count of the
+    /// that repeat, are blank or whose count differs from the scenario count of the
     /// first P&L row.
     pub fn historical(
         pnls: Vec<Vec<f64>>,
@@ -205,100 +212,186 @@ impl PositionRiskSource {
                 "scenario_ids must not be blank".into(),
             ));
         }
-        if let Some(row) = pnls.first()
-            && row.len() != scenario_ids.len()
-        {
+        if scenario_ids.iter().collect::<BTreeSet<_>>().len() != scenario_ids.len() {
+            return Err(Error::Validation("scenario_ids must be unique".into()));
+        }
+        let count = pnls.first().map_or(0, Vec::len);
+        if count != scenario_ids.len() {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "scenario_ids has {} labels but the P&L rows have {} scenarios",
                 scenario_ids.len(),
-                row.len(),
+                count,
             )));
         }
         Ok(())
     }
 }
 
-/// Target shares of portfolio VaR checked against the decomposition.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PositionRiskBudget {
-    /// Target fraction of portfolio VaR per position, in `[0, 1]` and summing
-    /// to ~1.0, in position order.
-    #[serde(
-        serialize_with = "serialize_finite",
-        deserialize_with = "deserialize_finite"
-    )]
-    pub targets: Vec<f64>,
-    /// Explicit positive actual-to-target ratio above which a breach is flagged.
-    #[serde(
-        serialize_with = "serialize_finite",
-        deserialize_with = "deserialize_finite"
-    )]
-    pub utilization_threshold: f64,
+// Reject duplicate keys on the JSON boundary before a map can overwrite them.
+fn deserialize_targets<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<BTreeMap<String, f64>, D::Error> {
+    struct Targets;
+    impl<'de> serde::de::Visitor<'de> for Targets {
+        type Value = BTreeMap<String, f64>;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a target fraction for each unique position ID")
+        }
+        fn visit_map<A: serde::de::MapAccess<'de>>(
+            self,
+            mut map: A,
+        ) -> Result<Self::Value, A::Error> {
+            let mut targets = BTreeMap::new();
+            while let Some((key, value)) = map.next_entry()? {
+                if targets.insert(key, value).is_some() {
+                    return Err(serde::de::Error::custom("duplicate risk budget target"));
+                }
+            }
+            Ok(targets)
+        }
+    }
+    deserializer.deserialize_map(Targets)
 }
 
-impl PositionRiskBudget {
-    fn check_finite(&self) -> finstack_quant_core::Result<()> {
-        self.targets.check_finite("targets")?;
-        self.utilization_threshold
-            .check_finite("utilization_threshold")
+finstack_quant_core::wire_fields! {
+    /// Target shares of portfolio VaR checked against the decomposition.
+    #[derive(Debug, Clone, PartialEq, schemars::JsonSchema)]
+    #[schemars(deny_unknown_fields)]
+    pub struct PositionRiskBudget {
+        /// Decimal shares by exact ID. The shares of a nonempty book sum to one.
+        #[schemars(extend(
+            "propertyNames" = {"pattern": r"\S"},
+            "additionalProperties" = {"type": "number", "format": "double", "minimum": 0.0, "maximum": 1.0}
+        ))]
+        #[serde(deserialize_with = "deserialize_targets")]
+        pub targets: BTreeMap<String, f64>,
+        /// Explicit positive actual-to-target ratio above which a breach is flagged.
+        #[schemars(extend("exclusiveMinimum" = 0.0))]
+        pub utilization_threshold: f64,
     }
 
-    /// Author a budget with explicit finite inputs.
+    #[serde(remote = "PositionRiskBudget", deny_unknown_fields)]
+    struct BudgetWire;
+}
+
+finstack_quant_core::checked_wire!(PositionRiskBudget, BudgetWire, PositionRiskBudget::validate);
+
+impl PositionRiskBudget {
+    fn validate(&self) -> finstack_quant_core::Result<()> {
+        validate_position_ids(self.targets.keys())?;
+        checked_targets(self.targets.values().copied(), self.utilization_threshold)?;
+        Ok(())
+    }
+
+    /// Author a budget with explicit decimal targets and a breach threshold.
     ///
     /// # Arguments
     ///
-    /// * `targets` - Fractions of portfolio VaR aligned to the requested positions.
+    /// * `targets` - Shares in [0, 1] keyed by each exact position identifier.
     /// * `utilization_threshold` - Positive actual-to-target ratio above which to flag a breach.
     ///
     /// # Errors
     ///
-    /// Rejects nonfinite numbers. The report checks target allocation and threshold domain.
-    pub fn new(targets: Vec<f64>, utilization_threshold: f64) -> finstack_quant_core::Result<Self> {
+    /// Rejects blank IDs, invalid thresholds and shares, or nonempty shares
+    /// not summing to exactly one in shortest round-trip decimal notation.
+    pub fn new(
+        targets: BTreeMap<String, f64>,
+        utilization_threshold: f64,
+    ) -> finstack_quant_core::Result<Self> {
         let budget = Self {
             targets,
             utilization_threshold,
         };
-        budget.check_finite()?;
+        budget.validate()?;
         Ok(budget)
     }
 }
 
-/// One position risk report request.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PositionRiskRequest {
-    /// Unique nonblank position identifiers in the order of the source's rows.
-    #[serde(serialize_with = "serialize_ids", deserialize_with = "deserialize_ids")]
-    #[schemars(extend("uniqueItems" = true), inner(regex(pattern = r"\S")))]
-    pub position_ids: Vec<String>,
-    /// Required tail confidence as a decimal strictly inside `(0.5, 1)`.
-    #[serde(
-        serialize_with = "serialize_finite",
-        deserialize_with = "deserialize_finite"
-    )]
-    pub confidence: f64,
-    /// Parametric covariance or historical scenario P&L.
-    pub source: PositionRiskSource,
-    /// Risk budget to evaluate against the decomposition; omitted skips it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub budget: Option<PositionRiskBudget>,
+fn check_basis(
+    horizon_years: f64,
+    units: &str,
+    historical: bool,
+) -> finstack_quant_core::Result<()> {
+    if !horizon_years.is_finite() || horizon_years < 0.0 {
+        return Err(Error::Validation(
+            "horizon_years must be finite and nonnegative".into(),
+        ));
+    }
+    if units == "returns" && !historical {
+        return Ok(());
+    }
+    if !units
+        .parse::<Currency>()
+        .is_ok_and(|currency| currency.code() == units)
+    {
+        return Err(Error::Validation(
+            "units must be an uppercase ISO reporting currency or, for parametric weights only, returns".into(),
+        ));
+    }
+    Ok(())
 }
 
-fn serialize_ids<S: serde::Serializer>(ids: &[String], serializer: S) -> Result<S::Ok, S::Error> {
-    validate_position_ids(ids).map_err(serde::ser::Error::custom)?;
-    ids.serialize(serializer)
+finstack_quant_core::wire_fields! {
+    /// One position risk report request.
+    #[derive(Debug, Clone, PartialEq, schemars::JsonSchema)]
+    #[schemars(deny_unknown_fields)]
+    pub struct PositionRiskRequest {
+        /// Unique nonblank position identifiers in the order of the source's rows.
+        #[schemars(extend("uniqueItems" = true), inner(regex(pattern = r"\S")))]
+        pub position_ids: Vec<String>,
+        /// Required tail confidence as a decimal strictly inside `(0.5, 1)`.
+        #[schemars(extend("exclusiveMinimum" = 0.5, "exclusiveMaximum" = 1.0))]
+        pub confidence: f64,
+        /// Horizon of the supplied covariance or P&L in years. No scaling is applied.
+        #[schemars(range(min = 0.0))]
+        pub horizon_years: f64,
+        /// ISO reporting currency or `returns` for a dimensionless normal allocation.
+        pub units: String,
+        /// Parametric covariance or historical scenario P&L.
+        pub source: PositionRiskSource,
+        /// Risk budget to evaluate against the decomposition; omitted skips it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub budget: Option<PositionRiskBudget>,
+    }
+
+    #[serde(remote = "PositionRiskRequest", deny_unknown_fields)]
+    struct RequestWire;
 }
 
-fn deserialize_ids<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Vec<String>, D::Error> {
-    let ids = Vec::<String>::deserialize(deserializer)?;
-    validate_position_ids(&ids).map_err(serde::de::Error::custom)?;
-    Ok(ids)
-}
+finstack_quant_core::checked_wire!(
+    PositionRiskRequest,
+    RequestWire,
+    PositionRiskRequest::validate_basis
+);
 
 impl PositionRiskRequest {
+    fn validate_basis(&self) -> finstack_quant_core::Result<()> {
+        let ids = validate_position_ids(&self.position_ids)?;
+        self.confidence.check_finite("confidence")?;
+        check_basis(
+            self.horizon_years,
+            &self.units,
+            matches!(self.source, PositionRiskSource::Historical { .. }),
+        )?;
+        if self.horizon_years == 0.0
+            && let PositionRiskSource::Parametric { covariance, .. } = &self.source
+            && covariance.iter().flatten().any(|&value| value != 0.0)
+        {
+            return Err(Error::Validation(
+                "nonzero covariance at zero horizon".into(),
+            ));
+        }
+        self.source.check_scenario_ids()?;
+        if let Some(budget) = &self.budget
+            && budget.targets.keys().ne(ids)
+        {
+            return Err(Error::Validation(
+                "risk budget targets must cover the exact position_ids".into(),
+            ));
+        }
+        Ok(())
+    }
+
     /// Author a position report with a specified confidence.
     ///
     /// # Arguments
@@ -306,30 +399,38 @@ impl PositionRiskRequest {
     /// * `position_ids` - Unique nonblank position identifiers in source row order.
     /// * `source` - Finite parametric or historical inputs in that order.
     /// * `confidence` - Tail confidence as a decimal strictly between 0.5 and 1.
+    /// * `horizon_years` - Finite nonnegative observation horizon in years, without rescaling.
+    ///   At zero horizon a parametric source must supply a zero covariance matrix.
+    /// * `units` - Uppercase ISO currency or `returns` for a normal model with dimensionless weights.
     /// * `budget` - Optional target fractions and their breach threshold.
     ///
     /// # Errors
     ///
-    /// Rejects blank or duplicate identifiers and nonfinite confidence, source or budget values.
+    /// Rejects blank or duplicate identifiers, an invalid reporting basis, nonfinite
+    /// confidence or source values, or invalid budget shares and thresholds.
     /// The report checks confidence range, dimensions and other domain constraints.
     pub fn new(
         position_ids: Vec<String>,
         source: PositionRiskSource,
         confidence: f64,
+        horizon_years: f64,
+        units: String,
         budget: Option<PositionRiskBudget>,
     ) -> finstack_quant_core::Result<Self> {
-        validate_position_ids(&position_ids)?;
-        confidence.check_finite("confidence")?;
-        source.check_finite()?;
-        if let Some(budget) = &budget {
-            budget.check_finite()?;
-        }
-        Ok(Self {
+        let request = Self {
+            horizon_years,
+            units,
             position_ids,
             source,
             confidence,
             budget,
-        })
+        };
+        request.validate_basis()?;
+        request.source.check_finite()?;
+        if let Some(budget) = &request.budget {
+            budget.validate()?;
+        }
+        Ok(request)
     }
 }
 
@@ -338,6 +439,11 @@ finstack_quant_core::wire_fields! {
     #[derive(Debug, Clone, schemars::JsonSchema)]
     #[schemars(deny_unknown_fields)]
     pub struct PositionRiskReport {
+        /// Declared horizon in years of the covariance or historical P&L.
+        #[schemars(range(min = 0.0))]
+        pub horizon_years: f64,
+        /// ISO reporting currency or `returns` for a dimensionless normal allocation.
+        pub units: String,
         /// Portfolio and per-position VaR/ES (losses negative).
         pub decomposition: PositionRiskDecomposition,
         /// Budget evaluation of the decomposition; `None` without a budget.
@@ -352,42 +458,103 @@ finstack_quant_core::wire_fields! {
 }
 
 impl PositionRiskReport {
-    fn validate_order(&self) -> finstack_quant_core::Result<()> {
-        let ids = self
-            .decomposition
-            .var_contributions
-            .iter()
-            .map(|row| &row.position_id);
-        if self.budget.as_ref().is_some_and(|budget| {
-            ids.clone()
-                .ne(budget.positions.iter().map(|row| &row.position_id))
-        }) || self
-            .stress
-            .as_ref()
-            .is_some_and(|stress| ids.ne(&stress.position_ids))
+    fn validate_sources(&self) -> finstack_quant_core::Result<()> {
+        let risk = &self.decomposition;
+        let historical = risk.method == DecompositionMethod::Historical;
+        check_basis(self.horizon_years, &self.units, historical)?;
+        if !historical
+            && self.horizon_years == 0.0
+            && (risk.portfolio_var != 0.0
+                || risk.portfolio_es != 0.0
+                || risk
+                    .var_contributions
+                    .iter()
+                    .any(|row| row.incremental_var.is_some_and(|amount| amount != 0.0)))
         {
-            return Err(finstack_quant_core::Error::Validation(
-                "budget and stress position_ids must match the decomposition in order".into(),
+            return Err(Error::Validation(
+                "nonzero parametric risk at zero horizon".into(),
             ));
+        }
+        if risk.es_contributions.len() != risk.n_positions {
+            return Err(Error::Validation(
+                "a report requires ES allocations for every position_id".into(),
+            ));
+        }
+        if self.stress.is_some() != historical {
+            return Err(Error::Validation(
+                "stress is required only on historical reports".into(),
+            ));
+        }
+        if let Some(stress) = &self.stress {
+            if risk
+                .var_contributions
+                .iter()
+                .map(|row| &row.position_id)
+                .ne(&stress.position_ids)
+            {
+                return Err(Error::Validation(
+                    "stress position_ids must match the decomposition in order".into(),
+                ));
+            }
+            let boundary = stress
+                .tail_scenarios
+                .last()
+                .map_or(0.0, |row| row.portfolio_pnl);
+            if (
+                stress.confidence,
+                Some(stress.tail_mass),
+                boundary,
+                stress.var_threshold,
+                stress.portfolio_tail_mean,
+            ) != (
+                risk.confidence,
+                risk.tail_mass,
+                risk.raw_portfolio_var,
+                risk.portfolio_var,
+                risk.raw_portfolio_es,
+            ) {
+                return Err(Error::Validation(
+                    "stress must describe the same historical tail as the decomposition".into(),
+                ));
+            }
+            // Stress entries are ranked by magnitude. Join by exact ID even
+            // when the source and stress rows have different orders.
+            let means: BTreeMap<_, _> = stress
+                .position_contributions
+                .iter()
+                .map(|row| {
+                    (
+                        &row.position_id,
+                        if stress.portfolio_tail_mean < 0.0 {
+                            row.avg_tail_pnl
+                        } else {
+                            0.0
+                        },
+                    )
+                })
+                .collect();
+            if risk
+                .es_contributions
+                .iter()
+                .any(|row| means.get(&row.position_id) != Some(&row.component_es))
+            {
+                return Err(Error::Validation(
+                    "stress position means must reconcile to the ES allocation".into(),
+                ));
+            }
+        }
+        if let Some(budget) = &self.budget {
+            budget.check_against(&self.decomposition)?;
         }
         Ok(())
     }
 }
 
-impl Serialize for PositionRiskReport {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.validate_order().map_err(serde::ser::Error::custom)?;
-        ReportWire::serialize(self, serializer)
-    }
-}
-
-impl<'de> Deserialize<'de> for PositionRiskReport {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let value = ReportWire::deserialize(deserializer)?;
-        value.validate_order().map_err(serde::de::Error::custom)?;
-        Ok(value)
-    }
-}
+finstack_quant_core::checked_wire!(
+    PositionRiskReport,
+    ReportWire,
+    PositionRiskReport::validate_sources
+);
 
 /// Decompose position VaR/ES from one source, then evaluate the requested
 /// budget and, for scenario P&L, the tail stress attribution.
@@ -401,10 +568,12 @@ impl<'de> Deserialize<'de> for PositionRiskReport {
 ///
 /// Returns a validation error when position IDs are blank or repeat, source dimensions disagree with the
 /// position ids, the covariance is invalid, too few scenarios resolve the
-/// tail, the confidence is outside `(0.5, 1)`, or the budget is malformed.
+/// tail, the confidence is outside `(0.5, 1)`, the reporting basis is invalid,
+/// or the budget is malformed.
 pub fn position_risk_report(
     request: &PositionRiskRequest,
 ) -> finstack_quant_core::Result<PositionRiskReport> {
+    request.validate_basis()?;
     let ids = &request.position_ids;
     let (decomposition, stress) = match &request.source {
         PositionRiskSource::Parametric {
@@ -424,7 +593,6 @@ pub fn position_risk_report(
             (decomposition, None)
         }
         PositionRiskSource::Historical { pnls, scenario_ids } => {
-            request.source.check_scenario_ids()?;
             let (flat, n_scenarios) = flatten_position_pnls(pnls, ids.len())?;
             let prepared =
                 PreparedHistoricalScenarios::prepare(ids, &flat, n_scenarios, request.confidence)?;
@@ -445,6 +613,8 @@ pub fn position_risk_report(
         })
         .transpose()?;
     Ok(PositionRiskReport {
+        horizon_years: request.horizon_years,
+        units: request.units.clone(),
         decomposition,
         budget,
         stress,
@@ -463,6 +633,8 @@ mod tests {
     fn parametric_report_matches_gaussian_reference_and_has_no_stress()
     -> finstack_quant_core::Result<()> {
         let report = position_risk_report(&PositionRiskRequest {
+            horizon_years: 1.0,
+            units: "USD".into(),
             position_ids: ids(),
             confidence: 0.99,
             source: PositionRiskSource::Parametric {
@@ -471,10 +643,21 @@ mod tests {
                 compute_incremental: true,
             },
             budget: Some(PositionRiskBudget {
-                targets: vec![0.5, 0.5],
+                targets: BTreeMap::from([("A".into(), 0.5), ("B".into(), 0.5)]),
                 utilization_threshold: 1.2,
             }),
         })?;
+        let mut wire = serde_json::to_value(&report).expect("report");
+        let rows = &mut wire["decomposition"]["var_contributions"];
+        assert!(rows[0]["incremental_var"].is_number());
+        assert!(rows[1]["incremental_var"].is_number());
+        rows[1]["incremental_var"] = serde_json::Value::Null;
+        assert!(
+            serde_json::from_value::<PositionRiskDecomposition>(wire["decomposition"].clone())
+                .is_err()
+        );
+        assert!(serde_json::from_value::<PositionRiskReport>(wire).is_err());
+
         // SciPy Gaussian 99% quantile and analytic normal tail integral.
         let risk = report.decomposition;
         assert!((risk.portfolio_var - (-0.4264266090236699)).abs() < 1e-12);
@@ -492,12 +675,164 @@ mod tests {
     }
 
     #[test]
+    fn zero_horizon_rejects_nonzero_covariance_even_for_a_perfect_hedge()
+    -> finstack_quant_core::Result<()> {
+        let mut request = PositionRiskRequest::new(
+            ids(),
+            PositionRiskSource::parametric(
+                vec![1.0, -1.0],
+                vec![vec![1.0, 1.0], vec![1.0, 1.0]],
+                true,
+            )?,
+            0.95,
+            1.0,
+            "returns".into(),
+            None,
+        )?;
+        // The hedge removes total risk, but removing either leg leaves unit
+        // variance. Neither a nonzero covariance nor that removal exposure
+        // can belong to a zero-horizon normal report.
+        let mut result = serde_json::to_value(position_risk_report(&request)?).unwrap();
+        result["horizon_years"] = 0.0.into();
+        assert!(serde_json::from_value::<PositionRiskReport>(result).is_err());
+        let mut wire = serde_json::to_value(&request).unwrap();
+        wire["horizon_years"] = 0.0.into();
+        assert!(serde_json::from_value::<PositionRiskRequest>(wire).is_err());
+        request.horizon_years = 0.0;
+        assert!(position_risk_report(&request).is_err());
+
+        request.source = PositionRiskSource::parametric(
+            vec![1.0, -1.0],
+            vec![vec![0.0, 0.0], vec![0.0, 0.0]],
+            true,
+        )?;
+        let report = position_risk_report(&request)?;
+        assert_eq!(report.decomposition.portfolio_var, 0.0);
+        assert_eq!(report.decomposition.portfolio_es, 0.0);
+        for row in report.decomposition.var_contributions {
+            assert_eq!(row.incremental_var, Some(0.0));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn restored_directional_risk_requires_positive_horizon() -> finstack_quant_core::Result<()> {
+        let request = PositionRiskRequest::new(
+            vec!["A".into()],
+            PositionRiskSource::parametric(vec![1.0], vec![vec![1.0]], false)?,
+            0.95,
+            1.0,
+            "returns".into(),
+            None,
+        )?;
+        let mut result = serde_json::to_value(position_risk_report(&request)?).unwrap();
+        result["horizon_years"] = 0.0.into();
+        assert!(serde_json::from_value::<PositionRiskReport>(result).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn keyed_budget_on_fractional_historical_tail() -> finstack_quant_core::Result<()> {
+        // FACTOR-009's -120,-80,-40,-40 tail with weights 1,1,1/4,1/4.
+        // Position means are -55 and -33, so their shares 5/8 and 3/8
+        // allocate the -40 boundary loss as -25 and -15. B exceeds its
+        // target by 5, but the 1.25 ratio is exactly the alert threshold.
+        let request = PositionRiskRequest::new(
+            vec!["B".into(), "A".into()],
+            PositionRiskSource::historical(
+                vec![
+                    vec![-70., -55., -25., -25., 0., 1., 2., 3.],
+                    vec![-50., -25., -15., -15., 0., 1., 2., 3.],
+                ],
+                None,
+            )?,
+            0.6875,
+            0.25,
+            "CAD".into(),
+            Some(PositionRiskBudget::new(
+                BTreeMap::from([("A".into(), 0.5), ("B".into(), 0.5)]),
+                1.25,
+            )?),
+        )?;
+        let report = position_risk_report(&request)?;
+        assert_eq!(report.horizon_years, 0.25);
+        assert_eq!(report.units, "CAD");
+        assert_eq!(report.decomposition.confidence, 0.6875);
+        assert_eq!(report.decomposition.portfolio_var, -40.);
+        assert_eq!(report.decomposition.portfolio_es, -88.);
+        let stress = report.stress.expect("historical");
+        assert_eq!(stress.tail_mass, 2.5);
+        assert_eq!(stress.portfolio_tail_mean, -88.);
+        assert_eq!(stress.n_tail_scenarios, 4);
+        let budget = report.budget.expect("requested");
+        assert_eq!(budget.positions[0].position_id, "B");
+        assert_eq!(budget.positions[0].actual_component_var, -25.);
+        assert_eq!(budget.positions[1].actual_component_var, -15.);
+        assert_eq!(budget.utilization_threshold, 1.25);
+        assert_eq!(budget.positions[0].utilization, 1.25);
+        assert_eq!(budget.total_overbudget, 5.);
+        assert!(!budget.has_breach);
+        Ok(())
+    }
+
+    #[test]
+    fn report_checks_currency_horizon_target_ids_and_scenario_identity()
+    -> finstack_quant_core::Result<()> {
+        let mut request = PositionRiskRequest::new(
+            vec!["B".into(), "A".into()],
+            PositionRiskSource::historical(vec![vec![-2.; 8], vec![-6.; 8]], None)?,
+            0.75,
+            0.25,
+            "CAD".into(),
+            Some(PositionRiskBudget::new(
+                BTreeMap::from([("A".into(), 0.75), ("B".into(), 0.25)]),
+                1.,
+            )?),
+        )?;
+        // Constant losses on every date, so target amounts are exactly 2 and 6.
+        let report = position_risk_report(&request)?;
+        let budget = report.budget.expect("requested");
+        assert_eq!(budget.positions[0].position_id, "B");
+        assert_eq!(budget.positions[0].target_var_share, 0.25);
+        assert_eq!(budget.positions[0].target_component_var, 2.);
+        assert_eq!(budget.positions[1].target_component_var, 6.);
+        for bad in ["returns", "US", " ", "ZZZ"] {
+            request.units = bad.into();
+            assert!(position_risk_report(&request).is_err());
+            assert!(serde_json::to_value(&request).is_err());
+        }
+        request.units = "CAD".into();
+        for bad in [-1., f64::NAN, f64::INFINITY] {
+            request.horizon_years = bad;
+            assert!(position_risk_report(&request).is_err());
+        }
+        request.horizon_years = 0.25;
+        request.budget = Some(PositionRiskBudget::new(
+            BTreeMap::from([("a".into(), 0.75), ("B".into(), 0.25)]),
+            1.,
+        )?);
+        assert!(position_risk_report(&request).is_err());
+        assert!(
+            PositionRiskSource::historical(vec![vec![-2.; 8]], Some(vec!["dup".into(); 8]))
+                .is_err()
+        );
+        let mut wire = serde_json::to_value(historical_report_with_budget()?).expect("report");
+        wire["units"] = "returns".into();
+        assert!(serde_json::from_value::<PositionRiskReport>(wire).is_err());
+        let repeated = r#"{"targets":{"A":0.5,"A":1.0},"utilization_threshold":1}"#;
+        assert!(serde_json::from_str::<PositionRiskBudget>(repeated).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn historical_report_adds_the_stress_attribution() -> finstack_quant_core::Result<()> {
         let pnls = vec![
             vec![-5.0, 1.0, 2.0, -1.0, 0.5, 3.0, -2.0, 1.5, -0.5, 2.5],
             vec![-1.0, 0.5, -3.0, 1.0, 0.2, -0.5, 1.0, -2.0, 0.5, 1.0],
         ];
         let report = position_risk_report(&PositionRiskRequest {
+            horizon_years: 1.0,
+            units: "USD".into(),
             position_ids: ids(),
             confidence: 0.8,
             source: PositionRiskSource::Historical {
@@ -524,6 +859,8 @@ mod tests {
         ];
         let labels: Vec<String> = (0..10).map(|day| format!("day-{day}")).collect();
         let report = position_risk_report(&PositionRiskRequest {
+            horizon_years: 1.0,
+            units: "USD".into(),
             position_ids: ids(),
             confidence: 0.8,
             source: PositionRiskSource::historical(pnls, Some(labels))?,
@@ -580,7 +917,7 @@ mod tests {
 
     #[test]
     fn wire_form_is_tagged_and_strict() {
-        let json = r#"{"position_ids":["A"],"confidence":0.8,"source":{"kind":"historical","pnls":[[-1.0,2.0]]}}"#;
+        let json = r#"{"horizon_years":1.0,"units":"USD","position_ids":["A"],"confidence":0.8,"source":{"kind":"historical","pnls":[[-1.0,2.0]]}}"#;
         let request: Result<PositionRiskRequest, _> = serde_json::from_str(json);
         assert!(request.is_ok());
         let unknown = json.replace(r#""pnls""#, r#""weights":[1.0],"pnls""#);
@@ -603,11 +940,13 @@ mod tests {
             for budget in [
                 None,
                 Some(PositionRiskBudget {
-                    targets: vec![0.5, 0.5],
+                    targets: BTreeMap::from([("A".into(), 0.5), ("B".into(), 0.5)]),
                     utilization_threshold: 1.2,
                 }),
             ] {
                 let error = position_risk_report(&PositionRiskRequest {
+                    horizon_years: 1.0,
+                    units: "USD".into(),
                     position_ids: vec!["A".into(), "A".into()],
                     confidence: 0.8,
                     source: source.clone(),
@@ -635,9 +974,19 @@ mod tests {
         for id in ["", " \t"] {
             let positions = vec![id.to_string()];
             assert!(
-                PositionRiskRequest::new(positions.clone(), source.clone(), 0.9, None).is_err()
+                PositionRiskRequest::new(
+                    positions.clone(),
+                    source.clone(),
+                    0.9,
+                    1.0,
+                    "USD".into(),
+                    None
+                )
+                .is_err()
             );
             let request = PositionRiskRequest {
+                horizon_years: 1.0,
+                units: "USD".into(),
                 position_ids: positions,
                 source: source.clone(),
                 confidence: 0.9,
@@ -653,7 +1002,12 @@ mod tests {
             ids(),
             PositionRiskSource::historical(vec![vec![-1.0; 20], vec![-2.0; 20]], None)?,
             0.9,
-            Some(PositionRiskBudget::new(vec![0.5; 2], 1.2)?),
+            1.0,
+            "USD".into(),
+            Some(PositionRiskBudget::new(
+                BTreeMap::from([("A".into(), 0.5), ("B".into(), 0.5)]),
+                1.2,
+            )?),
         )?;
         position_risk_report(&request)
     }
@@ -681,6 +1035,47 @@ mod tests {
                 "{path}"
             );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn restored_report_cannot_mix_risk_sources() -> finstack_quant_core::Result<()> {
+        let wire = serde_json::to_value(historical_report_with_budget()?).expect("report");
+        for path in [
+            "/budget/positions/0/actual_component_var",
+            "/budget/positions/0/target_var_share",
+            "/budget/positions/0/target_component_var",
+            "/budget/positions/0/utilization",
+            "/budget/total_overbudget",
+            "/stress/portfolio_tail_mean",
+        ] {
+            let mut bad = wire.clone();
+            *bad.pointer_mut(path).expect("field") = 17.0.into();
+            assert!(
+                serde_json::from_value::<PositionRiskReport>(bad).is_err(),
+                "{path}"
+            );
+        }
+        let mut partial = wire.clone();
+        partial["decomposition"]["es_contributions"]
+            .as_array_mut()
+            .expect("rows")
+            .pop();
+        assert!(serde_json::from_value::<PositionRiskReport>(partial).is_err());
+
+        // Swapping the stress detail from an equally sized portfolio with
+        // reversed P&Ls preserves the portfolio tail but changes both ES rows.
+        let other = position_risk_report(&PositionRiskRequest::new(
+            ids(),
+            PositionRiskSource::historical(vec![vec![-2.0; 20], vec![-1.0; 20]], None)?,
+            0.9,
+            1.0,
+            "USD".into(),
+            None,
+        )?)?;
+        let mut stale = wire;
+        stale["stress"] = serde_json::to_value(other.stress).expect("other tail");
+        assert!(serde_json::from_value::<PositionRiskReport>(stale).is_err());
         Ok(())
     }
 
@@ -716,14 +1111,19 @@ mod tests {
             assert!(PositionRiskSource::parametric(vec![invalid], vec![vec![1.0]], false).is_err());
             assert!(PositionRiskSource::parametric(vec![1.0], vec![vec![invalid]], false).is_err());
             assert!(PositionRiskSource::historical(vec![vec![invalid]], None).is_err());
-            assert!(PositionRiskBudget::new(vec![invalid], 1.2).is_err());
-            assert!(PositionRiskBudget::new(vec![1.0], invalid).is_err());
+            assert!(PositionRiskBudget::new(BTreeMap::from([("A".into(), invalid)]), 1.2).is_err());
+            assert!(PositionRiskBudget::new(BTreeMap::from([("A".into(), 1.0)]), invalid).is_err());
             let source = PositionRiskSource::Historical {
                 pnls: vec![vec![0.0; 10]; 2],
                 scenario_ids: None,
             };
-            assert!(PositionRiskRequest::new(ids(), source.clone(), invalid, None).is_err());
+            assert!(
+                PositionRiskRequest::new(ids(), source.clone(), invalid, 1.0, "USD".into(), None)
+                    .is_err()
+            );
             let mut request = PositionRiskRequest {
+                horizon_years: 1.0,
+                units: "USD".into(),
                 position_ids: ids(),
                 source,
                 confidence: invalid,
@@ -732,7 +1132,7 @@ mod tests {
             assert!(serde_json::to_string(&request).is_err());
             request.confidence = 0.8;
             request.budget = Some(PositionRiskBudget {
-                targets: vec![0.5, 0.5],
+                targets: BTreeMap::from([("A".into(), 0.5), ("B".into(), 0.5)]),
                 utilization_threshold: invalid,
             });
             assert!(serde_json::to_string(&request).is_err());
@@ -751,9 +1151,9 @@ mod tests {
             serde_json::to_value(schemars::schema_for!(PositionRiskRequest)).expect("schema");
         let validator = jsonschema::validator_for(&schema).expect("valid request schema");
         let mut request = serde_json::json!({
-            "position_ids":["A", "B"], "confidence":0.95,
+            "horizon_years":1.0,"units":"USD","position_ids":["A", "B"], "confidence":0.95,
             "source":{"kind":"parametric", "weights":[1.0,2.0], "covariance":[[1.0,0.0],[0.0,1.0]]},
-            "budget":{"targets":[0.5,0.5], "utilization_threshold":1.2},
+            "budget":{"targets":{"A":0.5,"B":0.5}, "utilization_threshold":1.2},
         });
         assert!(validator.is_valid(&request));
         request["position_ids"][1] = serde_json::json!("A");
@@ -775,17 +1175,19 @@ mod tests {
     #[test]
     fn controls_are_required_on_the_wire() {
         let mut request = serde_json::json!({
-            "position_ids":["A"], "source":{"kind":"historical", "pnls":[[-1.0]]}
+            "horizon_years":1.0,"units":"USD","position_ids":["A"], "source":{"kind":"historical", "pnls":[[-1.0]]}
         });
         assert!(serde_json::from_value::<PositionRiskRequest>(request.clone()).is_err());
         request["confidence"] = serde_json::json!(0.8);
-        request["budget"] = serde_json::json!({"targets":[1.0]});
+        request["budget"] = serde_json::json!({"targets":{"A":1.0}});
         assert!(serde_json::from_value::<PositionRiskRequest>(request).is_err());
     }
 
     #[test]
     fn mismatched_dimensions_are_rejected() {
         let result = position_risk_report(&PositionRiskRequest {
+            horizon_years: 1.0,
+            units: "USD".into(),
             position_ids: ids(),
             confidence: 0.95,
             source: PositionRiskSource::Parametric {

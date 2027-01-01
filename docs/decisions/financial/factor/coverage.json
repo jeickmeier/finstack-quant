@@ -101,6 +101,18 @@
   ],
   "files": [
     {
+      "path": "finstack-quant/factor/src/basis.rs",
+      "classification": "algorithm",
+      "records": [
+        "FACTOR-001",
+        "FACTOR-002",
+        "FACTOR-005",
+        "FACTOR-006"
+      ],
+      "reason": "Ordered financial shock units, currency, horizon and sensitivity to covariance agreement.",
+      "sha256": "d639d69a088f3a5d0da89bcf805e8da154b847046a9a80ed912952af277f6589"
+    },
+    {
       "path": "finstack-quant/factor/src/bin/gen_schemas.rs",
       "classification": "support",
       "records": [
@@ -114,10 +126,11 @@
       "classification": "algorithm",
       "records": [
         "FACTOR-001",
+        "FACTOR-003",
         "FACTOR-004"
       ],
-      "reason": "Risk confidence validation/deserialization, unit bump precedence, exact factor-axis and matcher-universe validation, duplicate issuer checks across cascades.",
-      "sha256": "e7642c99f1d079c472be89339fa3f081efe74a986397bd02e2f84f5f5437091b"
+      "reason": "Explicit positive bumps, confidence, axis and matcher-universe admission on authoring and restoration.",
+      "sha256": "858ed79be293d360937ece0e216ef811c0173b088bc48e63c00ac1f2fc9d1332"
     },
     {
       "path": "finstack-quant/factor/src/covariance.rs",
@@ -127,8 +140,8 @@
         "FACTOR-005",
         "FACTOR-007"
       ],
-      "reason": "Dense covariance construction, exact symmetry and unit-diagonal PSD admission through core, cached standard deviations, and factor-ID lookups that reject an unknown factor.",
-      "sha256": "08c4d412528fee0d30efdc3b110f065403cc583b90b7fd8c15aff501aa2355e4"
+      "reason": "Row-major construction, originating horizon and coordinates, symmetry, zero coupling, scaled PSD checks and undefined zero-variance correlations.",
+      "sha256": "90ba84005bc26019cfd27550761e062331f05ab1d0a986831bd3b47825c2dfae"
     },
     {
       "path": "finstack-quant/factor/src/credit/calibration/assemble.rs",
@@ -140,8 +153,8 @@
         "FACTOR-017",
         "FACTOR-019"
       ],
-      "reason": "Shared anchor peel, factor ordering, four covariance strategy branches, model matching/defaults, history alignment, variance state and diagnostic aggregation.",
-      "sha256": "2a92ea3b445e3feea927cc44e073153fc9e74b02c3932bc847bf086b25a6d7ea"
+      "reason": "Shared anchor peel, ordered factors, complete-panel Pearson estimation, conditional projection, four covariance strategies, matching, histories and diagnostics.",
+      "sha256": "bb7f03d8da5962d039ddc0049a87f89b76fc92bc9cd52b1b53d042369c299972"
     },
     {
       "path": "finstack-quant/factor/src/credit/calibration/calibrator.rs",
@@ -156,7 +169,7 @@
         "FACTOR-019"
       ],
       "reason": "Ordered end-to-end validation/unit conversion, modes, weights, inventory/folds, peel, variance-source assignment, anchor/config/artifact assembly and final validation.",
-      "sha256": "d8373f92172c927aba003a3895cd17e28bffbc0b943508f6cf24ad4321a8ae82"
+      "sha256": "d800d666ea7cdf8e7132b072a0a6940c6c3fa42633f238669391a1b663899d4c"
     },
     {
       "path": "finstack-quant/factor/src/credit/calibration/config.rs",
@@ -168,8 +181,8 @@
         "FACTOR-014",
         "FACTOR-016"
       ],
-      "reason": "Frequency date stepping/annualization, estimator/space/default choices, threshold lookup and statistical control domains.",
-      "sha256": "f84f08cd5344b6194ebf4a65a1f9387bdb4986ec76c0254fad774a19f59948fa"
+      "reason": "Frequency, date stepping and annualization, explicit estimator, membership thresholds and statistical controls.",
+      "sha256": "2d8e12ea10410894d9e0a007d5ad31fbc4ef8f52b60e36f240f9239436ef9dff"
     },
     {
       "path": "finstack-quant/factor/src/credit/calibration/inputs.rs",
@@ -177,8 +190,8 @@
       "records": [
         "FACTOR-011"
       ],
-      "reason": "Typed panel shape and unit contract plus final-date/as-of-spread extraction without complete calibration validation.",
-      "sha256": "6583969c49dcfdd525262e5fda4d8f3e810d30dccb4dd9dc7263ca2f1d9d8930"
+      "reason": "Panel shape, spread units, observation cut, final date and closing spread extraction before calibration validation.",
+      "sha256": "68cb7d4e90f637e106f76386822b86d9427d7b3b23138989d1a383d89391ab51"
     },
     {
       "path": "finstack-quant/factor/src/credit/calibration/inventory.rs",
@@ -187,7 +200,7 @@
         "FACTOR-012"
       ],
       "reason": "Tag/path inventory, all-member bucket counts/taxonomy, independent per-level threshold flags and ordered operative fold-up records.",
-      "sha256": "ef15522191401def17848fb6581509451f71cf61613d9256cdcd61a2c5a3aabf"
+      "sha256": "809ec65d0f06ef1ca347112fb311e80b41e0f91e640d3a21d0bd2b17ef340c3a"
     },
     {
       "path": "finstack-quant/factor/src/credit/calibration/mod.rs",
@@ -196,7 +209,7 @@
         "FACTOR-011"
       ],
       "reason": "Calibration module declarations/reexports and dedicated test-module selection; no additional executable numerical path.",
-      "sha256": "c789f82722c585e2a52e37041beb601a548604a0243ec6db5a270f446ec91a40"
+      "sha256": "9939d0daa6bd7b6236add5bf85e920d7ff7fa5c5c1840ffba493ca371b98ecb3"
     },
     {
       "path": "finstack-quant/factor/src/credit/calibration/panel.rs",
@@ -207,7 +220,7 @@
         "FACTOR-014"
       ],
       "reason": "Issuer mode override/history classification, decimal-to-bp mutation, sparse differencing and beginning-period/contemporaneous DTS weights.",
-      "sha256": "e7666fcc8bdca68e087cbc63991c8caf6ab54210957bb99367568cf112a969aa"
+      "sha256": "d7740b6bd7f1b4875a38563dd9e7331efefb79feb145558be260238049837425"
     },
     {
       "path": "finstack-quant/factor/src/credit/calibration/peel_fit.rs",
@@ -215,8 +228,8 @@
       "records": [
         "FACTOR-013"
       ],
-      "reason": "Sequential generic/level residual peel, inclusive weighted factors, leave-one-out OLS, nonrefining/degenerate fallback, shrinkage and raw-residual quality.",
-      "sha256": "b54e738586cce7edcc40451da251d058c8629c608a4d0c7ba35c7e89fa0a80f5"
+      "reason": "Sequential generic/level residual peel, inclusive weighted factors, leave-one-out OLS, elected unit proxies, shrinkage and applied-residual diagnostics.",
+      "sha256": "7ca96a19963cade177da0b77496540a2b22803eb7ef6983f6e188162aa5562af"
     },
     {
       "path": "finstack-quant/factor/src/credit/calibration/statistics.rs",
@@ -226,8 +239,8 @@
         "FACTOR-015",
         "FACTOR-016"
       ],
-      "reason": "Sample/EWMA variance, residual-history eligibility and peer-source cascade, overlap correlation and complete-case LedoitWolf adapter.",
-      "sha256": "e66a2fe7f612f5bb626ba2b7c47450ca9db770d9a2f4932695d36bf4f3d9e357"
+      "reason": "Annual sample and EWMA variance, qualified historical and proxy volatility, covariance scaling and complete-panel Ledoit–Wolf estimation.",
+      "sha256": "b73946206a4b13c774e29de4e411f45cfb40c0eae00b8ff788450317aa19233e"
     },
     {
       "path": "finstack-quant/factor/src/credit/calibration/tests.rs",
@@ -242,7 +255,7 @@
         "FACTOR-017"
       ],
       "reason": "Dedicated calibration tests; selected hand variance/EWMA/LedoitWolf/LOO/DTS fixtures inspected, other boundary cases located; no runtime algorithm owner.",
-      "sha256": "e573a157217b7a515a1d8623ad71c292c1491fc89e6f5b1d302cfa6a6beaaad9"
+      "sha256": "ec49a9b095a8fae383bec49f54b3b922ad6b89f6c44626379e4981959e746972"
     },
     {
       "path": "finstack-quant/factor/src/credit/calibration/validation.rs",
@@ -250,8 +263,8 @@
       "records": [
         "FACTOR-011"
       ],
-      "reason": "Config and decimal domains, complete-panel/as-of-universe requirements, exact monthly/quarterly and holiday-tolerant daily date checks.",
-      "sha256": "1040ee5e2080c73fced35637e82f2102de766426c8ce6a9b5479c4665a821e1e"
+      "reason": "Config and decimal domains, complete-panel/as-of-universe requirements, common observation cut, exact final anchor, monthly and quarterly grids and calendar-specific daily sessions.",
+      "sha256": "98c07435721ba4fd2fbd2c8044f9afa447252134ea0f0721c4cc1310add4abb3"
     },
     {
       "path": "finstack-quant/factor/src/credit/decomposition.rs",
@@ -260,7 +273,7 @@
         "FACTOR-017"
       ],
       "reason": "Snapshot of a validated model with issuer proxies and DTS weights, shared peel, snapshot and period validation, and period differences with entries, exits and changed membership.",
-      "sha256": "815ac0c1314027c282a885053ea0e6cd2b9328431a561d62f2f471acc235f1ad"
+      "sha256": "87a6ebbd725733d4511253f043135b7532a4c330dd7ccd95e06bb59707bd94dd"
     },
     {
       "path": "finstack-quant/factor/src/credit/factor_id.rs",
@@ -269,7 +282,7 @@
         "FACTOR-004"
       ],
       "reason": "Canonical names of the generic and bucket factors, with formatting, parsing and segment rules.",
-      "sha256": "382007548b37745552a7661b8f3dc5fd297eafa059797687945089d995af7e2e"
+      "sha256": "1fa5a4fb8c1c579970660009dbcee8572a0b838124d2382fc0dd7e99b2246eb8"
     },
     {
       "path": "finstack-quant/factor/src/credit/forecast.rs",
@@ -278,29 +291,7 @@
         "FACTOR-018"
       ],
       "reason": "One finite nonnegative horizon in years, systematic covariance scaling, issuer variance lookup, and a validated portfolio configuration that carries the horizon.",
-      "sha256": "44f456691e7b3d5503d0f1468d5e151346e0c698c3289945eec92177cbcad498"
-    },
-    {
-      "path": "finstack-quant/factor/src/credit/hierarchy/mod.rs",
-      "classification": "support",
-      "records": [
-        "FACTOR-004",
-        "FACTOR-019"
-      ],
-      "reason": "Credit model module declarations, public reexports and overview.",
-      "sha256": "bef9afa327d818454483ae2dbd9e754787ef4c08575737ed75d16719041fc820"
-    },
-    {
-      "path": "finstack-quant/factor/src/credit/hierarchy/spec.rs",
-      "classification": "algorithm",
-      "records": [
-        "FACTOR-004",
-        "FACTOR-012",
-        "FACTOR-017",
-        "FACTOR-019"
-      ],
-      "reason": "Hierarchy dimensions and bucket paths, issuer rows, loadings, proxies, fold records, volatility state and annual residual variance.",
-      "sha256": "c747362b6f56f0de02f11e0695bd7b0e76a479b9c08af6af1feb19473d09bca4"
+      "sha256": "d3c379c937deaf2c1f86ba37df8bfb7534915ed3d91a275cbc41cec897fdf6c0"
     },
     {
       "path": "finstack-quant/factor/src/credit/hierarchy/correlation.rs",
@@ -310,7 +301,17 @@
         "FACTOR-019"
       ],
       "reason": "Correlation derived from a covariance matrix, with structural checks and undefined entries for zero-variance factors.",
-      "sha256": "c676a7fed4aef2499bd50002cf9470cb534b8a374cf282e9e60745345a5aaad6"
+      "sha256": "3cc73f13bcbab81f90a3b5ef41818f8f1d39db839c04c34b97dd7fef3fb7344f"
+    },
+    {
+      "path": "finstack-quant/factor/src/credit/hierarchy/mod.rs",
+      "classification": "support",
+      "records": [
+        "FACTOR-004",
+        "FACTOR-019"
+      ],
+      "reason": "Credit model module declarations, public reexports and overview.",
+      "sha256": "35cf28a98eab0af5fa0710ea0ca3025e080445b5335c5a840f9e5799af50a545"
     },
     {
       "path": "finstack-quant/factor/src/credit/hierarchy/model.rs",
@@ -322,7 +323,19 @@
         "FACTOR-019"
       ],
       "reason": "Checked credit model: wire marker, complete financial state validation, reuse of the result until a mutable borrow, replay of calibrated artifacts and checked JSON.",
-      "sha256": "6b29e5d828168bc1b0da6543bdc1be2ae352b15ee2d8db17702c9480096734ce"
+      "sha256": "9b4d386692d4d45570b6fc1cfb9f99e94630a22756bbc9920237b0ef875921a6"
+    },
+    {
+      "path": "finstack-quant/factor/src/credit/hierarchy/spec.rs",
+      "classification": "algorithm",
+      "records": [
+        "FACTOR-004",
+        "FACTOR-012",
+        "FACTOR-017",
+        "FACTOR-019"
+      ],
+      "reason": "Hierarchy dimensions and bucket paths, issuer rows, loadings, proxies, fold records, volatility state and annual residual variance.",
+      "sha256": "8c5fe7334983ff375706c4a22a1bcfbba1486959ebecf8319a13db0f1b6f2538"
     },
     {
       "path": "finstack-quant/factor/src/credit/hierarchy/tests.rs",
@@ -334,7 +347,7 @@
         "FACTOR-019"
       ],
       "reason": "Malformed and edited artifact, marker, fold, bucket-only and calibrated replay checks.",
-      "sha256": "65a6cb633e1c6725696db7fa13b5d1b19895719e0be45fc052b7841d097ebee0"
+      "sha256": "0ca4aee9f281bb17351d553753b36f07e8c30cf771c255a46aa9fb71380b21d1"
     },
     {
       "path": "finstack-quant/factor/src/credit/mod.rs",
@@ -346,7 +359,7 @@
         "FACTOR-019"
       ],
       "reason": "Credit module visibility and forecast reexports; no additional calculation.",
-      "sha256": "b54e207bd2ae59d93fee837ecd170caae452e7f7d017fa6def3a626255dc01fd"
+      "sha256": "7e46966b8ed5e987ff458feab0e95da4908fd637521fc858732b798b2df8c582"
     },
     {
       "path": "finstack-quant/factor/src/credit/peel.rs",
@@ -355,8 +368,18 @@
         "FACTOR-011",
         "FACTOR-017"
       ],
-      "reason": "DTS duration/weight validation and shared single-date weighted residual peel with equal-average fallback.",
-      "sha256": "e343f9b1aea9fd374c9ddf6af95c92690d1b145339c71b1a2e596f0aa93bbd78"
+      "reason": "DTS duration/weight validation and shared single-date weighted residual peel with explicit equal or DTS election.",
+      "sha256": "6ce08ef485846f8a3e475c76f27423c89967e0455ad3d71d3807e73625338694"
+    },
+    {
+      "path": "finstack-quant/factor/src/credit/tables.rs",
+      "classification": "support",
+      "records": [
+        "FACTOR-017",
+        "FACTOR-019"
+      ],
+      "reason": "Validate issuer, snapshot and period state before exporting ordered contribution tables.",
+      "sha256": "5ef2dfc65a7270ee605a61d761ec262bd753e19fb0f955543bb1a0d23d715aa7"
     },
     {
       "path": "finstack-quant/factor/src/credit/units.rs",
@@ -366,7 +389,7 @@
         "FACTOR-017"
       ],
       "reason": "Decimal spread domain heuristic and 10000 bp conversion shared by calibration and snapshots.",
-      "sha256": "f5c9c6460d9cf609aac9d56627a732b81cef47d2cff163aaa7c39c165bb0bda7"
+      "sha256": "156fe444f6133b5315e4ad2cb9000c269fe68c73fb65dbbef312f8ac571a3d87"
     },
     {
       "path": "finstack-quant/factor/src/envelope.rs",
@@ -375,8 +398,8 @@
         "FACTOR-001",
         "FACTOR-019"
       ],
-      "reason": "Exact config schema marker, strict resource-limited decode plus semantic validation and canonical content hash.",
-      "sha256": "c5e18ab5aa706e45a2b5361d31bd789010704c60de9bdf00253ac9fa82d02543"
+      "reason": "Exact configuration schema marker, closed persistence wrapper and checked constructor.",
+      "sha256": "4d39bad2f02689f22506b76fae3db073610765393652c2628d9fae974df82488"
     },
     {
       "path": "finstack-quant/factor/src/lib.rs",
@@ -386,26 +409,38 @@
         "FACTOR-019"
       ],
       "reason": "Crate lint/feature declarations, public reexports and README doctest inclusion; no numerical branch.",
-      "sha256": "6cb9f56450795373e849844f859ccbcccc84a7d29fbaff27a146213c1048857c"
+      "sha256": "f5b74c7ca4c4e0442ec38e2b5b91586200763ea82aed3022b622c217de50e41f"
     },
     {
       "path": "finstack-quant/factor/src/matching/config.rs",
       "classification": "algorithm",
       "records": [
+        "FACTOR-001",
         "FACTOR-003",
         "FACTOR-004"
       ],
-      "reason": "Explicit matcher construction dispatch and recursive sorted declared-factor enumeration.",
-      "sha256": "dd29f3b7d9178b77678d2567e835988b107fb93abd01b4ddbb90a7c392fa68a3"
+      "reason": "Bound rulebooks before recursive use and check references and assignment ownership.",
+      "sha256": "fa1732fafd9ec0cd36f44fe1fc59ad9f33f287b4e3e2a79e297505c71925f65b"
     },
     {
       "path": "finstack-quant/factor/src/matching/credit.rs",
       "classification": "algorithm",
       "records": [
+        "FACTOR-003",
         "FACTOR-004"
       ],
-      "reason": "Credit-only selection, issuer cache/binary search, beta shape/tag failures, generic/unit fallback, folded-level omission and bucket ID formatting/parsing.",
-      "sha256": "c1d7ab766a01548145faf63a375a32956839d3179b59bf2ac2ab29e86f654885"
+      "reason": "Admit complete issuer rows and authorized proxies and retain zero betas, folds and unmatched reasons.",
+      "sha256": "0412fa44d0112e000c50e38fff1d166e0cee16ed1ad36c4c440f2a4145dac238"
+    },
+    {
+      "path": "finstack-quant/factor/src/matching/evidence.rs",
+      "classification": "algorithm",
+      "records": [
+        "FACTOR-003",
+        "FACTOR-004"
+      ],
+      "reason": "Check selected rule, tree path, loading order, proxy provenance, zero levels and fold evidence at assignment and restoration.",
+      "sha256": "d9d2a955ee7e3fd7268057afeb30713b8c00883e5f35dfa51fb1ffddbaab9183"
     },
     {
       "path": "finstack-quant/factor/src/matching/filter.rs",
@@ -414,7 +449,7 @@
         "FACTOR-003"
       ],
       "reason": "Conjunctive exact attribute and dependency filtering with unconstrained optional fields.",
-      "sha256": "8527172dd36134636ce047b6531da69d68bd2409375d0ce0f95dc113fc0403a2"
+      "sha256": "2d7babaec35123f24dd63ba133d10e4c0935874eadd144cc9ee92864944aa682"
     },
     {
       "path": "finstack-quant/factor/src/matching/matchers.rs",
@@ -422,8 +457,8 @@
       "records": [
         "FACTOR-003"
       ],
-      "reason": "Indexed first-rule mapping preserving wildcard order, deepest-first-tie hierarchy traversal, and first-nonempty/error-propagating cascade; runtime below early test helper inspected.",
-      "sha256": "b9920fccc0c8fb117d125d5cf9c4c054ada0694bda827507883cb3557ce95836"
+      "reason": "First matching rule in authored order, deepest eligible hierarchy node with authored ties and first nonempty cascade with error propagation.",
+      "sha256": "f620d19ccc4940e860b127d1fa1f0d4c7813e7a438011ecf27ff521bb9acf300"
     },
     {
       "path": "finstack-quant/factor/src/matching/mod.rs",
@@ -433,16 +468,27 @@
         "FACTOR-004"
       ],
       "reason": "Matcher/filter module declarations and public reexports only.",
-      "sha256": "13a2e1f650470a5fe7d355ec487d1adc797bf2e92fdeb753623f60191c4318a7"
+      "sha256": "fd05364afb15050b01bcc67f08b71e2b10223a01c2bc6dc150cec507255b02bb"
+    },
+    {
+      "path": "finstack-quant/factor/src/matching/tests/credit.rs",
+      "classification": "test",
+      "records": [
+        "FACTOR-003",
+        "FACTOR-004"
+      ],
+      "reason": "Issuer admission, fold, hierarchy identity, provenance and proxy coverage controls.",
+      "sha256": "ba24ba265a8442bdda2a6738b3b8a5a869deb9fd21a1fa7347e86c33d970369d"
     },
     {
       "path": "finstack-quant/factor/src/primitives/definition.rs",
       "classification": "algorithm",
       "records": [
-        "FACTOR-001"
+        "FACTOR-001",
+        "FACTOR-004"
       ],
-      "reason": "Financial mapping contract selecting parallel/bucketed curves, equity spot, FX pair or volatility shifts and factor-type association.",
-      "sha256": "15a0efaf9deaa8338308ba0bfd5bddf28911c458d4ad2c9015c566c38f616f64"
+      "reason": "Type-specific market mapping, assignment ownership, compatible coordinates and exact target and grid admission.",
+      "sha256": "c051aac336d1849e44b8c36ada86eedd0277811b926ea5a5e8db48b378115fcd"
     },
     {
       "path": "finstack-quant/factor/src/primitives/dependency.rs",
@@ -452,16 +498,17 @@
         "FACTOR-003"
       ],
       "reason": "Dependency type/curve type/exact ID dispatch including credit-index distinction and directional FX string matching.",
-      "sha256": "745e762249f0fabff3d6d3372220276fa3bd5b7e3b2295588d1aca0971042b20"
+      "sha256": "b862e7dddb59c4ff85e38bfe51d747e0edf8d3b500bdf25b72588108ac32f2a8"
     },
     {
       "path": "finstack-quant/factor/src/primitives/factor_types.rs",
       "classification": "algorithm",
       "records": [
-        "FACTOR-001"
+        "FACTOR-001",
+        "FACTOR-003"
       ],
-      "reason": "Canonical factor identity and factor-type-to-bump-unit/default semantics including custom/rates and volatility Percent tag.",
-      "sha256": "c46cba9902d98bceb99b9fba9adaed94691300a2ab5ba17de1bf3457b4972963"
+      "reason": "Exact factor identity, financial type and declared custom bump units.",
+      "sha256": "a4f6866deedd3bddb479119982983fdd10f35190074fc6b1db55fe8945a065cf"
     },
     {
       "path": "finstack-quant/factor/src/primitives/mod.rs",
@@ -470,7 +517,7 @@
         "FACTOR-001"
       ],
       "reason": "Primitive module declarations and reexports only.",
-      "sha256": "f6bb1a3d521469b5afcaa12ffb4d09fcad46e10889bc88a460a532377800d797"
+      "sha256": "8268372023b0ba3bd33a630880e864fc3c35d6efdf6d7d0494910a5660b78c4e"
     },
     {
       "path": "finstack-quant/factor/src/risk/budget.rs",
@@ -478,58 +525,122 @@
       "records": [
         "FACTOR-010"
       ],
-      "reason": "Signed component budget consumption, target tolerance, threshold/default handling, zero-target sentinels and overbudget aggregation.",
-      "sha256": "4f0509db0c70d09192b18fe3891eaf52c0e74b82aa428e997a2865be6d9b57d6"
+      "reason": "Exact decimal share admission, signed component closure, consumption, excess and zero-target utilization.",
+      "sha256": "38fb52029fa1de167193dc7d023a66b12943c83188b1a961a5a9afe91c8318e6"
     },
     {
-      "path": "finstack-quant/factor/src/risk/mod.rs",
+      "path": "finstack-quant/factor/src/risk/kernel.rs",
       "classification": "algorithm",
       "records": [
         "FACTOR-005",
+        "FACTOR-006",
         "FACTOR-007",
         "FACTOR-008",
-        "FACTOR-009"
+        "FACTOR-009",
+        "FACTOR-010"
       ],
-      "reason": "Shared normal tail multipliers, absolute variance tolerance and empirical tail-count integer snapping.",
-      "sha256": "f0caf89bfe8286b9579c717be9c2122d335927fbc57060afb372bf53c6df7e29"
+      "reason": "Checked scenario sums, boundary weights, tail means, normal multipliers and reconciliation.",
+      "sha256": "d8d1d2ff5ccc5acd39134075247bd919fd3622f5e32520ccf2c0aefa71732cd2"
+    },
+    {
+      "path": "finstack-quant/factor/src/risk/mod.rs",
+      "classification": "support",
+      "records": [
+        "FACTOR-005",
+        "FACTOR-006",
+        "FACTOR-007",
+        "FACTOR-008",
+        "FACTOR-009",
+        "FACTOR-010"
+      ],
+      "reason": "Public factor, position, stress, budget and report exports.",
+      "sha256": "f8287d62dadf118be29bcb3a1364850efa3c5dca1934273f76be66993863b982"
     },
     {
       "path": "finstack-quant/factor/src/risk/parametric.rs",
       "classification": "algorithm",
       "records": [
+        "FACTOR-001",
+        "FACTOR-002",
         "FACTOR-005"
       ],
-      "reason": "Exact axis/finite-sensitivity checks, covariance exposure aggregation and variance/vol/VaR/ES factor/position contributions.",
-      "sha256": "7fbd045ccbff9fea671792eb0d99dedcc8b78bc19070a9dc306275625a914c31"
+      "reason": "Checked basis and weighted exposure aggregation, scaled quadratic form, signed raw allocations and derivatives.",
+      "sha256": "a6946afa885a20342ddafc37aa3cea22d4a57ec5980fa2ae779ddacc9251e10b"
     },
     {
-      "path": "finstack-quant/factor/src/risk/position.rs",
+      "path": "finstack-quant/factor/src/risk/position/engine.rs",
       "classification": "algorithm",
       "records": [
         "FACTOR-007",
-        "FACTOR-008",
-        "FACTOR-009"
+        "FACTOR-008"
       ],
-      "reason": "Normal Euler/marginal/removal risk, empirical fractional/tie ES and proportional VaR, whole-count stress attribution and nested P&L transpose.",
-      "sha256": "6b248d60c53b23929f5d781677a8a06600b97db10191d18cef5efb4cd7c29ef4"
+      "reason": "Normal Euler contributions, marginals and removal, historical fractional ES and proportional VaR and checked results.",
+      "sha256": "536982934d6a9753c77975788872aa6a43fffc9e2eb6d710b6349b461107cb79"
+    },
+    {
+      "path": "finstack-quant/factor/src/risk/position/mod.rs",
+      "classification": "support",
+      "records": [
+        "FACTOR-007",
+        "FACTOR-008"
+      ],
+      "reason": "Module wiring and conventions for position risk.",
+      "sha256": "c41a134ed17dfc634ec34d0789bb5e0fb709fd4293b9cd108fd5d2ee818b2872"
+    },
+    {
+      "path": "finstack-quant/factor/src/risk/position/tests.rs",
+      "classification": "test",
+      "records": [
+        "FACTOR-007",
+        "FACTOR-008"
+      ],
+      "reason": "Analytical normal, signed removal, small risk, fractional historical tail and restoration controls.",
+      "sha256": "645aa3e12c34d8b4bb71ff3e81bd768c447088a0d4ab4cd6f9e0c0b9522bf83a"
     },
     {
       "path": "finstack-quant/factor/src/risk/report.rs",
       "classification": "algorithm",
       "records": [
+        "FACTOR-007",
+        "FACTOR-008",
+        "FACTOR-009",
         "FACTOR-010"
       ],
-      "reason": "Parametric/historical request dispatch, common confidence propagation, historical stress attachment and optional VaR budget joining.",
-      "sha256": "61bef786e8d57cbca01f63d6af693d273a9d89aaea359ce847b4cf3d59d83698"
+      "reason": "Declared position method, horizon and units, checked budget and stress assembly and restoration.",
+      "sha256": "2758097b4e14b11c75205aecee9a5576a5add79982f55a5aeaa8d8481a911ef2"
     },
     {
       "path": "finstack-quant/factor/src/risk/residual.rs",
       "classification": "algorithm",
       "records": [
+        "FACTOR-005",
         "FACTOR-006"
       ],
-      "reason": "Single residual overlay, signed allocation aggregation, risk-to-variance inversion and contribution rescaling.",
-      "sha256": "e0d9505fb7a9f13b7b7152c0f5fc77d440d035d343b39900bcb47fa1667c44d8"
+      "reason": "Raw variance state, common risk transform, net source checks, signed allocations and atomic residual overlay.",
+      "sha256": "4e1f84c19e61281ca4747fceeb04d09342f83f3bed953a21838ffaef3bbf3899"
+    },
+    {
+      "path": "finstack-quant/factor/src/risk/stress.rs",
+      "classification": "algorithm",
+      "records": [
+        "FACTOR-008",
+        "FACTOR-009"
+      ],
+      "reason": "Fractional stress summary, ordered named scenarios, raw means and loss shares.",
+      "sha256": "3b7a73aa29c3153f80ba132aa791b49ebcc31af7f4e3d2553673d3e778197be7"
+    },
+    {
+      "path": "finstack-quant/factor/src/risk/table.rs",
+      "classification": "support",
+      "records": [
+        "FACTOR-005",
+        "FACTOR-006",
+        "FACTOR-007",
+        "FACTOR-008",
+        "FACTOR-010"
+      ],
+      "reason": "Projection of checked aggregates and individual rows into typed tables.",
+      "sha256": "94b608560b618ccdb37c47cf556195fec736b926049d4a326a982d75ae1035d9"
     },
     {
       "path": "finstack-quant/factor/src/risk/types.rs",
@@ -538,8 +649,8 @@
         "FACTOR-005",
         "FACTOR-006"
       ],
-      "reason": "Result/source data contracts and variance-unit residual fields; no separate numerical calculation.",
-      "sha256": "af4549a8944aa0eb667dcd810661204f65d4340369a68d60fcfc77faa63fb26b"
+      "reason": "Risk decomposition contracts, variance evidence, checked restoration and validation dispatch.",
+      "sha256": "a1554cac59b14dba72165365e62370394e517c97e887bdfad1988af58bd33127"
     },
     {
       "path": "finstack-quant/factor/src/schema.rs",
@@ -548,16 +659,18 @@
         "FACTOR-019"
       ],
       "reason": "Feature-gated schema registration, real calibrated examples, and bounded canonical float roundtrip stabilization.",
-      "sha256": "cdf4c2a8af4d9ebddf677512f69186d900116827aa2d86537faa6c0f1ca33e85"
+      "sha256": "6962df157862a85a4e0bab4e02574ffd83bd8423fbddf8dee2c61786bc9b3b1b"
     },
     {
       "path": "finstack-quant/factor/src/sensitivity_matrix.rs",
       "classification": "algorithm",
       "records": [
-        "FACTOR-002"
+        "FACTOR-001",
+        "FACTOR-002",
+        "FACTOR-005"
       ],
-      "reason": "Validated row-wise input/serde flattening, zero construction, row-major access/set behavior and bounds/finiteness distinctions.",
-      "sha256": "a87cdd6a22ad6bea27dae4766a0e5613e07734c8c81d9e842b18947fbf753f32"
+      "reason": "Checked axes, allocation capacity, finite entries, bounds, reporting currency, originating coordinates and restoration.",
+      "sha256": "02d05563aa42a40305ac7e8569e585c0ea0a23b7d740bb1e66ce1ed1133d05ef"
     }
   ]
 }

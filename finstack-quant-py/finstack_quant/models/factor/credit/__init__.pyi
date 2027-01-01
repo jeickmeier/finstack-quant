@@ -52,14 +52,30 @@ class CreditFactorModel(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.models.factor.credit import CreditCalibrator, CreditFactorModel
-    >>> config = {"hierarchy": {"levels": []}, "covariance_strategy": "diagonal", "bucket_weighting": "equal"}
+    >>> config = {
+    ...     "hierarchy": {"levels": []},
+    ...     "min_bucket_size_per_level": {"per_level": []},
+    ...     "covariance_strategy": "diagonal",
+    ...     "bucket_weighting": "equal",
+    ...     "policy": "globally_off",
+    ...     "correlation_repair": {"max_iter": 200, "tol": 1e-10, "max_distance": 0.25},
+    ...     "vol_model": "sample",
+    ...     "beta_shrinkage": "none",
+    ...     "panel_frequency": "monthly",
+    ...     "use_returns_or_levels": "returns",
+    ... }
     >>> inputs = {
     ...     "history_panel": {
+    ...         "observation_cut": "close",
     ...         "dates": ["2024-01-01", "2024-02-01", "2024-03-01"],
     ...         "spreads": {"A": [0.010, 0.0101, 0.0102]},
     ...     },
     ...     "issuer_tags": {"tags": {"A": {}}},
-    ...     "generic_factor": {"spec": {"name": "G", "series_id": "G"}, "values": [0.010, 0.0101, 0.0102]},
+    ...     "generic_factor": {
+    ...         "observation_cut": "close",
+    ...         "spec": {"name": "G", "series_id": "G"},
+    ...         "values": [0.010, 0.0101, 0.0102],
+    ...     },
     ...     "as_of": "2024-03-01",
     ...     "as_of_spreads": {"A": 0.0102},
     ...     "idiosyncratic_overrides": {},
@@ -360,24 +376,40 @@ class CreditFactorModel(_FactoryOnly):
             square-root year), ``adder_vol_source`` (source name, with peer
             counts and reasons available in :meth:`to_json`), ``r_squared`` and
             ``n_obs`` (null / ``NaN`` when no generic regression ran) and
-            ``spread_duration`` (years).
+            ``spread_duration`` (years, null if omitted with equal weights).
 
         Raises
         ------
         ValueError
-            If a row cannot be serialized.
+            If the credit model is invalid or a row cannot be serialized.
 
         Examples
         --------
         >>> from finstack_quant.models.factor.credit import CreditCalibrator
-        >>> config = {"hierarchy": {"levels": []}, "covariance_strategy": "diagonal", "bucket_weighting": "equal"}
+        >>> config = {
+        ...     "hierarchy": {"levels": []},
+        ...     "min_bucket_size_per_level": {"per_level": []},
+        ...     "covariance_strategy": "diagonal",
+        ...     "bucket_weighting": "equal",
+        ...     "policy": "globally_off",
+        ...     "correlation_repair": {"max_iter": 200, "tol": 1e-10, "max_distance": 0.25},
+        ...     "vol_model": "sample",
+        ...     "beta_shrinkage": "none",
+        ...     "panel_frequency": "monthly",
+        ...     "use_returns_or_levels": "returns",
+        ... }
         >>> inputs = {
         ...     "history_panel": {
+        ...         "observation_cut": "close",
         ...         "dates": ["2024-01-01", "2024-02-01", "2024-03-01"],
         ...         "spreads": {"A": [0.010, 0.0101, 0.0102]},
         ...     },
         ...     "issuer_tags": {"tags": {"A": {}}},
-        ...     "generic_factor": {"spec": {"name": "G", "series_id": "G"}, "values": [0.010, 0.0101, 0.0102]},
+        ...     "generic_factor": {
+        ...         "observation_cut": "close",
+        ...         "spec": {"name": "G", "series_id": "G"},
+        ...         "values": [0.010, 0.0101, 0.0102],
+        ...     },
         ...     "as_of": "2024-03-01",
         ...     "as_of_spreads": {"A": 0.0102},
         ...     "idiosyncratic_overrides": {},
@@ -404,26 +436,42 @@ class CreditFactorModel(_FactoryOnly):
             square-root year), ``adder_vol_source`` (source name, with peer
             counts and reasons available in :meth:`to_json`), ``r_squared`` and
             ``n_obs`` (``NaN`` when no generic regression ran) and ``spread_duration``
-            (years).
+            (years, ``NaN`` if omitted with equal weights).
 
         Raises
         ------
         ImportError
             If pandas is not installed.
         ValueError
-            If a row cannot be serialized.
+            If the credit model is invalid or a row cannot be serialized.
 
         Examples
         --------
         >>> from finstack_quant.models.factor.credit import CreditCalibrator
-        >>> config = {"hierarchy": {"levels": []}, "covariance_strategy": "diagonal", "bucket_weighting": "equal"}
+        >>> config = {
+        ...     "hierarchy": {"levels": []},
+        ...     "min_bucket_size_per_level": {"per_level": []},
+        ...     "covariance_strategy": "diagonal",
+        ...     "bucket_weighting": "equal",
+        ...     "policy": "globally_off",
+        ...     "correlation_repair": {"max_iter": 200, "tol": 1e-10, "max_distance": 0.25},
+        ...     "vol_model": "sample",
+        ...     "beta_shrinkage": "none",
+        ...     "panel_frequency": "monthly",
+        ...     "use_returns_or_levels": "returns",
+        ... }
         >>> inputs = {
         ...     "history_panel": {
+        ...         "observation_cut": "close",
         ...         "dates": ["2024-01-01", "2024-02-01", "2024-03-01"],
         ...         "spreads": {"A": [0.010, 0.0101, 0.0102]},
         ...     },
         ...     "issuer_tags": {"tags": {"A": {}}},
-        ...     "generic_factor": {"spec": {"name": "G", "series_id": "G"}, "values": [0.010, 0.0101, 0.0102]},
+        ...     "generic_factor": {
+        ...         "observation_cut": "close",
+        ...         "spec": {"name": "G", "series_id": "G"},
+        ...         "values": [0.010, 0.0101, 0.0102],
+        ...     },
         ...     "as_of": "2024-03-01",
         ...     "as_of_spreads": {"A": 0.0102},
         ...     "idiosyncratic_overrides": {},
@@ -448,7 +496,7 @@ class CreditFactorModel(_FactoryOnly):
         ImportError
             If polars is not installed.
         ValueError
-            If a row cannot be serialized.
+            If the credit model is invalid or a row cannot be serialized.
         """
         ...
 
@@ -467,7 +515,7 @@ class CreditFactorModel(_FactoryOnly):
         ImportError
             If pyarrow is not installed.
         ValueError
-            If a row cannot be serialized.
+            If the credit model is invalid or a row cannot be serialized.
         """
         ...
 
@@ -527,22 +575,36 @@ class CreditCalibrator:
     """
     Deterministic calibrator that produces a :class:`CreditFactorModel`.
 
-    The configuration is a ``CreditCalibrationConfig`` given as a dict;
-    every field has a default, so a partial dict such as
-    ``{"hierarchy": {"levels": ["rating"]}}`` is accepted, and ``None`` selects
-    the all-defaults configuration.
+    Supply an explicit ``CreditCalibrationConfig`` and a complete spread
+    panel. The issuer and generic series must use the same observation cut.
 
     Examples
     --------
     >>> from finstack_quant.models.factor.credit import CreditCalibrator
-    >>> config = {"hierarchy": {"levels": []}, "covariance_strategy": "diagonal", "bucket_weighting": "equal"}
+    >>> config = {
+    ...     "hierarchy": {"levels": []},
+    ...     "min_bucket_size_per_level": {"per_level": []},
+    ...     "covariance_strategy": "diagonal",
+    ...     "bucket_weighting": "equal",
+    ...     "policy": "globally_off",
+    ...     "correlation_repair": {"max_iter": 200, "tol": 1e-10, "max_distance": 0.25},
+    ...     "vol_model": "sample",
+    ...     "beta_shrinkage": "none",
+    ...     "panel_frequency": "monthly",
+    ...     "use_returns_or_levels": "returns",
+    ... }
     >>> inputs = {
     ...     "history_panel": {
+    ...         "observation_cut": "close",
     ...         "dates": ["2024-01-01", "2024-02-01", "2024-03-01"],
     ...         "spreads": {"A": [0.010, 0.0101, 0.0102]},
     ...     },
     ...     "issuer_tags": {"tags": {"A": {}}},
-    ...     "generic_factor": {"spec": {"name": "G", "series_id": "G"}, "values": [0.010, 0.0101, 0.0102]},
+    ...     "generic_factor": {
+    ...         "observation_cut": "close",
+    ...         "spec": {"name": "G", "series_id": "G"},
+    ...         "values": [0.010, 0.0101, 0.0102],
+    ...     },
     ...     "as_of": "2024-03-01",
     ...     "as_of_spreads": {"A": 0.0102},
     ...     "idiosyncratic_overrides": {},
@@ -551,29 +613,29 @@ class CreditCalibrator:
     1
     """
 
-    def __init__(self, config: CreditCalibrationConfig | None = None) -> None:
+    def __init__(self, config: CreditCalibrationConfig) -> None:
         """
         Construct a calibrator from a ``CreditCalibrationConfig``.
 
         Parameters
         ----------
-        config : CreditCalibrationConfig | None
-            ``CreditCalibrationConfig`` as a dict. Omitted
-            fields take their defaults (``policy="globally_off"``, empty
-            hierarchy, ``vol_model="sample"``,
-            ``covariance_strategy="full_sample_repaired"``,
-            ``beta_shrinkage="none"``, ``use_returns_or_levels="returns"``,
-            ``panel_frequency="monthly"``, ``bucket_weighting="dts"``).
+        config : CreditCalibrationConfig
+            Specify the hierarchy, one positive size threshold per level,
+            issuer policy, shrinkage, weighting, peel space, frequency, variance
+            model, covariance strategy and correlation repair controls.
+            Daily panels also require a business calendar in ``daily_calendar``.
             An unavailable dynamic fit needs ``allow_unit_beta_proxy=True``.
             Peer estimates for residual risk require ``min_residual_peers``
             of at least two issuers with their own historical estimates.
             Global pooling also needs ``allow_global_residual_proxy=True``.
-            ``None`` selects the defaults, which permit neither proxy.
+            Omitting proxy permissions leaves them disabled.
 
         Raises
         ------
         ValueError
-            If ``config`` names an unknown field or an invalid enum label.
+            If ``config`` omits a required field, names an unknown field or uses an invalid enum label.
+        TypeError
+            If ``config`` is missing or is not a dictionary.
         """
         ...
 
@@ -588,7 +650,9 @@ class CreditCalibrator:
             ``history_panel`` (``dates`` + per-issuer decimal spread lists),
             ``issuer_tags``, ``generic_factor``, ``as_of``, ``as_of_spreads``
             and ``idiosyncratic_overrides`` (empty dict if unused).
-            Include positive ``spread_durations`` in years for DTS weighting.
+            Declare the same nonblank ``observation_cut`` on ``history_panel``
+            and ``generic_factor``. Include at least two changes and positive
+            ``spread_durations`` in years for DTS weighting.
             Spreads are decimal (``0.01`` = 100 bp). Overrides are decimal
             spread volatility per square-root year (``0.001`` = 10 bp/√year).
 
@@ -609,14 +673,30 @@ class CreditCalibrator:
         Examples
         --------
         >>> from finstack_quant.models.factor.credit import CreditCalibrator
-        >>> config = {"hierarchy": {"levels": []}, "covariance_strategy": "diagonal", "bucket_weighting": "equal"}
+        >>> config = {
+        ...     "hierarchy": {"levels": []},
+        ...     "min_bucket_size_per_level": {"per_level": []},
+        ...     "covariance_strategy": "diagonal",
+        ...     "bucket_weighting": "equal",
+        ...     "policy": "globally_off",
+        ...     "correlation_repair": {"max_iter": 200, "tol": 1e-10, "max_distance": 0.25},
+        ...     "vol_model": "sample",
+        ...     "beta_shrinkage": "none",
+        ...     "panel_frequency": "monthly",
+        ...     "use_returns_or_levels": "returns",
+        ... }
         >>> inputs = {
         ...     "history_panel": {
+        ...         "observation_cut": "close",
         ...         "dates": ["2024-01-01", "2024-02-01", "2024-03-01"],
         ...         "spreads": {"A": [0.010, 0.0101, 0.0102]},
         ...     },
         ...     "issuer_tags": {"tags": {"A": {}}},
-        ...     "generic_factor": {"spec": {"name": "G", "series_id": "G"}, "values": [0.010, 0.0101, 0.0102]},
+        ...     "generic_factor": {
+        ...         "observation_cut": "close",
+        ...         "spec": {"name": "G", "series_id": "G"},
+        ...         "values": [0.010, 0.0101, 0.0102],
+        ...     },
         ...     "as_of": "2024-03-01",
         ...     "as_of_spreads": {"A": 0.0102},
         ...     "idiosyncratic_overrides": {},
@@ -631,10 +711,10 @@ class CreditCalibrator:
         spreads: pd.DataFrame | pl.DataFrame | Any,
         tags: Mapping[str, Mapping[str, str]] | pd.DataFrame | pl.DataFrame | Any,
         generic: pd.Series | pl.Series | pd.DataFrame | pl.DataFrame | Sequence[float] | npt.NDArray[np.float64] | Any,
-        generic_spec: Mapping[str, str],
+        panel_spec: Mapping[str, str],
         spread_durations: Mapping[str, float] | pd.Series | pd.DataFrame | pl.DataFrame | Any | None = None,
-        config: CreditCalibrationConfig | None = None,
         *,
+        config: CreditCalibrationConfig,
         date_col: str | None = None,
     ) -> CreditFactorModel:
         """
@@ -667,16 +747,16 @@ class CreditCalibrator:
             Duplicate, missing or extra dates raise ``ValueError``. Sequences,
             NumPy arrays, Polars Series, undated tables and pandas objects
             with a default RangeIndex use panel row order.
-        generic_spec : Mapping[str, str]
-            ``GenericFactorSpec`` mapping
-            ``{"name": ..., "series_id": ...}`` identifying the generic series;
-            persisted verbatim into the model artifact.
+        panel_spec : Mapping[str, str]
+            Map ``name`` and ``series_id`` to the generic series identity and
+            ``spread_cut`` and ``generic_cut`` to the respective source observation
+            labels. Both labels must be nonblank and agree exactly.
         spread_durations : Mapping[str, float] | pd.Series | pd.DataFrame | pl.DataFrame | Any | None
             ``{issuer: years}`` mapping, ``pandas.Series`` indexed by issuer,
             or two-column Polars/pandas/Arrow table of ``(issuer, duration)``;
             required when ``bucket_weighting="dts"``.
-        config : CreditCalibrationConfig | None
-            ``CreditCalibrationConfig`` dict or ``None`` (see :meth:`__init__`).
+        config : CreditCalibrationConfig
+            Explicit estimator, weighting, clock and hierarchy choices as in :meth:`__init__`.
         date_col : str | None, optional
             Column name holding observation dates in ``spreads`` (and optional
             date column in ``generic``). Auto-detects a unique Polars/Arrow
@@ -691,8 +771,8 @@ class CreditCalibrator:
         Raises
         ------
         ValueError
-            If the panel is empty, ``generic_spec`` is not a valid
-            ``GenericFactorSpec``, the frames are misaligned, or calibration
+            If the panel is empty, ``panel_spec`` is incomplete, source cuts
+            disagree, the frames are misaligned, or calibration
             rejects the inputs.
         TypeError
             If a table or vector has an unsupported type, a duration input lacks
@@ -709,8 +789,19 @@ class CreditCalibrator:
         ...     spreads,
         ...     {"A": {}},
         ...     [0.010, 0.0101, 0.0102],
-        ...     {"name": "CDX IG 5Y", "series_id": "cdx.ig.5y"},
-        ...     config={"covariance_strategy": "diagonal", "bucket_weighting": "equal"},
+        ...     {"name": "CDX IG 5Y", "series_id": "cdx.ig.5y", "spread_cut": "close", "generic_cut": "close"},
+        ...     config={
+        ...         "hierarchy": {"levels": []},
+        ...         "min_bucket_size_per_level": {"per_level": []},
+        ...         "covariance_strategy": "diagonal",
+        ...         "bucket_weighting": "equal",
+        ...         "policy": "globally_off",
+        ...         "correlation_repair": {"max_iter": 200, "tol": 1e-10, "max_distance": 0.25},
+        ...         "vol_model": "sample",
+        ...         "beta_shrinkage": "none",
+        ...         "panel_frequency": "monthly",
+        ...         "use_returns_or_levels": "returns",
+        ...     },
         ... )
         >>> model.n_issuers
         1
@@ -745,14 +836,30 @@ class LevelsAtDate(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.models.factor.credit import CreditCalibrator, decompose_levels
-    >>> config = {"hierarchy": {"levels": []}, "covariance_strategy": "diagonal", "bucket_weighting": "equal"}
+    >>> config = {
+    ...     "hierarchy": {"levels": []},
+    ...     "min_bucket_size_per_level": {"per_level": []},
+    ...     "covariance_strategy": "diagonal",
+    ...     "bucket_weighting": "equal",
+    ...     "policy": "globally_off",
+    ...     "correlation_repair": {"max_iter": 200, "tol": 1e-10, "max_distance": 0.25},
+    ...     "vol_model": "sample",
+    ...     "beta_shrinkage": "none",
+    ...     "panel_frequency": "monthly",
+    ...     "use_returns_or_levels": "returns",
+    ... }
     >>> inputs = {
     ...     "history_panel": {
+    ...         "observation_cut": "close",
     ...         "dates": ["2024-01-01", "2024-02-01", "2024-03-01"],
     ...         "spreads": {"A": [0.010, 0.0101, 0.0102]},
     ...     },
     ...     "issuer_tags": {"tags": {"A": {}}},
-    ...     "generic_factor": {"spec": {"name": "G", "series_id": "G"}, "values": [0.010, 0.0101, 0.0102]},
+    ...     "generic_factor": {
+    ...         "observation_cut": "close",
+    ...         "spec": {"name": "G", "series_id": "G"},
+    ...         "values": [0.010, 0.0101, 0.0102],
+    ...     },
     ...     "as_of": "2024-03-01",
     ...     "as_of_spreads": {"A": 0.0102},
     ...     "idiosyncratic_overrides": {},
@@ -932,7 +1039,7 @@ class LevelsAtDate(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the result cannot be converted into an Arrow table.
+            If the snapshot is invalid or conversion to an Arrow table fails.
         """
         ...
 
@@ -964,7 +1071,7 @@ class LevelsAtDate(_FactoryOnly):
         ImportError
             If pandas is not installed.
         ValueError
-            If the result cannot be serialized into a pandas object.
+            If the snapshot is invalid or conversion to a pandas object fails.
         """
         ...
 
@@ -983,7 +1090,7 @@ class LevelsAtDate(_FactoryOnly):
         ImportError
             If polars is not installed.
         ValueError
-            If the result cannot be converted into a Polars DataFrame.
+            If the snapshot is invalid or conversion to a Polars DataFrame fails.
         """
         ...
 
@@ -1002,7 +1109,7 @@ class LevelsAtDate(_FactoryOnly):
         ImportError
             If pyarrow is not installed.
         ValueError
-            If the result cannot be converted into a PyArrow table.
+            If the snapshot is invalid or conversion to a PyArrow table fails.
         """
         ...
 
@@ -1036,14 +1143,30 @@ class PeriodDecomposition(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.models.factor.credit import CreditCalibrator, decompose_levels, decompose_period
-    >>> config = {"hierarchy": {"levels": []}, "covariance_strategy": "diagonal", "bucket_weighting": "equal"}
+    >>> config = {
+    ...     "hierarchy": {"levels": []},
+    ...     "min_bucket_size_per_level": {"per_level": []},
+    ...     "covariance_strategy": "diagonal",
+    ...     "bucket_weighting": "equal",
+    ...     "policy": "globally_off",
+    ...     "correlation_repair": {"max_iter": 200, "tol": 1e-10, "max_distance": 0.25},
+    ...     "vol_model": "sample",
+    ...     "beta_shrinkage": "none",
+    ...     "panel_frequency": "monthly",
+    ...     "use_returns_or_levels": "returns",
+    ... }
     >>> inputs = {
     ...     "history_panel": {
+    ...         "observation_cut": "close",
     ...         "dates": ["2024-01-01", "2024-02-01", "2024-03-01"],
     ...         "spreads": {"A": [0.010, 0.0101, 0.0102]},
     ...     },
     ...     "issuer_tags": {"tags": {"A": {}}},
-    ...     "generic_factor": {"spec": {"name": "G", "series_id": "G"}, "values": [0.010, 0.0101, 0.0102]},
+    ...     "generic_factor": {
+    ...         "observation_cut": "close",
+    ...         "spec": {"name": "G", "series_id": "G"},
+    ...         "values": [0.010, 0.0101, 0.0102],
+    ...     },
     ...     "as_of": "2024-03-01",
     ...     "as_of_spreads": {"A": 0.0102},
     ...     "idiosyncratic_overrides": {},
@@ -1235,7 +1358,7 @@ class PeriodDecomposition(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the result cannot be converted into an Arrow table.
+            If the decomposition is invalid or conversion to an Arrow table fails.
         """
         ...
 
@@ -1258,7 +1381,7 @@ class PeriodDecomposition(_FactoryOnly):
         ImportError
             If pandas is not installed.
         ValueError
-            If the result cannot be serialized into a pandas object.
+            If the decomposition is invalid or conversion to a pandas object fails.
         """
         ...
 
@@ -1277,7 +1400,7 @@ class PeriodDecomposition(_FactoryOnly):
         ImportError
             If polars is not installed.
         ValueError
-            If the result cannot be converted into a Polars DataFrame.
+            If the decomposition is invalid or conversion to a Polars DataFrame fails.
         """
         ...
 
@@ -1296,7 +1419,7 @@ class PeriodDecomposition(_FactoryOnly):
         ImportError
             If pyarrow is not installed.
         ValueError
-            If the result cannot be converted into a PyArrow table.
+            If the decomposition is invalid or conversion to a PyArrow table fails.
         """
         ...
 
@@ -1326,7 +1449,7 @@ class PeriodDecomposition(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the result cannot be converted into an Arrow table.
+            If the decomposition is invalid or conversion to an Arrow table fails.
         """
         ...
 
@@ -1352,7 +1475,7 @@ class PeriodDecomposition(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the result cannot be converted into an Arrow table.
+            If the decomposition is invalid or conversion to an Arrow table fails.
         """
         ...
 
@@ -1364,19 +1487,36 @@ class FactorCovarianceForecast:
 
     Each forecast takes a finite nonnegative year fraction. Use 1.0 for
     annual covariance and 10 / 252 for ten business days on a 252-day basis.
-    Both Sample and EWMA use a flat variance rate.
+    Both Sample and EWMA use a flat variance rate. The portfolio and the
+    issuer volatility forecast scale the same stored annual issuer variance.
 
     Examples
     --------
     >>> from finstack_quant.models.factor.credit import CreditCalibrator, FactorCovarianceForecast
-    >>> config = {"hierarchy": {"levels": []}, "covariance_strategy": "diagonal", "bucket_weighting": "equal"}
+    >>> config = {
+    ...     "hierarchy": {"levels": []},
+    ...     "min_bucket_size_per_level": {"per_level": []},
+    ...     "covariance_strategy": "diagonal",
+    ...     "bucket_weighting": "equal",
+    ...     "policy": "globally_off",
+    ...     "correlation_repair": {"max_iter": 200, "tol": 1e-10, "max_distance": 0.25},
+    ...     "vol_model": "sample",
+    ...     "beta_shrinkage": "none",
+    ...     "panel_frequency": "monthly",
+    ...     "use_returns_or_levels": "returns",
+    ... }
     >>> inputs = {
     ...     "history_panel": {
+    ...         "observation_cut": "close",
     ...         "dates": ["2024-01-01", "2024-02-01", "2024-03-01"],
     ...         "spreads": {"A": [0.010, 0.0101, 0.0102]},
     ...     },
     ...     "issuer_tags": {"tags": {"A": {}}},
-    ...     "generic_factor": {"spec": {"name": "G", "series_id": "G"}, "values": [0.010, 0.0101, 0.0102]},
+    ...     "generic_factor": {
+    ...         "observation_cut": "close",
+    ...         "spec": {"name": "G", "series_id": "G"},
+    ...         "values": [0.010, 0.0101, 0.0102],
+    ...     },
     ...     "as_of": "2024-03-01",
     ...     "as_of_spreads": {"A": 0.0102},
     ...     "idiosyncratic_overrides": {},
@@ -1455,7 +1595,7 @@ class FactorCovarianceForecast:
     def factor_model_at(
         self,
         years: float,
-        risk_measure: RiskMeasure | str | Mapping[str, Any] | None = None,
+        risk_measure: RiskMeasure | str | Mapping[str, Any],
     ) -> FactorModelConfig:
         """
         Return a typed portfolio-ready factor model at a horizon.
@@ -1464,8 +1604,8 @@ class FactorCovarianceForecast:
         ----------
         years : float
             Finite nonnegative year fraction applied to annual variance.
-        risk_measure : str | Mapping[str, Any] | None
-            ``"variance"`` (default), ``"volatility"``, or a dict such as
+        risk_measure : RiskMeasure | str | Mapping[str, Any]
+            ``"variance"``, ``"volatility"``, or a dict such as
             ``{"var": {"confidence": 0.99}}`` /
             ``{"expected_shortfall": {"confidence": 0.975}}``. A string is one of
             the two labels; it is not read as JSON text.
@@ -1483,19 +1623,35 @@ class FactorCovarianceForecast:
             If the horizon, measure, calibration or resulting configuration is
             invalid, including missing or inconsistent issuer variance.
         TypeError
-            If ``years`` is Boolean or nonnumeric.
+            If ``years`` is Boolean or nonnumeric, or ``risk_measure`` is omitted.
 
         Examples
         --------
         >>> from finstack_quant.models.factor.credit import CreditCalibrator, FactorCovarianceForecast
-        >>> config = {"hierarchy": {"levels": []}, "covariance_strategy": "diagonal", "bucket_weighting": "equal"}
+        >>> config = {
+        ...     "hierarchy": {"levels": []},
+        ...     "min_bucket_size_per_level": {"per_level": []},
+        ...     "covariance_strategy": "diagonal",
+        ...     "bucket_weighting": "equal",
+        ...     "policy": "globally_off",
+        ...     "correlation_repair": {"max_iter": 200, "tol": 1e-10, "max_distance": 0.25},
+        ...     "vol_model": "sample",
+        ...     "beta_shrinkage": "none",
+        ...     "panel_frequency": "monthly",
+        ...     "use_returns_or_levels": "returns",
+        ... }
         >>> inputs = {
         ...     "history_panel": {
+        ...         "observation_cut": "close",
         ...         "dates": ["2024-01-01", "2024-02-01", "2024-03-01"],
         ...         "spreads": {"A": [0.010, 0.0101, 0.0102]},
         ...     },
         ...     "issuer_tags": {"tags": {"A": {}}},
-        ...     "generic_factor": {"spec": {"name": "G", "series_id": "G"}, "values": [0.010, 0.0101, 0.0102]},
+        ...     "generic_factor": {
+        ...         "observation_cut": "close",
+        ...         "spec": {"name": "G", "series_id": "G"},
+        ...         "values": [0.010, 0.0101, 0.0102],
+        ...     },
         ...     "as_of": "2024-03-01",
         ...     "as_of_spreads": {"A": 0.0102},
         ...     "idiosyncratic_overrides": {},
@@ -1546,6 +1702,8 @@ def decompose_levels(
 
     Raises
     ------
+    TypeError
+        If ``observed_generic`` is Boolean or nonnumeric.
     KeyError
         If an issuer has no model row and no proxy.
     ValueError
@@ -1557,14 +1715,30 @@ def decompose_levels(
     Examples
     --------
     >>> from finstack_quant.models.factor.credit import CreditCalibrator, decompose_levels
-    >>> config = {"hierarchy": {"levels": []}, "covariance_strategy": "diagonal", "bucket_weighting": "equal"}
+    >>> config = {
+    ...     "hierarchy": {"levels": []},
+    ...     "min_bucket_size_per_level": {"per_level": []},
+    ...     "covariance_strategy": "diagonal",
+    ...     "bucket_weighting": "equal",
+    ...     "policy": "globally_off",
+    ...     "correlation_repair": {"max_iter": 200, "tol": 1e-10, "max_distance": 0.25},
+    ...     "vol_model": "sample",
+    ...     "beta_shrinkage": "none",
+    ...     "panel_frequency": "monthly",
+    ...     "use_returns_or_levels": "returns",
+    ... }
     >>> inputs = {
     ...     "history_panel": {
+    ...         "observation_cut": "close",
     ...         "dates": ["2024-01-01", "2024-02-01", "2024-03-01"],
     ...         "spreads": {"A": [0.010, 0.0101, 0.0102]},
     ...     },
     ...     "issuer_tags": {"tags": {"A": {}}},
-    ...     "generic_factor": {"spec": {"name": "G", "series_id": "G"}, "values": [0.010, 0.0101, 0.0102]},
+    ...     "generic_factor": {
+    ...         "observation_cut": "close",
+    ...         "spec": {"name": "G", "series_id": "G"},
+    ...         "values": [0.010, 0.0101, 0.0102],
+    ...     },
     ...     "as_of": "2024-03-01",
     ...     "as_of_spreads": {"A": 0.0102},
     ...     "idiosyncratic_overrides": {},
@@ -1603,14 +1777,30 @@ def decompose_period(
     Examples
     --------
     >>> from finstack_quant.models.factor.credit import CreditCalibrator, decompose_levels, decompose_period
-    >>> config = {"hierarchy": {"levels": []}, "covariance_strategy": "diagonal", "bucket_weighting": "equal"}
+    >>> config = {
+    ...     "hierarchy": {"levels": []},
+    ...     "min_bucket_size_per_level": {"per_level": []},
+    ...     "covariance_strategy": "diagonal",
+    ...     "bucket_weighting": "equal",
+    ...     "policy": "globally_off",
+    ...     "correlation_repair": {"max_iter": 200, "tol": 1e-10, "max_distance": 0.25},
+    ...     "vol_model": "sample",
+    ...     "beta_shrinkage": "none",
+    ...     "panel_frequency": "monthly",
+    ...     "use_returns_or_levels": "returns",
+    ... }
     >>> inputs = {
     ...     "history_panel": {
+    ...         "observation_cut": "close",
     ...         "dates": ["2024-01-01", "2024-02-01", "2024-03-01"],
     ...         "spreads": {"A": [0.010, 0.0101, 0.0102]},
     ...     },
     ...     "issuer_tags": {"tags": {"A": {}}},
-    ...     "generic_factor": {"spec": {"name": "G", "series_id": "G"}, "values": [0.010, 0.0101, 0.0102]},
+    ...     "generic_factor": {
+    ...         "observation_cut": "close",
+    ...         "spec": {"name": "G", "series_id": "G"},
+    ...         "values": [0.010, 0.0101, 0.0102],
+    ...     },
     ...     "as_of": "2024-03-01",
     ...     "as_of_spreads": {"A": 0.0102},
     ...     "idiosyncratic_overrides": {},

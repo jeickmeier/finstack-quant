@@ -11,10 +11,10 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{Attributes, CurveId};
-use finstack_quant_factor::SensitivityMatrix;
 use finstack_quant_factor::{
     BumpSizeConfig, CurveType, DependencyType, FactorCovarianceMatrix, FactorDefinition, FactorId,
-    FactorModelConfig, FactorType, MarketMapping, MatchingConfig, RiskMeasure, UnmatchedPolicy,
+    FactorModelConfig, FactorType, MarketDependency, MarketMapping, MatchingConfig, RiskMeasure,
+    UnmatchedPolicy,
 };
 use finstack_quant_factor::{DependencyFilter, MappingRule};
 use finstack_quant_valuations::instruments::Instrument;
@@ -26,6 +26,15 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
 };
 use time::macros::date;
+
+fn bumps() -> BumpSizeConfig {
+    BumpSizeConfig {
+        rates_bp: Some(1.0),
+        credit_bp: Some(1.0),
+        equity_pct: Some(1.0),
+        ..Default::default()
+    }
+}
 
 fn simple_config() -> FactorModelConfig {
     let covariance = FactorCovarianceMatrix::new(vec![FactorId::new("Rates")], vec![0.04])
@@ -52,8 +61,9 @@ fn simple_config() -> FactorModelConfig {
             factor_id: FactorId::new("Rates"),
         }]),
 
+        horizon_years: 1.0,
         risk_measure: RiskMeasure::Variance,
-        bump_config: Some(BumpSizeConfig::default()),
+        bump_config: Some(bumps()),
         unmatched_policy: Some(UnmatchedPolicy::Warn),
     }
 }
@@ -93,8 +103,9 @@ fn test_from_config_rejects_covariance_axes_not_aligned_to_factors() {
         covariance,
         matching: MatchingConfig::MappingTable(vec![]),
 
+        horizon_years: 1.0,
         risk_measure: RiskMeasure::Variance,
-        bump_config: None,
+        bump_config: Some(bumps()),
         unmatched_policy: Some(UnmatchedPolicy::Warn),
     });
 
@@ -185,8 +196,9 @@ fn test_analyze_with_sensitivities_runs_sensitivity_pass_once() {
         covariance,
         matching: MatchingConfig::MappingTable(vec![]),
 
+        horizon_years: 1.0,
         risk_measure: RiskMeasure::Variance,
-        bump_config: None,
+        bump_config: Some(bumps()),
         unmatched_policy: Some(UnmatchedPolicy::Warn),
     })
     .expect("model should build");
@@ -248,8 +260,9 @@ fn test_analyze_fails_when_strict_policy_has_unmatched_dependencies() {
         covariance,
         matching: MatchingConfig::MappingTable(vec![]),
 
+        horizon_years: 1.0,
         risk_measure: RiskMeasure::Variance,
-        bump_config: None,
+        bump_config: Some(bumps()),
         unmatched_policy: Some(UnmatchedPolicy::Strict),
     });
     assert!(model_result.is_ok());
@@ -524,8 +537,9 @@ fn test_analyze_end_to_end_single_factor_with_real_decomposer() {
         covariance,
         matching: MatchingConfig::MappingTable(vec![]),
 
+        horizon_years: 1.0,
         risk_measure: RiskMeasure::Variance,
-        bump_config: None,
+        bump_config: Some(bumps()),
         unmatched_policy: Some(UnmatchedPolicy::Warn),
     });
     assert!(model_result.is_ok());
@@ -611,8 +625,9 @@ fn test_analyze_end_to_end_two_factors_with_real_decomposer() {
         covariance,
         matching: MatchingConfig::MappingTable(vec![]),
 
+        horizon_years: 1.0,
         risk_measure: RiskMeasure::Variance,
-        bump_config: None,
+        bump_config: Some(bumps()),
         unmatched_policy: Some(UnmatchedPolicy::Warn),
     });
     assert!(model_result.is_ok());
@@ -973,25 +988,19 @@ fn credit_hierarchy_sensitivities_scale_cs01_by_calibrated_betas() {
         adder_vol_source: AdderVolSource::CallerSupplied,
         fit_quality: None,
         level_fit_quality: vec![],
-        spread_duration: 1.0,
+        spread_duration: Some(1.0),
     };
     let factors = vec![
         FactorDefinition {
             id: FactorId::new("credit::generic"),
             factor_type: FactorType::Credit,
-            market_mapping: MarketMapping::CurveParallel {
-                curve_ids: vec![],
-                units: BumpUnits::RateBp,
-            },
+            market_mapping: MarketMapping::AssignmentCredit,
             description: None,
         },
         FactorDefinition {
             id: FactorId::new("credit::level0::Rating::B"),
             factor_type: FactorType::Credit,
-            market_mapping: MarketMapping::CurveParallel {
-                curve_ids: vec![],
-                units: BumpUnits::RateBp,
-            },
+            market_mapping: MarketMapping::AssignmentCredit,
             description: None,
         },
     ];
@@ -1014,8 +1023,9 @@ fn credit_hierarchy_sensitivities_scale_cs01_by_calibrated_betas() {
             require_issuer_id: false,
         }),
 
+        horizon_years: 1.0,
         risk_measure: RiskMeasure::Variance,
-        bump_config: None,
+        bump_config: Some(bumps()),
         unmatched_policy: Some(UnmatchedPolicy::Warn),
     })
     .unwrap();
@@ -1085,25 +1095,19 @@ fn strict_policy_rejects_runtime_tags_without_authorized_loadings() {
         adder_vol_source: AdderVolSource::CallerSupplied,
         fit_quality: None,
         level_fit_quality: vec![],
-        spread_duration: 1.0,
+        spread_duration: Some(1.0),
     };
     let factors = vec![
         FactorDefinition {
             id: FactorId::new("credit::generic"),
             factor_type: FactorType::Credit,
-            market_mapping: MarketMapping::CurveParallel {
-                curve_ids: vec![],
-                units: BumpUnits::RateBp,
-            },
+            market_mapping: MarketMapping::AssignmentCredit,
             description: None,
         },
         FactorDefinition {
             id: FactorId::new("credit::level0::Rating::B"),
             factor_type: FactorType::Credit,
-            market_mapping: MarketMapping::CurveParallel {
-                curve_ids: vec![],
-                units: BumpUnits::RateBp,
-            },
+            market_mapping: MarketMapping::AssignmentCredit,
             description: None,
         },
         FactorDefinition {
@@ -1146,8 +1150,9 @@ fn strict_policy_rejects_runtime_tags_without_authorized_loadings() {
                 }]),
             ]),
 
+            horizon_years: 1.0,
             risk_measure: RiskMeasure::Variance,
-            bump_config: None,
+            bump_config: Some(bumps()),
             unmatched_policy: Some(policy),
         })
         .unwrap()
@@ -1190,8 +1195,18 @@ fn strict_policy_rejects_runtime_tags_without_authorized_loadings() {
     assert_eq!(coverage.unmatched[0].position_id.as_str(), "pos-newco");
     assert_eq!(coverage.assignments[0].mappings.len(), 1);
     assert_eq!(coverage.assignments[0].mappings[0].1.as_str(), "rates::usd");
-    warn.compute_sensitivities(&portfolio, &market, as_of)
-        .expect("warn policy must continue");
+    // PORTFOLIO-ATTRIBUTION-012 §3 permits incomplete assignment reports
+    // under Warn. Numerical publication still requires the issuer loading.
+    for error in [
+        warn.compute_sensitivities(&portfolio, &market, as_of)
+            .expect_err("missing issuer sensitivity"),
+        warn.analyze(&portfolio, &market, as_of)
+            .expect_err("missing issuer risk"),
+        warn.analyze_systematic(&portfolio, &market, as_of)
+            .expect_err("missing issuer systematic loading"),
+    ] {
+        assert!(error.to_string().contains("pos-newco"), "{error}");
+    }
 }
 
 #[test]
@@ -1223,25 +1238,19 @@ fn credit_factor_stress_scales_curve_shift_by_calibrated_beta() {
         adder_vol_source: AdderVolSource::CallerSupplied,
         fit_quality: None,
         level_fit_quality: vec![],
-        spread_duration: 1.0,
+        spread_duration: Some(1.0),
     };
     let factors = vec![
         FactorDefinition {
             id: FactorId::new("credit::generic"),
             factor_type: FactorType::Credit,
-            market_mapping: MarketMapping::CurveParallel {
-                curve_ids: vec![],
-                units: BumpUnits::RateBp,
-            },
+            market_mapping: MarketMapping::AssignmentCredit,
             description: None,
         },
         FactorDefinition {
             id: FactorId::new("credit::level0::Rating::B"),
             factor_type: FactorType::Credit,
-            market_mapping: MarketMapping::CurveParallel {
-                curve_ids: vec![],
-                units: BumpUnits::RateBp,
-            },
+            market_mapping: MarketMapping::AssignmentCredit,
             description: None,
         },
     ];
@@ -1264,8 +1273,9 @@ fn credit_factor_stress_scales_curve_shift_by_calibrated_beta() {
             require_issuer_id: false,
         }),
 
+        horizon_years: 1.0,
         risk_measure: RiskMeasure::Variance,
-        bump_config: None,
+        bump_config: Some(bumps()),
         unmatched_policy: Some(UnmatchedPolicy::Warn),
     })
     .unwrap();
@@ -1289,7 +1299,7 @@ fn credit_factor_stress_scales_curve_shift_by_calibrated_beta() {
 
     // A +2bp shock to the generic factor moves the issuer spread by
     // β_pc × 2bp = 10bp under the model Δs_i = β_pc·ΔG + …, so the
-    // stressed market must equal a manual 10bp parallel hazard shift.
+    // stressed market must reflect recalibration at 110 bp CDS par spreads.
     let (stressed, _) = model
         .stressed_market_with_factor_keys(
             &portfolio,
@@ -1382,25 +1392,19 @@ fn credit_hierarchy_config(unmatched_policy: UnmatchedPolicy) -> FactorModelConf
         adder_vol_source: AdderVolSource::CallerSupplied,
         fit_quality: None,
         level_fit_quality: vec![],
-        spread_duration: 1.0,
+        spread_duration: Some(1.0),
     };
     let factors = vec![
         FactorDefinition {
             id: FactorId::new("credit::generic"),
             factor_type: FactorType::Credit,
-            market_mapping: MarketMapping::CurveParallel {
-                curve_ids: vec![],
-                units: BumpUnits::RateBp,
-            },
+            market_mapping: MarketMapping::AssignmentCredit,
             description: None,
         },
         FactorDefinition {
             id: FactorId::new("credit::level0::Rating::B"),
             factor_type: FactorType::Credit,
-            market_mapping: MarketMapping::CurveParallel {
-                curve_ids: vec![],
-                units: BumpUnits::RateBp,
-            },
+            market_mapping: MarketMapping::AssignmentCredit,
             description: None,
         },
     ];
@@ -1423,8 +1427,9 @@ fn credit_hierarchy_config(unmatched_policy: UnmatchedPolicy) -> FactorModelConf
             require_issuer_id: false,
         }),
 
+        horizon_years: 1.0,
         risk_measure: RiskMeasure::Variance,
-        bump_config: None,
+        bump_config: Some(bumps()),
         unmatched_policy: Some(unmatched_policy),
     }
 }
@@ -1479,29 +1484,21 @@ fn credit_hierarchy_sensitivities_reject_finite_quantity_and_beta_overflow() {
             .contains("non-finite weighted credit sensitivity")
     );
 
-    let mut assignments = model
-        .assign_factors(&unit_portfolio, &market)
-        .expect("unit credit assignment");
-    for (_, _, beta) in &mut assignments.assignments[0].mappings {
-        *beta = 1e308;
-    }
-    let mut matrix = SensitivityMatrix::zeros(
-        vec!["credit".into()],
-        model
-            .factors
-            .iter()
-            .map(|factor| factor.id.clone())
-            .collect(),
-    );
-    let mut exposures = CreditExposureMatrix::new(&market, Currency::USD);
-    let error = model
-        .overlay_assignment_driven_credit_sensitivities(
-            &unit_portfolio,
-            as_of,
-            &assignments,
-            &mut matrix,
-            &mut exposures,
-        )
+    // A supplied, finite loading can overflow an otherwise admissible CS01.
+    // Route the loading through full admission and the public matching path.
+    let mut config = credit_hierarchy_config(UnmatchedPolicy::Warn);
+    let MatchingConfig::CreditHierarchical(credit) = &mut config.matching else {
+        unreachable!("credit hierarchy fixture")
+    };
+    let issuer = &mut credit.issuer_betas[0];
+    issuer.betas = finstack_quant_factor::credit::hierarchy::IssuerBetas {
+        pc: 1e308,
+        levels: vec![1e308],
+    };
+    issuer.loadings = issuer.betas.supplied_loadings();
+    let error = FactorModel::from_config(config)
+        .expect("finite supplied loading")
+        .compute_sensitivities(&unit_portfolio, &market, as_of)
         .expect_err("finite cached exposure times finite beta must not overflow the matrix");
     assert!(
         error
@@ -1555,6 +1552,7 @@ fn forecast_scales_systematic_and_residual_variance_once() {
             unreachable!("credit hierarchy fixture")
         };
         credit.horizon_years = years;
+        config.horizon_years = years;
         config.covariance = FactorCovarianceMatrix::new(
             config.covariance.factor_ids().to_vec(),
             covariance.to_vec(),
@@ -1564,6 +1562,17 @@ fn forecast_scales_systematic_and_residual_variance_once() {
         let model = FactorModel::from_config(restored).unwrap();
         let actual = model.analyze(&portfolio, &market, as_of).unwrap();
         assert_eq!(actual.factor_contributions.len(), 2);
+        assert_eq!(actual.basis.horizon_years, years);
+        assert_eq!(actual.basis.reporting_currency, Currency::USD);
+        assert_eq!(actual.position_residual_contributions.len(), 2);
+        assert_eq!(actual.residual_sources.as_ref().unwrap().len(), 1);
+        if years == 0.0 {
+            assert_eq!(actual.residual_sources.as_ref().unwrap()[0].variance, 0.0);
+            for row in &actual.position_residual_contributions {
+                assert_eq!(row.residual_variance, 0.0);
+                assert_eq!(row.risk_contribution, 0.0);
+            }
+        }
         for entry in &actual.factor_contributions {
             assert!(
                 (entry.absolute_risk - factor).abs() < 0.002,
@@ -1638,6 +1647,51 @@ fn credit_idiosyncratic_variance_nets_positions_sharing_an_issuer() {
 }
 
 #[test]
+fn issuer_hedge_preserves_a_small_nonzero_residual() {
+    let as_of = date!(2024 - 01 - 01);
+    let curve_id = CurveId::new("ISSUER-B-HAZ");
+    let market = credit_market(as_of, curve_id.clone());
+    let book = credit_bond_portfolio(
+        as_of,
+        &curve_id,
+        &[("long", 1.0), ("short", -1.0), ("small", 1e-13)],
+    );
+    let result = credit_hierarchy_model()
+        .analyze(&book, &market, as_of)
+        .expect("hedged book");
+
+    // CR14 unit-bond variance references above, with a net 10^-13 holding.
+    // Issuer variance scales quadratically, and Euler rows scale by holding
+    // times net. The 0.01 USD² solve allowance scales by the same powers.
+    assert!((result.residual_variance - 2.102098878377514e-20).abs() < 1e-28);
+    assert!((result.residual_risk - 2.102098878377514e-20).abs() < 1e-28);
+    let rows = &result.position_residual_contributions;
+    assert_eq!(rows.len(), 3);
+    assert!((rows[0].residual_variance - 2.102098878377514e-7).abs() < 1e-15);
+    assert!((rows[1].residual_variance + 2.102098878377514e-7).abs() < 1e-15);
+    assert!((rows[2].residual_variance - 2.102098878377514e-20).abs() < 1e-28);
+}
+
+#[test]
+fn portfolio_requires_an_explicit_shared_quote_bump() {
+    let mut missing = simple_config();
+    missing.bump_config = None;
+    assert!(FactorModel::from_config(missing).is_err());
+
+    let mut conflicting = credit_hierarchy_config(UnmatchedPolicy::Warn);
+    conflicting
+        .bump_config
+        .as_mut()
+        .unwrap()
+        .overrides
+        .insert(FactorId::new("credit::generic"), 2.0);
+    let Err(error) = FactorModel::from_config(conflicting) else {
+        panic!("mixed assignment secants cannot be reused for issuer residuals");
+    };
+    assert!(error.to_string().contains("same quote bump"));
+}
+
+#[test]
 fn credit_idiosyncratic_variance_is_zero_for_flat_issuer_book() {
     let as_of = date!(2024 - 01 - 01);
     let curve_id = CurveId::new("ISSUER-B-HAZ");
@@ -1673,7 +1727,10 @@ fn credit_index_factor_routing_matches_independent_tranche_risk() {
         (
             "correlation",
             "INDEX-BC",
-            FactorType::Custom("correlation".into()),
+            FactorType::Custom {
+                name: "correlation".into(),
+                units: BumpUnits::RateBp,
+            },
         ),
     ]
     .into_iter()
@@ -1708,10 +1765,13 @@ fn credit_index_factor_routing_matches_independent_tranche_risk() {
         ),
         factors: factors.clone(),
 
+        horizon_years: 1.0,
         risk_measure: RiskMeasure::Variance,
-        bump_config: None,
-        // INDEX-HZ is a knot-built curve with no par spreads, so a credit
-        // factor cannot map it (see `curve_mapped_credit_factor_without_a_recipe_fails`).
+        bump_config: Some(BumpSizeConfig {
+            overrides: [(FactorId::new("correlation"), 1.0)].into(),
+            ..bumps()
+        }),
+        // INDEX-HZ is outside this discount/correlation-only model.
         unmatched_policy: Some(UnmatchedPolicy::Warn),
     })
     .expect("factor model");
@@ -1739,7 +1799,10 @@ fn credit_index_factor_routing_matches_independent_tranche_risk() {
     let matrix = model
         .compute_sensitivities(&portfolio, &market, as_of)
         .expect("sensitivities");
-    let engine = DeltaBasedEngine::new(BumpSizeConfig::default());
+    let engine = DeltaBasedEngine::new(BumpSizeConfig {
+        overrides: [(FactorId::new("correlation"), 1.0)].into(),
+        ..bumps()
+    });
     let positions = [("tranche".into(), &tranche as &dyn Instrument, 1.0)];
     let full_matrix = engine
         .compute_sensitivities(&positions, &factors, &market, as_of, Currency::USD)
@@ -1800,12 +1863,9 @@ fn default_unmatched_policy_rejects_unmapped_risk() {
     assert!(error.to_string().contains("No factor matched"));
 }
 
-/// S15 (S-2, D6). A credit factor mapped to an explicit hazard curve bumps
-/// the curve's CDS par spreads by 1bp and recalibrates, the same "credit
-/// 1bp" the hierarchy factors use. On the flat 100bp, R = 40% issuer curve a
-/// 1bp par-spread move is about a 1/(1 − R) ≈ 1.67bp intensity move, so the
-/// curve-mapped exposure is ≈ 1.67× the intensity-bump exposure.
-/// (Before: the curve-mapped exposure WAS the intensity-bump exposure.)
+/// S15 (S-2, D6). Explicit CDS replay and assignment credit both move
+/// par spreads. Native hazard moves annual intensity. At 40% recovery one
+/// spread bp implies roughly 1.67 intensity bp on a flat 100 bp issuer.
 #[test]
 fn curve_mapped_credit_factor_is_a_par_spread_bp() {
     use finstack_quant_core::market_data::bumps::{BumpSpec, MarketDataTarget};
@@ -1827,39 +1887,146 @@ fn curve_mapped_credit_factor_is_a_par_spread_bp() {
     let factor = FactorDefinition {
         id: FactorId::new("credit::issuer-b"),
         factor_type: FactorType::Credit,
-        market_mapping: MarketMapping::CurveParallel {
+        market_mapping: MarketMapping::CreditSpread {
             curve_ids: vec![curve_id.clone()],
-            units: BumpUnits::RateBp,
         },
         description: None,
     };
-    let engine = DeltaBasedEngine::new(BumpSizeConfig::default());
+    let engine = DeltaBasedEngine::new(bumps());
     let positions = [("bond".into(), &bond as &dyn Instrument, 1.0)];
-    let curve_mapped = engine
+    let portfolio = credit_bond_portfolio(as_of, &curve_id, &[("bond", 1.)]);
+    // Same independent intensity endpoint controls above imply a central
+    // secant of -291.827338179 USD per bp. A singleton bucket of unit
+    // weight applies over the entire curve and has the same exposure.
+    for mapping in [
+        MarketMapping::CurveParallel {
+            curve_ids: vec![curve_id.clone()],
+            units: BumpUnits::RateBp,
+        },
+        MarketMapping::CurveBucketed {
+            curve_id: curve_id.clone(),
+            tenor_weights: vec![(5., 1.)],
+        },
+    ] {
+        let native = FactorDefinition {
+            market_mapping: mapping,
+            ..factor.clone()
+        };
+        assert_eq!(
+            native.coordinate(),
+            finstack_quant_factor::FactorCoordinate::HazardBp
+        );
+        let matrix = engine
+            .compute_sensitivities(
+                &positions,
+                std::slice::from_ref(&native),
+                &market,
+                as_of,
+                Currency::USD,
+            )
+            .expect("native intensity sensitivity");
+        assert!((matrix.delta(0, 0).unwrap() + 291.827338179).abs() < 1e-6);
+        // Same identifier, differing shock coordinates. With one bp of
+        // intensity volatility, the volatility equals the absolute secant.
+        let intensity = finstack_quant_factor::FactorBasis::from_definitions(
+            std::slice::from_ref(&native),
+            Currency::USD,
+            1.,
+        );
+        let spread = finstack_quant_factor::FactorBasis::from_definitions(
+            std::slice::from_ref(&factor),
+            Currency::USD,
+            1.,
+        );
+        let covariance = FactorCovarianceMatrix::new(vec![native.id.clone()], vec![1.]).unwrap();
+        let wire = finstack_quant_factor::SensitivityMatrixJson::from_matrix(&matrix).unwrap();
+        let restored = finstack_quant_factor::SensitivityMatrix::try_from(wire).unwrap();
+        for source in [&matrix, &restored] {
+            let error = finstack_quant_factor::risk::decompose_factors(
+                source,
+                &covariance,
+                &RiskMeasure::Volatility,
+                &spread,
+            )
+            .unwrap_err();
+            assert!(error.to_string().contains("original shock units"));
+            let actual = finstack_quant_factor::risk::decompose_factors(
+                source,
+                &covariance,
+                &RiskMeasure::Volatility,
+                &intensity,
+            )
+            .unwrap();
+            assert!((actual.total_risk - 291.827338179).abs() < 1e-6);
+        }
+        let profiles = crate::sensitivity::compute_pnl_profiles(
+            &portfolio,
+            &[native],
+            &market,
+            as_of,
+            Some(bumps()),
+            Some(3),
+        )
+        .unwrap();
+        assert_eq!(
+            profiles[0].coordinate,
+            finstack_quant_factor::FactorCoordinate::HazardBp
+        );
+        // Independent CR14 zero-shock PV 945697.3474615654 USD.
+        assert!((profiles[0].position_pnls[0][0] - 291.9117087026).abs() < 1e-6);
+        assert_eq!(profiles[0].position_pnls[1][0], 0.);
+        assert!((profiles[0].position_pnls[2][0] + 291.7429676554).abs() < 1e-6);
+    }
+    assert_eq!(
+        factor.coordinate(),
+        finstack_quant_factor::FactorCoordinate::CreditBp
+    );
+    let spread_model = FactorModel::from_config(FactorModelConfig {
+        factors: vec![factor.clone()],
+        covariance: FactorCovarianceMatrix::new(vec![factor.id.clone()], vec![1.]).unwrap(),
+        matching: MatchingConfig::MappingTable(vec![]),
+        horizon_years: 1.,
+        risk_measure: RiskMeasure::Variance,
+        bump_config: Some(bumps()),
+        unmatched_policy: Some(UnmatchedPolicy::Warn),
+    })
+    .unwrap();
+    let stressed = spread_model
+        .factor_stress_pnl(&portfolio, &market, as_of, &[(factor.id.clone(), 10.)])
+        .unwrap();
+    // Independent CR14 110 bp replay gives PV 940887.5268177777 USD.
+    assert!((stressed.total_pnl + 4809.8206437877).abs() < 1e-6);
+    let spread_matrix = engine
         .compute_sensitivities(&positions, &[factor], &market, as_of, Currency::USD)
-        .expect("sensitivities")
-        .delta(0, 0)
-        .expect("in range");
+        .expect("sensitivities");
+    assert_eq!(
+        spread_matrix.get_sensitivity_units().unwrap()[0],
+        finstack_quant_factor::FactorCoordinate::CreditBp
+    );
+    let curve_mapped = spread_matrix.delta(0, 0).expect("in range");
     assert!(
         (curve_mapped + 483.287225200445).abs() < 1e-6,
         "{curve_mapped}"
     );
 
     // The hierarchy path with β = 1 reports the same number.
-    let hierarchy = credit_hierarchy_model()
+    let hierarchy_matrix = credit_hierarchy_model()
         .compute_sensitivities(
             &credit_bond_portfolio(as_of, &curve_id, &[("bond", 1.0)]),
             &market,
             as_of,
         )
-        .expect("hierarchy sensitivities")
-        .delta(0, 0)
-        .expect("in range");
+        .expect("hierarchy sensitivities");
+    assert_eq!(
+        hierarchy_matrix.get_sensitivity_units().unwrap()[0],
+        finstack_quant_factor::FactorCoordinate::CreditBp
+    );
+    let hierarchy = hierarchy_matrix.delta(0, 0).expect("in range");
     assert!((hierarchy + 483.287225200445).abs() < 1e-6, "{hierarchy}");
 }
 
 /// S15 (D6). A hazard curve with no calibration recipe has no par spreads to
-/// bump, so a curve-mapped credit factor on it fails, naming the curve,
+/// bump, so explicit spread replay fails, naming the curve,
 /// instead of silently bumping intensity.
 #[test]
 fn curve_mapped_credit_factor_without_a_recipe_fails() {
@@ -1867,13 +2034,12 @@ fn curve_mapped_credit_factor_without_a_recipe_fails() {
     let factor = FactorDefinition {
         id: FactorId::new("hazard"),
         factor_type: FactorType::Credit,
-        market_mapping: MarketMapping::CurveParallel {
+        market_mapping: MarketMapping::CreditSpread {
             curve_ids: vec![CurveId::new("INDEX-HZ")],
-            units: BumpUnits::RateBp,
         },
         description: None,
     };
-    let engine = DeltaBasedEngine::new(BumpSizeConfig::default());
+    let engine = DeltaBasedEngine::new(bumps());
     let positions = [("tranche".into(), &tranche as &dyn Instrument, 1.0)];
     let err = engine
         .compute_sensitivities(&positions, &[factor], &market, as_of, Currency::USD)
@@ -1901,7 +2067,7 @@ fn free_sensitivities_reject_a_factor_naming_no_market_object() {
         &[factor],
         &market,
         as_of,
-        None,
+        Some(bumps()),
     )
     .expect_err("empty mapping");
     assert!(err.to_string().contains("equity::typo"), "{err}");
@@ -1973,9 +2139,25 @@ fn uncalibrated_issuer_specific_risk_is_reported_or_rejected() {
     assert_eq!(supported.assignments[0].mappings.len(), 2);
     assert_eq!(supported.assignments[0].mappings[0].2, 0.5);
     assert_eq!(supported.assignments[0].mappings[1].2, 0.75);
-    let decomposition = authorized
+    let error = authorized
         .analyze(&portfolio, &market, as_of)
-        .expect("Warn run");
+        .expect_err("a systematic proxy has no issuer variance");
+    assert!(error.to_string().contains("ISSUER-NEW"));
+    let decomposition = authorized
+        .analyze_systematic(&portfolio, &market, as_of)
+        .expect("authorized systematic-only proxy");
+    // Independent CR14 unit-bond variance 233566.542041946 USD² times
+    // squared loadings 0.25 and 0.5625, identity factor covariance.
+    // The 0.001 USD² allowance covers the original hazard bisection.
+    assert!(
+        (decomposition.factor_contributions[0].absolute_risk - 58_391.6355104865).abs() < 0.001
+    );
+    assert!(
+        (decomposition.factor_contributions[1].absolute_risk - 131_381.1798985946).abs() < 0.001
+    );
+    assert!((decomposition.total_risk - 189_772.8154090811).abs() < 0.001);
+    assert_eq!(decomposition.residual_risk, 0.0);
+    assert!(decomposition.residual_sources.is_none());
     assert!(
         decomposition.unmodelled_risk.iter().any(|entry| {
             entry.position_id == "pos-new-issuer"
@@ -2033,8 +2215,9 @@ fn warn_policy_lists_unmatched_dependencies_in_the_decomposition() {
             factor_id: factor.id.clone(),
         }]),
         factors: vec![factor],
+        horizon_years: 1.0,
         risk_measure: RiskMeasure::Variance,
-        bump_config: None,
+        bump_config: Some(bumps()),
         unmatched_policy: Some(UnmatchedPolicy::Warn),
     })
     .unwrap();
@@ -2143,17 +2326,62 @@ fn credit_stress_respects_unmatched_policy_for_uncalibrated_issuer() {
         .build()
         .unwrap();
 
-    // Under Warn, ISSUER-NEW is skipped (0 P&L) while ISSUER-B takes the +10 bp shift
-    // (beta=1.0 * 10bp -> exact clean par change 940887.5268177777 - 945697.3474615654).
     let warn_model = credit_hierarchy_model_with(UnmatchedPolicy::Warn);
-    let pnl = warn_model
-        .factor_stress_pnl(
-            &portfolio,
-            &market,
-            as_of,
-            &[(FactorId::new("credit::generic"), 10.0)],
-        )
-        .expect("Warn policy should skip uncalibrated issuer during credit stress");
+    let report = warn_model.assign_factors(&portfolio, &market).unwrap();
+    assert!(report.unmatched.iter().any(|row| {
+        row.position_id.as_str() == "pos-uncalibrated"
+            && matches!(&row.dependency, MarketDependency::CreditCurve { id } if id.as_str() == "ISSUER-NEW-HAZ")
+    }));
+    let stress = [(FactorId::new("credit::generic"), 10.0)];
+    for error in [
+        warn_model
+            .factor_stress_pnl(&portfolio, &market, as_of, &stress)
+            .expect_err("Warn cannot publish an uncovered credit P&L"),
+        warn_model
+            .factor_stress(&portfolio, &market, as_of, &stress)
+            .expect_err("full stress also requires complete credit routing"),
+    ] {
+        assert!(matches!(error, crate::Error::InvalidInput(_)));
+        assert!(error.to_string().contains("ISSUER-NEW"), "{error}");
+    }
+
+    // A rulebook excluding the second curve produces an ordinary no-match,
+    // distinct from a recognized dependency with no authorized issuer.
+    let mut filtered = credit_hierarchy_config(UnmatchedPolicy::Warn);
+    let MatchingConfig::CreditHierarchical(credit) = &mut filtered.matching else {
+        unreachable!("credit hierarchy fixture")
+    };
+    credit.dependency_filter.id = Some("ISSUER-B-HAZ".into());
+    let filtered = FactorModel::from_config(filtered).unwrap();
+    let error = filtered
+        .factor_stress_pnl(&portfolio, &market, as_of, &stress)
+        .expect_err("a missing curve match cannot imply zero exposure");
+    assert!(error.to_string().contains("ISSUER-NEW-HAZ"), "{error}");
+
+    // An explicitly authorized zero generic beta leaves the second bond
+    // unchanged. The first moves from a 100 bp quote to 110 bp. Independent
+    // clean par marks are 945697.3474615654 and 940887.5268177777 USD.
+    use finstack_quant_factor::credit::hierarchy::{IssuerBetas, IssuerProxy, IssuerTags};
+    let mut config = credit_hierarchy_config(UnmatchedPolicy::Warn);
+    let MatchingConfig::CreditHierarchical(credit) = &mut config.matching else {
+        unreachable!("credit hierarchy fixture")
+    };
+    credit.proxies.insert(
+        finstack_quant_core::types::IssuerId::new("ISSUER-NEW"),
+        IssuerProxy {
+            source: "Desk authorization for rating-only exposure".into(),
+            tags: IssuerTags([("rating".to_owned(), "B".to_owned())].into()),
+            betas: IssuerBetas {
+                pc: 0.0,
+                levels: vec![1.0],
+            },
+            spread_duration: None,
+        },
+    );
+    let authorized = FactorModel::from_config(config).unwrap();
+    let pnl = authorized
+        .factor_stress_pnl(&portfolio, &market, as_of, &stress)
+        .expect("fully covered generic stress");
     assert!(
         (pnl.position_pnl[0].1 + 4_809.820_643_787_7).abs() < 1e-4,
         "calibrated P&L: {}",
@@ -2161,6 +2389,20 @@ fn credit_stress_respects_unmatched_policy_for_uncalibrated_issuer() {
     );
     assert_eq!(pnl.position_pnl[1].1, 0.0);
     assert!((pnl.total_pnl + 4_809.820_643_787_7).abs() < 1e-4);
+
+    // Both rating betas are one, giving the same independent quote change
+    // on both holdings. Ignoring proxy shocks would lose the second loss.
+    let rating = authorized
+        .factor_stress_pnl(
+            &portfolio,
+            &market,
+            as_of,
+            &[(FactorId::new("credit::level0::Rating::B"), 10.0)],
+        )
+        .expect("fully covered rating stress");
+    assert!((rating.position_pnl[0].1 + 4_809.820_643_787_7).abs() < 1e-4);
+    assert!((rating.position_pnl[1].1 + 4_809.820_643_787_7).abs() < 1e-4);
+    assert!((rating.total_pnl + 9_619.641_287_575_4).abs() < 1e-4);
 
     // Under Strict, ISSUER-NEW fails admission.
     let strict_model = credit_hierarchy_model_with(UnmatchedPolicy::Strict);
@@ -2239,7 +2481,7 @@ fn conflicting_betas_on_shared_hazard_curve_are_rejected() {
             adder_vol_source: AdderVolSource::CallerSupplied,
             fit_quality: None,
             level_fit_quality: vec![],
-            spread_duration: 1.0,
+            spread_duration: Some(1.0),
         }
     };
 
@@ -2314,6 +2556,42 @@ fn conflicting_betas_on_shared_hazard_curve_are_rejected() {
                 && msg.contains("SHARED-HAZ")
                 && msg.contains("credit::generic"),
             "{msg}"
+        );
+    }
+
+    let mut close = credit_hierarchy_config(UnmatchedPolicy::Warn);
+    if let MatchingConfig::CreditHierarchical(ref mut credit) = close.matching {
+        credit.issuer_betas = vec![
+            make_row("ISSUER-A", 0.0, 1.0),
+            make_row("ISSUER-B", 1e-14, 1.0),
+        ];
+    }
+    let err = FactorModel::from_config(close)
+        .unwrap()
+        .compute_sensitivities(&conflict_pf, &market, as_of)
+        .expect_err("a nonzero loading conflicts with structural zero");
+    assert!(err.to_string().contains("SHARED-HAZ"));
+
+    let mut sparse = credit_hierarchy_config(UnmatchedPolicy::Warn);
+    if let MatchingConfig::CreditHierarchical(ref mut credit) = sparse.matching {
+        credit.issuer_betas = vec![
+            make_row("ISSUER-A", 1.0, 0.0),
+            make_row("ISSUER-B", 1.0, 1.0),
+        ];
+    }
+    let sparse_model = FactorModel::from_config(sparse).unwrap();
+    let level_shock = [(FactorId::new("credit::level0::Rating::B"), 5.0)];
+    for err in [
+        sparse_model
+            .compute_sensitivities(&conflict_pf, &market, as_of)
+            .expect_err("omitted zero level conflicts with a nonzero level"),
+        sparse_model
+            .factor_stress_pnl(&conflict_pf, &market, as_of, &level_shock)
+            .expect_err("the same conflict blocks a shared-curve shock"),
+    ] {
+        assert!(
+            err.to_string().contains("credit::level0::Rating::B"),
+            "{err}"
         );
     }
 
@@ -2539,8 +2817,9 @@ fn equity_factor_stress_rejects_full_downward_move() {
         factors: vec![factor.clone()],
         covariance: FactorCovarianceMatrix::new(vec![factor.id], vec![1.0]).unwrap(),
         matching: MatchingConfig::MappingTable(vec![]),
+        horizon_years: 1.0,
         risk_measure: RiskMeasure::Variance,
-        bump_config: None,
+        bump_config: Some(bumps()),
         unmatched_policy: Some(UnmatchedPolicy::Warn),
     })
     .unwrap();

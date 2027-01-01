@@ -92,6 +92,7 @@ fn dated_generic_factor_requires_an_exact_one_to_one_date_match() {
             },
             &[a, b],
             observations,
+            "close".into(),
         )
     };
     assert_eq!(

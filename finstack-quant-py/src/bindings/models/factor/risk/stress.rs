@@ -38,7 +38,7 @@ wire_methods!(
 py_getters!(PyStressPositionEntry("StressPositionEntry", module = "finstack_quant.models.factor.risk._stress") |s| {
     position_id -> String = s.inner.position_id.as_str().to_owned();
     avg_tail_pnl -> f64 = s.inner.avg_tail_pnl;
-    tail_loss_share -> f64 = s.inner.tail_loss_share;
+    tail_loss_share -> Option<f64> = s.inner.tail_loss_share;
     worst_scenario_pnl -> f64 = s.inner.worst_scenario_pnl;
 });
 
@@ -131,6 +131,9 @@ wire_methods!(
 );
 
 py_getters!(PyStressAttribution("StressAttribution", module = "finstack_quant.models.factor.risk._stress") |s| {
+    n_scenarios -> usize = s.inner.n_scenarios;
+    confidence -> f64 = s.inner.confidence;
+    portfolio_tail_mean -> f64 = s.inner.portfolio_tail_mean;
     var_threshold -> f64 = s.inner.var_threshold;
     tail_mass -> f64 = s.inner.tail_mass;
     n_tail_scenarios -> usize = s.inner.n_tail_scenarios;

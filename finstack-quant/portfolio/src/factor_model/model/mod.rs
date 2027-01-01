@@ -7,9 +7,10 @@
 //! - sensitivity generation
 //! - downstream decomposition engines
 //!
-//! Credit hierarchy factors shock stored CDS spread quotes and require a lossless
+//! Credit hierarchy factors and `CreditSpread` replay shock CDS quotes and require a lossless
 //! calibration recipe on every matched hazard curve. Intensity-only curves cannot
-//! supply spread-factor risk. All monetary exposures use portfolio base currency.
+//! supply spread-factor risk. Parallel and bucketed hazard mappings bump annual
+//! intensity. All monetary exposures use portfolio base currency.
 //!
 //! # References
 //!

@@ -27,8 +27,13 @@ pub(crate) fn exact_factor_market_keys(
 ) -> Option<Vec<MarketFactorKey>> {
     let mut keys = Vec::new();
     match &factor.market_mapping {
-        MarketMapping::CurveParallel { curve_ids, .. } => {
-            let curve_ids = curve_ids_override.unwrap_or(curve_ids);
+        MarketMapping::AssignmentCredit => {
+            for curve_id in curve_ids_override? {
+                push_unique_key(&mut keys, exact_curve_key(market, curve_id)?);
+            }
+        }
+        MarketMapping::CurveParallel { curve_ids, .. }
+        | MarketMapping::CreditSpread { curve_ids } => {
             for curve_id in curve_ids {
                 push_unique_key(&mut keys, exact_curve_key(market, curve_id)?);
             }
@@ -201,25 +206,23 @@ impl FactorRepricingPlan {
 ///
 /// # Errors
 ///
-/// Rejects a non-finite or zero bump size.
+/// Rejects a missing, non-finite or nonpositive bump size.
 pub(crate) fn factor_bump(
     bump_config: &BumpSizeConfig,
     factor: &FactorDefinition,
 ) -> Result<(f64, BumpUnits)> {
-    let bump_size = bump_config.bump_size_for_factor(&factor.id, &factor.factor_type);
-    if !bump_size.is_finite() || bump_size.abs() < f64::EPSILON {
-        return Err(Error::invalid_input(format!(
-            "factor {:?} has invalid bump size {bump_size}; bump size must be finite and non-zero",
-            factor.id.as_str()
-        )));
-    }
+    let bump_size = bump_config.bump_size_for_factor(&factor.id, &factor.factor_type)?;
     Ok((bump_size, factor.factor_type.bump_units()))
 }
 
 /// Reject factors the standalone sensitivity engines cannot give an exposure
 /// (every cell would silently be zero): assignment-driven credit hierarchy
 /// factors, and mappings that name no market object.
-pub(super) fn reject_factors_without_exposure(factors: &[FactorDefinition]) -> Result<()> {
+pub(super) fn validate_market_factors(
+    factors: &[FactorDefinition],
+    market: &MarketContext,
+    bumps: &BumpSizeConfig,
+) -> Result<()> {
     for factor in factors {
         if factor.is_assignment_driven() {
             return Err(Error::invalid_input(format!(
@@ -229,7 +232,49 @@ pub(super) fn reject_factors_without_exposure(factors: &[FactorDefinition]) -> R
                 factor.id
             )));
         }
-        factor.validate_mapping()?;
+    }
+    bumps.validate(factors)?;
+    for factor in factors {
+        validate_curve_targets(factor, market)?;
+    }
+    Ok(())
+}
+
+/// Require the financial coordinate to agree with the stored curve role.
+/// In particular a rate basis point and a spread basis point share the
+/// core conversion unit, but are distinct shocks and covariance coordinates.
+pub(crate) fn validate_curve_targets(
+    factor: &FactorDefinition,
+    market: &MarketContext,
+) -> Result<()> {
+    use finstack_quant_core::market_data::bumps::MarketDataTarget as Target;
+    use finstack_quant_factor::FactorType as Type;
+    let ids = match &factor.market_mapping {
+        MarketMapping::CurveParallel { curve_ids, .. }
+        | MarketMapping::CreditSpread { curve_ids } => curve_ids.as_slice(),
+        MarketMapping::CurveBucketed { curve_id, .. } => std::slice::from_ref(curve_id),
+        _ => return Ok(()),
+    };
+    for id in ids {
+        let target = market.curve_target(id)?;
+        let compatible = match &target {
+            Target::DiscountCurve(_) | Target::ForwardCurve(_) | Target::ParametricCurve(_) => {
+                matches!(factor.factor_type, Type::Rates | Type::Custom { .. })
+            }
+            Target::InflationCurve(_) => {
+                matches!(factor.factor_type, Type::Inflation | Type::Custom { .. })
+            }
+            Target::HazardCurve(_) => factor.factor_type == Type::Credit,
+            Target::PriceCurve(_) => factor.factor_type == Type::Commodity,
+            Target::BaseCorrelation(_) => matches!(factor.factor_type, Type::Custom { .. }),
+            _ => false,
+        };
+        if !compatible {
+            return Err(Error::invalid_input(format!(
+                "factor '{}' has incompatible {} coordinate for {target:?}",
+                factor.id, factor.factor_type
+            )));
+        }
     }
     Ok(())
 }
@@ -279,6 +324,26 @@ mod tests {
             description: None,
         };
 
+        let bumps = BumpSizeConfig {
+            credit_bp: Some(1.0),
+            ..Default::default()
+        };
+        let factors = std::slice::from_ref(&factor);
+        let date = date!(2025 - 01 - 01);
+        let usd = finstack_quant_core::currency::Currency::USD;
+        let delta = crate::sensitivity::DeltaBasedEngine::new(bumps.clone())
+            .compute_sensitivities(&[], factors, &market, date, usd)
+            .expect_err("a discount curve cannot deliver a credit shock");
+        let profile = crate::sensitivity::FullRepricingEngine::new(bumps, 3)
+            .expect("valid grid")
+            .compute_pnl_profiles(&[], factors, &market, date, usd)
+            .expect_err("profiles reject a wrong-kind curve even with no positions");
+        for err in [delta, profile] {
+            assert!(
+                err.to_string().contains("incompatible credit coordinate"),
+                "{err}"
+            );
+        }
         assert_eq!(
             exact_factor_market_keys(&factor, &market, None),
             Some(vec![MarketFactorKey::curve(

@@ -84,10 +84,10 @@ unavailable market context during ordinary construction.
   uses a raw representation and checked conversion for deserialization.
 - [INVARIANTS.md](../../../INVARIANTS.md), section 8, and
   [ADR 0047](../architecture/0047-credit-factor-wire-and-validation-contract.md)
-  explicitly state that Rust deserialization of `CreditFactorModel` does not
-  itself call `validate()`; consumers or validating loaders must do so before
-  trusting the model. That boundary must remain explicit and effective when
-  assessing this type.
+  require checked deserialization of `CreditFactorModel` under the
+  2027-01-01 amendment. The former structural-only rule applies to
+  `CreditModelData`. Every consumer checks the current owning model,
+  including after mutation.
 
 These are examples of existing validation patterns, not a complete audit.
 Type classification, boundary coverage, and any required reconciliation are

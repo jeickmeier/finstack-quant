@@ -47,7 +47,7 @@ fn credit_factor_model_round_trips_through_json() {
 #[wasm_bindgen_test]
 fn level_values_reject_non_integer_indices() {
     let case = host_cases();
-    let calibrator = JsCreditCalibrator::new(Some(JsValue::from(case["config"].to_string())))
+    let calibrator = JsCreditCalibrator::new(JsValue::from(case["config"].to_string()))
         .expect("JsCreditCalibrator::new must succeed");
     let model = calibrator
         .calibrate(JsValue::from(case["inputs"].to_string()))
@@ -80,8 +80,8 @@ fn level_values_reject_non_integer_indices() {
 #[wasm_bindgen_test]
 fn covariance_forecast_returns_structured_objects() {
     let case = host_cases();
-    let calibrator = JsCreditCalibrator::new(Some(JsValue::from(case["config"].to_string())))
-        .expect("calibrator");
+    let calibrator =
+        JsCreditCalibrator::new(JsValue::from(case["config"].to_string())).expect("calibrator");
     let model = calibrator
         .calibrate(JsValue::from(case["inputs"].to_string()))
         .expect("model");
@@ -100,12 +100,13 @@ fn covariance_forecast_returns_structured_objects() {
     }
 
     let config = forecast
-        .factor_model_at(JsValue::from(0.25), Some(JsValue::from("\"variance\"")))
+        .factor_model_at(JsValue::from(0.25), JsValue::from("\"variance\""))
         .expect("factor model");
     let config: serde_json::Value = serde_wasm_bindgen::from_value(config).unwrap();
     assert!(config["factors"].is_array());
     assert!(config["covariance"].is_object());
     assert_eq!(config["risk_measure"], "variance");
+    assert_eq!(config["horizon_years"], 0.25);
     assert_eq!(
         config["matching"]["credit_hierarchical"]["horizon_years"],
         0.25
@@ -123,19 +124,19 @@ fn covariance_forecast_returns_structured_objects() {
     assert_eq!(residual, 5.0);
     assert!(forecast.covariance_at(JsValue::from("one_step")).is_err());
 
-    // Omitted risk measure resolves to the Rust `RiskMeasure::default()`.
-    let defaulted = forecast
-        .factor_model_at(JsValue::from(0.25), None)
-        .expect("default risk measure");
-    let defaulted: serde_json::Value = serde_wasm_bindgen::from_value(defaulted).unwrap();
-    assert_eq!(defaulted["risk_measure"], "variance");
-    assert!(JsCreditCalibrator::new(None).is_ok());
+    // FACTOR-001 and FACTOR-011 require the same choices on every host.
+    assert!(
+        forecast
+            .factor_model_at(JsValue::from(0.25), JsValue::UNDEFINED)
+            .is_err()
+    );
+    assert!(JsCreditCalibrator::new(JsValue::UNDEFINED).is_err());
 }
 
 #[wasm_bindgen_test]
 fn ridge_correlation_diagnostics_repair_validation_and_restore_forecast() {
     let case = host_cases();
-    let calibrator = JsCreditCalibrator::new(Some(JsValue::from(case["config"].to_string())))
+    let calibrator = JsCreditCalibrator::new(JsValue::from(case["config"].to_string()))
         .expect("ridge calibrator");
     let model = calibrator
         .calibrate(JsValue::from(case["inputs"].to_string()))
@@ -172,10 +173,18 @@ fn ridge_correlation_diagnostics_repair_validation_and_restore_forecast() {
 
     // Negative correlation_repair.max_distance must fail calibration validation.
     let bad_cfg = serde_json::json!({
+        "policy": "globally_off",
+        "hierarchy": { "levels": [] },
+        "min_bucket_size_per_level": { "per_level": [] },
+        "vol_model": "sample",
+        "covariance_strategy": "full_sample_repaired",
+        "beta_shrinkage": "none",
+        "use_returns_or_levels": "returns",
+        "panel_frequency": "monthly",
+        "bucket_weighting": "dts",
         "correlation_repair": { "max_iter": 200, "tol": 1e-10, "max_distance": -0.1 }
-    })
-    .to_string();
-    let bad_cal = JsCreditCalibrator::new(Some(JsValue::from(&bad_cfg))).expect("constructs");
+    });
+    let bad_cal = JsCreditCalibrator::new(JsValue::from(bad_cfg.to_string())).expect("constructs");
     assert!(
         bad_cal
             .calibrate(JsValue::from(case["inputs"].to_string()))

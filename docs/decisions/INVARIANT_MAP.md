@@ -639,7 +639,7 @@ Source: [credit-factor schema](../../INVARIANTS.md#8-credit-factor-model-schema-
 | W01 | Require CreditFactorModel's typed schema field with CreditFactorModelSchema::CURRENT identifying `finstack_quant.credit_factor_model/1`; reject missing, malformed and unsupported markers during deserialization, without first-error priority or a schema_version alias. | [0047]; [0012] governs wire meaning | Accepted |
 | W02 | The Rust wire root and schema reject unknown root fields; the marker identifies the exact contract. | [0047] | Accepted |
 | W03 | Preserve the published v1 schema URI independently of Rust ownership moves; the checked-in schema file lives with the crate that owns the type. | [0047] | Accepted |
-| W04 | Plain deserialization does not establish full semantic validity; consumers validate the current state, or use a validating loader, before financial use and after relevant mutation. | [0041], [0047] | Accepted |
+| W04 | Decoding CreditModelData alone does not establish validity. CreditFactorModel deserialization checks financial state. Consumers validate before use and after relevant mutation. | [0041], [0047] | Accepted |
 | W05 | Python/WASM JSON loaders and calibration entry points retain semantic validation through from_json (the unused resource-limited from_slice_strict loader was removed 2026-12-10). | [0047], [0041], [0005] | Accepted |
 | W06 | Authorized development root changes replace v1 in place, propagate to all consumers/artifacts and retain no compatibility branch or alternate marker; final-release policy remains separate. | [0004], [0012], [0047] | Accepted |
 | W07 | Only explicitly open nested types omitting both Rust/schema closed-object restrictions accept new keys without a root version bump. | [0047] | Accepted |

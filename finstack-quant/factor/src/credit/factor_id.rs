@@ -4,8 +4,11 @@
 //! `credit::level{idx}::{dim_path}::{val_path}`, where `dim_path` and
 //! `val_path` join the dimension names and issuer tag values with `.`.
 
-use super::hierarchy::{CreditHierarchySpec, HierarchyDimension, IssuerTags, valid_segment};
+use super::hierarchy::{
+    CreditHierarchySpec, HierarchyDimension, IssuerTags, dimension_key, valid_segment,
+};
 use crate::FactorId;
+use finstack_quant_core::Error;
 
 /// Canonical factor ID for the generic credit (PC) factor.
 pub const CREDIT_GENERIC_FACTOR_ID: &str = "credit::generic";
@@ -36,6 +39,8 @@ fn format_bucket_factor_id(level_idx: usize, dim_path: &str, val_path: &str) -> 
 /// Parses a canonical credit bucket factor ID
 /// `credit::level{idx}::{dim_path}::{val_path}` back into its level index and
 /// bucket value path, the inverse of the IDs [`bucket_factor_id`] builds.
+/// This syntax check does not identify a model. Use
+/// [`CreditHierarchySpec::parse_bucket_factor_id`] to verify dimension ownership.
 ///
 /// # Arguments
 ///
@@ -65,6 +70,32 @@ pub fn parse_bucket_factor_id(id: &FactorId) -> Option<(usize, &str)> {
 }
 
 impl CreditHierarchySpec {
+    /// Each segment is unambiguous both as a tag key and as a factor label.
+    pub(crate) fn validate_dimensions(&self) -> finstack_quant_core::Result<()> {
+        let mut keys = std::collections::BTreeSet::new();
+        for dim in &self.levels {
+            let key = dimension_key(dim);
+            if !valid_segment(key) {
+                return Err(Error::Validation(format!(
+                    "invalid hierarchy dimension key {key:?} is empty or contains a reserved path separator"
+                )));
+            }
+            if !keys.insert(key) {
+                return Err(Error::Validation(format!(
+                    "duplicate hierarchy dimension key {key:?}"
+                )));
+            }
+            if matches!(dim, HierarchyDimension::Custom(_))
+                && matches!(key, "Rating" | "Region" | "Sector")
+            {
+                return Err(Error::Validation(format!(
+                    "custom dimension {key:?} would alias a built-in credit factor label"
+                )));
+            }
+        }
+        Ok(())
+    }
+
     /// Extract a canonical bucket's index and value path only if its entire
     /// dimension path belongs to this hierarchy.
     ///
@@ -74,6 +105,7 @@ impl CreditHierarchySpec {
     ///   strings, unrelated factors and mismatched paths return `None`.
     #[must_use]
     pub fn parse_bucket_factor_id<'a>(&self, id: &'a FactorId) -> Option<(usize, &'a str)> {
+        self.validate_dimensions().ok()?;
         let (level, dimensions, values) = parse_bucket_paths(id)?;
         let expected = self.levels.get(..=level)?.iter().map(dimension_label);
         dimensions
@@ -83,7 +115,7 @@ impl CreditHierarchySpec {
     }
 }
 
-fn parse_bucket_paths(id: &FactorId) -> Option<(usize, &str, &str)> {
+pub(crate) fn parse_bucket_paths(id: &FactorId) -> Option<(usize, &str, &str)> {
     let rest = id.as_str().strip_prefix("credit::level")?;
     let mut parts = rest.splitn(3, "::");
     let raw = parts.next()?;
@@ -103,14 +135,15 @@ fn parse_bucket_paths(id: &FactorId) -> Option<(usize, &str, &str)> {
 }
 
 /// Builds the canonical factor ID `credit::level{idx}::{dim_path}::{val_path}`
-/// for the given hierarchy level and prebuilt `val_path`. Returns `None` if
-/// `level_idx >= spec.levels.len()`.
+/// for the given hierarchy level and prebuilt `val_path`. Invalid hierarchies,
+/// malformed paths and out-of-range levels return `None`.
 #[must_use]
 pub(crate) fn bucket_factor_id_from_path(
     spec: &CreditHierarchySpec,
     level_idx: usize,
     val_path: &str,
 ) -> Option<FactorId> {
+    spec.validate_dimensions().ok()?;
     if level_idx >= spec.levels.len()
         || val_path.split('.').count() != level_idx + 1
         || !val_path.split('.').all(valid_segment)
@@ -123,7 +156,8 @@ pub(crate) fn bucket_factor_id_from_path(
 }
 
 /// Builds the canonical factor ID `credit::level{idx}::{dim_path}::{val_path}`
-/// for the given hierarchy level. Returns `None` if any required tag is missing.
+/// for the given hierarchy level. Invalid hierarchies and malformed or
+/// missing required tags return `None`.
 ///
 /// # Arguments
 ///
@@ -180,6 +214,22 @@ mod tests {
             "credit::level0::Rating:::IG",
         ] {
             assert_eq!(parse_bucket_factor_id(&FactorId::new(bad)), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn custom_dimension_cannot_alias_a_builtin_factor_or_encode_an_extra_level() {
+        let canonical = FactorId::new("credit::level0::Rating::IG");
+        for key in ["Rating", "Rating.Region", "Rating::Region", " "] {
+            let spec = CreditHierarchySpec {
+                levels: vec![HierarchyDimension::Custom(key.into())],
+            };
+            let tags = IssuerTags(std::collections::BTreeMap::from([(
+                key.into(),
+                "IG".into(),
+            )]));
+            assert_eq!(bucket_factor_id(&spec, &tags, 0), None);
+            assert_eq!(spec.parse_bucket_factor_id(&canonical), None);
         }
     }
 }

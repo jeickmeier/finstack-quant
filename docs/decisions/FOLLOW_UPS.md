@@ -457,7 +457,7 @@ resolve the stated scope question explicitly.
 
 <a id="credit-artifact-validation"></a>
 
-- **Credit artifact replay across hosts:** the semantic checks that
+- **Credit artifact replay across hosts (closed 2027-01-01).** The semantic checks that
   [ADR 0047](architecture/0047-credit-factor-wire-and-validation-contract.md)
   and [FACTOR-019](financial/factor/credit-artifacts.md) require are in the
   [validator](../../finstack-quant/factor/src/credit/hierarchy/model.rs),
@@ -465,9 +465,10 @@ resolve the stated scope question explicitly.
   it, and every consumer runs it on the current state, so an edit after loading
   is checked before use. The
   [hierarchy tests](../../finstack-quant/factor/src/credit/hierarchy/tests.rs)
-  cover malformed and edited artifacts. Still open: qualify that Rust, Python
-  and WASM replay one calibrated artifact to the same result, separately from
-  the schema and canonical-byte checks.
+  cover malformed and edited artifacts. The [replay controls](financial/factor/credit-artifacts.md#current-implementation-and-evidence)
+  exercise one calibrated artifact in Rust, Python and WASM against independent
+  loadings, anchor levels and quarterly covariance. All three hosts rejected
+  an edited history. Schema and canonical-byte tests run separately.
 
 <a id="reference-provenance"></a>
 

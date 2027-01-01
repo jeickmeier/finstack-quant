@@ -44,4 +44,5 @@ pub use credit_vol_report::{
     CreditVolReport, LevelVolContribution, PositionVolContribution, build_credit_vol_report,
 };
 pub use model::engine::FactorModel;
+pub(crate) use whatif::factor_deltas;
 pub use whatif::{FactorContributionDelta, PositionChange, StressPnl, StressResult, WhatIfResult};

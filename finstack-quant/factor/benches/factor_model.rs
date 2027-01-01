@@ -73,7 +73,10 @@ fn bench_mapping_table_matcher(c: &mut Criterion) {
     {
         let n = 50;
         let rules = mapping_rules(n);
-        let matcher = MatchingConfig::MappingTable(rules).build_matcher();
+        let axis: Vec<_> = rules.iter().map(|rule| rule.factor_id.clone()).collect();
+        let matcher = MatchingConfig::MappingTable(rules)
+            .build_matcher(&axis)
+            .expect("table");
         let attrs = Attributes::default();
 
         let first_dep = MarketDependency::Curve {
@@ -125,11 +128,18 @@ fn bench_mapping_table_matcher(c: &mut Criterion) {
 fn bench_hierarchical_matcher(c: &mut Criterion) {
     let mut group = c.benchmark_group("hierarchical_matcher");
 
-    let build_tree = |depth: usize, branching: usize| -> FactorNode {
-        fn build_level(depth: usize, branching: usize, prefix: &str) -> FactorNode {
+    let build_tree = |depth: usize, branching: usize, axis: &mut Vec<FactorId>| -> FactorNode {
+        fn build_level(
+            depth: usize,
+            branching: usize,
+            prefix: &str,
+            axis: &mut Vec<FactorId>,
+        ) -> FactorNode {
             if depth == 0 {
+                let leaf = FactorId::new(format!("{prefix}-leaf"));
+                axis.push(leaf.clone());
                 return FactorNode {
-                    factor_id: Some(FactorId::new(format!("{prefix}-leaf"))),
+                    factor_id: Some(leaf),
                     filter: finstack_quant_factor::AttributeFilter::default(),
                     children: vec![],
                 };
@@ -141,18 +151,20 @@ fn bench_hierarchical_matcher(c: &mut Criterion) {
                         tags: vec![format!("sector-{i}")],
                         meta: vec![],
                     };
-                    let mut node = build_level(depth - 1, branching, &child_prefix);
+                    let mut node = build_level(depth - 1, branching, &child_prefix, axis);
                     node.filter = filter;
                     node
                 })
                 .collect();
+            let id = FactorId::new(format!("{prefix}-node"));
+            axis.push(id.clone());
             FactorNode {
-                factor_id: Some(FactorId::new(format!("{prefix}-node"))),
+                factor_id: Some(id),
                 filter: finstack_quant_factor::AttributeFilter::default(),
                 children,
             }
         }
-        build_level(depth, branching, "root")
+        build_level(depth, branching, "root", axis)
     };
 
     let configs = [
@@ -167,12 +179,14 @@ fn bench_hierarchical_matcher(c: &mut Criterion) {
     };
 
     for (name, depth, branching) in configs {
-        let root = build_tree(depth, branching);
+        let mut axis = Vec::new();
+        let root = build_tree(depth, branching, &mut axis);
         let matcher = MatchingConfig::Hierarchical(HierarchicalConfig {
             dependency_filter: DependencyFilter::default(),
             root,
         })
-        .build_matcher();
+        .build_matcher(&axis)
+        .expect("tree");
 
         let attrs_hit = Attributes::default().with_tag("sector-0");
 
@@ -225,7 +239,11 @@ fn bench_cascade_matcher(c: &mut Criterion) {
         MatchingConfig::MappingTable(exact_rules),
         MatchingConfig::MappingTable(fallback_rules),
     ])
-    .build_matcher();
+    .build_matcher(&[
+        FactorId::new("ACME-Specific"),
+        FactorId::new("Generic-Credit"),
+    ])
+    .expect("cascade");
     let attrs = Attributes::default();
 
     let exact_dep = MarketDependency::CreditCurve {
@@ -314,8 +332,9 @@ fn bench_credit_decomposition(c: &mut Criterion) {
 fn bench_credit_hierarchical_matcher(c: &mut Criterion) {
     let mut group = c.benchmark_group("credit_hierarchical_matcher");
 
-    let matcher =
-        MatchingConfig::CreditHierarchical(credit_hierarchical_config(200)).build_matcher();
+    let matcher = MatchingConfig::CreditHierarchical(credit_hierarchical_config(200))
+        .build_matcher(&fixtures::credit_factor_ids())
+        .expect("credit");
     let known_dep = credit_dependency("ISSUER-0000-HAZARD");
     let known_attrs = known_issuer_attrs(0);
     group.bench_function("known_issuer/200", |b| {
@@ -368,7 +387,9 @@ fn bench_credit_hierarchical_matcher(c: &mut Criterion) {
             spread_duration: Some(5.),
         },
     );
-    let matcher = MatchingConfig::CreditHierarchical(authorized).build_matcher();
+    let matcher = MatchingConfig::CreditHierarchical(authorized)
+        .build_matcher(&fixtures::credit_factor_ids())
+        .expect("credit");
     group.bench_function("explicit_proxy/200", |b| {
         b.iter(|| {
             black_box(

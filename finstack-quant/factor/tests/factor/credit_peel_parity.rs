@@ -46,14 +46,26 @@ fn calibrated_anchor_matches_decompose_levels_for_single_level_case() {
         use_returns_or_levels: PanelSpace::Levels,
         panel_frequency: PanelFrequency::Monthly,
         bucket_weighting: BucketWeighting::Equal,
-        correlation_repair: Default::default(),
-        ..CreditCalibrationConfig::default()
+        correlation_repair: finstack_quant_factor::credit::calibration::CorrelationRepairConfig {
+            max_iter: 200,
+            tol: 1e-10,
+            max_distance: 0.25,
+        },
+        daily_calendar: None,
+        allow_global_residual_proxy: false,
+        min_residual_peers: None,
+        allow_unit_beta_proxy: false,
     };
     let model = CreditCalibrator::new(config)
         .calibrate(CreditCalibrationInputs {
-            history_panel: HistoryPanel { dates, spreads },
+            history_panel: HistoryPanel {
+                observation_cut: "close".into(),
+                dates,
+                spreads,
+            },
             issuer_tags: IssuerTagPanel { tags },
             generic_factor: GenericFactorSeries {
+                observation_cut: "close".into(),
                 spec: GenericFactorSpec {
                     name: "CDX IG".to_string(),
                     series_id: "cdx.ig".to_string(),

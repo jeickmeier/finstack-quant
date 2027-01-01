@@ -628,6 +628,8 @@ def test_portfolio_polars_arrow_and_series_paths() -> None:
         "covariance": {"factor_ids": ["usd_rates"], "n": 1, "data": [0.0001]},
         "matching": {"mapping_table": [{"dependency_filter": {}, "attribute_filter": {}, "factor_id": "usd_rates"}]},
         "risk_measure": "variance",
+        "horizon_years": 1.0,
+        "bump_config": {"rates_bp": 1.0},
     })
     deposit = {
         "type": "deposit",
@@ -809,6 +811,12 @@ def test_models_polars_and_arrow_inputs() -> None:
     })
     tags_pl = pl.DataFrame({"issuer": ["A", "B"], "rating": ["IG", "IG"]})
     cfg = {
+        "policy": "globally_off",
+        "vol_model": "sample",
+        "beta_shrinkage": "none",
+        "use_returns_or_levels": "returns",
+        "panel_frequency": "monthly",
+        "correlation_repair": {"max_iter": 200, "tol": 1e-10, "max_distance": 0.25},
         "hierarchy": {"levels": ["rating"]},
         "min_bucket_size_per_level": {"per_level": [1]},
         "covariance_strategy": "diagonal",
@@ -820,7 +828,7 @@ def test_models_polars_and_arrow_inputs() -> None:
             spreads_pl.select("dt", "A"),
             tags_pl.head(1),
             generic_series,
-            {"name": "G", "series_id": "G"},
+            {"name": "G", "series_id": "G", "spread_cut": "close", "generic_cut": "close"},
             config=cfg,
             date_col="dt",
         )
@@ -828,7 +836,7 @@ def test_models_polars_and_arrow_inputs() -> None:
         spreads_pl,
         tags_pl,
         pl.Series("g", generic_series),
-        {"name": "G", "series_id": "G"},
+        {"name": "G", "series_id": "G", "spread_cut": "close", "generic_cut": "close"},
         config=cfg,
         date_col="dt",
     )
@@ -837,7 +845,11 @@ def test_models_polars_and_arrow_inputs() -> None:
     tags_pd = tags_pl.to_pandas()
     for tags in (tags_pd, tags_pd.set_index("issuer")):
         model_pd = CreditCalibrator.from_dataframe(
-            spreads_pd, tags, generic_series, {"name": "G", "series_id": "G"}, config=cfg
+            spreads_pd,
+            tags,
+            generic_series,
+            {"name": "G", "series_id": "G", "spread_cut": "close", "generic_cut": "close"},
+            config=cfg,
         )
         assert model_pd.n_issuers == 2
 
@@ -845,7 +857,7 @@ def test_models_polars_and_arrow_inputs() -> None:
         spreads_pl.to_arrow(),
         tags_pl.to_arrow(),
         generic_series,
-        {"name": "G", "series_id": "G"},
+        {"name": "G", "series_id": "G", "spread_cut": "close", "generic_cut": "close"},
         config=cfg,
     )
     assert model_pa.n_issuers == 2
@@ -854,7 +866,7 @@ def test_models_polars_and_arrow_inputs() -> None:
             spreads_pl.to_arrow().to_reader(),
             tags_pl.to_arrow().to_reader(),
             generic_series,
-            {"name": "G", "series_id": "G"},
+            {"name": "G", "series_id": "G", "spread_cut": "close", "generic_cut": "close"},
             config=cfg,
         ).n_issuers
         == 2

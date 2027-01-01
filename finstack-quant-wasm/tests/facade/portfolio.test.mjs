@@ -101,6 +101,7 @@ const EXPORTED_KEYS = [
   'schema',
   'twrrLinked',
   'twrrModifiedDietz',
+  'validateCreditVolReport',
   'validateWeightAllocationResult',
   'valuePortfolio',
   'valuePortfolioWithMetrics',
@@ -745,6 +746,18 @@ test('allocateWeights solves CCD risk budgeting, exact 7e28 apportionment, and d
   );
 });
 
+const RATE_BASIS = {
+  reporting_currency: 'USD',
+  horizon_years: 1.0,
+  sensitivity_units: ['rates_bp'],
+  covariance_units: ['rates_bp'],
+};
+const DUAL_BASIS = {
+  reporting_currency: 'USD',
+  horizon_years: 1.0,
+  sensitivity_units: ['rates_bp', 'equity_pct'],
+  covariance_units: ['rates_bp', 'equity_pct'],
+};
 test('models.factor.risk.decomposeFactors consumes the canonical Python monetary matrix wire', () => {
   const sensitivities = {
     base_currency: 'EUR',
@@ -754,7 +767,10 @@ test('models.factor.risk.decomposeFactors consumes the canonical Python monetary
   };
   const covariance = JSON.stringify({ factor_ids: ['F'], n: 1, data: [0.04] });
   const result = assertStructured(
-    models.factor.risk.decomposeFactors(JSON.stringify(sensitivities), covariance),
+    models.factor.risk.decomposeFactors(JSON.stringify(sensitivities), covariance, 'variance', {
+      ...RATE_BASIS,
+      reporting_currency: 'EUR',
+    }),
     'factor decomposition'
   );
   assert.ok(Math.abs(result.total_risk - 1.0) < 1e-12);
@@ -762,26 +778,57 @@ test('models.factor.risk.decomposeFactors consumes the canonical Python monetary
     result.position_factor_contributions.map((row) => row.position_id),
     ['A', 'B']
   );
-  assert.ok(
-    Math.abs(
-      result.position_factor_contributions.reduce((sum, row) => sum + row.risk_contribution, 0) -
-        result.total_risk
-    ) < 1e-12
-  );
+  // Exposure 5, covariance 0.04, so q is 0.2. Check each position against its own allocation.
+  assert.ok(Math.abs(result.position_factor_contributions[0].risk_contribution - 0.4) < 1e-12);
+  assert.ok(Math.abs(result.position_factor_contributions[1].risk_contribution - 0.6) < 1e-12);
   assert.equal(result.measure, 'variance');
-  for (const measure of [
-    'volatility',
-    { var: { confidence: 0.99 } },
-    { expected_shortfall: { confidence: 0.975 } },
+  // Unit volatility. Standard-normal 99th percentile and 2.5% conditional lower tail.
+  for (const [measure, expected] of [
+    ['volatility', 1.0],
+    [{ var: { confidence: 0.99 } }, -2.3263478740408408],
+    [{ expected_shortfall: { confidence: 0.975 } }, -2.337802792201414],
   ]) {
     const measured = models.factor.risk.decomposeFactors(
       JSON.stringify(sensitivities),
       covariance,
-      measure
+      measure,
+      { ...RATE_BASIS, reporting_currency: 'EUR' }
     );
     assert.deepEqual(measured.measure, measure);
-    assert.ok(Number.isFinite(measured.total_risk));
+    assert.ok(Math.abs(measured.total_risk - expected) < 1e-12);
   }
+});
+
+test('original hazard coordinates cannot be relabelled as spreads', () => {
+  const matrix = {
+    base_currency: 'USD',
+    position_ids: ['bond'],
+    factor_ids: ['H'],
+    sensitivity_units: ['hazard_bp'],
+    data: [[-2]],
+  };
+  const covariance = models.factor.factorCovarianceMatrix(['H'], [[9]]);
+  const decompose = models.factor.risk.decomposeFactors;
+  const hazard = {
+    ...RATE_BASIS,
+    sensitivity_units: ['hazard_bp'],
+    covariance_units: ['hazard_bp'],
+  };
+  // A two-dollar delta with three hazard bp of standard deviation has six dollars of volatility.
+  assert.equal(decompose(matrix, covariance, 'volatility', hazard).total_risk, 6);
+  const spread = {
+    ...RATE_BASIS,
+    sensitivity_units: ['credit_bp'],
+    covariance_units: ['credit_bp'],
+  };
+  assert.throws(
+    () => decompose(JSON.stringify(matrix), covariance, 'volatility', spread),
+    /original shock units/
+  );
+  assert.throws(
+    () => decompose({ ...matrix, sensitivity_units: [] }, covariance, 'volatility', hazard),
+    /sensitivity_units/
+  );
 });
 
 test('tail risk factories validate confidence before decomposition', () => {
@@ -790,7 +837,10 @@ test('tail risk factories validate confidence before decomposition', () => {
   assert.deepEqual(es, { expected_shortfall: { confidence: 0.975 } });
   assert.deepEqual(risk.riskMeasureVar(0.99), { var: { confidence: 0.99 } });
   assert.throws(() => risk.riskMeasureVar(1.0), /confidence/);
-  assert.deepEqual(risk.decomposeFactors(SENSITIVITY_WIRE, SENSITIVITY_COVARIANCE, es).measure, es);
+  assert.deepEqual(
+    risk.decomposeFactors(SENSITIVITY_WIRE, SENSITIVITY_COVARIANCE, es, DUAL_BASIS).measure,
+    es
+  );
 });
 
 test('models.factor.risk.decomposeFactors rejects malformed matrices and missing reporting currency', () => {
@@ -798,17 +848,32 @@ test('models.factor.risk.decomposeFactors rejects malformed matrices and missing
   const covariance = JSON.stringify({ factor_ids: ['F'], n: 1, data: [0.04] });
   for (const data of [[], [[], []], [[]], [[2.0, 3.0]], [2.0], [[null]]]) {
     assert.throws(() =>
-      models.factor.risk.decomposeFactors(JSON.stringify({ ...valid, data }), covariance)
+      models.factor.risk.decomposeFactors(
+        JSON.stringify({ ...valid, data }),
+        covariance,
+        'variance',
+        RATE_BASIS
+      )
     );
   }
   for (const extra of [{ n_factors: 1 }, { unexpected: true }, { base_currency: 'BAD' }]) {
     assert.throws(() =>
-      models.factor.risk.decomposeFactors(JSON.stringify({ ...valid, ...extra }), covariance)
+      models.factor.risk.decomposeFactors(
+        JSON.stringify({ ...valid, ...extra }),
+        covariance,
+        'variance',
+        RATE_BASIS
+      )
     );
   }
   const missingCurrency = { position_ids: ['P'], factor_ids: ['F'], data: [[2.0]] };
   assert.throws(() =>
-    models.factor.risk.decomposeFactors(JSON.stringify(missingCurrency), covariance)
+    models.factor.risk.decomposeFactors(
+      JSON.stringify(missingCurrency),
+      covariance,
+      'variance',
+      RATE_BASIS
+    )
   );
 });
 
@@ -819,6 +884,8 @@ test('models.factor.risk handles cancellation permutations and zero-risk hedged 
     [1, 1, 1],
   ];
   const res = models.factor.risk.positionRiskReport({
+    horizon_years: 1,
+    units: 'USD',
     position_ids: ['P1', 'P2', 'P3'],
     confidence: 0.95,
     source: { kind: 'parametric', weights: [1e16, 1.0, -1e16], covariance: ones },
@@ -827,6 +894,8 @@ test('models.factor.risk handles cancellation permutations and zero-risk hedged 
   assert.ok(Math.abs(res.decomposition.portfolio_es - -2.062712807507425) < 1e-12);
 
   const hedged = models.factor.risk.positionRiskReport({
+    horizon_years: 1,
+    units: 'USD',
     position_ids: ['A', 'B'],
     confidence: 0.95,
     source: {
@@ -1825,6 +1894,7 @@ const DECOMPOSITION_KEYS = [
   'raw_portfolio_es',
   'raw_portfolio_var',
   'tail_mass',
+  'var_allocation',
   'var_contributions',
 ];
 const VAR_ROW_KEYS = [
@@ -1840,6 +1910,8 @@ const PARAMETRIC_VAR_95 = -0.30150665010511113;
 
 const parametric = (extra = {}, source = {}) =>
   models.factor.risk.positionRiskReport({
+    horizon_years: 1,
+    units: 'USD',
     position_ids: VAR_IDS,
     confidence: 0.95,
     source: { kind: 'parametric', weights: VAR_WEIGHTS, covariance: VAR_COVARIANCE, ...source },
@@ -1848,7 +1920,13 @@ const parametric = (extra = {}, source = {}) =>
 
 test('models.factor.risk.positionRiskReport returns the canonical parametric PositionRiskDecomposition', () => {
   const report = assertStructured(parametric(), 'positionRiskReport result');
-  assert.deepEqual(Object.keys(report).sort(), ['budget', 'decomposition', 'stress']);
+  assert.deepEqual(Object.keys(report).sort(), [
+    'budget',
+    'decomposition',
+    'horizon_years',
+    'stress',
+    'units',
+  ]);
   assert.equal(report.budget, null);
   assert.equal(report.stress, null);
   const { decomposition } = report;
@@ -1857,15 +1935,17 @@ test('models.factor.risk.positionRiskReport returns the canonical parametric Pos
   assert.deepEqual(Object.keys(decomposition.es_contributions[0]).sort(), ES_ROW_KEYS);
   assert.equal(decomposition.confidence, 0.95);
   assert.equal(decomposition.method, 'parametric');
+  assert.equal(decomposition.var_allocation, 'euler');
   assert.equal(decomposition.n_positions, 2);
   assert.ok(Math.abs(decomposition.portfolio_var - PARAMETRIC_VAR_95) < 1e-12);
   assert.equal(decomposition.var_contributions[0].position_id, 'A');
   assert.equal(decomposition.var_contributions[0].incremental_var, null);
-  const shares = decomposition.var_contributions.map((row) => row.relative_var);
-  assert.ok(Math.abs(shares[0] + shares[1] - 1) < 1e-12);
+  // Both weighted variance contributions are 0.0168, exactly half the book.
+  assert.ok(Math.abs(decomposition.var_contributions[0].relative_var - 0.5) < 1e-12);
+  assert.ok(Math.abs(decomposition.var_contributions[1].relative_var - 0.5) < 1e-12);
 
   const explicit = parametric(
-    { confidence: 0.99, budget: { targets: [0.5, 0.5], utilization_threshold: 1.2 } },
+    { confidence: 0.99, budget: { targets: { A: 0.5, B: 0.5 }, utilization_threshold: 1.2 } },
     { compute_incremental: true }
   );
   assert.equal(explicit.decomposition.confidence, 0.99);
@@ -1874,16 +1954,21 @@ test('models.factor.risk.positionRiskReport returns the canonical parametric Pos
 });
 
 test('models.factor.risk.positionRiskReport decodes non-finite budget utilization as Infinity', () => {
-  const report = parametric({ budget: { targets: [1.0, 0.0], utilization_threshold: 1.2 } });
+  const report = parametric({
+    budget: { targets: { A: 1.0, B: 0.0 }, utilization_threshold: 1.2 },
+  });
   assert.equal(report.budget.positions[1].utilization, Number.POSITIVE_INFINITY);
 });
 
 test('historical risk preserves offsetting positions and equally weighted ties', () => {
-  const a = [1e16, -1e16 + 2, ...Array(38).fill(0)];
+  const a = [1e16, -9999999999999998, ...Array(38).fill(0)];
+  const b = [-1e16, 9999999999999998, ...Array(38).fill(0)];
   const { decomposition } = models.factor.risk.positionRiskReport({
+    horizon_years: 1,
+    units: 'USD',
     position_ids: ['a', 'fee', 'b'],
     confidence: 0.95,
-    source: { kind: 'historical', pnls: [a, Array(40).fill(-1), a.map((v) => -v)] },
+    source: { kind: 'historical', pnls: [a, Array(40).fill(-1), b] },
   });
   assert.equal(decomposition.portfolio_var, -1);
   assert.equal(decomposition.portfolio_es, -1);
@@ -1895,6 +1980,8 @@ test('historical risk preserves offsetting positions and equally weighted ties',
   // Worst [-100, -50, -10] at mass 2.5 keeps raw_portfolio_var = -10 and raw_portfolio_es = -62.
   const eight = [-100, -50, -10, 0, 0, 0, 0, 0];
   const rawDecomp = models.factor.risk.positionRiskReport({
+    horizon_years: 1,
+    units: 'USD',
     position_ids: ['P'],
     confidence: 0.6875,
     source: { kind: 'historical', pnls: [eight] },
@@ -1922,6 +2009,8 @@ test('models.factor.risk.positionRiskReport returns historical ES rows and stres
   ];
   const historical = (rows, confidence) =>
     models.factor.risk.positionRiskReport({
+      horizon_years: 1,
+      units: 'USD',
       position_ids: VAR_IDS,
       confidence,
       source: { kind: 'historical', pnls: rows },
@@ -1930,6 +2019,7 @@ test('models.factor.risk.positionRiskReport returns historical ES rows and stres
   const { decomposition } = report;
   assert.deepEqual(Object.keys(decomposition).sort(), DECOMPOSITION_KEYS);
   assert.equal(decomposition.method, 'historical');
+  assert.equal(decomposition.var_allocation, 'es_proportional');
   assert.equal(decomposition.es_contributions.length, 2);
   assert.equal(decomposition.euler_residual, null);
   assert.deepEqual(report.stress, models.factor.risk.buildStressAttribution(VAR_IDS, pnls, 0.9));
@@ -1949,12 +2039,18 @@ test('models.factor.risk.positionRiskReport returns historical ES rows and stres
 });
 
 test('models.factor.risk.evaluateRiskBudget returns the canonical RiskBudgetResult', () => {
+  assert.throws(
+    () => models.factor.risk.evaluateRiskBudget(VAR_IDS, [60.0, 40.0], [0.5, 0.5], 100.0, 1.1),
+    /nonpositive/
+  );
+  // FACTOR-010. Signed losses consume 60 and 40 against equal targets of 50.
   const budget = assertStructured(
-    models.factor.risk.evaluateRiskBudget(VAR_IDS, [60.0, 40.0], [0.5, 0.5], 100.0, 1.1),
+    models.factor.risk.evaluateRiskBudget(VAR_IDS, [-60.0, -40.0], [0.5, 0.5], -100.0, 1.1),
     'evaluateRiskBudget result'
   );
   assert.deepEqual(Object.keys(budget).sort(), [
     'has_breach',
+    'portfolio_var',
     'positions',
     'total_overbudget',
     'utilization_threshold',
@@ -1965,6 +2061,7 @@ test('models.factor.risk.evaluateRiskBudget returns the canonical RiskBudgetResu
     'excess',
     'position_id',
     'target_component_var',
+    'target_var_share',
     'utilization',
   ]);
   assert.equal(budget.positions[0].position_id, 'A');
@@ -1973,6 +2070,7 @@ test('models.factor.risk.evaluateRiskBudget returns the canonical RiskBudgetResu
     [true, false]
   );
   assert.equal(budget.has_breach, true);
+  assert.equal(budget.portfolio_var, -100);
   assert.ok(Math.abs(budget.total_overbudget - 10.0) < 1e-12);
   assert.equal(budget.utilization_threshold, 1.1);
 });
@@ -2013,7 +2111,12 @@ const SENSITIVITY_COVARIANCE = JSON.stringify({
 
 test('models.factor.risk.decomposeFactors reads the canonical wire and returns the Rust result', () => {
   const variance = assertStructured(
-    models.factor.risk.decomposeFactors(JSON.stringify(SENSITIVITY_WIRE), SENSITIVITY_COVARIANCE),
+    models.factor.risk.decomposeFactors(
+      JSON.stringify(SENSITIVITY_WIRE),
+      SENSITIVITY_COVARIANCE,
+      'variance',
+      DUAL_BASIS
+    ),
     'decomposeFactors result'
   );
   // exposures e = [4, 1]; e' S e = 16*0.04 + 2*4*0.01 + 0.09 = 0.81
@@ -2031,19 +2134,30 @@ test('models.factor.risk.decomposeFactors reads the canonical wire and returns t
     const decomposition = models.factor.risk.decomposeFactors(
       SENSITIVITY_WIRE,
       SENSITIVITY_COVARIANCE,
-      measure
+      measure,
+      DUAL_BASIS
     );
     assert.deepEqual(decomposition.measure, expected);
   }
 
   // A unit variant is its bare wire label, as the declared type says.
   assert.equal(
-    models.factor.risk.decomposeFactors(SENSITIVITY_WIRE, SENSITIVITY_COVARIANCE, 'volatility')
-      .measure,
+    models.factor.risk.decomposeFactors(
+      SENSITIVITY_WIRE,
+      SENSITIVITY_COVARIANCE,
+      'volatility',
+      DUAL_BASIS
+    ).measure,
     'volatility'
   );
   assert.throws(
-    () => models.factor.risk.decomposeFactors(SENSITIVITY_WIRE, SENSITIVITY_COVARIANCE, 'nope'),
+    () =>
+      models.factor.risk.decomposeFactors(
+        SENSITIVITY_WIRE,
+        SENSITIVITY_COVARIANCE,
+        'nope',
+        DUAL_BASIS
+      ),
     (error) => error.kind === 'validation' && /riskMeasure: unknown variant/.test(error.message)
   );
 });
@@ -2059,7 +2173,13 @@ test('models.factor.risk.decomposeFactors rejects malformed sensitivity wire wit
     [{ ...SENSITIVITY_WIRE, data: [1.0, 2.0, 3.0, -1.0] }, /invalid type/],
   ]) {
     assert.throws(
-      () => models.factor.risk.decomposeFactors(JSON.stringify(wire), SENSITIVITY_COVARIANCE),
+      () =>
+        models.factor.risk.decomposeFactors(
+          JSON.stringify(wire),
+          SENSITIVITY_COVARIANCE,
+          'variance',
+          DUAL_BASIS
+        ),
       isValidation(pattern)
     );
   }
@@ -2073,6 +2193,7 @@ test('portfolio sensitivity outputs report in the portfolio base currency', () =
   const result = portfolio.computeFactorSensitivities(book, [], market, '2024-01-15');
   assert.equal(result.base_currency, 'EUR');
   assert.deepEqual(result.position_ids, []);
+  assert.deepEqual(result.sensitivity_units, []);
   assert.deepEqual(result.data, []);
   assert.deepEqual(portfolio.computePnlProfiles(book, '[]', market, '2024-01-15'), []);
   const creditHierarchy = [
@@ -2085,6 +2206,11 @@ test('portfolio sensitivity outputs report in the portfolio base currency', () =
   for (const call of [portfolio.computeFactorSensitivities, portfolio.computePnlProfiles]) {
     assert.throws(
       () => call(book, creditHierarchy, market, '2024-01-15'),
+      (error) => error.kind === 'validation' && /credit::generic/.test(error.message)
+    );
+    const assignment = [{ ...creditHierarchy[0], market_mapping: 'assignment_credit' }];
+    assert.throws(
+      () => call(book, assignment, market, '2024-01-15', { credit_bp: 1 }),
       (error) => error.kind === 'validation' && /credit::generic/.test(error.message)
     );
   }
@@ -2620,5 +2746,157 @@ test('portfolio.aggregateByBook rolls child books into their parents', () => {
     }
   } finally {
     for (const handle of [book, market, ois, sofr]) handle.free();
+  }
+});
+
+test('factor coordinates, signed hedge and fractional tail identity survive the facade', () => {
+  // FACTOR-005. q = (1.2, 0.6), so signed variance components are 2.4 and -0.6.
+  const risk = models.factor.risk;
+  const matrix = {
+    base_currency: 'USD',
+    position_ids: ['hedged'],
+    factor_ids: ['F1', 'F2'],
+    data: [[2, -1]],
+  };
+  const covariance = models.factor.factorCovarianceMatrix(
+    ['F1', 'F2'],
+    [
+      [1, 0.8],
+      [0.8, 1],
+    ]
+  );
+  const result = risk.decomposeFactors(matrix, covariance, 'variance', DUAL_BASIS);
+  assert.deepEqual(result.basis, DUAL_BASIS);
+  assert.ok(Math.abs(result.systematic_variance - 1.8) < 1e-14);
+  assert.ok(Math.abs(result.factor_contributions[0].variance_contribution - 2.4) < 1e-14);
+  assert.ok(Math.abs(result.factor_contributions[1].variance_contribution + 0.6) < 1e-14);
+  assert.ok(Math.abs(result.factor_contributions[1].variance_derivative - 1.2) < 1e-14);
+  for (const invalid of [
+    { reporting_currency: 'EUR' },
+    { covariance_units: ['equity_pct', 'rates_bp'] },
+    { horizon_years: -1 },
+    { horizon_years: 0 },
+  ]) {
+    assert.throws(() =>
+      risk.decomposeFactors(matrix, covariance, 'variance', { ...DUAL_BASIS, ...invalid })
+    );
+  }
+  const source = risk.positionRiskSourceHistorical(
+    [[-120, -80, -40, -40, 1, 2, 3, 4]],
+    ['d', 'c', 'z', 'a', 'e', 'f', 'g', 'h']
+  );
+  const report = risk.positionRiskReport(
+    risk.positionRiskRequest(['A'], source, 0.6875, 0.25, 'EUR')
+  );
+  assert.equal(report.horizon_years, 0.25);
+  assert.equal(report.units, 'EUR');
+  assert.equal(report.decomposition.raw_portfolio_es, -88);
+  assert.equal(report.stress.confidence, 0.6875);
+  assert.equal(report.stress.n_scenarios, 8);
+  assert.equal(report.stress.portfolio_tail_mean, -88);
+  assert.deepEqual(
+    report.stress.tail_scenarios.map((s) => s.scenario_id),
+    ['d', 'c', 'a', 'z']
+  );
+  assert.deepEqual(
+    report.stress.tail_scenarios.map((s) => s.weight),
+    [1, 1, 0.25, 0.25]
+  );
+  const gain = risk.buildStressAttribution(['A'], [[1, 2, 3, 4, 5, 6, 7, 8]], 0.75);
+  assert.equal(gain.portfolio_tail_mean, 1.5);
+  assert.equal(gain.position_contributions[0].tail_loss_share, null);
+  const zero = risk.evaluateRiskBudget(['A', 'B'], [0, 0], [1, 0], 0, 0.5);
+  assert.ok(Number.isNaN(zero.positions[1].utilization));
+  assert.equal(zero.positions[1].breach, false);
+});
+
+test('factor definitions require compatible market coordinates', () => {
+  const { factorDefinition } = models.factor;
+  const mapping = { vol_shift: { vol_surface_ids: ['SPX'] } };
+  assert.deepEqual(factorDefinition('implied', 'volatility', mapping).market_mapping, mapping);
+  assert.equal(
+    factorDefinition('spread', 'credit', 'assignment_credit').market_mapping,
+    'assignment_credit'
+  );
+  for (const invalid of [
+    mapping,
+    'assignment_credit',
+    { curve_parallel: { curve_ids: ['USD-OIS'], units: 'percent' } },
+  ]) {
+    assert.throws(
+      () => factorDefinition('usd_rates', 'rates', invalid),
+      (error) => error.kind === 'validation'
+    );
+  }
+});
+
+test('signed budget allocation binds by ID, enforces closure and distinguishes unused zero budgets', () => {
+  const risk = models.factor.risk;
+  const result = risk.evaluateRiskBudgetFromDecomposition(
+    parametric().decomposition,
+    { B: 0.75, A: 0.25 },
+    1.1
+  );
+  assert.deepEqual(
+    result.positions.map((row) => row.target_var_share),
+    [0.25, 0.75]
+  );
+  assert.throws(() =>
+    risk.evaluateRiskBudgetFromDecomposition(parametric().decomposition, { A: 0.25, C: 0.75 }, 1.1)
+  );
+  assert.throws(() => risk.evaluateRiskBudget(VAR_IDS, [-1, -0.4], [0.5, 0.5], -1.6, 1.1));
+  const idle = risk.evaluateRiskBudget(VAR_IDS, [0, -10], [0, 1], -10, 1.1).positions[0];
+  assert.ok(Number.isNaN(idle.utilization));
+  assert.equal(idle.breach, false);
+});
+
+test('factor model configuration accepts its bare policy and measure labels', () => {
+  const { factorDefinition, factorModelConfig, factorCovarianceMatrix } = models.factor;
+  const factor = factorDefinition('rates', 'rates', {
+    curve_parallel: { curve_ids: ['USD-OIS'], units: 'rate_bp' },
+  });
+  const covariance = factorCovarianceMatrix(['rates'], [[1]]);
+  const matching = {
+    mapping_table: [{ dependency_filter: {}, attribute_filter: {}, factor_id: 'rates' }],
+  };
+  for (const policy of ['strict', 'warn']) {
+    const config = factorModelConfig(
+      [factor],
+      covariance,
+      matching,
+      'variance',
+      0.25,
+      { rates_bp: 1 },
+      policy
+    );
+    assert.equal(config.unmatched_policy, policy);
+    assert.equal(config.horizon_years, 0.25);
+    assert.equal(config.risk_measure, 'variance');
+  }
+});
+
+test('volatility preserves raw variance outside the binary64 exponent range', () => {
+  const covariance = models.factor.factorCovarianceMatrix(['F'], [[1]]);
+  // Exact powers 2^(-600), 2^600 with unit variance imply variances 2^(-1200), 2^1200.
+  for (const [delta, exponent] of [
+    [2.409919865102884e-181, -1199],
+    [4.149515568880993e180, 1201],
+  ]) {
+    const result = models.factor.risk.decomposeFactors(
+      { base_currency: 'USD', position_ids: ['A'], factor_ids: ['F'], data: [[delta]] },
+      covariance,
+      'volatility',
+      RATE_BASIS
+    );
+    assert.equal(result.total_risk, delta);
+    assert.deepEqual(result.systematic_variance, { significand: 0.5, exponent });
+    assert.deepEqual(result.factor_contributions[0].variance_contribution, {
+      significand: 0.5,
+      exponent,
+    });
+    assert.deepEqual(result.position_factor_contributions[0].variance_contribution, {
+      significand: 0.5,
+      exponent,
+    });
   }
 });

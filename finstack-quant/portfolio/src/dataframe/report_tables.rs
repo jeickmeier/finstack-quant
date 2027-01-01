@@ -1785,9 +1785,10 @@ impl FactorAssignmentReport {
     ///
     /// # Errors
     ///
-    /// Returns an error if a dependency cannot be encoded as JSON or column
-    /// validation fails.
+    /// Returns an error if the assignments or their evidence are inconsistent,
+    /// dependency JSON encoding fails or a column is invalid.
     pub fn to_table(&self) -> Result<TableEnvelope> {
+        self.validate()?;
         let mut position_ids = Vec::new();
         let mut factor_ids = Vec::new();
         let mut betas = Vec::new();
@@ -1818,9 +1819,10 @@ impl FactorAssignmentReport {
     ///
     /// # Errors
     ///
-    /// Returns an error if a dependency cannot be encoded as JSON or column
-    /// validation fails.
+    /// Returns an error if the assignments or their evidence are inconsistent,
+    /// dependency JSON encoding fails or a column is invalid.
     pub fn to_unmatched_table(&self) -> Result<TableEnvelope> {
+        self.validate()?;
         let position_ids = self
             .unmatched
             .iter()
@@ -1849,8 +1851,9 @@ impl CreditVolReport {
     ///
     /// # Errors
     ///
-    /// Returns an error if column validation fails.
+    /// Returns an error if contributions fail reconciliation or a column is invalid.
     pub fn to_level_table(&self) -> Result<TableEnvelope> {
+        self.validate()?;
         TableEnvelope::new(
             vec![
                 TableColumn::new(
@@ -1875,8 +1878,9 @@ impl CreditVolReport {
     ///
     /// # Errors
     ///
-    /// Returns an error if column validation fails.
+    /// Returns an error if contributions fail reconciliation or a column is invalid.
     pub fn to_position_table(&self) -> Result<TableEnvelope> {
+        self.validate()?;
         let rows: &[PositionVolContribution] = self.by_position.as_deref().unwrap_or_default();
         TableEnvelope::new(
             vec![

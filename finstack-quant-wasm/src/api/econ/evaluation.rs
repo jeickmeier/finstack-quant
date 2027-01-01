@@ -1,17 +1,9 @@
 //! Point-in-time data, forecasting kernels and evaluation adapters.
 
 use super::input::{integers, matrix, nullable_numbers, specification};
-use crate::utils::{to_js_err, to_js_value};
+use crate::utils::{keyed_result, to_js_err, to_js_value};
 use finstack_quant_econ as econ;
 use wasm_bindgen::prelude::*;
-
-// The default JS object serializer assigns through inherited setters, which
-// drops "__proto__" in issuer and event dictionaries. JSON.parse defines
-// own data properties for every key, including on nested result objects.
-pub(super) fn keyed_result(value: &impl serde::Serialize) -> Result<JsValue, JsValue> {
-    let json = serde_json::to_string(value).map_err(to_js_err)?;
-    js_sys::JSON::parse(&json)
-}
 
 /// Select the latest available revision per entity and period and compute exact-period changes.
 /// @param spec - Supply distinct column names, matching units, unique peer IDs and complete releases with unique IDs. Use signed days since 1970-01-01 for period ends, publication days, inclusive period-end limit `data_cutoff` and inclusive publication cutoff `as_of`. Hold period end fixed and increase revision with publication day per entity and integer period. Use null for missing cells. Lag and lead are positive period counts. Leads can postdate their row, so freeze a separate vintage per historical decision.

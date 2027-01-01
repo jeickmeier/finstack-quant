@@ -341,18 +341,20 @@ impl ScaledSum {
 
 /// Compensated dot product between a binary64 slice and a [`ScaledFloat`] slice.
 ///
-/// The rounding error of every product enters the sum, so the result is as
-/// accurate as one computed in twice the working precision and then rounded.
+/// Each product includes its rounding error. Severe cancellation triggers
+/// exact dyadic reduction of the original pairs before final rounding.
 ///
 /// # Arguments
 ///
 /// * `lhs` - Left slice in binary64 units (must match `rhs` length).
-/// * `rhs` - Right slice in [`ScaledFloat`] units.
+/// * `rhs` - Right slice in [`ScaledFloat`] units. Exact cancellation recovery
+///   requires nonzero exponents in the inclusive range −4096 to 4096.
 ///
 /// # Errors
 ///
-/// Returns [`Error::Validation`] on mismatched slice lengths or nonfinite `lhs` values,
-/// and [`Error::Internal`] if scaled summation fails.
+/// Returns [`Error::Input`] on mismatched lengths or nonfinite `lhs` values.
+/// Invalid scaled terms or unsupported exact-reduction exponents cause
+/// [`Error::Validation`]. Summation failures yield [`Error::Internal`].
 pub fn scaled_float_dot(lhs: &[f64], rhs: &[ScaledFloat]) -> Result<ScaledFloat> {
     if lhs.len() != rhs.len() {
         return Err(InputError::DimensionMismatch.into());
@@ -365,11 +367,27 @@ pub fn scaled_float_dot(lhs: &[f64], rhs: &[ScaledFloat]) -> Result<ScaledFloat>
             .into());
         }
     }
-    scaled_float_sum(
+    // Positive magnitudes only set the threshold for exact refinement.
+    // Keep their exponent separate even if the gross scale exceeds f64.
+    let mut gross = ScaledFloat::new(0.);
+    let sum = scaled_float_sum(
         lhs.iter()
             .zip(rhs)
-            .flat_map(|(&a, &b)| ScaledFloat::new(a).mul_exact(b)),
-    )
+            .flat_map(|(&a, &b)| ScaledFloat::new(a).mul_exact(b))
+            .inspect(|part| gross = gross.add_scaled(part.abs())),
+    )?;
+    if gross.is_zero()
+        || sum.abs().at_exponent(gross.exponent()) > f64::EPSILON.sqrt() * gross.significand()
+    {
+        return Ok(sum);
+    }
+    // More than one scale of cancellation can also erase the correction
+    // term. Bound all shifts before allocating exact product units.
+    for &value in rhs {
+        value.validate_exact()?;
+    }
+    let exact = super::stats::exact::exact_scaled_dot(lhs, rhs);
+    super::stats::exact::rational_to_scaled_float(&exact)
 }
 
 /// Align vectors to a common binary exponent while keeping every nonzero entry.
@@ -461,6 +479,26 @@ mod tests {
         let rhs = [x, 1.0, 2f64.powi(-29)].map(ScaledFloat::new);
         let dot = scaled_float_dot(&[x, -1.0, -1.0], &rhs).unwrap();
         assert_eq!(dot.to_f64().unwrap(), 2f64.powi(-60));
+    }
+
+    #[test]
+    fn scaled_dot_preserves_a_residual_between_two_offsetting_pairs() -> Result<()> {
+        // Outer terms ±2^61 and inner terms ±2 leave exactly 2^-59.
+        // A single compensation term rounds away the intervening residual.
+        let rhs = [
+            2.305843009213694e18,
+            2.,
+            1.734723475976807e-18,
+            -2.,
+            -2.305843009213694e18,
+        ]
+        .map(ScaledFloat::new);
+        let dot = scaled_float_dot(&[1.; 5], &rhs)?;
+        assert_eq!(dot.checked_value()?, 1.734723475976807e-18);
+        // Excessive shifts must fail before exact allocation.
+        let large = ScaledFloat::normalize(0.5, 4097);
+        assert!(scaled_float_dot(&[1., -1.], &[large, large]).is_err());
+        Ok(())
     }
 
     #[test]

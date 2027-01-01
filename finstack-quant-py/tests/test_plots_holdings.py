@@ -205,10 +205,18 @@ def test_budget_missing_utilization_is_distinct_from_a_zero_target() -> None:
     budget = evaluate_risk_budget(["A", "B"], [-8, -2], [0.5, 0.5], -10, 1.1)
     wire = json.loads(budget.to_json())
     wire["positions"][0]["utilization"] = "nan"
-    restored = RiskBudgetResult.from_json(json.dumps(wire))
+    # FACTOR-010. Use of a nonzero target is defined and cannot be replaced by NaN.
+    with pytest.raises(ValueError, match=r"utilization|budget"):
+        RiskBudgetResult.from_json(json.dumps(wire))
+    ax = budget.plot(ax=Figure().subplots())
+    assert ax.get_yticklabels()[0].get_text() == "A (breach)"
+    assert [bar.get_width() for bar in ax.patches] == [1.6, 0.4]
+
+    undefined = evaluate_risk_budget(["A", "B"], [0, -10], [0, 1], -10, 1.1)
+    restored = RiskBudgetResult.from_json(undefined.to_json())
     ax = restored.plot(ax=Figure().subplots())
-    assert ax.get_yticklabels()[0].get_text() == "A (N/A) (breach)"
-    assert [bar.get_width() for bar in ax.patches] == [budget.positions[1].utilization]
+    assert ax.get_yticklabels()[0].get_text() == "A (N/A)"
+    assert [bar.get_width() for bar in ax.patches] == [1.0]
 
 
 def test_factor_heatmap_and_tail_decomposition_keep_order_and_signs() -> None:
@@ -216,7 +224,17 @@ def test_factor_heatmap_and_tail_decomposition_keep_order_and_signs() -> None:
         '{"base_currency":"CAD","position_ids":["P","Q"],"factor_ids":["X","Y"],"data":[[1.0,2.0],[3.0,-1.0]]}'
     )
     covariance = FactorCovarianceMatrix(["X", "Y"], [[0.04, 0.01], [0.01, 0.09]])
-    risk = decompose_factors(matrix, covariance, {"var": {"confidence": 0.95}})
+    risk = decompose_factors(
+        matrix,
+        covariance,
+        {"var": {"confidence": 0.95}},
+        {
+            "reporting_currency": "CAD",
+            "horizon_years": 1.0,
+            "sensitivity_units": ["rates_bp", "equity_pct"],
+            "covariance_units": ["rates_bp", "equity_pct"],
+        },
+    )
     matrix_ax, factors = Figure().subplots(1, 2)
     matrix.plot(ax=matrix_ax)
     np.testing.assert_array_equal(matrix_ax.images[0].get_array(), [[1, 2], [3, -1]])
@@ -225,6 +243,8 @@ def test_factor_heatmap_and_tail_decomposition_keep_order_and_signs() -> None:
     assert [text.get_text() for text in matrix_ax.texts] == ["1.00", "2.00", "3.00", "-1.00"]
     risk.plot(unit="CAD", ax=factors)
     expected = {row.factor_id: row.absolute_risk for row in risk.factor_contributions}
+    # Exposures (4, 1), covariance product (.17, .13), sigma .9, normal quantile -1.6448536269514722.
+    assert expected == pytest.approx({"X": -1.24277829591889, "Y": -0.2375899683374349}, abs=1e-12)
     assert [bar.get_width() for bar in factors.patches] == [expected[t.get_text()] for t in factors.get_yticklabels()]
     assert "95.00%" in factors.get_title()
     assert all(bar.get_width() < 0 for bar in factors.patches)
@@ -233,7 +253,7 @@ def test_factor_heatmap_and_tail_decomposition_keep_order_and_signs() -> None:
 def test_full_repricing_profile_plots_market_moves_by_position() -> None:
     profile = portfolio.FactorPnlProfile.from_json(
         '{"base_currency":"CAD","factor_id":"F","position_ids":["A","B"],"shifts":[-2,0,2],'
-        '"bump_size":5.0,"bump_units":"percent","position_pnls":[[-1,2],[0,0],[1,-2]]}'
+        '"bump_size":5.0,"bump_units":"percent","coordinate":"equity_pct","position_pnls":[[-1,2],[0,0],[1,-2]]}'
     )
     ax = profile.plot(ax=Figure().subplots())
     assert "CAD" in ax.get_ylabel()

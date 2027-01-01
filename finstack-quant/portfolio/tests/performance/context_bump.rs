@@ -39,11 +39,11 @@ fn factor(target: &str) -> FactorDefinition {
 
 fn bump_config() -> BumpSizeConfig {
     BumpSizeConfig {
-        rates_bp: 1.0,
-        credit_bp: 1.0,
-        equity_pct: 1.0,
-        fx_pct: 1.0,
-        vol_points: 1.0,
+        rates_bp: Some(1.0),
+        credit_bp: Some(1.0),
+        equity_pct: Some(1.0),
+        fx_pct: Some(1.0),
+        vol_points: Some(1.0),
         overrides: Default::default(),
     }
 }

@@ -138,6 +138,21 @@ pub(super) fn issuer_bucket_weight_series(
     Ok(out)
 }
 
+/// Difference a dense basis-point series once, preserving the original order.
+pub(super) fn changes_in_place(levels: &mut Vec<f64>) -> Result<()> {
+    for t in 1..levels.len() {
+        let change = levels[t] - levels[t - 1];
+        if !change.is_finite() {
+            return Err(Error::Validation(format!(
+                "nonfinite credit change at panel index {t}"
+            )));
+        }
+        levels[t - 1] = change;
+    }
+    levels.pop();
+    Ok(())
+}
+
 /// Convert decimal observations before differencing so adjacent basis-point
 /// roundings and beginning-of-period weights agree with the retained source.
 pub(super) fn build_working_panel(
@@ -145,16 +160,13 @@ pub(super) fn build_working_panel(
     spreads: &BTreeMap<IssuerId, Vec<Option<f64>>>,
     generic: &[f64],
 ) -> Result<WorkingPanel> {
-    let series = |mut levels: Vec<f64>| {
+    let series = |mut levels: Vec<f64>| -> Result<Vec<f64>> {
         if matches!(space, PanelSpace::Returns) {
-            for t in 1..levels.len() {
-                levels[t - 1] = levels[t] - levels[t - 1];
-            }
-            levels.pop();
+            changes_in_place(&mut levels)?;
         }
-        levels
+        Ok(levels)
     };
-    let generic = series(generic.iter().copied().map(decimal_to_bp).collect());
+    let generic = series(generic.iter().copied().map(decimal_to_bp).collect())?;
     let mut issuers = BTreeMap::new();
     for (issuer, observations) in spreads {
         let levels = observations
@@ -162,7 +174,7 @@ pub(super) fn build_working_panel(
             .map(|x| x.map(decimal_to_bp))
             .collect::<Option<Vec<_>>>()
             .ok_or_else(|| Error::Validation(format!("missing credit history for {issuer}")))?;
-        issuers.insert(issuer.clone(), series(levels));
+        issuers.insert(issuer.clone(), series(levels)?);
     }
     Ok(WorkingPanel { generic, issuers })
 }

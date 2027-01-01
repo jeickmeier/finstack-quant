@@ -45,7 +45,7 @@ pub(crate) fn credit_hierarchical_config(n_issuers: usize) -> CreditHierarchical
                 adder_vol_source: AdderVolSource::CallerSupplied,
                 fit_quality: None,
                 level_fit_quality: vec![None; 3],
-                spread_duration: 5.0,
+                spread_duration: Some(5.0),
             }
         })
         .collect();
@@ -69,4 +69,35 @@ pub(crate) fn credit_dependency(id: &str) -> MarketDependency {
 /// Attributes carrying `credit::issuer_id` for a known calibrated issuer.
 pub(crate) fn known_issuer_attrs(idx: usize) -> Attributes {
     Attributes::default().with_meta(ISSUER_ID_META_KEY, issuer_id(idx).as_str())
+}
+
+/// Declared rating, region and sector factor axis for the shared credit book.
+pub(crate) fn credit_factor_ids() -> Vec<FactorId> {
+    [
+        "credit::generic",
+        "credit::level0::Rating::IG",
+        "credit::level0::Rating::HY",
+        "credit::level0::Rating::EM",
+        "credit::level1::Rating.Region::IG.NA",
+        "credit::level1::Rating.Region::HY.NA",
+        "credit::level1::Rating.Region::EM.NA",
+        "credit::level1::Rating.Region::IG.EU",
+        "credit::level1::Rating.Region::HY.EU",
+        "credit::level1::Rating.Region::EM.EU",
+        "credit::level2::Rating.Region.Sector::IG.NA.FIN",
+        "credit::level2::Rating.Region.Sector::HY.NA.FIN",
+        "credit::level2::Rating.Region.Sector::EM.NA.FIN",
+        "credit::level2::Rating.Region.Sector::IG.EU.FIN",
+        "credit::level2::Rating.Region.Sector::HY.EU.FIN",
+        "credit::level2::Rating.Region.Sector::EM.EU.FIN",
+        "credit::level2::Rating.Region.Sector::IG.NA.UTIL",
+        "credit::level2::Rating.Region.Sector::HY.NA.UTIL",
+        "credit::level2::Rating.Region.Sector::EM.NA.UTIL",
+        "credit::level2::Rating.Region.Sector::IG.EU.UTIL",
+        "credit::level2::Rating.Region.Sector::HY.EU.UTIL",
+        "credit::level2::Rating.Region.Sector::EM.EU.UTIL",
+    ]
+    .into_iter()
+    .map(FactorId::new)
+    .collect()
 }

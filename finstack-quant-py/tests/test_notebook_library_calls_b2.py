@@ -89,7 +89,13 @@ def test_historical_source_labels_the_stress_tail_scenarios() -> None:
         ],
         market,
     )
-    request = PositionRiskRequest(["acme"], historical_risk_source(batch, ["acme"]), confidence=0.8)
+    request = PositionRiskRequest(
+        ["acme"],
+        historical_risk_source(batch, ["acme"]),
+        horizon_years=0.003968253968253968,
+        units="USD",
+        confidence=0.8,
+    )
     stress = position_risk_report(request).stress
     # The two worst days of ten: -20% on the 3rd (-200) and -10% on the 1st (-100).
     table = stress.to_scenario_table().to_pandas()

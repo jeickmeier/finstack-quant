@@ -34,7 +34,7 @@ test('the saved decomposition preserves the exact cross-host wire contract', () 
 
 test('targets must cover every position', () => {
   assert.throws(
-    () => risk.evaluateRiskBudgetFromDecomposition(PINNED.decomposition, [1], 1.2),
+    () => risk.evaluateRiskBudgetFromDecomposition(PINNED.decomposition, { A: 1 }, 1.2),
     /target_var_share length/
   );
 });

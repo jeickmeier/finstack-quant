@@ -10,50 +10,43 @@ use finstack_quant_calibration::recalibration::CachedRecalibrationProvider;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::math::summation::NeumaierAccumulator;
+use finstack_quant_core::math::scaled::{ScaledFloat, scaled_float_sum};
 use finstack_quant_core::types::CurveId;
 use finstack_quant_factor::ISSUER_ID_META_KEY;
 use finstack_quant_factor::SensitivityMatrix;
 use finstack_quant_factor::risk::{
-    PositionResidualContribution, ResidualContributionSource, RiskDecomposition, UnmodelledReason,
-    UnmodelledRisk, apply_residual_contributions, decompose_factors,
+    ResidualAllocation, ResidualContributionSource, ResidualOverlay, ResidualSource,
+    RiskDecomposition, UnmodelledReason, UnmodelledRisk, apply_residual_contributions,
+    decompose_factors,
 };
 use finstack_quant_factor::{
-    BumpSizeConfig, FactorCovarianceMatrix, FactorDefinition, FactorId, FactorMatchError,
+    FactorBasis, FactorCovarianceMatrix, FactorDefinition, FactorId, FactorMatchError,
     FactorModelConfig, MarketDependency, MatchingConfig, RiskMeasure, UnmatchedPolicy,
 };
 use finstack_quant_valuations::instruments::Instrument;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
-const SHARED_CURVE_BETA_TOL: f64 = 1e-12;
-
-fn betas_conflict(existing: f64, candidate: f64) -> bool {
-    let scale = existing.abs().max(candidate.abs()).max(1.0);
-    (existing - candidate).abs() > SHARED_CURVE_BETA_TOL * scale
-}
-
-fn record_curve_beta<K: Ord>(
-    curve_betas: &mut BTreeMap<K, f64>,
-    key: K,
-    curve_id: &CurveId,
-    factor_id: &FactorId,
-    beta: f64,
+// The matcher omits zero hierarchy levels. Compare complete sparse vectors,
+// including implicit zeros, before a shared curve is repriced for any holding.
+fn record_curve_loadings(
+    curves: &mut BTreeMap<CurveId, BTreeMap<FactorId, f64>>,
+    curve_id: CurveId,
+    loadings: BTreeMap<FactorId, f64>,
 ) -> Result<()> {
-    if !beta.is_finite() {
-        return Err(Error::invalid_input(format!(
-            "Non-finite credit beta ({beta}) for curve '{curve_id}' on factor '{factor_id}'"
-        )));
-    }
-    if let Some(&existing) = curve_betas.get(&key) {
-        if betas_conflict(existing, beta) {
-            return Err(Error::invalid_input(format!(
-                "Conflicting credit betas for shared hazard curve '{curve_id}' on factor \
-                 '{factor_id}': {existing} vs {beta}"
-            )));
+    if let Some(existing) = curves.get(&curve_id) {
+        for id in existing.keys().chain(loadings.keys()) {
+            let previous = existing.get(id).copied().unwrap_or_default();
+            let current = loadings.get(id).copied().unwrap_or_default();
+            // Authored loadings are exact. Both signs of zero are equivalent.
+            if previous.partial_cmp(&current) != Some(std::cmp::Ordering::Equal) {
+                return Err(Error::invalid_input(format!(
+                    "Conflicting credit betas for shared hazard curve '{curve_id}' on factor '{id}': {previous} vs {current}"
+                )));
+            }
         }
     } else {
-        curve_betas.insert(key, beta);
+        curves.insert(curve_id, loadings);
     }
     Ok(())
 }
@@ -88,7 +81,8 @@ pub struct FactorModel {
     pub(super) sensitivity_engine: DeltaBasedEngine,
     pub(crate) risk_measure: RiskMeasure,
     pub(super) unmatched_policy: UnmatchedPolicy,
-    pub(super) bump_config: BumpSizeConfig,
+    pub(super) credit_bump_bp: Option<f64>,
+    pub(super) horizon_years: f64,
 }
 
 impl FactorModel {
@@ -117,9 +111,26 @@ impl FactorModel {
     pub fn from_config(config: FactorModelConfig) -> Result<Self> {
         config.validate()?;
 
-        let matcher = config.matching.build_matcher();
-        let bump_config = config.bump_config.clone().unwrap_or_default();
-        let sensitivity_engine = DeltaBasedEngine::new(bump_config.clone());
+        let matcher = config
+            .matching
+            .build_matcher(config.covariance.factor_ids())?;
+        let mut bump_config = config.bump_config.unwrap_or_default();
+        bump_config.validate(&config.factors)?;
+        // Every assigned factor and the residual share a single pre-beta
+        // spread secant. Overrides on assignment factors must agree.
+        let mut credit_bump_bp = None;
+        for factor in config.factors.iter().filter(|f| f.is_assignment_driven()) {
+            let (size, _) = factor_bump(&bump_config, factor)?;
+            if credit_bump_bp.is_some_and(|previous: f64| previous.to_bits() != size.to_bits()) {
+                return Err(Error::invalid_input(
+                    "assignment-driven credit factors require the same quote bump in bp",
+                ));
+            }
+            credit_bump_bp = Some(size);
+            // The standalone engine receives only market-mapped columns.
+            bump_config.overrides.remove(&factor.id);
+        }
+        let sensitivity_engine = DeltaBasedEngine::new(bump_config);
         Ok(FactorModel {
             credit_idiosyncratic_variance: credit_idiosyncratic_variance(&config.matching)?,
             has_credit_hierarchy: !config.matching.credit_configs().is_empty(),
@@ -129,7 +140,8 @@ impl FactorModel {
             sensitivity_engine,
             risk_measure: config.risk_measure,
             unmatched_policy: config.unmatched_policy.unwrap_or_default(),
-            bump_config,
+            credit_bump_bp,
+            horizon_years: config.horizon_years,
         })
     }
 
@@ -216,10 +228,7 @@ impl FactorModel {
             unmatched.extend(position_unmatched);
         }
 
-        Ok(FactorAssignmentReport {
-            assignments,
-            unmatched,
-        })
+        FactorAssignmentReport::checked(assignments, unmatched)
     }
 
     /// Compute the weighted position-factor sensitivity matrix for `portfolio`.
@@ -273,8 +282,47 @@ impl FactorModel {
     ) -> Result<(SensitivityMatrix, Vec<UnmodelledRisk>)> {
         let assignment_report =
             self.assign_factors_with_dependencies(portfolio.positions(), position_deps)?;
-        // Under Warn, unmatched dependencies are dropped from every factor
-        // column (Strict failed in `assign_factors`); report them.
+        // Standalone market mappings resolve their own exposure. A credit
+        // assignment is the sole source of its issuer loading, so an
+        // unmatched issuer precludes any numerical report in this scope.
+        if self.credit_bump_bp.is_some() {
+            let mut curves = BTreeMap::new();
+            for (assignment, dependencies) in
+                assignment_report.assignments.iter().zip(position_deps)
+            {
+                for dependency in dependencies {
+                    let Some(curve) = credit_curve_id(dependency) else {
+                        continue;
+                    };
+                    let loadings: BTreeMap<_, _> = assignment
+                        .mappings
+                        .iter()
+                        .filter(|(dep, id, _)| {
+                            dep == dependency
+                                && self
+                                    .factors
+                                    .iter()
+                                    .any(|factor| &factor.id == id && factor.is_assignment_driven())
+                        })
+                        .map(|(_, id, beta)| (id.clone(), *beta))
+                        .collect();
+                    let authorized = assignment.evidence.iter().any(|(dep, evidence)| {
+                        dep == dependency
+                            && matches!(
+                                evidence.selection,
+                                finstack_quant_factor::MatchSelection::Credit { .. }
+                            )
+                    });
+                    if !authorized || loadings.is_empty() {
+                        return Err(Error::invalid_input(format!(
+                            "No authorized credit loading for position '{}' on {dependency:?}",
+                            assignment.position_id
+                        )));
+                    }
+                    record_curve_loadings(&mut curves, curve, loadings)?;
+                }
+            }
+        }
         let mut unmodelled: Vec<UnmodelledRisk> = assignment_report
             .unmatched
             .iter()
@@ -285,6 +333,30 @@ impl FactorModel {
                 },
             })
             .collect();
+        // A proxy supplies systematic betas only. Carry that limitation
+        // even when the caller expressly requests systematic risk alone.
+        for assignment in &assignment_report.assignments {
+            if let Some(issuer) =
+                assignment
+                    .evidence
+                    .iter()
+                    .find_map(|(_, evidence)| match &evidence.selection {
+                        finstack_quant_factor::MatchSelection::Credit {
+                            issuer_id,
+                            proxy_source: Some(_),
+                            ..
+                        } => Some(issuer_id),
+                        _ => None,
+                    })
+            {
+                unmodelled.push(UnmodelledRisk {
+                    position_id: assignment.position_id.as_str().to_owned(),
+                    reason: UnmodelledReason::UncalibratedIssuer {
+                        issuer_id: Some(issuer.clone()),
+                    },
+                });
+            }
+        }
         // Same rows as `sensitivity::compute_factor_sensitivities`; market-mapped
         // factors run through `DeltaBasedEngine`, while assignment-driven credit
         // hierarchy factors are overlaid onto the restored declared factor axis.
@@ -305,9 +377,7 @@ impl FactorModel {
             let mut mapped_indices = Vec::new();
             let mut mapped_factors = Vec::new();
             for (idx, factor) in self.factors.iter().enumerate() {
-                if factor.is_assignment_driven() {
-                    factor_bump(&self.bump_config, factor)?;
-                } else {
+                if !factor.is_assignment_driven() {
                     mapped_indices.push(idx);
                     mapped_factors.push(factor.clone());
                 }
@@ -325,22 +395,29 @@ impl FactorModel {
                 .iter()
                 .map(|factor| factor.id.clone())
                 .collect();
-            let mut full = SensitivityMatrix::zeros(position_ids, factor_ids);
+            let mut full = SensitivityMatrix::zeros(position_ids, factor_ids)?
+                .with_base_currency(portfolio.base_currency)?
+                .with_sensitivity_units(
+                    self.factors
+                        .iter()
+                        .map(FactorDefinition::coordinate)
+                        .collect(),
+                )?;
             for (mapped_col, &orig_col) in mapped_indices.iter().enumerate() {
                 for position_idx in 0..rows.len() {
                     let value = mapped.delta(position_idx, mapped_col)?;
-                    full.set_delta(position_idx, orig_col, value);
+                    full.set_delta(position_idx, orig_col, value)?;
                 }
             }
             full
         };
-        unmodelled.extend(self.overlay_assignment_driven_credit_sensitivities(
+        self.overlay_assignment_driven_credit_sensitivities(
             portfolio,
             as_of,
             &assignment_report,
             &mut sensitivities,
             credit_exposures,
-        )?);
+        )?;
         Ok((sensitivities, unmodelled))
     }
 
@@ -351,15 +428,14 @@ impl FactorModel {
         assignment_report: &FactorAssignmentReport,
         sensitivities: &mut SensitivityMatrix,
         credit_exposures: &mut CreditExposureMatrix,
-    ) -> Result<Vec<UnmodelledRisk>> {
-        let mut dropped = Vec::new();
-        let mut curve_betas: BTreeMap<(CurveId, usize), f64> = BTreeMap::new();
+    ) -> Result<()> {
         for (position_idx, (position, assignment)) in portfolio
             .positions()
             .iter()
             .zip(&assignment_report.assignments)
             .enumerate()
         {
+            let mut factor_terms: BTreeMap<usize, Vec<ScaledFloat>> = BTreeMap::new();
             for (dependency, factor_id, beta) in &assignment.mappings {
                 let Some(curve_id) = credit_curve_id(dependency) else {
                     continue;
@@ -369,53 +445,17 @@ impl FactorModel {
                     .iter()
                     .position(|factor| factor.id == *factor_id)
                 else {
-                    // The matcher emitted a factor id that is not
-                    // declared in `factors` (typically a runtime issuer
-                    // whose tags name a bucket outside the calibrated
-                    // universe). Dropping it loses real credit exposure,
-                    // so the unmatched policy decides: Strict fails,
-                    // Warn surfaces the drop.
-                    match self.unmatched_policy {
-                        UnmatchedPolicy::Strict => {
-                            return Err(Error::invalid_input(format!(
-                                "Credit factor '{}' matched for position '{}' is not \
-                                     declared in the factor model; its exposure would be \
-                                     silently dropped",
-                                factor_id, position.position_id
-                            )));
-                        }
-                        UnmatchedPolicy::Warn => {
-                            tracing::warn!(
-                                position_id = %position.position_id,
-                                factor_id = %factor_id,
-                                "dropping credit exposure to a factor id not declared \
-                                     in the factor model"
-                            );
-                            dropped.push(UnmodelledRisk {
-                                position_id: position.position_id.as_str().to_owned(),
-                                reason: UnmodelledReason::UndeclaredFactor {
-                                    factor_id: factor_id.clone(),
-                                },
-                            });
-                        }
-                        _ => {}
-                    }
-                    continue;
+                    return Err(Error::invalid_input(format!(
+                        "Credit factor '{factor_id}' matched for position '{}' is not declared in the factor model",
+                        position.position_id
+                    )));
                 };
                 if !self.factors[factor_idx].is_assignment_driven() {
                     continue;
                 }
-                record_curve_beta(
-                    &mut curve_betas,
-                    (curve_id.clone(), factor_idx),
-                    &curve_id,
-                    factor_id,
-                    *beta,
-                )?;
-                let bump_size = self.bump_config.bump_size_for_factor(
-                    &self.factors[factor_idx].id,
-                    &self.factors[factor_idx].factor_type,
-                );
+                let bump_size = self
+                    .credit_bump_bp
+                    .ok_or_else(|| Error::invalid_input("missing credit quote bump"))?;
                 let delta = credit_exposures.exposure(
                     position_idx,
                     position.instrument.as_ref(),
@@ -431,27 +471,29 @@ impl FactorModel {
                 // (`attribution::credit_factor`). Dropping the beta here
                 // would overstate risk for defensive names (β < 1) and
                 // understate it for levered ones (β > 1).
-                let current = sensitivities.delta(position_idx, factor_idx)?;
-                let weighted_delta = current + *beta * delta;
-                if !weighted_delta.is_finite() {
-                    return Err(Error::invalid_input(format!(
-                        "non-finite assignment-weighted credit sensitivity for position '{}' on factor '{}' (beta = {beta}, exposure = {delta})",
-                        position.position_id, factor_id
-                    )));
-                }
-                sensitivities.set_delta(position_idx, factor_idx, weighted_delta);
+                factor_terms
+                    .entry(factor_idx)
+                    .or_default()
+                    .push(ScaledFloat::new(delta).mul_scaled(ScaledFloat::new(*beta)));
+            }
+            for (factor_idx, terms) in factor_terms {
+                let weighted_delta = scaled_float_sum(terms)?.checked_value().map_err(|error| {
+                    Error::invalid_input(format!(
+                        "non-finite assignment-weighted credit sensitivity or underflow for position '{}' on factor '{}': {error}",
+                        position.position_id, self.factors[factor_idx].id
+                    ))
+                })?;
+                sensitivities.set_delta(position_idx, factor_idx, weighted_delta)?;
             }
         }
-        Ok(dropped)
+        Ok(())
     }
 
     /// Run the full sensitivity-plus-decomposition pipeline.
     ///
-    /// Risk the model cannot measure is listed on
-    /// [`RiskDecomposition::unmodelled_risk`] under `UnmatchedPolicy::Warn`:
-    /// unmatched dependencies, undeclared factors, and (under a credit
-    /// hierarchy) credit positions whose issuer has no calibrated
-    /// idiosyncratic vol. `Strict` fails on each instead.
+    /// Under `UnmatchedPolicy::Warn` the report retains out-of-scope
+    /// dependencies. Issuer residuals remain mandatory for credit hierarchy
+    /// models. Use [`Self::analyze_systematic`] to request only factor risk.
     ///
     /// # Arguments
     ///
@@ -465,9 +507,8 @@ impl FactorModel {
     ///
     /// # Errors
     ///
-    /// Propagates assignment, sensitivity, and decomposition failures; under
-    /// `UnmatchedPolicy::Strict` also fails on a credit position whose issuer
-    /// has no calibrated idiosyncratic vol in a credit hierarchy.
+    /// Propagates assignment, sensitivity and decomposition failures, including
+    /// missing issuer-specific risk in a credit hierarchy under either policy.
     ///
     /// # References
     ///
@@ -481,6 +522,30 @@ impl FactorModel {
     ) -> Result<RiskDecomposition> {
         self.analyze_with_sensitivities(portfolio, market, as_of)
             .map(|(decomposition, _)| decomposition)
+    }
+
+    /// Decompose systematic risk only, excluding all issuer residual shocks.
+    ///
+    /// An explicit proxy can supply the required systematic loadings. Missing
+    /// authorization or an incomplete assignment fails under either policy.
+    ///
+    /// # Arguments
+    ///
+    /// * `portfolio` - Holdings and base currency of the monetary risk result.
+    /// * `market` - Unshocked quote and FX snapshot for sensitivity generation.
+    /// * `as_of` - Pricing date for both shock endpoints and FX translation.
+    ///
+    /// # Errors
+    ///
+    /// Propagates assignment, quote replay, pricing and decomposition failures.
+    pub fn analyze_systematic(
+        &self,
+        portfolio: &Portfolio,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> Result<RiskDecomposition> {
+        self.systematic_analysis(portfolio, market, as_of)
+            .map(|(decomposition, _, _, _)| decomposition)
     }
 
     /// Run one sensitivity pass and return it with the resulting decomposition.
@@ -537,18 +602,8 @@ impl FactorModel {
         Vec<Vec<MarketDependency>>,
         CreditExposureMatrix,
     )> {
-        let position_deps = collect_factor_dependencies(portfolio.positions(), market)?;
-        let mut credit_exposures = CreditExposureMatrix::new(market, portfolio.base_currency);
-        let (sensitivities, unmodelled) = self.compute_sensitivities_with_credit_exposures(
-            portfolio,
-            market,
-            as_of,
-            &position_deps,
-            &mut credit_exposures,
-        )?;
-        let mut decomposition =
-            decompose_factors(&sensitivities, &self.covariance, &self.risk_measure)?;
-        decomposition.unmodelled_risk = unmodelled;
+        let (mut decomposition, sensitivities, position_deps, mut credit_exposures) =
+            self.systematic_analysis(portfolio, market, as_of)?;
         let positions: Vec<(usize, &crate::position::Position, f64)> = portfolio
             .positions()
             .iter()
@@ -562,6 +617,45 @@ impl FactorModel {
             as_of,
             &mut credit_exposures,
         )?;
+        Ok((
+            decomposition,
+            sensitivities,
+            position_deps,
+            credit_exposures,
+        ))
+    }
+
+    fn systematic_analysis(
+        &self,
+        portfolio: &Portfolio,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> Result<(
+        RiskDecomposition,
+        SensitivityMatrix,
+        Vec<Vec<MarketDependency>>,
+        CreditExposureMatrix,
+    )> {
+        let position_deps = collect_factor_dependencies(portfolio.positions(), market)?;
+        let mut credit_exposures = CreditExposureMatrix::new(market, portfolio.base_currency);
+        let (sensitivities, unmodelled) = self.compute_sensitivities_with_credit_exposures(
+            portfolio,
+            market,
+            as_of,
+            &position_deps,
+            &mut credit_exposures,
+        )?;
+        let mut decomposition = decompose_factors(
+            &sensitivities,
+            &self.covariance,
+            &self.risk_measure,
+            &FactorBasis::from_definitions(
+                &self.factors,
+                portfolio.base_currency,
+                self.horizon_years,
+            ),
+        )?;
+        decomposition.unmodelled_risk = unmodelled;
         Ok((
             decomposition,
             sensitivities,
@@ -584,18 +678,10 @@ impl FactorModel {
         // Positions sharing an issuer load the *same* idiosyncratic shock,
         // so the issuer's idio variance is (Σ_p e_p)² · σ²_i on the netted
         // exposure — not Σ_p e_p² · σ²_i per position. First pass: collect
-        // per-position exposures and accumulate the (net, gross) exposure per
+        // per-position exposures and accumulate the net exposure per
         // issuer in deterministic order.
-        let mut per_position: Vec<(
-            crate::types::PositionId,
-            finstack_quant_core::types::IssuerId,
-            f64,
-            f64,
-        )> = Vec::new();
-        let mut issuer_exposures: BTreeMap<
-            finstack_quant_core::types::IssuerId,
-            (NeumaierAccumulator, NeumaierAccumulator),
-        > = BTreeMap::new();
+        let mut per_position = Vec::with_capacity(positions.len());
+        let mut issuer_exposures = BTreeMap::new();
         for &(position_idx, position, effective_scale) in positions {
             let dependencies = &position_dependencies[position_idx];
             if !dependencies
@@ -617,28 +703,13 @@ impl FactorModel {
                     .map(|variance| (issuer_id, *variance))
             });
             let Some((issuer_id, idio_variance)) = calibrated else {
-                if self.unmatched_policy == UnmatchedPolicy::Strict {
-                    return Err(Error::invalid_input(format!(
-                        "credit position '{}' (issuer {}) has no calibrated idiosyncratic \
-                         vol in the credit hierarchy, so its specific risk would be \
-                         silently left out; calibrate the issuer or select \
-                         UnmatchedPolicy::Warn to report it as unmodelled",
-                        position.position_id,
-                        issuer_meta.map_or("<none>".to_string(), |issuer| format!("'{issuer}'"))
-                    )));
-                }
-                decomposition.unmodelled_risk.push(UnmodelledRisk {
-                    position_id: position.position_id.as_str().to_owned(),
-                    reason: UnmodelledReason::UncalibratedIssuer {
-                        issuer_id: issuer_meta.map(str::to_owned),
-                    },
-                });
-                continue;
+                return Err(Error::invalid_input(format!(
+                    "credit position '{}' (issuer {}) has no calibrated idiosyncratic variance in the credit hierarchy",
+                    position.position_id,
+                    issuer_meta.unwrap_or("<none>")
+                )));
             };
-            if idio_variance <= 0.0 {
-                continue;
-            }
-            let mut exposure_acc = NeumaierAccumulator::new();
+            let mut exposures = Vec::new();
             for dependency in dependencies {
                 if let Some(curve_id) = credit_curve_id(dependency) {
                     let leg_exposure = credit_exposures.exposure(
@@ -647,44 +718,48 @@ impl FactorModel {
                         effective_scale,
                         as_of,
                         &curve_id,
-                        self.bump_config.credit_bp,
+                        self.credit_bump_bp
+                            .ok_or_else(|| Error::invalid_input("missing credit quote bump"))?,
                     )?;
-                    exposure_acc.add(leg_exposure)?;
+                    exposures.push(ScaledFloat::new(leg_exposure));
                 }
             }
-            let exposure = exposure_acc.get_total()?;
-            let (net_acc, gross_acc) = issuer_exposures
+            let exposure = scaled_float_sum(exposures)?;
+            issuer_exposures
                 .entry(issuer_id.clone())
-                .or_insert_with(|| (NeumaierAccumulator::new(), NeumaierAccumulator::new()));
-            net_acc.add(exposure)?;
-            gross_acc.add(exposure.abs())?;
+                .or_insert_with(|| (Vec::new(), idio_variance))
+                .0
+                .push(exposure);
             per_position.push((
-                position.position_id.clone(),
+                position.position_id.as_str().to_owned(),
                 issuer_id,
                 exposure,
-                idio_variance,
             ));
         }
-        let mut issuer_totals = BTreeMap::new();
-        for (issuer_id, (net_acc, gross_acc)) in issuer_exposures {
-            issuer_totals.insert(issuer_id, (net_acc.get_total()?, gross_acc.get_total()?));
+
+        // Compute each non-negative issuer total independently of the
+        // signed holding allocations. Only exact offsets have zero net.
+        let mut sources = Vec::with_capacity(issuer_exposures.len());
+        let mut issuer_products = BTreeMap::new();
+        for (issuer_id, (acc, variance)) in issuer_exposures {
+            let net = scaled_float_sum(acc)?;
+            let product = net.mul_scaled(ScaledFloat::new(variance));
+            sources.push(ResidualSource {
+                source: ResidualContributionSource::FromCreditModel {
+                    issuer_id: issuer_id.as_str().to_owned(),
+                },
+                variance: net.mul_scaled(product).checked_value()?,
+            });
+            issuer_products.insert(issuer_id, product);
         }
-        // Second pass: total issuer variance net² · σ² allocated back to
-        // positions pro-rata e_p / Σ e_p, which reduces to net · e_p · σ²
-        // (Euler-consistent; a hedge leg receives a negative allocation). A
-        // flat book (net ≈ 0 relative to gross) carries zero idio risk: every
-        // position keeps its row, allocated 0.
-        let mut residual_contributions = Vec::with_capacity(per_position.len());
-        for (position_id, issuer_id, exposure, idio_variance) in per_position {
-            let (net, gross) = issuer_totals.get(&issuer_id).copied().unwrap_or((0.0, 0.0));
-            let residual_variance = if net.abs() <= 1e-12 * gross {
-                0.0
-            } else {
-                net * exposure * idio_variance
-            };
-            residual_contributions.push(PositionResidualContribution {
-                position_id: position_id.as_str().to_owned(),
-                residual_variance,
+        let mut allocations = Vec::with_capacity(per_position.len());
+        for (position_id, issuer_id, exposure) in per_position {
+            let product = issuer_products
+                .get(&issuer_id)
+                .ok_or_else(|| Error::invalid_input("missing issuer residual source"))?;
+            allocations.push(ResidualAllocation {
+                position_id,
+                residual_variance: product.mul_scaled(exposure).checked_value()?,
                 source: ResidualContributionSource::FromCreditModel {
                     issuer_id: issuer_id.as_str().to_owned(),
                 },
@@ -692,7 +767,13 @@ impl FactorModel {
         }
         Ok(apply_residual_contributions(
             decomposition,
-            residual_contributions,
+            ResidualOverlay {
+                reporting_currency: credit_exposures.base_currency,
+                horizon_years: self.horizon_years,
+                zero_cross_covariance: true,
+                sources,
+                allocations,
+            },
         )?)
     }
 
@@ -763,6 +844,7 @@ impl FactorModel {
                         .collect::<Vec<_>>(),
                 )
             } else {
+                crate::sensitivity::validate_curve_targets(factor, &stressed)?;
                 stressed = bump_factor_market(
                     &stressed,
                     &factor.market_mapping,
@@ -798,16 +880,16 @@ impl FactorModel {
     ///
     /// The beta scales the curve shift under a factor shock (`Δs_i = β_i · ΔF`).
     /// Positions sharing a hazard curve must agree on its beta for `factor_id`;
-    /// conflicting or non-finite betas are rejected. Uncalibrated credit
-    /// issuers follow `self.unmatched_policy` (`Strict` fails, `Warn` logs and
-    /// skips), while all other matching errors fail unconditionally.
+    /// conflicting or non-finite betas are rejected. A stress requires
+    /// an authorized issuer loading under both policies. Only the assignment
+    /// report can display an unmatched issuer under Warn.
     fn credit_curves_matched_to_factor(
         &self,
         positions: &[crate::position::Position],
         position_deps: &[Vec<MarketDependency>],
         factor_id: &FactorId,
     ) -> Result<Vec<(CurveId, f64)>> {
-        let mut curve_betas: BTreeMap<CurveId, f64> = BTreeMap::new();
+        let mut curves = BTreeMap::new();
         for (position, dependencies) in positions.iter().zip(position_deps) {
             for dependency in dependencies {
                 let Some(curve_id) = credit_curve_id(dependency) else {
@@ -817,23 +899,25 @@ impl FactorModel {
                     .matcher
                     .match_factor(dependency, position.instrument.attributes())
                 {
-                    Ok(Some(entries)) => entries,
-                    Ok(None) => continue,
+                    Ok(Some(matched))
+                        if matches!(
+                            matched.evidence.selection,
+                            finstack_quant_factor::MatchSelection::Credit { .. }
+                        ) =>
+                    {
+                        matched.entries
+                    }
+                    Ok(_) => {
+                        return Err(Error::invalid_input(format!(
+                            "No authorized credit loading for position '{}' on curve '{curve_id}'",
+                            position.position_id
+                        )));
+                    }
                     Err(FactorMatchError::UnmatchedCreditIssuer { issuer_id }) => {
-                        if self.unmatched_policy == UnmatchedPolicy::Strict {
-                            return Err(Error::invalid_input(format!(
-                                "No authorized credit loading for position '{}' on curve '{curve_id}' (issuer {issuer_id:?})",
-                                position.position_id
-                            )));
-                        }
-                        tracing::warn!(
-                            position_id = %position.position_id,
-                            curve_id = %curve_id,
-                            issuer_id = ?issuer_id,
-                            factor_id = %factor_id,
-                            "Skipping uncalibrated credit issuer during factor stress"
-                        );
-                        continue;
+                        return Err(Error::invalid_input(format!(
+                            "No authorized credit loading for position '{}' on curve '{curve_id}' (issuer {issuer_id:?})",
+                            position.position_id
+                        )));
                     }
                     Err(err) => {
                         return Err(Error::invalid_input(format!(
@@ -842,18 +926,17 @@ impl FactorModel {
                         )));
                     }
                 };
-                for entry in entries.iter().filter(|entry| entry.factor_id == *factor_id) {
-                    record_curve_beta(
-                        &mut curve_betas,
-                        curve_id.clone(),
-                        &curve_id,
-                        factor_id,
-                        entry.beta,
-                    )?;
-                }
+                let loadings = entries
+                    .into_iter()
+                    .map(|entry| (entry.factor_id, entry.beta))
+                    .collect();
+                record_curve_loadings(&mut curves, curve_id, loadings)?;
             }
         }
-        Ok(curve_betas.into_iter().collect())
+        Ok(curves
+            .into_iter()
+            .filter_map(|(curve, loadings)| loadings.get(factor_id).map(|beta| (curve, *beta)))
+            .collect())
     }
 }
 
@@ -918,7 +1001,7 @@ pub(super) struct CreditExposureKey {
 pub(crate) struct CreditExposureMatrix {
     pub(super) base_currency: Currency,
     pub(super) bump_contexts: CreditBumpContexts,
-    pub(super) exposures: HashMap<CreditExposureKey, f64>,
+    pub(super) exposures: HashMap<CreditExposureKey, ScaledFloat>,
 }
 
 impl CreditExposureMatrix {
@@ -944,9 +1027,9 @@ impl CreditExposureMatrix {
                 "credit sensitivity quantity must be finite for position {position_index}, got {quantity}"
             )));
         }
-        if !bump_size.is_finite() || bump_size.abs() < f64::EPSILON {
+        if !bump_size.is_finite() || bump_size <= 0.0 {
             return Err(Error::invalid_input(
-                "credit factor bump size must be finite and non-zero for sensitivity computation",
+                "credit factor bump size must be finite and positive for sensitivity computation",
             ));
         }
         let key = CreditExposureKey {
@@ -965,23 +1048,16 @@ impl CreditExposureMatrix {
                     "non-finite bumped credit PV for position {position_index} on curve '{curve_id}' (up = {pv_up}, down = {pv_down})"
                 )));
             }
-            let unit = (pv_up - pv_down) / (2.0 * bump_size);
-            if !unit.is_finite() {
-                return Err(Error::invalid_input(format!(
-                    "non-finite unit credit sensitivity for position {position_index} on curve '{curve_id}' ({unit})"
-                )));
-            }
+            let unit = crate::sensitivity::unit_secant(pv_up, pv_down, bump_size);
             self.exposures.insert(key, unit);
             unit
         };
 
-        let exposure = unit_exposure * quantity;
-        if !exposure.is_finite() {
-            return Err(Error::invalid_input(format!(
-                "non-finite weighted credit sensitivity for position {position_index} on curve '{curve_id}' ({exposure}); check the position quantity and bumped PV difference"
-            )));
-        }
-        Ok(exposure)
+        unit_exposure.mul_scaled(ScaledFloat::new(quantity)).checked_value().map_err(|error| {
+            Error::invalid_input(format!(
+                "non-finite weighted credit sensitivity or underflow for position {position_index} on curve '{curve_id}': {error}"
+            ))
+        })
     }
 }
 

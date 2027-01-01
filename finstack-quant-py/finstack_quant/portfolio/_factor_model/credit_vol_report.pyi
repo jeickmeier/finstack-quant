@@ -27,7 +27,7 @@ class LevelVolContribution(_FactoryOnly):
     @property
     def level_name(self) -> str:
         """
-        Name of the hierarchy level that received this volatility contribution.
+        Name of the hierarchy level that received this risk contribution.
 
         Returns
         -------
@@ -114,7 +114,10 @@ class LevelVolContribution(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the JSON cannot be decoded as this wire type.
+            If the JSON is malformed, the level or a dotted bucket path has an
+            invalid segment, or bucket contributions disagree with the level
+            total. Segments must be nonblank, contain neither ``.`` nor
+            ``::``, and cannot start or end with a colon.
 
         Examples
         --------
@@ -141,7 +144,7 @@ class LevelVolContribution(_FactoryOnly):
 
 class PositionVolContribution(_FactoryOnly):
     """
-    Per-position vol breakdown under :class:`CreditVolReport`.
+    Per-position risk contributions under :class:`CreditVolReport`.
 
     Examples
     --------
@@ -172,12 +175,12 @@ class PositionVolContribution(_FactoryOnly):
     @property
     def factor_total(self) -> float:
         """
-        Factor-driven volatility contribution.
+        Signed factor contribution in the report measure.
 
         Returns
         -------
         float
-            Factor-driven volatility contribution.
+            Signed factor contribution in the report measure.
 
         Notes
         -----
@@ -188,12 +191,12 @@ class PositionVolContribution(_FactoryOnly):
     @property
     def idiosyncratic(self) -> float:
         """
-        Idiosyncratic volatility contribution.
+        Signed idiosyncratic contribution in the report measure.
 
         Returns
         -------
         float
-            Idiosyncratic volatility contribution.
+            Signed idiosyncratic contribution in the report measure.
 
         Notes
         -----
@@ -204,12 +207,12 @@ class PositionVolContribution(_FactoryOnly):
     @property
     def total(self) -> float:
         """
-        Total position volatility contribution.
+        Total signed position contribution in the report measure.
 
         Returns
         -------
         float
-            Total position volatility contribution.
+            Total signed position contribution in the report measure.
 
         Notes
         -----
@@ -257,7 +260,8 @@ class PositionVolContribution(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the JSON cannot be decoded as this wire type.
+            If the JSON is malformed, the position ID is blank, or the factor
+            and idiosyncratic contributions do not reconcile to the total.
 
         Examples
         --------
@@ -287,7 +291,11 @@ class PositionVolContribution(_FactoryOnly):
 
 class CreditVolReport(_FactoryOnly):
     """
-    Aggregated vol report grouped by hierarchy level.
+    Credit risk contributions grouped by hierarchy level.
+
+    Variance uses squared reporting currency. Volatility, value at risk
+    and expected shortfall use reporting currency at the stated horizon.
+    VaR and expected shortfall follow the signed P&L convention.
 
     Examples
     --------
@@ -308,7 +316,8 @@ class CreditVolReport(_FactoryOnly):
         ----------
         json : str
             JSON emitted by :meth:`to_json`, or the object the WASM
-            ``buildCreditVolReport`` returns, serialized: ``total``,
+            ``buildCreditVolReport`` returns, serialized with ``reporting_currency``,
+            ``horizon_years``, ``total``,
             ``measure``, ``generic``, ``by_level``, ``idiosyncratic_total``
             and ``by_position``.
 
@@ -320,13 +329,21 @@ class CreditVolReport(_FactoryOnly):
         Raises
         ------
         ValueError
-            If ``json`` is malformed or does not match the report schema.
+            If the JSON is malformed, identifiers repeat, bucket paths are
+            invalid, or contributions disagree with the totals. Generic,
+            hierarchy-level and idiosyncratic contributions must reconcile
+            to the portfolio total even when position detail is omitted.
+            When present, position rows must also reconcile separately to
+            the systematic and idiosyncratic totals. Portfolio and source
+            totals must be nonnegative for variance and volatility, and
+            nonpositive for VaR and expected shortfall. Zero horizon requires
+            zero risk. A source with zero risk cannot have nonzero allocations.
 
         Examples
         --------
         >>> from finstack_quant.portfolio import CreditVolReport
         >>> report = CreditVolReport.from_json(
-        ...     '{"total":1.0,"measure":"variance","generic":0.25,"by_level":[],'
+        ...     '{"reporting_currency":"USD","horizon_years":1.0,"total":1.0,"measure":"variance","generic":0.25,"by_level":[],'
         ...     '"idiosyncratic_total":0.75,"by_position":null}'
         ... )
         >>> (report.total, report.generic, report.by_position)
@@ -341,7 +358,7 @@ class CreditVolReport(_FactoryOnly):
         Returns
         -------
         str
-            Compact JSON with ``total``, ``measure``, ``generic``,
+            Compact JSON with ``reporting_currency``, ``horizon_years``, ``total``, ``measure``, ``generic``,
             ``by_level``, ``idiosyncratic_total`` and ``by_position``;
             the same shape the WASM ``buildCreditVolReport`` returns.
 
@@ -355,16 +372,46 @@ class CreditVolReport(_FactoryOnly):
     @property
     def total(self) -> float:
         """
-        Total portfolio volatility under the report measure.
+        Total portfolio risk in the selected measure.
 
         Returns
         -------
         float
-            Total portfolio volatility under the report measure.
+            Total portfolio risk in the selected measure.
 
         Notes
         -----
         This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def horizon_years(self) -> float:
+        """Return the horizon of the supplied risk inputs.
+
+        Returns
+        -------
+        float
+            Finite nonnegative year fraction. No further annualization is applied.
+
+        Notes
+        -----
+        Reading this stored field does not raise.
+        """
+        ...
+
+    @property
+    def reporting_currency(self) -> str:
+        """Return the common currency of the source exposures.
+
+        Returns
+        -------
+        str
+            ISO currency code governing contributions, squared for variance reports.
+
+        Notes
+        -----
+        Reading this stored field does not raise.
         """
         ...
 
@@ -421,10 +468,11 @@ class CreditVolReport(_FactoryOnly):
     @property
     def by_level(self) -> list[LevelVolContribution]:
         """
-        Volatility contribution by hierarchy level.
+        Signed risk contributions by hierarchy level.
         Returns
         -------
         list[LevelVolContribution]
+            Level totals and bucket allocations in the report measure.
 
         Notes
         -----
@@ -435,10 +483,11 @@ class CreditVolReport(_FactoryOnly):
     @property
     def by_position(self) -> list[PositionVolContribution] | None:
         """
-        Optional per-position volatility contributions.
+        Optional per-position contributions in the reported risk measure.
         Returns
         -------
         list[PositionVolContribution] or None
+            Position allocations, or ``None`` when the breakdown was omitted.
 
         Notes
         -----
@@ -590,16 +639,17 @@ def build_credit_vol_report(
     by_position: bool,
 ) -> CreditVolReport:
     """
-    Build a credit volatility report from decomposition outputs.
+    Build a credit risk report from decomposition outputs.
 
     Aggregates a Rust ``RiskDecomposition`` against the supplied credit factor
     model hierarchy into generic, level, idiosyncratic, and optional
-    per-position volatility contributions.
+    per-position contributions in the reported risk measure.
 
     Parameters
     ----------
     decomposition : RiskDecomposition
-        Factor risk decomposition to summarize.
+        Risk in CDS spread coordinates (``credit_bp``) with signed position allocations
+        that reconcile to the reported source totals at one horizon.
     model : CreditFactorModel
         Credit factor model whose hierarchy and factor taxonomy label
         the report levels and buckets.
@@ -610,8 +660,9 @@ def build_credit_vol_report(
     Returns
     -------
     CreditVolReport
-        CreditVolReport with total, generic, level, idiosyncratic, and optional
-        position-level volatility contribution fields.
+        Total, generic, hierarchy-level, idiosyncratic and optional position
+        contributions in the source measure. Variance uses squared reporting
+        currency. Volatility, VaR and expected shortfall use reporting currency.
 
     Raises
     ------
@@ -620,18 +671,17 @@ def build_credit_vol_report(
     PortfolioError
         A ``ValueError`` subclass raised when a factor contribution is neither
         the generic credit factor nor a bucket of one of ``model``'s hierarchy
-        levels, when duplicate or unreported factors appear, or when
-        ``by_position=True`` and aggregate ``residual_risk`` cannot be attributed
-        consistently to ``position_residual_contributions`` (negative residual
-        variance, missing or zero-sum position residual variance with non-zero
-        ``residual_risk``, cancelling rows, or non-finite residual totals).
+        levels, the spread coordinates or factor order disagree, or a
+        calibrated model lacks the issuer for a residual source. Negative
+        hedge allocations are valid when each source reconciles to its
+        nonnegative net variance.
 
     Examples
     --------
     >>> from finstack_quant.models.factor.risk import RiskDecomposition
     >>> from finstack_quant.portfolio import build_credit_vol_report
     >>> risk = RiskDecomposition.from_json(
-    ...     '{"total_risk":1.0,"measure":"variance","factor_contributions":[],"residual_risk":1.0,"position_factor_contributions":[],"position_residual_contributions":[]}'
+    ...     '{"total_risk":1.0,"measure":"variance","factor_contributions":[],"residual_risk":1.0,"position_factor_contributions":[],"position_residual_contributions":[{"position_id":"P1","residual_variance":1.0,"risk_contribution":1.0,"source":{"kind":"other"}}],"basis":{"reporting_currency":"USD","horizon_years":1.0,"sensitivity_units":[],"covariance_units":[]},"position_ids":["P1"],"systematic_variance":0.0,"residual_variance":1.0,"residual_sources":[{"source":{"kind":"other"},"variance":1.0}]}'
     ... )
     >>> try:
     ...     build_credit_vol_report(risk, object(), False)

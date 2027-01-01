@@ -21,39 +21,15 @@
 //!     CreditFactorModel, CreditFactorModelSchema,
 //! };
 //!
-//! // Deserialize from JSON, then validate internal consistency.
-//! let json = r#"{
-//!   "schema": "finstack_quant.credit_factor_model/1",
-//!   "source": "supplied",
-//!   "as_of": "2024-03-29",
-//!   "calibration_window": { "start": "2022-03-29", "end": "2024-03-29" },
-//!   "policy": "globally_off",
-//!   "generic_factor": { "name": "CDX IG", "series_id": "cdx.ig.5y" },
-//!   "hierarchy": { "levels": ["rating", "region", "sector"] },
-//!   "panel_frequency": "monthly",
-//!   "use_returns_or_levels": "returns",
-//!   "bucket_weighting": "equal",
-//!   "config": {
-//!     "factors": [],
-//!     "covariance": { "n": 0, "factor_ids": [], "data": [] },
-//!     "matching": { "mapping_table": [] }
-//!   },
-//!   "issuer_betas": [],
-//!   "anchor_state": { "pc": 0.0, "by_level": [] },
-//!   "static_correlation": { "factor_ids": [], "data": [] },
-//!   "vol_state": { "factors": {}, "idiosyncratic": {} },
-//!   "factor_histories": null,
-//!   "diagnostics": {
-//!     "mode_counts": {},
-//!     "bucket_sizes_per_level": [],
-//!     "fold_ups": [],
-//!     "r_squared_histogram": null,
-//!     "tag_taxonomy": {}
-//!   }
-//! }"#;
+//! // Restore and validate the six-issuer example from the factor crate.
+//! let json = include_str!(concat!(
+//!     env!("CARGO_MANIFEST_DIR"),
+//!     "/tests/data/canonical/credit_factor_model.json"
+//! ));
 //!
 //! let model = CreditFactorModel::from_json(json).expect("valid artifact");
 //! assert_eq!(model.schema, CreditFactorModelSchema::CURRENT);
+//! assert_eq!(model.issuer_ids().len(), 6);
 //! ```
 //!
 //! # Design notes
@@ -82,4 +58,4 @@ pub use spec::{
     IssuerTags, LoadingDecision, ResidualUnavailable, dimension_key,
 };
 
-pub(crate) use spec::valid_segment;
+pub use spec::valid_segment;

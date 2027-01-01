@@ -9,6 +9,11 @@
       "additionalProperties": false,
       "description": "Generic (PC) factor reference and aligned values.",
       "properties": {
+        "observation_cut": {
+          "description": "Nonblank source cut identifier shared by all aligned series (for example, \"16:00 America/New_York\").",
+          "pattern": "\\S",
+          "type": "string"
+        },
         "spec": {
           "$ref": "#/$defs/GenericFactorSpec",
           "description": "Reference (name + series_id) embedded into the artifact."
@@ -23,6 +28,7 @@
         }
       },
       "required": [
+        "observation_cut",
         "spec",
         "values"
       ],
@@ -58,6 +64,11 @@
           },
           "type": "array"
         },
+        "observation_cut": {
+          "description": "Nonblank source cut identifier shared by all aligned series (for example, \"16:00 America/New_York\").",
+          "pattern": "\\S",
+          "type": "string"
+        },
         "spreads": {
           "additionalProperties": {
             "items": {
@@ -74,6 +85,7 @@
         }
       },
       "required": [
+        "observation_cut",
         "dates",
         "spreads"
       ],
@@ -117,6 +129,7 @@
         "CYGNUS": 0.0349
       },
       "generic_factor": {
+        "observation_cut": "close",
         "spec": {
           "name": "credit_pc1",
           "series_id": "CREDIT-PC1"
@@ -139,6 +152,7 @@
           "2024-05-01",
           "2024-06-01"
         ],
+        "observation_cut": "close",
         "spreads": {
           "ACME": [
             0.012,
@@ -197,7 +211,7 @@
         "format": "double",
         "type": "number"
       },
-      "description": "Issuer spreads at `as_of` in decimal units (level space).",
+      "description": "Decimal spread levels at `as_of`, exactly equal to each issuer’s final panel observation.",
       "type": "object"
     },
     "generic_factor": {
@@ -226,7 +240,7 @@
         "type": "number"
       },
       "default": {},
-      "description": "Option-adjusted spread duration in **years** (`> 0`) per issuer.\n\nRequired when\n[`CreditCalibrationConfig::bucket_weighting`][super::config::CreditCalibrationConfig::bucket_weighting]\nis [`BucketWeighting::Dts`][super::config::BucketWeighting::Dts].\nThe historical peel weights each date by contemporaneous DTS\n(`SD × panel spread_bp` at that date); the anchor uses as-of DTS.\nPersisted on each\n[`IssuerBetaRow`][crate::credit::hierarchy::IssuerBetaRow] so\ndecompose can rebuild DTS from the current spread. The duration is a\nsingle value across the calibration window (no per-date duration\nseries).",
+      "description": "Option-adjusted spread duration in **years** (`> 0`) per issuer.\n\nRequired when\n[`CreditCalibrationConfig::bucket_weighting`][super::config::CreditCalibrationConfig::bucket_weighting]\nis [`BucketWeighting::Dts`][super::config::BucketWeighting::Dts].\nA spread change uses its opening DTS. A level, including the anchor,\nuses DTS on that observation date.\nPersisted on each\n[`IssuerBetaRow`][crate::credit::hierarchy::IssuerBetaRow] so\ndecompose can rebuild DTS from the current spread. The duration is a\nsingle value across the calibration window (no per-date duration\nseries).",
       "type": "object"
     }
   },

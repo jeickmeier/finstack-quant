@@ -68,11 +68,13 @@ pub(super) fn panel(
     }
     CreditCalibrationInputs::from_panel(
         HistoryPanel {
+            observation_cut: "close".into(),
             dates: monthly_dates(generic.len(), d(2024, Month::March, 31)),
             spreads,
         },
         IssuerTagPanel { tags },
         GenericFactorSeries {
+            observation_cut: "close".into(),
             spec: GenericFactorSpec {
                 name: "CDX IG 5Y".into(),
                 series_id: "cdx.ig.5y".into(),
@@ -137,9 +139,90 @@ pub(super) fn config_with(
         use_returns_or_levels: PanelSpace::Returns,
         panel_frequency: PanelFrequency::Monthly,
         bucket_weighting: BucketWeighting::Equal,
-        correlation_repair: CorrelationRepairConfig::default(),
-        ..CreditCalibrationConfig::default()
+        correlation_repair: CorrelationRepairConfig {
+            max_iter: 200,
+            tol: 1e-10,
+            max_distance: 0.25,
+        },
+        daily_calendar: None,
+        allow_global_residual_proxy: false,
+        min_residual_peers: None,
+        allow_unit_beta_proxy: false,
     }
+}
+
+#[test]
+fn equal_weighting_keeps_missing_durations_distinct_from_observed_years() {
+    use finstack_quant_core::table::TableColumnData;
+
+    let mut inputs = panel(
+        &[0.005, 0.0051, 0.005],
+        &[
+            ("A", tags_for("IG", "EU"), &[0.010, 0.0103, 0.010]),
+            ("B", tags_for("IG", "EU"), &[0.012, 0.0121, 0.012]),
+        ],
+    );
+    inputs.spread_durations.insert(IssuerId::new("B"), 1.0);
+    let mut config = config_with(
+        IssuerBetaPolicy::GloballyOff,
+        vec![HierarchyDimension::Rating],
+    );
+    config.min_bucket_size_per_level.per_level = vec![2];
+    let model = CreditCalibrator::new(config.clone())
+        .calibrate(inputs.clone())
+        .unwrap();
+    // Equal weights put the mean of 100 and 120 bp 60 bp above the 50 bp generic.
+    assert!((model.anchor_state.by_level[0].values["IG"] - 60.).abs() < 1e-12);
+    assert_eq!(model.issuer_betas[0].spread_duration, None);
+    assert_eq!(model.issuer_betas[1].spread_duration, Some(1.0));
+    assert_eq!(
+        model
+            .to_table()
+            .unwrap()
+            .column("spread_duration")
+            .unwrap()
+            .data,
+        TableColumnData::NullableFloat64(vec![None, Some(1.0)])
+    );
+    let mut edited = model;
+    edited.issuer_betas[0].spread_duration = Some(1.0);
+    assert!(edited.to_table().is_err());
+    config.bucket_weighting = BucketWeighting::Dts;
+    let error = CreditCalibrator::new(config).calibrate(inputs).unwrap_err();
+    assert!(error.to_string().contains("spread_duration"));
+}
+
+// Generic levels are 100, 101, 100, … bp. The issuer moves twice as far.
+// After the elected unit loading both series of changes are +1, −1,
+// 0, 0, 0, 0. The sum of squares is two. The annual variance is 24/5
+// and volatility is √(24/5). Rounding 2/5 before annualization raises
+// both results by one binary64 step.
+#[test]
+fn sample_annualization_rounds_only_the_requested_result() {
+    let inputs = panel(
+        &[0.01, 0.0101, 0.01, 0.01, 0.01, 0.01, 0.01],
+        &[(
+            "A",
+            tags_for("IG", "EU"),
+            &[0.02, 0.0202, 0.02, 0.02, 0.02, 0.02, 0.02],
+        )],
+    );
+    let model = CreditCalibrator::new(config_with(IssuerBetaPolicy::GloballyOff, vec![]))
+        .calibrate(inputs)
+        .unwrap();
+    let generic = finstack_quant_factor::FactorId::new("credit::generic");
+    assert_eq!(
+        model.vol_state.factors[&generic],
+        VolModel::Sample { variance: 4.8 }
+    );
+    assert_eq!(
+        model.issuer_betas[0].adder_vol_annualized,
+        2.1908902300206643
+    );
+    assert_eq!(
+        model.issuer_betas[0].adder_vol_source,
+        AdderVolSource::FromHistory
+    );
 }
 
 #[test]
@@ -374,6 +457,29 @@ fn sparse_bucket_folds_to_parent() {
         .iter()
         .any(|f| f.level_index == 0);
     assert!(any_level0, "fold-up at level 0 must be recorded");
+
+    // Four names in IG and two in IG.EU, both below the elected five.
+    use finstack_quant_core::types::{Attributes, CurveId};
+    use finstack_quant_factor::{ISSUER_ID_META_KEY, MarketDependency, MatchSelection};
+    let matcher = model
+        .config
+        .matching
+        .build_matcher(model.config.covariance.factor_ids())
+        .unwrap();
+    let dep = MarketDependency::CreditCurve {
+        id: CurveId::new("ISSUER-A-HAZARD"),
+    };
+    let attrs = Attributes::default().with_meta(ISSUER_ID_META_KEY, "ISSUER-A");
+    let matched = matcher.match_factor(&dep, &attrs).unwrap().unwrap();
+    assert_eq!(
+        matched.evidence.selection,
+        MatchSelection::Credit {
+            issuer_id: "ISSUER-A".into(),
+            proxy_source: None,
+            zero_levels: vec![],
+            folded_levels: vec![0, 1],
+        }
+    );
 }
 
 #[test]
@@ -529,6 +635,12 @@ fn ledoit_wolf_covariance_is_independent_of_vol_model() {
         assert_eq!(diagnostics.vol_model, vol_model);
         assert_eq!(diagnostics.strategy, "ledoit_wolf");
         assert_eq!(diagnostics.observation_count, 4);
+        // A five-date panel ending March 31 starts November 30. The first
+        // spread change closes December 31, independent of the elected vol model.
+        let span = diagnostics.observation_span.as_ref().unwrap();
+        assert_eq!(span.start, d(2023, Month::December, 31));
+        assert_eq!(span.end, d(2024, Month::March, 31));
+        assert_eq!(model.panel_frequency, PanelFrequency::Monthly);
         assert_eq!(diagnostics.annualization_factor, 12.0);
         assert_eq!(model.config.factors[0].id.as_str(), "credit::generic");
         assert_eq!(
@@ -537,6 +649,8 @@ fn ledoit_wolf_covariance_is_independent_of_vol_model() {
         );
         assert!((diagnostics.shrinkage_intensity.unwrap() - 0.9444444444444444).abs() < 1e-12);
         assert!(!diagnostics.repair_applied);
+        assert!(diagnostics.raw_active_correlation.is_none());
+        assert!(diagnostics.repaired_active_correlation.is_none());
         assert_eq!(model.vol_state.factors.len(), 2);
         for (id, estimate) in &model.vol_state.factors {
             assert!((diagnostics.standalone_factor_variances[id] - standalone).abs() < 1e-10);
@@ -1044,7 +1158,16 @@ fn fit_preserves_signed_application_quality_and_raw_slope_under_shrinkage() {
 
 #[test]
 fn unavailable_fits_need_a_separate_election_from_issuer_mode() {
-    let omitted: CreditCalibrationConfig = serde_json::from_str("{}").unwrap();
+    assert!(serde_json::from_str::<CreditCalibrationConfig>("{}").is_err());
+    let mut wire = serde_json::to_value(fit_generic()).unwrap();
+    for key in [
+        "allow_unit_beta_proxy",
+        "allow_global_residual_proxy",
+        "min_residual_peers",
+    ] {
+        wire.as_object_mut().unwrap().remove(key);
+    }
+    let omitted: CreditCalibrationConfig = serde_json::from_value(wire).unwrap();
     assert!(!omitted.allow_unit_beta_proxy && !omitted.allow_global_residual_proxy);
     assert_eq!(omitted.min_residual_peers, None);
     for (generic, spreads, count) in [
@@ -1180,17 +1303,21 @@ fn ridge_marginals_correlation_and_forecast_use_final_covariance() {
 
 /// `CreditCalibrationConfig` must round-trip through JSON without loss.
 ///
-/// Tests the default config as well as non-default variants of each enum
+/// Tests the simple config as well as structured variants of each enum
 /// field to confirm the serde derives are correct and match the schema
 /// (snake_case unit variants, externally-tagged struct variants).
 #[test]
 fn calibration_config_round_trips_through_json() {
-    // 1. Default config (the simple case: all unit-variant enums).
-    let default_cfg = CreditCalibrationConfig::default();
-    let json = serde_json::to_string(&default_cfg).expect("serialize default config");
+    // 1. Simple config (the simple case: all unit-variant enums).
+    let simple_cfg = CreditCalibrationConfig {
+        bucket_weighting: BucketWeighting::Dts,
+        covariance_strategy: CovarianceStrategy::FullSampleRepaired,
+        ..config_with(IssuerBetaPolicy::GloballyOff, vec![])
+    };
+    let json = serde_json::to_string(&simple_cfg).expect("serialize simple config");
     let back: CreditCalibrationConfig =
-        serde_json::from_str(&json).expect("deserialize default config");
-    assert_eq!(default_cfg, back);
+        serde_json::from_str(&json).expect("deserialize simple config");
+    assert_eq!(simple_cfg, back);
 
     // 2. Config with struct-variant enums (Ridge, TowardOne, Ewma).
     let complex_cfg = CreditCalibrationConfig {
@@ -1207,8 +1334,15 @@ fn calibration_config_round_trips_through_json() {
         use_returns_or_levels: PanelSpace::Returns,
         panel_frequency: PanelFrequency::Monthly,
         bucket_weighting: BucketWeighting::Equal,
-        correlation_repair: CorrelationRepairConfig::default(),
-        ..CreditCalibrationConfig::default()
+        correlation_repair: CorrelationRepairConfig {
+            max_iter: 200,
+            tol: 1e-10,
+            max_distance: 0.25,
+        },
+        daily_calendar: None,
+        allow_global_residual_proxy: false,
+        min_residual_peers: None,
+        allow_unit_beta_proxy: false,
     };
     let json2 = serde_json::to_string(&complex_cfg).expect("serialize complex config");
     let back2: CreditCalibrationConfig =
@@ -1234,7 +1368,7 @@ fn calibration_config_round_trips_through_json() {
     );
 }
 
-/// Serialize a default `CreditCalibrationConfig` and validate the JSON against
+/// Serialize an explicit `CreditCalibrationConfig` and validate the JSON against
 /// `credit_calibration_config.schema.json`.
 #[test]
 fn calibration_config_serialization_matches_schema() {
@@ -1259,8 +1393,15 @@ fn calibration_config_serialization_matches_schema() {
         use_returns_or_levels: PanelSpace::Returns,
         panel_frequency: PanelFrequency::Monthly,
         bucket_weighting: BucketWeighting::Equal,
-        correlation_repair: CorrelationRepairConfig::default(),
-        ..CreditCalibrationConfig::default()
+        correlation_repair: CorrelationRepairConfig {
+            max_iter: 200,
+            tol: 1e-10,
+            max_distance: 0.25,
+        },
+        daily_calendar: None,
+        allow_global_residual_proxy: false,
+        min_residual_peers: None,
+        allow_unit_beta_proxy: false,
     };
 
     let instance: serde_json::Value =
@@ -1431,6 +1572,7 @@ fn frequencies_and_panel_space_annualize_the_same_three_moves_once() {
         for space in [PanelSpace::Returns, PanelSpace::Levels] {
             let config = CreditCalibrationConfig {
                 panel_frequency: frequency,
+                daily_calendar: (frequency == PanelFrequency::Daily).then(|| "usny".into()),
                 use_returns_or_levels: space,
                 ..config_with(IssuerBetaPolicy::GloballyOff, vec![])
             };
@@ -1464,6 +1606,7 @@ fn constant_monthly_changes_give_zero_sample_vs_48_ewma_and_reject_pearson_strat
     let b = IssuerId::new("ISSUER-B");
     let make_inputs = || CreditCalibrationInputs {
         history_panel: HistoryPanel {
+            observation_cut: "close".into(),
             dates: dates.clone(),
             spreads: BTreeMap::from([
                 (a.clone(), vec![Some(0.0100), Some(0.0102), Some(0.0104)]),
@@ -1477,6 +1620,7 @@ fn constant_monthly_changes_give_zero_sample_vs_48_ewma_and_reject_pearson_strat
             ]),
         },
         generic_factor: GenericFactorSeries {
+            observation_cut: "close".into(),
             spec: GenericFactorSpec {
                 name: "CDX".to_owned(),
                 series_id: "cdx".to_owned(),
@@ -1535,6 +1679,68 @@ fn constant_monthly_changes_give_zero_sample_vs_48_ewma_and_reject_pearson_strat
         .calibrate(make_inputs())
         .expect_err("undefined Pearson correlation on constant changes must fail");
         assert!(err.to_string().contains("Pearson"));
+    }
+}
+
+#[test]
+fn near_singular_pearson_projection_is_budgeted_and_published_before_ridge() {
+    // Monthly generic, HY, IG changes after the unit peel are permutations
+    // of [2,-1,-1] bp. Centered sums of squares are 6 and cross-products -3.
+    // The population of three factors thus has correlation -1/2 at the PSD
+    // boundary. Normalizing by sqrt(6) in binary64 puts the estimated
+    // off-diagonals one ulp outside. The zero budget cannot admit any move.
+    let inputs = panel(
+        &[0.0150, 0.0152, 0.0151, 0.0150],
+        &[
+            ("A", tags_for("IG", "EU"), &[0.0165, 0.0166, 0.0167, 0.0165]),
+            ("B", tags_for("IG", "NA"), &[0.0165, 0.0166, 0.0167, 0.0165]),
+            ("C", tags_for("HY", "EU"), &[0.0200, 0.0201, 0.0199, 0.0200]),
+            ("D", tags_for("HY", "NA"), &[0.0200, 0.0201, 0.0199, 0.0200]),
+        ],
+    );
+    let mut cfg = CreditCalibrationConfig {
+        covariance_strategy: CovarianceStrategy::Ridge { alpha: 1.0 },
+        min_bucket_size_per_level: BucketSizeThresholds { per_level: vec![2] },
+        correlation_repair: CorrelationRepairConfig {
+            max_iter: 200,
+            tol: 1e-10,
+            max_distance: 0.0,
+        },
+        ..config_with(
+            IssuerBetaPolicy::GloballyOff,
+            vec![HierarchyDimension::Rating],
+        )
+    };
+    let err = CreditCalibrator::new(cfg.clone())
+        .calibrate(inputs.clone())
+        .unwrap_err();
+    assert!(err.to_string().contains("max_distance"));
+
+    // A budget of 1e-13 permits eigensolver roundoff for this 3×3 case.
+    cfg.correlation_repair.max_distance = 1e-13;
+    let model = CreditCalibrator::new(cfg).calibrate(inputs).unwrap();
+    let diagnostics = model.diagnostics.covariance.as_ref().unwrap();
+    assert!(diagnostics.repair_applied);
+    let distance = diagnostics.repair_distance.unwrap();
+    assert!(distance > 0.0 && distance <= 1e-13);
+    let raw = diagnostics.raw_active_correlation.as_ref().unwrap();
+    let repaired = diagnostics.repaired_active_correlation.as_ref().unwrap();
+    assert_eq!(raw.len(), 9);
+    assert_eq!(repaired.len(), 9);
+    for i in [1, 2, 3, 5, 6, 7] {
+        assert_eq!(raw[i], -0.5000000000000001);
+        assert!((repaired[i] + 0.5).abs() < 1e-13);
+    }
+    // Monthly sample divisor 2, annualization 12, ridge 1 bp².
+    // 4e-12 bp² covers the 1e-13 correlation budget at scale 36.
+    for (actual, expected) in model
+        .config
+        .covariance
+        .as_slice()
+        .iter()
+        .zip([37., -18., -18., -18., 37., -18., -18., -18., 37.])
+    {
+        assert!((actual - expected).abs() < 4e-12);
     }
 }
 
@@ -1627,7 +1833,7 @@ fn correlation_repair_diagnostics_and_max_distance_cap_and_restore_forecast() {
 
     let mut tampered = restored.clone();
     tampered.static_correlation =
-        FactorCorrelationMatrix::identity(tampered.static_correlation.factor_ids.clone());
+        FactorCorrelationMatrix::identity(tampered.static_correlation.factor_ids.clone()).unwrap();
     assert!(tampered.to_json().is_err());
     let tampered_json = serde_json::to_string(&*tampered).unwrap();
     assert!(
@@ -1713,10 +1919,13 @@ fn dts_uses_separate_move_level_anchor_and_snapshot_weights() {
         ],
     );
     inputs.spread_durations = BTreeMap::from([(IssuerId::new("A"), 1.), (IssuerId::new("B"), 1.)]);
-    inputs.as_of_spreads = BTreeMap::from([(IssuerId::new("A"), 0.01), (IssuerId::new("B"), 0.01)]);
+    let other_quotes = BTreeMap::from([(IssuerId::new("A"), 0.01), (IssuerId::new("B"), 0.01)]);
     // Hand-calculated from 100/300, 200/300, 200/100 bp levels.
-    // The changes use prior weights and the levels their own weights
-    // after a 20 bp generic peel. The anchor has two 100 bp quotes.
+    // Changes use prior weights and levels their own weights after
+    // a 20 bp generic peel. FACTOR-011 fixes the anchor at the last
+    // observation, giving (200×180 + 100×80) / 300 = 440/3 bp.
+    // The same 1e-12 bp tolerance as for peeled levels covers binary64
+    // rounding of this non-terminating quotient.
     for (space, expected) in [
         (PanelSpace::Returns, &[25., -120.][..]),
         (PanelSpace::Levels, &[230., 240., 146.66666666666666][..]),
@@ -1730,16 +1939,22 @@ fn dts_uses_separate_move_level_anchor_and_snapshot_weights() {
                 vec![HierarchyDimension::Rating],
             )
         };
-        let model = CreditCalibrator::new(cfg)
-            .calibrate(inputs.clone())
-            .unwrap();
+        let calibrator = CreditCalibrator::new(cfg);
+        let mut mismatched = inputs.clone();
+        mismatched.as_of_spreads = other_quotes.clone();
+        let err = calibrator.calibrate(mismatched).unwrap_err();
+        assert!(err.to_string().contains("final panel observation"), "{err}");
+        let model = calibrator.calibrate(inputs.clone()).unwrap();
         let history = model.factor_histories.as_ref().unwrap();
         let series = &history.values[&FactorId::new("credit::level0::Rating::IG")];
         assert_eq!(series.len(), expected.len());
         for (v, target) in series.iter().zip(expected) {
             assert!((v - target).abs() < 1e-12);
         }
-        assert_eq!(model.anchor_state.by_level[0].values["IG"], 80.);
+        assert!((model.anchor_state.by_level[0].values["IG"] - 146.66666666666666).abs() < 1e-12);
+        // A separate 100/100 bp snapshot has the original exact 80 bp level.
+        let other = decompose_levels(&model, &other_quotes, 0.002, model.as_of, None).unwrap();
+        assert_eq!(other.by_level[0].values["IG"], 80.);
         // The new 200/400 bp quotes give 940/3 bp after the generic peel.
         let current = BTreeMap::from([(IssuerId::new("A"), 0.02), (IssuerId::new("B"), 0.04)]);
         let snapshot = decompose_levels(&model, &current, 0.002, model.as_of, None).unwrap();
@@ -1777,4 +1992,225 @@ fn invalid_credit_observations_report_generic_then_first_issuer_in_date_order() 
         matches!(error, finstack_quant_core::Error::Validation(ref message)
         if message.contains("issuer \"A\" at index 1"))
     );
+}
+
+#[test]
+fn daily_calendar_requires_every_session_and_one_common_cut() {
+    // Federal Reserve release calendar, https://www.federalreserve.gov/newsevents/2024-july.htm
+    // USNY is closed on Thursday 4 July 2024. Friday 5 July is a trading
+    // day and Monday 8 July follows it. The two moves +1, -1 bp have
+    // sample variance 2 bp², or 504 bp² annually. Tolerance covers
+    // decimal-to-bp conversion and binary64 sample variance arithmetic.
+    let mut inputs = panel(
+        &[0.0100, 0.0101, 0.0100],
+        &[("A", tags_for("IG", "EU"), &[0.0100, 0.0101, 0.0100])],
+    );
+    inputs.history_panel.dates = vec![
+        d(2024, Month::July, 3),
+        d(2024, Month::July, 5),
+        d(2024, Month::July, 8),
+    ];
+    inputs.as_of = d(2024, Month::July, 8);
+    let cfg = CreditCalibrationConfig {
+        daily_calendar: Some("usny".into()),
+        panel_frequency: PanelFrequency::Daily,
+        ..config_with(IssuerBetaPolicy::GloballyOff, vec![])
+    };
+    let calibrator = CreditCalibrator::new(cfg.clone());
+    let model = calibrator.calibrate(inputs.clone()).unwrap();
+    assert!((model.config.covariance.as_slice()[0] - 504.).abs() < 1e-10);
+    // Independent SHA-256 of the c2 domain prefix "finstack-canon/c2" plus
+    // one NUL byte and the exact UTF-8 observation calendar below.
+    // ["daily","usny","close",["2024-07-03","2024-07-05","2024-07-08"]]
+    let finstack_quant_factor::credit::hierarchy::CreditModelSource::CalibratedV1 {
+        calendar_id,
+        ..
+    } = &model.source
+    else {
+        panic!("calibrated source required")
+    };
+    assert_eq!(
+        calendar_id,
+        "sha256:cd8c5d4c673568b0f2c2b0e1dbe7f26f561fc9ea8241386f0f52883a497ceb7b"
+    );
+
+    for calendar in [
+        None,
+        Some("weekends_only".into()),
+        Some("no-such-calendar".into()),
+    ] {
+        let bad = CreditCalibrationConfig {
+            daily_calendar: calendar,
+            ..cfg.clone()
+        };
+        assert!(
+            CreditCalibrator::new(bad)
+                .calibrate(inputs.clone())
+                .is_err()
+        );
+    }
+    let mut missing = inputs.clone();
+    missing.history_panel.dates[0] = d(2024, Month::July, 2);
+    let err = calibrator.calibrate(missing).unwrap_err();
+    assert!(err.to_string().contains("Daily grid gap"), "{err}");
+    let mut holiday = inputs.clone();
+    holiday.history_panel.dates[1] = d(2024, Month::July, 4);
+    let err = calibrator.calibrate(holiday).unwrap_err();
+    assert!(err.to_string().contains("holiday"), "{err}");
+    for (issuer, generic) in [("16:00 UTC", "17:00 UTC"), ("  ", "  ")] {
+        let mut inconsistent = inputs.clone();
+        inconsistent.history_panel.observation_cut = issuer.into();
+        inconsistent.generic_factor.observation_cut = generic.into();
+        let err = calibrator.calibrate(inconsistent).unwrap_err();
+        assert!(err.to_string().contains("observation_cut"), "{err}");
+    }
+}
+
+#[test]
+fn daily_grid_accepts_a_documented_closure_longer_than_a_week() {
+    // Shanghai Stock Exchange notice 47 (2023), §1(2), closes Feb 9–18.
+    // https://www.sse.com.cn/disclosure/announcement/general/c/c_20231226_5733939.shtml
+    // Feb 8 and 19 are adjacent sessions despite being eleven days apart.
+    let mut inputs = panel(
+        &[0.0100, 0.0101, 0.0100],
+        &[("A", tags_for("IG", "APAC"), &[0.0100, 0.0101, 0.0100])],
+    );
+    inputs.history_panel.dates = vec![
+        d(2024, Month::February, 8),
+        d(2024, Month::February, 19),
+        d(2024, Month::February, 20),
+    ];
+    inputs.as_of = d(2024, Month::February, 20);
+    let model = CreditCalibrator::new(CreditCalibrationConfig {
+        daily_calendar: Some("sse".into()),
+        panel_frequency: PanelFrequency::Daily,
+        ..config_with(IssuerBetaPolicy::GloballyOff, vec![])
+    })
+    .calibrate(inputs)
+    .unwrap();
+    // Same +1 and −1 bp changes, variance and binary64 bound as the USNY case.
+    assert!((model.config.covariance.as_slice()[0] - 504.).abs() < 1e-10);
+}
+
+#[test]
+fn calibration_rejects_an_independent_anchor_even_one_decimal_ulp_away() {
+    let mut inputs = panel(
+        &[0.0100, 0.0101, 0.0100],
+        &[("A", tags_for("IG", "EU"), &[0.0100, 0.0101, 0.0100])],
+    );
+    inputs
+        .as_of_spreads
+        .insert(IssuerId::new("A"), 0.010000000000000002);
+    let err = CreditCalibrator::new(config_with(IssuerBetaPolicy::GloballyOff, vec![]))
+        .calibrate(inputs)
+        .unwrap_err();
+    assert!(err.to_string().contains("final panel observation"), "{err}");
+}
+
+#[test]
+fn issuer_beta_override_requires_an_observed_issuer_even_if_a_tag_exists() {
+    let mut inputs = fixture_panel();
+    let typo = IssuerId::new("ISSEUR-A");
+    inputs
+        .issuer_tags
+        .tags
+        .insert(typo.clone(), tags_for("IG", "EU"));
+    let cfg = config_with(
+        IssuerBetaPolicy::Dynamic {
+            min_history: 24,
+            overrides: BTreeMap::from([(typo, IssuerBetaOverride::ForceIssuerBeta)]),
+        },
+        vec![],
+    );
+    let err = CreditCalibrator::new(cfg).calibrate(inputs).unwrap_err();
+    assert!(
+        err.to_string()
+            .contains("beta override for issuer ISSEUR-A"),
+        "{err}"
+    );
+}
+
+#[test]
+fn thresholds_are_exact_per_level_and_only_the_admitted_universe_counts() {
+    let mut inputs = fixture_panel();
+    inputs
+        .issuer_tags
+        .tags
+        .insert(IssuerId::new("EXTRA"), tags_for("IG", "EU"));
+    let mut cfg = config_with(
+        IssuerBetaPolicy::GloballyOff,
+        vec![HierarchyDimension::Rating],
+    );
+    for thresholds in [vec![], vec![0], vec![4, 4]] {
+        cfg.min_bucket_size_per_level.per_level = thresholds;
+        let err = CreditCalibrator::new(cfg.clone())
+            .calibrate(inputs.clone())
+            .unwrap_err();
+        assert!(err.to_string().contains("threshold"), "{err}");
+    }
+    // Each rating has four eligible BucketOnly names. The fifth IG tag
+    // outside the history universe cannot prevent the 4-to-5 discontinuity.
+    cfg.min_bucket_size_per_level.per_level = vec![4];
+    let active = CreditCalibrator::new(cfg.clone())
+        .calibrate(inputs.clone())
+        .unwrap();
+    assert!(active.diagnostics.fold_ups.is_empty());
+    assert_eq!(active.diagnostics.bucket_sizes_per_level[0]["IG"], 4);
+    assert_eq!(active.config.factors.len(), 3);
+    cfg.min_bucket_size_per_level.per_level = vec![5];
+    let folded = CreditCalibrator::new(cfg).calibrate(inputs).unwrap();
+    assert_eq!(folded.config.factors.len(), 1);
+    assert_eq!(folded.diagnostics.fold_ups.len(), 8);
+    for fold in &folded.diagnostics.fold_ups {
+        assert_eq!(fold.member_count, 4);
+        assert_eq!(fold.threshold, 5);
+    }
+}
+
+#[test]
+fn month_grid_preserves_origin_across_short_months() {
+    // January 30 is not month end. A leap-day adjustment must not make
+    // March 31 the next observation. A November 30 quarter-end origin, in
+    // contrast, carries month end through February to May 31.
+    for (frequency, dates, invalid_end, expected) in [
+        (
+            PanelFrequency::Monthly,
+            [
+                d(2024, Month::January, 30),
+                d(2024, Month::February, 29),
+                d(2024, Month::March, 30),
+            ],
+            d(2024, Month::March, 31),
+            24.,
+        ),
+        (
+            PanelFrequency::Quarterly,
+            [
+                d(2023, Month::November, 30),
+                d(2024, Month::February, 29),
+                d(2024, Month::May, 31),
+            ],
+            d(2024, Month::May, 30),
+            8.,
+        ),
+    ] {
+        let mut inputs = panel(
+            &[0.0100, 0.0101, 0.0100],
+            &[("A", tags_for("IG", "EU"), &[0.0100, 0.0101, 0.0100])],
+        );
+        inputs.history_panel.dates = dates.to_vec();
+        inputs.as_of = dates[2];
+        let calibrator = CreditCalibrator::new(CreditCalibrationConfig {
+            panel_frequency: frequency,
+            ..config_with(IssuerBetaPolicy::GloballyOff, vec![])
+        });
+        // Sample variance of +1,-1 bp is 2 bp². The 1e-10 bp² bound
+        // covers binary64 decimal conversion and variance annualization.
+        let model = calibrator.calibrate(inputs.clone()).unwrap();
+        assert!((model.config.covariance.as_slice()[0] - expected).abs() < 1e-10);
+        inputs.history_panel.dates[2] = invalid_end;
+        inputs.as_of = invalid_end;
+        let err = calibrator.calibrate(inputs).unwrap_err();
+        assert!(err.to_string().contains("regular"), "{err}");
+    }
 }

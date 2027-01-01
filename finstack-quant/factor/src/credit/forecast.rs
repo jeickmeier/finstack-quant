@@ -46,7 +46,7 @@ impl<'a> FactorCovarianceForecast<'a> {
             .iter()
             .map(|&v| ScaledFloat::new(v).mul_scaled(horizon).checked_value())
             .collect::<Result<Vec<_>>>()?;
-        FactorCovarianceMatrix::new(covariance.factor_ids().to_vec(), data)
+        FactorCovarianceMatrix::from_model(&self.model.config.factors, data, years)
     }
 
     /// Return the issuer's residual spread standard deviation in basis points.
@@ -64,10 +64,16 @@ impl<'a> FactorCovarianceForecast<'a> {
     pub fn idiosyncratic_vol(&self, issuer_id: &IssuerId, years: f64) -> Result<f64> {
         validate_f64_non_negative(years, "forecast years")?;
         self.model.validate()?;
-        ScaledFloat::new(self.model.annual_issuer_variance(issuer_id)?)
-            .mul_scaled(ScaledFloat::new(years))
+        self.issuer_variance(issuer_id, years)?
             .sqrt()?
             .checked_value()
+    }
+
+    fn issuer_variance(&self, issuer_id: &IssuerId, years: f64) -> Result<ScaledFloat> {
+        Ok(
+            ScaledFloat::new(self.model.annual_issuer_variance(issuer_id)?)
+                .mul_scaled(ScaledFloat::new(years)),
+        )
     }
 
     /// Build a validated portfolio configuration for the requested horizon.
@@ -96,7 +102,19 @@ impl<'a> FactorCovarianceForecast<'a> {
                 "credit forecast requires a calibrated credit hierarchy".into(),
             ));
         };
+        for row in &credit.issuer_betas {
+            let stored = self
+                .issuer_variance(&row.issuer_id, years)?
+                .checked_value()?;
+            if stored.to_bits() != row.residual_variance(years)?.to_bits() {
+                return Err(Error::Validation(format!(
+                    "issuer {} forecast disagrees with matching variance",
+                    row.issuer_id
+                )));
+            }
+        }
         credit.horizon_years = years;
+        config.horizon_years = years;
         config.covariance = covariance;
         config.risk_measure = risk_measure;
         config.validate()?;
@@ -178,6 +196,7 @@ mod tests {
             use_returns_or_levels: PanelSpace::Returns,
             bucket_weighting: BucketWeighting::Equal,
             config: FactorModelConfig {
+                horizon_years: 1.0,
                 factors,
                 covariance,
                 matching: MatchingConfig::MappingTable(vec![]),
@@ -207,6 +226,29 @@ mod tests {
             },
         })
         .expect("valid supplied credit model")
+    }
+
+    #[test]
+    fn supplied_covariance_without_credit_matching_still_requires_an_annual_basis() {
+        let mut model = fixture_model();
+        model.config.horizon_years = 0.5;
+        let error = FactorCovarianceForecast::new(&model)
+            .covariance_at(0.25)
+            .unwrap_err();
+        assert!(error.to_string().contains("annual calibration"));
+    }
+
+    #[test]
+    fn supplied_static_correlation_must_equal_annual_covariance_correlation() {
+        // Equal annual variances of 0.04 and covariance 0.02 give exactly 0.5.
+        // A different symmetric PSD correlation should fail at the financial handoff.
+        let mut model = fixture_model();
+        model.static_correlation.data[0][1] = Some(0.5000000001);
+        model.static_correlation.data[1][0] = Some(0.5000000001);
+        let error = FactorCovarianceForecast::new(&model)
+            .covariance_at(1.0)
+            .unwrap_err();
+        assert!(error.to_string().contains("static_correlation"));
     }
 
     #[test]
@@ -257,10 +299,11 @@ mod tests {
             let model = CreditCalibrator::new(CreditCalibrationConfig {
                 covariance_strategy: strategy,
                 bucket_weighting: BucketWeighting::Equal,
-                ..Default::default()
+                ..crate::credit::calibration::monthly_config()
             })
             .calibrate(CreditCalibrationInputs {
                 history_panel: HistoryPanel {
+                    observation_cut: "close".into(),
                     dates: dates.clone(),
                     spreads: BTreeMap::from([(
                         issuer.clone(),
@@ -271,6 +314,7 @@ mod tests {
                     tags: BTreeMap::from([(issuer.clone(), IssuerTags(BTreeMap::new()))]),
                 },
                 generic_factor: GenericFactorSeries {
+                    observation_cut: "close".into(),
                     spec: GenericFactorSpec {
                         name: "PC".into(),
                         series_id: "PC".into(),
@@ -283,9 +327,9 @@ mod tests {
                 spread_durations: BTreeMap::new(),
             })?;
             let forecast = FactorCovarianceForecast::new(&model);
-            assert!((model.config.covariance.variance_at(0) - expected[2]).abs() < 1e-10);
+            assert!((model.config.covariance.variance_at(0)? - expected[2]).abs() < 1e-10);
             for (years, reference) in [0.0, 0.25, 1.0, 2.0].into_iter().zip(expected) {
-                assert!((forecast.covariance_at(years)?.variance_at(0) - reference).abs() < 1e-10);
+                assert!((forecast.covariance_at(years)?.variance_at(0)? - reference).abs() < 1e-10);
             }
         }
         Ok(())
@@ -329,6 +373,76 @@ mod tests {
     }
 
     #[test]
+    fn annual_and_forecast_covariance_reject_relabelling() -> Result<()> {
+        use crate::{FactorBasis, FactorCoordinate, SensitivityMatrix, risk::decompose_factors};
+        use finstack_quant_core::currency::Currency;
+
+        let model = CreditFactorModel::from_json(include_str!(
+            "../../tests/data/canonical/credit_factor_model.json"
+        ))?;
+        let annual = &model.config.covariance;
+        let forecast = FactorCovarianceForecast::new(&model);
+        let mut quarter = forecast.factor_model_at(0.25, RiskMeasure::Variance)?;
+        let matrix: FactorCovarianceMatrix =
+            serde_json::from_str(&serde_json::to_string(&quarter.covariance).unwrap()).unwrap();
+        let origin = matrix.get_origin().unwrap();
+        assert_eq!(origin.horizon_years, 0.25);
+        assert_eq!(origin.covariance_units, vec![FactorCoordinate::CreditBp; 9]);
+        assert_eq!(annual.get_origin().unwrap().horizon_years, 1.0);
+        let holdings = SensitivityMatrix::from_rows(
+            vec!["GENERIC".into()],
+            annual.factor_ids().to_vec(),
+            vec![vec![1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]],
+        )?;
+        let mut basis = FactorBasis::from_definitions(&quarter.factors, Currency::USD, 0.25);
+        // One USD/bp of generic risk. Exact rational arithmetic on the 23
+        // monthly bp changes gives three times their sample variance of
+        // 465242732342043175075979197839 / 1265000000000000000000000000000
+        // USD² over a quarter. Allow 1e-13 USD² for binary decimal-to-bp
+        // conversion and differencing before the sample variance.
+        let actual = decompose_factors(&holdings, &matrix, &RiskMeasure::Variance, &basis)?;
+        assert!((actual.total_risk - 0.36778081608066654).abs() < 1e-13);
+        assert!(decompose_factors(&holdings, annual, &RiskMeasure::Variance, &basis).is_err());
+        basis.horizon_years = 1.0;
+        assert!(decompose_factors(&holdings, &matrix, &RiskMeasure::Variance, &basis).is_err());
+        basis.horizon_years = 0.25;
+        basis.covariance_units[0] = FactorCoordinate::HazardBp;
+        basis.sensitivity_units[0] = FactorCoordinate::HazardBp;
+        assert!(decompose_factors(&holdings, &matrix, &RiskMeasure::Variance, &basis).is_err());
+
+        quarter.covariance = annual.clone();
+        assert!(
+            quarter
+                .validate()
+                .unwrap_err()
+                .to_string()
+                .contains("covariance origin")
+        );
+        assert!(
+            serde_json::from_value::<FactorModelConfig>(serde_json::to_value(&quarter).unwrap())
+                .is_err()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn calibrated_covariance_requires_complete_origin_on_restore() {
+        let canonical = include_str!("../../tests/data/canonical/credit_factor_model.json");
+        let mut doc: serde_json::Value = serde_json::from_str(canonical).unwrap();
+        doc["config"]["covariance"]["origin"]["covariance_units"] =
+            serde_json::json!(["credit_bp"]);
+        assert!(
+            serde_json::from_value::<FactorCovarianceMatrix>(doc["config"]["covariance"].clone())
+                .is_err()
+        );
+        doc["config"]["covariance"]
+            .as_object_mut()
+            .unwrap()
+            .remove("origin");
+        assert!(CreditFactorModel::from_json(&doc.to_string()).is_err());
+    }
+
+    #[test]
     fn idiosyncratic_forecast_uses_issuer_state() {
         let (model, issuer) = issuer_fixture(0.00003);
         let forecast = FactorCovarianceForecast::new(&model);
@@ -357,6 +471,27 @@ mod tests {
             let actual = forecast.idiosyncratic_vol(&issuer, years).unwrap();
             assert!((actual - expected).abs() <= tolerance);
         }
+    }
+
+    #[test]
+    fn forecast_and_matching_scale_the_stored_subnormal_annual_variance() -> Result<()> {
+        // In units u = 2^-1074, the squared 2.5e-162 bp volatility is
+        // approximately 1.265u. Stored annual variance is therefore 1u.
+        // Four years gives 4u and sqrt(4u) = 2^-536 bp. Scaling the
+        // unrounded square would instead publish 5u in matching.
+        let (model, issuer) = issuer_fixture(2.5e-166);
+        assert_eq!(model.annual_issuer_variance(&issuer)?.to_bits(), 1);
+        let forecast = FactorCovarianceForecast::new(&model);
+        assert_eq!(
+            forecast.idiosyncratic_vol(&issuer, 4.)?,
+            4.445517498970155e-162
+        );
+        let config = forecast.factor_model_at(4., RiskMeasure::Variance)?;
+        let matching = config.matching.credit_configs()[0];
+        let row = &matching.issuer_betas[0];
+        assert_eq!(row.issuer_id, issuer);
+        assert_eq!(row.residual_variance(matching.horizon_years)?.to_bits(), 4);
+        Ok(())
     }
 
     #[test]
@@ -457,8 +592,9 @@ mod tests {
             let config = forecast.factor_model_at(years, RiskMeasure::Variance)?;
             let matching = config.matching.credit_configs()[0];
             assert_eq!(matching.horizon_years, years);
+            assert_eq!(config.horizon_years, years);
             assert_eq!(matching.issuer_betas[0].adder_vol_annualized, 10.0);
-            assert_eq!(config.covariance.variance_at(0), generic_variance);
+            assert_eq!(config.covariance.variance_at(0)?, generic_variance);
             assert!((forecast.idiosyncratic_vol(&issuer, years)? - issuer_vol).abs() < 1e-12);
         }
         assert!(

@@ -48,9 +48,12 @@ from finstack_quant._wire._common import (
     DateWire as DateWire,
     DependencyFilter as DependencyFilter,
     DependencyType as DependencyType,
+    FactorBasis as FactorBasis,
     FactorContribution as FactorContribution,
+    FactorCoordinate as FactorCoordinate,
     FactorCorrelationMatrix as FactorCorrelationMatrix,
     FactorCovarianceMatrix as FactorCovarianceMatrix,
+    FactorCovarianceOrigin as FactorCovarianceOrigin,
     FactorDefinition as FactorDefinition,
     FactorHistories as FactorHistories,
     FactorModelConfig as FactorModelConfig,
@@ -87,12 +90,14 @@ from finstack_quant._wire._common import (
     PositionFactorContribution as PositionFactorContribution,
     PositionResidualContribution as PositionResidualContribution,
     ResidualContributionSource as ResidualContributionSource,
+    ResidualSource as ResidualSource,
     ResidualUnavailable as ResidualUnavailable,
     RiskDecomposition as RiskDecomposition,
     RiskMeasure as RiskMeasure,
     UnmatchedPolicy as UnmatchedPolicy,
     UnmodelledReason as UnmodelledReason,
     UnmodelledRisk as UnmodelledRisk,
+    VarianceAmount as VarianceAmount,
     VolModel as VolModel,
     VolModelChoice as VolModelChoice,
     VolState as VolState,
@@ -206,6 +211,10 @@ class PositionBudgetEntryDict(TypedDict):
     """
     Target component VaR level: target fraction times |portfolio VaR|.
     """
+    target_var_share: float
+    """
+    Applied fraction of portfolio VaR for this exact position ID.
+    """
     utilization: NonFiniteF64Wire
     """
     Utilization ratio: consuming-side component VaR over the target level.
@@ -215,7 +224,8 @@ class PositionBudgetEntryDict(TypedDict):
     uses more risk than budgeted; values in (0, 1) indicate unused
     budget; **negative values indicate a diversifier** whose component
     VaR offsets portfolio risk — a diversifier can never breach.
-    `±inf` marks a non-zero component against a zero target.
+    At zero target, `inf` indicates consumption, `-inf` a hedge and
+    `nan` undefined utilization for zero use. Only consumption breaches.
     """
 
 class PositionEsContributionDict(TypedDict):
@@ -260,10 +270,9 @@ class PositionRiskBudgetDict(TypedDict):
     Target shares of portfolio VaR checked against the decomposition.
     """
 
-    targets: list[float]
+    targets: dict[str, float]
     """
-    Target fraction of portfolio VaR per position, in `[0, 1]` and summing
-    to ~1.0, in position order.
+    Decimal shares by exact ID. The shares of a nonempty book sum to one.
     """
     utilization_threshold: float
     """
@@ -294,6 +303,8 @@ class PositionRiskSourceParametric(TypedDict):
     position id.
     """
 
+ScenarioId: TypeAlias = str
+
 class PositionRiskSourceHistorical(TypedDict):
     """
     Historical simulation over scenario P&L; also yields the tail stress
@@ -306,7 +317,7 @@ class PositionRiskSourceHistorical(TypedDict):
     Position-major scenario P&L: one row per position, one column per
     scenario, losses negative.
     """
-    scenario_ids: NotRequired[list[str] | None]
+    scenario_ids: NotRequired[list[ScenarioId] | None]
     """
     Optional label for each scenario column, such as its date, in the
     column order of `pnls`. Carried onto the tail scenarios of the
@@ -328,10 +339,9 @@ class PositionVarContributionDict(TypedDict):
 
     component_var: float
     """
-    Component VaR: position's Euler-allocated share of portfolio VaR.
+    Component VaR: position's allocated share of portfolio VaR.
 
-    Sum of all component VaRs equals total portfolio VaR (exact under
-    the parametric normal assumption; approximate for historical).
+    Sum of all component VaRs reconciles to total portfolio VaR.
 
     Formula (parametric, loss-signed):
     ```text
@@ -346,8 +356,8 @@ class PositionVarContributionDict(TypedDict):
     IVaR_i = VaR(portfolio) - VaR(portfolio \\ {i})
     ```
 
-    Requires full repricing for each position removal. `None` if
-    incremental VaR was not requested (it is expensive).
+    Uses the original remaining weights. `None` for historical risk or
+    if incremental VaR was not requested.
     """
     marginal_var: NotRequired[float | None]
     """
@@ -380,32 +390,36 @@ class PositionVarContributionDict(TypedDict):
 
 class RiskBudgetResultDict(TypedDict):
     """
-    Result of comparing actual risk decomposition against a risk budget.
+    Comparison of a signed portfolio VaR allocation to an explicit budget.
 
-    Utilization is measured on the *consuming* side: a position's component
-    VaR is positive utilization when it carries the same sign as the portfolio
-    VaR (it consumes risk) and negative utilization when it offsets portfolio
-    risk (a diversifier / hedge). Diversifiers can never breach the budget and
-    never contribute to [`Self::total_overbudget`].
+    Exposure that offsets the portfolio loss earns hedge credit and never
+    contributes to the sum of positive exceedances.
     """
 
     has_breach: bool
     """
     Whether any position exceeds its utilization threshold.
     """
+    portfolio_var: float
+    """
+    Signed portfolio VaR on which the targets are based. Keep this
+    amount because the individually rounded allocations need not sum
+    to its exact last bit.
+    """
     positions: list[PositionBudgetEntry]
     """
-    Per-position budget comparison in source order, with unique nonblank IDs.
+    Per-position comparison in source order, with unique nonblank IDs.
     """
     total_overbudget: float
     """
-    Total over-budget amount: sum of positive consuming-side exceedances.
+    Sum of positive consuming-side excesses, in the portfolio VaR units.
     """
     utilization_threshold: float
     """
-    Utilization ratio above which a position breaches, as supplied to the
-    evaluation (`1.10` flags component VaR more than 10% above target).
+    Positive utilization ratio above which a position breaches.
     """
+
+FactorId: TypeAlias = str
 
 class SensitivityMatrixJson(TypedDict):
     """
@@ -420,13 +434,18 @@ class SensitivityMatrixJson(TypedDict):
     """
     Sensitivities as nested rows, `data[position][factor]`.
     """
-    factor_ids: list[Id]
+    factor_ids: list[FactorId]
     """
-    Ordered factor identifiers, one per column of `data`.
+    Ordered, unique, nonblank factor identifiers, one per column of `data`.
     """
-    position_ids: list[str]
+    position_ids: list[PositionId]
     """
-    Ordered position identifiers, one per row of `data`.
+    Ordered, unique, nonblank position identifiers, one per row of `data`.
+    """
+    sensitivity_units: NotRequired[list[FactorCoordinate]]
+    """
+    Coordinate of each delta in factor order. Engine outputs always carry
+    this field. For external rows it may be supplied in the risk basis.
     """
 
 class SnapshotIssuer(TypedDict):
@@ -462,17 +481,16 @@ class StressPositionEntryDict(TypedDict):
 
     avg_tail_pnl: float
     """
-    Average P&L contribution in tail scenarios, weighted by tail mass
-    (boundary ties at a fractional weight), so it equals the position's
-    historical expected-shortfall contribution.
+    Raw position mean under the tail weights. Equals its historical ES
+    component when the portfolio tail mean is negative.
     """
     position_id: str
     """
     Position identifier.
     """
-    tail_loss_share: float
+    tail_loss_share: NotRequired[float | None]
     """
-    Fraction of total portfolio tail loss attributable to this position.
+    Signed fraction of portfolio tail loss. Undefined for a flat or gain tail.
     """
     worst_scenario_pnl: float
     """
@@ -512,6 +530,11 @@ class TailScenarioBreakdownDict(TypedDict):
     """
     Observation weight in `(0, 1]`. Ties at the boundary share the remaining mass.
     """
+
+VarAllocation: TypeAlias = Literal["euler", "es_proportional"]
+"""
+Allocation rule for signed position VaR components.
+"""
 
 class FactorModelConfigEnvelope(TypedDict):
     """
@@ -580,7 +603,7 @@ class PositionRiskDecompositionDict(TypedDict):
     signals a numerical issue (ill-conditioned covariance, floating-point
     accumulation error).
 
-    `None` in historical mode: the Tasche scaling used there makes the
+    `None` in historical mode. ES-proportional allocation makes the
     residual algebraically zero by construction, so it carries no
     diagnostic information.
     """
@@ -624,7 +647,14 @@ class PositionRiskDecompositionDict(TypedDict):
     tail_mass: NotRequired[float | None]
     """
     Empirical tail mass `(1 - confidence) * n_scenarios` in observation
-    equivalents (`None` in parametric mode).
+    equivalents (`None` in parametric mode). Confidence uses its shortest
+    round-trip decimal spelling. Only the published mass is rounded to
+    binary64. Two observations qualify a calculation without establishing
+    statistical adequacy.
+    """
+    var_allocation: VarAllocation
+    """
+    Rule used to allocate signed VaR to positions.
     """
     var_contributions: list[PositionVarContribution]
     """
@@ -644,6 +674,10 @@ class PositionRiskRequestDict(TypedDict):
     """
     Required tail confidence as a decimal strictly inside `(0.5, 1)`.
     """
+    horizon_years: float
+    """
+    Horizon of the supplied covariance or P&L in years. No scaling is applied.
+    """
     position_ids: list[PositionId]
     """
     Unique nonblank position identifiers in the order of the source's rows.
@@ -651,6 +685,10 @@ class PositionRiskRequestDict(TypedDict):
     source: PositionRiskSource
     """
     Parametric covariance or historical scenario P&L.
+    """
+    units: str
+    """
+    ISO reporting currency or `returns` for a dimensionless normal allocation.
     """
 
 class StressAttributionDict(TypedDict):
@@ -661,12 +699,25 @@ class StressAttributionDict(TypedDict):
     positions contributed the most to the portfolio loss.
     """
 
+    confidence: float
+    """
+    Decimal confidence used to reconstruct exact fractional tail weights.
+    """
+    n_scenarios: int
+    """
+    Full panel scenario count before selecting tail observations.
+    """
     n_tail_scenarios: int
     """
     Number of tail scenarios analyzed: every scenario carrying tail
     weight. The tail holds exactly `(1 − confidence)·n` of probability
     mass, as historical expected shortfall does, so scenarios tied at the
     boundary P&L share a fractional weight.
+    """
+    portfolio_tail_mean: float
+    """
+    Raw probability-weighted portfolio P&L in the selected tail,
+    retaining gains even when reported historical ES is zero.
     """
     position_contributions: list[StressPositionEntry]
     """
@@ -694,7 +745,7 @@ class StressAttributionDict(TypedDict):
 
     Contains `n_tail_scenarios` entries, each with per-position P&L
     index-aligned to [`position_ids`](Self::position_ids).
-    Sorted by portfolio loss (worst first).
+    Sorted by ascending portfolio P&L, then label or source index.
     """
     var_threshold: float
     """
@@ -715,10 +766,18 @@ class PositionRiskReportDict(TypedDict):
     """
     Portfolio and per-position VaR/ES (losses negative).
     """
+    horizon_years: float
+    """
+    Declared horizon in years of the covariance or historical P&L.
+    """
     stress: NotRequired[StressAttribution | None]
     """
     Tail stress attribution of a historical source's P&L; `None` for a
     parametric source.
+    """
+    units: str
+    """
+    ISO reporting currency or `returns` for a dimensionless normal allocation.
     """
 
 LevelsAtDate: TypeAlias = _host_LevelsAtDate | LevelsAtDateDict
@@ -774,9 +833,12 @@ __all__ = [
     "DecompositionMethod",
     "DependencyFilter",
     "DependencyType",
+    "FactorBasis",
     "FactorContribution",
+    "FactorCoordinate",
     "FactorCorrelationMatrix",
     "FactorCovarianceMatrix",
+    "FactorCovarianceOrigin",
     "FactorDefinition",
     "FactorHistories",
     "FactorModelConfig",
@@ -827,6 +889,7 @@ __all__ = [
     "PositionRiskSource",
     "PositionVarContribution",
     "ResidualContributionSource",
+    "ResidualSource",
     "ResidualUnavailable",
     "RiskBudgetResult",
     "RiskDecomposition",
@@ -839,6 +902,8 @@ __all__ = [
     "UnmatchedPolicy",
     "UnmodelledReason",
     "UnmodelledRisk",
+    "VarAllocation",
+    "VarianceAmount",
     "VolModel",
     "VolModelChoice",
     "VolState",

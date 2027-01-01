@@ -13,7 +13,7 @@ from finstack_quant.reporting.accessors import RiskBudgetResultPlots
 
 def evaluate_risk_budget_from_decomposition(
     decomp: PositionRiskDecomposition,
-    target_var_share: list[float],
+    target_var_share: dict[str, float],
     utilization_threshold: float,
 ) -> RiskBudgetResult:
     """
@@ -27,11 +27,11 @@ def evaluate_risk_budget_from_decomposition(
     ----------
     decomp : PositionRiskDecomposition
         Decomposition supplying the position ids, component VaRs (losses
-        negative) and portfolio VaR.
-    target_var_share : list[float]
-        Target fraction of portfolio VaR in ``[0, 1]`` per position, aligned
-        with ``decomp.var_contributions``; a non-empty budget must sum to one
-        within 0.05.
+        negative), portfolio VaR and complete expected shortfall (ES) rows
+        for position-level allocation checks.
+    target_var_share : dict[str, float]
+        Decimal fraction of portfolio VaR by exact position ID. Nonempty
+        budgets require nonnegative shares summing to exactly one.
     utilization_threshold : float
         Positive finite actual-to-target ratio above which a breach is flagged.
 
@@ -43,17 +43,25 @@ def evaluate_risk_budget_from_decomposition(
     Raises
     ------
     TypeError
-        If the threshold is a Boolean or lacks a real numeric value.
+        If a numeric argument contains a Boolean or lacks a real numeric value.
     ValueError
-        If ``target_var_share`` does not have one entry per position, a target is
+        If ES rows are incomplete, ``target_var_share`` lacks an entry per position, a target is
         non-finite or outside ``[0, 1]``, targets do not sum to one, the threshold
         is non-positive, or non-zero component VaR is paired with zero portfolio VaR.
 
     Examples
     --------
     >>> from finstack_quant.models.factor.risk import PositionRiskDecomposition, evaluate_risk_budget_from_decomposition
-    >>> doc = '{"raw_portfolio_var":-1.0,"raw_portfolio_es":-1.2,"portfolio_var":-1.0,"portfolio_es":-1.2,"confidence":0.95,"tail_mass":null,"method":"parametric","var_contributions":[{"position_id":"P1","component_var":-1.0,"relative_var":1.0,"marginal_var":-1.0,"incremental_var":null}],"es_contributions":[],"n_positions":1,"euler_residual":0.0}'
-    >>> evaluate_risk_budget_from_decomposition(PositionRiskDecomposition.from_json(doc), [1.0], 1.2).has_breach
+    >>> from finstack_quant.models.factor.risk import position_risk_report
+    >>> source = {"kind": "historical", "pnls": [[-1.4, -1.0, 0, 1, 2, 3, 4, 5]]}
+    >>> doc = position_risk_report({
+    ...     "source": source,
+    ...     "confidence": 0.75,
+    ...     "position_ids": ["P1"],
+    ...     "horizon_years": 1.0,
+    ...     "units": "USD",
+    ... }).decomposition.to_json()
+    >>> evaluate_risk_budget_from_decomposition(PositionRiskDecomposition.from_json(doc), {"P1": 1.0}, 1.2).has_breach
     False
     """
     ...
@@ -74,12 +82,11 @@ def evaluate_risk_budget(
         Unique nonblank position identifiers aligned with ``actual_var`` and
         ``target_var_share``.
     actual_var : list[float]
-        Finite position component VaR amounts.
+        Finite signed VaR allocations summing to the nonpositive total. Losses are negative.
     target_var_share : list[float]
-        Finite target share in ``[0, 1]`` per position; shares must sum to one
-        within an absolute tolerance of ``0.05``.
+        Finite target share in ``[0, 1]`` per position; nonempty shares must sum to exactly one.
     portfolio_var : float
-        Finite total portfolio VaR used to convert target shares
+        Finite nonpositive signed portfolio VaR used to convert target shares
         into target VaR amounts.
     utilization_threshold : float
         Positive finite actual-to-target ratio above which a breach is flagged.
@@ -88,11 +95,14 @@ def evaluate_risk_budget(
     -------
     RiskBudgetResult
         Typed per-position utilization, excess VaR, and breach diagnostics.
+        Against zero budget, a consumer has positive infinite utilization,
+        a hedge has negative infinite utilization and zero use gives NaN
+        without a breach.
 
     Raises
     ------
     TypeError
-        If the threshold is a Boolean or lacks a real numeric value.
+        If a numeric argument contains a Boolean or lacks a real numeric value.
     ValueError
         If input lengths differ, a position ID is blank or duplicated, or risk-budget
         inputs are invalid.
@@ -100,7 +110,7 @@ def evaluate_risk_budget(
     Examples
     --------
     >>> from finstack_quant.models.factor.risk import evaluate_risk_budget
-    >>> result = evaluate_risk_budget(["A", "B"], [1.0, 2.0], [0.5, 0.5], 3.0, 1.2)
+    >>> result = evaluate_risk_budget(["A", "B"], [-1.0, -2.0], [0.5, 0.5], -3.0, 1.2)
     >>> (result.has_breach, result.total_overbudget)
     (True, 0.5)
     """
@@ -112,11 +122,9 @@ class PositionBudgetEntry(_FactoryOnly):
 
     Examples
     --------
-    >>> from finstack_quant.models.factor.risk import PositionBudgetEntry
-    >>> item = PositionBudgetEntry.from_json(
-    ...     '{"position_id":"P1","actual_component_var":1.0,"target_component_var":0.8,'
-    ...     '"utilization":1.25,"excess":0.2,"breach":true}'
-    ... )
+    >>> from finstack_quant.models.factor.risk import PositionBudgetEntry, evaluate_risk_budget
+    >>> budget = evaluate_risk_budget(["P1", "P2"], [-1.0, -0.6], [0.5, 0.5], -1.6, 1.1)
+    >>> item = PositionBudgetEntry.from_json(budget.positions[0].to_json())
     >>> (item.position_id, item.utilization, item.breach)
     ('P1', 1.25, True)
     """
@@ -144,13 +152,11 @@ class PositionBudgetEntry(_FactoryOnly):
 
         Examples
         --------
-        >>> from finstack_quant.models.factor.risk import PositionBudgetEntry
-        >>> item = PositionBudgetEntry.from_json(
-        ...     '{"position_id":"P1","actual_component_var":1.0,"target_component_var":0.8,'
-        ...     '"utilization":1.25,"excess":0.2,"breach":true}'
-        ... )
+        >>> from finstack_quant.models.factor.risk import PositionBudgetEntry, evaluate_risk_budget
+        >>> budget = evaluate_risk_budget(["P1", "P2"], [-1.0, -0.6], [0.5, 0.5], -1.6, 1.1)
+        >>> item = PositionBudgetEntry.from_json(budget.positions[0].to_json())
         >>> item.excess
-        0.2
+        0.19999999999999996
         """
         ...
 
@@ -197,6 +203,21 @@ class PositionBudgetEntry(_FactoryOnly):
         Notes
         -----
         This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def target_var_share(self) -> float:
+        """Return the requested fraction of VaR for this position.
+
+        Returns
+        -------
+        float
+            Nonnegative decimal share of the total budget, including zero.
+
+        Notes
+        -----
+        Reading this stored field does not raise.
         """
         ...
 
@@ -252,8 +273,8 @@ class PositionBudgetEntry(_FactoryOnly):
         -------
         float
             Actual-to-target utilization ratio on the consuming side; ``inf``
-            for a position using risk with a zero target, and ``0.0`` for one
-            with neither a target nor any use (never a breach).
+            for consumption or ``-inf`` for a hedge against a zero target,
+            and ``nan`` for zero use against zero target (no breach).
 
         Notes
         -----
@@ -298,7 +319,7 @@ class PositionBudgetEntry(_FactoryOnly):
         """
         Export this budget entry as a single-row :class:`~finstack_quant.core.table.ArrowTable`.
 
-        Columns: ``position_id``, ``actual_component_var``,
+        Columns: ``position_id``, ``actual_component_var``, ``target_var_share``,
         ``target_component_var``, ``utilization``, ``excess``, ``breach``.
 
         Returns
@@ -317,7 +338,7 @@ class PositionBudgetEntry(_FactoryOnly):
         """
         Export this budget entry as a single-row pandas ``DataFrame`` (lazily imports ``pandas``).
 
-        Columns: ``position_id``, ``actual_component_var``,
+        Columns: ``position_id``, ``actual_component_var``, ``target_var_share``,
         ``target_component_var``, ``utilization``, ``excess``, ``breach``.
 
         Returns
@@ -339,7 +360,7 @@ class PositionBudgetEntry(_FactoryOnly):
         """
         Export this budget entry as a single-row Polars ``DataFrame`` (lazily imports ``polars``).
 
-        Columns: ``position_id``, ``actual_component_var``,
+        Columns: ``position_id``, ``actual_component_var``, ``target_var_share``,
         ``target_component_var``, ``utilization``, ``excess``, ``breach``.
 
         Returns
@@ -360,7 +381,7 @@ class PositionBudgetEntry(_FactoryOnly):
         """
         Export this budget entry as a single-row ``pyarrow.Table`` (lazily imports ``pyarrow``).
 
-        Columns: ``position_id``, ``actual_component_var``,
+        Columns: ``position_id``, ``actual_component_var``, ``target_var_share``,
         ``target_component_var``, ``utilization``, ``excess``, ``breach``.
 
         Returns
@@ -396,7 +417,7 @@ class RiskBudgetResult(_FactoryOnly):
     --------
     >>> from finstack_quant.models.factor.risk import RiskBudgetResult
     >>> result = RiskBudgetResult.from_json(
-    ...     '{"positions":[],"total_overbudget":0.0,"has_breach":false,"utilization_threshold":1.1}'
+    ...     '{"positions":[],"portfolio_var":0.0,"total_overbudget":0.0,"has_breach":false,"utilization_threshold":1.1}'
     ... )
     >>> (result.total_overbudget, result.has_breach)
     (0.0, False)
@@ -427,7 +448,7 @@ class RiskBudgetResult(_FactoryOnly):
         --------
         >>> from finstack_quant.models.factor.risk import RiskBudgetResult
         >>> RiskBudgetResult.from_json(
-        ...     '{"positions":[],"total_overbudget":0.0,"has_breach":false,"utilization_threshold":1.1}'
+        ...     '{"positions":[],"portfolio_var":0.0,"total_overbudget":0.0,"has_breach":false,"utilization_threshold":1.1}'
         ... ).positions
         []
         """
@@ -484,6 +505,21 @@ class RiskBudgetResult(_FactoryOnly):
         ...
 
     @property
+    def portfolio_var(self) -> float:
+        """Return the signed VaR assigned across positions.
+
+        Returns
+        -------
+        float
+            Nonpositive total in the same units as the component VaRs.
+
+        Notes
+        -----
+        Reading this stored field does not raise.
+        """
+        ...
+
+    @property
     def total_overbudget(self) -> float:
         """
         Total amount above target risk budgets.
@@ -535,7 +571,7 @@ class RiskBudgetResult(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.factor.risk import evaluate_risk_budget
-        >>> evaluate_risk_budget(["A", "B"], [60.0, 40.0], [0.5, 0.5], 100.0, 1.1).utilization_threshold
+        >>> evaluate_risk_budget(["A", "B"], [-60.0, -40.0], [0.5, 0.5], -100.0, 1.1).utilization_threshold
         1.1
         """
         ...
@@ -562,7 +598,7 @@ class RiskBudgetResult(_FactoryOnly):
         :attr:`total_overbudget` and :attr:`has_breach` are header metadata
         and are not repeated per row.
 
-        Columns: ``position_id``, ``actual_component_var``,
+        Columns: ``position_id``, ``actual_component_var``, ``target_var_share``,
         ``target_component_var``, ``utilization`` (ratio, not percentage),
         ``excess``, ``breach`` (utilization above the threshold).
 
@@ -586,9 +622,9 @@ class RiskBudgetResult(_FactoryOnly):
         :attr:`total_overbudget` and :attr:`has_breach` are header metadata
         and are not repeated per row.
 
-        Columns: ``position_id``, ``actual_component_var``,
+        Columns: ``position_id``, ``actual_component_var``, ``target_var_share``,
         ``target_component_var``, ``utilization`` (ratio, not percentage),
-        ``excess``.
+        ``excess``, ``breach``.
 
         Returns
         -------
@@ -612,8 +648,8 @@ class RiskBudgetResult(_FactoryOnly):
         -------
         polars.DataFrame
             One row per budgeted position with columns ``position_id``,
-            ``actual_component_var``, ``target_component_var``,
-            ``utilization``, ``excess``.
+            ``actual_component_var``, ``target_var_share``, ``target_component_var``,
+            ``utilization``, ``excess``, ``breach``.
 
         Raises
         ------
@@ -632,8 +668,8 @@ class RiskBudgetResult(_FactoryOnly):
         -------
         pyarrow.Table
             One row per budgeted position with columns ``position_id``,
-            ``actual_component_var``, ``target_component_var``,
-            ``utilization``, ``excess``.
+            ``actual_component_var``, ``target_var_share``, ``target_component_var``,
+            ``utilization``, ``excess``, ``breach``.
 
         Raises
         ------

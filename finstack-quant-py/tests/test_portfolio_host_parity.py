@@ -24,6 +24,7 @@ from finstack_quant.models.factor import FactorModelConfig, SensitivityMatrix
 from finstack_quant.models.factor.credit import CreditFactorModel
 from finstack_quant.models.factor.risk import RiskDecomposition
 from finstack_quant.portfolio import (
+    CreditVolReport,
     FactorAssignmentReport,
     FactorModel,
     Portfolio,
@@ -141,6 +142,28 @@ def test_python_matches_the_shared_host_parity_fixture() -> None:
     _assert_close(_compute(fixture["inputs"]), fixture["expected"])
 
 
+def test_credit_vol_report_restore_requires_complete_levels() -> None:
+    inputs = json.loads(FIXTURE.read_text())["inputs"]
+    report = build_credit_vol_report(
+        RiskDecomposition.from_json(json.dumps(inputs["credit_decomposition"])),
+        CreditFactorModel.from_json(json.dumps(inputs["credit_model"])),
+        by_position=False,
+    )
+    restored = CreditVolReport.from_json(report.to_json())
+    assert restored.by_position is None
+    assert restored.total == 1.0
+    assert restored.generic == 0.1
+    assert [(row.level_name, row.total) for row in restored.by_level] == [("rating", 0.2), ("region", 0.3)]
+    assert restored.by_level[1].by_bucket == {"IG.EU": 0.3}
+    assert restored.idiosyncratic_total == 0.4
+
+    # Omitting the region allocation leaves only 0.70 USD² of the 1.00 USD² total.
+    incomplete = json.loads(report.to_json())
+    incomplete["by_level"].pop()
+    with pytest.raises(ValueError, match="credit portfolio risk"):
+        CreditVolReport.from_json(json.dumps(incomplete))
+
+
 def test_scenario_preserves_direct_risk_and_fixed_coupon_eligibility() -> None:
     inputs = json.loads(FIXTURE.read_text())["inputs"]
     market = MarketContext.from_json(json.dumps(inputs["market_t0"]))
@@ -230,6 +253,8 @@ def test_factor_model_handle_matches_the_shared_host_parity_fixture() -> None:
     stress = typed.factor_stress(portfolio, market, as_of, stresses)
     _assert_close(json.loads(stress.to_json()), expected["factor_stress"])
 
+    systematic = model.analyze_systematic(portfolio, market, as_of)
+    _assert_close(json.loads(systematic.to_json()), expected["position_what_if"]["before"])
     decomposition = model.analyze(portfolio, market, as_of)
     _assert_close(json.loads(decomposition.to_json()), expected["position_what_if"]["before"])
 
@@ -265,10 +290,18 @@ def test_factor_model_handle_matches_the_shared_host_parity_fixture() -> None:
     assert isinstance(report, FactorAssignmentReport)
     assert [row.position_id for row in report.assignments] == ["POS-0", "POS-1"]
     assert report.unmatched == []
+    for assignment in report.assignments:
+        assert assignment.evidence == [
+            (
+                {"curve": {"id": "USD-OIS", "curve_type": "discount"}},
+                {"cascade": [], "selection": {"mapping_table": {"rule": 0, "overlaps": []}}},
+            )
+        ]
 
     matrix = model.compute_sensitivities(portfolio, market, as_of)
     assert isinstance(matrix, SensitivityMatrix)
     assert json.loads(matrix.to_json())["position_ids"] == ["POS-0", "POS-1"]
+    assert json.loads(matrix.to_json())["sensitivity_units"] == ["rates_bp"]
 
     with pytest.raises(PortfolioError, match="Unknown factor"):
         model.factor_stress_pnl(portfolio, market, as_of, [("nope", 1.0)])
@@ -384,3 +417,24 @@ def test_position_instrument_is_a_copy_whatever_built_the_position() -> None:
 
     book = Portfolio.builder("book", "USD", "2025-01-15").position(typed_built).build()
     assert [type(position.instrument) for position in book.positions] == [Deposit]
+
+
+def test_native_hazard_profiles_distinguish_cds_quote_replay() -> None:
+    from finstack_quant.core.market_data import HazardCurve
+    from finstack_quant.models.factor import FactorDefinition, MarketMapping
+    from finstack_quant.portfolio import compute_pnl_profiles
+
+    inputs = json.loads(FIXTURE.read_text())["inputs"]
+    book = Portfolio.from_json(json.dumps(inputs["portfolio_spec"]))
+    market = MarketContext.from_json(json.dumps(inputs["market_t0"]))
+    day = inputs["as_of_t0"]
+    market.insert(HazardCurve.flat("ACME-CDS", day, 0.02, 0.4, "act_365f"))
+    native = FactorDefinition("hazard", "credit", MarketMapping.curve_parallel(["ACME-CDS"], "rate_bp"))
+    profile = compute_pnl_profiles(book, [native], market, day, bump_config={"credit_bp": 1.0}, n_points=3)[0]
+    assert profile.coordinate == "hazard_bp"
+    # The USD deposits depend only on their discount curve.
+    assert profile.position_pnls == [[0.0, 0.0], [0.0, 0.0], [0.0, 0.0]]
+    spread = FactorDefinition("spread", "credit", MarketMapping.credit_spread(["ACME-CDS"]))
+    assert spread.market_mapping.kind == "credit_spread"
+    with pytest.raises(PortfolioError, match="calibration recipe"):
+        compute_pnl_profiles(book, [spread], market, day, bump_config={"credit_bp": 1.0}, n_points=3)

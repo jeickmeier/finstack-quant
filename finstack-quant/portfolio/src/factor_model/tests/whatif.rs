@@ -421,19 +421,13 @@ fn factor_stress_reprices_combined_credit_hierarchy_shocks() {
         FactorDefinition {
             id: FactorId::new("credit::level0::Rating::B"),
             factor_type: FactorType::Credit,
-            market_mapping: MarketMapping::CurveParallel {
-                curve_ids: vec![],
-                units: BumpUnits::RateBp,
-            },
+            market_mapping: MarketMapping::AssignmentCredit,
             description: None,
         },
         FactorDefinition {
             id: FactorId::new("credit::generic"),
             factor_type: FactorType::Credit,
-            market_mapping: MarketMapping::CurveParallel {
-                curve_ids: vec![],
-                units: BumpUnits::RateBp,
-            },
+            market_mapping: MarketMapping::AssignmentCredit,
             description: None,
         },
     ];
@@ -470,14 +464,19 @@ fn factor_stress_reprices_combined_credit_hierarchy_shocks() {
                     adder_vol_source: AdderVolSource::CallerSupplied,
                     fit_quality: None,
                     level_fit_quality: vec![],
-                    spread_duration: 1.0,
+                    spread_duration: Some(1.0),
                 }
             }],
             require_issuer_id: false,
         }),
 
+        horizon_years: 1.0,
         risk_measure: RiskMeasure::Variance,
-        bump_config: None,
+        bump_config: Some(finstack_quant_factor::BumpSizeConfig {
+            rates_bp: Some(1.0),
+            credit_bp: Some(1.0),
+            ..Default::default()
+        }),
         unmatched_policy: Some(UnmatchedPolicy::Warn),
     })
     .expect("model");
@@ -677,8 +676,13 @@ fn build_test_model_with_unit(
             factor_id: FactorId::new("Rates"),
         }]),
 
+        horizon_years: 1.0,
         risk_measure: RiskMeasure::Variance,
-        bump_config: None,
+        bump_config: Some(finstack_quant_factor::BumpSizeConfig {
+            rates_bp: Some(1.0),
+            credit_bp: Some(1.0),
+            ..Default::default()
+        }),
         unmatched_policy: Some(UnmatchedPolicy::Warn),
     });
     assert!(model_result.is_ok());
@@ -961,8 +965,13 @@ fn position_resize_preserves_precision_on_ratio_underflow_subnormal_and_hedges()
             attribute_filter: finstack_quant_factor::AttributeFilter::default(),
             factor_id: FactorId::new("Rates"),
         }]),
+        horizon_years: 1.0,
         risk_measure: RiskMeasure::Volatility,
-        bump_config: None,
+        bump_config: Some(finstack_quant_factor::BumpSizeConfig {
+            rates_bp: Some(1.0),
+            credit_bp: Some(1.0),
+            ..Default::default()
+        }),
         unmatched_policy: Some(UnmatchedPolicy::Warn),
     })
     .expect("volatility model");

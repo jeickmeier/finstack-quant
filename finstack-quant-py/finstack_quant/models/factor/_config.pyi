@@ -12,6 +12,7 @@ import polars as pl
 
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant._wire._common import BumpSizeConfig, MatchingConfig
+from finstack_quant._wire.factor import FactorCovarianceOrigin
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.models.factor._definitions import FactorDefinition
 from finstack_quant.models.factor.risk._functions import RiskMeasure
@@ -22,15 +23,19 @@ class FactorCovarianceMatrix:
 
     Entries use each factor's canonical bump unit. Credit calibration returns
     annual covariance. A forecast already covers the requested year fraction.
-    The axes must be unique and the matrix exactly symmetric. A zero-variance
+    Both retain the source horizon and coordinate units in ``origin``.
+    A supplied configuration or decomposition basis must match that origin.
+    IDs must be unique and nonblank. The matrix must be exactly symmetric. A zero-variance
     factor must have zero covariance with every factor. The positive-variance
-    block must be positive semidefinite when normalized to correlation units.
-    Instances compare equal when identifiers and data match.
+    block must pass a zero-tolerance pivoted PSD check in correlation units.
+    Instances compare equal when identifiers, data and declared origins match.
 
     Examples
     --------
     >>> from finstack_quant.models.factor import FactorCovarianceMatrix
     >>> matrix = FactorCovarianceMatrix(["a", "b"], [[0.04, 0.0], [0.0, 0.01]])
+    >>> matrix.origin is None
+    True
     >>> (matrix.variance("a"), float(matrix.to_pandas().loc["b", "b"]))
     (0.04, 0.01)
     """
@@ -46,11 +51,12 @@ class FactorCovarianceMatrix:
         Parameters
         ----------
         factor_ids : list[str]
-            Ordered, unique factor identifiers defining both axes.
+            Ordered, unique, nonblank factor identifiers defining both axes.
         data : list[float] | list[list[float]] | numpy.ndarray | DataFrame
             Covariances for one horizon as a nested list, 2-D array or pandas,
             Polars or Arrow table of shape ``(n, n)``, or a flat row-major list
-            of ``n * n`` values, in ``factor_ids`` order. A table that names its
+            of ``n * n`` values, in ``factor_ids`` order. This constructor accepts
+            external data, with units and horizon declared at use. A table that names its
             rows or columns must name them in that order; default positions
             (0, 1, ...) count as unnamed.
 
@@ -58,7 +64,7 @@ class FactorCovarianceMatrix:
         ------
         ValueError
             If ``data`` is not ``n x n``, a table is labelled in another order
-            than ``factor_ids``, an identifier repeats, the matrix is
+            than ``factor_ids``, an identifier is blank or repeats, the matrix is
             asymmetric or nonfinite, a zero-variance factor has a nonzero covariance,
             or the normalized covariance is indefinite.
         RuntimeError
@@ -83,7 +89,7 @@ class FactorCovarianceMatrix:
         Raises
         ------
         ValueError
-            If JSON is malformed, dimensions disagree, IDs repeat, or the matrix is invalid.
+            If JSON is malformed, dimensions disagree, IDs are blank or repeat, or the matrix is invalid.
 
         Examples
         --------
@@ -141,7 +147,7 @@ class FactorCovarianceMatrix:
             If ``df`` is not a pandas/Polars DataFrame or Arrow table, or an axis
             contains non-string labels.
         ValueError
-            If axes differ, values cannot convert to float64, or the matrix is
+            If axes differ, IDs are blank or repeat, values cannot convert to float64, or the matrix is
             nonfinite, asymmetric or not positive semidefinite.
 
         Examples
@@ -183,6 +189,22 @@ class FactorCovarianceMatrix:
         ------
         None
             This property does not raise.
+        """
+        ...
+
+    @property
+    def origin(self) -> FactorCovarianceOrigin | None:
+        """Return the horizon and factor coordinates recorded at matrix creation.
+
+        Returns
+        -------
+        FactorCovarianceOrigin | None
+            The year fraction and ordered covariance units, or ``None`` for an
+            external matrix whose basis must be supplied by the caller.
+
+        Notes
+        -----
+        Reading this stored field does not raise.
         """
         ...
 
@@ -268,7 +290,7 @@ class FactorCovarianceMatrix:
         """
         ...
 
-    def correlation(self, lhs: str, rhs: str) -> float:
+    def correlation(self, lhs: str, rhs: str) -> float | None:
         """Return correlation between two factors.
 
         Parameters
@@ -280,8 +302,8 @@ class FactorCovarianceMatrix:
 
         Returns
         -------
-        float
-            Covariance normalized by both standard deviations; ``0.0`` when either factor has zero variance.
+        float or None
+            Covariance normalized by both standard deviations. Returns ``None`` when either factor has zero variance.
 
         Raises
         ------
@@ -385,7 +407,7 @@ class FactorModelConfig:
     """
     Portfolio factor-model configuration assembled at a forecast horizon.
 
-    A credit hierarchy requires a finite nonnegative ``horizon_years``.
+    Every configuration requires a finite nonnegative ``horizon_years``.
     Its covariance covers that horizon. Portfolio risk multiplies annual
     issuer variance by the same year fraction.
 
@@ -393,7 +415,7 @@ class FactorModelConfig:
     --------
     >>> from finstack_quant.models.factor import FactorModelConfig
     >>> config = FactorModelConfig.from_json(
-    ...     '{"factors":[],"covariance":{"factor_ids":[],"n":0,"data":[]},"matching":{"mapping_table":[]},"risk_measure":"variance"}'
+    ...     '{"factors":[],"covariance":{"factor_ids":[],"n":0,"data":[]},"matching":{"mapping_table":[]},"risk_measure":"variance","horizon_years":1.0}'
     ... )
     >>> config.n_factors
     0
@@ -405,7 +427,8 @@ class FactorModelConfig:
         covariance: FactorCovarianceMatrix,
         matching: MatchingConfig,
         *,
-        risk_measure: RiskMeasure | str | None = None,
+        risk_measure: RiskMeasure | str,
+        horizon_years: float,
         bump_config: BumpSizeConfig | None = None,
         unmatched_policy: Literal["strict", "warn"] | None = None,
     ) -> None:
@@ -425,17 +448,22 @@ class FactorModelConfig:
             "attribute_filter": {}, "dependency_filter": {}}]}`` (first
             matching rule wins), or a ``cascade``, ``hierarchical`` or
             ``credit_hierarchical`` matcher.
-        risk_measure : RiskMeasure | str | None, optional
+        risk_measure : RiskMeasure | str
             Risk measure reported by the model (``"variance"``,
-            ``"volatility"``, VaR or ES); ``None`` uses the Rust default,
-            variance.
+            ``"volatility"``, VaR or ES).
+        horizon_years : float
+            Finite nonnegative year fraction covered by the supplied covariance.
+            At zero horizon the covariance matrix must be zero.
         bump_config : BumpSizeConfig | None, optional
             Per-asset-class bump sizes for sensitivities (``rates_bp``,
-            ``credit_bp``, ``equity_pct`` ...); ``None`` uses one unit of
-            each factor.
+            ``credit_bp``, ``equity_pct``, ``fx_pct`` or ``vol_points``) or exact factor-ID
+            magnitudes in ``overrides``. Supply a positive
+            magnitude for every active finite difference.
         unmatched_policy : {"strict", "warn"} | None, optional
             What happens to a position dependency no factor matches;
-            ``None`` uses ``"strict"`` (an error).
+            ``None`` uses ``"strict"`` (an error). Under ``"warn"``, unmatched entries
+            remain visible in the assignment report. Missing required exposure
+            still prevents a complete numerical report.
 
         Raises
         ------
@@ -461,6 +489,8 @@ class FactorModelConfig:
         ...     FactorCovarianceMatrix(["usd_ois"], [[10_000.0]]),
         ...     {"mapping_table": [{"factor_id": "usd_ois", "attribute_filter": {}, "dependency_filter": {}}]},
         ...     risk_measure="volatility",
+        ...     horizon_years=1.0,
+        ...     bump_config={"rates_bp": 1.0},
         ... )
         >>> (config.factor_ids, config.risk_measure.to_json())
         (['usd_ois'], '"volatility"')
@@ -486,13 +516,13 @@ class FactorModelConfig:
         ValueError
             If JSON is malformed, matching rules reference undeclared factors,
             or a factor's market mapping names no market object (an empty
-            curve, ticker, surface or tenor-weight list; a credit hierarchy
-            factor's empty curve list is allowed).
+            curve, ticker, surface or tenor-weight list; assignment-driven credit uses
+            ``"assignment_credit"``).
 
         Examples
         --------
         >>> FactorModelConfig.from_json(
-        ...     '{"factors":[],"covariance":{"factor_ids":[],"n":0,"data":[]},"matching":{"mapping_table":[]},"risk_measure":"variance"}'
+        ...     '{"factors":[],"covariance":{"factor_ids":[],"n":0,"data":[]},"matching":{"mapping_table":[]},"risk_measure":"variance","horizon_years":1.0}'
         ... ).factor_ids
         []
         """
@@ -530,8 +560,9 @@ class FactorModelConfig:
         ------
         ValueError
             If a matcher references an undeclared factor or duplicates issuer
-            rows, or a factor's market mapping names no market object (a credit
-            hierarchy factor's empty curve list is allowed).
+            rows, a market mapping has empty or incompatible targets, or the
+            covariance, horizon or supplied bump sizes are invalid. Use
+            ``assignment_credit`` for assignment-driven credit exposures.
         """
         ...
 
@@ -616,6 +647,21 @@ class FactorModelConfig:
         ...
 
     @property
+    def horizon_years(self) -> float:
+        """Return the horizon of the supplied risk inputs.
+
+        Returns
+        -------
+        float
+            Finite nonnegative year fraction. No further annualization is applied.
+
+        Notes
+        -----
+        Reading this stored field does not raise.
+        """
+        ...
+
+    @property
     def risk_measure(self) -> RiskMeasure:
         """Return the typed portfolio risk measure.
 
@@ -638,7 +684,7 @@ class FactorModelConfig:
         Returns
         -------
         dict[str, Any] or None
-            Structured bump configuration, or ``None`` when defaults apply.
+            Structured bump configuration, or ``None`` when no finite differences are configured.
 
         Raises
         ------

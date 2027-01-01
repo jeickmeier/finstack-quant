@@ -136,15 +136,14 @@ pub(crate) struct PyCreditCalibrator {
     inner: finstack_quant_factor::credit::calibration::CreditCalibrator,
 }
 
-/// Convert an optional calibration config from its dict.
-fn extract_calibration_config(
-    py: Python<'_>,
-    config: Option<&Bound<'_, PyDict>>,
-) -> PyResult<CreditCalibrationConfig> {
-    match config {
-        None => Ok(CreditCalibrationConfig::default()),
-        Some(obj) => py_to_serde(py, obj.as_any(), "CreditCalibrationConfig"),
-    }
+/// The labels for both frame sources are checked by the Rust calibrator.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PanelSpec {
+    name: String,
+    series_id: String,
+    spread_cut: String,
+    generic_cut: String,
 }
 
 /// Materialize any collections.abc.Mapping for the strict JSON decoder.
@@ -262,6 +261,7 @@ fn default_range_index(obj: &Bound<'_, PyAny>) -> PyResult<bool> {
 fn extract_generic_series(
     obj: &Bound<'_, PyAny>,
     spec: GenericFactorSpec,
+    observation_cut: String,
     dates: &[Date],
     date_col: Option<&str>,
 ) -> PyResult<GenericFactorSeries> {
@@ -277,15 +277,18 @@ fn extract_generic_series(
         };
         if !default_range_index(&values)? {
             let observations = extract_indexed_table_rows(&values, "generic", py_to_date)?;
-            return GenericFactorSeries::from_dated(spec, dates, observations).map_err(core_to_py);
+            return GenericFactorSeries::from_dated(spec, dates, observations, observation_cut)
+                .map_err(core_to_py);
         }
         return Ok(GenericFactorSeries {
+            observation_cut,
             spec,
             values: extract_f64_vec(&values, "generic")?,
         });
     }
     if !is_dataframe_like(obj)? {
         return Ok(GenericFactorSeries {
+            observation_cut,
             spec,
             values: extract_f64_vec(obj, "generic")?,
         });
@@ -305,13 +308,19 @@ fn extract_generic_series(
             return Err(one_column());
         };
         return Ok(GenericFactorSeries {
+            observation_cut,
             spec,
             values: extract_numeric_table_column(&table, column)?,
         });
     };
     let [values]: [Vec<f64>; 1] = panel.columns.try_into().map_err(|_| one_column())?;
-    GenericFactorSeries::from_dated(spec, dates, panel.dates.into_iter().zip(values))
-        .map_err(core_to_py)
+    GenericFactorSeries::from_dated(
+        spec,
+        dates,
+        panel.dates.into_iter().zip(values),
+        observation_cut,
+    )
+    .map_err(core_to_py)
 }
 
 /// Convert pandas, Polars, or Arrow objects into the Rust panel types and hand
@@ -320,7 +329,7 @@ fn inputs_from_dataframe(
     spreads: &Bound<'_, PyAny>,
     tags: &Bound<'_, PyAny>,
     generic: &Bound<'_, PyAny>,
-    generic_spec: &Bound<'_, PyMapping>,
+    panel_spec: &Bound<'_, PyMapping>,
     spread_durations: Option<&Bound<'_, PyAny>>,
     date_col: Option<&str>,
 ) -> PyResult<CreditCalibrationInputs> {
@@ -345,12 +354,13 @@ fn inputs_from_dataframe(
     }
 
     let tag_map = extract_issuer_tags_map(py, tags, "issuer tags")?;
-    let spec = py_to_serde(
-        py,
-        mapping_dict(generic_spec)?.as_any(),
-        "GenericFactorSpec",
-    )?;
-    let generic_factor = extract_generic_series(generic, spec, &dates, date_col)?;
+    let panel_spec: PanelSpec = py_to_serde(py, mapping_dict(panel_spec)?.as_any(), "panel_spec")?;
+    let spec = GenericFactorSpec {
+        name: panel_spec.name,
+        series_id: panel_spec.series_id,
+    };
+    let generic_factor =
+        extract_generic_series(generic, spec, panel_spec.generic_cut, &dates, date_col)?;
 
     let spread_durations: BTreeMap<IssuerId, f64> = spread_durations
         .map(|obj| extract_issuer_f64_map(py, obj, "spread_durations", "duration"))
@@ -359,6 +369,7 @@ fn inputs_from_dataframe(
 
     CreditCalibrationInputs::from_panel(
         HistoryPanel {
+            observation_cut: panel_spec.spread_cut,
             dates,
             spreads: panel,
         },
@@ -372,9 +383,9 @@ fn inputs_from_dataframe(
 #[pymethods]
 impl PyCreditCalibrator {
     #[new]
-    #[pyo3(signature = (config = None))]
-    fn new(py: Python<'_>, config: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
-        let config = extract_calibration_config(py, config)?;
+    fn new(py: Python<'_>, config: &Bound<'_, PyDict>) -> PyResult<Self> {
+        let config: CreditCalibrationConfig =
+            py_to_serde(py, config.as_any(), "CreditCalibrationConfig")?;
         Ok(Self {
             inner: finstack_quant_factor::credit::calibration::CreditCalibrator::new(config),
         })
@@ -396,23 +407,24 @@ impl PyCreditCalibrator {
 
     #[doc = pydoc!("finstack_quant.models.factor.credit", "CreditCalibrator.from_dataframe")]
     #[staticmethod]
-    #[pyo3(signature = (spreads, tags, generic, generic_spec, spread_durations = None, config = None, *, date_col = None))]
+    #[pyo3(signature = (spreads, tags, generic, panel_spec, spread_durations = None, *, config, date_col = None))]
     fn from_dataframe(
         spreads: &Bound<'_, PyAny>,
         tags: &Bound<'_, PyAny>,
         generic: &Bound<'_, PyAny>,
-        generic_spec: &Bound<'_, PyMapping>,
+        panel_spec: &Bound<'_, PyMapping>,
         spread_durations: Option<&Bound<'_, PyAny>>,
-        config: Option<&Bound<'_, PyDict>>,
+        config: &Bound<'_, PyDict>,
         date_col: Option<&str>,
     ) -> PyResult<PyCreditFactorModel> {
         let py = spreads.py();
-        let config = extract_calibration_config(py, config)?;
+        let config: CreditCalibrationConfig =
+            py_to_serde(py, config.as_any(), "CreditCalibrationConfig")?;
         let inputs = inputs_from_dataframe(
             spreads,
             tags,
             generic,
-            generic_spec,
+            panel_spec,
             spread_durations,
             date_col,
         )?;
@@ -631,7 +643,7 @@ fn decompose_levels(
     py: Python<'_>,
     model: &PyCreditFactorModel,
     observed_spreads: &Bound<'_, PyAny>,
-    observed_generic: f64,
+    #[pyo3(from_py_with = real)] observed_generic: f64,
     as_of: &Bound<'_, PyAny>,
     proxies: Option<&Bound<'_, PyMapping>>,
 ) -> PyResult<PyLevelsAtDate> {
@@ -722,12 +734,11 @@ impl PyFactorCovarianceForecast {
     }
 
     #[doc = pydoc!("finstack_quant.models.factor.credit", "FactorCovarianceForecast.factor_model_at")]
-    #[pyo3(signature = (years, risk_measure = None))]
     fn factor_model_at(
         &self,
         py: Python<'_>,
         #[pyo3(from_py_with = real)] years: f64,
-        risk_measure: Option<&Bound<'_, PyAny>>,
+        risk_measure: &Bound<'_, PyAny>,
     ) -> PyResult<PyFactorModelConfig> {
         let measure = super::risk::functions::extract_risk_measure(risk_measure)?;
         let config = py

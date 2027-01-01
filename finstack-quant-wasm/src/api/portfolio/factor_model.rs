@@ -1,13 +1,13 @@
 //! WASM bindings for the portfolio factor-model workflows: the stateful
 //! `FactorModel` handle, factor stress, position what-if and the credit
-//! volatility report.
+//! risk report.
 
 use super::JsPortfolio;
 use crate::api::core::market_context::JsMarketContext;
 use crate::api::models::factor::credit::JsCreditFactorModel;
 use crate::utils::date::parse_iso_date;
 use crate::utils::input::{from_js_json, js_bool, js_string};
-use crate::utils::{to_js_err, to_js_value};
+use crate::utils::{keyed_result, to_js_err, to_js_value};
 use finstack_quant_factor::{FactorId, FactorModelConfig, SensitivityMatrixJson};
 use finstack_quant_portfolio::factor_model::{self as fm, FactorModel, PositionChange};
 use wasm_bindgen::prelude::*;
@@ -44,6 +44,8 @@ fn parse_stresses(stresses: &JsValue) -> Result<Vec<(FactorId, f64)>, JsValue> {
 ///     mapping_table: [{ dependency_filter: {}, attribute_filter: {}, factor_id: "usd_rates" }],
 ///   },
 ///   risk_measure: "variance",
+///   horizon_years: 1,
+///   bump_config: { rates_bp: 1 },
 /// });
 /// model.free();
 /// ```
@@ -107,7 +109,7 @@ impl JsFactorModel {
     /// Compute the weighted position-by-factor sensitivity matrix.
     ///
     /// Returns the sensitivity-matrix wire object (`base_currency`,
-    /// `position_ids`, `factor_ids`, `data` rows), the same shape
+    /// `position_ids`, `factor_ids`, `sensitivity_units`, `data` rows), the same shape
     /// `computeFactorSensitivities` returns and `models.factor.risk.decomposeFactors` accepts.
     /// @param portfolio - Built portfolio; its base currency is the reporting currency of every sensitivity.
     /// @param market - `core.MarketContext` handle bumped by the sensitivity engine, including FX for cross-currency positions.
@@ -131,10 +133,7 @@ impl JsFactorModel {
             .inner
             .compute_sensitivities(&portfolio.inner, market.inner(), as_of)
             .map_err(to_js_err)?;
-        to_js_value(&SensitivityMatrixJson::from_matrix(
-            &matrix,
-            portfolio.inner.base_currency,
-        ))
+        to_js_value(&SensitivityMatrixJson::from_matrix(&matrix).map_err(to_js_err)?)
     }
 
     /// Decompose portfolio risk into factor and residual contributions.
@@ -161,6 +160,27 @@ impl JsFactorModel {
         let decomposition = self
             .inner
             .analyze(&portfolio.inner, market.inner(), as_of)
+            .map_err(to_js_err)?;
+        to_js_value(&decomposition)
+    }
+
+    /// Analyze only systematic risk, including authorized credit proxies.
+    /// @param portfolio - Holdings in the common reporting currency.
+    /// @param market - Market data for the factor sensitivities and currency conversion.
+    /// @param asOf - ISO valuation date shared by all positions.
+    /// @returns Signed factor allocations at the configured horizon without an issuer residual overlay.
+    /// @throws TypeError for mistyped arguments or FinstackError for a bad date, required unmatched exposure, missing market data or invalid risk basis.
+    #[wasm_bindgen(js_name = analyzeSystematic, unchecked_return_type = "RiskDecomposition")]
+    pub fn analyze_systematic(
+        &self,
+        portfolio: &JsPortfolio,
+        market: &JsMarketContext,
+        #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let as_of = parse_iso_date(&js_string(&as_of, "asOf")?)?;
+        let decomposition = self
+            .inner
+            .analyze_systematic(&portfolio.inner, market.inner(), as_of)
             .map_err(to_js_err)?;
         to_js_value(&decomposition)
     }
@@ -208,13 +228,11 @@ impl JsFactorModel {
     /// @param asOf - ISO-8601 valuation date for both endpoints.
     /// @param stresses - Array of `[factorId, shift]` pairs; each shift is in the factor's configured market-mapping units.
     /// @returns The `StressResult`.
-    ///
-    /// # Errors
-    ///
-    /// Throws a `TypeError` (kind `invalid_type`) for a mistyped argument, and a
-    /// `FinstackError` if the stresses are malformed, `asOf` is not an ISO
-    /// date, `stresses` contains duplicate or unknown factor IDs, `beta * shift`
-    /// is non-finite, or repricing or decomposition fails.
+    /// @throws TypeError for a mistyped argument or FinstackError if the stresses are malformed,
+    /// `asOf` is not an ISO date, `stresses` contains duplicate or unknown factor IDs,
+    /// `beta * shift` is non-finite, or repricing or decomposition fails.
+    /// Assignment-driven credit shocks require authorized issuer loadings under both Strict
+    /// and Warn. Direct native hazard-rate shocks target curves without issuer matching.
     #[wasm_bindgen(js_name = factorStress, unchecked_return_type = "StressResult")]
     pub fn factor_stress(
         &self,
@@ -241,13 +259,11 @@ impl JsFactorModel {
     /// @param asOf - ISO-8601 valuation date for both endpoints.
     /// @param stresses - Array of `[factorId, shift]` pairs; each shift is in the factor's configured market-mapping units.
     /// @returns The `StressPnl`.
-    ///
-    /// # Errors
-    ///
-    /// Throws a `TypeError` (kind `invalid_type`) for a mistyped argument, and a
-    /// `FinstackError` if the stresses are malformed, `asOf` is not an ISO
-    /// date, `stresses` contains duplicate or unknown factor IDs, `beta * shift`
-    /// is non-finite, or repricing fails.
+    /// @throws TypeError for a mistyped argument or FinstackError if the stresses are malformed,
+    /// `asOf` is not an ISO date, `stresses` contains duplicate or unknown factor IDs,
+    /// `beta * shift` is non-finite, or repricing fails.
+    /// Assignment-driven credit shocks require authorized issuer loadings under both Strict
+    /// and Warn. Direct native hazard-rate shocks target curves without issuer matching.
     #[wasm_bindgen(js_name = factorStressPnl, unchecked_return_type = "StressPnl")]
     pub fn factor_stress_pnl(
         &self,
@@ -266,16 +282,18 @@ impl JsFactorModel {
     }
 }
 
-/// Build a credit volatility report from a risk decomposition and a credit factor model.
+/// Build a credit risk report from a risk decomposition and a credit factor model.
 ///
 /// Rolls the decomposition's factor contributions up by credit-hierarchy
-/// level. Returns the `CreditVolReport`: `total`, `measure`, the `generic`
+/// level. Returns the `CreditVolReport` with `reporting_currency`, `horizon_years`, `total`, `measure`, the `generic`
 /// credit-factor contribution, `by_level` rollups, `idiosyncratic_total` and,
-/// when requested, `by_position` rows.
+/// when requested, `by_position` rows. The hierarchy totals reconcile to
+/// portfolio risk together with generic and idiosyncratic contributions,
+/// including when position detail is omitted.
 /// @param decomposition - `RiskDecomposition` object or JSON, e.g. the output of `models.factor.risk.decomposeFactors`.
 /// @param model - `models.factor.credit.CreditFactorModel` handle whose hierarchy names the levels.
 /// @param byPosition - `true` to include the per-position breakdown; `false` leaves `by_position` `null`.
-/// @returns The `CreditVolReport`.
+/// @returns Signed contributions in the selected measure, in squared reporting currency for variance or reporting currency for volatility, VaR and expected shortfall.
 ///
 /// # Errors
 ///
@@ -284,10 +302,10 @@ impl JsFactorModel {
 /// `FinstackError` (kind `validation`) if `decomposition` does not match the
 /// `RiskDecomposition` schema, holds a duplicate factor contribution or a
 /// factor absent from `model`'s hierarchy/covariance axis, references an
-/// unreported factor in a position contribution, carries negative aggregate
-/// residual variance, omits or sums to zero `position_residual_contributions`
-/// with non-zero `residual_risk` when `byPosition` is `true`, or overflows
-/// during residual scaling.
+/// unreported factor in a position contribution, uses a coordinate other than
+/// CDS spread basis points, or has incomplete or inconsistent residual
+/// allocations. A calibrated model also requires exact factor order and a
+/// known issuer for each residual source.
 #[wasm_bindgen(js_name = buildCreditVolReport, unchecked_return_type = "CreditVolReport")]
 pub fn build_credit_vol_report(
     #[wasm_bindgen(unchecked_param_type = "RiskDecomposition | string")] decomposition: JsValue,
@@ -299,5 +317,24 @@ pub fn build_credit_vol_report(
     let by_position = js_bool(&by_position, "byPosition")?;
     let report = fm::build_credit_vol_report(&decomposition, &model.inner, by_position)
         .map_err(to_js_err)?;
-    to_js_value(&report)
+    keyed_result(&report)
+}
+
+/// Restore a credit risk report and check bucket, level and portfolio totals.
+///
+/// Generic, hierarchy-level and idiosyncratic allocations must account for
+/// the entire portfolio, including when `by_position` is null. If supplied,
+/// position rows must reconcile separately to systematic and residual risk.
+/// Portfolio and source totals are nonnegative for variance and volatility
+/// and nonpositive for VaR and expected shortfall. A zero horizon requires
+/// zero risk. A source with zero risk has only zero allocations.
+/// @param report - CreditVolReport object or JSON text with signed contributions in its stated risk measure, reporting currency and horizon.
+/// @returns The verified credit report with the supplied level and position detail.
+/// @throws A TypeError with kind invalid_type for unsupported inputs, or a FinstackError with kind validation if decoding fails, identifiers repeat, bucket paths are invalid or contributions violate sign, horizon or reconciliation requirements.
+#[wasm_bindgen(js_name = validateCreditVolReport, unchecked_return_type = "CreditVolReport")]
+pub fn validate_credit_vol_report(
+    #[wasm_bindgen(unchecked_param_type = "CreditVolReport | string")] report: JsValue,
+) -> Result<JsValue, JsValue> {
+    let report: fm::CreditVolReport = from_js_json(&report, "report")?;
+    keyed_result(&report)
 }

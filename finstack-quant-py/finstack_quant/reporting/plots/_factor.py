@@ -113,7 +113,13 @@ class RiskDecompositionPlots(_ObjectPlots):
     >>> matrix = SensitivityMatrix.from_json(
     ...     '{"base_currency":"USD","position_ids":["P"],"factor_ids":["F"],"data":[[2.0]]}'
     ... )
-    >>> risk = decompose_factors(matrix, FactorCovarianceMatrix(["F"], [[0.04]]), "volatility")
+    >>> basis = {
+    ...     "reporting_currency": "USD",
+    ...     "horizon_years": 1.0,
+    ...     "sensitivity_units": ["rates_bp"],
+    ...     "covariance_units": ["rates_bp"],
+    ... }
+    >>> risk = decompose_factors(matrix, FactorCovarianceMatrix(["F"], [[0.04]]), "volatility", basis)
     >>> ax = risk.plot(unit="USD", ax=Figure().subplots())
     >>> assert abs(ax.patches[0].get_width() - 0.4) < 1e-12
     """
@@ -244,7 +250,7 @@ class FactorPnlProfilePlots(_ObjectPlots):
     >>> from finstack_quant.portfolio import FactorPnlProfile
     >>> profile = FactorPnlProfile.from_json(
     ...     '{"base_currency":"USD","factor_id":"F","position_ids":["A"],"shifts":[-1,0,1],'
-    ...     '"bump_size":25.0,"bump_units":"rate_bp","position_pnls":[[-1],[0],[1]]}'
+    ...     '"bump_size":25.0,"bump_units":"rate_bp","coordinate":"rates_bp","position_pnls":[[-1],[0],[1]]}'
     ... )
     >>> ax = profile.plot(ax=Figure().subplots())
     >>> ax.get_ylabel(), ax.get_xlabel()
@@ -259,7 +265,7 @@ class FactorPnlProfilePlots(_ObjectPlots):
 
         Lines identify positions. The x-axis is the market move ``shift * bump_size``
         that the profile reports, labelled with its ``bump_units`` (``bp`` for rates and
-        credit, ``%`` for equity, commodity and FX spot).
+        credit, ``%`` for equity, commodity and FX spot, and ``vol points`` for additive volatility).
 
         Parameters
         ----------
@@ -284,7 +290,7 @@ class FactorPnlProfilePlots(_ObjectPlots):
         if not names or not rows or any(len(row) != len(names) for row in rows):
             raise ValueError("Expected a nonempty shift-by-position P&L grid.")
         table = profile.to_pandas()
-        unit = _bump_unit_label(profile.bump_units)
+        unit = "vol points" if profile.coordinate == "vol_points" else _bump_unit_label(profile.bump_units)
         factor, suffix = _scale(v for row in rows for v in row)
         ax = _axes(
             ax,

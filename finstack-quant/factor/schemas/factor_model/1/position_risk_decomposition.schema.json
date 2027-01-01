@@ -10,7 +10,7 @@
         },
         {
           "const": "historical",
-          "description": "Full historical simulation with per-position P&L attribution.\n\nSlow (O(n * scenarios)). Approximate Euler property.\nHandles non-normality and non-linear positions.",
+          "description": "Full historical simulation with per-position P&L attribution.\n\nAllocates VaR in proportion to signed position ES.\nHandles non-normality and non-linear positions.",
           "type": "string"
         }
       ]
@@ -34,6 +34,7 @@
         },
         "position_id": {
           "description": "Position identifier.",
+          "pattern": "\\S",
           "type": "string"
         },
         "relative_es": {
@@ -56,12 +57,12 @@
       "description": "Risk decomposition result for a single portfolio position.\n\nAll monetary fields are in the same units as the portfolio VaR\n(typically the portfolio's base currency).",
       "properties": {
         "component_var": {
-          "description": "Component VaR: position's Euler-allocated share of portfolio VaR.\n\nSum of all component VaRs equals total portfolio VaR (exact under\nthe parametric normal assumption; approximate for historical).\n\nFormula (parametric, loss-signed):\n```text\nCVaR_i = -w_i * (Sigma * w)_i / sigma_p * z_alpha\n```",
+          "description": "Component VaR: position's allocated share of portfolio VaR.\n\nSum of all component VaRs reconciles to total portfolio VaR.\n\nFormula (parametric, loss-signed):\n```text\nCVaR_i = -w_i * (Sigma * w)_i / sigma_p * z_alpha\n```",
           "format": "double",
           "type": "number"
         },
         "incremental_var": {
-          "description": "Incremental VaR: change in portfolio VaR from removing this position.\n\n```text\nIVaR_i = VaR(portfolio) - VaR(portfolio \\ {i})\n```\n\nRequires full repricing for each position removal. `None` if\nincremental VaR was not requested (it is expensive).",
+          "description": "Incremental VaR: change in portfolio VaR from removing this position.\n\n```text\nIVaR_i = VaR(portfolio) - VaR(portfolio \\ {i})\n```\n\nUses the original remaining weights. `None` for historical risk or\nif incremental VaR was not requested.",
           "format": "double",
           "type": [
             "number",
@@ -78,6 +79,7 @@
         },
         "position_id": {
           "description": "Position identifier.",
+          "pattern": "\\S",
           "type": "string"
         },
         "relative_var": {
@@ -94,6 +96,21 @@
         "component_var"
       ],
       "type": "object"
+    },
+    "VarAllocation": {
+      "description": "Allocation rule for signed position VaR components.",
+      "oneOf": [
+        {
+          "const": "euler",
+          "description": "Normal Euler allocation by weight times marginal VaR.",
+          "type": "string"
+        },
+        {
+          "const": "es_proportional",
+          "description": "Historical allocation in proportion to the position's signed ES.",
+          "type": "string"
+        }
+      ]
     }
   },
   "$id": "https://finstack_quant.dev/schemas/factor_model/1/position_risk_decomposition.schema.json",
@@ -125,6 +142,7 @@
       "raw_portfolio_es": -6.0,
       "raw_portfolio_var": -4.0,
       "tail_mass": 2.0,
+      "var_allocation": "es_proportional",
       "var_contributions": [
         {
           "component_var": -3.0,
@@ -157,7 +175,7 @@
       "type": "array"
     },
     "euler_residual": {
-      "description": "Residual from Euler decomposition (should be near zero).\n\n`residual = portfolio_var - sum(component_var_i)`.\nOnly meaningful for the parametric engine, where a non-zero residual\nsignals a numerical issue (ill-conditioned covariance, floating-point\naccumulation error).\n\n`None` in historical mode: the Tasche scaling used there makes the\nresidual algebraically zero by construction, so it carries no\ndiagnostic information.",
+      "description": "Residual from Euler decomposition (should be near zero).\n\n`residual = portfolio_var - sum(component_var_i)`.\nOnly meaningful for the parametric engine, where a non-zero residual\nsignals a numerical issue (ill-conditioned covariance, floating-point\naccumulation error).\n\n`None` in historical mode. ES-proportional allocation makes the\nresidual algebraically zero by construction, so it carries no\ndiagnostic information.",
       "format": "double",
       "type": [
         "number",
@@ -195,12 +213,16 @@
       "type": "number"
     },
     "tail_mass": {
-      "description": "Empirical tail mass `(1 - confidence) * n_scenarios` in observation\nequivalents (`None` in parametric mode).",
+      "description": "Empirical tail mass `(1 - confidence) * n_scenarios` in observation\nequivalents (`None` in parametric mode). Confidence uses its shortest\nround-trip decimal spelling. Only the published mass is rounded to\nbinary64. Two observations qualify a calculation without establishing\nstatistical adequacy.",
       "format": "double",
       "type": [
         "number",
         "null"
       ]
+    },
+    "var_allocation": {
+      "$ref": "#/$defs/VarAllocation",
+      "description": "Rule used to allocate signed VaR to positions."
     },
     "var_contributions": {
       "description": "Per-position VaR decomposition.",
@@ -217,6 +239,7 @@
     "portfolio_es",
     "confidence",
     "method",
+    "var_allocation",
     "var_contributions",
     "es_contributions",
     "n_positions"

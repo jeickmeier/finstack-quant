@@ -120,7 +120,12 @@ def test_decompose_factors_zero_factors_returns_zero_risk() -> None:
     # Dummy covariance for a zero-factor model.
     covariance = {"factor_ids": [], "n": 0, "data": []}
 
-    decomposition = decompose_factors(zero_factor_matrix, covariance)
+    decomposition = decompose_factors(
+        zero_factor_matrix,
+        covariance,
+        "variance",
+        {"reporting_currency": "USD", "horizon_years": 1.0, "sensitivity_units": [], "covariance_units": []},
+    )
 
     assert decomposition.total_risk == 0.0
     assert decomposition.residual_risk == 0.0
@@ -155,22 +160,28 @@ def test_free_sensitivities_match_factor_model_and_reject_credit_hierarchy_facto
                     "mapping_table": [{"dependency_filter": {}, "attribute_filter": {}, "factor_id": "usd_rates"}]
                 },
                 "risk_measure": "variance",
+                "horizon_years": 1.0,
+                "bump_config": {"rates_bp": 1.0},
             })
         )
     )
-    free = compute_factor_sensitivities(portfolio, [rates], market, "2025-01-15")
+    free = compute_factor_sensitivities(portfolio, [rates], market, "2025-01-15", bump_config={"rates_bp": 1.0})
     from_model = model.compute_sensitivities(portfolio, market, "2025-01-15")
     assert free.to_json() == from_model.to_json()
     assert free.delta(0, 0) != 0.0
-    profiles = compute_pnl_profiles(portfolio, [rates], market, "2025-01-15", n_points=3)
+    profiles = compute_pnl_profiles(portfolio, [rates], market, "2025-01-15", n_points=3, bump_config={"rates_bp": 1.0})
     assert profiles[0].shifts == [-1.0, 0.0, 1.0]
     wide = compute_pnl_profiles(portfolio, [rates], market, "2025-01-15", n_points=3, bump_config={"rates_bp": 25.0})
     # The profile reports its bump, and its table reads the market move in bp.
+    assert wide[0].coordinate == "rates_bp"
     assert (wide[0].bump_size, wide[0].bump_units) == (25.0, "rate_bp")
     assert wide[0].to_pandas().index.tolist() == [-25.0, 0.0, 25.0]
     for call in (compute_factor_sensitivities, compute_pnl_profiles):
         with pytest.raises(ValueError, match="credit::generic"):
             call(portfolio, [_CREDIT_HIERARCHY_FACTOR], market, "2025-01-15")
+        assignment = {**_CREDIT_HIERARCHY_FACTOR, "market_mapping": "assignment_credit"}
+        with pytest.raises(ValueError, match="credit::generic"):
+            call(portfolio, [assignment], market, "2025-01-15", bump_config={"credit_bp": 1.0})
 
 
 def test_canonical_nested_sensitivity_json_roundtrips_and_reconciles_risk() -> None:
@@ -207,7 +218,17 @@ def test_canonical_nested_sensitivity_json_roundtrips_and_reconciles_risk() -> N
         with pytest.raises(TypeError, match="bool"):
             matrix.factor_deltas(invalid)
     assert json.loads(pickle.loads(pickle.dumps(matrix)).to_json()) == payload  # noqa: S301
-    decomposition = decompose_factors(matrix, {"factor_ids": ["F"], "n": 1, "data": [0.04]})
+    decomposition = decompose_factors(
+        matrix,
+        {"factor_ids": ["F"], "n": 1, "data": [0.04]},
+        "variance",
+        {
+            "reporting_currency": "EUR",
+            "horizon_years": 1.0,
+            "sensitivity_units": ["rates_bp"],
+            "covariance_units": ["rates_bp"],
+        },
+    )
     assert decomposition.total_risk == pytest.approx(1.0)
     contributions = decomposition.position_factor_contributions
     assert [row.risk_contribution for row in contributions] == pytest.approx([0.4, 0.6], abs=1e-14)
@@ -256,9 +277,11 @@ def test_typed_position_risk_matches_wire_with_budget() -> None:
     covariance = [[0.04, 0.01], [0.01, 0.09]]
     weights = [100.0, 200.0]
     source = PositionRiskSource.parametric(weights, covariance, compute_incremental=True)
-    budget = PositionRiskBudget([0.4, 0.6], utilization_threshold=1.2)
-    typed = PositionRiskRequest(["A", "B"], source, confidence=0.975, budget=budget)
+    budget = PositionRiskBudget({"A": 0.4, "B": 0.6}, utilization_threshold=1.2)
+    typed = PositionRiskRequest(["A", "B"], source, horizon_years=1.0, units="USD", confidence=0.975, budget=budget)
     wire = {
+        "horizon_years": 1.0,
+        "units": "USD",
         "position_ids": ["A", "B"],
         "source": {
             "kind": "parametric",
@@ -267,17 +290,20 @@ def test_typed_position_risk_matches_wire_with_budget() -> None:
             "compute_incremental": True,
         },
         "confidence": 0.975,
-        "budget": {"targets": [0.4, 0.6], "utilization_threshold": 1.2},
+        "budget": {"targets": {"A": 0.4, "B": 0.6}, "utilization_threshold": 1.2},
     }
     # Gaussian 97.5% left tail from NormalDist and variance 4400.
     direct = position_risk_report(typed)
     decoded = position_risk_report(wire)
     assert direct.to_json() == decoded.to_json()
+    assert direct.horizon_years == 1.0
+    assert direct.units == "USD"
+    assert direct.budget.positions[0].target_var_share == 0.4
     for report in (direct, decoded):
         assert report.decomposition.portfolio_var == pytest.approx(-130.00930278658578, abs=1e-10)
         assert report.decomposition.portfolio_es == pytest.approx(-155.07229391154596, abs=1e-10)
 
-    invalid = PositionRiskRequest(["A", "B"], source, confidence=0.5)
+    invalid = PositionRiskRequest(["A", "B"], source, horizon_years=1.0, units="USD", confidence=0.5)
     with pytest.raises(ValueError, match="confidence"):
         position_risk_report(invalid)
 
@@ -286,10 +312,12 @@ def test_position_risk_preserves_representable_volatility_below_variance_range()
     from finstack_quant.models.factor.risk import position_risk_report
 
     report = position_risk_report({
+        "horizon_years": 1.0,
+        "units": "USD",
         "position_ids": ["A"],
         "confidence": 0.95,
         "source": {"kind": "parametric", "weights": [1e-200], "covariance": [[1.0]]},
-        "budget": {"targets": [1.0], "utilization_threshold": 1.2},
+        "budget": {"targets": {"A": 1.0}, "utilization_threshold": 1.2},
     })
     assert report.decomposition.portfolio_var == pytest.approx(-1.6448536269514722e-200, rel=1e-12, abs=0.0)
     assert report.decomposition.portfolio_es == pytest.approx(-2.062712807507426e-200, rel=1e-12, abs=0.0)
@@ -305,6 +333,8 @@ def test_parametric_risk_cancellation_zero_hedged_and_signed_allocations() -> No
     all_ones = [[1.0, 1.0, 1.0]] * 3
     for w in itertools.permutations([1.0e16, 1.0, -1.0e16]):
         report = position_risk_report({
+            "horizon_years": 1.0,
+            "units": "USD",
             "position_ids": ["P1", "P2", "P3"],
             "confidence": 0.95,
             "source": {"kind": "parametric", "weights": list(w), "covariance": all_ones},
@@ -313,6 +343,8 @@ def test_parametric_risk_cancellation_zero_hedged_and_signed_allocations() -> No
         assert report.decomposition.portfolio_es == pytest.approx(-2.062712807507425, rel=1e-12)
 
     hedged = position_risk_report({
+        "horizon_years": 1.0,
+        "units": "USD",
         "position_ids": ["LONG", "SHORT"],
         "confidence": 0.95,
         "source": {

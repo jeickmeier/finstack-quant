@@ -172,11 +172,8 @@ crate::bindings::macros::wire_methods!(
 );
 
 pub(in crate::bindings::models::factor) fn extract_risk_measure(
-    value: Option<&Bound<'_, PyAny>>,
+    value: &Bound<'_, PyAny>,
 ) -> PyResult<RiskMeasure> {
-    let Some(value) = value else {
-        return Ok(RiskMeasure::default());
-    };
     extract_typed_or_serde(value, "risk_measure", |measure: &PyRiskMeasure| {
         measure.inner
     })
@@ -242,12 +239,13 @@ pub(super) fn position_component_var(
 
 #[doc = pydoc!("finstack_quant.models.factor.risk._functions", "decompose_factors")]
 #[pyfunction]
-#[pyo3(signature = (sensitivities, covariance, risk_measure=None))]
+#[pyo3(signature = (sensitivities, covariance, risk_measure, basis))]
 pub(super) fn decompose_factors(
     py: Python<'_>,
     sensitivities: &PySensitivityMatrix,
     covariance: &Bound<'_, PyAny>,
-    risk_measure: Option<&Bound<'_, PyAny>>,
+    risk_measure: &Bound<'_, PyAny>,
+    basis: &Bound<'_, PyAny>,
 ) -> PyResult<PyRiskDecomposition> {
     let covariance = extract_typed_or_serde(
         covariance,
@@ -255,11 +253,13 @@ pub(super) fn decompose_factors(
         |matrix: &PyFactorCovarianceMatrix| matrix.inner.clone(),
     )?;
     let measure = extract_risk_measure(risk_measure)?;
+    let basis: finstack_quant_factor::FactorBasis =
+        crate::bindings::json_bridge::py_to_serde(py, basis, "basis")?;
 
     let matrix = sensitivities.inner.clone();
     py.detach(move || {
-        let result =
-            model_risk::decompose_factors(&matrix, &covariance, &measure).map_err(core_to_py)?;
+        let result = model_risk::decompose_factors(&matrix, &covariance, &measure, &basis)
+            .map_err(core_to_py)?;
         Ok(PyRiskDecomposition::from_inner(result))
     })
 }

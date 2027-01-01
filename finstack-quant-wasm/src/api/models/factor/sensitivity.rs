@@ -20,7 +20,7 @@ fn sensitivity_matrix(matrix: &JsValue) -> Result<SensitivityMatrix, JsValue> {
 ///
 /// # Arguments
 ///
-/// * `matrix` - Sensitivity-matrix object or JSON `{ base_currency, position_ids, factor_ids, data }` from `computeFactorSensitivities`.
+/// * `matrix` - Sensitivity-matrix object or JSON `{ base_currency, position_ids, factor_ids, sensitivity_units, data }` from `computeFactorSensitivities`.
 /// * `position_idx` - Zero-based row index into `position_ids`.
 /// * `factor_idx` - Zero-based column index into `factor_ids`.
 ///
@@ -29,12 +29,12 @@ fn sensitivity_matrix(matrix: &JsValue) -> Result<SensitivityMatrix, JsValue> {
 /// Throws a `TypeError` (kind `invalid_type`) if `matrix` is not a JSON string
 /// or plain object or an index is not a non-negative integer, and a
 /// `FinstackError` (kind `validation`) if `matrix` does not match the schema,
-/// its rows do not match its axes, or an index is out of bounds.
-/// @param matrix - Sensitivity-matrix object or JSON `{ base_currency, position_ids, factor_ids, data }` from `computeFactorSensitivities`.
+/// its rows do not match its axes, an ID is blank or repeated, or an index is out of bounds.
+/// @param matrix - Sensitivity-matrix object or JSON `{ base_currency, position_ids, factor_ids, sensitivity_units, data }` from `computeFactorSensitivities`.
 /// @param positionIdx - Zero-based row index into `position_ids`.
 /// @param factorIdx - Zero-based column index into `factor_ids`.
 /// @returns The sensitivity in base-currency PV change per factor bump.
-/// @throws `TypeError` (kind `invalid_type`) if `matrix` is not a JSON string or plain object or an index is not a non-negative integer, and `FinstackError` (kind `validation`) if `matrix` does not match the schema, its rows do not match its axes, or an index is out of bounds.
+/// @throws `TypeError` (kind `invalid_type`) if `matrix` is not a JSON string or plain object or an index is not a non-negative integer, and `FinstackError` (kind `validation`) if `matrix` does not match the schema, its rows do not match its axes, an ID is blank or repeated, or an index is out of bounds.
 #[wasm_bindgen(js_name = sensitivityMatrixDelta)]
 pub fn sensitivity_matrix_delta(
     #[wasm_bindgen(unchecked_param_type = "SensitivityMatrixJson | string")] matrix: JsValue,
@@ -63,11 +63,11 @@ pub fn sensitivity_matrix_delta(
 /// Throws a `TypeError` (kind `invalid_type`) if `matrix` is not a JSON string
 /// or plain object or `positionIdx` is not a non-negative integer, and a
 /// `FinstackError` (kind `validation`) if `matrix` does not match the schema,
-/// its rows do not match its axes, or `positionIdx` is out of bounds.
+/// its rows do not match its axes, an ID is blank or repeated, or `positionIdx` is out of bounds.
 /// @param matrix - Sensitivity-matrix object or JSON from `computeFactorSensitivities`.
 /// @param positionIdx - Zero-based row index into `position_ids`.
 /// @returns One value per factor, in `factor_ids` order.
-/// @throws `TypeError` (kind `invalid_type`) if `matrix` is not a JSON string or plain object or `positionIdx` is not a non-negative integer, and `FinstackError` (kind `validation`) if `matrix` does not match the schema, its rows do not match its axes, or `positionIdx` is out of bounds.
+/// @throws `TypeError` (kind `invalid_type`) if `matrix` is not a JSON string or plain object or `positionIdx` is not a non-negative integer, and `FinstackError` (kind `validation`) if `matrix` does not match the schema, its rows do not match its axes, an ID is blank or repeated, or `positionIdx` is out of bounds.
 #[wasm_bindgen(js_name = sensitivityMatrixPositionDeltas)]
 pub fn sensitivity_matrix_position_deltas(
     #[wasm_bindgen(unchecked_param_type = "SensitivityMatrixJson | string")] matrix: JsValue,
@@ -95,11 +95,11 @@ pub fn sensitivity_matrix_position_deltas(
 /// Throws a `TypeError` (kind `invalid_type`) if `matrix` is not a JSON string
 /// or plain object or `factorIdx` is not a non-negative integer, and a
 /// `FinstackError` (kind `validation`) if `matrix` does not match the schema,
-/// its rows do not match its axes, or `factorIdx` is out of bounds.
+/// its rows do not match its axes, an ID is blank or repeated, or `factorIdx` is out of bounds.
 /// @param matrix - Sensitivity-matrix object or JSON from `computeFactorSensitivities`.
 /// @param factorIdx - Zero-based column index into `factor_ids`.
 /// @returns One value per position, in `position_ids` order.
-/// @throws `TypeError` (kind `invalid_type`) if `matrix` is not a JSON string or plain object or `factorIdx` is not a non-negative integer, and `FinstackError` (kind `validation`) if `matrix` does not match the schema, its rows do not match its axes, or `factorIdx` is out of bounds.
+/// @throws `TypeError` (kind `invalid_type`) if `matrix` is not a JSON string or plain object or `factorIdx` is not a non-negative integer, and `FinstackError` (kind `validation`) if `matrix` does not match the schema, its rows do not match its axes, an ID is blank or repeated, or `factorIdx` is out of bounds.
 #[wasm_bindgen(js_name = sensitivityMatrixFactorDeltas)]
 pub fn sensitivity_matrix_factor_deltas(
     #[wasm_bindgen(unchecked_param_type = "SensitivityMatrixJson | string")] matrix: JsValue,

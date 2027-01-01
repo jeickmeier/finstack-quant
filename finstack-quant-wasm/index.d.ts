@@ -8601,6 +8601,7 @@ export interface ModelsCreditNamespace {
  *   beta_shrinkage: "none",
  *   use_returns_or_levels: "returns",
  *   panel_frequency: "monthly",
+ *   correlation_repair: { max_iter: 200, tol: 1e-10, max_distance: 0.25 },
  *   bucket_weighting: "equal"
  * });
  * const calibrator = new models.factor.credit.CreditCalibrator(config);
@@ -8671,7 +8672,7 @@ export interface ModelsFactorCreditNamespace {
  * import init, { models } from "finstack-quant-wasm";
  * await init();
  * const report = models.factor.risk.positionRiskReport({
- *   position_ids: ["A", "B"], confidence: 0.95,
+ *   horizon_years: 1, units: 'USD', position_ids: ["A", "B"], confidence: 0.95,
  *   source: { kind: "parametric", weights: [0.6, 0.4], covariance: [[0.04, 0.01], [0.01, 0.09]] },
  * });
  * console.log(report.decomposition.portfolio_var, report.stress); // ..., null
@@ -8685,19 +8686,19 @@ export interface ModelsFactorRiskNamespace {
    * Returns the canonical `PositionRiskReport` (the object Python's
    * `position_risk_report` returns): `decomposition` (portfolio and
    * per-position VaR/ES, losses negative), `budget` (`null` without a budget)
-   * and `stress` (`null` for a parametric source).
+   * and `stress` (`null` for a parametric source). At zero horizon a parametric request requires zero covariance.
    *
    * # Arguments
    *
-   * * `request` - `PositionRiskRequest` object or JSON text: `position_ids`, a
+   * * `request` - `PositionRiskRequest` object or JSON text: `position_ids`, `horizon_years`, `units` (currency or parametric "returns"), a
    *   required `confidence` (decimal in `(0.5, 1)`), a `source`
    *   tagged by `kind` (`{kind: "parametric", weights, covariance,
    *   compute_incremental}` with exposures in portfolio currency, an `n x n`
    *   covariance in position order and incremental VaR off by default, or
    *   `{kind: "historical", pnls}` with one row of scenario P&L per position,
    *   losses negative) and an optional `budget` (`{targets,
-   *   utilization_threshold}`, target VaR shares in position order summing to
-   *   ~1).
+   *   utilization_threshold}`, decimal VaR shares keyed by position ID summing to
+   *   exactly one).
    *
    * # Errors
    *
@@ -8705,7 +8706,7 @@ export interface ModelsFactorRiskNamespace {
    * kind, blank or duplicate position identifiers, inconsistent dimensions, an invalid
    * covariance, too few scenarios for the tail, a confidence outside
    * `(0.5, 1)` or a malformed budget; `invalid_type` for a non-finite number.
-   * @param request - `PositionRiskRequest` object or JSON text: `position_ids`, a required `confidence` (decimal in `(0.5, 1)`), a `source` tagged by `kind` (`{kind: "parametric", weights, covariance, compute_incremental}` with exposures in portfolio currency, an `n x n` covariance in position order and incremental VaR off by default, or `{kind: "historical", pnls}` with one row of scenario P&L per position, losses negative) and an optional `budget` (`{targets, utilization_threshold}`, target VaR shares in position order summing to ~1).
+   * @param request - `PositionRiskRequest` object or JSON text: `position_ids`, `horizon_years`, `units` (currency or parametric "returns"), a required `confidence` (decimal in `(0.5, 1)`), a `source` tagged by `kind` (`{kind: "parametric", weights, covariance, compute_incremental}` with exposures in portfolio currency, an `n x n` covariance in position order and incremental VaR off by default, or `{kind: "historical", pnls}` with one row of scenario P&L per position, losses negative) and an optional `budget` (`{targets, utilization_threshold}`, decimal VaR shares keyed by position ID summing to exactly one).
    * @returns `decomposition` (portfolio and per-position VaR/ES, losses negative), `budget` (`null` without a budget) and `stress` (`null` for a parametric source).
    */
   readonly positionRiskReport: typeof wasm.positionRiskReport;
@@ -8719,7 +8720,7 @@ export interface ModelsFactorRiskNamespace {
    * @param positionIds - Position identifiers, one per budget row.
    * @param actualVar - Actual component VaR per position, in portfolio currency (loss-signed as the engine reports it).
    * @param targetVarShare - Target share of portfolio VaR per position; non-empty targets must sum to one.
-   * @param portfolioVar - Total portfolio VaR used to convert risk-budget shares into absolute amounts.
+   * @param portfolioVar - Nonpositive signed portfolio VaR. Component VaRs must reconcile to this total.
    * @param utilizationThreshold - Positive actual-to-target risk ratio above which to flag a budget breach.
    *
    * # Errors
@@ -8727,10 +8728,10 @@ export interface ModelsFactorRiskNamespace {
    * Throws a `TypeError` if an argument has the wrong JavaScript type, and a
    * `validation` error if actual or target arrays do not match the identifier
    * count, a position ID is blank or duplicated, target shares are non-finite or outside
-   * [0, 1], non-empty target shares do not sum to one within 0.05, risk inputs
+   * [0, 1], non-empty target shares do not sum to one exactly, risk inputs
    * are non-finite, the utilization threshold is non-finite or non-positive, or
    * nonzero component risk is paired with zero `portfolioVar`.
-   * @returns The canonical `RiskBudgetResult` with per-position utilization, excess and threshold breach status.
+   * @returns Signed utilization, excess and breach status. Against a zero target, consumption yields Infinity, a hedge yields -Infinity and zero use yields NaN without a breach.
    */
   readonly evaluateRiskBudget: typeof wasm.evaluateRiskBudget;
   /**
@@ -8739,15 +8740,15 @@ export interface ModelsFactorRiskNamespace {
    * Twin of Python `evaluate_risk_budget_from_decomposition` (Rust
    * `evaluate_risk_budget_from_decomposition`): reads each position's component
    * VaR and the portfolio VaR from `decomp`. Rows keep the decomposition's order.
-   * @param decomp - `PositionRiskDecomposition` object or JSON, such as a `positionRiskReport` result's `decomposition`.
-   * @param targetVarShare - Target fraction of portfolio VaR in `[0, 1]` per position, aligned with `decomp.var_contributions`; non-empty targets must sum to one within 0.05.
+   * @param decomp - `PositionRiskDecomposition` object or JSON with complete expected shortfall rows for position-level allocation checks, such as a `positionRiskReport` result's `decomposition`.
+   * @param targetVarShare - Target fraction of portfolio VaR in `[0, 1]` per position, keyed by each exact position ID in `decomp.var_contributions`; non-empty targets must sum to one exactly.
    * @param utilizationThreshold - Positive actual-to-target ratio above which to flag a budget breach.
    * @returns The `RiskBudgetResult` with each position's threshold breach status, total excess and aggregate breach flag.
    *
    * # Errors
    *
    * Throws a `TypeError` if an argument has the wrong JavaScript type, and a
-   * `validation` error if `decomp` is malformed, `targetVarShare` does not have one
+   * `validation` error if `decomp` is malformed, expected shortfall rows are incomplete, `targetVarShare` does not have one
    * entry per position, targets are non-finite, outside [0, 1] or do not sum to
    * one, the threshold is non-positive, or nonzero component VaR is paired with
    * zero portfolio VaR.
@@ -8760,9 +8761,9 @@ export interface ModelsFactorRiskNamespace {
    * `build_stress_attribution` returns): the VaR threshold, the tail scenarios
    * and each position's average tail P&L and share of the tail loss.
    * @param positionIds - Unique nonblank position identifiers, one per row of `positionPnls`.
-   * @param positionPnls - Position-major P&L matrix as nested rows: one row per position, one column per scenario, in reporting-currency amounts.
+   * @param positionPnls - Position-major P&L matrix as nested rows: one row per position, one column per scenario, in one reporting currency at one shared horizon. Losses are negative. No currency conversion or time scaling is applied.
    * @param confidence - Required decimal tail confidence in `(0.5, 1)`.
-   * @returns Stress attribution with tail_mass in observations and each scenario weight, sharing fractional mass equally across boundary ties.
+   * @returns Signed portfolio tail mean, confidence, panel size, tail mass in observations and each scenario weight. Boundary ties share fractional mass equally. A nonnegative mean leaves loss shares undefined.
    *
    * # Errors
    *
@@ -8773,7 +8774,7 @@ export interface ModelsFactorRiskNamespace {
   readonly buildStressAttribution: typeof wasm.buildStressAttribution;
   /**
    * One position's component VaR from a position risk decomposition.
-   * @param decomp - `PositionRiskDecomposition` object or JSON, such as a `positionRiskReport` result's `decomposition`.
+   * @param decomp - `PositionRiskDecomposition` object or JSON with complete expected shortfall rows for position-level allocation checks, such as a `positionRiskReport` result's `decomposition`.
    * @param positionId - Position identifier exactly as it appears in the decomposition.
    * @returns The position's Euler-allocated component VaR (losses negative).
    *
@@ -8789,7 +8790,7 @@ export interface ModelsFactorRiskNamespace {
    * Uses the parametric (covariance-based) Euler decomposition.  Accepts
    * the canonical sensitivity-matrix wire object (the output of
    * `portfolio.computeFactorSensitivities`, or the Python `SensitivityMatrix.to_json`),
-   * a `FactorCovarianceMatrix` JSON, and an optional `RiskMeasure` JSON.
+   * a `FactorCovarianceMatrix` JSON, and a required `RiskMeasure` and the factor basis.
    *
    * Returns a structured object with `total_risk`, `measure`, `residual_risk`,
    * `factor_contributions` (array), `position_factor_contributions` (array),
@@ -8802,14 +8803,16 @@ export interface ModelsFactorRiskNamespace {
    * `RiskDecomposition.measure` getter returns the same value.
    * @param sensitivities - Structured sensitivity matrix as returned by `computeFactorSensitivities`, or its JSON text. Rows follow position order and columns follow factor order.
    * @param covariance - Factor covariance matrix or its JSON text. Factor identifiers and their order must match sensitivities.
-   * @param riskMeasure - `RiskMeasure` wire value selecting the decomposition metric: `"variance"`, `"volatility"`, an object such as `{ var: { confidence: 0.99 } }`, or the same value as JSON text; omit for `"variance"`.
+   * @param riskMeasure - `RiskMeasure` wire value selecting the decomposition metric: `"variance"`, `"volatility"`, an object such as `{ var: { confidence: 0.99 } }`, or the same value as JSON text.
+   * @param basis - Object or JSON text with the matrix reporting currency, covariance horizon in years and matching sensitivity and covariance coordinates in factor order. Coordinates must match any sensitivity_units on the matrix. A zero horizon requires zero covariance.
    *
    * # Errors
    *
    * Throws a JavaScript exception (`kind` `validation`) if any JSON input is
    * malformed or has unknown keys; `base_currency` is not an ISO-4217 code; the
    * sensitivity rows do not match `position_ids` / `factor_ids`; sensitivity and
-   * covariance factor axes disagree; the covariance matrix or risk measure is
+   * covariance factor axes disagree; the reporting currency differs from `base_currency`;
+   * the covariance matrix or risk measure is
    * invalid; or decomposition produces invalid variance or another non-finite
    * value.
    * @returns Returns a structured `RiskDecomposition` object.
@@ -8831,10 +8834,10 @@ export interface ModelsFactorRiskNamespace {
   readonly riskMeasureVar: typeof wasm.riskMeasureVar;
   /**
    * Set target shares and the breach ratio for a risk report.
-   * @param targets - Fractions of portfolio VaR in position order, summing to one for a nonempty book.
+   * @param targets - Decimal shares of portfolio VaR by exact position ID, summing to exactly one for a nonempty book.
    * @param utilizationThreshold - Positive actual-to-target ratio above which to flag a breach.
-   * @returns A finite risk budget. The report checks the economic constraints.
-   * @throws TypeError for malformed inputs and FinstackError for invalid numeric values.
+   * @returns The validated risk budget. The report additionally checks the exact position ID set.
+   * @throws TypeError for malformed inputs and FinstackError for blank IDs, invalid shares, a non-unit sum on a nonempty budget or a threshold that is nonpositive or nonfinite.
    */
   readonly positionRiskBudget: typeof wasm.positionRiskBudget;
   /**
@@ -8842,6 +8845,8 @@ export interface ModelsFactorRiskNamespace {
    * @param positionIds - Unique nonblank position identifiers in source row order.
    * @param source - Parametric covariance or historical scenario P&Ls in the same order.
    * @param confidence - One-sided loss confidence as a decimal strictly between 0.5 and 1.
+   * @param horizonYears - Finite nonnegative year fraction shared by all observations or covariance entries. Parametric covariance must be zero at zero horizon.
+   * @param units - ISO reporting currency code, or "returns" for a parametric relative-return book.
    * @param budget - Optional target shares with an explicit breach threshold. Omission skips the budget.
    * @returns A finite report request. The report checks dimensions, confidence and budget constraints.
    * @throws TypeError for malformed arguments and FinstackError for blank or duplicate identifiers, an invalid source, budget or numeric input.
@@ -8850,9 +8855,9 @@ export interface ModelsFactorRiskNamespace {
   /**
    * Prepare a historical source. The report checks matrix dimensions and tail coverage.
    * @param pnls - Signed reporting-currency scenario P&Ls, one row per position.
-   * @param scenarioIds - Optional nonblank label per scenario column (for example its date), in the column order of `pnls`; the stress attribution carries it onto each tail scenario as `scenario_id`. Omit to identify tail scenarios by index only.
+   * @param scenarioIds - Optional unique nonblank label per scenario column (for example its date), in the column order of `pnls`; the stress attribution carries it onto each tail scenario as `scenario_id`. Omit to identify tail scenarios by index only.
    * @returns The historical position risk source with finite observations.
-   * @throws TypeError for malformed inputs and FinstackError for invalid numeric observations, a blank label, or a label count that differs from the scenario count.
+   * @throws TypeError for malformed inputs and FinstackError for invalid numeric observations, a blank or repeated label, or a label count that differs from the scenario count.
    */
   readonly positionRiskSourceHistorical: typeof wasm.positionRiskSourceHistorical;
   /**
@@ -8925,6 +8930,7 @@ export interface ModelsFactorSchemaNamespace {
  *   beta_shrinkage: "none",
  *   use_returns_or_levels: "returns",
  *   panel_frequency: "monthly",
+ *   correlation_repair: { max_iter: 200, tol: 1e-10, max_distance: 0.25 },
  *   bucket_weighting: "equal"
  * });
  * const calibrator = new credit.CreditCalibrator(config);
@@ -8946,19 +8952,30 @@ export interface ModelsFactorNamespace {
   readonly factorVariance: typeof wasm.factorVariance;
   /**
    * Build a checked covariance matrix and infer its dimension from the factor IDs.
-   * @param factorIds - Unique factor identifiers in row and column order.
+   * @param factorIds - Unique nonblank factor identifiers in row and column order.
    * @param data - Covariance over a common horizon in canonical bump units as nested square rows or flat row-major entries in factor order. Credit calibration uses one year and a forecast covers the requested year fraction.
-   * @returns The canonical matrix with factor_ids, inferred dimension n and flat row-major data.
-   * @throws TypeError for malformed arrays and FinstackError for invalid dimensions, duplicate IDs, nonfinite entries, asymmetry or failure of positive semidefiniteness.
+   * @returns The canonical matrix with factor_ids, inferred dimension n and flat row-major data. Supply horizon and units when using this external matrix. Calibrated and forecast matrices carry `origin` with their horizon and ordered covariance units.
+   * @throws TypeError for malformed arrays and FinstackError for invalid dimensions, blank or duplicate IDs, nonfinite entries, asymmetry or failure of the zero-tolerance PSD check in correlation units.
    */
   readonly factorCovarianceMatrix: typeof wasm.factorCovarianceMatrix;
+  /**
+   * Bind a nonblank factor ID to a compatible market mapping.
+   * @param id - Unique, exact identifier in covariance order.
+   * @param factorType - Class determining the economic unit of the shock, including explicit units for a custom factor.
+   * @param marketMapping - Market targets in the declared coordinate. Credit curve mappings move native hazard rates. Use `{credit_spread:{curve_ids}}` for CDS quote replay or `"assignment_credit"` for issuer loadings.
+   * @param description - Optional display text. Omission leaves the definition undescribed.
+   * @returns A validated factor definition for a model configuration.
+   * @throws TypeError for malformed arguments and FinstackError for incompatible mappings or invalid targets.
+   */
+  readonly factorDefinition: typeof wasm.factorDefinition;
   /**
    * Assemble and validate a factor-model configuration from its parts.
    * @param factors - `FactorDefinition` objects in covariance order.
    * @param covariance - `FactorCovarianceMatrix` whose factor ids equal the factors' ids in order.
    * @param matching - Matcher in its wire form, e.g. `{ mapping_table: [{ factor_id, attribute_filter: {}, dependency_filter: {} }] }`.
-   * @param riskMeasure - Reported risk measure (`"variance"`, `"volatility"`, VaR or ES object); omitted uses variance.
-   * @param bumpConfig - Per-asset-class bump sizes; omitted bumps one unit of each factor.
+   * @param riskMeasure - Reported risk measure (`"variance"`, `"volatility"`, VaR or ES object).
+   * @param horizonYears - Finite nonnegative year fraction covered by the supplied covariance. Zero horizon requires zero covariance.
+   * @param bumpConfig - Explicit positive finite magnitudes by asset class or factor. Required for each active finite difference.
    * @param unmatchedPolicy - `"strict"` or `"warn"` for a dependency no factor matches; omitted is `"strict"`.
    * @returns The validated `FactorModelConfig` as a plain object.
    * @throws FinstackError (kind `validation`) when an input does not decode or the configuration is inconsistent.
@@ -8968,7 +8985,8 @@ export interface ModelsFactorNamespace {
    * * `factors` - Factor definitions in covariance order.
    * * `covariance` - Factor covariance matrix.
    * * `matching` - Matcher configuration.
-   * * `risk_measure` - Optional risk measure (variance when omitted).
+   * * `risk_measure` - Explicit risk measure.
+   * * `horizon_years` - Year fraction covered by the covariance.
    * * `bump_config` - Optional bump sizes.
    * * `unmatched_policy` - Optional unmatched-dependency policy.
    *
@@ -8995,7 +9013,7 @@ export interface ModelsFactorNamespace {
    * @param matrix - `FactorCovarianceMatrix` object or JSON (`factor_ids`, dimension `n`, row-major `data`).
    * @param lhs - First factor identifier, exactly as listed in `factor_ids`.
    * @param rhs - Second factor identifier, exactly as listed in `factor_ids`.
-   * @returns The correlation of the two factors, from -1 through 1; 0 when either has zero variance.
+   * @returns The correlation of the two factors, from -1 through 1, or `undefined` when either has zero variance.
    *
    * # Errors
    *
@@ -9030,7 +9048,7 @@ export interface ModelsFactorNamespace {
    *
    * # Arguments
    *
-   * * `matrix` - Sensitivity-matrix object or JSON `{ base_currency, position_ids, factor_ids, data }` from `computeFactorSensitivities`.
+   * * `matrix` - Sensitivity-matrix object or JSON `{ base_currency, position_ids, factor_ids, sensitivity_units, data }` from `computeFactorSensitivities`.
    * * `position_idx` - Zero-based row index into `position_ids`.
    * * `factor_idx` - Zero-based column index into `factor_ids`.
    *
@@ -9039,12 +9057,12 @@ export interface ModelsFactorNamespace {
    * Throws a `TypeError` (kind `invalid_type`) if `matrix` is not a JSON string
    * or plain object or an index is not a non-negative integer, and a
    * `FinstackError` (kind `validation`) if `matrix` does not match the schema,
-   * its rows do not match its axes, or an index is out of bounds.
-   * @param matrix - Sensitivity-matrix object or JSON `{ base_currency, position_ids, factor_ids, data }` from `computeFactorSensitivities`.
+   * its rows do not match its axes, an ID is blank or repeated, or an index is out of bounds.
+   * @param matrix - Sensitivity-matrix object or JSON `{ base_currency, position_ids, factor_ids, sensitivity_units, data }` from `computeFactorSensitivities`.
    * @param positionIdx - Zero-based row index into `position_ids`.
    * @param factorIdx - Zero-based column index into `factor_ids`.
    * @returns The sensitivity in base-currency PV change per factor bump.
-   * @throws `TypeError` (kind `invalid_type`) if `matrix` is not a JSON string or plain object or an index is not a non-negative integer, and `FinstackError` (kind `validation`) if `matrix` does not match the schema, its rows do not match its axes, or an index is out of bounds.
+   * @throws `TypeError` (kind `invalid_type`) if `matrix` is not a JSON string or plain object or an index is not a non-negative integer, and `FinstackError` (kind `validation`) if `matrix` does not match the schema, its rows do not match its axes, an ID is blank or repeated, or an index is out of bounds.
    */
   readonly sensitivityMatrixDelta: typeof wasm.sensitivityMatrixDelta;
   /**
@@ -9063,11 +9081,11 @@ export interface ModelsFactorNamespace {
    * Throws a `TypeError` (kind `invalid_type`) if `matrix` is not a JSON string
    * or plain object or `positionIdx` is not a non-negative integer, and a
    * `FinstackError` (kind `validation`) if `matrix` does not match the schema,
-   * its rows do not match its axes, or `positionIdx` is out of bounds.
+   * its rows do not match its axes, an ID is blank or repeated, or `positionIdx` is out of bounds.
    * @param matrix - Sensitivity-matrix object or JSON from `computeFactorSensitivities`.
    * @param positionIdx - Zero-based row index into `position_ids`.
    * @returns One value per factor, in `factor_ids` order.
-   * @throws `TypeError` (kind `invalid_type`) if `matrix` is not a JSON string or plain object or `positionIdx` is not a non-negative integer, and `FinstackError` (kind `validation`) if `matrix` does not match the schema, its rows do not match its axes, or `positionIdx` is out of bounds.
+   * @throws `TypeError` (kind `invalid_type`) if `matrix` is not a JSON string or plain object or `positionIdx` is not a non-negative integer, and `FinstackError` (kind `validation`) if `matrix` does not match the schema, its rows do not match its axes, an ID is blank or repeated, or `positionIdx` is out of bounds.
    */
   readonly sensitivityMatrixPositionDeltas: typeof wasm.sensitivityMatrixPositionDeltas;
   /**
@@ -9086,11 +9104,11 @@ export interface ModelsFactorNamespace {
    * Throws a `TypeError` (kind `invalid_type`) if `matrix` is not a JSON string
    * or plain object or `factorIdx` is not a non-negative integer, and a
    * `FinstackError` (kind `validation`) if `matrix` does not match the schema,
-   * its rows do not match its axes, or `factorIdx` is out of bounds.
+   * its rows do not match its axes, an ID is blank or repeated, or `factorIdx` is out of bounds.
    * @param matrix - Sensitivity-matrix object or JSON from `computeFactorSensitivities`.
    * @param factorIdx - Zero-based column index into `factor_ids`.
    * @returns One value per position, in `position_ids` order.
-   * @throws `TypeError` (kind `invalid_type`) if `matrix` is not a JSON string or plain object or `factorIdx` is not a non-negative integer, and `FinstackError` (kind `validation`) if `matrix` does not match the schema, its rows do not match its axes, or `factorIdx` is out of bounds.
+   * @throws `TypeError` (kind `invalid_type`) if `matrix` is not a JSON string or plain object or `factorIdx` is not a non-negative integer, and `FinstackError` (kind `validation`) if `matrix` does not match the schema, its rows do not match its axes, an ID is blank or repeated, or `factorIdx` is out of bounds.
    */
   readonly sensitivityMatrixFactorDeltas: typeof wasm.sensitivityMatrixFactorDeltas;
   readonly credit: ModelsFactorCreditNamespace;
@@ -16767,12 +16785,12 @@ export interface PortfolioNamespace {
    * factor. Rows follow portfolio position order, columns follow the factors,
    * and every value is in the portfolio's base currency. Returns the
    * sensitivity-matrix wire object (`base_currency`, `position_ids`,
-   * `factor_ids`, `data` rows).
+   * `factor_ids`, `sensitivity_units`, `data` rows).
    * @param portfolio - Built portfolio whose positions are the matrix rows; its base currency is the reporting currency.
    * @param factorsJson - `FactorDefinition` array (object or JSON text); every factor must map to market data, so credit hierarchy factors need `FactorModel.computeSensitivities`.
    * @param market - `core.MarketContext` handle bumped per factor, including FX for cross-currency positions.
    * @param asOf - ISO-8601 valuation date for pricing and spot FX.
-   * @param bumpConfigJson - Optional `BumpSizeConfig` (object or JSON text). Defaults to 1 bp for rates and credit, 1% relative for equities, commodities and FX, and one absolute volatility point.
+   * @param bumpConfigJson - Optional `BumpSizeConfig` (object or JSON text). Credit curve shifts move native hazard rates (`hazard_bp`). The `credit_spread` mapping replays CDS quotes (`credit_bp`) and requires a calibration recipe. Supply every active bump in basis points for rates and credit, relative percent for equities, commodities and FX, or additive points for volatility.
    * @returns The `SensitivityMatrixJson` object.
    *
    * # Errors
@@ -16793,9 +16811,9 @@ export interface PortfolioNamespace {
    * @param factorsJson - `FactorDefinition` array (object or JSON text) to shock, in returned profile order.
    * @param market - `core.MarketContext` handle reused by every scenario.
    * @param asOf - ISO-8601 valuation date for pricing and spot FX.
-   * @param bumpConfigJson - Optional `BumpSizeConfig` (object or JSON text). The default step is 1 in factor units. `equity_pct` also sizes commodity shocks (`5` moves `80` to `84`), while one volatility point adds `0.01` to decimal volatility.
+   * @param bumpConfigJson - Optional `BumpSizeConfig` (object or JSON text). Each active factor requires a positive finite step. `equity_pct` also sizes commodity shocks (`5` moves `80` to `84`), while one volatility point adds `0.01` to decimal volatility.
    * @param nPoints - Odd number of grid points in `3..=1001`; omit for 5 (shifts `[-2, -1, 0, 1, 2]`).
-   * @returns The `FactorPnlProfile` array, one per factor: `shifts` in bump multiples, `bump_size` and `bump_units` (`rate_bp` for rates and credit, `percent` for equity, commodity and FX spot), so the market move at a grid point is `shift * bump_size` in those units.
+   * @returns The `FactorPnlProfile` array, one per factor: `shifts` in bump multiples, `bump_size` and `coordinate` (including additive `vol_points`, native `hazard_bp` and CDS par-spread `credit_bp`). The `bump_units` scale is `rate_bp` for rates and credit, `percent` for equity, commodity and FX spot, so the market move at a grid point is `shift * bump_size` in those units.
    *
    * # Errors
    *
@@ -16900,16 +16918,18 @@ export interface PortfolioNamespace {
    */
   readonly creditPolicies: typeof wasm.creditPolicies;
   /**
-   * Build a credit volatility report from a risk decomposition and a credit factor model.
+   * Build a credit risk report from a risk decomposition and a credit factor model.
    *
    * Rolls the decomposition's factor contributions up by credit-hierarchy
-   * level. Returns the `CreditVolReport`: `total`, `measure`, the `generic`
+   * level. Returns the `CreditVolReport` with `reporting_currency`, `horizon_years`, `total`, `measure`, the `generic`
    * credit-factor contribution, `by_level` rollups, `idiosyncratic_total` and,
-   * when requested, `by_position` rows.
+   * when requested, `by_position` rows. The hierarchy totals reconcile to
+   * portfolio risk together with generic and idiosyncratic contributions,
+   * including when position detail is omitted.
    * @param decomposition - `RiskDecomposition` object or JSON, e.g. the output of `models.factor.risk.decomposeFactors`.
    * @param model - `models.factor.credit.CreditFactorModel` handle whose hierarchy names the levels.
    * @param byPosition - `true` to include the per-position breakdown; `false` leaves `by_position` `null`.
-   * @returns The `CreditVolReport`.
+   * @returns Signed contributions in the selected measure, in squared reporting currency for variance or reporting currency for volatility, VaR and expected shortfall.
    *
    * # Errors
    *
@@ -16918,12 +16938,26 @@ export interface PortfolioNamespace {
    * `FinstackError` (kind `validation`) if `decomposition` does not match the
    * `RiskDecomposition` schema, holds a duplicate factor contribution or a
    * factor absent from `model`'s hierarchy/covariance axis, references an
-   * unreported factor in a position contribution, carries negative aggregate
-   * residual variance, omits or sums to zero `position_residual_contributions`
-   * with non-zero `residual_risk` when `byPosition` is `true`, or overflows
-   * during residual scaling.
+   * unreported factor in a position contribution, uses a coordinate other than
+   * CDS spread basis points, or has incomplete or inconsistent residual
+   * allocations. A calibrated model also requires exact factor order and a
+   * known issuer for each residual source.
    */
   readonly buildCreditVolReport: typeof wasm.buildCreditVolReport;
+  /**
+   * Restore a credit risk report and check bucket, level and portfolio totals.
+   *
+   * Generic, hierarchy-level and idiosyncratic allocations must account for
+   * the entire portfolio, including when `by_position` is null. If supplied,
+   * position rows must reconcile separately to systematic and residual risk.
+   * Portfolio and source totals are nonnegative for variance and volatility
+   * and nonpositive for VaR and expected shortfall. A zero horizon requires
+   * zero risk. A source with zero risk has only zero allocations.
+   * @param report - CreditVolReport object or JSON text with signed contributions in its stated risk measure, reporting currency and horizon.
+   * @returns The verified credit report with the supplied level and position detail.
+   * @throws A TypeError with kind invalid_type for unsupported inputs, or a FinstackError with kind validation if decoding fails, identifiers repeat, bucket paths are invalid or contributions violate sign, horizon or reconciliation requirements.
+   */
+  readonly validateCreditVolReport: typeof wasm.validateCreditVolReport;
   /**
    * Decompose every portfolio position into primitive economic exposures.
    *

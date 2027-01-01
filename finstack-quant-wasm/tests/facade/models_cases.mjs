@@ -769,6 +769,8 @@ export const CASES = {
   'factor.position_component_var': () => [
     factorRisk.positionComponentVar(
       factorRisk.positionRiskReport({
+        horizon_years: 1,
+        units: 'USD',
         position_ids: ['A', 'B'],
         confidence: 0.95,
         source: {

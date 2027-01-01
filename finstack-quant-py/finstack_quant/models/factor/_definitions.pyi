@@ -24,9 +24,10 @@ class MarketMapping(_FactoryOnly):
         Parameters
         ----------
         curve_ids : Sequence[str]
-            Market curve IDs to move in parallel.
+            Market curve IDs to move in parallel. For a credit factor this
+            shifts hazard rates directly. Use :meth:`credit_spread` for CDS quotes.
         units : str
-            Use ``"rate_bp"`` for rate or credit shifts in basis points and
+            Use ``"rate_bp"`` for rate or native hazard shifts in basis points and
             ``"percent"`` for commodity price curves. A commodity shock of
             ``5`` moves ``80`` to ``84``.
 
@@ -57,7 +58,8 @@ class MarketMapping(_FactoryOnly):
         Parameters
         ----------
         curve_id : str
-            Market curve ID targeted by the factor.
+            Market curve ID targeted by the factor. A credit factor moves native
+            hazard rates at the specified vertices.
         tenor_weights : Sequence[tuple[float, float]]
             Year-fraction vertices and their signed bump weights.
 
@@ -69,9 +71,7 @@ class MarketMapping(_FactoryOnly):
         Raises
         ------
         TypeError
-            If any argument has an incompatible Python type.
-        ValueError
-            If a currency or units label cannot be decoded where required.
+            If a tenor or weight is Boolean or nonnumeric, or a row is not a pair.
 
         Examples
         --------
@@ -142,15 +142,64 @@ class MarketMapping(_FactoryOnly):
         ...
 
     @staticmethod
-    def vol_shift(vol_surface_ids: Sequence[str], units: str) -> MarketMapping:
+    def credit_spread(curve_ids: Sequence[str]) -> MarketMapping:
+        """Map a credit factor to a parallel shock of CDS par spreads.
+
+        Parameters
+        ----------
+        curve_ids : Sequence[str]
+            Distinct nonblank identifiers of hazard curves with replayable
+            CDS quotes. One basis point adds 0.0001 to each decimal spread
+            before recalibration. Use ``credit_bp`` on the covariance axis.
+
+        Returns
+        -------
+        MarketMapping
+            CDS quote mapping to pass to a credit factor definition.
+
+        Raises
+        ------
+        TypeError
+            If an identifier is not a string.
+
+        Examples
+        --------
+        >>> from finstack_quant.models.factor import MarketMapping
+        >>> MarketMapping.credit_spread(["ACME-CDS"]).kind
+        'credit_spread'
+        """
+        ...
+
+    @staticmethod
+    def assignment_credit() -> MarketMapping:
+        """Map issuer spread exposures through calibrated loadings or authorized proxies.
+
+        Returns
+        -------
+        MarketMapping
+            Credit assignment in spread basis points without a direct market target.
+
+        Notes
+        -----
+        Construction does not raise. The enclosing factor checks compatibility.
+
+        Examples
+        --------
+        >>> from finstack_quant.models.factor import MarketMapping
+        >>> MarketMapping.assignment_credit().kind
+        'assignment_credit'
+        """
+        ...
+
+    @staticmethod
+    def vol_shift(vol_surface_ids: Sequence[str]) -> MarketMapping:
         """Map a factor to volatility surface shifts.
 
         Parameters
         ----------
         vol_surface_ids : Sequence[str]
             Surface identifiers receiving the volatility shock.
-        units : str
-            Volatility factors use ``"percent"`` as absolute volatility points.
+            This additive coordinate is in absolute volatility points.
             A shock of ``1`` moves decimal volatility from ``0.20`` to ``0.21``.
 
         Returns
@@ -162,13 +211,11 @@ class MarketMapping(_FactoryOnly):
         ------
         TypeError
             If any argument has an incompatible Python type.
-        ValueError
-            If a currency or units label cannot be decoded where required.
 
         Examples
         --------
         >>> from finstack_quant.models.factor import MarketMapping
-        >>> isinstance(MarketMapping.vol_shift(["SPX-VOL"], "percent"), MarketMapping)
+        >>> isinstance(MarketMapping.vol_shift(["SPX-VOL"]), MarketMapping)
         True
         """
         ...
@@ -223,7 +270,7 @@ class MarketMapping(_FactoryOnly):
         -------
         str
             One of ``"curve_parallel"``, ``"curve_bucketed"``,
-            ``"equity_spot"``, ``"fx_rate"``, or ``"vol_shift"``.
+            ``"equity_spot"``, ``"fx_rate"``, ``"vol_shift"``, ``"credit_spread"``, or ``"assignment_credit"``.
 
         Notes
         -----
@@ -272,7 +319,7 @@ class FactorDefinition:
             Case-sensitive identifier used in sensitivity and covariance axes.
         factor_type : str or Mapping[str, Any]
             Broad class such as rates, credit, equity, fx or volatility, or a
-            canonical tagged custom classification.
+            custom classification with a name and explicit bump units.
         market_mapping : MarketMapping
             Curves, prices, currency pair or volatility surfaces to shock.
         description : str or None
@@ -283,7 +330,9 @@ class FactorDefinition:
         TypeError
             If an argument has an incompatible Python type.
         ValueError
-            If factor_type fails decoding. The engine checks market bindings.
+            If the ID is blank, the factor type fails decoding, its mapping or
+            units are incompatible, its targets are empty or repeated, or its
+            bucket tenors and weights are invalid.
         """
         ...
 

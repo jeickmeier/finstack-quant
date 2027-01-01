@@ -239,7 +239,9 @@ export type {
   ExplanationTrace,
   Expr,
   ExprNode,
+  FactorBasis,
   FactorContribution,
+  FactorCoordinate,
   FactorDescriptor,
   FactorVintage,
   FeeStep,
@@ -500,6 +502,7 @@ export type {
   ReserveTarget,
   ResettingSide,
   ResidualContributionSource,
+  ResidualSource,
   ResolvedCompositeLeg,
   ResultsMeta,
   ReturnFloorKind,
@@ -642,6 +645,7 @@ export type {
   ValuationResult,
   VarConfig,
   VarMethod,
+  VarianceAmount,
   VariancePayment,
   VariancePhase,
   VariancePublication,
@@ -949,6 +953,50 @@ export type ExposureFactor =
        * Index into the selected process state vector.
        */
       state: number;
+    };
+/**
+ * Evidence retained for a single winning matcher.
+ */
+export type MatchSelection =
+  | {
+      mapping_table: {
+        /**
+         * Later matching rule indices shadowed by the winning rule.
+         */
+        overlaps: number[];
+        /**
+         * Zero-based index of the first matching rule.
+         */
+        rule: number;
+      };
+    }
+  | {
+      hierarchical: {
+        /**
+         * Zero-based child indices from the root. Empty selects the root.
+         */
+        path: number[];
+      };
+    }
+  | {
+      credit: {
+        /**
+         * Zero-based hierarchy indices skipped by a structural fold.
+         */
+        folded_levels: number[];
+        /**
+         * Exact issuer metadata key value.
+         */
+        issuer_id: string;
+        /**
+         * Proxy authorization source, absent for a known issuer row.
+         */
+        proxy_source?: string | null;
+        /**
+         * Zero-based hierarchy indices omitted because of a zero loading.
+         */
+        zero_levels: number[];
+      };
     };
 /**
  * Availability reason for a position that contributes no supported ordinary quote rows.
@@ -2233,6 +2281,10 @@ export interface CreditVolReport {
    */
   generic: number;
   /**
+   * Common covariance and residual forecast horizon, in years.
+   */
+  horizon_years: number;
+  /**
    * Portfolio idiosyncratic contribution.
    */
   idiosyncratic_total: number;
@@ -2240,6 +2292,10 @@ export interface CreditVolReport {
    * Risk measure used by the underlying decomposition.
    */
   measure: _common.RiskMeasure;
+  /**
+   * Currency of the monetary risk, squared for variance.
+   */
+  reporting_currency: _common.Currency;
   /**
    * Total risk under the selected measure.
    */
@@ -2716,6 +2772,10 @@ export interface FactorAssignmentReport {
  */
 export interface PositionAssignment {
   /**
+   * Selected rule, hierarchy path or issuer authorization per matched dependency.
+   */
+  evidence: [_common.MarketDependency, MatchEvidence][];
+  /**
    * Matched `(dependency, factor_id, beta)` triples for this position.
    */
   mappings: [_common.MarketDependency, _common.Id, number][];
@@ -2723,6 +2783,19 @@ export interface PositionAssignment {
    * Portfolio position identifier.
    */
   position_id: _common.Id;
+}
+/**
+ * Authored matcher positions for one dependency and instrument.
+ */
+export interface MatchEvidence {
+  /**
+   * Zero-based matcher indices, outermost cascade first.
+   */
+  cascade: number[];
+  /**
+   * Winner within the selected matcher.
+   */
+  selection: MatchSelection;
 }
 /**
  * Single unmatched dependency surfaced during assignment.
@@ -2856,11 +2929,15 @@ export interface FactorPnlProfile {
    */
   bump_size: number;
   /**
-   * Units of `bump_size` and of every market move: `rate_bp` for rates
-   * and credit, `percent` for equity, commodity and FX spot, and the
-   * factor type's own units otherwise.
+   * Conversion unit of `bump_size` and every move, checked against `coordinate`.
+   * One percent denotes 0.01 additive sigma for `vol_points`, or a relative
+   * 1% for equity, commodity and FX spot.
    */
   bump_units: _common.BumpUnits;
+  /**
+   * Financial operation, including relative spot moves and absolute sigma points.
+   */
+  coordinate: _common.FactorCoordinate;
   /**
    * Identifier of the shocked factor.
    */

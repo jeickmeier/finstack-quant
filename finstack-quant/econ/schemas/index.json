@@ -947,7 +947,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/dcc_fit.schema.json",
-      "bytes": 28328,
+      "bytes": 28329,
       "kind": "output",
       "path": "schemas/econ/1/dcc_fit.schema.json",
       "summary": "Fitted margins, persistence, dated covariance and correlation paths and their forecasts in squared return units and correlations.",
@@ -1154,7 +1154,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/dynamic_factor_fit.schema.json",
-      "bytes": 6930,
+      "bytes": 6926,
       "kind": "output",
       "path": "schemas/econ/1/dynamic_factor_fit.schema.json",
       "summary": "Fitted loadings, factor dynamics and states using the selected vintage.",
@@ -1469,7 +1469,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/factor_nowcast_fit.schema.json",
-      "bytes": 9250,
+      "bytes": 9246,
       "kind": "output",
       "path": "schemas/econ/1/factor_nowcast_fit.schema.json",
       "summary": "Target estimate and conditional variance in original and squared units with release evidence.",
@@ -1487,7 +1487,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/factor_system_fit.schema.json",
-      "bytes": 14764,
+      "bytes": 14757,
       "kind": "output",
       "path": "schemas/econ/1/factor_system_fit.schema.json",
       "summary": "Training means and scales, selected release identifiers, filtered and smoothed factors, original-unit loadings, conditional cell estimates, innovation variances, factor transition coefficients by lag, response and predictor, innovation covariance, companion stability, latent forecasts with covariance, observation forecasts and intervals, latent and measured responses from impact. White errors enter at observation frequency and autoregressive errors aggregate from monthly states.",
@@ -1820,7 +1820,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/grouped_news_fit.schema.json",
-      "bytes": 6202,
+      "bytes": 6199,
       "kind": "output",
       "path": "schemas/econ/1/grouped_news_fit.schema.json",
       "summary": "Individual publication weights, surprises, impacts and refitting effect, plus group totals in first appearance order, change and reconciliation residual in original target units.",
@@ -2558,7 +2558,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/nardl_fit.schema.json",
-      "bytes": 14409,
+      "bytes": 14411,
       "kind": "output",
       "path": "schemas/econ/1/nardl_fit.schema.json",
       "summary": "Signed response paths, symmetry tests and supported long-run effects in outcome units per driver unit.",
@@ -2594,7 +2594,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/news_fit.schema.json",
-      "bytes": 3518,
+      "bytes": 3517,
       "kind": "output",
       "path": "schemas/econ/1/news_fit.schema.json",
       "summary": "Changes attributable to historical revisions, incoming observations and model refitting in target units.",

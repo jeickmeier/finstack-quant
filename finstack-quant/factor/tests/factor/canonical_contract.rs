@@ -27,6 +27,20 @@ fn config_bytes(overrides: &str) -> Vec<u8> {
 }
 
 #[test]
+fn undeclared_overrides_never_bind_to_an_empty_factor_universe() {
+    // Exact pre-FACTOR-001 canonical packet. Its overrides were unused and
+    // no horizon was declared. Adding only the horizon still cannot admit it.
+    let previous = r#"{"config":{"bump_config":{"credit_bp":1.0,"equity_pct":1.0,"fx_pct":1.0,"overrides":{"credit:acme":1.0,"rates:usd":2.0},"rates_bp":1.0,"vol_points":1.0},"covariance":{"data":[],"factor_ids":[],"n":0},"factors":[],"matching":{"mapping_table":[]},"risk_measure":"variance"},"schema":"finstack_quant.factor_model_config/1"}"#;
+    assert!(serde_json::from_str::<FactorModelConfigEnvelope>(previous).is_err());
+    let mut with_horizon: serde_json::Value = serde_json::from_str(previous).unwrap();
+    with_horizon["config"]["horizon_years"] = serde_json::json!(1.0);
+    let error = serde_json::from_value::<FactorModelConfigEnvelope>(with_horizon).unwrap_err();
+    assert!(error.to_string().contains("unknown bump factor ID"));
+}
+
+// The canonical config binds both override IDs to an explicit annual
+// identity covariance. This packet tests ordering and serialization only.
+#[test]
 fn factor_model_envelope_has_pinned_canonical_bytes_hash_and_order_invariance() {
     let first_bytes = config_bytes(r#"{"rates:usd":2.0,"credit:acme":1.0}"#);
     let second_bytes = config_bytes(r#"{"credit:acme":1.0,"rates:usd":2.0}"#);
@@ -117,18 +131,26 @@ fn build_canonical_credit_model() -> CreditFactorModel {
         use_returns_or_levels: PanelSpace::Returns,
         panel_frequency: PanelFrequency::Monthly,
         bucket_weighting: BucketWeighting::Dts,
-        correlation_repair: Default::default(),
+        correlation_repair: finstack_quant_factor::credit::calibration::CorrelationRepairConfig {
+            max_iter: 200,
+            tol: 1e-10,
+            max_distance: 0.25,
+        },
         allow_unit_beta_proxy: true,
-        ..CreditCalibrationConfig::default()
+        daily_calendar: None,
+        allow_global_residual_proxy: false,
+        min_residual_peers: None,
     };
     CreditCalibrator::new(config)
         .calibrate(CreditCalibrationInputs {
             history_panel: HistoryPanel {
+                observation_cut: "close".into(),
                 dates: dates.clone(),
                 spreads,
             },
             issuer_tags: IssuerTagPanel { tags },
             generic_factor: GenericFactorSeries {
+                observation_cut: "close".into(),
                 spec: GenericFactorSpec {
                     name: "CDX IG 5Y".to_string(),
                     series_id: "cdx.ig.5y".to_string(),
@@ -148,6 +170,12 @@ fn build_canonical_credit_model() -> CreditFactorModel {
 
 #[test]
 fn credit_factor_model_has_exact_canonical_bytes_and_hash() {
+    // FACTOR-001/011/014. Besides the approved assignment, basis, cut
+    // and digest metadata, exact 12 × sample variance of the original
+    // 23 monthly changes moves HY.EU down one binary64 step and IG.APAC
+    // and IG.EU up one each. See the credit-variance decision for the
+    // rational references. Hash the compact sorted JSON after the
+    // finstack-canon/c2 NUL-terminated domain separator.
     let source = include_bytes!("../data/canonical/credit_factor_model.json");
     let live = build_canonical_credit_model();
     let first = to_canonical_bytes(&live).expect("first serialization");

@@ -5,7 +5,7 @@ applies, and what behavior callers can rely on.
 
 **Audit date:** 2026-11-05. **Source revision:** `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 
-The current catalogue maps **2,131 Rust file entries** to **642 detailed methodology
+The current catalogue maps **2,140 Rust file entries** to **642 detailed methodology
 records across 35 source scopes**. Scope ledgers distinguish original audit
 fingerprints from later source-ownership additions. Accepted scopes are
 identified below; remaining choices retain their stated Proposed or Draft status.
@@ -55,14 +55,14 @@ overviews are linked from the other affected scopes. Shared policies live in
 | [Attribution: instrument P&L decomposition](attribution/README.md) | Waterfall/parallel/Taylor/metric attribution, factor shocks and interactions, carry/roll, cashflow/FX translation and reconciliation | 29 | 16 | [Coverage](attribution/coverage.json) |
 | [Margin: collateral and initial margin](margin-collateral-im/README.md) | SIMM/schedule/CCP calculations, CSA/variation-margin and collateral rules, registry versions and tabular sensitivity contracts | 32 | 22 | [Coverage](margin-collateral-im/coverage.json) |
 | [Margin: regulatory risk and XVA](margin-regulatory-xva/README.md) | SA-CCR stages, FRTB sensitivities/curvature/default/residual risk, CVA/DVA/FVA/MVA integration and exposure profiles | 29 | 23 | [Coverage](margin-regulatory-xva/coverage.json) |
-| [Factor models](factor/README.md) | Matching and factor identity, covariance/PSD handling, risk/tail allocations, credit-factor calibration and forecasts, decomposition and validation | 45 | 19 | [Coverage](factor/coverage.json) |
+| [Factor models](factor/README.md) | Matching and factor identity, covariance/PSD handling, risk/tail allocations, credit-factor calibration and forecasts, decomposition and validation | 54 | 19 | [Coverage](factor/coverage.json) |
 | [Covenants](covenants/README.md) | Metric/window resolution, threshold amendments, waiver/cure and consequence state, deterministic/stochastic forecasts and reporting | 21 | 13 | [Coverage](covenants/coverage.json) |
 | [Panel features](features/README.md) | Panel indexing and pipelines, cross-sectional transforms/weights, time-series windows and moments, regression and multivariate transforms | 10 | 23 | [Coverage](features/coverage.json) |
 | [Curve fitting](curve-fit/README.md) | Penalized additive curve fits: natural cubic knot-value spline and curvature penalty, sum-to-zero categorical coding, raw and Kish-rescaled weights, Huber reweighting, checked dense solve with an identifiability gate, tabulation and serving of the published curve, joint fits with shared terms, the constrained minimum of a solved problem by a library solver, comparisons and ladders over grids with the fit under their rows, knots chosen for each cohort by the support of its rows (Accepted 2026-12-13; production values not chosen) | 24 | 10 | [Coverage](curve-fit/coverage.json) |
 | [Arrow interchange](arrow-interchange/README.md) | Tabular type/schema mapping, typed-array conversion, null/nonfinite behavior, metadata and record-batch validation | 1 | 3 | [Coverage](arrow-interchange/coverage.json) |
 
-The current ledgers classify **1,557 algorithm-bearing**, **398 support**,
-**171 dedicated test**, and **5 generated** Rust files. These counts include
+The current ledgers classify **1,560 algorithm-bearing**, **402 support**,
+**173 dedicated test**, and **5 generated** Rust files. These counts include
 ownership changes since the audit. Each scope's `coverage.json` links every source to its records or
 explains its non-algorithm responsibility. A source can implement several
 choices; several sources can implement one coherent choice. File counts are

@@ -40,6 +40,7 @@ def _fixture_inputs() -> dict:
 
 def _calibration_config() -> dict:
     return {
+        "correlation_repair": {"max_iter": 200, "tol": 1e-10, "max_distance": 0.25},
         "policy": "globally_off",
         "hierarchy": {
             "levels": ["rating", "region"],
@@ -79,6 +80,8 @@ _MINIMAL_MODEL_JSON = json.dumps({
     "use_returns_or_levels": "returns",
     "bucket_weighting": "equal",
     "config": {
+        "horizon_years": 1.0,
+        "risk_measure": "variance",
         "factors": [],
         "covariance": {"n": 0, "factor_ids": [], "data": []},
         "matching": {"mapping_table": []},
@@ -180,6 +183,33 @@ def test_calibrated_model_round_trips_json() -> None:
 def test_calibrator_bad_config_raises() -> None:
     with pytest.raises(ValueError, match=r"missing field|unknown field|invalid"):
         CreditCalibrator({"completely": "wrong"})
+
+
+def test_credit_requires_explicit_clock_estimators_and_qualified_panel() -> None:
+    case = json.loads(_CREDIT_CASES.read_text())
+    with pytest.raises(TypeError):
+        CreditCalibrator()  # type: ignore[call-arg]
+    for key in (
+        "policy",
+        "panel_frequency",
+        "bucket_weighting",
+        "vol_model",
+        "covariance_strategy",
+        "correlation_repair",
+    ):
+        incomplete = case["config"].copy()
+        del incomplete[key]
+        with pytest.raises(ValueError, match=key):
+            CreditCalibrator(incomplete)
+    daily = {**case["config"], "panel_frequency": "daily"}
+    with pytest.raises(ValueError, match="daily_calendar"):
+        CreditCalibrator(daily).calibrate(case["inputs"])
+    cal = CreditCalibrator(case["config"])
+    inputs = case["inputs"]
+    with pytest.raises(ValueError, match="observation_cut"):
+        cal.calibrate({**inputs, "generic_factor": {**inputs["generic_factor"], "observation_cut": "open"}})
+    with pytest.raises(ValueError, match="final panel observation"):
+        cal.calibrate({**inputs, "as_of_spreads": {"ISSUER-A": 0.012, "ISSUER-B": 0.011}})
 
 
 def test_calibrator_rejects_series_config() -> None:
@@ -324,7 +354,7 @@ def test_credit_snapshot_uses_calibrated_rows_and_requires_a_common_basis() -> N
 def test_proxy_covers_systematic_assignment_but_cannot_supply_attribution_detail() -> None:
     from finstack_quant.attribution import AttributionInputs, attribute_pnl
     from finstack_quant.core.market_data import MarketContext
-    from finstack_quant.portfolio import FactorModel, Portfolio
+    from finstack_quant.portfolio import FactorModel, Portfolio, PortfolioError
 
     case = json.loads(_CREDIT_CASES.read_text())
     fixture = json.loads(
@@ -356,7 +386,17 @@ def test_proxy_covers_systematic_assignment_but_cannot_supply_attribution_detail
     )
     market = MarketContext.from_json(json.dumps(fixture["market_t0"]))
     model = CreditCalibrator(case["config"]).calibrate(case["inputs"])
-    uncovered = FactorModel.from_config(model.config).assign_factors(book, market)
+    # Calibration has no pricing step. The portfolio engine requires an explicit
+    # CDS quote bump, supplied on a copy so the calibration artifact stays intact.
+    with pytest.raises(ValueError, match="missing explicit bump"):
+        FactorModel.from_config(model.config)
+    pricing = {**json.loads(model.config.to_json()), "bump_config": {"credit_bp": 1.0}}
+    assert pricing["unmatched_policy"] == "strict"
+    with pytest.raises(PortfolioError, match="No factor matched dependency"):
+        FactorModel.from_config(FactorModelConfig.from_json(json.dumps(pricing))).assign_factors(book, market)
+    # Warn exposes the unmatched rows for diagnostics on this multi-asset book.
+    diagnostic = FactorModelConfig.from_json(json.dumps({**pricing, "unmatched_policy": "warn"}))
+    uncovered = FactorModel.from_config(diagnostic).assign_factors(book, market)
     credit_curve = {"credit_curve": {"id": "USD-CREDIT"}}
     assert uncovered.assignments[0].mappings == []
     assert credit_curve in [entry.dependency for entry in uncovered.unmatched]
@@ -365,7 +405,14 @@ def test_proxy_covers_systematic_assignment_but_cannot_supply_attribution_detail
     request = json.loads(model.to_json())
     request["config"]["matching"]["credit_hierarchical"]["proxies"] = case["proxies"]
     authorized = CreditFactorModel.from_json(json.dumps(request))
-    covered = FactorModel.from_config(authorized.config).assign_factors(book, market)
+    with pytest.raises(ValueError, match="missing explicit bump"):
+        FactorModel.from_config(authorized.config)
+    priced_proxy = {**json.loads(authorized.config.to_json()), "bump_config": {"credit_bp": 1.0}}
+    assert priced_proxy["unmatched_policy"] == "strict"
+    with pytest.raises(PortfolioError, match="No factor matched dependency"):
+        FactorModel.from_config(FactorModelConfig.from_json(json.dumps(priced_proxy))).assign_factors(book, market)
+    proxy_diagnostic = FactorModelConfig.from_json(json.dumps({**priced_proxy, "unmatched_policy": "warn"}))
+    covered = FactorModel.from_config(proxy_diagnostic).assign_factors(book, market)
     assert covered.assignments[0].mappings == [
         (credit_curve, "credit::generic", 1.0),
         (credit_curve, "credit::level0::Rating::IG", 1.0),
@@ -388,6 +435,25 @@ def test_proxy_covers_systematic_assignment_but_cannot_supply_attribution_detail
     assert result.credit_curves_pnl == pytest.approx(-63.47630955138, abs=0.01)
     assert result.credit_factor_detail is None
     assert any("ISSUER-C" in note and "issuer_betas" in note for note in result.notes)
+
+    # A rating-only authorization has zero generic loading. A 10 bp generic
+    # shock leaves this convertible unchanged, unlike an absent authorization.
+    rating_only = json.loads(proxy_diagnostic.to_json())
+    rating_only["matching"]["credit_hierarchical"]["proxies"]["ISSUER-C"] = {
+        "source": "Desk authorization for rating-only exposure",
+        "tags": {"rating": "IG"},
+        "betas": {"pc": 0.0, "levels": [1.0]},
+        "spread_duration": None,
+    }
+    zero_beta = FactorModel.from_config(FactorModelConfig.from_json(json.dumps(rating_only)))
+    shock = [("credit::generic", 10.0)]
+    pnl = zero_beta.factor_stress_pnl(book, market, fixture["as_of_t0"], shock)
+    assert pnl.position_pnl == [("POS-C", 0.0)]
+    assert pnl.total_pnl == 0.0
+    without_authorization = FactorModel.from_config(diagnostic)
+    for stress in (without_authorization.factor_stress_pnl, without_authorization.factor_stress):
+        with pytest.raises(PortfolioError, match=r"No authorized credit loading.*USD-CREDIT"):
+            stress(book, market, fixture["as_of_t0"], shock)
 
 
 def test_credit_fit_selection_and_application_diagnostics() -> None:
@@ -473,6 +539,17 @@ def test_decompose_period_level_deltas() -> None:
             assert abs(v) < 1e-9, f"level {k} delta should be zero for unchanged spreads"
 
 
+def test_generic_spread_and_bucketed_credit_shocks_reject_booleans() -> None:
+    from finstack_quant.models.factor import MarketMapping
+
+    model, observed = _simple_decompose_model_and_spreads()
+    with pytest.raises(TypeError):
+        decompose_levels(model, observed, False, "2024-03-31")
+    for pair in ((True, 1.0), (1.0, True)):
+        with pytest.raises(TypeError):
+            MarketMapping.curve_bucketed("ACME-CDS", [pair])
+
+
 def test_decompose_period_date_order_error() -> None:
     model, observed = _simple_decompose_model_and_spreads()
     snap_t0 = decompose_levels(model, observed, 0.0100, "2024-01-31")
@@ -524,11 +601,49 @@ def test_credit_forecast_model_carries_its_horizon_and_annual_volatility() -> No
     model = CreditCalibrator(_calibration_config()).calibrate(inp)
     forecast = FactorCovarianceForecast(model)
     for years in (0.0, 0.25, 1.0, 2.0):
-        config = forecast.factor_model_at(years=years)
+        config = forecast.factor_model_at(years=years, risk_measure="variance")
+        # Wiring invariant. The NumPy forecast golden independently checks both
+        # public paths for this panel, including the annual override below.
         assert config.covariance.data == forecast.covariance_at(years).data
-        matching = json.loads(config.to_json())["matching"]["credit_hierarchical"]
+        payload = json.loads(config.to_json())
+        assert payload["horizon_years"] == years
+        matching = payload["matching"]["credit_hierarchical"]
         assert matching["horizon_years"] == years
         assert matching["issuer_betas"][0]["adder_vol_annualized"] == pytest.approx(10)
+
+
+def test_quarterly_covariance_retains_its_basis_across_decomposition_and_restore() -> None:
+    from finstack_quant.models.factor import SensitivityMatrix
+    from finstack_quant.models.factor.risk import decompose_factors
+
+    case = json.loads(_CREDIT_CASES.read_text())
+    model = CreditCalibrator(case["config"]).calibrate(case["inputs"])
+    forecast = FactorCovarianceForecast(model)
+    quarter = forecast.covariance_at(0.25)
+    origin = {"horizon_years": 0.25, "covariance_units": ["credit_bp", "credit_bp"]}
+    assert quarter.origin == origin
+    assert json.loads(quarter.to_json())["origin"] == origin
+    restored = FactorCovarianceMatrix.from_json(quarter.to_json())
+    assert restored.origin == origin
+    exposure = SensitivityMatrix.from_json(
+        json.dumps({
+            "base_currency": "USD",
+            "position_ids": ["P"],
+            "factor_ids": ["credit::generic", "credit::level0::Rating::IG"],
+            "data": [[1.0, 1.0]],
+        })
+    )
+    basis = {**origin, "reporting_currency": "USD", "sensitivity_units": ["credit_bp", "credit_bp"]}
+    # Two unit loadings sum the four entries of the hand-derived ridge quarter
+    # in credit_host_cases.json. 3.125 + 6 + 6 + 12.125 = 27.25 USD².
+    risk = decompose_factors(exposure, restored, "variance", basis)
+    assert risk.total_risk == pytest.approx(27.25, abs=1e-12, rel=0)
+    for invalid in (
+        {**basis, "horizon_years": 1.0},
+        {**basis, "sensitivity_units": ["hazard_bp", "hazard_bp"], "covariance_units": ["hazard_bp", "hazard_bp"]},
+    ):
+        with pytest.raises(ValueError, match="covariance origin"):
+            decompose_factors(exposure, restored, "variance", invalid)
 
 
 def test_ten_business_days_of_annual_credit_variance() -> None:
@@ -563,7 +678,7 @@ def test_invalid_forecast_years(years: float) -> None:
     with pytest.raises(ValueError, match="finite and non-negative"):
         forecast.idiosyncratic_vol(model.issuer_ids()[0], years)
     with pytest.raises(ValueError, match="finite and non-negative"):
-        forecast.factor_model_at(years)
+        forecast.factor_model_at(years, "variance")
 
 
 @pytest.mark.parametrize("value", ["one_step", "unconditional", '{"years":1}', {"years": 1}, True, [1]])
@@ -575,7 +690,7 @@ def test_forecast_requires_numeric_years(value: object) -> None:
     with pytest.raises(TypeError):
         forecast.idiosyncratic_vol(model.issuer_ids()[0], value)  # type: ignore[arg-type]
     with pytest.raises(TypeError):
-        forecast.factor_model_at(value)  # type: ignore[arg-type]
+        forecast.factor_model_at(value, "variance")  # type: ignore[arg-type]
 
 
 def test_factor_covariance_forecast_factor_model_at_runs() -> None:
@@ -589,7 +704,8 @@ def test_factor_covariance_forecast_factor_model_at_runs() -> None:
     var_config = fcf.factor_model_at(2.0, {"var": {"confidence": 0.99}})
     assert var_config.risk_measure.kind == "var"
     assert var_config.risk_measure.confidence == pytest.approx(0.99)
-    assert fcf.factor_model_at(1.0).risk_measure.kind == "variance"
+    with pytest.raises(TypeError):
+        fcf.factor_model_at(1.0)  # type: ignore[call-arg]
     assert FactorModelConfig.from_json(config.to_json()).factor_ids == config.factor_ids
 
 
@@ -618,7 +734,7 @@ def test_generic_series_and_tables_align_on_exact_panel_dates() -> None:
     spreads = pd.DataFrame(panel["spreads"], index=pd.to_datetime(panel["dates"]))
     generic = pd.Series(inp["generic_factor"]["values"], index=spreads.index, name="market")
     tags = MappingProxyType({k: MappingProxyType(v) for k, v in inp["issuer_tags"]["tags"].items()})
-    spec = MappingProxyType(inp["generic_factor"]["spec"])
+    spec = MappingProxyType({**inp["generic_factor"]["spec"], "spread_cut": "close", "generic_cut": "close"})
     durations = MappingProxyType({
         "ISSUER-A": 3.0,
         "ISSUER-B": 4.0,
@@ -685,20 +801,21 @@ def test_from_dataframe_matches_json_path_and_invents_no_generic_ids() -> None:
     via_wire = CreditCalibrator(config=cfg).calibrate(inputs=inp)
     spreads = pd.DataFrame(inp["history_panel"]["spreads"], index=pd.to_datetime(inp["history_panel"]["dates"]).date)
     generic = pd.Series(inp["generic_factor"]["values"], index=spreads.index)
-    via_frames = CreditCalibrator.from_dataframe(
-        spreads, inp["issuer_tags"]["tags"], generic, inp["generic_factor"]["spec"], config=cfg
-    )
+    spec = {**inp["generic_factor"]["spec"], "spread_cut": "close", "generic_cut": "close"}
+    via_frames = CreditCalibrator.from_dataframe(spreads, inp["issuer_tags"]["tags"], generic, spec, config=cfg)
     assert json.loads(via_frames.to_json()) == json.loads(via_wire.to_json())
+    with pytest.raises(ValueError, match="cut"):
+        CreditCalibrator.from_dataframe(
+            spreads, inp["issuer_tags"]["tags"], generic, {**spec, "generic_cut": "open"}, config=cfg
+        )
     with pytest.raises(TypeError):
         CreditCalibrator.from_dataframe(spreads, inp["issuer_tags"]["tags"], generic, config=cfg)  # type: ignore[call-arg]
     with pytest.raises(TypeError):
         CreditCalibrator.from_dataframe(  # type: ignore[call-arg]
-            spreads, inp["issuer_tags"]["tags"], generic, inp["generic_factor"]["spec"], as_of=spreads.index[-1]
+            spreads, inp["issuer_tags"]["tags"], generic, spec, config=cfg, as_of=spreads.index[-1]
         )
     with pytest.raises(ValueError, match=r"history_panel\.dates is empty"):
-        CreditCalibrator.from_dataframe(
-            spreads.iloc[0:0], inp["issuer_tags"]["tags"], [], inp["generic_factor"]["spec"], config=cfg
-        )
+        CreditCalibrator.from_dataframe(spreads.iloc[0:0], inp["issuer_tags"]["tags"], [], spec, config=cfg)
 
 
 def test_factor_covariance_dataframe_validates_labels_and_matrix_values() -> None:
@@ -744,7 +861,22 @@ def test_factor_covariance_lookups_reject_an_unknown_factor() -> None:
     # A factor the matrix holds may have zero variance, which is no error.
     assert matrix.variance("cash") == 0.0
     assert matrix.covariance("rates", "cash") == 0.0
-    assert matrix.correlation("rates", "cash") == 0.0
+    # FACTOR-002. Cash has zero standard deviation, so correlation is undefined.
+    assert matrix.correlation("rates", "cash") is None
+    assert matrix.correlation("cash", "cash") is None
+    restored = FactorCovarianceMatrix.from_json(matrix.to_json())
+    assert restored.correlation("cash", "rates") is None
+    orthogonal = FactorCovarianceMatrix(["rates", "equity"], [[0.04, 0.0], [0.0, 0.09]])
+    assert orthogonal.correlation("rates", "equity") == 0.0
+
+
+def test_covariance_rejects_blank_axis_and_indefinite_active_block() -> None:
+    with pytest.raises(ValueError, match="Blank factor id"):
+        FactorCovarianceMatrix([" "], [[1.0]])
+    # The all-ones eigenvector has eigenvalue 1 + 2r = -2^-52.
+    r = -0.5000000000000001
+    with pytest.raises(ValueError, match="positive semi-definite"):
+        FactorCovarianceMatrix(["A", "B", "C"], [[1.0, r, r], [r, 1.0, r], [r, r, 1.0]])
 
 
 def test_mixed_unit_covariance_enforces_correlation_bounds() -> None:
@@ -757,6 +889,11 @@ def test_mixed_unit_covariance_enforces_correlation_bounds() -> None:
 
 def test_credit_calibrator_repr_names_struct_variants() -> None:
     cal = CreditCalibrator({
+        "min_bucket_size_per_level": {"per_level": []},
+        "beta_shrinkage": "none",
+        "use_returns_or_levels": "returns",
+        "panel_frequency": "monthly",
+        "correlation_repair": {"max_iter": 200, "tol": 1e-10, "max_distance": 0.25},
         "policy": {"dynamic": {"min_history": 12, "overrides": {}}},
         "hierarchy": {"levels": []},
         "vol_model": {"ewma": {"lambda": 0.94}},
@@ -837,11 +974,13 @@ def test_calibrated_credit_requires_evidence_fields(field: str, omit: bool) -> N
 def test_constant_changes_ewma_vs_sample_and_repair_validation() -> None:
     const_inputs = {
         "history_panel": {
+            "observation_cut": "close",
             "dates": ["2024-01-31", "2024-02-29", "2024-03-31"],
             "spreads": {"A": [0.0100, 0.0103, 0.0106], "B": [0.0120, 0.0123, 0.0126]},
         },
         "issuer_tags": {"tags": {"A": {"rating": "IG"}, "B": {"rating": "IG"}}},
         "generic_factor": {
+            "observation_cut": "close",
             "spec": {"name": "CDX", "series_id": "cdx"},
             "values": [0.0080, 0.0082, 0.0084],
         },
@@ -851,6 +990,12 @@ def test_constant_changes_ewma_vs_sample_and_repair_validation() -> None:
     }
 
     sample_diag = CreditCalibrator({
+        "policy": "globally_off",
+        "vol_model": "sample",
+        "beta_shrinkage": "none",
+        "use_returns_or_levels": "returns",
+        "panel_frequency": "monthly",
+        "correlation_repair": {"max_iter": 200, "tol": 1e-10, "max_distance": 0.25},
         "hierarchy": {"levels": ["rating"]},
         "min_bucket_size_per_level": {"per_level": [1]},
         "covariance_strategy": "diagonal",
@@ -860,6 +1005,11 @@ def test_constant_changes_ewma_vs_sample_and_repair_validation() -> None:
     assert sample_diag.static_correlation["data"][0][0] is None
 
     ewma_diag = CreditCalibrator({
+        "policy": "globally_off",
+        "beta_shrinkage": "none",
+        "use_returns_or_levels": "returns",
+        "panel_frequency": "monthly",
+        "correlation_repair": {"max_iter": 200, "tol": 1e-10, "max_distance": 0.25},
         "hierarchy": {"levels": ["rating"]},
         "min_bucket_size_per_level": {"per_level": [1]},
         "vol_model": {"ewma": {"lambda": 0.94}},
@@ -871,6 +1021,11 @@ def test_constant_changes_ewma_vs_sample_and_repair_validation() -> None:
 
     with pytest.raises(ValueError, match="Pearson"):
         CreditCalibrator({
+            "policy": "globally_off",
+            "beta_shrinkage": "none",
+            "use_returns_or_levels": "returns",
+            "panel_frequency": "monthly",
+            "correlation_repair": {"max_iter": 200, "tol": 1e-10, "max_distance": 0.25},
             "hierarchy": {"levels": ["rating"]},
             "min_bucket_size_per_level": {"per_level": [1]},
             "vol_model": {"ewma": {"lambda": 0.94}},
@@ -880,6 +1035,15 @@ def test_constant_changes_ewma_vs_sample_and_repair_validation() -> None:
 
     with pytest.raises(ValueError, match="max_distance"):
         CreditCalibrator({
+            "policy": "globally_off",
+            "hierarchy": {"levels": []},
+            "min_bucket_size_per_level": {"per_level": []},
+            "vol_model": "sample",
+            "covariance_strategy": "full_sample_repaired",
+            "beta_shrinkage": "none",
+            "use_returns_or_levels": "returns",
+            "panel_frequency": "monthly",
+            "bucket_weighting": "dts",
             "correlation_repair": {"max_iter": 200, "tol": 1e-10, "max_distance": -0.01},
         }).calibrate(const_inputs)
 

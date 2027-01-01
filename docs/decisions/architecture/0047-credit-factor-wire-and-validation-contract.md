@@ -10,6 +10,11 @@ published URI did not change.
 
 **Category:** Specific code decisions
 
+**Amended 2027-01-01 by owner approval.** The former structural-only
+Rust deserialization rule now applies to `CreditModelData`. Deserializing
+the owning `CreditFactorModel` validates financial state, including when
+nested in another payload. An edited model still needs current validation.
+
 ## Decision and scope
 
 The detailed `CreditFactorModel` contract in
@@ -29,7 +34,7 @@ The [invariant map](../INVARIANT_MAP.md) records the correspondence.
 | --- | --- |
 | Marker and root | Require the serialized `schema` field, typed as `CreditFactorModelSchema`, with `CreditFactorModelSchema::CURRENT` identifying exactly `finstack_quant.credit_factor_model/1`. Reject missing, malformed or unsupported markers during deserialization. Keep the v1 root closed in Rust and JSON Schema; reject unknown root fields. |
 | Stable schema identity | Publish the schema under `https://finstack_quant.dev/schemas/factor_model/1/`. Moving Rust ownership does not move that URI. The checked-in file lives with the crate that owns the type, at `finstack-quant/factor/schemas/factor_model/1/credit_factor_model.schema.json`. |
-| Semantic validity | Ordinary Rust deserialization does not establish complete model validity or call `CreditFactorModel::validate()`. Consumers must validate the current state, or use a validating loader, before financial use and after relevant mutation. Python/WASM JSON loaders and calibration entry points retain this boundary. |
+| Semantic validity | Rust deserialization of `CreditFactorModel` validates the model. Decoding `CreditModelData` alone cannot establish financial validity. Consumers must validate the current state, or use a validating loader, before financial use and after relevant mutation. Python/WASM JSON loaders and calibration entry points retain this boundary. |
 | Development replacement | Authorized root changes replace v1 in place, update all in-workspace consumers and generated artifacts in the same change, and retain no compatibility branch or alternate marker. Final-release compatibility remains the separate ADR 0004 decision. |
 | Explicit nested extension | Only a declared open nested type omitting both `deny_unknown_fields` and schema-level `additionalProperties: false` may accept new keys without a root version bump. `CreditCalibrationDiagnostics` is such a type: unknown keys are accepted and discarded, not retained as arbitrary extension data. |
 | Diagnostic semantics | Known fields retain their declared requiredness and meaning. Preserve `fold_ups` and its computational role in decomposition. A new diagnostic that changes computation requires a coordinated semantic contract change; openness does not authorize silent changes to financial results. |
@@ -81,13 +86,11 @@ rejection without promising first-error ordering; unknown-root rejection;
 accepted and discarded unknown diagnostic keys; preservation of known
 diagnostic meaning; and semantic rejection through every validating loader,
 calibration entry point and consumer boundary, including malformed fold-up
-records and relevant post-load mutation. It must distinguish the ordinary and
-resource-limited loading contracts and cover deterministic schema generation
+records and relevant post-load mutation. It must distinguish data decoding from model validation and cover deterministic schema generation
 and coordinated host behavior against the accepted field/failure contract.
 Existing hierarchy tests and
 [schema-contract tests](../../../finstack-quant/factor/tests/factor/schema_contract.rs)
-are evidence locations, not proof of complete enforcement. Implementation and
-coverage work is tracked in the
-[credit artifact follow-up](../FOLLOW_UPS.md#credit-artifact-validation);
-guidance corrections are tracked in the
-[schema reconciliation](../FOLLOW_UPS.md#credit-factor-guidance).
+check these boundaries. The [credit artifact replay](../FOLLOW_UPS.md#credit-artifact-validation)
+compares three hosts against independent numerical references. The
+[schema reconciliation](../FOLLOW_UPS.md#credit-factor-guidance) records
+the guidance corrections.

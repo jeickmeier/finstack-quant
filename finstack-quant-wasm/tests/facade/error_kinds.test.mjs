@@ -62,14 +62,20 @@ function creditModel() {
     use_returns_or_levels: 'returns',
     panel_frequency: 'monthly',
     bucket_weighting: 'equal',
+    correlation_repair: { max_iter: 200, tol: 1e-10, max_distance: 0.25 },
   });
   return calibrator.calibrate({
     history_panel: {
+      observation_cut: 'close',
       dates: ['2024-01-01', '2024-02-01', '2024-03-01'],
       spreads: { A: [0.01, 0.0101, 0.0102] },
     },
     issuer_tags: { tags: { A: {} } },
-    generic_factor: { spec: { name: 'G', series_id: 'G' }, values: [0.01, 0.0101, 0.0102] },
+    generic_factor: {
+      observation_cut: 'close',
+      spec: { name: 'G', series_id: 'G' },
+      values: [0.01, 0.0101, 0.0102],
+    },
     as_of: '2024-03-01',
     as_of_spreads: { A: 0.0102 },
     idiosyncratic_overrides: {},

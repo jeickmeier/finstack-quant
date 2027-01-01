@@ -89,11 +89,16 @@ def test_credit_forecast_requires_explicit_years() -> None:
 
 def test_position_component_var_raises_key_error_for_an_unknown_position() -> None:
     decomposition = factor_risk.position_risk_report({
+        "horizon_years": 1.0,
+        "units": "USD",
         "position_ids": ["A", "B"],
         "confidence": 0.95,
         "source": {"kind": "parametric", "weights": [1.0, 2.0], "covariance": [[0.04, 0.01], [0.01, 0.09]]},
     }).decomposition
     assert factor_risk.position_component_var(decomposition, "A") == decomposition.var_contributions[0].component_var
+    # Normal left tail, component A = -z(0.95) times 0.06 / sqrt(0.44).
+    assert factor_risk.position_component_var(decomposition, "A") == pytest.approx(-0.14878260860872491, abs=1e-12)
+    assert decomposition.var_contributions[0].component_var == pytest.approx(-0.14878260860872491, abs=1e-12)
     with pytest.raises(KeyError, match="missing"):
         factor_risk.position_component_var(decomposition, "missing")
 

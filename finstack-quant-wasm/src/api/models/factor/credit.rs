@@ -7,7 +7,7 @@
 
 use crate::utils::input::{from_js_json, js_f64, js_string, js_uint, opt_from_js_json};
 use crate::utils::wire::{js_date, label};
-use crate::utils::{to_js_err, to_js_value};
+use crate::utils::{keyed_result, to_js_err, to_js_value};
 
 use wasm_bindgen::prelude::*;
 
@@ -56,11 +56,11 @@ wasm_getters!(JsCreditFactorModel, CreditFactorModel |s| {
     /// Bucket weighting used for the level returns, as its canonical label.
     bucket_weighting as bucketWeighting -> Result<String, JsValue> = label(&s.inner.bucket_weighting);
     /// Factor-model configuration (factors, covariance, matching, risk measure) as a `FactorModelConfig` object.
-    config returns "FactorModelConfig" -> Result<JsValue, JsValue> = to_js_value(&s.inner.config);
+    config returns "FactorModelConfig" -> Result<JsValue, JsValue> = keyed_result(&s.inner.config);
     /// Calibrated factor covariance as a `FactorCovarianceMatrix` object (`factor_ids`, row-major `data`).
     covariance returns "FactorCovarianceMatrix" -> Result<JsValue, JsValue> = to_js_value(&s.inner.config.covariance);
     /// Fold records and covariance diagnostics, including the estimator and any repair or shrinkage.
-    diagnostics returns "generated.factor.CreditCalibrationDiagnostics" -> Result<JsValue, JsValue> = to_js_value(&s.inner.diagnostics);
+    diagnostics returns "generated.factor.CreditCalibrationDiagnostics" -> Result<JsValue, JsValue> = keyed_result(&s.inner.diagnostics);
     /// Correlations from the final annual covariance after any ridge or shrinkage. Zero-variance axes have null entries.
     static_correlation as staticCorrelation returns "generated.factor.FactorCorrelationMatrix" -> Result<JsValue, JsValue> = to_js_value(&s.inner.static_correlation);
     /// Number of hierarchy levels.
@@ -104,7 +104,8 @@ impl JsCreditFactorModel {
 /// import init, { models, type JsonInput } from "finstack-quant-wasm";
 /// await init();
 /// const [inputs] = models.factor.schema.get("https://finstack_quant.dev/schemas/factor_model/1/credit_calibration_inputs.schema.json").examples as JsonInput[];
-/// const calibrator = new models.factor.credit.CreditCalibrator();
+/// const [config] = models.factor.schema.get("https://finstack_quant.dev/schemas/factor_model/1/credit_calibration_config.schema.json").examples as JsonInput[];
+/// const calibrator = new models.factor.credit.CreditCalibrator(JSON.stringify(config));
 /// const model = calibrator.calibrate(JSON.stringify(inputs));
 /// console.log(model.nIssuers, model.factorIds());
 /// model.free();
@@ -126,16 +127,14 @@ impl JsCreditCalibrator {
     ///
     /// # Errors
     /// Throws if `config` is not a valid `CreditCalibrationConfig`.
-    /// @param config - Optional credit-factor calibration configuration JSON or plain object; omitted or `null` uses the Rust `CreditCalibrationConfig::default()`.
+    /// @param config - Required JSON or object specifying calendar and sampling, peel, weighting, estimators, level thresholds and repair controls.
     #[wasm_bindgen(constructor)]
     pub fn new(
-        #[wasm_bindgen(
-            unchecked_optional_param_type = "generated.factor.CreditCalibrationConfig | string | null"
-        )]
-        config: Option<JsValue>,
+        #[wasm_bindgen(unchecked_param_type = "generated.factor.CreditCalibrationConfig | string")]
+        config: JsValue,
     ) -> Result<JsCreditCalibrator, JsValue> {
         let config: finstack_quant_factor::credit::calibration::CreditCalibrationConfig =
-            opt_from_js_json(config.as_ref(), "config")?.unwrap_or_default();
+            from_js_json(&config, "config")?;
         Ok(Self {
             inner: finstack_quant_factor::credit::calibration::CreditCalibrator::new(config),
         })
@@ -144,6 +143,7 @@ impl JsCreditCalibrator {
     /// Run the full calibration pipeline and return a `CreditFactorModel`.
     ///
     /// `inputs` must be a JSON-serialized or plain `CreditCalibrationInputs`.
+    /// Generic and issuer observations must specify the same nonblank observation_cut.
     /// Spreads are decimal. An explicit `idiosyncratic_overrides` entry
     /// is decimal spread volatility per square-root year, including zero.
     ///
@@ -165,7 +165,7 @@ impl JsCreditCalibrator {
 
 wasm_getters!(JsCreditCalibrator, CreditCalibrator |s| {
     /// Calibration configuration in canonical JSON form, as a `CreditCalibrationConfig` object.
-    config returns "generated.factor.CreditCalibrationConfig" -> Result<JsValue, JsValue> = to_js_value(s.inner.config());
+    config returns "generated.factor.CreditCalibrationConfig" -> Result<JsValue, JsValue> = keyed_result(s.inner.config());
 });
 
 // LevelsAtDate  (opaque handle — not exposed as a JS class, just passed through)
@@ -229,7 +229,7 @@ impl JsLevelsAtDate {
     ) -> Result<JsValue, JsValue> {
         let level_index: usize = js_uint(&level_index, "levelIndex")?;
         let level = self.inner.level(level_index).map_err(to_js_err)?;
-        to_js_value(&level.values)
+        keyed_result(&level.values)
     }
 
     /// Return per-issuer residual adders in basis points.
@@ -240,7 +240,7 @@ impl JsLevelsAtDate {
     /// @returns An issuer-ID to residual-adder mapping.
     #[wasm_bindgen(js_name = adder, unchecked_return_type = "Record<string, number>")]
     pub fn adder(&self) -> Result<JsValue, JsValue> {
-        to_js_value(&self.inner.adder)
+        keyed_result(&self.inner.adder)
     }
 }
 
@@ -309,7 +309,7 @@ impl JsPeriodDecomposition {
     ) -> Result<JsValue, JsValue> {
         let level_index: usize = js_uint(&level_index, "levelIndex")?;
         let level = self.inner.level(level_index).map_err(to_js_err)?;
-        to_js_value(&level.deltas)
+        keyed_result(&level.deltas)
     }
 
     /// Return per-issuer residual-adder deltas in basis points.
@@ -320,7 +320,7 @@ impl JsPeriodDecomposition {
     /// @returns An issuer-ID to residual-adder-change mapping.
     #[wasm_bindgen(js_name = dAdder, unchecked_return_type = "Record<string, number>")]
     pub fn d_adder(&self) -> Result<JsValue, JsValue> {
-        to_js_value(&self.inner.d_adder)
+        keyed_result(&self.inner.d_adder)
     }
 }
 
@@ -488,29 +488,28 @@ impl JsFactorCovarianceForecast {
     /// Build the checked configuration for portfolio risk at the requested horizon.
     ///
     /// @param years - Finite nonnegative year fraction for systematic and issuer residual variances.
-    /// @param riskMeasure - Optional `RiskMeasure` wire value such as `"variance"`, `"volatility"` or `{ var: { confidence: 0.99 } }`. Omitted or `null` selects variance.
+    /// @param riskMeasure - Required `RiskMeasure` wire value such as `"variance"`, `"volatility"` or `{ var: { confidence: 0.99 } }`.
     /// @returns Configuration with horizon covariance, annual issuer volatilities and `horizon_years` for scaling residual variance once.
-    /// @throws If `years` is not a number (kind `invalid_type`), or if the horizon, measure, annual issuer state or resulting configuration is invalid (kind `validation`).
+    /// @throws If `years` is not a number or `riskMeasure` is absent (kind `invalid_type`), or if the horizon, measure, annual issuer state or resulting configuration is invalid (kind `validation`).
     #[wasm_bindgen(js_name = factorModelAt, unchecked_return_type = "FactorModelConfig")]
     pub fn factor_model_at(
         &self,
         #[wasm_bindgen(unchecked_param_type = "number")] years: JsValue,
         #[wasm_bindgen(
             js_name = "riskMeasure",
-            unchecked_optional_param_type = "JsonInput | null"
+            unchecked_param_type = "generated.factor.RiskMeasure | string"
         )]
-        risk_measure: Option<JsValue>,
+        risk_measure: JsValue,
     ) -> Result<JsValue, JsValue> {
         let years = js_f64(&years, "years")?;
-        // `js_opt_wire`: the unit variants are bare wire strings (`"variance"`),
+        // `js_wire`: the unit variants are bare wire strings (`"variance"`),
         // which are not JSON text.
         let measure: finstack_quant_factor::RiskMeasure =
-            crate::utils::wire::js_opt_wire(risk_measure.as_ref(), "riskMeasure")?
-                .unwrap_or_default();
+            crate::utils::wire::js_wire(&risk_measure, "riskMeasure")?;
         let forecast = finstack_quant_factor::credit::FactorCovarianceForecast::new(&self.model);
         let config = forecast
             .factor_model_at(years, measure)
             .map_err(to_js_err)?;
-        crate::utils::to_js_value(&config)
+        keyed_result(&config)
     }
 }

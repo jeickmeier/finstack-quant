@@ -40,7 +40,7 @@ use finstack_quant_portfolio::excess_return::{
 };
 use finstack_quant_portfolio::factor_brinson::{FactorBrinsonInput, factor_brinson_attribution};
 use finstack_quant_portfolio::factor_model::{
-    CreditVolReport, FactorModel, LevelVolContribution, PositionChange, PositionVolContribution,
+    FactorModel, PositionChange, build_credit_vol_report,
 };
 use finstack_quant_portfolio::fi_attribution::{
     FiAttributionConfig, FiPositionSnapshot, FiQuote, FiQuoteLeg, campisi_attribution,
@@ -1011,8 +1011,9 @@ fn rates_model() -> FactorModel {
             factor_id: factor.id.clone(),
         }]),
         factors: vec![factor],
+        horizon_years: 1.0,
         risk_measure: RiskMeasure::Variance,
-        bump_config: None,
+        bump_config: Some(crate::common::one_unit_bumps()),
         unmatched_policy: Some(UnmatchedPolicy::Warn),
     })
     .expect("factor model")
@@ -1071,6 +1072,11 @@ fn factor_what_if_and_stress_tables_follow_report_order() {
         [what_if.delta[0].relative_change]
     );
     assert!(what_if.delta[0].absolute_change > 0.0, "upsizing adds risk");
+    // Independent 62-digit Hagan-West worksheet described below gives
+    // a 1 bp central secant of -503.54059387298587 USD. Three lots
+    // increasing to five at .0001 bp² add 405.6850074847349 USD².
+    assert!((what_if.delta[0].absolute_change - 405.6850074847349).abs() < 1e-8);
+    assert_eq!(what_if.delta[0].relative_change, Some(0.));
 
     let stress = model
         .factor_stress_pnl(
@@ -1093,7 +1099,11 @@ fn factor_what_if_and_stress_tables_follow_report_order() {
             .collect::<Vec<_>>()
     );
     assert!(pnl[0] < 0.0, "rates up loses on a long bond");
-    assert!((pnl[1] - 2.0 * pnl[0]).abs() < 1e-6 * pnl[0].abs());
+    // Same +10 bp shock, two lots on the second line. Preserve the
+    // original relative allowance and independently check each amount.
+    assert!((pnl[0] + 5023.3181663092255).abs() < 1e-8);
+    assert!((pnl[1] + 10046.636332618451).abs() < 1e-8);
+    assert!((pnl[1] + 10046.636332618451).abs() < 1e-6 * pnl[0].abs());
 }
 
 #[test]
@@ -1108,12 +1118,13 @@ fn factor_assignment_tables_split_matched_and_unmatched_dependencies() {
         bond_position("usd-pos", bond("BOND-USD", Currency::USD, "USD-OIS"), 1.0),
         bond_position("eur-pos", bond("BOND-EUR", Currency::EUR, "EUR-OIS"), 1.0),
     ]);
-    let report = rates_model()
+    let mut report = rates_model()
         .assign_factors(&portfolio, &market)
         .expect("assignment");
 
     let matched: usize = report.assignments.iter().map(|a| a.mappings.len()).sum();
     assert!(matched > 0);
+    assert_eq!(matched, 1);
     let table = report.to_table().expect("assignment table");
     assert_shape(
         &table,
@@ -1128,6 +1139,9 @@ fn factor_assignment_tables_split_matched_and_unmatched_dependencies() {
         .flat_map(|a| a.mappings.iter().map(|(_, _, beta)| *beta))
         .collect();
     assert_eq!(float(&table, "beta"), expected_betas);
+    assert_eq!(text(&table, "position_id"), ["usd-pos"]);
+    assert_eq!(text(&table, "factor_id"), ["usd-rates"]);
+    assert_eq!(float(&table, "beta"), [1.0]);
     for dependency in text(&table, "dependency_json") {
         let value: serde_json::Value = serde_json::from_str(&dependency).expect("json");
         assert!(value.to_string().contains("USD-OIS"), "{value}");
@@ -1140,6 +1154,13 @@ fn factor_assignment_tables_split_matched_and_unmatched_dependencies() {
         report.unmatched.len(),
     );
     assert!(!report.unmatched.is_empty());
+    assert_eq!(text(&unmatched, "position_id"), ["eur-pos"]);
+    let dependency: serde_json::Value =
+        serde_json::from_str(&text(&unmatched, "dependency_json")[0]).expect("EUR dependency");
+    assert_eq!(
+        dependency,
+        serde_json::json!({"curve":{"id":"EUR-OIS","curve_type":"discount"}})
+    );
     assert!(
         text(&unmatched, "position_id")
             .iter()
@@ -1150,6 +1171,10 @@ fn factor_assignment_tables_split_matched_and_unmatched_dependencies() {
             .iter()
             .any(|d| d.contains("EUR-OIS"))
     );
+
+    report.assignments[0].mappings[0].2 = 0.8;
+    assert!(report.to_table().is_err());
+    assert!(report.to_unmatched_table().is_err());
 }
 
 #[test]
@@ -1189,7 +1214,7 @@ fn factor_pnl_profile_table_has_one_column_per_position() {
         .build()
         .expect("portfolio");
     let bump_config = BumpSizeConfig {
-        rates_bp: 25.0,
+        rates_bp: Some(25.0),
         ..BumpSizeConfig::default()
     };
     let profile = compute_pnl_profiles(
@@ -1220,8 +1245,28 @@ fn factor_pnl_profile_table_has_one_column_per_position() {
             .map(|row| row[0])
             .collect::<Vec<_>>()
     );
-    for (pa, pb) in a.iter().zip(b) {
-        assert!((pb - 3.0 * pa).abs() <= 1e-6 * pa.abs().max(1.0));
+    // Independent Decimal (62 digits). USNY semiannual USD 25,000 and
+    // USD 1m principal on days 181,365,546,730,911,1098,1279,1462,1643,1826.
+    // Integrate Hagan-West forwards on ACT/365F (day 546 precedes the
+    // Region II knee, remaining off-node dates use Region I). Base PV
+    // 1,114,745.085403956. Apply constant zero-rate shifts of ±25/50 bp.
+    // Each line allows 1e-8 USD for subtraction of seven-digit endpoints.
+    assert_eq!(profile.shifts, [-2., -1., 0., 1., 2.]);
+    assert_eq!(
+        profile.coordinate,
+        finstack_quant_factor::FactorCoordinate::RatesBp
+    );
+    let controls = [
+        (25482.200985703847, 76446.60295711154),
+        (12664.495356050767, 37993.4860681523),
+        (0., 0.),
+        (-12513.151721816625, -37539.45516544987),
+        (-24876.803525442367, -74630.4105763271),
+    ];
+    for ((pa, pb), (unit, triple)) in a.iter().zip(b).zip(controls) {
+        assert!((*pa - unit).abs() < 1e-8, "{pa} vs {unit}");
+        assert!((pb - triple).abs() < 1e-8, "{pb} vs {triple}");
+        assert!((pb - triple).abs() <= 1e-6 * pa.abs().max(1.0));
     }
 
     let invalid = FactorPnlProfile {
@@ -1238,25 +1283,79 @@ fn factor_pnl_profile_table_has_one_column_per_position() {
 
 #[test]
 fn credit_vol_tables_export_levels_and_optional_positions() {
-    let mut report = CreditVolReport {
-        total: 0.05,
-        measure: RiskMeasure::Volatility,
-        generic: 0.02,
-        by_level: vec![
-            LevelVolContribution {
-                level_name: "sector".to_owned(),
-                total: 0.01,
-                by_bucket: Default::default(),
-            },
-            LevelVolContribution {
-                level_name: "rating".to_owned(),
-                total: 0.015,
-                by_bucket: Default::default(),
-            },
-        ],
-        idiosyncratic_total: 0.005,
-        by_position: None,
+    use finstack_quant_factor::credit::hierarchy::CreditFactorModel;
+    use finstack_quant_factor::risk::{
+        ResidualAllocation, ResidualContributionSource, ResidualOverlay, ResidualSource,
+        apply_residual_contributions, decompose_factors,
     };
+    use finstack_quant_factor::{FactorBasis, FactorCoordinate, SensitivityMatrix};
+
+    let model: CreditFactorModel = serde_json::from_value(json!({
+        "schema":"finstack_quant.credit_factor_model/1", "source":"supplied",
+        "as_of":"2024-03-29", "calibration_window":{"start":"2022-03-29","end":"2024-03-29"},
+        "policy":"globally_off", "generic_factor":{"name":"CDX IG","series_id":"cdx.ig.5y"},
+        "hierarchy":{"levels":["sector","rating"]}, "panel_frequency":"monthly",
+        "use_returns_or_levels":"returns", "bucket_weighting":"equal",
+        "config":{"risk_measure":"volatility","horizon_years":1.,"factors":[],
+            "covariance":{"n":0,"factor_ids":[],"data":[]},"matching":{"mapping_table":[]}},
+        "issuer_betas":[], "anchor_state":{"pc":0.,"by_level":[]},
+        "static_correlation":{"factor_ids":[],"data":[]},
+        "vol_state":{"factors":{},"idiosyncratic":{}}, "factor_histories":null,
+        "diagnostics":{"mode_counts":{},"bucket_sizes_per_level":[],"fold_ups":[],
+            "r_squared_histogram":null,"tag_taxonomy":{}}
+    }))
+    .expect("supplied credit hierarchy");
+    let ids = vec![
+        FactorId::new("credit::generic"),
+        FactorId::new("credit::level0::Sector::Energy"),
+        FactorId::new("credit::level1::Sector.Rating::Energy.IG"),
+    ];
+    let sensitivity =
+        SensitivityMatrix::from_rows(vec!["ACME-5Y".into()], ids.clone(), vec![vec![2., 2., 2.]])
+            .expect("credit holding");
+    let basis = FactorBasis {
+        reporting_currency: Currency::USD,
+        horizon_years: 1.,
+        covariance_units: vec![FactorCoordinate::CreditBp; 3],
+        sensitivity_units: vec![FactorCoordinate::CreditBp; 3],
+    };
+    let report_for = |data, variance, by_position| {
+        let covariance =
+            FactorCovarianceMatrix::new(ids.clone(), data).expect("diagonal covariance");
+        let mut risk =
+            decompose_factors(&sensitivity, &covariance, &RiskMeasure::Volatility, &basis)
+                .expect("factor risk");
+        apply_residual_contributions(
+            &mut risk,
+            ResidualOverlay {
+                reporting_currency: Currency::USD,
+                horizon_years: 1.,
+                zero_cross_covariance: true,
+                sources: vec![ResidualSource {
+                    source: ResidualContributionSource::Other,
+                    variance,
+                }],
+                allocations: vec![ResidualAllocation {
+                    position_id: "ACME-5Y".into(),
+                    source: ResidualContributionSource::Other,
+                    residual_variance: variance,
+                }],
+            },
+        )
+        .expect("issuer residual");
+        build_credit_vol_report(&risk, &model, by_position).expect("credit report")
+    };
+    // At two USD per bp the three independent variance components are
+    // .001, .0005, .00075. Adding .00025 gives sigma=.05 and level
+    // contributions .01 and .015.
+    let report = report_for(
+        vec![0.00025, 0., 0., 0., 0.000125, 0., 0., 0., 0.0001875],
+        0.00025,
+        false,
+    );
+    assert_eq!(report.total, 0.05);
+    assert_eq!(report.generic, 0.02);
+    assert_eq!(report.idiosyncratic_total, 0.005);
 
     let levels = report.to_level_table().expect("level table");
     assert_shape(&levels, &["level_name", "total"], 2);
@@ -1270,12 +1369,13 @@ fn credit_vol_tables_export_levels_and_optional_positions() {
         0,
     );
 
-    report.by_position = Some(vec![PositionVolContribution {
-        position_id: PositionId::new("ACME-5Y"),
-        factor_total: 0.03,
-        idiosyncratic: 0.004,
-        total: 0.034,
-    }]);
+    // Separate one-position example. Systematic variance .00102 and
+    // residual variance .000136 give sigma=.034, allocated .03 and .004.
+    let report = report_for(
+        vec![0.00017, 0., 0., 0., 0.000085, 0., 0., 0., 0.],
+        0.000136,
+        true,
+    );
     let positions = report.to_position_table().expect("position table");
     assert_shape(&positions, &position_columns, 1);
     assert_eq!(text(&positions, "position_id"), ["ACME-5Y"]);

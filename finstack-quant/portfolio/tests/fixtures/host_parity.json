@@ -184,7 +184,11 @@
           }
         ]
       },
-      "risk_measure": "variance"
+      "risk_measure": "variance",
+      "horizon_years": 1.0,
+      "bump_config": {
+        "rates_bp": 1.0
+      }
     },
     "stresses": [
       [
@@ -287,6 +291,8 @@
       "use_returns_or_levels": "returns",
       "bucket_weighting": "equal",
       "config": {
+        "horizon_years": 1.0,
+        "risk_measure": "variance",
         "factors": [],
         "covariance": {
           "n": 0,
@@ -441,19 +447,25 @@
           "factor_id": "credit::generic",
           "absolute_risk": 0.1,
           "relative_risk": 0.1,
-          "marginal_risk": 0.0
+          "marginal_risk": 0.2,
+          "variance_contribution": 0.1,
+          "variance_derivative": 0.2
         },
         {
           "factor_id": "credit::level0::Rating::IG",
           "absolute_risk": 0.2,
           "relative_risk": 0.2,
-          "marginal_risk": 0.0
+          "marginal_risk": 0.4,
+          "variance_contribution": 0.2,
+          "variance_derivative": 0.4
         },
         {
           "factor_id": "credit::level1::Rating.Region::IG.EU",
           "absolute_risk": 0.3,
           "relative_risk": 0.3,
-          "marginal_risk": 0.0
+          "marginal_risk": 0.6,
+          "variance_contribution": 0.3,
+          "variance_derivative": 0.6
         }
       ],
       "residual_risk": 0.4,
@@ -461,12 +473,38 @@
         {
           "position_id": "POS1",
           "factor_id": "credit::generic",
-          "risk_contribution": 0.1
+          "risk_contribution": 0.1,
+          "variance_contribution": 0.1
         },
         {
           "position_id": "POS1",
           "factor_id": "credit::level0::Rating::IG",
-          "risk_contribution": 0.2
+          "risk_contribution": 0.2,
+          "variance_contribution": 0.2
+        },
+        {
+          "position_id": "POS1",
+          "factor_id": "credit::level1::Rating.Region::IG.EU",
+          "risk_contribution": 0.0,
+          "variance_contribution": 0.0
+        },
+        {
+          "position_id": "POS2",
+          "factor_id": "credit::generic",
+          "risk_contribution": 0.0,
+          "variance_contribution": 0.0
+        },
+        {
+          "position_id": "POS2",
+          "factor_id": "credit::level0::Rating::IG",
+          "risk_contribution": 0.0,
+          "variance_contribution": 0.0
+        },
+        {
+          "position_id": "POS2",
+          "factor_id": "credit::level1::Rating.Region::IG.EU",
+          "risk_contribution": 0.3,
+          "variance_contribution": 0.3
         }
       ],
       "position_residual_contributions": [
@@ -475,7 +513,36 @@
           "residual_variance": 0.4,
           "source": {
             "kind": "other"
-          }
+          },
+          "risk_contribution": 0.4
+        }
+      ],
+      "basis": {
+        "reporting_currency": "USD",
+        "horizon_years": 1.0,
+        "sensitivity_units": [
+          "credit_bp",
+          "credit_bp",
+          "credit_bp"
+        ],
+        "covariance_units": [
+          "credit_bp",
+          "credit_bp",
+          "credit_bp"
+        ]
+      },
+      "position_ids": [
+        "POS1",
+        "POS2"
+      ],
+      "systematic_variance": 0.6,
+      "residual_variance": 0.4,
+      "residual_sources": [
+        {
+          "source": {
+            "kind": "other"
+          },
+          "variance": 0.4
         }
       ]
     },
@@ -1088,13 +1155,32 @@
         ]
       ],
       "stressed_decomposition": {
+        "position_ids": [
+          "POS-0",
+          "POS-1"
+        ],
+        "basis": {
+          "reporting_currency": "USD",
+          "horizon_years": 1.0,
+          "sensitivity_units": [
+            "rates_bp"
+          ],
+          "covariance_units": [
+            "rates_bp"
+          ]
+        },
+        "systematic_variance": 2.2132823285269687,
+        "residual_variance": 0.0,
+        "residual_sources": null,
         "total_risk": 2.2132823285269687,
         "measure": "variance",
         "factor_contributions": [
           {
             "factor_id": "usd_rates",
+            "variance_contribution": 2.2132823285269687,
             "absolute_risk": 2.2132823285269687,
             "relative_risk": 1.0,
+            "variance_derivative": -0.02975420863358304,
             "marginal_risk": -0.02975420863358304
           }
         ],
@@ -1103,11 +1189,13 @@
           {
             "position_id": "POS-0",
             "factor_id": "usd_rates",
+            "variance_contribution": 0.7377607761756563,
             "risk_contribution": 0.7377607761756563
           },
           {
             "position_id": "POS-1",
             "factor_id": "usd_rates",
+            "variance_contribution": 1.4755215523513125,
             "risk_contribution": 1.4755215523513125
           }
         ],
@@ -1116,13 +1204,32 @@
     },
     "position_what_if": {
       "before": {
+        "position_ids": [
+          "POS-0",
+          "POS-1"
+        ],
+        "basis": {
+          "reporting_currency": "USD",
+          "horizon_years": 1.0,
+          "sensitivity_units": [
+            "rates_bp"
+          ],
+          "covariance_units": [
+            "rates_bp"
+          ]
+        },
+        "systematic_variance": 2.2135018485140168,
+        "residual_variance": 0.0,
+        "residual_sources": null,
         "total_risk": 2.2135018485140168,
         "measure": "variance",
         "factor_contributions": [
           {
             "factor_id": "usd_rates",
+            "variance_contribution": 2.2135018485140168,
             "absolute_risk": 2.2135018485140168,
             "relative_risk": 1.0,
+            "variance_derivative": -0.029755684152874166,
             "marginal_risk": -0.029755684152874166
           }
         ],
@@ -1131,24 +1238,44 @@
           {
             "position_id": "POS-0",
             "factor_id": "usd_rates",
+            "variance_contribution": 0.7378339495046723,
             "risk_contribution": 0.7378339495046723
           },
           {
             "position_id": "POS-1",
             "factor_id": "usd_rates",
+            "variance_contribution": 1.4756678990093446,
             "risk_contribution": 1.4756678990093446
           }
         ],
         "position_residual_contributions": []
       },
       "after": {
+        "position_ids": [
+          "POS-0"
+        ],
+        "basis": {
+          "reporting_currency": "USD",
+          "horizon_years": 1.0,
+          "sensitivity_units": [
+            "rates_bp"
+          ],
+          "covariance_units": [
+            "rates_bp"
+          ]
+        },
+        "systematic_variance": 0.24594464983489073,
+        "residual_variance": 0.0,
+        "residual_sources": null,
         "total_risk": 0.24594464983489073,
         "measure": "variance",
         "factor_contributions": [
           {
             "factor_id": "usd_rates",
+            "variance_contribution": 0.24594464983489073,
             "absolute_risk": 0.24594464983489073,
             "relative_risk": 1.0,
+            "variance_derivative": -0.009918561384291388,
             "marginal_risk": -0.009918561384291388
           }
         ],
@@ -1157,6 +1284,7 @@
           {
             "position_id": "POS-0",
             "factor_id": "usd_rates",
+            "variance_contribution": 0.24594464983489073,
             "risk_contribution": 0.24594464983489073
           }
         ],
@@ -1171,6 +1299,8 @@
       ]
     },
     "build_credit_vol_report": {
+      "reporting_currency": "USD",
+      "horizon_years": 1.0,
       "total": 1.0,
       "measure": "variance",
       "generic": 0.1,
@@ -1197,6 +1327,12 @@
           "factor_total": 0.30000000000000004,
           "idiosyncratic": 0.4,
           "total": 0.7000000000000001
+        },
+        {
+          "position_id": "POS2",
+          "factor_total": 0.3,
+          "idiosyncratic": 0.0,
+          "total": 0.3
         }
       ]
     },

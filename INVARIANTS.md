@@ -5331,8 +5331,7 @@ finstack_quant.credit_factor_model/1
 
 The [model's custom Deserialize implementation](finstack-quant/factor/src/credit/hierarchy/model.rs)
 checks the marker and invokes semantic validation, including for nested
-attribution payloads. This is stronger than the ordinary structural decoding
-described in [ADR 0047](docs/decisions/architecture/0047-credit-factor-wire-and-validation-contract.md).
+attribution payloads. Only `CreditModelData` permits structural decoding alone under [ADR 0047](docs/decisions/architecture/0047-credit-factor-wire-and-validation-contract.md).
 `CreditFactorModel::from_json` uses that checked path. ADR 0047 records the
 removal of the credit `from_slice_strict` loader. Semantic validation alone
 provides no resource-limited loading guarantee.

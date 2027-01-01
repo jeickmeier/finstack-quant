@@ -74,8 +74,18 @@ fn main() {
             )
         },
         |(book, factors, market, as_of)| {
-            compute_pnl_profiles(book, factors, market, *as_of, None, Some(5))
-                .expect("P&L profiles")
+            compute_pnl_profiles(
+                book,
+                factors,
+                market,
+                *as_of,
+                Some(finstack_quant_factor::BumpSizeConfig {
+                    rates_bp: Some(1.0),
+                    ..Default::default()
+                }),
+                Some(5),
+            )
+            .expect("P&L profiles")
         },
     );
     memory::report(

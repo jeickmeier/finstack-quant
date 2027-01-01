@@ -107,7 +107,7 @@
         {
           "changed_membership": [],
           "deltas": {
-            "ig": -0.5
+            "ig": -0.5000000000000071
           },
           "dimension": "rating",
           "entered_buckets": [],
@@ -116,10 +116,10 @@
         }
       ],
       "d_adder": {
-        "ACME": -0.5,
-        "BOREAS": 0.5
+        "ACME": -0.4999999999999929,
+        "BOREAS": 0.4999999999999929
       },
-      "d_generic": -4.0,
+      "d_generic": -3.999999999999986,
       "entered_issuers": [],
       "exited_issuers": [],
       "from": "2024-05-01",

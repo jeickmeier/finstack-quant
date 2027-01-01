@@ -5,15 +5,21 @@
       "description": "Target shares of portfolio VaR checked against the decomposition.",
       "properties": {
         "targets": {
-          "description": "Target fraction of portfolio VaR per position, in `[0, 1]` and summing\nto ~1.0, in position order.",
-          "items": {
+          "additionalProperties": {
             "format": "double",
+            "maximum": 1.0,
+            "minimum": 0.0,
             "type": "number"
           },
-          "type": "array"
+          "description": "Decimal shares by exact ID. The shares of a nonempty book sum to one.",
+          "propertyNames": {
+            "pattern": "\\S"
+          },
+          "type": "object"
         },
         "utilization_threshold": {
           "description": "Explicit positive actual-to-target ratio above which a breach is flagged.",
+          "exclusiveMinimum": 0.0,
           "format": "double",
           "type": "number"
         }
@@ -89,12 +95,14 @@
             "scenario_ids": {
               "description": "Optional label for each scenario column, such as its date, in the\ncolumn order of `pnls`. Carried onto the tail scenarios of the\nstress attribution; omitted leaves them unlabeled.",
               "items": {
+                "pattern": "\\S",
                 "type": "string"
               },
               "type": [
                 "array",
                 "null"
-              ]
+              ],
+              "uniqueItems": true
             }
           },
           "required": [
@@ -113,13 +121,14 @@
   "examples": [
     {
       "budget": {
-        "targets": [
-          0.5,
-          0.5
-        ],
+        "targets": {
+          "ACME": 0.5,
+          "BOREAS": 0.5
+        },
         "utilization_threshold": 1.2
       },
       "confidence": 0.75,
+      "horizon_years": 1.0,
       "position_ids": [
         "ACME",
         "BOREAS"
@@ -148,7 +157,8 @@
             2.0
           ]
         ]
-      }
+      },
+      "units": "USD"
     }
   ],
   "properties": {
@@ -165,7 +175,15 @@
     },
     "confidence": {
       "description": "Required tail confidence as a decimal strictly inside `(0.5, 1)`.",
+      "exclusiveMaximum": 1.0,
+      "exclusiveMinimum": 0.5,
       "format": "double",
+      "type": "number"
+    },
+    "horizon_years": {
+      "description": "Horizon of the supplied covariance or P&L in years. No scaling is applied.",
+      "format": "double",
+      "minimum": 0.0,
       "type": "number"
     },
     "position_ids": {
@@ -180,11 +198,17 @@
     "source": {
       "$ref": "#/$defs/PositionRiskSource",
       "description": "Parametric covariance or historical scenario P&L."
+    },
+    "units": {
+      "description": "ISO reporting currency or `returns` for a dimensionless normal allocation.",
+      "type": "string"
     }
   },
   "required": [
     "position_ids",
     "confidence",
+    "horizon_years",
+    "units",
     "source"
   ],
   "title": "PositionRiskRequest",

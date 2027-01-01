@@ -14,11 +14,13 @@ from __future__ import annotations
 
 from datetime import date
 import json
+from pathlib import Path
 
 import pandas as pd
 import pytest
 
 from finstack_quant.core.market_data import DiscountCurve, FxMatrix, MarketContext
+from finstack_quant.models.factor import FactorCovarianceMatrix, SensitivityMatrix
 from finstack_quant.models.factor.credit import CreditFactorModel
 from finstack_quant.models.factor.risk import (
     PositionBudgetEntry,
@@ -29,6 +31,9 @@ from finstack_quant.models.factor.risk import (
     StressAttribution,
     TailScenarioBreakdown,
     build_stress_attribution,
+    decompose_factors,
+    evaluate_risk_budget,
+    position_risk_report,
 )
 from finstack_quant.portfolio import (
     Constraint,
@@ -180,65 +185,23 @@ def _materialization_bundle() -> str:
     })
 
 
-def _risk_decomposition_payload() -> dict[str, object]:
-    """Two factors, three position x factor rows, two residual rows.
-
-    ``total_risk`` is deliberately not 1.0, so ``absolute_risk`` and
-    ``relative_risk`` hold different numbers (relative = absolute / total). A
-    unit total made the two columns identical and hid any swap between them.
-    """
-    return {
-        "total_risk": 1.25,
-        "measure": "variance",
-        "factor_contributions": [
-            {
-                "factor_id": "credit::generic",
-                "absolute_risk": 0.75,
-                "relative_risk": 0.6,
-                "marginal_risk": 0.3,
-            },
-            {
-                "factor_id": "rates::USD",
-                "absolute_risk": 0.5,
-                "relative_risk": 0.4,
-                "marginal_risk": 0.2,
-            },
-        ],
-        "residual_risk": 0.0,
-        "position_factor_contributions": [
-            {
-                "position_id": "P1",
-                "factor_id": "credit::generic",
-                "risk_contribution": 0.4,
-            },
-            {
-                "position_id": "P1",
-                "factor_id": "rates::USD",
-                "risk_contribution": 0.3,
-            },
-            {
-                "position_id": "P2",
-                "factor_id": "credit::generic",
-                "risk_contribution": 0.2,
-            },
-        ],
-        "position_residual_contributions": [
-            {
-                "position_id": "P1",
-                "residual_variance": 0.05,
-                "source": {"kind": "from_credit_model", "issuer_id": "ACME"},
-            },
-            {
-                "position_id": "P2",
-                "residual_variance": 0.02,
-                "source": {"kind": "other"},
-            },
-        ],
-    }
-
-
 def _risk_decomposition() -> RiskDecomposition:
-    return RiskDecomposition.from_json(json.dumps(_risk_decomposition_payload()))
+    """Unit test basis gives exposures 5 and 5, q = (0.15, 0.10) and variance 1.25."""
+    matrix = SensitivityMatrix.from_json(
+        '{"base_currency":"USD","position_ids":["P1","P2"],"factor_ids":["credit::generic","rates::USD"],"data":[[4,3],[1,2]]}'
+    )
+    covariance = FactorCovarianceMatrix(["credit::generic", "rates::USD"], [[0.03, 0.0], [0.0, 0.02]])
+    return decompose_factors(
+        matrix,
+        covariance,
+        "variance",
+        {
+            "reporting_currency": "USD",
+            "horizon_years": 1.0,
+            "sensitivity_units": ["credit_bp", "rates_bp"],
+            "covariance_units": ["credit_bp", "rates_bp"],
+        },
+    )
 
 
 def _credit_model() -> CreditFactorModel:
@@ -255,6 +218,8 @@ def _credit_model() -> CreditFactorModel:
             "use_returns_or_levels": "returns",
             "bucket_weighting": "equal",
             "config": {
+                "horizon_years": 1.0,
+                "risk_measure": "variance",
                 "factors": [],
                 "covariance": {"n": 0, "factor_ids": [], "data": []},
                 "matching": {"mapping_table": []},
@@ -277,48 +242,8 @@ def _credit_model() -> CreditFactorModel:
 
 def _credit_vol_decomposition() -> RiskDecomposition:
     """Decomposition whose factor ids follow the credit naming convention."""
-    return RiskDecomposition.from_json(
-        json.dumps({
-            "total_risk": 1.0,
-            "measure": "variance",
-            "factor_contributions": [
-                {
-                    "factor_id": "credit::generic",
-                    "absolute_risk": 0.10,
-                    "relative_risk": 0.10,
-                    "marginal_risk": 0.0,
-                },
-                {
-                    "factor_id": "credit::level0::Rating::IG",
-                    "absolute_risk": 0.20,
-                    "relative_risk": 0.20,
-                    "marginal_risk": 0.0,
-                },
-                {
-                    "factor_id": "credit::level1::Rating.Region::IG.EU",
-                    "absolute_risk": 0.30,
-                    "relative_risk": 0.30,
-                    "marginal_risk": 0.0,
-                },
-            ],
-            "residual_risk": 0.40,
-            "position_factor_contributions": [
-                {
-                    "position_id": "POS1",
-                    "factor_id": "credit::generic",
-                    "risk_contribution": 0.10,
-                },
-                {
-                    "position_id": "POS1",
-                    "factor_id": "credit::level0::Rating::IG",
-                    "risk_contribution": 0.20,
-                },
-            ],
-            "position_residual_contributions": [
-                {"position_id": "POS1", "residual_variance": 0.40, "source": {"kind": "other"}},
-            ],
-        })
-    )
+    path = Path(__file__).parents[2] / "finstack-quant/portfolio/tests/fixtures/host_parity.json"
+    return RiskDecomposition.from_json(json.dumps(json.loads(path.read_text())["inputs"]["credit_decomposition"]))
 
 
 # PortfolioAttribution
@@ -498,6 +423,8 @@ def test_risk_decomposition_to_factor_dataframe() -> None:
         "absolute_risk",
         "relative_risk",
         "marginal_risk",
+        "variance_contribution",
+        "variance_derivative",
     ]
     assert len(df) == 2
     assert list(df["factor_id"]) == ["credit::generic", "rates::USD"]
@@ -507,6 +434,8 @@ def test_risk_decomposition_to_factor_dataframe() -> None:
     assert list(df["absolute_risk"]) == pytest.approx([0.75, 0.5])
     assert list(df["relative_risk"]) == pytest.approx([0.6, 0.4])
     assert list(df["marginal_risk"]) == pytest.approx([0.3, 0.2])
+    assert list(df["variance_contribution"]) == pytest.approx([0.75, 0.5], abs=1e-14)
+    assert list(df["variance_derivative"]) == pytest.approx([0.3, 0.2], abs=1e-14)
 
 
 def test_risk_decomposition_to_position_factor_dataframe() -> None:
@@ -514,14 +443,54 @@ def test_risk_decomposition_to_position_factor_dataframe() -> None:
     df = _risk_decomposition().to_position_factor_table().to_pandas()
 
     assert isinstance(df, pd.DataFrame)
-    assert list(df.columns) == ["position_id", "factor_id", "risk_contribution"]
-    assert len(df) == 3
-    assert list(df["position_id"]) == ["P1", "P1", "P2"]
+    assert list(df.columns) == ["position_id", "factor_id", "risk_contribution", "variance_contribution"]
+    assert len(df) == 4
+    assert list(df["position_id"]) == ["P1", "P1", "P2", "P2"]
+    assert list(df["risk_contribution"]) == pytest.approx([0.60, 0.30, 0.15, 0.20], abs=1e-14)
+    assert list(df["variance_contribution"]) == pytest.approx([0.60, 0.30, 0.15, 0.20], abs=1e-14)
 
 
 def test_risk_decomposition_to_position_residual_dataframe() -> None:
     """Residual rows flatten the tagged ``source`` enum into two columns."""
-    df = _risk_decomposition().to_position_residual_table().to_pandas()
+    # No factors. Independent residual shocks with the original allocations
+    # give 0.07 USD squared at the one-year horizon.
+    result = RiskDecomposition.from_json(
+        json.dumps({
+            "basis": {
+                "reporting_currency": "USD",
+                "horizon_years": 1.0,
+                "sensitivity_units": [],
+                "covariance_units": [],
+            },
+            "position_ids": ["P1", "P2"],
+            "systematic_variance": 0.0,
+            "residual_sources": [
+                {"source": {"kind": "from_credit_model", "issuer_id": "ACME"}, "variance": 0.05},
+                {"source": {"kind": "other"}, "variance": 0.02},
+            ],
+            "residual_variance": 0.07,
+            "total_risk": 0.07,
+            "measure": "variance",
+            "factor_contributions": [],
+            "residual_risk": 0.07,
+            "position_factor_contributions": [],
+            "position_residual_contributions": [
+                {
+                    "position_id": "P1",
+                    "residual_variance": 0.05,
+                    "risk_contribution": 0.05,
+                    "source": {"kind": "from_credit_model", "issuer_id": "ACME"},
+                },
+                {
+                    "position_id": "P2",
+                    "residual_variance": 0.02,
+                    "risk_contribution": 0.02,
+                    "source": {"kind": "other"},
+                },
+            ],
+        })
+    )
+    df = result.to_position_residual_table().to_pandas()
 
     assert isinstance(df, pd.DataFrame)
     assert list(df.columns) == [
@@ -529,7 +498,10 @@ def test_risk_decomposition_to_position_residual_dataframe() -> None:
         "residual_variance",
         "source_kind",
         "source_issuer_id",
+        "risk_contribution",
     ]
+    assert list(df["risk_contribution"]) == pytest.approx([0.05, 0.02], abs=1e-14)
+    assert list(df["residual_variance"]) == pytest.approx([0.05, 0.02], abs=1e-14)
     assert len(df) == 2
     assert list(df["source_kind"]) == ["from_credit_model", "other"]
     assert df.iloc[0]["source_issuer_id"] == "ACME"
@@ -540,9 +512,7 @@ def test_risk_decomposition_to_position_residual_dataframe() -> None:
 
 def test_risk_decomposition_residual_dataframe_keeps_schema_when_empty() -> None:
     """No residual allocation still yields the documented columns."""
-    payload = _risk_decomposition_payload()
-    payload["position_residual_contributions"] = []
-    df = RiskDecomposition.from_json(json.dumps(payload)).to_position_residual_table().to_pandas()
+    df = _risk_decomposition().to_position_residual_table().to_pandas()
 
     assert len(df) == 0
     assert "residual_variance" in df.columns
@@ -552,7 +522,7 @@ def test_risk_decomposition_residual_dataframe_keeps_schema_when_empty() -> None
 # Position VaR / ES
 
 
-def _position_risk_payload() -> dict[str, object]:
+def _invalid_normal_payload() -> dict[str, object]:
     return {
         "raw_portfolio_var": -100.0,
         "raw_portfolio_es": -140.0,
@@ -561,6 +531,7 @@ def _position_risk_payload() -> dict[str, object]:
         "confidence": 0.95,
         "tail_mass": None,
         "method": "parametric",
+        "var_allocation": "euler",
         "var_contributions": [
             {
                 "position_id": "P1",
@@ -596,6 +567,50 @@ def _position_risk_payload() -> dict[str, object]:
     }
 
 
+def test_position_risk_dataframe_requires_consistent_normal_tail() -> None:
+    # The old 95% normal fixture implied ES/VaR = 1.4. FACTOR-007
+    # requires phi(z) / (0.05*z) = 1.254040... and finite marginals.
+    with pytest.raises(ValueError, match="normal VaR/ES"):
+        PositionRiskDecomposition.from_json(json.dumps(_invalid_normal_payload()))
+
+    # Each independent exposure contributes variance 0.0144.
+    # Python NormalDist at c=.95 gives z=1.64485362695147,
+    # phi(z)/.05=2.06271280750743. The two Euler shares are equal.
+    result = position_risk_report({
+        "position_ids": ["P1", "P2"],
+        "confidence": 0.95,
+        "horizon_years": 1.0,
+        "units": "USD",
+        "source": {"kind": "parametric", "weights": [0.6, 0.4], "covariance": [[0.04, 0.0], [0.0, 0.09]]},
+    }).decomposition
+    assert result.portfolio_var == pytest.approx(-0.2791409168824016, abs=1e-12)
+    assert result.portfolio_es == pytest.approx(-0.35005397131892274, abs=1e-12)
+    frame = result.to_pandas()
+    assert list(frame["component_var"]) == pytest.approx([-0.1395704584412008, -0.1395704584412008], abs=1e-12)
+    assert list(frame["component_es"]) == pytest.approx([-0.17502698565946137, -0.17502698565946137], abs=1e-12)
+    assert list(frame["relative_var"]) == pytest.approx([0.5, 0.5], abs=1e-12)
+    assert list(frame["relative_es"]) == pytest.approx([0.5, 0.5], abs=1e-12)
+    assert list(frame["marginal_var"]) == pytest.approx([-0.2326174307353347, -0.348926146103002], abs=1e-12)
+    assert list(frame["marginal_es"]) == pytest.approx([-0.29171164276576894, -0.4375674641486534], abs=1e-12)
+
+
+def _position_risk_payload() -> dict[str, object]:
+    # Keep the original signed controls under FACTOR-008. Two losses
+    # of 180 and 100 in eight observations have 75% boundary -100 and
+    # ES -140. Position means -84 and -56 imply shares 60% and 40%.
+    risk = position_risk_report({
+        "position_ids": ["P1", "P2"],
+        "confidence": 0.75,
+        "horizon_years": 1.0,
+        "units": "USD",
+        "source": {"kind": "historical", "pnls": [[-108.0, -60.0] + [0.0] * 6, [-72.0, -40.0] + [0.0] * 6]},
+    }).decomposition
+    assert risk.portfolio_var == -100.0
+    assert risk.portfolio_es == -140.0
+    payload: dict[str, object] = json.loads(risk.to_json())
+    return payload
+
+
 def test_position_var_contribution_to_dataframe_is_single_row() -> None:
     """Leaf row type exposes a one-row frame for symmetry with its parent."""
     item = PositionVarContribution.from_json(
@@ -629,7 +644,11 @@ def test_position_var_contribution_to_dataframe_is_single_row() -> None:
 
 def test_position_risk_decomposition_joins_var_and_es() -> None:
     """VaR and ES share a position key space and land on the same row."""
-    decomposition = PositionRiskDecomposition.from_json(json.dumps(_position_risk_payload()))
+    payload = _position_risk_payload()
+    es_rows = payload["es_contributions"]
+    assert isinstance(es_rows, list)
+    es_rows.reverse()
+    decomposition = PositionRiskDecomposition.from_json(json.dumps(payload))
     df = decomposition.to_pandas()
 
     assert isinstance(df, pd.DataFrame)
@@ -648,6 +667,10 @@ def test_position_risk_decomposition_joins_var_and_es() -> None:
     p1 = df[df["position_id"] == "P1"].iloc[0]
     assert p1["component_var"] == pytest.approx(-60.0)
     assert p1["component_es"] == pytest.approx(-84.0)
+    assert list(df["component_var"]) == [-60.0, -40.0]
+    assert list(df["component_es"]) == [-84.0, -56.0]
+    assert list(df["relative_var"]) == [0.6, 0.4]
+    assert list(df["relative_es"]) == [0.6, 0.4]
     # Portfolio-level scalars are header metadata, not per-row columns.
     assert "portfolio_var" not in df.columns
     assert "confidence" not in df.columns
@@ -661,24 +684,29 @@ def test_position_risk_decomposition_retains_var_rows_without_es() -> None:
     frame = PositionRiskDecomposition.from_json(json.dumps(payload)).to_pandas()
 
     assert list(frame["position_id"]) == ["P1", "P2"]
+    assert list(frame["relative_var"]) == [0.6, 0.4]
     assert pd.isna(frame.iloc[0]["component_es"])
+    assert pd.isna(frame.iloc[0]["relative_es"])
     assert frame.iloc[1]["component_es"] == pytest.approx(-56.0)
+    assert frame.iloc[1]["relative_es"] == 0.4
+    assert frame["marginal_es"].isna().all()
 
 
 # Risk budget
 
 
 def test_position_budget_entry_to_dataframe_is_single_row() -> None:
-    item = PositionBudgetEntry.from_json(
-        json.dumps({
-            "position_id": "P1",
-            "actual_component_var": 1.0,
-            "target_component_var": 0.8,
-            "utilization": 1.25,
-            "excess": 0.2,
-            "breach": True,
-        })
-    )
+    # Equal targets consume 0.8 each. P1 uses 1, a 1.25 ratio and 0.2 excess.
+    item = evaluate_risk_budget(["P1", "P2"], [-1.0, -0.6], [0.5, 0.5], -1.6, 1.1).positions[0]
+    assert isinstance(item, PositionBudgetEntry)
+    # The stored target 0.8 is 3602879701896397 / 4503599627370496.
+    # Subtracting from 1 gives 900719925474099 / 4503599627370496 exactly.
+    assert item.excess == 0.19999999999999996
+    with pytest.raises(ValueError, match="excess"):
+        PositionBudgetEntry.from_json(
+            '{"position_id":"P1","target_var_share":0.5,"actual_component_var":-1.0,"target_component_var":0.8,'
+            '"utilization":1.25,"excess":0.2,"breach":true}'
+        )
     df = item.to_pandas()
 
     assert isinstance(df, pd.DataFrame)
@@ -686,6 +714,7 @@ def test_position_budget_entry_to_dataframe_is_single_row() -> None:
     assert list(df.columns) == [
         "position_id",
         "actual_component_var",
+        "target_var_share",
         "target_component_var",
         "utilization",
         "excess",
@@ -694,7 +723,7 @@ def test_position_budget_entry_to_dataframe_is_single_row() -> None:
     row = df.iloc[0]
     assert bool(row["breach"])
     assert row["position_id"] == "P1"
-    assert row["actual_component_var"] == pytest.approx(1.0)
+    assert row["actual_component_var"] == pytest.approx(-1.0)
     assert row["target_component_var"] == pytest.approx(0.8)
     assert row["utilization"] == pytest.approx(1.25)
     assert row["excess"] == pytest.approx(0.2)
@@ -702,37 +731,25 @@ def test_position_budget_entry_to_dataframe_is_single_row() -> None:
 
 def test_risk_budget_result_to_dataframe() -> None:
     """One row per budgeted position; the breach scalars stay off the rows."""
-    result = RiskBudgetResult.from_json(
-        json.dumps({
-            "positions": [
-                {
-                    "position_id": "P1",
-                    "actual_component_var": 1.0,
-                    "target_component_var": 0.8,
-                    "utilization": 1.25,
-                    "excess": 0.2,
-                    "breach": True,
-                },
-                {
-                    "position_id": "P2",
-                    "actual_component_var": 0.4,
-                    "target_component_var": 0.8,
-                    "utilization": 0.5,
-                    "excess": -0.4,
-                    "breach": False,
-                },
-            ],
-            "total_overbudget": 0.2,
-            "has_breach": True,
-            "utilization_threshold": 1.1,
-        })
-    )
+    # The old positive totals and the nonclosing 1.4 allocation cannot describe signed 1.6 VaR.
+    with pytest.raises(ValueError, match="nonpositive"):
+        evaluate_risk_budget(["P1", "P2"], [1.0, 0.4], [0.5, 0.5], 1.6, 1.1)
+    with pytest.raises(ValueError, match="component"):
+        evaluate_risk_budget(["P1", "P2"], [-1.0, -0.4], [0.5, 0.5], -1.6, 1.1)
+    result = evaluate_risk_budget(["P1", "P2"], [-1.0, -0.6], [0.5, 0.5], -1.6, 1.1)
+    assert isinstance(result, RiskBudgetResult)
+    assert result.positions[1].actual_component_var == -0.6
+    assert result.positions[1].target_component_var == 0.8
+    assert result.positions[1].utilization == pytest.approx(0.75)
+    assert result.positions[1].excess == pytest.approx(-0.2)
+    assert result.total_overbudget == pytest.approx(0.2)
     df = result.to_pandas()
 
     assert isinstance(df, pd.DataFrame)
     assert list(df.columns) == [
         "position_id",
         "actual_component_var",
+        "target_var_share",
         "target_component_var",
         "utilization",
         "excess",
@@ -745,12 +762,38 @@ def test_risk_budget_result_to_dataframe() -> None:
 # What-if
 
 
+def _rates_projection(position_ids: list[str], data: list[list[float]]) -> RiskDecomposition:
+    """Use the production one-factor model to prepare a valid table source."""
+    matrix = SensitivityMatrix.from_json(
+        json.dumps({"base_currency": "USD", "position_ids": position_ids, "factor_ids": ["rates::USD"], "data": data})
+    )
+    return decompose_factors(
+        matrix,
+        FactorCovarianceMatrix(["rates::USD"], [[1.0]]),
+        "variance",
+        {
+            "reporting_currency": "USD",
+            "horizon_years": 1.0,
+            "sensitivity_units": ["rates_bp"],
+            "covariance_units": ["rates_bp"],
+        },
+    )
+
+
 def test_what_if_result_to_dataframe_covers_delta_only() -> None:
-    """Per-factor deltas become rows; before/after stay as nested wrappers."""
-    risk = json.dumps(_risk_decomposition_payload())
+    """Per-factor deltas become rows. Before and after stay as nested wrappers."""
+    # A single USD rate with unit variance and an exposure resized from 2 to 3.
+    # The factor receives the full portfolio variance in each book.
+    before = _rates_projection(["P1"], [[2.0]])
+    after = _rates_projection(["P1"], [[3.0]])
+    assert before.total_risk == 4.0
+    assert after.total_risk == 9.0
     result = WhatIfResult.from_json(
-        '{"before":' + risk + ',"after":' + risk + ',"delta":[{"factor_id":"rates::USD","absolute_change":0.1,'
-        '"relative_change":0.05}]}'
+        json.dumps({
+            "before": json.loads(before.to_json()),
+            "after": json.loads(after.to_json()),
+            "delta": [{"factor_id": "rates::USD", "absolute_change": 5.0, "relative_change": 0.0}],
+        })
     )
     df = result.to_pandas()
 
@@ -758,17 +801,26 @@ def test_what_if_result_to_dataframe_covers_delta_only() -> None:
     assert list(df.columns) == ["factor_id", "absolute_change", "relative_change"]
     assert len(df) == len(result.delta) == 1
     assert df.iloc[0]["factor_id"] == "rates::USD"
+    assert df.iloc[0]["absolute_change"] == 5.0
+    assert df.iloc[0]["relative_change"] == 0.0
 
 
 # Stress
 
 
-@pytest.mark.parametrize(("position_pnl", "total"), [([], 0.0), ([("P2", -2.0), ("P1", -10.0)], -12.0)])
-def test_stress_results_share_position_table(position_pnl: list[tuple[str, float]], total: float) -> None:
+@pytest.mark.parametrize(
+    ("position_pnl", "total", "ids", "deltas"),
+    [([], 0.0, [], []), ([("P2", -2.0), ("P1", -10.0)], -12.0, ["P2", "P1"], [[-2.0], [-10.0]])],
+)
+def test_stress_results_share_position_table(
+    position_pnl: list[tuple[str, float]], total: float, ids: list[str], deltas: list[list[float]]
+) -> None:
     """Both result forms preserve portfolio row order and the empty P&L dtype."""
     payload = {"total_pnl": total, "position_pnl": position_pnl}
     pnl_only = StressPnl.from_json(json.dumps(payload))
-    full = StressResult.from_json(json.dumps({**payload, "stressed_decomposition": _risk_decomposition_payload()}))
+    full = StressResult.from_json(
+        json.dumps({**payload, "stressed_decomposition": json.loads(_rates_projection(ids, deltas).to_json())})
+    )
 
     assert full.position_pnl == pnl_only.position_pnl == position_pnl
     assert full.total_pnl == pnl_only.total_pnl == payload["total_pnl"]
@@ -795,6 +847,26 @@ def test_tail_scenario_breakdown_to_dataframe_takes_parent_ids() -> None:
     assert list(df.columns) == ["position_id", "pnl"]
     assert len(df) == len(breakdown.position_pnls) == 2
     assert list(df["position_id"]) == ["A", "B"]
+
+
+def test_standalone_tail_breakdown_checks_the_signed_total_and_attached_order() -> None:
+    # A gain of two offsets part of the loss of ten.
+    row = {
+        "scenario_index": 3,
+        "weight": 1.0,
+        "position_ids": ["A", "B"],
+        "portfolio_pnl": -8.0,
+        "position_pnls": [-10.0, 2.0],
+    }
+    breakdown = TailScenarioBreakdown.from_json(json.dumps(row))
+    frame = breakdown.to_pandas(["A", "B"])
+    assert list(frame["pnl"]) == [-10.0, 2.0]
+    with pytest.raises(ValueError, match="attached order"):
+        breakdown.to_pandas(["B", "A"])
+    with pytest.raises(ValueError, match="scenario P&L"):
+        TailScenarioBreakdown.from_json(json.dumps({**row, "portfolio_pnl": -12.0}))
+    with pytest.raises(ValueError, match="scenario_id"):
+        TailScenarioBreakdown.from_json(json.dumps({**row, "scenario_id": "  "}))
 
 
 def test_tail_scenario_breakdown_rejects_id_length_mismatch() -> None:
@@ -888,44 +960,74 @@ def test_stress_attribution_rejects_misaligned_scenario_on_load() -> None:
 # Factor assignment
 
 
-def _assignment_report() -> FactorAssignmentReport:
-    return FactorAssignmentReport.from_json(
-        json.dumps({
-            "assignments": [
-                {
-                    "position_id": "P1",
-                    "mappings": [
-                        [
-                            {"curve": {"id": "USD-OIS", "curve_type": "discount"}},
-                            "rates::USD",
-                            1.0,
-                        ],
-                        [
-                            {"credit_curve": {"id": "ACME-CDS"}},
-                            "credit::generic",
-                            0.8,
-                        ],
+def _assignment_payload() -> dict:
+    return {
+        "assignments": [
+            {
+                "position_id": "P1",
+                "evidence": [
+                    [
+                        {"curve": {"id": "USD-OIS", "curve_type": "discount"}},
+                        {"cascade": [0], "selection": {"mapping_table": {"rule": 0, "overlaps": []}}},
                     ],
-                },
-                {
-                    "position_id": "P2",
-                    "mappings": [
-                        [
-                            {"curve": {"id": "USD-OIS", "curve_type": "discount"}},
-                            "rates::USD",
-                            1.0,
-                        ]
+                    [
+                        {"credit_curve": {"id": "ACME-CDS"}},
+                        {
+                            "cascade": [1],
+                            "selection": {
+                                "credit": {
+                                    "issuer_id": "ACME",
+                                    "proxy_source": None,
+                                    "zero_levels": [],
+                                    "folded_levels": [],
+                                }
+                            },
+                        },
                     ],
-                },
-            ],
-            "unmatched": [{"position_id": "P3", "dependency": {"spot": {"id": "AAPL"}}}],
-        })
-    )
+                ],
+                "mappings": [
+                    [
+                        {"curve": {"id": "USD-OIS", "curve_type": "discount"}},
+                        "rates::USD",
+                        1.0,
+                    ],
+                    [
+                        {"credit_curve": {"id": "ACME-CDS"}},
+                        "credit::generic",
+                        0.8,
+                    ],
+                ],
+            },
+            {
+                "position_id": "P2",
+                "evidence": [
+                    [
+                        {"curve": {"id": "USD-OIS", "curve_type": "discount"}},
+                        {"cascade": [0], "selection": {"mapping_table": {"rule": 0, "overlaps": []}}},
+                    ]
+                ],
+                "mappings": [
+                    [
+                        {"curve": {"id": "USD-OIS", "curve_type": "discount"}},
+                        "rates::USD",
+                        1.0,
+                    ]
+                ],
+            },
+            {"position_id": "P3", "mappings": [], "evidence": []},
+        ],
+        "unmatched": [{"position_id": "P3", "dependency": {"spot": {"id": "AAPL"}}}],
+    }
 
 
 def test_factor_assignment_report_to_dataframe_is_long_format() -> None:
     """Row count is total mappings, not the number of positions."""
-    report = _assignment_report()
+    # A two-position book with discount exposure and an unmatched AAPL spot on P2.
+    payload = _assignment_payload()
+    payload["assignments"].pop()
+    payload["unmatched"][0]["position_id"] = "P2"
+    report = FactorAssignmentReport.from_json(json.dumps(payload))
+    assert report.unmatched[0].position_id == "P2"
     df = report.to_pandas()
 
     assert isinstance(df, pd.DataFrame)
@@ -942,14 +1044,43 @@ def test_factor_assignment_report_to_dataframe_is_long_format() -> None:
 
 
 def test_factor_assignment_report_to_unmatched_dataframe() -> None:
-    report = _assignment_report()
+    # A position with no mapped dependencies remains on the assignment axis.
+    report = FactorAssignmentReport.from_json(json.dumps(_assignment_payload()))
+    assert [a.position_id for a in report.assignments] == ["P1", "P2", "P3"]
+    assert [a.n_mappings for a in report.assignments] == [2, 1, 0]
+    assert report.assignments[2].evidence == []
+    assert report.unmatched[0].position_id == "P3"
+    assert list(report.to_pandas()["position_id"]) == ["P1", "P1", "P2"]
     df = report.to_unmatched_table().to_pandas()
+    assert list(df["position_id"]) == ["P3"]
 
     assert isinstance(df, pd.DataFrame)
     assert list(df.columns) == ["position_id", "dependency_json"]
     assert len(df) == len(report.unmatched) == 1
     assert report.unmatched[0].dependency == json.loads(df.iloc[0]["dependency_json"])
     assert report.unmatched[0].dependency == {"spot": {"id": "AAPL"}}
+
+
+def test_factor_assignment_report_rejects_orphaned_dependencies() -> None:
+    # The old payload named P3 in unmatched but omitted its assignment row.
+    orphaned = _assignment_payload()
+    orphaned["assignments"].pop()
+    with pytest.raises(ValueError, match="unmatched dependency has no assignment row"):
+        FactorAssignmentReport.from_json(json.dumps(orphaned))
+
+
+def test_factor_assignment_report_rejects_incomplete_evidence() -> None:
+    missing = _assignment_payload()
+    missing["assignments"][0]["evidence"].pop()
+    with pytest.raises(ValueError, match="evidence"):
+        FactorAssignmentReport.from_json(json.dumps(missing))
+
+
+def test_factor_assignment_report_rejects_duplicate_position_ids() -> None:
+    duplicate = _assignment_payload()
+    duplicate["assignments"][1]["position_id"] = "P1"
+    with pytest.raises(ValueError, match="duplicate"):
+        FactorAssignmentReport.from_json(json.dumps(duplicate))
 
 
 # Credit vol report (the non-Serialize special case)
@@ -973,7 +1104,9 @@ def test_credit_vol_report_to_position_dataframe() -> None:
     assert isinstance(df, pd.DataFrame)
     assert list(df.columns) == ["position_id", "factor_total", "idiosyncratic", "total"]
     assert report.by_position is not None
-    assert len(df) == len(report.by_position) == 1
+    assert len(df) == len(report.by_position) == 2
+    assert df.iloc[1]["position_id"] == "POS2"
+    assert df.iloc[1]["total"] == pytest.approx(0.30)
     assert df.iloc[0]["position_id"] == "POS1"
     assert df.iloc[0]["factor_total"] == pytest.approx(0.30)
     assert df.iloc[0]["idiosyncratic"] == pytest.approx(0.40)

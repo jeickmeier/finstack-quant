@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant._wire.factor import FactorBasis
 from finstack_quant.models.factor import FactorCovarianceMatrix, SensitivityMatrix
 from finstack_quant.models.factor.risk._contributions import PositionRiskDecomposition, RiskDecomposition
 
@@ -38,7 +39,15 @@ def position_component_var(
     Examples
     --------
     >>> from finstack_quant.models.factor.risk import PositionRiskDecomposition, position_component_var
-    >>> doc = '{"raw_portfolio_var":-1.0,"raw_portfolio_es":-1.2,"portfolio_var":-1.0,"portfolio_es":-1.2,"confidence":0.95,"tail_mass":null,"method":"parametric","var_contributions":[{"position_id":"P1","component_var":-1.0,"relative_var":1.0,"marginal_var":-1.0,"incremental_var":null}],"es_contributions":[],"n_positions":1,"euler_residual":0.0}'
+    >>> from finstack_quant.models.factor.risk import position_risk_report
+    >>> source = {"kind": "historical", "pnls": [[-1.4, -1.0, 0, 1, 2, 3, 4, 5]]}
+    >>> doc = position_risk_report({
+    ...     "source": source,
+    ...     "confidence": 0.75,
+    ...     "position_ids": ["P1"],
+    ...     "horizon_years": 1.0,
+    ...     "units": "USD",
+    ... }).decomposition.to_json()
     >>> position_component_var(PositionRiskDecomposition.from_json(doc), "P1")
     -1.0
     """
@@ -249,7 +258,8 @@ class RiskMeasure(_FactoryOnly):
 def decompose_factors(
     sensitivities: SensitivityMatrix,
     covariance: FactorCovarianceMatrix | Mapping[str, Any],
-    risk_measure: RiskMeasure | str | Mapping[str, Any] | None = None,
+    risk_measure: RiskMeasure | str | Mapping[str, Any],
+    basis: FactorBasis,
 ) -> RiskDecomposition:
     """
     Decompose portfolio risk into factor and position contributions.
@@ -271,11 +281,15 @@ def decompose_factors(
         (``{"factor_ids": [...], "n": n, "data": [row-major n x n]}``) of
         factor-return variances and covariances. Must use the same factor IDs
         and ordering as ``sensitivities``.
-    risk_measure : RiskMeasure or str or Mapping[str, Any] or None, optional
+    risk_measure : RiskMeasure or str or Mapping[str, Any]
         ``RiskMeasure`` wire value: ``"variance"``, ``"volatility"``,
         ``{"var": {"confidence": 0.99}}`` or
-        ``{"expected_shortfall": {"confidence": 0.975}}``. ``None`` uses the
-        Rust default, ``"variance"``.
+        ``{"expected_shortfall": {"confidence": 0.975}}``.
+    basis : FactorBasis
+        Reporting currency matching the matrix, covariance horizon in years and equal
+        ordered sensitivity and covariance units. Both must match any original
+        ``sensitivity_units`` on the matrix. No horizon scaling is performed.
+        At zero horizon the covariance matrix must be zero.
 
     Returns
     -------
@@ -287,7 +301,8 @@ def decompose_factors(
     ------
     ValueError
         If the covariance or risk measure is malformed, the factor axes of
-        ``sensitivities`` and the covariance disagree, or the decomposition
+        ``sensitivities`` and the covariance disagree, the reporting currency
+        differs from the matrix's base currency, or the decomposition
         produces a non-finite value.
 
     Examples
@@ -299,7 +314,13 @@ def decompose_factors(
     ...     '{"base_currency":"USD","position_ids":["P"],"factor_ids":["F"],"data":[[2.0]]}'
     ... )
     >>> covariance = FactorCovarianceMatrix(["F"], [[0.04]])
-    >>> assert abs(decompose_factors(matrix, covariance).total_risk - 0.16) < 1e-12
-    >>> assert abs(decompose_factors(matrix, covariance, "volatility").total_risk - 0.4) < 1e-12
+    >>> basis = {
+    ...     "reporting_currency": "USD",
+    ...     "horizon_years": 1.0,
+    ...     "sensitivity_units": ["rates_bp"],
+    ...     "covariance_units": ["rates_bp"],
+    ... }
+    >>> assert abs(decompose_factors(matrix, covariance, "variance", basis).total_risk - 0.16) < 1e-12
+    >>> assert abs(decompose_factors(matrix, covariance, "volatility", basis).total_risk - 0.4) < 1e-12
     """
     ...

@@ -3,7 +3,7 @@
 Examples
 --------
 >>> from finstack_quant.models.factor.risk import PositionRiskBudget
->>> PositionRiskBudget([1.0], utilization_threshold=1.1).utilization_threshold
+>>> PositionRiskBudget({"A": 1.0}, utilization_threshold=1.1).utilization_threshold
 1.1
 """
 

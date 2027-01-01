@@ -8,28 +8,19 @@ use crate::credit::hierarchy::{CreditHierarchySpec, IssuerBetaPolicy};
 /// Annualization used for sample/EWMA variance and Ledoit-Wolf covariance
 /// is derived from this enum (`252` / `12` / `4`). There is no free
 /// annualization float.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, schemars::JsonSchema,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum PanelFrequency {
-    /// One observation per business day (Monday–Friday; market holidays may
-    /// be absent). Annualizes with the market-standard 252.
-    ///
-    /// The grid check accepts any strictly increasing weekday series whose
-    /// consecutive gaps are at most 7 calendar days, tolerating weekends and
-    /// holiday closures up to a full week. It does not attempt to distinguish
-    /// a weekly weekday series from a daily one — the frequency label is a
-    /// caller contract, and mislabeling it mis-scales every annualized
-    /// variance by the ratio of true to declared periods per year.
+    /// One observation per session in the explicit daily calendar.
+    /// Annualizes with 252. Missing sessions or observations on closed
+    /// dates are invalid, including within short gaps.
     Daily,
     /// One observation per month. Annualizes with 12.
     ///
     /// The regular grid is generated from `dates[0]` with [`DateExt::add_months`].
     /// When the first date is a month-end, subsequent dates stay on month-end
     /// (Jan 31 → Feb 28/29 → Mar 31).
-    #[default]
     Monthly,
     /// One observation per quarter (three calendar months). Annualizes with 4.
     ///
@@ -67,7 +58,8 @@ impl PanelFrequency {
         }
         match self {
             Self::Daily => Err(finstack_quant_core::Error::Validation(
-                "CreditCalibrator: Daily grids use business-day gap checks, not month steps".into(),
+                "CreditCalibrator: Daily grids use the selected business calendar, not month steps"
+                    .into(),
             )),
             Self::Monthly => step_months_from_origin(origin, steps),
             Self::Quarterly => step_months_from_origin(
@@ -93,16 +85,13 @@ fn step_months_from_origin(origin: Date, months: i32) -> finstack_quant_core::Re
 
 /// Whether the calibrator works in price-difference (return) or raw-level space.
 ///
-/// `Returns` (the default) matches the spec's reference math: `r_i(t) =
+/// `Returns` matches the spec's reference math: `r_i(t) =
 /// S_i(t) - S_i(t-1)` and the generic factor is differenced the same way.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, schemars::JsonSchema,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum PanelSpace {
     /// Difference consecutive observations into a return panel before peeling.
-    #[default]
     Returns,
     /// Use the raw level panel as-is.
     Levels,
@@ -175,26 +164,23 @@ pub enum CovarianceStrategy {
 
 /// Controls for nearest-correlation PSD projection under
 /// [`CovarianceStrategy::FullSampleRepaired`] and [`CovarianceStrategy::Ridge`].
+///
+/// A computed negative pivot or nonzero residual in a discarded block triggers
+/// projection. Both input and projected correlations require zero pivot tolerance.
+/// The symmetric eigensolver uses binary64 machine epsilon and a 1,000-iteration
+/// budget per projection step. Other numerical failures propagate directly.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(default, deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 pub struct CorrelationRepairConfig {
     /// Maximum Higham alternating-projection iterations (must be `>= 1`).
+    #[schemars(range(min = 1))]
     pub max_iter: usize,
     /// Frobenius convergence tolerance in `(0, 1)`.
+    #[schemars(extend("exclusiveMinimum" = 0.0, "exclusiveMaximum" = 1.0))]
     pub tol: f64,
     /// Maximum allowed Frobenius distance `||rho_repaired - rho_raw||_F`.
     #[schemars(range(min = 0.0))]
     pub max_distance: f64,
-}
-
-impl Default for CorrelationRepairConfig {
-    fn default() -> Self {
-        Self {
-            max_iter: 200,
-            tol: 1e-10,
-            max_distance: 0.25,
-        }
-    }
 }
 
 /// How bucket factor means are weighted across issuers in the bucket.
@@ -212,16 +198,13 @@ impl Default for CorrelationRepairConfig {
 /// cross-section DTS. Spread durations are a single per-issuer value across
 /// the window; duration drift within the window is a documented
 /// simplification.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, schemars::JsonSchema,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum BucketWeighting {
     /// Equal weight on every non-folded issuer in the bucket.
     Equal,
     /// Weight `i` by `SD_i (years) × s_i (bp)`, normalized within the bucket.
-    #[default]
     Dts,
 }
 
@@ -245,29 +228,21 @@ pub enum BetaShrinkage {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BucketSizeThresholds {
-    /// Threshold per hierarchy level. Levels beyond `per_level.len()` use the
-    /// default of 5.
+    /// One strictly positive membership threshold per hierarchy level, in order.
+    #[schemars(inner(range(min = 1)))]
     pub per_level: Vec<usize>,
 }
 
-impl BucketSizeThresholds {
-    pub(super) fn threshold_for_level(&self, k: usize) -> usize {
-        self.per_level.get(k).copied().unwrap_or(5)
-    }
-}
-
-/// Configuration for the calibrator.
-///
-/// Every field has a serde default (see [`Default`]), so a partial JSON
-/// object such as `{"hierarchy": {...}}` deserializes with the remaining
-/// fields at their defaults. Unknown fields are still rejected.
+/// Explicit settings for one complete, aligned calibration panel.
+/// No fitting, weighting, variance or covariance method is inferred.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(default, deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 pub struct CreditCalibrationConfig {
     /// Issuer-beta classification policy.
     pub policy: IssuerBetaPolicy,
     /// Authorize a recorded unit loading only for an unavailable issuer beta fit.
     /// Defaults to false. An arithmetic failure never permits a proxy.
+    #[serde(default)]
     pub allow_unit_beta_proxy: bool,
     /// Minimum qualified own-history peers for residual volatility, at least two.
     /// Omission disables peer estimates. Bucket search proceeds deepest first.
@@ -275,6 +250,7 @@ pub struct CreditCalibrationConfig {
     pub min_residual_peers: Option<usize>,
     /// Permit the historical global pool after all bucket choices fail.
     /// Requires an explicit minimum and applies the same peer count rule.
+    #[serde(default)]
     pub allow_global_residual_proxy: bool,
     /// Hierarchy specification (broadest → narrowest).
     pub hierarchy: CreditHierarchySpec,
@@ -294,36 +270,14 @@ pub struct CreditCalibrationConfig {
     /// (`252` / `12` / `4`). The panel dates must form a complete regular
     /// grid of this frequency from `dates[0]`.
     pub panel_frequency: PanelFrequency,
-    /// Bucket-mean weighting. Default [`BucketWeighting::Dts`].
+    /// Registry calendar ID for Daily, including holidays and dated exceptions.
+    /// Required for Daily and absent for Monthly or Quarterly.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub daily_calendar: Option<String>,
+    /// Bucket-mean weighting on the declared panel.
     ///
     /// [`BucketWeighting::Dts`] requires [`super::inputs::CreditCalibrationInputs::spread_durations`].
     pub bucket_weighting: BucketWeighting,
     /// Nearest-correlation PSD projection limits and maximum distance cap.
-    #[serde(default)]
     pub correlation_repair: CorrelationRepairConfig,
-}
-
-impl Default for CreditCalibrationConfig {
-    fn default() -> Self {
-        Self {
-            policy: IssuerBetaPolicy::GloballyOff,
-            allow_unit_beta_proxy: false,
-            min_residual_peers: None,
-            allow_global_residual_proxy: false,
-            hierarchy: CreditHierarchySpec { levels: vec![] },
-            min_bucket_size_per_level: BucketSizeThresholds { per_level: vec![] },
-            vol_model: VolModelChoice::Sample,
-            // FullSampleRepaired, not Diagonal: an identity-correlation
-            // default silently drops cross-factor correlation, understating
-            // the vol of a correlated long book by tens of percent. The
-            // sample correlation (PSD-repaired when needed) works on complete
-            // aligned panels; opt into Diagonal explicitly for stress-isolated runs.
-            covariance_strategy: CovarianceStrategy::FullSampleRepaired,
-            beta_shrinkage: BetaShrinkage::None,
-            use_returns_or_levels: PanelSpace::Returns,
-            panel_frequency: PanelFrequency::Monthly,
-            bucket_weighting: BucketWeighting::Dts,
-            correlation_repair: CorrelationRepairConfig::default(),
-        }
-    }
 }

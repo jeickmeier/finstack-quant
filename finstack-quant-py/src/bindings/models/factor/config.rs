@@ -87,7 +87,7 @@ impl PyFactorCovarianceMatrix {
     }
 
     #[doc = pydoc!("finstack_quant.models.factor._config", "FactorCovarianceMatrix.correlation")]
-    fn correlation(&self, lhs: &str, rhs: &str) -> PyResult<f64> {
+    fn correlation(&self, lhs: &str, rhs: &str) -> PyResult<Option<f64>> {
         self.inner
             .correlation(&FactorId::new(lhs), &FactorId::new(rhs))
             .map_err(core_to_py)
@@ -103,7 +103,7 @@ impl PyFactorCovarianceMatrix {
             let mut target = view.as_array_mut();
             for (i, row) in target.rows_mut().into_iter().enumerate() {
                 for (j, cell) in row.into_iter().enumerate() {
-                    *cell = self.inner.covariance_at(i, j);
+                    *cell = self.inner.covariance_at(i, j).map_err(core_to_py)?;
                 }
             }
         }
@@ -123,6 +123,16 @@ py_getters!(PyFactorCovarianceMatrix("FactorCovarianceMatrix", module = "finstac
         .collect();
     data -> Vec<f64> = s.inner.as_slice().to_vec();
 });
+
+serde_getters!(
+    PyFactorCovarianceMatrix(
+        "FactorCovarianceMatrix",
+        module = "finstack_quant.models.factor._config"
+    ) | s
+        | {
+            origin = &s.inner.get_origin();
+        }
+);
 
 tabular_methods!(
     PyFactorCovarianceMatrix,
@@ -160,16 +170,17 @@ impl PyFactorModelConfig {
 impl PyFactorModelConfig {
     #[doc = pydoc!("finstack_quant.models.factor._config", "FactorModelConfig.__init__")]
     #[new]
-    #[pyo3(signature = (factors, covariance, matching, *, risk_measure=None, bump_config=None, unmatched_policy=None))]
+    #[pyo3(signature = (factors, covariance, matching, *, risk_measure, horizon_years, bump_config=None, unmatched_policy=None))]
     fn new(
-        py: Python<'_>,
         factors: Vec<PyRef<'_, PyFactorDefinition>>,
         covariance: PyRef<'_, PyFactorCovarianceMatrix>,
         matching: &Bound<'_, PyAny>,
-        risk_measure: Option<&Bound<'_, PyAny>>,
+        risk_measure: &Bound<'_, PyAny>,
+        #[pyo3(from_py_with = crate::bindings::dataframe_utils::real)] horizon_years: f64,
         bump_config: Option<&Bound<'_, PyAny>>,
         unmatched_policy: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Self> {
+        let py = matching.py();
         let inner = FactorModelConfig::new(
             factors.iter().map(|factor| factor.inner.clone()).collect(),
             covariance.inner.clone(),
@@ -177,6 +188,7 @@ impl PyFactorModelConfig {
             super::risk::functions::extract_risk_measure(risk_measure)?,
             opt_py_to_serde(py, bump_config, "bump_config")?,
             opt_py_to_serde(py, unmatched_policy, "unmatched_policy")?,
+            horizon_years,
         )
         .map_err(core_to_py)?;
         Ok(Self { inner })
@@ -207,6 +219,7 @@ py_getters!(PyFactorModelConfig("FactorModelConfig", module = "finstack_quant.mo
         .cloned()
         .map(|inner| PyFactorDefinition { inner })
         .collect();
+    horizon_years -> f64 = s.inner.horizon_years;
     risk_measure -> PyRiskMeasure = PyRiskMeasure::from_inner(s.inner.risk_measure);
     unmatched_policy -> Option<String> =
         s.inner.unmatched_policy.map(|policy| policy.to_string());
