@@ -6,6 +6,7 @@ use crate::exotics::asian_option::types::{AsianMcEstimator, AsianOption};
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
+#[cfg(test)]
 use finstack_quant_core::money::Money;
 use finstack_quant_models::monte_carlo::control_variate::{AsianControl, Coefficient};
 use finstack_quant_models::monte_carlo::payoff::asian::Asian;
@@ -145,7 +146,11 @@ impl AsianOptionMcPricer {
             }
         };
         if sign < 0.0 {
-            estimate.mean = Money::from_model_value(estimate.mean.amount() * sign, inst.currency)?;
+            estimate.mean = estimate.mean.checked_neg();
+            estimate.ci_95 = estimate
+                .ci_95
+                .map(|(lo, hi)| (hi.checked_neg(), lo.checked_neg()));
+            estimate.validate()?;
         }
         check_mc_precision(&estimate, model.mc_target_ci_half_width)?;
         let mut result = ValuationResult::stamped(inst.id(), as_of, estimate.mean);

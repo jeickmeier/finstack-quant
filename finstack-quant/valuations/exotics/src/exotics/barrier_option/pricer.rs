@@ -405,7 +405,11 @@ impl BarrierOptionMcPricer {
         let mut estimate = result.estimate;
         let sign = inst.position.sign();
         if sign < 0.0 {
-            estimate.mean = Money::from_model_value(estimate.mean.amount() * sign, inst.currency)?;
+            estimate.mean = estimate.mean.checked_neg();
+            estimate.ci_95 = estimate
+                .ci_95
+                .map(|(lo, hi)| (hi.checked_neg(), lo.checked_neg()));
+            estimate.validate()?;
         }
         Ok((estimate.mean, Some(estimate)))
     }

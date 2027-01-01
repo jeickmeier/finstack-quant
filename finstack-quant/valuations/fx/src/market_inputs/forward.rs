@@ -171,6 +171,63 @@ pub(crate) fn default_position_long() -> finstack_quant_valuations_core::instrum
     finstack_quant_valuations_core::instruments::Position::Long
 }
 
+/// Shared terminal-payment period-cash helper for FX option-style contracts
+/// whose payment cut is governed by `PaymentDisposition`.
+pub(crate) fn terminal_period_cash_override<T>(
+    instrument: &T,
+    curves: &MarketContext,
+    (start, end): (Date, Date),
+    currency: Currency,
+    due: Date,
+    payment_status: Option<finstack_quant_valuations_core::instruments::PaymentDisposition>,
+    set_pending: impl FnOnce(&mut T),
+) -> finstack_quant_core::Result<Option<finstack_quant_valuations_core::metrics::PeriodCash>>
+where
+    T: finstack_quant_valuations_core::instruments::Instrument + Clone + 'static,
+{
+    use finstack_quant_valuations_core::instruments::PaymentDisposition;
+    use finstack_quant_valuations_core::metrics::PeriodCash;
+
+    let include_start = instrument.includes_cashflows_on(start)?;
+    let include_end = !instrument.includes_cashflows_on(end)?;
+    let in_window = (due > start || (include_start && due == start))
+        && (due < end || (include_end && due == end));
+    if !in_window {
+        return Ok(Some(PeriodCash::zero(currency)));
+    }
+    let known = curves
+        .get_fixings_known_through()
+        .is_some_and(|known| known >= due);
+    let mut settled = if due == start {
+        instrument.clone()
+    } else if !known {
+        match instrument.theta_observed_state(curves, start, due, instrument.default_model())? {
+            Some(boxed) => boxed
+                .as_any()
+                .downcast_ref::<T>()
+                .cloned()
+                .unwrap_or_else(|| instrument.clone()),
+            None => instrument.clone(),
+        }
+    } else if instrument.has_settlement_record() {
+        instrument.clone()
+    } else {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "'{}' settled on {due}, inside the period-cash window {start} to {end}, but it \
+             records no settlement observation; supply the observed settlement, or end one \
+             window and start the next on {due}",
+            instrument.id()
+        )));
+    };
+    if payment_status == Some(PaymentDisposition::Discharged) {
+        return Ok(Some(PeriodCash::zero(currency)));
+    }
+    set_pending(&mut settled);
+    let due_market = curves.condition_from(start, due)?;
+    let paid = settled.value(&due_market, due)?;
+    PeriodCash::paid_on(paid, false, curves, due, currency).map(Some)
+}
+
 /// Value-date basis of the selected ordered FX quote.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,

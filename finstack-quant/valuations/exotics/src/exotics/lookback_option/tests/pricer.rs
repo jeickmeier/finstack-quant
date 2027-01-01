@@ -781,3 +781,77 @@ fn lookback_analytical_requires_explicit_flat_carry_proxy_on_non_flat_curve() {
         .amount();
     assert!(pv > 0.0 && pv.is_finite());
 }
+
+#[test]
+fn lookback_short_mc_negates_ci_95_and_dated_theta_crosses_expiry_and_pending_due() {
+    use finstack_quant_valuations_core::instruments::{
+        PaymentDisposition, Position, PricingOptions,
+    };
+    use finstack_quant_valuations_core::metrics::MetricId;
+    use finstack_quant_valuations_core::pricer::Pricer;
+
+    // 1. Short-position MC 95% CI brackets negative PV.
+    let as_of = date(2025, 1, 2);
+    let expiry = date(2025, 7, 2);
+    let mkt = market(as_of, 100.0, 0.25, 0.04, 0.01);
+    let mut short_opt = fixed_strike_call(expiry, 100.0, None);
+    short_opt.position = Position::Short;
+    short_opt.monitoring_start = Some(as_of);
+    short_opt.instrument_pricing_overrides.model_config.mc_paths = Some(4_000);
+    let mc_res = LookbackOptionMcPricer::new()
+        .price_dyn(&short_opt, &mkt, as_of)
+        .expect("short lookback MC");
+    let pv = mc_res.value.amount();
+    let ci_lo = *mc_res
+        .get_measures()
+        .get(&MetricId::custom("mc_ci_95_low"))
+        .expect("ci_95_low");
+    let ci_hi = *mc_res
+        .get_measures()
+        .get(&MetricId::custom("mc_ci_95_high"))
+        .expect("ci_95_high");
+    assert!(
+        pv < 0.0 && ci_lo < pv && pv < ci_hi && ci_hi < 0.0,
+        "lookback short MC: expected ci_lo < pv < ci_hi < 0, got [{ci_lo}, {ci_hi}] around {pv}"
+    );
+
+    // 2. Dated 1D theta crossing clean-close expiry collects 10.0 USD ITM settlement.
+    let exp2 = date(2025, 4, 2);
+    let t_before = date(2025, 4, 1);
+    let mkt_before = market(t_before, 110.0, 0.20, 0.05, 0.0);
+    let mut lb = fixed_strike_call(exp2, 100.0, Some(110.0));
+    lb.monitoring_start = Some(date(2025, 1, 2));
+    lb.instrument_pricing_overrides
+        .model_config
+        .vol_surface_extrapolation =
+        finstack_quant_valuations_core::instruments::pricing_overrides::VolSurfaceExtrapolation::Clamp;
+    let res = lb
+        .price_with_metrics(
+            &mkt_before,
+            t_before,
+            &[MetricId::Theta, MetricId::ThetaCarry],
+            PricingOptions::default(),
+        )
+        .expect("lookback 1D theta across expiry");
+    assert!(
+        (res.metric(MetricId::ThetaCarry).expect("carry") - 10.0).abs() < 1e-9,
+        "carry={:?}",
+        res.metric(MetricId::ThetaCarry)
+    );
+    assert!(res.metric(MetricId::Theta).expect("theta") < 0.0);
+
+    // 3. Due-date Pending rolls past expiry cleanly with 10.0 USD carry and theta = 0.
+    lb.expiry_fixing = Some(110.0);
+    lb.payment_status = Some(PaymentDisposition::Pending);
+    let mkt_due = market(exp2, 110.0, 0.20, 0.05, 0.0);
+    let due_res = lb
+        .price_with_metrics(
+            &mkt_due,
+            exp2,
+            &[MetricId::Theta, MetricId::ThetaCarry],
+            PricingOptions::default(),
+        )
+        .expect("lookback due-date pending theta");
+    assert!((due_res.metric(MetricId::ThetaCarry).expect("carry") - 10.0).abs() < 1e-9);
+    assert!(due_res.metric(MetricId::Theta).expect("theta").abs() < 1e-9);
+}

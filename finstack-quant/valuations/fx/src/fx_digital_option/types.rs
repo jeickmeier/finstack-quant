@@ -237,7 +237,7 @@ impl FxDigitalOption {
 
 impl finstack_quant_valuations_core::instruments::Instrument for FxDigitalOption {
     fn includes_valuation_date_cashflows(&self) -> bool {
-        true
+        self.payment_status == Some(PaymentDisposition::Pending)
     }
 
     fn last_payment_date(
@@ -376,24 +376,23 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxDigitalOption
         }
         let mut held = self.clone();
         let mut changed = false;
-        if hold.observations && as_of < self.expiry && rolled_date >= self.expiry {
-            if held.observed_fixing.is_none() {
-                held.observed_fixing = Some(crate::market_inputs::resolve_fx_matrix_spot(
-                    market,
-                    self.base_currency,
-                    self.quote_currency,
-                    as_of,
-                    None,
-                    None,
-                )?);
-                changed = true;
-            }
-            if rolled_date == self.payment_date && held.payment_status.is_none() {
-                held.payment_status = Some(PaymentDisposition::Pending);
-                changed = true;
-            }
+        if hold.observations
+            && as_of < self.expiry
+            && rolled_date >= self.expiry
+            && held.observed_fixing.is_none()
+        {
+            held.observed_fixing = Some(crate::market_inputs::resolve_fx_matrix_spot(
+                market,
+                self.base_currency,
+                self.quote_currency,
+                as_of,
+                None,
+                None,
+            )?);
+            changed = true;
         }
-        if rolled_date > self.payment_date
+        if (rolled_date > self.payment_date
+            || (rolled_date == self.payment_date && self.payment_status.is_none()))
             && held.payment_status != Some(PaymentDisposition::Discharged)
         {
             held.payment_status = Some(PaymentDisposition::Discharged);
@@ -414,6 +413,29 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxDigitalOption
         Ok(changed.then(|| {
             Box::new(held) as Box<dyn finstack_quant_valuations_core::instruments::Instrument>
         }))
+    }
+
+    fn has_settlement_record(&self) -> bool {
+        self.observed_fixing.is_some()
+    }
+
+    fn period_cash_override(
+        &self,
+        curves: &finstack_quant_core::market_data::context::MarketContext,
+        start: Date,
+        end: Date,
+        currency: Currency,
+    ) -> finstack_quant_core::Result<Option<finstack_quant_valuations_core::metrics::PeriodCash>>
+    {
+        crate::market_inputs::terminal_period_cash_override(
+            self,
+            curves,
+            (start, end),
+            currency,
+            self.payment_date,
+            self.payment_status,
+            |s| s.payment_status = Some(PaymentDisposition::Pending),
+        )
     }
 
     fn valuation_details(
@@ -853,5 +875,144 @@ mod tests {
         assert!(DigitalPayoutType::from_str("cashornothing").is_err());
         assert!(DigitalPayoutType::from_str("assetornothing").is_err());
         assert!(DigitalPayoutType::from_str("invalid").is_err());
+    }
+
+    #[test]
+    fn dated_theta_and_period_cash_preserve_settlement_across_payment() {
+        use finstack_quant_core::dates::{DayCount, Tenor};
+        use finstack_quant_core::market_data::context::MarketContext;
+        use finstack_quant_core::market_data::surfaces::{
+            VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
+        };
+        use finstack_quant_core::market_data::term_structures::DiscountCurve;
+        use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
+        use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
+        use finstack_quant_valuations_core::metrics::MetricId;
+        use std::sync::Arc;
+
+        let as_of = time::macros::date!(2027 - 01 - 14);
+        let expiry = time::macros::date!(2027 - 01 - 15);
+        let pay = time::macros::date!(2027 - 01 - 17);
+        let build_mkt = |d: Date| {
+            let provider = SimpleFxProvider::new();
+            provider
+                .set_quotes(&[(Currency::EUR, Currency::USD, 1.20)])
+                .expect("quote");
+            let usd = DiscountCurve::from_zero_rates(
+                "USD-OIS",
+                d,
+                &[(5.0, 0.04)],
+                finstack_quant_core::math::Compounding::Continuous,
+                DayCount::Act365F,
+                finstack_quant_core::math::interp::InterpStyle::Linear,
+                finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+            )
+            .expect("usd");
+            let eur = DiscountCurve::from_zero_rates(
+                "EUR-OIS",
+                d,
+                &[(5.0, 0.02)],
+                finstack_quant_core::math::Compounding::Continuous,
+                DayCount::Act365F,
+                finstack_quant_core::math::interp::InterpStyle::Linear,
+                finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+            )
+            .expect("eur");
+            let vol = VolSurface::builder("EURUSD-VOL")
+                .secondary_axis(VolSurfaceAxis::Strike)
+                .quote_type(VolQuoteType::BlackLognormal)
+                .interpolation_mode(VolInterpolationMode::Vol)
+                .expiries(&[0.001, 1.0])
+                .secondary_values(&[0.8, 1.10, 1.5])
+                .row(&[0.10, 0.10, 0.10])
+                .row(&[0.10, 0.10, 0.10])
+                .build()
+                .expect("vol");
+            MarketContext::new()
+                .insert(usd)
+                .expect("usd")
+                .insert(eur)
+                .expect("eur")
+                .insert_surface(vol)
+                .insert_fx(FxMatrix::new(Arc::new(provider), None))
+        };
+
+        let mut opt = base_digital_builder()
+            .strike(1.10)
+            .expiry(expiry)
+            .benchmark_value_date(expiry)
+            .payment_date(pay)
+            .payout_amount(Money::from((100_000_i64, Currency::USD)))
+            .build()
+            .expect("digital");
+        opt.metric_pricing_overrides.theta_period = Some(Tenor::weekly());
+
+        // Multi-day 1W theta collects the full 100,000 USD digital payoff in ThetaCarry.
+        let mkt = build_mkt(as_of);
+        let cash = finstack_quant_valuations_core::metrics::collect_period_cash(
+            &opt,
+            &mkt,
+            as_of,
+            as_of + time::Duration::days(7),
+            Currency::USD,
+        )
+        .expect("1W period cash");
+        assert!((cash.total.amount() - 100_000.0).abs() < 1e-6);
+        let res = opt
+            .price_with_metrics(
+                &mkt,
+                as_of,
+                &[MetricId::Theta, MetricId::ThetaCarry],
+                PricingOptions::default(),
+            )
+            .expect("1W digital theta across payment");
+        let carry = res.metric(MetricId::ThetaCarry).expect("carry");
+        assert!((carry - 100_000.0).abs() < 1e-6, "carry={carry}");
+
+        // Deferred dated roll post-expiry (as_of = Jan 16 -> Jan 17 = pay).
+        opt.observed_fixing = Some(1.20);
+        let post_as_of = time::macros::date!(2027 - 01 - 16);
+        let post_mkt = build_mkt(post_as_of);
+        let post_cash = finstack_quant_valuations_core::metrics::collect_period_cash(
+            &opt,
+            &post_mkt,
+            post_as_of,
+            pay,
+            Currency::USD,
+        )
+        .expect("deferred 1D period cash");
+        assert!((post_cash.total.amount() - 100_000.0).abs() < 1e-6);
+        let post_res = opt
+            .price_with_metrics(
+                &post_mkt,
+                post_as_of,
+                &[MetricId::Theta, MetricId::ThetaCarry],
+                PricingOptions::default(),
+            )
+            .expect("deferred dated roll");
+        assert!((post_res.metric(MetricId::ThetaCarry).expect("carry") - 100_000.0).abs() < 1e-6);
+
+        // Due-day Pending rolls past payment_date cleanly with 100,000 carry and theta = 0.
+        opt.payment_status = Some(PaymentDisposition::Pending);
+        let pay_mkt = build_mkt(pay);
+        let due_cash = finstack_quant_valuations_core::metrics::collect_period_cash(
+            &opt,
+            &pay_mkt,
+            pay,
+            pay + time::Duration::days(1),
+            Currency::USD,
+        )
+        .expect("due-day pending 1D period cash");
+        assert!((due_cash.total.amount() - 100_000.0).abs() < 1e-6);
+        let due_res = opt
+            .price_with_metrics(
+                &pay_mkt,
+                pay,
+                &[MetricId::Theta, MetricId::ThetaCarry],
+                PricingOptions::default(),
+            )
+            .expect("due-day pending dated theta");
+        assert!((due_res.metric(MetricId::ThetaCarry).expect("carry") - 100_000.0).abs() < 1e-6);
+        assert!(due_res.metric(MetricId::Theta).expect("theta").abs() < 1e-6);
     }
 }

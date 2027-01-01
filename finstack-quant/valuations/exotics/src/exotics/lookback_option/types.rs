@@ -457,6 +457,11 @@ impl finstack_quant_valuations_core::instruments::Instrument for LookbackOption 
     > {
         let due = self.effective_payment_date();
         if as_of >= due {
+            if rolled_date > due && self.payment_status == Some(PaymentDisposition::Pending) {
+                let mut observed = self.clone();
+                observed.payment_status = Some(PaymentDisposition::Discharged);
+                return Ok(Some(Box::new(observed)));
+            }
             return Ok(None);
         }
         let known = market.get_information_date(as_of);
@@ -469,13 +474,12 @@ impl finstack_quant_valuations_core::instruments::Instrument for LookbackOption 
                     .any(|date| *date >= as_of && *date < rolled_date),
             };
         let crosses_expiry = as_of < self.expiry && rolled_date >= self.expiry;
-        let next_payment_status = if rolled_date > due {
-            Some(PaymentDisposition::Discharged)
-        } else if rolled_date == due && self.payment_status.is_none() {
-            Some(PaymentDisposition::Pending)
-        } else {
-            self.payment_status
-        };
+        let next_payment_status =
+            if rolled_date > due || (rolled_date == due && self.payment_status.is_none()) {
+                Some(PaymentDisposition::Discharged)
+            } else {
+                self.payment_status
+            };
         let status_changed = next_payment_status != self.payment_status;
         if !needs_roll_extremum && !crosses_expiry && !status_changed {
             return Ok(None);
@@ -517,6 +521,57 @@ impl finstack_quant_valuations_core::instruments::Instrument for LookbackOption 
 
     fn has_settlement_record(&self) -> bool {
         self.expiry_fixing.is_some()
+    }
+
+    fn period_cash_override(
+        &self,
+        curves: &finstack_quant_core::market_data::context::MarketContext,
+        start: Date,
+        end: Date,
+        currency: Currency,
+    ) -> finstack_quant_core::Result<Option<finstack_quant_valuations_core::metrics::PeriodCash>>
+    {
+        use finstack_quant_valuations_core::metrics::PeriodCash;
+
+        let due = self.effective_payment_date();
+        let include_start = self.includes_cashflows_on(start)?;
+        let include_end = !self.includes_cashflows_on(end)?;
+        let in_window = (due > start || (include_start && due == start))
+            && (due < end || (include_end && due == end));
+        if !in_window {
+            return Ok(Some(PeriodCash::zero(currency)));
+        }
+        let known = curves
+            .get_fixings_known_through()
+            .is_some_and(|known| known >= due);
+        let mut settled = if due == start {
+            self.clone()
+        } else if !known {
+            match self.theta_observed_state(curves, start, due, self.default_model())? {
+                Some(boxed) => boxed
+                    .as_any()
+                    .downcast_ref::<Self>()
+                    .cloned()
+                    .unwrap_or_else(|| self.clone()),
+                None => self.clone(),
+            }
+        } else if self.has_settlement_record() {
+            self.clone()
+        } else {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "'{}' settled on {due}, inside the period-cash window {start} to {end}, but it \
+                 records no settlement observation; supply the observed settlement, or end one \
+                 window and start the next on {due}",
+                self.id()
+            )));
+        };
+        if self.payment_status == Some(PaymentDisposition::Discharged) {
+            return Ok(Some(PeriodCash::zero(currency)));
+        }
+        settled.payment_status = Some(PaymentDisposition::Pending);
+        let due_market = curves.condition_from(start, due)?;
+        let paid = settled.value(&due_market, due)?;
+        PeriodCash::paid_on(paid, false, curves, due, currency).map(Some)
     }
 
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();

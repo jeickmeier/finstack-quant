@@ -886,3 +886,67 @@ fn barrier_position_payment_date_and_earned_intrinsic_cashflow_schedule() {
     );
     assert!(disch.get_flows().is_empty());
 }
+
+#[test]
+fn barrier_option_short_position_mc_negates_and_swaps_ci_95() {
+    use crate::exotics::barrier_option::heston_mc_pricer::BarrierOptionHestonMcPricer;
+    use finstack_quant_core::market_data::context::{StochasticVolModel, StochasticVolParameters};
+    use finstack_quant_valuations_core::instruments::Position;
+    use finstack_quant_valuations_core::metrics::MetricId;
+    use finstack_quant_valuations_core::pricer::Pricer;
+
+    let as_of = date(2025, 1, 2);
+    let expiry = date(2025, 7, 2);
+    let mkt = market(as_of, 100.0, 0.20, 0.04, 0.01)
+        .insert_stochastic_vol_model(StochasticVolModel {
+            underlying: "SPX".into(),
+            base_date: as_of,
+            day_count: DayCount::Act365F,
+            parameters: StochasticVolParameters::Heston {
+                v0: 0.04,
+                kappa: 2.0,
+                theta: 0.04,
+                vol_of_vol: 0.25,
+                rho: -0.5,
+            },
+        })
+        .expect("heston model");
+
+    let mut short_opt = down_and_out_call(expiry, 100.0, 80.0);
+    short_opt.position = Position::Short;
+    short_opt.monitoring_start_date = Some(as_of);
+    short_opt.instrument_pricing_overrides.model_config.mc_paths = Some(4_000);
+    short_opt
+        .instrument_pricing_overrides
+        .model_config
+        .mc_seed_scenario = Some("barrier-short-ci".into());
+
+    for (label, res) in [
+        (
+            "gbm",
+            BarrierOptionMcPricer::new()
+                .price_dyn(&short_opt, &mkt, as_of)
+                .expect("gbm short"),
+        ),
+        (
+            "heston",
+            BarrierOptionHestonMcPricer::new()
+                .price_dyn(&short_opt, &mkt, as_of)
+                .expect("heston short"),
+        ),
+    ] {
+        let pv = res.value.amount();
+        let ci_lo = *res
+            .get_measures()
+            .get(&MetricId::custom("mc_ci_95_low"))
+            .expect("ci_95_low");
+        let ci_hi = *res
+            .get_measures()
+            .get(&MetricId::custom("mc_ci_95_high"))
+            .expect("ci_95_high");
+        assert!(
+            pv < 0.0 && ci_lo < pv && pv < ci_hi && ci_hi < 0.0,
+            "{label}: expected ci_lo < pv < ci_hi < 0, got [{ci_lo}, {ci_hi}] around {pv}"
+        );
+    }
+}

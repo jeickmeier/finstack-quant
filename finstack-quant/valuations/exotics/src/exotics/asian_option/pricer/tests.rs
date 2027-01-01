@@ -2085,4 +2085,93 @@ fn heston_mc_threads_dated_drift_schedule_and_respects_position_and_payment_date
         gbm_res.value.amount(),
         long_se
     );
+
+    // Short-position 95% CI must bracket the negative PV symmetrically for both Heston and GBM MC.
+    for (label, res) in [
+        ("heston short", &short_res),
+        (
+            "gbm short",
+            &AsianOptionMcPricer::new()
+                .price_dyn(&short_opt, &mkt, as_of)
+                .expect("gbm short"),
+        ),
+    ] {
+        let pv = res.value.amount();
+        let ci_lo = *res
+            .get_measures()
+            .get(&MetricId::custom("mc_ci_95_low"))
+            .expect("ci_95_low");
+        let ci_hi = *res
+            .get_measures()
+            .get(&MetricId::custom("mc_ci_95_high"))
+            .expect("ci_95_high");
+        assert!(
+            pv < 0.0 && ci_lo < pv && pv < ci_hi && ci_hi < 0.0,
+            "{label}: expected ci_lo < pv < ci_hi < 0, got [{ci_lo}, {ci_hi}] around {pv}"
+        );
+    }
+}
+
+#[test]
+fn asian_option_dated_theta_and_period_cash_cross_expiry_and_pending_due_date() {
+    use finstack_quant_valuations_core::instruments::{PaymentDisposition, PricingOptions};
+    use finstack_quant_valuations_core::metrics::MetricId;
+
+    let expiry = date(2025, 4, 2);
+    let as_of = date(2025, 4, 1);
+    let mkt = market(as_of, 110.0, 0.20, 0.05, 0.0);
+    let mut opt = asian_option(
+        AveragingMethod::Arithmetic,
+        OptionType::Call,
+        expiry,
+        100.0,
+        vec![date(2025, 3, 1), expiry],
+    );
+    opt.past_fixings = vec![(date(2025, 3, 1), 110.0)];
+    opt.fixing_authority = Some(finstack_quant_core::market_data::scalars::SeriesAuthority {
+        source: "test".into(),
+        version: "v1".into(),
+        basis: "close".into(),
+    });
+    opt.instrument_pricing_overrides
+        .model_config
+        .vol_surface_extrapolation =
+        finstack_quant_valuations_core::instruments::pricing_overrides::VolSurfaceExtrapolation::Clamp;
+
+    // 1D theta across clean-close expiry collects the 10.0 USD ITM settlement in ThetaCarry.
+    let res = opt
+        .price_with_metrics(
+            &mkt,
+            as_of,
+            &[MetricId::Theta, MetricId::ThetaCarry],
+            PricingOptions::default(),
+        )
+        .expect("asian 1D theta across expiry");
+    let carry = res.metric(MetricId::ThetaCarry).expect("theta carry");
+    let theta = res.metric(MetricId::Theta).expect("theta");
+    assert!((carry - 10.0).abs() < 1e-9, "carry={carry}");
+    assert!(theta.is_finite() && theta < 0.0, "theta={theta}");
+
+    // On due date with explicit Pending, 1D theta discharges on due+1 and collects 10.0 USD carry with theta=0.
+    opt.past_fixings.push((expiry, 110.0));
+    opt.payment_status = Some(PaymentDisposition::Pending);
+    let due_mkt = market(expiry, 110.0, 0.20, 0.05, 0.0);
+    let due_res = opt
+        .price_with_metrics(
+            &due_mkt,
+            expiry,
+            &[MetricId::Theta, MetricId::ThetaCarry],
+            PricingOptions::default(),
+        )
+        .expect("asian due-date pending theta");
+    assert!(
+        (due_res.metric(MetricId::ThetaCarry).expect("carry") - 10.0).abs() < 1e-9,
+        "due carry={:?}",
+        due_res.metric(MetricId::ThetaCarry)
+    );
+    assert!(
+        due_res.metric(MetricId::Theta).expect("theta").abs() < 1e-9,
+        "due theta={:?}",
+        due_res.metric(MetricId::Theta)
+    );
 }
