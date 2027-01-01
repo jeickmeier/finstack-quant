@@ -53,6 +53,10 @@ impl Instrument for SpotVolTestInstrument {
         finstack_quant_valuations::pricer::InstrumentType::EquityOption
     }
 
+    fn default_model(&self) -> finstack_quant_valuations::pricer::ModelKey {
+        finstack_quant_valuations::pricer::ModelKey::Discounting
+    }
+
     fn as_any(&self) -> &dyn std::any::Any {
         self
     }
@@ -1526,6 +1530,10 @@ impl Instrument for CreditVolTestInstrument {
         finstack_quant_valuations::pricer::InstrumentType::Convertible
     }
 
+    fn default_model(&self) -> finstack_quant_valuations::pricer::ModelKey {
+        finstack_quant_valuations::pricer::ModelKey::Discounting
+    }
+
     fn as_any(&self) -> &dyn std::any::Any {
         self
     }
@@ -1733,6 +1741,10 @@ impl Instrument for CreditCurvesTestInstrument {
         finstack_quant_valuations::pricer::InstrumentType::Bond
     }
 
+    fn default_model(&self) -> finstack_quant_valuations::pricer::ModelKey {
+        finstack_quant_valuations::pricer::ModelKey::Discounting
+    }
+
     fn as_any(&self) -> &dyn std::any::Any {
         self
     }
@@ -1873,6 +1885,10 @@ impl Instrument for MultiSpotTestInstrument {
 
     fn key(&self) -> finstack_quant_valuations::pricer::InstrumentType {
         finstack_quant_valuations::pricer::InstrumentType::EquityOption
+    }
+
+    fn default_model(&self) -> finstack_quant_valuations::pricer::ModelKey {
+        finstack_quant_valuations::pricer::ModelKey::Discounting
     }
 
     fn as_any(&self) -> &dyn std::any::Any {

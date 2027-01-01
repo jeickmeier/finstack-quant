@@ -225,6 +225,23 @@ impl Pricer for FxBarrierOptionMcPricer {
         }
         Ok(result)
     }
+
+    fn price_raw_with_currency_dyn(
+        &self,
+        instrument: &dyn finstack_quant_valuations_core::instruments::Instrument,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
+        let fx_barrier =
+            expect_inst::<FxBarrierOption>(instrument, InstrumentType::FxBarrierOption)?;
+        let context = barrier_pricing_context(fx_barrier, ModelKey::MonteCarloGBM);
+        validate_monitoring_state(fx_barrier, as_of)
+            .map_err(|error| PricingError::from_core(error, context.clone()))?;
+        let outcome = self
+            .price_internal(fx_barrier, market, as_of)
+            .map_err(|error| PricingError::from_core(error, context))?;
+        Ok((outcome.value.amount(), outcome.value.currency()))
+    }
 }
 
 /// Present value using Monte Carlo.

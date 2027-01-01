@@ -4,7 +4,7 @@
 //! implied carry benefit or cost.
 
 use super::DollarRoll;
-use crate::tba::pricer::price_tba;
+use crate::tba::pricer::price_tba_raw;
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
@@ -25,18 +25,25 @@ pub(crate) fn price_dollar_roll(
     market: &MarketContext,
     as_of: Date,
 ) -> Result<Money> {
+    let value = price_dollar_roll_raw(roll, market, as_of)?;
+    Money::from_model_value(value, roll.notional.currency())
+}
+
+pub(crate) fn price_dollar_roll_raw(
+    roll: &DollarRoll,
+    market: &MarketContext,
+    as_of: Date,
+) -> Result<f64> {
     let front_leg = roll.front_leg()?;
     let back_leg = roll.back_leg()?;
 
-    let front_value = price_tba(&front_leg, market, as_of)?;
-    let back_value = price_tba(&back_leg, market, as_of)?;
+    let front_value = price_tba_raw(&front_leg, market, as_of)?;
+    let back_value = price_tba_raw(&back_leg, market, as_of)?;
 
     // TBA value from buyer's perspective = pool_value - trade_payment.
     // Dollar roll is short front (sell) + long back (buy), so:
     //   roll_value = back_value - front_value
-    let value = back_value.amount() - front_value.amount();
-
-    Money::from_model_value(value, roll.notional.currency())
+    Ok(back_value - front_value)
 }
 
 #[cfg(test)]

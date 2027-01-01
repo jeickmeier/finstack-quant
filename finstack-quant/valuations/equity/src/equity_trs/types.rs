@@ -420,6 +420,10 @@ impl finstack_quant_valuations_core::instruments::Instrument for EquityTotalRetu
         crate::EQUITY
     );
 
+    fn default_model(&self) -> finstack_quant_valuations_core::pricer::ModelKey {
+        finstack_quant_valuations_core::pricer::ModelKey::Discounting
+    }
+
     fn validate_invariants(&self) -> finstack_quant_core::Result<()> {
         self.validate()
     }
@@ -455,6 +459,21 @@ impl finstack_quant_valuations_core::instruments::Instrument for EquityTotalRetu
         };
 
         Ok(net_pv)
+    }
+
+    fn base_value_raw_with_currency(
+        &self,
+        curves: &MarketContext,
+        as_of: Date,
+    ) -> Result<(f64, finstack_quant_core::currency::Currency)> {
+        self.validate()?;
+        let total_return_pv = self.pv_total_return_leg(curves, as_of)?;
+        let financing_pv = self.pv_financing_leg(curves, as_of)?;
+        let raw = match self.side {
+            PayReceive::Receive => total_return_pv.amount() - financing_pv.amount(),
+            PayReceive::Pay => financing_pv.amount() - total_return_pv.amount(),
+        };
+        Ok((raw, self.notional.currency()))
     }
 
     fn as_marginable(&self) -> Option<&dyn finstack_quant_margin::Marginable> {

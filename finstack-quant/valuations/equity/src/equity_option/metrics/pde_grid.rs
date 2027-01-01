@@ -53,7 +53,7 @@ fn built_in_model(context: &MetricContext) -> Option<ModelKey> {
         PricingDispatch::Registered { model, registry } => registry
             .has_canonical_kernel(InstrumentType::EquityOption, model)
             .then_some(model),
-        PricingDispatch::InstrumentDefault => None,
+        PricingDispatch::FamilyDefault | PricingDispatch::RegistryDefault { .. } => None,
     }
 }
 

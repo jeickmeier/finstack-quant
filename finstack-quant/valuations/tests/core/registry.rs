@@ -728,6 +728,16 @@ impl Pricer for ConstantBondPricer {
             .with_measures(self.measures.iter().cloned().collect())?,
         )
     }
+
+    fn price_raw_with_currency_dyn(
+        &self,
+        _instrument: &dyn Priceable,
+        _market: &Market,
+        _as_of: finstack_quant_core::dates::Date,
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
+        self.calls.fetch_add(1, Ordering::Relaxed);
+        Ok((self.amount, finstack_quant_core::currency::Currency::USD))
+    }
 }
 
 /// A supplied registry must drive the metric repricings as well as the base

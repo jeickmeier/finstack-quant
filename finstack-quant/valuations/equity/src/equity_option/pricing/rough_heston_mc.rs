@@ -24,35 +24,24 @@ use finstack_quant_valuations_core::pricer::expect_inst;
 /// block (`StochasticVolModelKind::RoughHeston`) for the option's underlying.
 pub(crate) struct EquityOptionRoughHestonMcPricer;
 
-impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughHestonMcPricer {
-    fn key(&self) -> finstack_quant_valuations_core::pricer::PricerKey {
-        finstack_quant_valuations_core::pricer::PricerKey::new(
-            finstack_quant_valuations_core::pricer::InstrumentType::EquityOption,
-            finstack_quant_valuations_core::pricer::ModelKey::MonteCarloRoughHeston,
-        )
-    }
+type RoughHestonMcDetails = (
+    u64,
+    Vec<f64>,
+    finstack_quant_models::monte_carlo::results::MoneyEstimate,
+);
 
-    #[tracing::instrument(
-        name = "equity_option.rough_heston_mc.price_dyn",
-        level = "debug",
-        skip(self, instrument, market),
-        fields(
-            inst_id = %instrument.id(),
-            as_of = %as_of,
-        ),
-        err,
-    )]
-    fn price_dyn(
-        &self,
-        instrument: &dyn finstack_quant_valuations_core::instruments::Instrument,
+impl EquityOptionRoughHestonMcPricer {
+    fn price_internal(
+        equity_option: &EquityOption,
         market: &MarketContext,
         as_of: Date,
-    ) -> std::result::Result<finstack_quant_valuations_core::results::ValuationResult, PricingError>
-    {
-        let equity_option = expect_inst::<EquityOption>(
-            instrument,
-            finstack_quant_valuations_core::pricer::InstrumentType::EquityOption,
-        )?;
+    ) -> std::result::Result<
+        (
+            finstack_quant_core::money::Money,
+            Option<RoughHestonMcDetails>,
+        ),
+        PricingError,
+    > {
         let (spot, r, q, t, payment_date, payment_df) = match stochastic_vol_inputs(
             equity_option,
             market,
@@ -60,15 +49,7 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughHestonM
             finstack_quant_valuations_core::pricer::ModelKey::MonteCarloRoughHeston,
             "rough Heston Monte Carlo",
         )? {
-            ModelInputs::Settled(pv) => {
-                return Ok(
-                    finstack_quant_valuations_core::results::ValuationResult::stamped(
-                        equity_option.id(),
-                        as_of,
-                        pv,
-                    ),
-                );
-            }
+            ModelInputs::Settled(pv) => return Ok((pv, None)),
             ModelInputs::Live(inputs) => (
                 inputs.spot,
                 inputs.r,
@@ -180,14 +161,72 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughHestonM
                 finstack_quant_valuations_core::pricer::PricingError::from_core(e, err_ctx.clone())
             })?;
 
+        let pv = result.estimate.mean;
+        Ok((pv, Some((seed_val, actual_times, result.estimate))))
+    }
+}
+
+impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughHestonMcPricer {
+    fn key(&self) -> finstack_quant_valuations_core::pricer::PricerKey {
+        finstack_quant_valuations_core::pricer::PricerKey::new(
+            finstack_quant_valuations_core::pricer::InstrumentType::EquityOption,
+            finstack_quant_valuations_core::pricer::ModelKey::MonteCarloRoughHeston,
+        )
+    }
+
+    #[tracing::instrument(
+        name = "equity_option.rough_heston_mc.price_dyn",
+        level = "debug",
+        skip(self, instrument, market),
+        fields(
+            inst_id = %instrument.id(),
+            as_of = %as_of,
+        ),
+        err,
+    )]
+    fn price_dyn(
+        &self,
+        instrument: &dyn finstack_quant_valuations_core::instruments::Instrument,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> std::result::Result<finstack_quant_valuations_core::results::ValuationResult, PricingError>
+    {
+        let equity_option = expect_inst::<EquityOption>(
+            instrument,
+            finstack_quant_valuations_core::pricer::InstrumentType::EquityOption,
+        )?;
+        let (pv, details) = Self::price_internal(equity_option, market, as_of)?;
+        let Some((seed_val, actual_times, estimate)) = details else {
+            return Ok(
+                finstack_quant_valuations_core::results::ValuationResult::stamped(
+                    equity_option.id(),
+                    as_of,
+                    pv,
+                ),
+            );
+        };
         super::rough_mc::finish(
             equity_option,
             as_of,
             finstack_quant_valuations_core::pricer::ModelKey::MonteCarloRoughHeston,
             seed_val,
             actual_times,
-            result.estimate,
+            estimate,
         )
+    }
+
+    fn price_raw_with_currency_dyn(
+        &self,
+        instrument: &dyn finstack_quant_valuations_core::instruments::Instrument,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
+        let equity_option = expect_inst::<EquityOption>(
+            instrument,
+            finstack_quant_valuations_core::pricer::InstrumentType::EquityOption,
+        )?;
+        let (pv, _) = Self::price_internal(equity_option, market, as_of)?;
+        Ok((pv.amount(), pv.currency()))
     }
 }
 

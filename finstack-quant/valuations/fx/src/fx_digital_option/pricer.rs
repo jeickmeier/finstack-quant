@@ -14,8 +14,17 @@ pub(crate) fn compute_pv(
     curves: &MarketContext,
     as_of: Date,
 ) -> Result<Money> {
+    let raw = compute_pv_raw(inst, curves, as_of)?;
+    Money::from_model_value(raw, inst.quote_currency)
+}
+
+pub(crate) fn compute_pv_raw(
+    inst: &FxDigitalOption,
+    curves: &MarketContext,
+    as_of: Date,
+) -> Result<f64> {
     if as_of > inst.expiry {
-        return Ok(Money::from((0_i64, inst.quote_currency)));
+        return Ok(0.0);
     }
     let FxOptionInputs {
         spot,
@@ -33,24 +42,19 @@ pub(crate) fn compute_pv(
         };
         return if itm {
             match inst.payout_type {
-                DigitalPayoutType::CashOrNothing => Ok(inst.payout_amount),
-                DigitalPayoutType::AssetOrNothing => Ok(Money::from_model_value(
-                    spot * inst.payout_amount.amount(),
-                    inst.quote_currency,
-                )?),
+                DigitalPayoutType::CashOrNothing => Ok(inst.payout_amount.amount()),
+                DigitalPayoutType::AssetOrNothing => Ok(spot * inst.payout_amount.amount()),
             }
         } else {
-            Ok(Money::from((0_i64, inst.quote_currency)))
+            Ok(0.0)
         };
     }
 
-    let price = price_digital(
+    price_digital(
         &fx_market(spot, inst.strike, r_d, r_f, sigma, t, inst.option_type),
         inst.payout_type,
         inst.payout_amount.amount(),
-    )?;
-
-    Money::from_model_value(price, inst.quote_currency)
+    )
 }
 
 pub(crate) fn compute_greeks(

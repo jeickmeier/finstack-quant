@@ -45,6 +45,9 @@ impl Instrument for BenchTrade {
     fn key(&self) -> InstrumentType {
         InstrumentType::Irs
     }
+    fn default_model(&self) -> finstack_quant_valuations::pricer::ModelKey {
+        finstack_quant_valuations::pricer::ModelKey::Discounting
+    }
     fn as_any(&self) -> &dyn std::any::Any {
         self
     }

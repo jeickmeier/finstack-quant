@@ -45,6 +45,9 @@ impl Instrument for CountingInstrument {
     fn key(&self) -> finstack_quant_valuations::pricer::InstrumentType {
         finstack_quant_valuations::pricer::InstrumentType::Bond
     }
+    fn default_model(&self) -> finstack_quant_valuations::pricer::ModelKey {
+        finstack_quant_valuations::pricer::ModelKey::Discounting
+    }
     fn as_any(&self) -> &dyn std::any::Any {
         self
     }

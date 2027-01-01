@@ -263,7 +263,7 @@ impl MetricContext {
                 instrument,
                 curves,
                 market_history: None,
-                pricing_dispatch: PricingDispatch::InstrumentDefault,
+                pricing_dispatch: PricingDispatch::FamilyDefault,
                 as_of,
                 base_value,
                 metric_pricing_overrides: None,

@@ -103,13 +103,24 @@ impl Instrument for RegisteredProbe {
     ) -> finstack_quant_core::Result<Money> {
         self.share.base_value(market, as_of)
     }
+    fn base_value_raw_with_currency(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<(f64, Currency)> {
+        self.share.base_value_raw_with_currency(market, as_of)
+    }
     fn default_model(&self) -> ModelKey {
         self.share.default_model()
     }
     fn family(&self) -> &'static Family {
         self.share.family()
     }
-    fn resolve_pricing_as_of(&self, market: &MarketContext, requested: Date) -> Date {
+    fn resolve_pricing_as_of(
+        &self,
+        market: &MarketContext,
+        requested: Date,
+    ) -> finstack_quant_core::Result<Date> {
         self.counts.calls.fetch_add(1, Ordering::SeqCst);
         self.counts
             .owners_at_price

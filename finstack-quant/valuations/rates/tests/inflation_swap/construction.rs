@@ -28,6 +28,9 @@ fn test_builder_creates_valid_swap() {
         .day_count(DayCount::Act365F)
         .side(PayReceive::Pay)
         .attributes(Attributes::new())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -60,6 +63,9 @@ fn test_builder_with_lag_override() {
         .side(PayReceive::Receive)
         .lag(InflationLag::months(2))
         .attributes(Attributes::new())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -89,6 +95,9 @@ fn test_swap_with_different_day_counts() {
             .day_count(*day_count)
             .side(PayReceive::Pay)
             .attributes(Attributes::new())
+            .business_day_convention(
+                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+            )
             .build()
             .unwrap();
 
@@ -114,6 +123,9 @@ fn test_swap_with_different_notionals() {
             .day_count(DayCount::Act365F)
             .side(PayReceive::Pay)
             .attributes(Attributes::new())
+            .business_day_convention(
+                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+            )
             .build()
             .unwrap();
 
@@ -139,6 +151,9 @@ fn test_swap_with_various_maturities() {
             .day_count(DayCount::Act365F)
             .side(PayReceive::Pay)
             .attributes(Attributes::new())
+            .business_day_convention(
+                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+            )
             .build()
             .unwrap();
 
@@ -164,6 +179,9 @@ fn test_swap_with_negative_fixed_rate() {
         .day_count(DayCount::Act365F)
         .side(PayReceive::Pay)
         .attributes(Attributes::new())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -194,6 +212,9 @@ fn test_swap_with_attributes() {
         .day_count(DayCount::Act365F)
         .side(PayReceive::Pay)
         .attributes(attrs)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -218,6 +239,9 @@ fn test_clone_and_equality() {
         .day_count(DayCount::Act365F)
         .side(PayReceive::Pay)
         .attributes(Attributes::new())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 

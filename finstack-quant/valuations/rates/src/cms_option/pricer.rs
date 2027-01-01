@@ -273,17 +273,20 @@ impl Pricer for CmsOptionPricer {
         Ok(ValuationResult::stamped(cms.id(), as_of, pv))
     }
 
-    fn price_raw_dyn(
+    fn price_raw_with_currency_dyn(
         &self,
         instrument: &dyn Instrument,
         market: &MarketContext,
         as_of: Date,
-    ) -> std::result::Result<f64, PricingError> {
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
         let cms = finstack_quant_valuations_core::pricer::expect_inst::<CmsOption>(
             instrument,
             InstrumentType::CmsOption,
         )?;
-        Ok(self.price_internal_with_convexity_raw(cms, market, as_of, 1.0)?)
+        Ok((
+            self.price_internal_with_convexity_raw(cms, market, as_of, 1.0)?,
+            cms.notional.currency(),
+        ))
     }
 }
 

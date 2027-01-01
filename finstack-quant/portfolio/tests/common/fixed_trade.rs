@@ -64,6 +64,10 @@ impl Instrument for FixedTrade {
         InstrumentType::Irs
     }
 
+    fn default_model(&self) -> finstack_quant_valuations::pricer::ModelKey {
+        finstack_quant_valuations::pricer::ModelKey::Discounting
+    }
+
     fn expiry(&self) -> Option<Date> {
         Some(self.expiry)
     }

@@ -189,6 +189,17 @@ impl Pricer for AsianOptionHestonMcPricer {
         attach_mc_diagnostics(&mut result, &estimate)?;
         Ok(result)
     }
+
+    fn price_raw_with_currency_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
+        let asian = expect_inst::<AsianOption>(instrument, InstrumentType::AsianOption)?;
+        let estimate = self.price_internal(asian, market, as_of)?;
+        Ok((estimate.mean.amount(), estimate.mean.currency()))
+    }
 }
 
 #[cfg(test)]

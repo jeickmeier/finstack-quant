@@ -600,12 +600,7 @@ impl Bond {
                 CouponType::Cash => PikMode::Cash,
                 CouponType::Pik => PikMode::Pik,
                 CouponType::Split { .. } => PikMode::Split {
-                    cash_fraction: finstack_quant_core::decimal::decimal_to_f64_nearest(
-                        coupon_type.get_cash_fraction(),
-                    ),
-                    pik_fraction: finstack_quant_core::decimal::decimal_to_f64_nearest(
-                        coupon_type.get_pik_fraction(),
-                    ),
+                    cash_fraction: coupon_type.get_cash_fraction(),
                 },
             };
             if !matches!(bond_mode, PikMode::Cash) {

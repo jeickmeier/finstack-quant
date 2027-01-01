@@ -25,8 +25,18 @@ pub(crate) fn compute_pv(
     market: &MarketContext,
     as_of: Date,
 ) -> Result<Money> {
+    let raw = compute_pv_raw(inst, market, as_of)?;
+    Money::from_model_value(raw, inst.underlying.currency)
+}
+
+/// Raw full-precision present value for a commodity Asian option.
+pub(crate) fn compute_pv_raw(
+    inst: &CommodityAsianOption,
+    market: &MarketContext,
+    as_of: Date,
+) -> Result<f64> {
     if as_of > inst.expiry {
-        return Ok(Money::zero(inst.underlying.currency));
+        return Ok(0.0);
     }
     inst.validate_past_fixings(as_of)?;
     let observed_fixings = observed_fixings(&inst.past_fixings, as_of);
@@ -87,7 +97,7 @@ pub(crate) fn compute_pv(
         observed_fixings,
         projected_fixings,
     })?;
-    Money::from_model_value(price * inst.quantity, inst.underlying.currency)
+    Ok(price * inst.quantity)
 }
 
 /// Exact discrete Kemna–Vorst pricer for geometric commodity Asian options.
@@ -131,6 +141,28 @@ impl Pricer for CommodityAsianGeometricPricer {
 
         Ok(ValuationResult::stamped(asian.id(), as_of, pv))
     }
+
+    fn price_raw_with_currency_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
+        let asian =
+            expect_inst::<CommodityAsianOption>(instrument, InstrumentType::CommodityAsianOption)?;
+        if asian.averaging_method
+            != finstack_quant_models::monte_carlo::payoff::asian::AveragingMethod::Geometric
+        {
+            return Err(PricingError::from(Error::Validation(format!(
+                "CommodityAsianOption '{}' uses {:?} averaging and cannot be priced with asian_geometric_bs",
+                asian.id, asian.averaging_method
+            ))));
+        }
+        Ok((
+            compute_pv_raw(asian, market, as_of)?,
+            asian.underlying.currency,
+        ))
+    }
 }
 
 /// Turnbull–Wakeman two-moment lognormal fit for arithmetic commodity Asian options.
@@ -173,5 +205,27 @@ impl Pricer for CommodityAsianTurnbullWakemanPricer {
         let pv = compute_pv(asian, market, as_of)?;
 
         Ok(ValuationResult::stamped(asian.id(), as_of, pv))
+    }
+
+    fn price_raw_with_currency_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
+        let asian =
+            expect_inst::<CommodityAsianOption>(instrument, InstrumentType::CommodityAsianOption)?;
+        if asian.averaging_method
+            != finstack_quant_models::monte_carlo::payoff::asian::AveragingMethod::Arithmetic
+        {
+            return Err(PricingError::from(Error::Validation(format!(
+                "CommodityAsianOption '{}' uses {:?} averaging and cannot be priced with asian_turnbull_wakeman",
+                asian.id, asian.averaging_method
+            ))));
+        }
+        Ok((
+            compute_pv_raw(asian, market, as_of)?,
+            asian.underlying.currency,
+        ))
     }
 }

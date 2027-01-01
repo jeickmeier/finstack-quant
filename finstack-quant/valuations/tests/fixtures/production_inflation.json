@@ -30,7 +30,8 @@
         },
         "interpolation": "linear",
         "base_cpi": 300,
-        "attributes": {}
+        "attributes": {},
+        "business_day_convention": "modified_following"
       }
     }
   },

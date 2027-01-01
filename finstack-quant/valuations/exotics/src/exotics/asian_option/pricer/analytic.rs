@@ -13,6 +13,32 @@ use finstack_quant_valuations_core::pricer::{
 };
 use finstack_quant_valuations_core::results::ValuationResult;
 
+fn price_raw(
+    instrument: &dyn Instrument,
+    market: &MarketContext,
+    as_of: Date,
+    method: AveragingMethod,
+    selected: ModelKey,
+) -> Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
+    let asian = expect_inst::<AsianOption>(instrument, InstrumentType::AsianOption)?;
+    let error = |e| PricingError::from_core(e, PricingErrorContext::from_instrument(asian));
+    if asian.averaging_method != method {
+        return Err(error(finstack_quant_core::Error::Validation(format!(
+            "AsianOption '{}' uses {} averaging but the selected pricer requires {method}",
+            asian.id, asian.averaging_method
+        ))));
+    }
+    let raw = match fixed_value(asian, market, as_of, selected).map_err(error)? {
+        Some(value) => value.amount(),
+        None => {
+            let (_, params) = live_inputs(asian, market, as_of).map_err(error)?;
+            let premium = asian_option_price(&params).map_err(error)?;
+            premium * asian.quantity
+        }
+    };
+    Ok((raw, asian.currency))
+}
+
 fn price(
     instrument: &dyn Instrument,
     market: &MarketContext,
@@ -22,20 +48,8 @@ fn price(
 ) -> Result<ValuationResult, PricingError> {
     let asian = expect_inst::<AsianOption>(instrument, InstrumentType::AsianOption)?;
     let error = |e| PricingError::from_core(e, PricingErrorContext::from_instrument(asian));
-    if asian.averaging_method != method {
-        return Err(error(finstack_quant_core::Error::Validation(format!(
-            "AsianOption '{}' uses {} averaging but the selected pricer requires {method}",
-            asian.id, asian.averaging_method
-        ))));
-    }
-    let value = match fixed_value(asian, market, as_of, selected).map_err(error)? {
-        Some(value) => value,
-        None => {
-            let (_, params) = live_inputs(asian, market, as_of).map_err(error)?;
-            let premium = asian_option_price(&params).map_err(error)?;
-            Money::from_model_value(premium * asian.quantity, asian.currency).map_err(error)?
-        }
-    };
+    let (raw, ccy) = price_raw(instrument, market, as_of, method, selected)?;
+    let value = Money::from_model_value(raw, ccy).map_err(error)?;
     Ok(ValuationResult::stamped(asian.id(), as_of, value))
 }
 
@@ -68,6 +82,21 @@ impl Pricer for AsianOptionAnalyticalGeometricPricer {
             self.key().model,
         )
     }
+
+    fn price_raw_with_currency_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
+        price_raw(
+            instrument,
+            market,
+            as_of,
+            AveragingMethod::Geometric,
+            self.key().model,
+        )
+    }
 }
 
 /// Arithmetic Asian option semi-analytical pricer (Turnbull-Wakeman).
@@ -92,6 +121,21 @@ impl Pricer for AsianOptionSemiAnalyticalTwPricer {
         as_of: Date,
     ) -> std::result::Result<ValuationResult, PricingError> {
         price(
+            instrument,
+            market,
+            as_of,
+            AveragingMethod::Arithmetic,
+            self.key().model,
+        )
+    }
+
+    fn price_raw_with_currency_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
+        price_raw(
             instrument,
             market,
             as_of,

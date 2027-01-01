@@ -383,7 +383,8 @@
           "stub": "none",
           "start": "2026-05-04",
           "end": "2031-05-04",
-          "payment_lag_days": 0
+          "payment_lag_days": 0,
+          "business_day_convention": "modified_following"
         },
         "float_leg": {
           "discount_curve_id": "USD-OIS",
@@ -402,7 +403,8 @@
           "fixing_calendar_id": "usny",
           "start": "2026-05-04",
           "end": "2031-05-04",
-          "compounding": "simple"
+          "compounding": "simple",
+          "business_day_convention": "modified_following"
         },
         "attributes": {
           "tags": [

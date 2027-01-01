@@ -927,13 +927,14 @@ impl finstack_quant_valuations_core::instruments::Instrument for CmsSwap {
             .price_internal_with_convexity(self, market, as_of, 1.0)
     }
 
-    fn base_value_raw(
+    fn base_value_raw_with_currency(
         &self,
         market: &finstack_quant_core::market_data::context::MarketContext,
         as_of: finstack_quant_core::dates::Date,
-    ) -> finstack_quant_core::Result<f64> {
-        crate::cms_swap::pricer::CmsSwapPricer
-            .price_internal_with_convexity_raw(self, market, as_of, 1.0)
+    ) -> finstack_quant_core::Result<(f64, finstack_quant_core::currency::Currency)> {
+        let pv = crate::cms_swap::pricer::CmsSwapPricer
+            .price_internal_with_convexity_raw(self, market, as_of, 1.0)?;
+        Ok((pv, self.notional.currency()))
     }
 
     fn market_dependencies(

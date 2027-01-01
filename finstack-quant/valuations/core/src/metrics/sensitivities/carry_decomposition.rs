@@ -252,6 +252,9 @@ mod tests {
         fn key(&self) -> InstrumentType {
             InstrumentType::Bond
         }
+        fn default_model(&self) -> crate::pricer::ModelKey {
+            crate::pricer::ModelKey::Discounting
+        }
         fn as_any(&self) -> &dyn std::any::Any {
             self
         }
@@ -289,11 +292,15 @@ mod tests {
                 .df_between_dates(as_of, self.maturity)?;
             Money::new(self.observed_multiplier * 100.0 * df, Currency::USD)
         }
-        fn base_value_raw(&self, market: &MarketContext, as_of: Date) -> Result<f64> {
+        fn base_value_raw_with_currency(
+            &self,
+            market: &MarketContext,
+            as_of: Date,
+        ) -> Result<(f64, Currency)> {
             let df = market
                 .get_discount(self.curve_id.as_str())?
                 .df_between_dates(as_of, self.maturity)?;
-            Ok(self.observed_multiplier * 100.0 * df)
+            Ok((self.observed_multiplier * 100.0 * df, Currency::USD))
         }
         fn clone_box(&self) -> Box<dyn Instrument> {
             Box::new(self.clone())
@@ -331,6 +338,10 @@ mod tests {
             observed_multiplier: 1.0,
         });
         let base_value = inst.value(&market, as_of).expect("base value");
+        let mut reg = crate::pricer::PricerRegistry::new();
+        reg.replace(crate::instruments::pricing::GenericInstrumentPricer::<
+            ZeroCouponSettlementStub,
+        >::discounting(InstrumentType::Bond));
         let mut ctx = MetricContext::new(
             inst,
             market,
@@ -338,6 +349,10 @@ mod tests {
             base_value,
             MetricContext::default_config(),
         );
+        ctx.set_pricer_dispatch(crate::pricer::PricingDispatch::registered(
+            crate::pricer::ModelKey::Discounting,
+            Arc::new(reg),
+        ));
         let carry = CarryDecompositionCalculator::default()
             .calculate(&mut ctx)
             .expect("carry decomposition must succeed via condition_from");
@@ -385,6 +400,9 @@ mod tests {
             fn key(&self) -> InstrumentType {
                 InstrumentType::Bond
             }
+            fn default_model(&self) -> crate::pricer::ModelKey {
+                crate::pricer::ModelKey::Discounting
+            }
             fn as_any(&self) -> &dyn std::any::Any {
                 self
             }
@@ -417,8 +435,12 @@ mod tests {
             fn base_value(&self, _: &MarketContext, _: Date) -> Result<Money> {
                 Money::new(100.0, Currency::USD)
             }
-            fn base_value_raw(&self, _: &MarketContext, _: Date) -> Result<f64> {
-                Ok(100.0)
+            fn base_value_raw_with_currency(
+                &self,
+                _: &MarketContext,
+                _: Date,
+            ) -> Result<(f64, Currency)> {
+                Ok((100.0, Currency::USD))
             }
             fn clone_box(&self) -> Box<dyn Instrument> {
                 Box::new(self.clone())
@@ -444,6 +466,14 @@ mod tests {
             curve_id: CurveId::new("USD-REPO"),
             overrides: crate::instruments::pricing_overrides::MetricPricingOverrides::default(),
         });
+        let mut reg = crate::pricer::PricerRegistry::new();
+        reg.replace(crate::instruments::pricing::GenericInstrumentPricer::<
+            RepoFundedStub,
+        >::discounting(InstrumentType::Bond));
+        let dispatch = crate::pricer::PricingDispatch::registered(
+            crate::pricer::ModelKey::Discounting,
+            Arc::new(reg),
+        );
         let mut unfunded_ctx = MetricContext::new(
             unfunded,
             Arc::clone(&market),
@@ -451,6 +481,7 @@ mod tests {
             Money::new(100.0, Currency::USD).expect("money"),
             MetricContext::default_config(),
         );
+        unfunded_ctx.set_pricer_dispatch(dispatch.clone());
         CarryDecompositionCalculator::unpartitioned()
             .calculate(&mut unfunded_ctx)
             .expect("unfunded carry");
@@ -474,6 +505,7 @@ mod tests {
             Money::new(100.0, Currency::USD).expect("money"),
             MetricContext::default_config(),
         );
+        funded_ctx.set_pricer_dispatch(dispatch);
         funded_ctx.set_metric_pricing_overrides(Some(
             crate::instruments::pricing_overrides::MetricPricingOverrides {
                 carry_funding_amount: Some(Money::new(80.0, Currency::USD).expect("money")),

@@ -163,15 +163,20 @@ pub(crate) fn price_with_components(
     else {
         return Ok(0.0);
     };
-    // Deterministic hazard pricing always uses the exact daily calendar grid
-    // rather than letting `tree_steps` act as a hidden minimum resolution.
-    let minimum_steps = 1;
+    // Deterministic hazard pricing honors explicit `substeps_per_day` (defaulting
+    // to 1 step per civil day) rather than letting `tree_steps` act as a hidden
+    // minimum resolution.
+    let substeps_per_day = bond
+        .instrument_pricing_overrides
+        .model_config
+        .substeps_per_day
+        .unwrap_or(1);
     let targets = build_daily_bond_rates_credit_targets(
         disc.as_ref(),
         hazard.as_ref(),
         as_of,
         final_payment_date,
-        minimum_steps,
+        substeps_per_day,
     )?;
     let steps = targets.times.len() - 1;
     let span_days = usize::try_from((final_payment_date - as_of).whole_days()).map_err(|_| {
@@ -398,9 +403,16 @@ impl PreparedHazardBond {
             });
         };
 
-        let minimum_steps = 1;
-        let layout =
-            crate::rates_credit::daily_grid_layout(as_of, final_payment_date, minimum_steps)?;
+        let substeps_per_day = bond
+            .instrument_pricing_overrides
+            .model_config
+            .substeps_per_day
+            .unwrap_or(1);
+        let layout = crate::rates_credit::daily_grid_layout_with_substeps(
+            as_of,
+            final_payment_date,
+            substeps_per_day,
+        )?;
         let span_days = layout.span_days;
         let substeps_per_day = layout.substeps_per_day;
         let steps = layout.steps;

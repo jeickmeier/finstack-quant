@@ -31,6 +31,9 @@ fn test_theta_lagged_cpi_reference() {
         .lag(InflationLag::months(3))
         .interpolation(SeriesInterpolation::Linear)
         .attributes(Default::default())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -75,6 +78,9 @@ fn test_theta_reasonable_magnitude() {
         .lag(InflationLag::months(3))
         .interpolation(SeriesInterpolation::Linear)
         .attributes(Default::default())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 
@@ -117,6 +123,9 @@ fn test_theta_zero_for_matured_swap() {
         .lag(InflationLag::months(3))
         .interpolation(SeriesInterpolation::Linear)
         .attributes(Default::default())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .unwrap();
 

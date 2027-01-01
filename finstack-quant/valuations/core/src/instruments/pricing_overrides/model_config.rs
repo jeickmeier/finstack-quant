@@ -235,6 +235,14 @@ pub struct ModelConfig {
     /// Tree step count; dated equity, commodity and convertible lattices treat this as the minimum target for exact event alignment.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tree_steps: Option<usize>,
+    /// Explicit positive count `m` of equal subdivisions per civil day for dated
+    /// rates-credit lattices (`N = d * m`, ACT/365F horizon `d / 365`).
+    ///
+    /// When set, every calendar date `k` days from model origin lands on exact
+    /// node `k * m` without minimum-step rounding. Must be at least 1 when
+    /// supplied.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub substeps_per_day: Option<usize>,
     /// Maximum node evaluations per dated equity, commodity or convertible tree. The owner default is 10,000,000.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tree_node_budget: Option<usize>,
@@ -539,6 +547,11 @@ impl ModelConfig {
                 "tree_steps must be greater than zero".to_string(),
             ));
         }
+        if self.substeps_per_day == Some(0) {
+            return Err(finstack_quant_core::Error::Validation(
+                "substeps_per_day must be greater than zero".to_string(),
+            ));
+        }
         if self.rough_steps == Some(0)
             || self
                 .rough_history_budget
@@ -599,5 +612,22 @@ impl ModelConfig {
             )));
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn substeps_per_day_requires_positive_count() {
+        let mut cfg = ModelConfig::default();
+        assert!(cfg.validate().is_ok());
+        cfg.substeps_per_day = Some(1);
+        assert!(cfg.validate().is_ok());
+        cfg.substeps_per_day = Some(4);
+        assert!(cfg.validate().is_ok());
+        cfg.substeps_per_day = Some(0);
+        assert!(cfg.validate().is_err());
     }
 }

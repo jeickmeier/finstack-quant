@@ -113,8 +113,9 @@ fn spread_from_quote(
     // prepared lattice per root trial. A custom registry stays authoritative
     // and is repriced through its own dispatch.
     let standard_dispatch = match &pricing_dispatch {
-        finstack_quant_valuations_core::pricer::PricingDispatch::InstrumentDefault => true,
-        finstack_quant_valuations_core::pricer::PricingDispatch::Registered {
+        finstack_quant_valuations_core::pricer::PricingDispatch::FamilyDefault => true,
+        finstack_quant_valuations_core::pricer::PricingDispatch::RegistryDefault { registry }
+        | finstack_quant_valuations_core::pricer::PricingDispatch::Registered {
             registry, ..
         } => registry.has_canonical_kernel(
             finstack_quant_valuations_core::pricer::InstrumentType::Bond,

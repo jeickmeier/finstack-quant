@@ -82,6 +82,9 @@ impl<I: Instrument + Clone + 'static> Instrument for ProbedInstrument<I> {
     fn key(&self) -> InstrumentType {
         self.inner.key()
     }
+    fn default_model(&self) -> finstack_quant_valuations::pricer::ModelKey {
+        self.inner.default_model()
+    }
     fn applicable_metrics(
         &self,
         menu: &[MetricId],

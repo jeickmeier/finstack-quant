@@ -345,6 +345,17 @@ impl Pricer for TermLoanDiscountingPricer {
 
         Ok(ValuationResult::stamped(loan.id(), as_of, pv))
     }
+
+    fn price_raw_with_currency_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
+        let loan = expect_inst::<TermLoan>(instrument, InstrumentType::TermLoan)?;
+        let pv = Self::price(loan, market, as_of)?;
+        Ok((pv.amount(), pv.currency()))
+    }
 }
 
 #[cfg(test)]

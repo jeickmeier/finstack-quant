@@ -104,6 +104,7 @@ fn test_commodity_forward_creation() {
             finstack_quant_core::dates::BusinessDayConvention::Following,
         ))
         .attributes(Attributes::new())
+        .settlement(finstack_quant_valuations_core::instruments::SettlementType::Cash)
         .build()
         .expect("should build");
 
@@ -162,6 +163,8 @@ fn test_commodity_forward_with_quoted_forward() {
             finstack_quant_core::dates::BusinessDayConvention::Following,
         ))
         .attributes(Attributes::new())
+        .settlement(finstack_quant_valuations_core::instruments::SettlementType::Cash)
+        .position(finstack_quant_valuations_core::instruments::Position::Long)
         .build()
         .expect("should build");
 
@@ -201,6 +204,7 @@ fn test_commodity_forward_at_market_npv_near_zero() {
         .settlement_business_day_convention_opt(Some(
             finstack_quant_core::dates::BusinessDayConvention::Following,
         ))
+        .settlement(finstack_quant_valuations_core::instruments::SettlementType::Cash)
         .build()
         .expect("should build");
 
@@ -239,6 +243,7 @@ fn test_commodity_forward_off_market_long() {
         .settlement_business_day_convention_opt(Some(
             finstack_quant_core::dates::BusinessDayConvention::Following,
         ))
+        .settlement(finstack_quant_valuations_core::instruments::SettlementType::Cash)
         .build()
         .expect("should build");
 
@@ -277,6 +282,7 @@ fn test_commodity_forward_off_market_short() {
         .settlement_business_day_convention_opt(Some(
             finstack_quant_core::dates::BusinessDayConvention::Following,
         ))
+        .settlement(finstack_quant_valuations_core::instruments::SettlementType::Cash)
         .build()
         .expect("should build");
 
@@ -311,6 +317,7 @@ fn test_commodity_forward_position_sign_symmetry() {
         .settlement_business_day_convention_opt(Some(
             finstack_quant_core::dates::BusinessDayConvention::Following,
         ))
+        .settlement(finstack_quant_valuations_core::instruments::SettlementType::Cash)
         .build()
         .expect("should build");
 
@@ -329,6 +336,7 @@ fn test_commodity_forward_position_sign_symmetry() {
         .settlement_business_day_convention_opt(Some(
             finstack_quant_core::dates::BusinessDayConvention::Following,
         ))
+        .settlement(finstack_quant_valuations_core::instruments::SettlementType::Cash)
         .build()
         .expect("should build");
 
@@ -385,6 +393,7 @@ fn test_commodity_forward_convention_defaults() {
         .discount_curve_id(CurveId::new("USD-OIS"))
         .settlement_calendar_id_opt(Some("usny".into()))
         .convention_opt(Some(CommodityConvention::WtiCrude))
+        .settlement(finstack_quant_valuations_core::instruments::SettlementType::Cash)
         .build()
         .expect("should build");
 
@@ -415,6 +424,7 @@ fn test_commodity_forward_convention_defaults() {
         .discount_curve_id(CurveId::new("USD-OIS"))
         .settlement_calendar_id_opt(Some("usny".into()))
         .convention_opt(Some(CommodityConvention::Gold))
+        .settlement(finstack_quant_valuations_core::instruments::SettlementType::Cash)
         .build()
         .expect("should build");
 
@@ -451,6 +461,7 @@ fn test_commodity_forward_explicit_override_convention() {
         .convention_opt(Some(CommodityConvention::WtiCrude)) // T+2, Following
         .settlement_days_opt(Some(1)) // Override to T+1
         .settlement_business_day_convention_opt(Some(BusinessDayConvention::ModifiedFollowing)) // Override BDC
+        .settlement(finstack_quant_valuations_core::instruments::SettlementType::Cash)
         .build()
         .expect("should build");
 
@@ -484,6 +495,7 @@ fn test_commodity_forward_no_convention_defaults() {
         .forward_curve_id(CurveId::new("WTI-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .settlement_calendar_id_opt(Some("usny".into()))
+        .settlement(finstack_quant_valuations_core::instruments::SettlementType::Cash)
         .build()
         .expect_err("omitted settlement lag and BDC must fail");
     assert!(err.to_string().contains("settlement_days"), "{err}");
@@ -504,6 +516,7 @@ fn test_commodity_forward_no_convention_defaults() {
         .discount_curve_id(CurveId::new("USD-OIS"))
         .settlement_calendar_id_opt(Some("usny".into()))
         .settlement_days_opt(Some(2))
+        .settlement(finstack_quant_valuations_core::instruments::SettlementType::Cash)
         .build()
         .expect_err("omitted settlement BDC must fail");
     assert!(

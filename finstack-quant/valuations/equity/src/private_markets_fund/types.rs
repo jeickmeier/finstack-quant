@@ -228,6 +228,10 @@ impl Instrument for PrivateMarketsFund {
         crate::EQUITY
     );
 
+    fn default_model(&self) -> finstack_quant_valuations_core::pricer::ModelKey {
+        finstack_quant_valuations_core::pricer::ModelKey::Discounting
+    }
+
     fn market_dependencies(
         &self,
     ) -> finstack_quant_core::Result<finstack_quant_valuations_core::instruments::MarketDependencies>
@@ -324,6 +328,52 @@ impl Instrument for PrivateMarketsFund {
         };
 
         future_pv.checked_add(nav)
+    }
+
+    fn base_value_raw_with_currency(
+        &self,
+        curves: &MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<(f64, finstack_quant_core::currency::Currency)> {
+        self.validate_invariants()?;
+        if self.unrealized_nav.is_some()
+            && self.events.iter().any(|event| {
+                event.date > as_of
+                    && matches!(
+                        event.kind,
+                        FundEventKind::Distribution | FundEventKind::Proceeds
+                    )
+            })
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "PrivateMarketsFund '{}' cannot combine unrealized_nav with future \
+                 distribution/proceeds events after {as_of}; choose a NAV mark or \
+                 projected-cashflow valuation mode",
+                self.id
+            )));
+        }
+        let nav = self.unrealized_nav.map_or(0.0, |m| m.amount());
+        let future_flows: Vec<(Date, Money)> = self
+            .lp_cashflows()?
+            .into_iter()
+            .filter(|(d, _)| *d > as_of)
+            .collect();
+        let future_pv = if let Some(ref discount_curve_id) = self.discount_curve_id {
+            use finstack_quant_core::market_data::traits::Discounting;
+            let disc = curves.get_discount(discount_curve_id.as_str())?;
+            if future_flows.is_empty() {
+                0.0
+            } else {
+                let mut acc = finstack_quant_core::math::summation::NeumaierAccumulator::new();
+                for (date, amount) in &future_flows {
+                    acc.add(amount.amount() * disc.df_between_dates(as_of, *date)?)?;
+                }
+                acc.get_total()?
+            }
+        } else {
+            future_flows.iter().map(|(_, m)| m.amount()).sum()
+        };
+        Ok((future_pv + nav, self.currency))
     }
 
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();

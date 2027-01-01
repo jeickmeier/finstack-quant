@@ -29,11 +29,11 @@ pub(crate) fn require_european(inst: &EquityOption, model: &str) -> Result<()> {
 /// onward it returns the remaining cash-settlement or physical-delivery value.
 /// At or after expiry, a missing observation is an error rather than an
 /// implicit auto-exercise assumption.
-pub(crate) fn resolve_lifecycle_value(
+pub(crate) fn resolve_lifecycle_value_raw(
     inst: &EquityOption,
     market: &MarketContext,
     as_of: Date,
-) -> Result<Option<Money>> {
+) -> Result<Option<f64>> {
     let Some(exercise) = inst.exercise else {
         if as_of >= inst.expiry {
             return Err(finstack_quant_core::Error::Validation(format!(
@@ -49,7 +49,7 @@ pub(crate) fn resolve_lifecycle_value(
     }
     let currency = inst.currency;
     if !exercise.exercised {
-        return Ok(Some(Money::from((0_i64, currency))));
+        return Ok(Some(0.0));
     }
     if as_of > exercise.settlement_date {
         if !exercise.discharged {
@@ -58,7 +58,7 @@ pub(crate) fn resolve_lifecycle_value(
                 inst.id, exercise.settlement_date
             )));
         }
-        return Ok(Some(Money::from((0_i64, currency))));
+        return Ok(Some(0.0));
     }
 
     let discount_curve = market.get_discount(inst.discount_curve_id.as_str())?;
@@ -119,10 +119,19 @@ pub(crate) fn resolve_lifecycle_value(
         }
     };
 
-    Ok(Some(Money::from_model_value(
-        unit_value * inst.quantity,
-        currency,
-    )?))
+    Ok(Some(unit_value * inst.quantity))
+}
+
+/// Resolve a fixed exercise/expiry state as rounded [`Money`] before running a live option model.
+pub(crate) fn resolve_lifecycle_value(
+    inst: &EquityOption,
+    market: &MarketContext,
+    as_of: Date,
+) -> Result<Option<Money>> {
+    match resolve_lifecycle_value_raw(inst, market, as_of)? {
+        Some(raw) => Ok(Some(Money::from_model_value(raw, inst.currency)?)),
+        None => Ok(None),
+    }
 }
 
 /// Market state an equity-option model pricer works from.

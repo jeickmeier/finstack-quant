@@ -306,7 +306,6 @@ pub struct FixedLegSpec {
     /// Day count convention for accrual.
     pub day_count: DayCount,
     /// Business day convention for payment dates.
-    #[serde(default = "finstack_quant_valuations_core::serde_defaults::bdc_modified_following")]
     pub business_day_convention: BusinessDayConvention,
     /// Optional calendar for business day adjustments.
     pub calendar_id: Option<finstack_quant_core::types::CalendarId>,
@@ -405,7 +404,6 @@ pub struct FloatLegSpec {
     pub day_count: DayCount,
     /// Adjustment for payments and for term fixings after the reset lag.
     /// A fixing uses the joint fixing and publication calendar.
-    #[serde(default = "finstack_quant_valuations_core::serde_defaults::bdc_modified_following")]
     pub business_day_convention: BusinessDayConvention,
     /// Optional calendar for business day adjustments.
     pub calendar_id: Option<finstack_quant_core::types::CalendarId>,
@@ -697,6 +695,7 @@ mod tests {
             "spread_bp": "0",
             "frequency": {"count": 3, "unit": "months"},
             "day_count": "act_360",
+            "business_day_convention": "modified_following",
             "calendar_id": null,
             "start": "2025-01-15",
             "end": "2030-01-15"

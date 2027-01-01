@@ -13,17 +13,28 @@ pub(crate) fn compute_pv(
     curves: &MarketContext,
     as_of: Date,
 ) -> Result<Money> {
+    let raw = compute_pv_raw(inst, curves, as_of)?;
+    Money::from_model_value(raw, inst.quote_currency)
+}
+
+pub(crate) fn compute_pv_raw(
+    inst: &FxTouchOption,
+    curves: &MarketContext,
+    as_of: Date,
+) -> Result<f64> {
     inst.validate()?;
     if let Some(payment) = inst.at_hit_payment {
-        return payment.value(
-            inst.payout_amount,
-            curves,
-            inst.domestic_discount_curve_id.as_str(),
-            as_of,
-        );
+        return payment
+            .value(
+                inst.payout_amount,
+                curves,
+                inst.domestic_discount_curve_id.as_str(),
+                as_of,
+            )
+            .map(|m| m.amount());
     }
     if as_of > inst.expiry {
-        return Ok(Money::zero(inst.quote_currency));
+        return Ok(0.0);
     }
     let start = inst.monitoring_start_date.ok_or_else(|| {
         finstack_quant_core::Error::Validation(
@@ -45,15 +56,15 @@ pub(crate) fn compute_pv(
     let known_cash = |hit| {
         use finstack_quant_core::market_data::traits::Discounting;
         if hit != (inst.touch_type == TouchType::OneTouch) || inst.payout_amount.amount() == 0. {
-            return Ok(Money::zero(inst.quote_currency));
+            return Ok(0.0);
         }
         if as_of == inst.expiry || inst.payout_timing == PayoutTiming::AtHit {
-            return Ok(inst.payout_amount);
+            return Ok(inst.payout_amount.amount());
         }
         let df = curves
             .get_discount(inst.domestic_discount_curve_id.as_str())?
             .df_between_dates(as_of, inst.expiry)?;
-        Money::from_model_value(inst.payout_amount.amount() * df, inst.quote_currency)
+        Ok(inst.payout_amount.amount() * df)
     };
     if as_of == inst.expiry || inst.observed_barrier_breached == Some(true) {
         return known_cash(inst.observed_barrier_breached.ok_or_else(|| {
@@ -85,9 +96,7 @@ pub(crate) fn compute_pv(
         ));
     }
 
-    let price = price_touch(inst, spot, r_d, r_f, sigma, t)?;
-
-    Money::from_model_value(price, inst.quote_currency)
+    price_touch(inst, spot, r_d, r_f, sigma, t)
 }
 
 /// Resolve the matrix-based spot needed by touch-option metrics.

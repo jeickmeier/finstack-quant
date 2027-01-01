@@ -156,6 +156,9 @@ fn test_commodity_swap_creation() {
         )
         .discount_curve_id(CurveId::new("USD-OIS"))
         .attributes(Attributes::new())
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("should build");
 
@@ -224,6 +227,9 @@ fn test_commodity_swap_npv_at_market() {
                 .expect("valid tenor fixture"),
         )
         .discount_curve_id(CurveId::new("USD-OIS"))
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("should build");
 
@@ -258,6 +264,9 @@ fn test_commodity_swap_pay_receive_symmetry() {
                 .expect("valid tenor fixture"),
         )
         .discount_curve_id(CurveId::new("USD-OIS"))
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("should build");
 
@@ -280,6 +289,9 @@ fn test_commodity_swap_pay_receive_symmetry() {
                 .expect("valid tenor fixture"),
         )
         .discount_curve_id(CurveId::new("USD-OIS"))
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("should build");
 
@@ -322,6 +334,9 @@ fn test_commodity_swap_cashflows() {
                 .expect("valid tenor fixture"),
         )
         .discount_curve_id(CurveId::new("USD-OIS"))
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("should build");
 
@@ -455,6 +470,9 @@ fn w11_floating_leg_propagates_curve_lookup_error_for_straddling_period() {
                 .expect("valid tenor fixture"),
         )
         .discount_curve_id(CurveId::new("USD-OIS"))
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("should build");
 
@@ -518,6 +536,9 @@ fn w11_floating_leg_average_is_accurate_on_flat_curve() {
                 .expect("valid tenor fixture"),
         )
         .discount_curve_id(CurveId::new("USD-OIS"))
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("should build");
 
@@ -591,6 +612,9 @@ fn seasoned_swap(past_fixings: Vec<(Date, f64)>) -> finstack_quant_core::Result<
         )
         .discount_curve_id(CurveId::new("USD-OIS"))
         .past_fixings(past_fixings)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
 }
 
@@ -723,6 +747,9 @@ fn sub_dollar_loglinear_delta_and_lag_validation() {
         .maturity(end)
         .frequency(Tenor::monthly())
         .discount_curve_id(CurveId::new("USD-OIS"))
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("swap");
 

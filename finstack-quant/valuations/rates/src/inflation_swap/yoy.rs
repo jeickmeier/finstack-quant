@@ -64,8 +64,6 @@ pub struct YoYInflationSwap {
     /// already applied. If absent, start CPI must resolve from market observations.
     pub base_cpi: Option<f64>,
     /// Business day convention for payment date adjustment.
-    #[builder(default = BusinessDayConvention::ModifiedFollowing)]
-    #[serde(default = "finstack_quant_valuations_core::serde_defaults::bdc_modified_following")]
     pub business_day_convention: BusinessDayConvention,
     /// Holiday calendar identifier for payment date adjustment.
     pub calendar_id: Option<CalendarId>,
@@ -485,6 +483,10 @@ impl finstack_quant_valuations_core::instruments::Instrument for YoYInflationSwa
         finstack_quant_valuations_core::pricer::InstrumentType::YoYInflationSwap,
         crate::RATES
     );
+
+    fn default_model(&self) -> finstack_quant_valuations_core::pricer::ModelKey {
+        finstack_quant_valuations_core::pricer::ModelKey::Discounting
+    }
 
     fn validate_invariants(&self) -> finstack_quant_core::Result<()> {
         self.validate()

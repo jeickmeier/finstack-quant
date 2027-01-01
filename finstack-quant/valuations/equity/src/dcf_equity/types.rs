@@ -837,6 +837,10 @@ impl Instrument for DiscountedCashFlow {
     }
     impl_instrument_base!(InstrumentType::Dcf, crate::EQUITY);
 
+    fn default_model(&self) -> finstack_quant_valuations_core::pricer::ModelKey {
+        finstack_quant_valuations_core::pricer::ModelKey::Discounting
+    }
+
     fn validate_invariants(&self) -> finstack_quant_core::Result<()> {
         self.validate()
     }
@@ -855,8 +859,25 @@ impl Instrument for DiscountedCashFlow {
         pricer::compute_pv(self, market, as_of)
     }
 
-    fn resolve_pricing_as_of(&self, _market: &MarketContext, _requested: Date) -> Date {
-        self.valuation_date
+    fn base_value_raw_with_currency(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<(f64, finstack_quant_core::currency::Currency)> {
+        self.validate()?;
+        Ok((pricer::compute_pv_raw(self, market, as_of)?, self.currency))
+    }
+
+    fn resolve_pricing_as_of(
+        &self,
+        _market: &MarketContext,
+        _requested: Date,
+    ) -> finstack_quant_core::Result<Date> {
+        Ok(self.valuation_date)
+    }
+
+    fn pricing_as_of_rule(&self) -> &'static str {
+        "instrument_valuation_date"
     }
 
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();

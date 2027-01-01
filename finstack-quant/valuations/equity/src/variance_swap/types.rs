@@ -445,6 +445,10 @@ impl finstack_quant_valuations_core::instruments::Instrument for VarianceSwap {
         crate::EQUITY
     );
 
+    fn default_model(&self) -> finstack_quant_valuations_core::pricer::ModelKey {
+        finstack_quant_valuations_core::pricer::ModelKey::Discounting
+    }
+
     fn validate_invariants(&self) -> Result<()> {
         self.validate()
     }
@@ -455,6 +459,17 @@ impl finstack_quant_valuations_core::instruments::Instrument for VarianceSwap {
         as_of: finstack_quant_core::dates::Date,
     ) -> finstack_quant_core::Result<finstack_quant_core::money::Money> {
         pricer::compute_pv(self, curves, as_of)
+    }
+
+    fn base_value_raw_with_currency(
+        &self,
+        curves: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> finstack_quant_core::Result<(f64, finstack_quant_core::currency::Currency)> {
+        Ok((
+            pricer::compute_pv_raw(self, curves, as_of)?,
+            self.notional.currency(),
+        ))
     }
 
     fn cashflow_discount_curve(&self) -> Option<&CurveId> {

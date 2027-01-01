@@ -76,7 +76,7 @@ impl SolvedGrid {
 /// Result of the pricer: a value that needs no grid, or a solved grid.
 enum PdeOutcome {
     /// Observed exercise, or zero volatility.
-    Known(Money),
+    Known(f64),
     Solved(SolvedGrid),
 }
 
@@ -101,6 +101,19 @@ impl Default for EquityOptionPdePricer {
 }
 
 impl EquityOptionPdePricer {
+    /// Raw full-precision present value via the 1D Black-Scholes PDE.
+    fn price_raw_internal(
+        &self,
+        inst: &EquityOption,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> std::result::Result<f64, PricingError> {
+        match self.solve(inst, market, as_of, None)? {
+            PdeOutcome::Known(value) => Ok(value),
+            PdeOutcome::Solved(solved) => Ok(solved.unit_price() * inst.quantity),
+        }
+    }
+
     /// Price the equity option via the 1D Black-Scholes PDE.
     fn price_internal(
         &self,
@@ -108,19 +121,13 @@ impl EquityOptionPdePricer {
         market: &MarketContext,
         as_of: Date,
     ) -> std::result::Result<Money, PricingError> {
-        match self.solve(inst, market, as_of, None)? {
-            PdeOutcome::Known(value) => Ok(value),
-            PdeOutcome::Solved(solved) => Money::from_model_value(
-                solved.unit_price() * inst.quantity,
-                inst.currency,
+        let raw = self.price_raw_internal(inst, market, as_of)?;
+        Money::from_model_value(raw, inst.currency).map_err(|error| {
+            PricingError::from_core(
+                error,
+                PricingErrorContext::from_instrument(inst).model(ModelKey::PdeCrankNicolson1D),
             )
-            .map_err(|error| {
-                PricingError::from_core(
-                    error,
-                    PricingErrorContext::from_instrument(inst).model(ModelKey::PdeCrankNicolson1D),
-                )
-            }),
-        }
+        })
     }
 
     /// Solve the option's grid, or return `None` when its value needs none.
@@ -166,7 +173,7 @@ impl EquityOptionPdePricer {
             }
             Ok(())
         })? {
-            ModelInputs::Settled(pv) => return Ok(PdeOutcome::Known(pv)),
+            ModelInputs::Settled(pv) => return Ok(PdeOutcome::Known(pv.amount())),
             ModelInputs::Live(inputs) => inputs,
         };
         let spot = inputs.spot;
@@ -243,17 +250,9 @@ impl EquityOptionPdePricer {
                 is_call,
                 matches!(inst.exercise_style, ExerciseStyle::American),
             );
-            return Money::from_model_value(
+            return Ok(PdeOutcome::Known(
                 check(price)? * payment_scale * inst.quantity,
-                inst.currency,
-            )
-            .map(PdeOutcome::Known)
-            .map_err(|error| {
-                PricingError::from_core(
-                    error,
-                    PricingErrorContext::from_instrument(inst).model(ModelKey::PdeCrankNicolson1D),
-                )
-            });
+            ));
         }
 
         // Grid: span both ln(spot) and ln(strike), including deterministic
@@ -421,6 +420,17 @@ impl Pricer for EquityOptionPdePricer {
         let pv = self.price_internal(equity_option, market, as_of)?;
 
         Ok(ValuationResult::stamped(equity_option.id(), as_of, pv))
+    }
+
+    fn price_raw_with_currency_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
+        let equity_option = expect_inst::<EquityOption>(instrument, InstrumentType::EquityOption)?;
+        let raw = self.price_raw_internal(equity_option, market, as_of)?;
+        Ok((raw, equity_option.currency))
     }
 }
 

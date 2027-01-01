@@ -48,6 +48,8 @@ fn builder_rejects_invalid_equity_option_economics() {
         .expiry(option.expiry)
         .quantity(option.quantity)
         .currency(option.currency)
+        .day_count(option.day_count)
+        .settlement(option.settlement)
         .discount_curve_id(option.discount_curve_id)
         .spot_id(option.spot_id)
         .vol_surface_id(option.vol_surface_id)

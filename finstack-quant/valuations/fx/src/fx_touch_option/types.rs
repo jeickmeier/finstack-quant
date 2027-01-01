@@ -88,9 +88,7 @@ pub struct FxTouchOption {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub monitoring_start_date: Option<Date>,
-    /// Day count convention (defaults to ACT/365F).
-    #[serde(default = "finstack_quant_valuations_core::serde_defaults::day_count_act365f")]
-    #[builder(default = finstack_quant_core::dates::DayCount::Act365F)]
+    /// Day count convention.
     pub day_count: DayCount,
     /// Domestic currency discount curve ID
     pub domestic_discount_curve_id: CurveId,
@@ -282,6 +280,17 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxTouchOption {
         as_of: finstack_quant_core::dates::Date,
     ) -> finstack_quant_core::Result<finstack_quant_core::money::Money> {
         pricer::compute_pv(self, curves, as_of)
+    }
+
+    fn base_value_raw_with_currency(
+        &self,
+        curves: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> finstack_quant_core::Result<(f64, finstack_quant_core::currency::Currency)> {
+        Ok((
+            pricer::compute_pv_raw(self, curves, as_of)?,
+            self.quote_currency,
+        ))
     }
 
     fn expiry(&self) -> Option<finstack_quant_core::dates::Date> {

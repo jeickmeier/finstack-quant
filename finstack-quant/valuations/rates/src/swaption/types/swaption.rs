@@ -1226,19 +1226,20 @@ impl finstack_quant_valuations_core::instruments::Instrument for Swaption {
         Money::from_model_value(pv, self.notional.currency())
     }
 
-    fn base_value_raw(
+    fn base_value_raw_with_currency(
         &self,
         curves: &finstack_quant_core::market_data::context::MarketContext,
         as_of: finstack_quant_core::dates::Date,
-    ) -> finstack_quant_core::Result<f64> {
+    ) -> finstack_quant_core::Result<(f64, finstack_quant_core::currency::Currency)> {
         // `validate_invariants` already ran at the lifecycle boundary.
+        let currency = self.notional.currency();
         if let Some(value) = self.terminal_value_raw(curves, as_of)? {
-            return Ok(value);
+            return Ok((value, currency));
         }
 
         let (forward, annuity) = self.forward_and_annuity(curves, as_of)?;
         let inputs = self.resolve_inputs(curves, as_of, forward, annuity)?;
-        self.price_quote_at_raw(inputs)
+        Ok((self.price_quote_at_raw(inputs)?, currency))
     }
 
     fn theta_observed_state(

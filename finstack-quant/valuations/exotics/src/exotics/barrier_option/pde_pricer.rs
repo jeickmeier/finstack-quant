@@ -196,19 +196,19 @@ impl Default for BarrierOptionPdePricer {
 }
 
 impl BarrierOptionPdePricer {
-    /// Price a barrier option via the 1D PDE with barrier enforcement.
-    fn price_internal(
+    /// Raw full-precision present value via the 1D PDE with barrier enforcement.
+    fn price_raw_internal(
         &self,
         inst: &BarrierOption,
         market: &MarketContext,
         as_of: Date,
-    ) -> std::result::Result<Money, PricingError> {
+    ) -> std::result::Result<f64, PricingError> {
         let wrap =
             |error| PricingError::from_core(error, PricingErrorContext::from_instrument(inst));
         if let Some(value) =
             super::pricer::settled_barrier_value(inst, market, as_of).map_err(wrap)?
         {
-            return Ok(value);
+            return Ok(value.amount());
         }
         if matches!(
             inst.monitoring,
@@ -221,14 +221,13 @@ impl BarrierOptionPdePricer {
         }
         let bs_inputs = super::pricer::collect_barrier_inputs(inst, market, as_of)?;
         if let Some(value) = super::pricer::vanilla_value(inst, as_of, &bs_inputs).map_err(wrap)? {
-            return Ok(value);
+            return Ok(value.amount());
         }
 
         let spot = bs_inputs.spot;
         let q = bs_inputs.q;
         let sigma = bs_inputs.sigma;
         let t = bs_inputs.t;
-        let ccy = inst.currency;
 
         let r = bs_inputs.r_eff().map_err(wrap)?;
 
@@ -271,11 +270,11 @@ impl BarrierOptionPdePricer {
         {
             if is_knock_out && inst.rebate_timing == Some(PayoutTiming::AtHit) {
                 let rebate = inst.rebate.map_or(0.0, |m| m.amount());
-                return Money::new(rebate, ccy).map_err(wrap);
+                return Ok(rebate);
             }
             let mut observed = inst.clone();
             observed.observed_barrier_breached = Some(true);
-            return self.price_internal(&observed, market, as_of);
+            return self.price_raw_internal(&observed, market, as_of);
         }
         let mut ko_inputs = KnockOutPdeInputs {
             spot,
@@ -372,7 +371,18 @@ impl BarrierOptionPdePricer {
             parity.max(0.0) + survival_rebate
         };
 
-        Money::from_model_value(unit_price * inst.quantity, ccy).map_err(|error| {
+        Ok(unit_price * inst.quantity)
+    }
+
+    /// Price a barrier option via the 1D PDE with barrier enforcement.
+    fn price_internal(
+        &self,
+        inst: &BarrierOption,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> std::result::Result<Money, PricingError> {
+        let raw = self.price_raw_internal(inst, market, as_of)?;
+        Money::from_model_value(raw, inst.currency).map_err(|error| {
             finstack_quant_valuations_core::pricer::PricingError::from_core(
                 error,
                 finstack_quant_valuations_core::pricer::PricingErrorContext::from_instrument(inst),
@@ -785,6 +795,17 @@ impl Pricer for BarrierOptionPdePricer {
         let pv = self.price_internal(barrier_opt, market, as_of)?;
 
         Ok(ValuationResult::stamped(barrier_opt.id(), as_of, pv))
+    }
+
+    fn price_raw_with_currency_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
+        let barrier_opt = expect_inst::<BarrierOption>(instrument, InstrumentType::BarrierOption)?;
+        let raw = self.price_raw_internal(barrier_opt, market, as_of)?;
+        Ok((raw, barrier_opt.currency))
     }
 }
 

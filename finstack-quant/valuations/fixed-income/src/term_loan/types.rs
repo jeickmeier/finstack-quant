@@ -158,8 +158,6 @@ pub struct TermLoan {
     pub yield_basis: finstack_quant_valuations_core::metrics::returns::YieldBasis,
 
     /// Business day convention
-    #[builder(default = BusinessDayConvention::ModifiedFollowing)]
-    #[serde(default = "finstack_quant_valuations_core::serde_defaults::bdc_modified_following")]
     pub business_day_convention: BusinessDayConvention,
 
     /// Optional calendar id for adjustments
@@ -1125,6 +1123,15 @@ impl finstack_quant_valuations_core::instruments::Instrument for TermLoan {
                 self.id
             ))),
         }
+    }
+
+    fn base_value_raw_with_currency(
+        &self,
+        curves: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> finstack_quant_core::Result<(f64, Currency)> {
+        let pv = self.base_value(curves, as_of)?;
+        Ok((pv.amount(), pv.currency()))
     }
 
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();

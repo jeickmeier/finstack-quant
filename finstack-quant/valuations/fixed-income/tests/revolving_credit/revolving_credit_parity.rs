@@ -277,6 +277,9 @@ mod tests {
             .fees(RevolvingCreditFees::flat(25.0, 10.0, 5.0).unwrap())
             .draw_repay_spec(spec)
             .discount_curve_id("USD-OIS".into())
+            .business_day_convention(
+                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+            )
             .recovery_rate(0.0)
     }
 
@@ -297,7 +300,12 @@ mod tests {
             DrawRepaySpec::Deterministic(vec![]),
             constant_utilization(0.5),
         ] {
-            let loan = facility("RC-FIXED", 5_000_000, spec).build().unwrap();
+            let loan = facility("RC-FIXED", 5_000_000, spec)
+                .business_day_convention(
+                    finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+                )
+                .build()
+                .unwrap();
             assert_usd(&loan, &market, 5_171_394.168_316_815);
         }
         // No credit curve and no spread process. Recovery has no effect

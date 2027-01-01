@@ -175,4 +175,15 @@ impl Pricer for BarrierOptionHestonMcPricer {
         attach_mc_diagnostics(&mut result, &estimate)?;
         Ok(result)
     }
+
+    fn price_raw_with_currency_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
+        let barrier = expect_inst::<BarrierOption>(instrument, InstrumentType::BarrierOption)?;
+        let estimate = self.price_internal(barrier, market, as_of)?;
+        Ok((estimate.mean.amount(), estimate.mean.currency()))
+    }
 }

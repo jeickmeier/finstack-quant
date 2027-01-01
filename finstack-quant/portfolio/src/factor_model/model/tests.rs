@@ -339,6 +339,9 @@ impl Instrument for CountedBond {
     fn key(&self) -> InstrumentType {
         self.0.key()
     }
+    fn default_model(&self) -> finstack_quant_valuations::pricer::ModelKey {
+        self.0.default_model()
+    }
     fn as_any(&self) -> &dyn Any {
         &self.0
     }
@@ -412,6 +415,9 @@ impl Instrument for NonFiniteRawBond {
     }
     fn key(&self) -> InstrumentType {
         self.0.key()
+    }
+    fn default_model(&self) -> finstack_quant_valuations::pricer::ModelKey {
+        self.0.default_model()
     }
     fn as_any(&self) -> &dyn Any {
         &self.0
@@ -2321,6 +2327,9 @@ impl Instrument for DepAndValueCountedBond {
     fn key(&self) -> InstrumentType {
         self.inner.key()
     }
+    fn default_model(&self) -> finstack_quant_valuations::pricer::ModelKey {
+        self.inner.default_model()
+    }
     fn as_any(&self) -> &dyn Any {
         &self.inner
     }
@@ -2354,6 +2363,14 @@ impl Instrument for DepAndValueCountedBond {
     ) -> finstack_quant_core::Result<f64> {
         self.val_calls.fetch_add(1, Ordering::SeqCst);
         self.inner.base_value_raw(market, as_of)
+    }
+    fn base_value_raw_with_currency(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<(f64, Currency)> {
+        self.val_calls.fetch_add(1, Ordering::SeqCst);
+        self.inner.base_value_raw_with_currency(market, as_of)
     }
     fn value_raw(&self, market: &MarketContext, as_of: Date) -> finstack_quant_core::Result<f64> {
         self.val_calls.fetch_add(1, Ordering::SeqCst);

@@ -335,6 +335,10 @@ impl Instrument for StructuredCredit {
         crate::STRUCTURED_CREDIT
     );
 
+    fn default_model(&self) -> finstack_quant_valuations_core::pricer::ModelKey {
+        finstack_quant_valuations_core::pricer::ModelKey::Discounting
+    }
+
     fn market_dependencies(
         &self,
     ) -> finstack_quant_core::Result<finstack_quant_valuations_core::instruments::MarketDependencies>
@@ -435,6 +439,15 @@ impl Instrument for StructuredCredit {
         let flows = self.get_settlements(context, as_of, as_of, false)?;
 
         finstack_quant_core::cashflow::npv(disc.as_ref(), as_of, &flows, false)
+    }
+
+    fn base_value_raw_with_currency(
+        &self,
+        context: &MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<(f64, finstack_quant_core::currency::Currency)> {
+        let pv = self.base_value(context, as_of)?;
+        Ok((pv.amount(), pv.currency()))
     }
 
     fn seed_metric_context(

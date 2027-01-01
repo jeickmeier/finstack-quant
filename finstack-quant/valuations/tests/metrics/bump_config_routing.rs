@@ -627,6 +627,7 @@ fn barrier_fixture() -> (FxBarrierOption, MarketContext, Date) {
         .fx_spot_id("EURUSD-SPOT".into())
         .vol_surface_id(CurveId::new("EURUSD-VOL"))
         .attributes(Attributes::new())
+        .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .build()
         .expect("fx barrier option");
     (option, market, as_of)

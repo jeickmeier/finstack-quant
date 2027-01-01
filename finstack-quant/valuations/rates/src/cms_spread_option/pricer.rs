@@ -506,23 +506,26 @@ impl Pricer for CmsSpreadOptionPricer {
         Ok(result)
     }
 
-    fn price_raw_dyn(
+    fn price_raw_with_currency_dyn(
         &self,
         instrument: &dyn Instrument,
         market: &MarketContext,
         as_of: Date,
-    ) -> std::result::Result<f64, PricingError> {
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
         let option = finstack_quant_valuations_core::pricer::expect_inst::<CmsSpreadOption>(
             instrument,
             InstrumentType::CmsSpreadOption,
         )?;
-        self.price_internal_raw(option, market, as_of).map_err(|e| {
-            PricingError::model_failure_with_context(
-                e.to_string(),
-                PricingErrorContext::from_instrument(instrument)
-                    .model(ModelKey::CmsSpreadLognormal),
-            )
-        })
+        let pv = self
+            .price_internal_raw(option, market, as_of)
+            .map_err(|e| {
+                PricingError::model_failure_with_context(
+                    e.to_string(),
+                    PricingErrorContext::from_instrument(instrument)
+                        .model(ModelKey::CmsSpreadLognormal),
+                )
+            })?;
+        Ok((pv, option.notional.currency()))
     }
 }
 

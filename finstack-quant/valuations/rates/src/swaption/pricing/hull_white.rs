@@ -75,18 +75,21 @@ impl Pricer for SwaptionHullWhitePricer {
         self.price_internal(swaption, market, as_of)
     }
 
-    fn price_raw_dyn(
+    fn price_raw_with_currency_dyn(
         &self,
         instrument: &dyn Instrument,
         market: &MarketContext,
         as_of: finstack_quant_core::dates::Date,
-    ) -> std::result::Result<f64, PricingError> {
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
         let swaption = finstack_quant_valuations_core::pricer::expect_inst::<Swaption>(
             instrument,
             InstrumentType::Swaption,
         )?;
 
-        self.price_internal_raw(swaption, market, as_of)
+        Ok((
+            self.price_internal_raw(swaption, market, as_of)?,
+            swaption.notional.currency(),
+        ))
     }
 }
 

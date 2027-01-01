@@ -913,6 +913,9 @@ impl Instrument for CountingEndpoints {
     fn key(&self) -> finstack_quant_valuations::pricer::InstrumentType {
         self.bond.key()
     }
+    fn default_model(&self) -> finstack_quant_valuations::pricer::ModelKey {
+        self.bond.default_model()
+    }
     fn as_any(&self) -> &dyn std::any::Any {
         self
     }
@@ -939,6 +942,18 @@ impl Instrument for CountingEndpoints {
         }
         self.all_prices.fetch_add(1, Ordering::Relaxed);
         self.bond.base_value(market, as_of)
+    }
+    fn base_value_raw_with_currency(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<(f64, finstack_quant_core::currency::Currency)> {
+        use std::sync::atomic::Ordering;
+        if as_of == self.origin {
+            self.initial_prices.fetch_add(1, Ordering::Relaxed);
+        }
+        self.all_prices.fetch_add(1, Ordering::Relaxed);
+        self.bond.base_value_raw_with_currency(market, as_of)
     }
     fn market_dependencies(
         &self,

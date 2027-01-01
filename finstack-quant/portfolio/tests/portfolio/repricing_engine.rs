@@ -95,6 +95,10 @@ impl Instrument for CountedDeposit {
         self.inner.key()
     }
 
+    fn default_model(&self) -> finstack_quant_valuations::pricer::ModelKey {
+        self.inner.default_model()
+    }
+
     fn as_any(&self) -> &dyn Any {
         self
     }

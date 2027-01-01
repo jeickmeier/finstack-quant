@@ -127,9 +127,7 @@ pub struct FxVarianceSwap {
     pub foreign_discount_curve_id: CurveId,
     /// FX volatility surface ID
     pub vol_surface_id: CurveId,
-    /// Day count convention for time calculations (defaults to ACT/365F).
-    #[serde(default = "finstack_quant_valuations_core::serde_defaults::day_count_act365f")]
-    #[builder(default = finstack_quant_core::dates::DayCount::Act365F)]
+    /// Day count convention for time calculations.
     pub day_count: DayCount,
     /// Instrument-owned pricing inputs.
     #[builder(default)]
@@ -580,6 +578,10 @@ impl Instrument for FxVarianceSwap {
         self.validate()
     }
 
+    fn default_model(&self) -> finstack_quant_valuations_core::pricer::ModelKey {
+        finstack_quant_valuations_core::pricer::ModelKey::Discounting
+    }
+
     fn expiry(&self) -> Option<Date> {
         Some(match self.payment {
             VariancePayment::Residual { due, .. } => due,
@@ -800,6 +802,17 @@ impl Instrument for FxVarianceSwap {
     )]
     fn base_value(&self, context: &MarketContext, as_of: Date) -> Result<Money> {
         pricer::compute_pv(self, context, as_of)
+    }
+
+    fn base_value_raw_with_currency(
+        &self,
+        context: &MarketContext,
+        as_of: Date,
+    ) -> Result<(f64, Currency)> {
+        Ok((
+            pricer::compute_pv_raw(self, context, as_of)?,
+            self.quote_currency,
+        ))
     }
 
     fn valuation_details(

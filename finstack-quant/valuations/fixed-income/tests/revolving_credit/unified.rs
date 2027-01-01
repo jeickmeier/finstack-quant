@@ -84,6 +84,9 @@ fn b3_forward_start_recovery_and_upfront_fee_condition_on_issue_date() {
             .discount_curve_id("USD-OIS".into())
             .credit_curve_id("ACME-HZD".into())
             .recovery_rate(0.4)
+            .business_day_convention(
+                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+            )
             .build()
             .expect("det facility")
     };
@@ -140,6 +143,9 @@ fn b3_forward_start_recovery_and_upfront_fee_condition_on_issue_date() {
         )))
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.4)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("stoch facility");
 
@@ -203,6 +209,7 @@ fn h24_constant_spread_has_zero_diffusion_and_expected_loss_handles_mc_credit() 
         )
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.4)
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing)
         .build()
         .expect("mc el facility");
 
@@ -296,6 +303,9 @@ fn commitment_date_event_is_rejected() {
         }]))
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.4)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build();
 
     assert!(
@@ -340,6 +350,7 @@ fn single_path_mc_is_rejected() {
         )
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.4)
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing)
         .build();
 
     let err = result.expect_err("mc_paths = 1 must be rejected at construction");
@@ -396,6 +407,7 @@ fn zero_util_vol_preserves_deterministic_reversion_and_spread_diffusion() {
         )
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.4)
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing)
         .build()
         .expect("facility");
 
@@ -535,6 +547,7 @@ fn parallel_mc_is_deterministic_across_runs() {
             )
             .discount_curve_id("USD-OIS".into())
             .recovery_rate(0.4)
+            .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing)
             .build()
             .expect("facility should build")
     };

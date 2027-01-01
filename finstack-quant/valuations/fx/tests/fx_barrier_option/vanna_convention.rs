@@ -63,6 +63,7 @@ fn vanna_is_reported_per_vol_point() -> finstack_quant_core::Result<()> {
         .fx_spot_id("EURUSD-SPOT".into())
         .vol_surface_id(CurveId::new("EURUSD-VOL"))
         .attributes(Attributes::new())
+        .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .build()
         .expect("FX barrier option should build");
 

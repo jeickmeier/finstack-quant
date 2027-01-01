@@ -166,8 +166,18 @@ pub(crate) fn compute_pv(
     market: &MarketContext,
     as_of: Date,
 ) -> finstack_quant_core::Result<Money> {
+    let raw = compute_pv_raw(quanto, market, as_of)?;
+    Money::from_model_value(raw, quanto.quote_currency)
+}
+
+/// Raw full-precision present value of a [`QuantoOption`].
+pub(crate) fn compute_pv_raw(
+    quanto: &QuantoOption,
+    market: &MarketContext,
+    as_of: Date,
+) -> finstack_quant_core::Result<f64> {
     if as_of > quanto.expiry {
-        return Ok(Money::from((0_i64, quanto.quote_currency)));
+        return Ok(0.0);
     }
 
     if as_of == quanto.expiry {
@@ -175,14 +185,19 @@ pub(crate) fn compute_pv(
             market.get_price(&quanto.spot_id)?,
             quanto.base_currency,
         )?;
-        return quanto_intrinsic(quanto, spot);
+        let scale = payoff_scale(quanto)?;
+        let intrinsic_unit = match quanto.option_type {
+            finstack_quant_models::types::OptionType::Call => (spot - quanto.strike).max(0.0),
+            finstack_quant_models::types::OptionType::Put => (quanto.strike - spot).max(0.0),
+        };
+        return Ok(intrinsic_unit * scale);
     }
 
     let (params, _, _) = collect_quanto_inputs(quanto, market, as_of)?;
     let price = quanto_option_price(&params)?;
 
     let scale = payoff_scale(quanto)?;
-    Money::from_model_value(price * scale, quanto.quote_currency)
+    Ok(price * scale)
 }
 
 #[cfg(test)]

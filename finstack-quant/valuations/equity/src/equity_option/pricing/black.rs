@@ -3,7 +3,7 @@
 use super::inputs::{
     DetailedEquityInputs, EquityOptionInputs, collect_detailed_inputs, collect_inputs,
     early_exercise_market_params, future_discrete_dividends, future_dividends,
-    resolve_lifecycle_value,
+    resolve_lifecycle_value, resolve_lifecycle_value_raw,
 };
 use crate::equity_option::types::EquityOption;
 use finstack_quant_core::Result;
@@ -57,7 +57,17 @@ pub(crate) fn compute_pv(
     curves: &MarketContext,
     as_of: Date,
 ) -> Result<Money> {
-    Ok(price_with_seed(inst, curves, as_of, false)?.0)
+    let raw = compute_pv_raw(inst, curves, as_of)?;
+    Money::from_model_value(raw, inst.currency)
+}
+
+/// Raw full-precision present value using Black–Scholes / binomial tree.
+pub(crate) fn compute_pv_raw(
+    inst: &EquityOption,
+    curves: &MarketContext,
+    as_of: Date,
+) -> Result<f64> {
+    Ok(price_raw_with_seed(inst, curves, as_of, false)?.0)
 }
 
 fn price_with_seed(
@@ -66,7 +76,17 @@ fn price_with_seed(
     as_of: Date,
     seed_european: bool,
 ) -> Result<(Money, Option<ValuationSeed>)> {
-    if let Some(value) = resolve_lifecycle_value(inst, curves, as_of)? {
+    let (raw, seed) = price_raw_with_seed(inst, curves, as_of, seed_european)?;
+    Ok((Money::from_model_value(raw, inst.currency)?, seed))
+}
+
+fn price_raw_with_seed(
+    inst: &EquityOption,
+    curves: &MarketContext,
+    as_of: Date,
+    seed_european: bool,
+) -> Result<(f64, Option<ValuationSeed>)> {
+    if let Some(value) = resolve_lifecycle_value_raw(inst, curves, as_of)? {
         return Ok((value, None));
     }
     let ccy = inst.currency;
@@ -95,7 +115,7 @@ fn price_with_seed(
                     "equity option unit price",
                 )?;
                 return Ok((
-                    Money::from_model_value(checked * inst.quantity, ccy)?,
+                    checked * inst.quantity,
                     Some(ValuationSeed::European(EuropeanValuation {
                         inputs,
                         unit_price: checked,
@@ -136,10 +156,7 @@ fn price_with_seed(
         unit_price,
         "equity option unit price",
     )?;
-    Ok((
-        Money::from_model_value(unit_price * inst.quantity, ccy)?,
-        seed,
-    ))
+    Ok((unit_price * inst.quantity, seed))
 }
 /// Cash greeks for an equity option (scaled by contract size; vega per 1% vol,
 /// rho per 1bp).
@@ -1107,6 +1124,40 @@ impl finstack_quant_valuations_core::pricer::Pricer for SimpleEquityOptionBlackS
         }
         Ok(result)
     }
+
+    fn price_raw_with_currency_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
+        let option = expect_inst::<EquityOption>(
+            instrument,
+            finstack_quant_valuations_core::pricer::InstrumentType::EquityOption,
+        )?;
+        if option.exercise_style != ExerciseStyle::European {
+            return Err(PricingError::model_failure_with_context(
+                format!(
+                    "black_scholes supports European EquityOption exercise only; got {:?} (use model 'tree')",
+                    option.exercise_style
+                ),
+                finstack_quant_valuations_core::pricer::PricingErrorContext::from_instrument(
+                    option,
+                )
+                .model(self.key().model),
+            ));
+        }
+        let raw = compute_pv_raw(option, market, as_of).map_err(|e| {
+            PricingError::model_failure_with_context(
+                e.to_string(),
+                finstack_quant_valuations_core::pricer::PricingErrorContext::from_instrument(
+                    option,
+                )
+                .model(self.key().model),
+            )
+        })?;
+        Ok((raw, option.currency))
+    }
 }
 
 /// Registry pricer for American and Bermudan equity options on a binomial tree.
@@ -1183,5 +1234,42 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionTreePricer {
             result = result.with_metric_seed(Arc::new(tree));
         }
         Ok(result)
+    }
+
+    fn price_raw_with_currency_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
+        let option = expect_inst::<EquityOption>(
+            instrument,
+            finstack_quant_valuations_core::pricer::InstrumentType::EquityOption,
+        )?;
+        if !matches!(
+            option.exercise_style,
+            ExerciseStyle::American | ExerciseStyle::Bermudan
+        ) {
+            return Err(PricingError::model_failure_with_context(
+                format!(
+                    "tree supports American and Bermudan EquityOption exercise only; got {:?} (use model 'black_scholes')",
+                    option.exercise_style
+                ),
+                finstack_quant_valuations_core::pricer::PricingErrorContext::from_instrument(
+                    option,
+                )
+                .model(self.key().model),
+            ));
+        }
+        let raw = compute_pv_raw(option, market, as_of).map_err(|e| {
+            PricingError::model_failure_with_context(
+                e.to_string(),
+                finstack_quant_valuations_core::pricer::PricingErrorContext::from_instrument(
+                    option,
+                )
+                .model(self.key().model),
+            )
+        })?;
+        Ok((raw, option.currency))
     }
 }

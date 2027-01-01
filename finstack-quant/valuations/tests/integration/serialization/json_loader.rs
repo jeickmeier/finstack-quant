@@ -676,7 +676,11 @@ fn test_cap_floor_defaults_when_optional_fields_omitted() {
         Some("cap_floor")
     );
     remove_spec_key(&mut json, "stub");
-    remove_spec_key(&mut json, "business_day_convention");
+
+    let mut missing_bdc = json.clone();
+    remove_spec_key(&mut missing_bdc, "business_day_convention");
+    serde_json::from_value::<InstrumentJson>(missing_bdc)
+        .expect_err("CapFloor must require explicit business_day_convention");
 
     let deserialized: InstrumentJson =
         serde_json::from_value(json.clone()).expect("CapFloor JSON deserialization should succeed");
@@ -698,9 +702,8 @@ fn test_cap_floor_defaults_when_optional_fields_omitted() {
 }
 
 #[test]
-fn test_repo_default_business_day_convention_when_omitted() {
-    use finstack_quant_core::dates::BusinessDayConvention;
-
+// schema-rejection-test
+fn test_repo_requires_explicit_business_day_convention() {
     let repo = Repo::term(
         "REPO-DEFAULTS",
         Money::from((10_000_000_i64, Currency::USD)),
@@ -715,37 +718,30 @@ fn test_repo_default_business_day_convention_when_omitted() {
         .expect("Repo JSON serialization should succeed");
     remove_spec_key(&mut json, "business_day_convention");
 
-    let deserialized: InstrumentJson =
-        serde_json::from_value(json).expect("Repo JSON deserialization should succeed");
-    match deserialized {
-        InstrumentJson::Repo(i) => {
-            assert_eq!(
-                i.business_day_convention,
-                BusinessDayConvention::ModifiedFollowing
-            );
-        }
-        _ => panic!("Expected Repo variant"),
-    }
+    serde_json::from_value::<InstrumentJson>(json)
+        .expect_err("Repo must require explicit business_day_convention");
 }
 
 #[test]
-fn test_inflation_linked_bond_defaults_when_optional_fields_omitted() {
+// schema-rejection-test
+fn test_inflation_linked_bond_requires_explicit_business_day_convention_and_defaults_stub() {
     use finstack_quant_core::dates::{BusinessDayConvention, StubKind};
 
     let bond = InflationLinkedBond::example().expect("example");
     let mut json = serde_json::to_value(InstrumentJson::InflationLinkedBond(bond))
         .expect("InflationLinkedBond JSON serialization should succeed");
-    remove_spec_key(&mut json, "business_day_convention");
     remove_spec_key(&mut json, "stub");
+
+    let mut missing_bdc = json.clone();
+    remove_spec_key(&mut missing_bdc, "business_day_convention");
+    serde_json::from_value::<InstrumentJson>(missing_bdc)
+        .expect_err("InflationLinkedBond must require explicit business_day_convention");
 
     let deserialized: InstrumentJson = serde_json::from_value(json)
         .expect("InflationLinkedBond JSON deserialization should succeed");
     match deserialized {
         InstrumentJson::InflationLinkedBond(i) => {
-            assert_eq!(
-                i.business_day_convention,
-                BusinessDayConvention::ModifiedFollowing
-            );
+            assert_eq!(i.business_day_convention, BusinessDayConvention::Unadjusted);
             assert_eq!(i.stub, StubKind::ShortFront);
         }
         _ => panic!("Expected InflationLinkedBond variant"),

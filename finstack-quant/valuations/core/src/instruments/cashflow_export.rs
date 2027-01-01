@@ -2000,6 +2000,9 @@ mod tests {
             fn key(&self) -> InstrumentType {
                 InstrumentType::Bond
             }
+            fn default_model(&self) -> ModelKey {
+                ModelKey::Discounting
+            }
             fn as_any(&self) -> &dyn std::any::Any {
                 self
             }
@@ -2058,7 +2061,9 @@ mod tests {
             priced.provenance = Some(ValuationProvenance {
                 model: ModelKey::Discounting,
                 requested_as_of: as_of,
+                effective_as_of_rule: Some("requested_as_of".to_string()),
                 market_dependencies: MarketDependencies::new(),
+                active_bindings: Vec::new(),
                 scenario_price_shock_decimal: Some(-1.0),
                 unshocked_value: Some(unshocked),
                 sensitivity_bumps: None,

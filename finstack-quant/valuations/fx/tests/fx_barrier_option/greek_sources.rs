@@ -80,6 +80,7 @@ fn option(implied_volatility: Option<f64>) -> FxBarrierOption {
         .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
         .vol_surface_id(CurveId::new("EURUSD-VOL"))
         .attributes(Attributes::new())
+        .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .build()
         .expect("FX barrier option should build");
     option

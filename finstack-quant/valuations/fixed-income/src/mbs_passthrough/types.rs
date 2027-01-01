@@ -579,6 +579,10 @@ impl finstack_quant_valuations_core::instruments::Instrument for AgencyMbsPassth
         crate::FIXED_INCOME
     );
 
+    fn default_model(&self) -> finstack_quant_valuations_core::pricer::ModelKey {
+        finstack_quant_valuations_core::pricer::ModelKey::Discounting
+    }
+
     fn market_dependencies(
         &self,
     ) -> finstack_quant_core::Result<finstack_quant_valuations_core::instruments::MarketDependencies>
@@ -656,6 +660,17 @@ impl finstack_quant_valuations_core::instruments::Instrument for AgencyMbsPassth
         as_of: finstack_quant_core::dates::Date,
     ) -> finstack_quant_core::Result<finstack_quant_core::money::Money> {
         crate::mbs_passthrough::pricer::price_mbs(self, market, as_of)
+    }
+
+    fn base_value_raw_with_currency(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> finstack_quant_core::Result<(f64, finstack_quant_core::currency::Currency)> {
+        Ok((
+            crate::mbs_passthrough::pricer::price_mbs_raw(self, market, as_of)?,
+            self.current_face.currency(),
+        ))
     }
 
     fn rate_risk_rebuild(

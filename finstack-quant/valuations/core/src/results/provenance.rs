@@ -47,6 +47,72 @@ pub struct SensitivityBumps {
     pub horizon_period: Option<String>,
 }
 
+/// Concrete market-data source namespace resolved for an active binding.
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum ActiveBindingNamespace {
+    /// Discount curve from `MarketContext::curves`.
+    DiscountCurve,
+    /// Forward/projection curve from `MarketContext::curves`.
+    ForwardCurve,
+    /// Credit/hazard curve from `MarketContext::curves`.
+    HazardCurve,
+    /// Inflation curve from `MarketContext::curves`.
+    InflationCurve,
+    /// Published inflation index from `MarketContext::inflation_indices`.
+    InflationIndex,
+    /// Forward price or volatility-index curve from `MarketContext::curves`.
+    PriceCurve,
+    /// Credit-index aggregate from `MarketContext::credit_indices`.
+    CreditIndex,
+    /// Implied volatility surface from `MarketContext::surfaces`.
+    VolSurface,
+    /// Swaption or option volatility cube from `MarketContext::vol_cubes`.
+    VolCube,
+    /// FX delta-space volatility surface from `MarketContext::fx_delta_vol_surfaces`.
+    FxDeltaVolSurface,
+    /// Market scalar (`MarketScalar`) from `MarketContext::prices`.
+    MarketScalar,
+    /// FX spot pair from `MarketContext::fx`.
+    FxPair,
+    /// Scalar time series from `MarketContext::series`.
+    TimeSeries,
+    /// Instrument-level override (for example scalar implied volatility) that
+    /// bypassed a market source.
+    InstrumentOverride,
+}
+
+/// Active market binding resolved during valuation, distinct from static
+/// [`MarketDependencies`] declarations.
+#[derive(
+    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(deny_unknown_fields)]
+pub struct ActiveMarketBinding {
+    /// Resolved source namespace / concrete artifact kind.
+    pub namespace: ActiveBindingNamespace,
+    /// Source identifier (curve ID, surface ID, scalar ID, series ID, or `BASE/QUOTE` FX pair).
+    pub id: String,
+    /// Financial role in which the valuation consumed this source
+    /// (`"discount"`, `"forward"`, `"credit"`, `"inflation"`, `"credit_index"`,
+    /// `"volatility"`, `"scalar"`, `"fx"`, or `"series"`).
+    pub role: String,
+    /// Optional basis or provenance qualifier (such as day count, scalar kind,
+    /// strike/spot coordinate, or override provenance).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub basis: Option<String>,
+}
+
 /// How a valuation result was produced.
 ///
 /// Stamped by [`crate::pricer::PricerRegistry::price_with_metrics`] on every
@@ -66,10 +132,19 @@ pub struct ValuationProvenance {
     /// the instrument moved it.
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub requested_as_of: Date,
+    /// Name of the effective-date rule applied by
+    /// [`crate::instruments::Instrument::resolve_pricing_as_of`]
+    /// (for example `"requested_as_of"` or `"instrument_valuation_date"`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effective_as_of_rule: Option<String>,
     /// Curves, surfaces, scalars, FX pairs and series the instrument declares
     /// it reads. Identifiers refer to the `MarketContext` the result was
     /// priced against.
     pub market_dependencies: MarketDependencies,
+    /// Active market bindings resolved from the valuation market snapshot and
+    /// instrument overrides, kept distinct from declared `market_dependencies`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub active_bindings: Vec<ActiveMarketBinding>,
     /// Scenario price shock already applied to `value`, as a decimal
     /// (`-0.10` = the model value was multiplied by 0.90). Absent when the
     /// value is the unadjusted model value.

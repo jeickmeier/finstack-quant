@@ -383,7 +383,7 @@ pub fn tranche_metrics(
     metrics: &[MetricId],
 ) -> Result<TrancheMetrics> {
     let lifecycle = ValidatedPricingLifecycle::new(deal)?;
-    let valuation_date = lifecycle.effective_as_of(market, as_of);
+    let valuation_date = lifecycle.effective_as_of(market, as_of)?;
     let tranche = deal.tranches.require(tranche_id)?;
     // Prices are per CURRENT face: the secondary market quotes a seasoned note
     // on its factor-adjusted balance. `Tranche.current_balance` is the
@@ -594,7 +594,7 @@ fn registry_metrics(
         None => to_maturity.clone(),
     };
     let tranche = deal.tranches.require(tranche_id)?;
-    let valuation_date = deal.resolve_pricing_as_of(market, as_of);
+    let valuation_date = deal.resolve_pricing_as_of(market, as_of)?;
     let pv = deal.value_tranche_cashflows(&flows, market, valuation_date)?;
     // An explicit note quote takes precedence over the originating deal's
     // price driver, just as it does for the named summary fields.

@@ -567,6 +567,22 @@ impl Pricer for BermudanSwaptionLmmPricer {
         apply_exercise_today(swaption, market, as_of, self.key().model, &mut result)?;
         Ok(result)
     }
+
+    fn price_raw_with_currency_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
+        let swaption = finstack_quant_valuations_core::pricer::expect_inst::<BermudanSwaption>(
+            instrument,
+            InstrumentType::BermudanSwaption,
+        )?;
+        // `price_bermudan_lmm` stores its estimate via `Money::from_model_value`
+        // (12-decimal precision, not minor-unit cent rounding).
+        let result = self.price_dyn(instrument, market, as_of)?;
+        Ok((result.value.amount(), swaption.notional.currency()))
+    }
 }
 
 #[cfg(test)]

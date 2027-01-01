@@ -19,6 +19,20 @@ use std::sync::Arc;
 
 use finstack_quant_core::{Result, dates::Date, market_data::context::MarketContext, money::Money};
 
+pub(crate) fn compute_pv_raw(
+    inst: &VarianceSwap,
+    curves: &MarketContext,
+    as_of: Date,
+) -> Result<f64> {
+    let Some((due, amount)) = resolve_claim(inst, curves, as_of, true)? else {
+        return Ok(0.0);
+    };
+    if due == as_of {
+        return Ok(amount.amount());
+    }
+    Ok(amount.amount() * payment_factor(inst, curves, as_of, due)?)
+}
+
 pub(crate) fn compute_pv(
     inst: &VarianceSwap,
     curves: &MarketContext,

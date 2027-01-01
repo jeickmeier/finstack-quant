@@ -337,36 +337,27 @@ impl BermudanSwaptionPricer {
             .map_err(PricingError::from)
     }
 
-    /// Price using Hull-White tree.
-    ///
-    /// If a prepared model is set on the config, it will be used
-    /// directly, skipping the calibration step.
-    fn price_tree(
+    fn price_tree_raw(
         &self,
         swaption: &BermudanSwaption,
         market: &MarketContext,
         as_of: finstack_quant_core::dates::Date,
-    ) -> std::result::Result<ValuationResult, PricingError> {
+    ) -> std::result::Result<(f64, bool), PricingError> {
         require_single_curve(
             "Bermudan tree",
             swaption.get_forward_curve_id(),
             swaption.get_discount_curve_id(),
         )?;
-        // Once the last exercise date has passed there is no remaining
-        // optionality: the instrument is settled rather than calibrating a
-        // tree with an empty exercise grid.
         let Some(LiveBermudan {
             time_to_maturity: ttm,
             exercise_times,
         }) = live_bermudan(swaption, as_of)?
         else {
-            return Ok(settled_result(swaption, as_of));
+            return Ok((0.0, false));
         };
 
-        // Prepared trees compare the complete serialized nodal curve on reuse.
         let disc = market.get_discount(swaption.get_discount_curve_id())?;
-        // Use a prepared model if available, otherwise prepare a request-local tree.
-        let (pv, used_cached_model) = if let Some(ref cached_tree) = self.config.prepared_model {
+        if let Some(ref cached_tree) = self.config.prepared_model {
             let cached_config = cached_tree.tree.config();
             let resolved = resolve_hw1f_params(
                 swaption.get_discount_curve_id().as_str(),
@@ -393,19 +384,13 @@ impl BermudanSwaptionPricer {
                     PricingErrorContext::from_instrument(swaption),
                 ));
             }
-            // Validate and reuse the prepared model.
             let valuator =
                 BermudanSwaptionTreeValuator::new(swaption, cached_tree, disc.as_ref(), as_of)?;
             let pv = valuator.price()?;
-            (pv, true)
+            Ok((pv, true))
         } else {
-            // Prepare a request-local tree (O(Steps × Time) per instrument).
             let hw_params = self.effective_hw_params(swaption, market)?;
-            // Thread exercise dates into the tree grid so Bermudan exercise
-            // decisions land exactly on grid points.
             let tree_steps = self.effective_tree_steps(swaption);
-            // Same-origin risk freezes the exact grid. A date roll rebuilds
-            // the event times from the contractual schedule on the new origin.
             let model = if let Some(template) = self
                 .risk_template
                 .as_ref()
@@ -440,9 +425,24 @@ impl BermudanSwaptionPricer {
                     },
                 )?;
             let pv = valuator.price()?;
-            (pv, false)
-        };
+            Ok((pv, false))
+        }
+    }
 
+    /// Price using Hull-White tree.
+    ///
+    /// If a prepared model is set on the config, it will be used
+    /// directly, skipping the calibration step.
+    fn price_tree(
+        &self,
+        swaption: &BermudanSwaption,
+        market: &MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> std::result::Result<ValuationResult, PricingError> {
+        let (pv, used_cached_model) = self.price_tree_raw(swaption, market, as_of)?;
+        if live_bermudan(swaption, as_of)?.is_none() {
+            return Ok(settled_result(swaption, as_of));
+        }
         let mut result = ValuationResult::stamped(
             swaption.id.as_str(),
             as_of,
@@ -753,6 +753,43 @@ impl Pricer for BermudanSwaptionPricer {
         apply_exercise_today(swaption, market, as_of, self.key().model, &mut result)?;
         Ok(result)
     }
+
+    fn price_raw_with_currency_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
+        let swaption = finstack_quant_valuations_core::pricer::expect_inst::<BermudanSwaption>(
+            instrument,
+            InstrumentType::BermudanSwaption,
+        )?;
+        let raw_continuation = match self.method {
+            BermudanPricingMethod::HullWhiteTree => self.price_tree_raw(swaption, market, as_of)?.0,
+            BermudanPricingMethod::Lsmc => {
+                // `price_lsmc` returns `MoneyEstimate::mean` stored via `Money::from_model_value`
+                // (12-decimal precision, not minor-unit cent rounding).
+                self.price_lsmc(swaption, market, as_of)?.value.amount()
+            }
+        };
+        let value = apply_exercise_today_raw(swaption, market, as_of, raw_continuation)?;
+        Ok((value, swaption.notional.currency()))
+    }
+}
+
+pub(crate) fn apply_exercise_today_raw(
+    swaption: &BermudanSwaption,
+    market: &MarketContext,
+    as_of: Date,
+    continuation: f64,
+) -> std::result::Result<f64, PricingError> {
+    let exercise_dates = swaption.exercise_schedule.effective_dates();
+    if !exercise_dates.contains(&as_of) {
+        return Ok(continuation);
+    }
+    let discount = require_discount_curve(market, swaption.get_discount_curve_id().as_str())?;
+    let exercise = exercise_today_value(swaption, discount.as_ref(), as_of)?;
+    Ok(continuation.max(exercise))
 }
 
 /// Raise an engine result to the value of exercising on `as_of` when that

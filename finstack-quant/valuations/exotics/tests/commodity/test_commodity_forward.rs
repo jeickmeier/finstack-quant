@@ -78,6 +78,7 @@ fn test_commodity_forward_pricing_with_quoted_forward() {
             finstack_quant_core::dates::BusinessDayConvention::Following,
         ))
         .attributes(Attributes::new())
+        .settlement(finstack_quant_valuations_core::instruments::SettlementType::Cash)
         .build()
         .expect("should build");
 
@@ -131,6 +132,7 @@ fn test_commodity_forward_pricing_expired() {
             finstack_quant_core::dates::BusinessDayConvention::Following,
         ))
         .attributes(Attributes::new())
+        .settlement(finstack_quant_valuations_core::instruments::SettlementType::Cash)
         .build()
         .expect("should build");
 
@@ -168,6 +170,7 @@ fn test_commodity_forward_forward_price_from_curve() {
             finstack_quant_core::dates::BusinessDayConvention::Following,
         ))
         .attributes(Attributes::new())
+        .settlement(finstack_quant_valuations_core::instruments::SettlementType::Cash)
         .build()
         .expect("should build");
 
@@ -212,6 +215,7 @@ fn test_commodity_forward_at_market_npv_zero() {
             finstack_quant_core::dates::BusinessDayConvention::Following,
         ))
         .attributes(Attributes::new())
+        .settlement(finstack_quant_valuations_core::instruments::SettlementType::Cash)
         .build()
         .expect("should build");
 
@@ -252,6 +256,7 @@ fn test_commodity_forward_long_short_symmetry() {
         .settlement_business_day_convention_opt(Some(
             finstack_quant_core::dates::BusinessDayConvention::Following,
         ))
+        .settlement(finstack_quant_valuations_core::instruments::SettlementType::Cash)
         .build()
         .expect("should build");
 
@@ -275,6 +280,7 @@ fn test_commodity_forward_long_short_symmetry() {
         .settlement_business_day_convention_opt(Some(
             finstack_quant_core::dates::BusinessDayConvention::Following,
         ))
+        .settlement(finstack_quant_valuations_core::instruments::SettlementType::Cash)
         .build()
         .expect("should build");
 
@@ -318,6 +324,7 @@ fn test_commodity_forward_round_trip_at_market() {
         .settlement_business_day_convention_opt(Some(
             finstack_quant_core::dates::BusinessDayConvention::Following,
         ))
+        .settlement(finstack_quant_valuations_core::instruments::SettlementType::Cash)
         .build()
         .expect("should build");
 
@@ -348,6 +355,7 @@ fn test_commodity_forward_round_trip_at_market() {
         .settlement_business_day_convention_opt(Some(
             finstack_quant_core::dates::BusinessDayConvention::Following,
         ))
+        .settlement(finstack_quant_valuations_core::instruments::SettlementType::Cash)
         .build()
         .expect("should build");
 
@@ -400,6 +408,7 @@ fn test_commodity_forward_analytical_parity() {
         .settlement_business_day_convention_opt(Some(
             finstack_quant_core::dates::BusinessDayConvention::Following,
         ))
+        .settlement(finstack_quant_valuations_core::instruments::SettlementType::Cash)
         .build()
         .expect("should build");
 
@@ -455,6 +464,7 @@ fn test_commodity_forward_delta_analytical() {
         .settlement_business_day_convention_opt(Some(
             finstack_quant_core::dates::BusinessDayConvention::Following,
         ))
+        .settlement(finstack_quant_valuations_core::instruments::SettlementType::Cash)
         .build()
         .expect("should build");
 

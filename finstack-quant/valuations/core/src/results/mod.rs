@@ -58,5 +58,7 @@ pub use details::{
     RevolvingCreditValuationDetails, ValuationDetails,
 };
 pub use field_units::MetricFieldUnit;
-pub use provenance::{SensitivityBumps, ValuationProvenance};
+pub use provenance::{
+    ActiveBindingNamespace, ActiveMarketBinding, SensitivityBumps, ValuationProvenance,
+};
 pub use valuation_result::{MetricFailure, ValuationResult};

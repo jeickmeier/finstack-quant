@@ -38,11 +38,22 @@ fn base_swaption_builder() -> CommoditySwaptionBuilder {
         .forward_curve_id(CurveId::new("NG-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .vol_surface_id(CurveId::new("NG-VOL"))
+        .day_count(DayCount::Act365F)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
 }
 
 #[test]
 fn validation_valid_swaption_builds_ok() {
-    assert!(base_swaption_builder().build().is_ok());
+    assert!(
+        base_swaption_builder()
+            .business_day_convention(
+                finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing
+            )
+            .build()
+            .is_ok()
+    );
 }
 
 #[test]
@@ -263,6 +274,10 @@ fn w02_forward_swap_rate_uses_period_average_not_payment_date() {
         .forward_curve_id(CurveId::new("NG-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .vol_surface_id(CurveId::new("NG-VOL"))
+        .day_count(DayCount::Act365F)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("swaption");
 
@@ -348,6 +363,10 @@ fn zero_vol_itm_swaption_matches_underlying_swap_pv_on_sloped_curve() {
         .forward_curve_id(CurveId::new("NG-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .vol_surface_id(CurveId::new("NG-VOL"))
+        .day_count(DayCount::Act365F)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("swaption");
 
@@ -373,6 +392,9 @@ fn zero_vol_itm_swaption_matches_underlying_swap_pv_on_sloped_curve() {
         .maturity(swap_end)
         .frequency(Tenor::new(1, TenorUnit::Months).expect("valid tenor fixture"))
         .discount_curve_id(CurveId::new("USD-OIS"))
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("swap");
     let swap_pv = swap.value(&market, as_of).expect("swap pricing").amount();
@@ -465,6 +487,9 @@ fn base_swaption(option_type: OptionType, fixed_price: f64) -> CommoditySwaption
         .discount_curve_id(CurveId::new("USD-OIS"))
         .vol_surface_id(CurveId::new("NG-VOL"))
         .day_count(DayCount::Act365F)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("should build")
 }

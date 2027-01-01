@@ -643,16 +643,16 @@ pub(super) fn is_mandatory_policy(policy: &ConversionPolicy) -> bool {
 ///
 /// Avoids redundant `prepare_for_pricing` when the caller already has the inputs
 /// (e.g., `calculate_convertible_greeks` for the base price).
-fn price_convertible_bond_with_inputs(
+fn price_convertible_bond_with_inputs_raw(
     bond: &ConvertibleBond,
     market_context: &MarketContext,
     inputs: &PricingInputs,
     as_of: Date,
     model: ConvertibleModel,
     exercise_today: bool,
-) -> Result<Money> {
+) -> Result<f64> {
     if let Some(value) = resolved_value(bond, market_context, as_of, model)? {
-        return Ok(value);
+        return Ok(value.amount());
     }
 
     if inputs.time_to_maturity <= 0.0 {
@@ -718,7 +718,7 @@ fn price_convertible_bond_with_inputs(
             0.0,
         );
 
-        return Money::from_model_value(payoff, bond.notional.currency());
+        return Ok(payoff);
     }
 
     let steps = tree_steps(bond)?;
@@ -745,6 +745,25 @@ fn price_convertible_bond_with_inputs(
         tree.quantity = Some(1.0);
         tree.basis = Some("total convertible value including coupons".into());
     });
+    Ok(pv_amount)
+}
+
+fn price_convertible_bond_with_inputs(
+    bond: &ConvertibleBond,
+    market_context: &MarketContext,
+    inputs: &PricingInputs,
+    as_of: Date,
+    model: ConvertibleModel,
+    exercise_today: bool,
+) -> Result<Money> {
+    let pv_amount = price_convertible_bond_with_inputs_raw(
+        bond,
+        market_context,
+        inputs,
+        as_of,
+        model,
+        exercise_today,
+    )?;
     Money::from_model_value(pv_amount, bond.notional.currency())
 }
 
@@ -787,6 +806,22 @@ pub(crate) fn price_convertible_bond_with_model(
     model: ConvertibleModel,
 ) -> Result<Money> {
     price_convertible_bond_held(bond, market, as_of, model, true)
+}
+
+/// Raw full-precision convertible bond present value on the selected credit lattice.
+pub(crate) fn price_convertible_bond_with_model_raw(
+    bond: &ConvertibleBond,
+    market: &MarketContext,
+    as_of: Date,
+    model: ConvertibleModel,
+) -> Result<f64> {
+    bond.validate_for_pricing()?;
+    tree_steps(bond)?;
+    if let Some(value) = resolved_value(bond, market, as_of, model)? {
+        return Ok(value.amount());
+    }
+    let inputs = prepare_for_pricing(bond, market, as_of)?;
+    price_convertible_bond_with_inputs_raw(bond, market, &inputs, as_of, model, true)
 }
 
 /// [`price_convertible_bond_with_model`] with the rights exercisable today live

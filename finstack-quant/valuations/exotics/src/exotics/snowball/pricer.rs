@@ -130,12 +130,12 @@ impl Payoff for SnowballPayoff {
 pub struct SnowballDiscountingPricer;
 
 impl SnowballDiscountingPricer {
-    fn price_internal(
+    fn price_raw_internal(
         &self,
         inst: &Snowball,
         market: &MarketContext,
         as_of: Date,
-    ) -> Result<Money> {
+    ) -> Result<f64> {
         inst.validate()?;
         if inst.variant != SnowballVariant::InverseFloater {
             return Err(finstack_quant_core::Error::Validation(
@@ -150,7 +150,7 @@ impl SnowballDiscountingPricer {
             finstack_quant_core::Error::Validation("Snowball requires payment dates".to_string())
         })?;
         if as_of >= final_coupon_date {
-            return Ok(Money::from((0_i64, inst.notional.currency())));
+            return Ok(0.0);
         }
         if as_of > first_coupon_date {
             return Err(finstack_quant_core::Error::Validation(format!(
@@ -196,6 +196,16 @@ impl SnowballDiscountingPricer {
             .as_ref()
             .df_between_dates(as_of, final_coupon_date)?;
         pv += inst.notional.amount() * redemption_df;
+        Ok(pv)
+    }
+
+    fn price_internal(
+        &self,
+        inst: &Snowball,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> Result<Money> {
+        let pv = self.price_raw_internal(inst, market, as_of)?;
         Money::from_model_value(pv, inst.notional.currency())
     }
 }
@@ -236,18 +246,18 @@ impl Pricer for SnowballDiscountingPricer {
         Ok(ValuationResult::stamped(snowball.id.as_str(), as_of, value))
     }
 
-    fn price_raw_dyn(
+    fn price_raw_with_currency_dyn(
         &self,
         instrument: &dyn Instrument,
         market: &MarketContext,
         as_of: Date,
-    ) -> std::result::Result<f64, PricingError> {
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
         let snowball = finstack_quant_valuations_core::pricer::expect_inst::<Snowball>(
             instrument,
             InstrumentType::Snowball,
         )?;
-        self.price_internal(snowball, market, as_of)
-            .map(|m| m.amount())
+        self.price_raw_internal(snowball, market, as_of)
+            .map(|pv| (pv, snowball.notional.currency()))
             .map_err(|e| {
                 PricingError::from_core(
                     e,

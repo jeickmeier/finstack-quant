@@ -349,6 +349,10 @@ impl finstack_quant_valuations_core::instruments::Instrument for FiIndexTotalRet
         self.validate()
     }
 
+    fn default_model(&self) -> finstack_quant_valuations_core::pricer::ModelKey {
+        finstack_quant_valuations_core::pricer::ModelKey::Discounting
+    }
+
     fn credit_spread_basis(&self, _id: &MetricId) -> ShockBasis {
         ShockBasis::IndexSpreadDuration
     }
@@ -400,6 +404,15 @@ impl finstack_quant_valuations_core::instruments::Instrument for FiIndexTotalRet
         };
 
         Ok(net_pv)
+    }
+
+    fn base_value_raw_with_currency(
+        &self,
+        curves: &MarketContext,
+        as_of: Date,
+    ) -> Result<(f64, finstack_quant_core::currency::Currency)> {
+        let pv = self.base_value(curves, as_of)?;
+        Ok((pv.amount(), pv.currency()))
     }
 
     fn as_marginable(&self) -> Option<&dyn finstack_quant_margin::Marginable> {

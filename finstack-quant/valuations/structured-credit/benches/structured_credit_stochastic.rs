@@ -109,7 +109,7 @@ fn validate_stochastic(
         result.unexpected_loss,
         result.expected_shortfall,
         result.expected_collateral_draws,
-        result.draw_option_cost,
+        result.draw_spread_attribution,
     ] {
         validate_money(&money);
     }
@@ -140,7 +140,7 @@ fn validate_stochastic(
         tranche.expected_loss,
         tranche.unexpected_loss,
         tranche.expected_shortfall,
-        tranche.draw_option_cost,
+        tranche.draw_spread_attribution,
     ] {
         validate_money(&money);
     }

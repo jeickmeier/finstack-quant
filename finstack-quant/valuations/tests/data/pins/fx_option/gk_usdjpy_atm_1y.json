@@ -34,7 +34,8 @@
         "option_type": "call",
         "quote_currency": "JPY",
         "strike": 145.0,
-        "vol_surface_id": "USDJPY-VOL"
+        "vol_surface_id": "USDJPY-VOL",
+        "day_count": "act_365f"
       },
       "type": "fx_option"
     },

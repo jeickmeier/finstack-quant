@@ -116,20 +116,22 @@ fn spot_time(inst: &FxOption, as_of: Date) -> Result<f64> {
 }
 
 pub(crate) fn compute_pv(inst: &FxOption, curves: &MarketContext, as_of: Date) -> Result<Money> {
+    let raw = compute_pv_raw(inst, curves, as_of)?;
+    Money::from_model_value(raw, inst.quote_currency)
+}
+
+pub(crate) fn compute_pv_raw(inst: &FxOption, curves: &MarketContext, as_of: Date) -> Result<f64> {
     match option_state(inst, as_of)? {
-        OptionState::Closed => return Ok(Money::from((0_i64, inst.quote_currency))),
+        OptionState::Closed => return Ok(0.0),
         OptionState::Exchange { date, base_amount } => {
             let inputs = exchange_inputs(inst, curves, as_of, date)?;
-            let amount =
-                base_amount * (inputs.spot * inputs.df_foreign - inst.strike * inputs.df_domestic);
-            return Money::from_model_value(amount, inst.quote_currency);
+            return Ok(
+                base_amount * (inputs.spot * inputs.df_foreign - inst.strike * inputs.df_domestic)
+            );
         }
         OptionState::CashDue => {
             let (spot, ..) = expiry_spot(inst, curves, as_of)?;
-            return Money::from_model_value(
-                inst.option_type.intrinsic(spot, inst.strike) * inst.notional.amount(),
-                inst.quote_currency,
-            );
+            return Ok(inst.option_type.intrinsic(spot, inst.strike) * inst.notional.amount());
         }
         OptionState::Live => {}
     }
@@ -149,10 +151,7 @@ pub(crate) fn compute_pv(inst: &FxOption, curves: &MarketContext, as_of: Date) -
         let intrinsic = inst
             .option_type
             .intrinsic(spot * df_foreign / df_domestic, inst.strike);
-        return Money::from_model_value(
-            intrinsic * df_domestic * signed_notional,
-            inst.quote_currency,
-        );
+        return Ok(intrinsic * df_domestic * signed_notional);
     }
 
     if inst.strike == 0.0 {
@@ -160,7 +159,7 @@ pub(crate) fn compute_pv(inst: &FxOption, curves: &MarketContext, as_of: Date) -
             OptionType::Call => spot * (-r_f * t).exp(),
             OptionType::Put => 0.0,
         };
-        return Money::from_model_value(unit_price * signed_notional, inst.quote_currency);
+        return Ok(unit_price * signed_notional);
     }
 
     let price = bs_price(&OptionMarketParams {
@@ -172,7 +171,7 @@ pub(crate) fn compute_pv(inst: &FxOption, curves: &MarketContext, as_of: Date) -
         time_to_expiry: t,
         option_type: inst.option_type,
     })?;
-    Money::from_model_value(price * signed_notional, inst.quote_currency)
+    Ok(price * signed_notional)
 }
 
 pub(crate) fn input_request<'a>(
@@ -974,6 +973,7 @@ mod delegation_tests {
                 InstrumentPricingOverrides::default().with_implied_volatility(0.05),
             )
             .attributes(Attributes::new())
+            .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .build()
             .expect("deep OTM option");
 

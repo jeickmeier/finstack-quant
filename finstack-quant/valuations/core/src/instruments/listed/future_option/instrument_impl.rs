@@ -138,6 +138,10 @@ macro_rules! impl_future_option_instrument {
 
             $crate::impl_instrument_base!($key, $family);
 
+            fn default_model(&self) -> $crate::pricer::ModelKey {
+                $crate::pricer::ModelKey::Discounting
+            }
+
             fn validate_invariants(&self) -> finstack_quant_core::Result<()> {
                 self.validate()
             }

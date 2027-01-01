@@ -95,16 +95,16 @@ impl Pricer for StructuredCreditDiscountingPricer {
         Ok(result.with_metric_seed(Arc::new(seed)))
     }
 
-    fn price_raw_dyn(
+    fn price_raw_with_currency_dyn(
         &self,
         instrument: &dyn Instrument,
         market: &MarketContext,
         as_of: finstack_quant_core::dates::Date,
-    ) -> std::result::Result<f64, PricingError> {
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
         let structured_credit =
             expect_inst::<StructuredCredit>(instrument, InstrumentType::StructuredCredit)?;
         structured_credit
-            .base_value_raw(market, as_of)
+            .base_value_raw_with_currency(market, as_of)
             .map_err(|e| {
                 PricingError::from_core(
                     e,
@@ -150,6 +150,25 @@ impl Pricer for StructuredCreditTrancheDiscountingPricer {
             )
         })?;
         Ok(ValuationResult::stamped(note.id(), as_of, value).with_metric_seed(Arc::new(seed)))
+    }
+
+    fn price_raw_with_currency_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
+        let note = expect_inst::<StructuredCreditTranche>(
+            instrument,
+            InstrumentType::StructuredCreditTranche,
+        )?;
+        note.base_value_raw_with_currency(market, as_of)
+            .map_err(|error| {
+                PricingError::from_core(
+                    error,
+                    PricingErrorContext::from_instrument(note).model(ModelKey::Discounting),
+                )
+            })
     }
 }
 
@@ -208,12 +227,12 @@ impl Pricer for StructuredCreditStochasticPricer {
         )
     }
 
-    fn price_raw_dyn(
+    fn price_raw_with_currency_dyn(
         &self,
         instrument: &dyn Instrument,
         market: &MarketContext,
         as_of: finstack_quant_core::dates::Date,
-    ) -> std::result::Result<f64, PricingError> {
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
         let structured_credit =
             expect_inst::<StructuredCredit>(instrument, InstrumentType::StructuredCredit)?;
         let to_pricing_error = |e: finstack_quant_core::Error| {
@@ -226,7 +245,7 @@ impl Pricer for StructuredCreditStochasticPricer {
         let stochastic = structured_credit
             .price_stochastic_base(market, as_of)
             .map_err(to_pricing_error)?;
-        Ok(stochastic.npv.amount())
+        Ok((stochastic.npv.amount(), stochastic.npv.currency()))
     }
 }
 

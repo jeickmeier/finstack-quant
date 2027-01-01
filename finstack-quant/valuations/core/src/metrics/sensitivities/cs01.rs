@@ -1548,6 +1548,10 @@ mod tests {
                 InstrumentType::Cds
             }
 
+            fn default_model(&self) -> crate::pricer::ModelKey {
+                crate::pricer::ModelKey::Discounting
+            }
+
             fn as_any(&self) -> &dyn std::any::Any {
                 self
             }
@@ -1710,6 +1714,10 @@ mod tests {
             fn key(&self) -> InstrumentType {
                 InstrumentType::Cds
             }
+
+            fn default_model(&self) -> crate::pricer::ModelKey {
+                crate::pricer::ModelKey::Discounting
+            }
             fn as_any(&self) -> &dyn std::any::Any {
                 self
             }
@@ -1739,15 +1747,15 @@ mod tests {
                     Currency::USD,
                 )
             }
-            fn base_value_raw(
+            fn base_value_raw_with_currency(
                 &self,
                 market: &MarketContext,
                 _: Date,
-            ) -> finstack_quant_core::Result<f64> {
+            ) -> finstack_quant_core::Result<(f64, Currency)> {
                 // Exact linear sensitivity: -2.0 per bp on CR-A, -5.0 per bp on CR-B.
                 let a = market.get_hazard("CR-A")?.hazard_rate(1.0)?;
                 let b = market.get_hazard("CR-B")?.hazard_rate(1.0)?;
-                Ok(-20_000.0 * a - 50_000.0 * b)
+                Ok((-20_000.0 * a - 50_000.0 * b, Currency::USD))
             }
             fn clone_box(&self) -> Box<dyn Instrument> {
                 Box::new(self.clone())
@@ -1792,6 +1800,10 @@ mod tests {
                 .insert(cr_a)?
                 .insert(cr_b)?,
         );
+        let mut reg = crate::pricer::PricerRegistry::new();
+        reg.replace(crate::instruments::pricing::GenericInstrumentPricer::<
+            TwoCreditStub,
+        >::discounting(InstrumentType::Cds));
         let mut ctx = MetricContext::new(
             Arc::new(TwoCreditStub::default()),
             market,
@@ -1799,6 +1811,10 @@ mod tests {
             Money::new(0.0, Currency::USD)?,
             MetricContext::default_config(),
         );
+        ctx.set_pricer_dispatch(crate::pricer::PricingDispatch::registered(
+            crate::pricer::ModelKey::Discounting,
+            Arc::new(reg),
+        ));
         ctx.set_recalibration_provider(Some(Arc::new(LinearSpreadProvider)));
 
         let total = super::GenericParallelCs01.calculate(&mut ctx)?;

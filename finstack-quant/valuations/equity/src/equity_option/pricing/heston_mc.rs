@@ -148,6 +148,17 @@ impl Pricer for EquityOptionHestonMcPricer {
         attach_mc_diagnostics(&mut result, &estimate)?;
         Ok(result)
     }
+
+    fn price_raw_with_currency_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
+        let equity_option = expect_inst::<EquityOption>(instrument, InstrumentType::EquityOption)?;
+        let estimate = self.price_internal(equity_option, market, as_of)?;
+        Ok((estimate.mean.amount(), estimate.mean.currency()))
+    }
 }
 
 #[cfg(test)]

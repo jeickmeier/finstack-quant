@@ -418,6 +418,10 @@ impl finstack_quant_valuations_core::instruments::Instrument for EquityFuture {
         crate::EQUITY
     );
 
+    fn default_model(&self) -> finstack_quant_valuations_core::pricer::ModelKey {
+        finstack_quant_valuations_core::pricer::ModelKey::Discounting
+    }
+
     fn validate_invariants(&self) -> finstack_quant_core::Result<()> {
         self.validate()
     }
@@ -458,6 +462,14 @@ impl finstack_quant_valuations_core::instruments::Instrument for EquityFuture {
         as_of: Date,
     ) -> finstack_quant_core::Result<Money> {
         Money::from_model_value(self.npv_raw(market, as_of)?, self.terms.currency)
+    }
+
+    fn base_value_raw_with_currency(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<(f64, finstack_quant_core::currency::Currency)> {
+        Ok((self.npv_raw(market, as_of)?, self.terms.currency))
     }
 
     fn expiry(&self) -> Option<Date> {

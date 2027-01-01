@@ -359,6 +359,17 @@ impl Pricer for RangeAccrualMcPricer {
 
         Ok(ValuationResult::stamped(range_accrual.id(), as_of, pv))
     }
+
+    fn price_raw_with_currency_dyn(
+        &self,
+        instrument: &dyn finstack_quant_valuations_core::instruments::Instrument,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
+        let range_accrual = expect_inst::<RangeAccrual>(instrument, InstrumentType::RangeAccrual)?;
+        let pv = self.price_internal(range_accrual, market, as_of)?;
+        Ok((pv.amount(), pv.currency()))
+    }
 }
 
 /// Range accrual static replication pricer.
@@ -388,6 +399,17 @@ impl Pricer for RangeAccrualStaticReplicationPricer {
 
         Ok(ValuationResult::stamped(range_accrual.id(), as_of, pv))
     }
+
+    fn price_raw_with_currency_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
+        let range_accrual = expect_inst::<RangeAccrual>(instrument, InstrumentType::RangeAccrual)?;
+        let raw = compute_pv_raw(range_accrual, market, as_of)?;
+        Ok((raw, range_accrual.terms.notional.currency()))
+    }
 }
 
 /// Present value using Static Replication (Analytic).
@@ -404,6 +426,16 @@ pub(crate) fn compute_pv(
     market: &MarketContext,
     as_of: Date,
 ) -> Result<Money> {
+    let raw = compute_pv_raw(inst, market, as_of)?;
+    Money::from_model_value(raw, inst.terms.notional.currency())
+}
+
+/// Raw full-precision present value using Static Replication (Analytic).
+pub(crate) fn compute_pv_raw(
+    inst: &RangeAccrual,
+    market: &MarketContext,
+    as_of: Date,
+) -> Result<f64> {
     use finstack_quant_models::{closed_form::black76_price, types::OptionType};
 
     inst.validate()?;
@@ -416,7 +448,7 @@ pub(crate) fn compute_pv(
 
     let final_date = inst.last_payment_date(market, as_of)?.unwrap_or(as_of);
     if !PaymentDisposition::payable(inst.payment_status, final_date, as_of)? {
-        return Ok(Money::from((0_i64, inst.terms.notional.currency())));
+        return Ok(0.0);
     }
     inst.terms
         .validate_historical_observations("RangeAccrual", &inst.id, as_of)?;
@@ -429,7 +461,7 @@ pub(crate) fn compute_pv(
         .filter(|&date| date > as_of)
         .collect();
     if future_dates.is_empty() {
-        return compute_known_value(inst, market, as_of, final_date);
+        return compute_known_value(inst, market, as_of, final_date).map(|m| m.amount());
     }
 
     let initial_spot = asset_spot(inst, market)?;
@@ -580,7 +612,7 @@ pub(crate) fn compute_pv(
     // Total observations across full life of instrument
     let total_obs_count = total_past_obs + future_obs_count;
     if total_obs_count == 0 {
-        return Ok(Money::from((0_i64, inst.terms.notional.currency())));
+        return Ok(0.0);
     }
 
     // Expected total days in range = known past + expected future
@@ -594,9 +626,7 @@ pub(crate) fn compute_pv(
         * inst.terms.coupon_rate
         * inst.terms.accrual_year_fraction()?
         * expected_fraction;
-    let pv = fv * discount_factor;
-
-    Money::from_model_value(pv, inst.terms.notional.currency())
+    Ok(fv * discount_factor)
 }
 
 #[cfg(test)]

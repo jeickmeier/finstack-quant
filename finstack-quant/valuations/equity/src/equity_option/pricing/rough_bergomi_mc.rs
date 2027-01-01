@@ -181,35 +181,18 @@ fn build_xi0_from_surface(
     ForwardVarianceCurve::from_intervals(&intervals)
 }
 
-impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughBergomiMcPricer {
-    fn key(&self) -> finstack_quant_valuations_core::pricer::PricerKey {
-        finstack_quant_valuations_core::pricer::PricerKey::new(
-            finstack_quant_valuations_core::pricer::InstrumentType::EquityOption,
-            finstack_quant_valuations_core::pricer::ModelKey::MonteCarloRoughBergomi,
-        )
-    }
+type RoughBergomiMcDetails = (
+    u64,
+    Vec<f64>,
+    finstack_quant_models::monte_carlo::results::MoneyEstimate,
+);
 
-    #[tracing::instrument(
-        name = "equity_option.rough_bergomi_mc.price_dyn",
-        level = "debug",
-        skip(self, instrument, market),
-        fields(
-            inst_id = %instrument.id(),
-            as_of = %as_of,
-        ),
-        err,
-    )]
-    fn price_dyn(
-        &self,
-        instrument: &dyn finstack_quant_valuations_core::instruments::Instrument,
+impl EquityOptionRoughBergomiMcPricer {
+    fn price_raw_internal(
+        equity_option: &EquityOption,
         market: &MarketContext,
         as_of: Date,
-    ) -> std::result::Result<finstack_quant_valuations_core::results::ValuationResult, PricingError>
-    {
-        let equity_option = expect_inst::<EquityOption>(
-            instrument,
-            finstack_quant_valuations_core::pricer::InstrumentType::EquityOption,
-        )?;
+    ) -> std::result::Result<(f64, Option<RoughBergomiMcDetails>), PricingError> {
         let (spot, r, q, t, payment_date, payment_df) = match stochastic_vol_inputs(
             equity_option,
             market,
@@ -217,15 +200,7 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughBergomi
             finstack_quant_valuations_core::pricer::ModelKey::MonteCarloRoughBergomi,
             "rough Bergomi Monte Carlo",
         )? {
-            ModelInputs::Settled(pv) => {
-                return Ok(
-                    finstack_quant_valuations_core::results::ValuationResult::stamped(
-                        equity_option.id(),
-                        as_of,
-                        pv,
-                    ),
-                );
-            }
+            ModelInputs::Settled(pv) => return Ok((pv.amount(), None)),
             ModelInputs::Live(inputs) => (
                 inputs.spot,
                 inputs.r,
@@ -377,7 +352,8 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughBergomi
                 err_ctx,
             ));
         }
-        let pv = Money::from_model_value(unit * quantity, ccy).map_err(map_error)?;
+        let raw_pv = unit * quantity;
+        let pv = Money::from_model_value(raw_pv, ccy).map_err(map_error)?;
         let bounds = if let Some((lo, hi)) = estimate.ci_95 {
             let a = scaled_sum(&[lo.amount(), shift]).map_err(map_error)? * quantity;
             let b = scaled_sum(&[hi.amount(), shift]).map_err(map_error)? * quantity;
@@ -396,6 +372,56 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughBergomi
             ..estimate
         };
         position.validate().map_err(map_error)?;
+        Ok((raw_pv, Some((seed_val, actual_times, position))))
+    }
+}
+
+impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughBergomiMcPricer {
+    fn key(&self) -> finstack_quant_valuations_core::pricer::PricerKey {
+        finstack_quant_valuations_core::pricer::PricerKey::new(
+            finstack_quant_valuations_core::pricer::InstrumentType::EquityOption,
+            finstack_quant_valuations_core::pricer::ModelKey::MonteCarloRoughBergomi,
+        )
+    }
+
+    #[tracing::instrument(
+        name = "equity_option.rough_bergomi_mc.price_dyn",
+        level = "debug",
+        skip(self, instrument, market),
+        fields(
+            inst_id = %instrument.id(),
+            as_of = %as_of,
+        ),
+        err,
+    )]
+    fn price_dyn(
+        &self,
+        instrument: &dyn finstack_quant_valuations_core::instruments::Instrument,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> std::result::Result<finstack_quant_valuations_core::results::ValuationResult, PricingError>
+    {
+        let equity_option = expect_inst::<EquityOption>(
+            instrument,
+            finstack_quant_valuations_core::pricer::InstrumentType::EquityOption,
+        )?;
+        let (raw_pv, details) = Self::price_raw_internal(equity_option, market, as_of)?;
+        let Some((seed_val, actual_times, position)) = details else {
+            let err_ctx =
+                finstack_quant_valuations_core::pricer::PricingErrorContext::from_instrument(
+                    equity_option,
+                )
+                .model(finstack_quant_valuations_core::pricer::ModelKey::MonteCarloRoughBergomi);
+            let pv = Money::from_model_value(raw_pv, equity_option.currency)
+                .map_err(|e| PricingError::from_core(e, err_ctx))?;
+            return Ok(
+                finstack_quant_valuations_core::results::ValuationResult::stamped(
+                    equity_option.id(),
+                    as_of,
+                    pv,
+                ),
+            );
+        };
         super::rough_mc::finish(
             equity_option,
             as_of,
@@ -404,6 +430,20 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughBergomi
             actual_times,
             position,
         )
+    }
+
+    fn price_raw_with_currency_dyn(
+        &self,
+        instrument: &dyn finstack_quant_valuations_core::instruments::Instrument,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
+        let equity_option = expect_inst::<EquityOption>(
+            instrument,
+            finstack_quant_valuations_core::pricer::InstrumentType::EquityOption,
+        )?;
+        let (raw_pv, _) = Self::price_raw_internal(equity_option, market, as_of)?;
+        Ok((raw_pv, equity_option.currency))
     }
 }
 

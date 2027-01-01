@@ -176,6 +176,10 @@ impl finstack_quant_valuations_core::instruments::Instrument for Deposit {
         crate::RATES
     );
 
+    fn default_model(&self) -> finstack_quant_valuations_core::pricer::ModelKey {
+        finstack_quant_valuations_core::pricer::ModelKey::Discounting
+    }
+
     fn validate_invariants(&self) -> finstack_quant_core::Result<()> {
         self.validate()
     }

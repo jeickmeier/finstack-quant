@@ -219,6 +219,10 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxFuture {
         self.validate()
     }
 
+    fn default_model(&self) -> finstack_quant_valuations_core::pricer::ModelKey {
+        finstack_quant_valuations_core::pricer::ModelKey::Discounting
+    }
+
     fn market_dependencies(
         &self,
     ) -> finstack_quant_core::Result<finstack_quant_valuations_core::instruments::MarketDependencies>
@@ -248,6 +252,14 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxFuture {
         as_of: Date,
     ) -> finstack_quant_core::Result<Money> {
         Money::from_model_value(self.npv_raw(market, as_of)?, self.quote_currency())
+    }
+
+    fn base_value_raw_with_currency(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<(f64, Currency)> {
+        Ok((self.npv_raw(market, as_of)?, self.quote_currency()))
     }
 
     fn expiry(&self) -> Option<Date> {

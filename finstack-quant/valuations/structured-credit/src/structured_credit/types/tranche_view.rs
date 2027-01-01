@@ -128,7 +128,7 @@ impl StructuredCreditTranche {
         let value = self.deal.value_tranche_cashflows_raw(
             &flows,
             market,
-            self.deal.resolve_pricing_as_of(market, as_of),
+            self.deal.resolve_pricing_as_of(market, as_of)?,
         )?;
         Ok((value, TrancheMetricSeed(flows)))
     }
@@ -236,6 +236,10 @@ impl Instrument for StructuredCreditTranche {
         self.deal.market_dependencies()
     }
 
+    fn default_model(&self) -> finstack_quant_valuations_core::pricer::ModelKey {
+        finstack_quant_valuations_core::pricer::ModelKey::Discounting
+    }
+
     fn validate_invariants(&self) -> finstack_quant_core::Result<()> {
         if self.id.as_str().trim().is_empty() {
             return Err(Error::Validation(
@@ -254,6 +258,15 @@ impl Instrument for StructuredCreditTranche {
         as_of: Date,
     ) -> finstack_quant_core::Result<Money> {
         self.pricing_inputs(market, as_of).map(|(value, _)| value)
+    }
+
+    fn base_value_raw_with_currency(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<(f64, finstack_quant_core::currency::Currency)> {
+        let value = self.base_value(market, as_of)?;
+        Ok((value.amount(), value.currency()))
     }
 
     fn seed_metric_context(

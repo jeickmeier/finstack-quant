@@ -78,7 +78,12 @@ fn stochastic_revolver(
     if credit {
         builder = builder.credit_curve_id(HAZARD_ID.into());
     }
-    builder.build().expect("stochastic revolver")
+    builder
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
+        .build()
+        .expect("stochastic revolver")
 }
 
 /// Fixed, floating and callable bonds, a deterministic revolver and a
@@ -346,10 +351,10 @@ fn spread_sensitivity_raises_draws_and_losses_on_stress_paths() {
     // paths where the fair spread has widened cost the deal more (the cost is
     // negative when spreads widen, so "more" means more negative).
     assert!(
-        linked.draw_option_cost.amount() < unlinked.draw_option_cost.amount(),
-        "draw option cost: linked {} vs unlinked {}",
-        linked.draw_option_cost.amount(),
-        unlinked.draw_option_cost.amount()
+        linked.draw_spread_attribution.amount() < unlinked.draw_spread_attribution.amount(),
+        "draw spread attribution: linked {} vs unlinked {}",
+        linked.draw_spread_attribution.amount(),
+        unlinked.draw_spread_attribution.amount()
     );
     assert!(
         tranche_npv(&linked, "A") < tranche_npv(&unlinked, "A"),

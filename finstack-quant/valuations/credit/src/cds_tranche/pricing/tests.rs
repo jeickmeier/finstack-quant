@@ -719,6 +719,17 @@ fn direct_dv01_does_not_bypass_custom_model_dispatch() {
                 })?;
             Ok(ValuationResult::stamped(tranche.id(), as_of, pv))
         }
+
+        fn price_raw_with_currency_dyn(
+            &self,
+            instrument: &dyn Instrument,
+            market: &MarketContext,
+            as_of: Date,
+        ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError>
+        {
+            let res = self.price_dyn(instrument, market, as_of)?;
+            Ok((res.value.amount(), res.value.currency()))
+        }
     }
 
     let tranche = sample_tranche();

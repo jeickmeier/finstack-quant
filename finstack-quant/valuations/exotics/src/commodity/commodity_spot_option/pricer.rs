@@ -94,4 +94,22 @@ impl Pricer for CommoditySpotOptionMcPricer {
             None => result,
         })
     }
+
+    fn price_raw_with_currency_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
+        let option =
+            expect_inst::<CommoditySpotOption>(instrument, InstrumentType::CommoditySpotOption)?;
+        let mut mc_params = self.mc_params.clone();
+        if let Some(n) = option.instrument_pricing_overrides.model_config.mc_paths
+            && n > 0
+        {
+            mc_params.num_paths = n;
+        }
+        let (pv, _) = option.price_mc(&mc_params, market, as_of)?;
+        Ok((pv.amount(), pv.currency()))
+    }
 }

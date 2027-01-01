@@ -57,7 +57,8 @@ mod cashflow_accrual_owner;
 use crate::bond::pricing::tree::config::resolve_rates_credit_config;
 use crate::oas_solve::{check_held_today, largest_oas_bp, solve_oas_bp};
 use crate::rates_credit::{
-    CreditFactor, build_rates_credit_targets, recovery_pv, report_spread_factor,
+    CreditFactor, build_rates_credit_targets, build_subdaily_rates_credit_targets,
+    daily_grid_layout_with_substeps, recovery_pv, report_spread_factor,
 };
 use crate::term_loan::TermLoan;
 use finstack_quant_cashflows::builder::RateSpec;
@@ -863,19 +864,35 @@ impl TermLoanTreePricer {
         }
 
         let disc = market.get_discount(&loan.discount_curve_id)?;
-        let time_to_maturity =
-            DayCount::Act365F.year_fraction(origin, loan.maturity, DayCountContext::default())?;
-        if time_to_maturity <= 0.0 {
-            return Ok(None);
-        }
-
-        let steps = Self::tree_steps(loan)?;
-        let rate_volatility = Self::rate_volatility(loan);
         let hazard_curve = loan
             .credit_curve_id
             .as_ref()
             .map(|id| market.get_hazard(id.as_str()))
             .transpose()?;
+
+        let explicit_substeps = loan
+            .instrument_pricing_overrides
+            .model_config
+            .substeps_per_day;
+        let (steps, time_to_maturity) = match (hazard_curve.is_some(), explicit_substeps) {
+            (true, Some(substeps_per_day)) => {
+                let layout =
+                    daily_grid_layout_with_substeps(origin, loan.maturity, substeps_per_day)?;
+                (layout.steps, layout.horizon)
+            }
+            _ => {
+                let ttm = DayCount::Act365F.year_fraction(
+                    origin,
+                    loan.maturity,
+                    DayCountContext::default(),
+                )?;
+                if ttm <= 0.0 {
+                    return Ok(None);
+                }
+                (Self::tree_steps(loan)?, ttm)
+            }
+        };
+        let rate_volatility = Self::rate_volatility(loan);
 
         let effective_rate_volatility = if hazard_curve.is_some() {
             resolve_rates_credit_config(&loan.instrument_pricing_overrides, steps)?.rate_vol
@@ -939,14 +956,23 @@ impl TermLoanTreePricer {
         if let Some(hc) = hazard_curve.as_ref() {
             let mut tree_cfg =
                 resolve_rates_credit_config(&loan.instrument_pricing_overrides, steps)?;
-            let mut targets = build_rates_credit_targets(
-                disc.as_ref(),
-                hc.as_ref(),
-                origin,
-                loan.maturity,
-                time_to_maturity,
-                steps,
-            )?;
+            let mut targets = match explicit_substeps {
+                Some(substeps_per_day) => build_subdaily_rates_credit_targets(
+                    disc.as_ref(),
+                    hc.as_ref(),
+                    origin,
+                    loan.maturity,
+                    substeps_per_day,
+                )?,
+                None => build_rates_credit_targets(
+                    disc.as_ref(),
+                    hc.as_ref(),
+                    origin,
+                    loan.maturity,
+                    time_to_maturity,
+                    steps,
+                )?,
+            };
             valuator.spread_in_factor = credit_factor.configure(&mut tree_cfg, &mut targets);
             let mut tree = Box::new(RatesCreditTree::new(tree_cfg));
             tree.calibrate(&targets)?;
@@ -1343,6 +1369,22 @@ impl Pricer for TermLoanTreePricer {
         let pv = self.price_callable(loan, market, as_of)?;
 
         Ok(ValuationResult::stamped(loan.id(), as_of, pv))
+    }
+
+    fn price_raw_with_currency_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
+        let loan = instrument
+            .as_any()
+            .downcast_ref::<TermLoan>()
+            .ok_or_else(|| {
+                PricingError::type_mismatch(InstrumentType::TermLoan, instrument.key())
+            })?;
+        let pv = self.price_callable(loan, market, as_of)?;
+        Ok((pv.amount(), pv.currency()))
     }
 }
 

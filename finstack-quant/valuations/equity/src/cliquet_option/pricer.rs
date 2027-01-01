@@ -258,6 +258,22 @@ impl Pricer for CliquetOptionMcPricer {
         }
         Ok(result)
     }
+
+    fn price_raw_with_currency_dyn(
+        &self,
+        instrument: &dyn finstack_quant_valuations_core::instruments::Instrument,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
+        let cliquet = expect_inst::<CliquetOption>(instrument, InstrumentType::CliquetOption)?;
+        let (pv, _) = self.price_internal(cliquet, market, as_of).map_err(|e| {
+            PricingError::model_failure_with_context(
+                e.to_string(),
+                PricingErrorContext::from_instrument(cliquet).model(ModelKey::MonteCarloGBM),
+            )
+        })?;
+        Ok((pv.amount(), pv.currency()))
+    }
 }
 
 /// Present value using Monte Carlo.
@@ -268,4 +284,14 @@ pub(crate) fn compute_pv(
 ) -> Result<Money> {
     let pricer = CliquetOptionMcPricer::new();
     Ok(pricer.price_internal(inst, curves, as_of)?.0)
+}
+
+/// Raw present value and currency using Monte Carlo.
+pub(crate) fn compute_pv_raw(
+    inst: &CliquetOption,
+    curves: &MarketContext,
+    as_of: Date,
+) -> Result<(f64, finstack_quant_core::currency::Currency)> {
+    let pv = compute_pv(inst, curves, as_of)?;
+    Ok((pv.amount(), pv.currency()))
 }

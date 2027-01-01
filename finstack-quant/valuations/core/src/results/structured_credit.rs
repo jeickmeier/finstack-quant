@@ -90,19 +90,20 @@ finstack_quant_core::wire_fields! {
         /// delayed draws and loan-equivalent draws at default).
         pub expected_collateral_draws: Money,
 
-        /// Mean over paths of the draw option cost: the value to the deal of its
-        /// revolvers' simulated draws having been made at the contractual margin
-        /// instead of each path's fair spread, obtained per path as the present
-        /// value of the actual tranche cashflows less that of a counterfactual
-        /// run where every draw accrues at its fair spread. Negative when spreads
-        /// widen; zero for pools without stochastic revolvers.
-        pub draw_option_cost: Money,
+        /// Mean over paths of the draw spread attribution: the value to the deal
+        /// of its revolvers' simulated draws having been made at the contractual
+        /// margin instead of each path's fair spread, obtained per path as the
+        /// present value of the actual tranche cashflows less that of a
+        /// counterfactual run where every draw accrues at its fair spread.
+        /// Negative when spreads widen; zero for pools without stochastic
+        /// revolvers.
+        pub draw_spread_attribution: Money,
 
-        /// Standard error of `draw_option_cost` in the NPV currency, from the
-        /// same independent estimators as `pv_std_error` (antithetic pairs
+        /// Standard error of `draw_spread_attribution` in the NPV currency, from
+        /// the same independent estimators as `pv_std_error` (antithetic pairs
         /// averaged); zero for pools without stochastic revolvers or when
         /// every path is identical.
-        pub draw_option_cost_std_error: f64,
+        pub draw_spread_attribution_std_error: f64,
 
         /// Requested physical paths for direct stochastic prices. Registry
         /// prices attach the same capture once to the outer valuation result.
@@ -153,7 +154,7 @@ impl StochasticPricingResult {
             self.unexpected_loss,
             self.expected_shortfall,
             self.expected_collateral_draws,
-            self.draw_option_cost,
+            self.draw_spread_attribution,
         ] {
             if amount.currency() != currency {
                 return Err(Error::CurrencyMismatch {
@@ -183,10 +184,12 @@ impl StochasticPricingResult {
                 self.pv_std_error
             )));
         }
-        if !self.draw_option_cost_std_error.is_finite() || self.draw_option_cost_std_error < 0.0 {
+        if !self.draw_spread_attribution_std_error.is_finite()
+            || self.draw_spread_attribution_std_error < 0.0
+        {
             return Err(Error::Validation(format!(
-                "structured credit draw_option_cost_std_error must be finite and non-negative, got {}",
-                self.draw_option_cost_std_error
+                "structured credit draw_spread_attribution_std_error must be finite and non-negative, got {}",
+                self.draw_spread_attribution_std_error
             )));
         }
         let (ci_lo, ci_hi) = self.pv_confidence_interval;
@@ -229,7 +232,7 @@ impl StochasticPricingResult {
                 tranche.expected_loss,
                 tranche.unexpected_loss,
                 tranche.expected_shortfall,
-                tranche.draw_option_cost,
+                tranche.draw_spread_attribution,
             ] {
                 if amount.currency() != currency {
                     return Err(Error::CurrencyMismatch {
@@ -320,8 +323,8 @@ impl StochasticPricingResult {
             tranche_results: Vec::new(),
             unfunded_draw_path_fraction: 0.0,
             expected_collateral_draws: Money::from((0_i64, currency)),
-            draw_option_cost: Money::from((0_i64, currency)),
-            draw_option_cost_std_error: 0.0,
+            draw_spread_attribution: Money::from((0_i64, currency)),
+            draw_spread_attribution_std_error: 0.0,
             capture: None,
         }
     }
@@ -343,7 +346,7 @@ impl StochasticPricingResult {
     ///
     /// Columns preserve the tranche identifiers and canonical seniority
     /// labels, followed by the stored value, price, loss, subordination,
-    /// life, principal path count, credit duration and draw option cost.
+    /// life, principal path count, credit duration and draw spread attribution.
     /// Monetary columns use the stored currency-unit magnitudes. Prices
     /// and subordination use percentages, and weighted-average life uses
     /// years. Columns are nullable, with non-finite numeric values as nulls.
@@ -426,7 +429,9 @@ impl StochasticPricingResult {
                         .collect(),
                 ),
             ),
-            numeric("draw_option_cost", |row| row.draw_option_cost.amount()),
+            numeric("draw_spread_attribution", |row| {
+                row.draw_spread_attribution.amount()
+            }),
         ];
         TableEnvelope::new(columns, Default::default())
     }
@@ -484,11 +489,11 @@ pub struct TranchePricingResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub credit_duration: Option<f64>,
 
-    /// This tranche's share of the deal's draw option cost: the mean over
+    /// This tranche's share of the deal's draw spread attribution: the mean over
     /// paths of its present value on the actual run less that on the
     /// counterfactual run where revolver draws accrue at their fair spread.
-    /// Tranche shares sum to the deal's `draw_option_cost` on every path.
-    pub draw_option_cost: Money,
+    /// Tranche shares sum to the deal's `draw_spread_attribution` on every path.
+    pub draw_spread_attribution: Money,
 }
 
 impl TranchePricingResult {
@@ -515,7 +520,7 @@ impl TranchePricingResult {
             principal_path_fraction: 0.0,
             paths_with_principal: 0,
             credit_duration: None,
-            draw_option_cost: Money::from((0_i64, currency)),
+            draw_spread_attribution: Money::from((0_i64, currency)),
         }
     }
 
@@ -529,9 +534,9 @@ impl TranchePricingResult {
         self
     }
 
-    /// Set the tranche's share of the deal draw option cost.
-    pub fn with_draw_option_cost(mut self, cost: Money) -> Self {
-        self.draw_option_cost = cost;
+    /// Set the tranche's share of the deal draw spread attribution.
+    pub fn with_draw_spread_attribution(mut self, attribution: Money) -> Self {
+        self.draw_spread_attribution = attribution;
         self
     }
 
@@ -749,7 +754,7 @@ mod tests {
         assert!(serde_json::to_value(&r).is_err());
 
         let mut r = base();
-        r.draw_option_cost = Money::from((0_i64, eur));
+        r.draw_spread_attribution = Money::from((0_i64, eur));
         assert!(serde_json::to_value(&r).is_err());
 
         // Cross-currency tranche field
@@ -784,11 +789,11 @@ mod tests {
         assert!(serde_json::to_value(&r).is_err());
 
         let mut r = base();
-        r.draw_option_cost_std_error = -0.1;
+        r.draw_spread_attribution_std_error = -0.1;
         assert!(serde_json::to_value(&r).is_err());
 
         let mut r = base();
-        r.draw_option_cost_std_error = f64::NAN;
+        r.draw_spread_attribution_std_error = f64::NAN;
         assert!(serde_json::to_value(&r).is_err());
 
         // Deserialization restore-path rejects corrupted wire payloads
@@ -796,7 +801,10 @@ mod tests {
         for (pointer, bad) in [
             ("/pv_std_error", serde_json::json!(-0.5)),
             ("/pv_std_error", serde_json::json!(null)),
-            ("/draw_option_cost_std_error", serde_json::json!(-0.1)),
+            (
+                "/draw_spread_attribution_std_error",
+                serde_json::json!(-0.1),
+            ),
             ("/pv_confidence_interval", serde_json::json!([120.0, 80.0])),
             ("/pv_confidence_interval", serde_json::json!([null, null])),
             ("/expected_loss/currency", serde_json::json!("EUR")),
@@ -1004,5 +1012,35 @@ mod tests {
         .expect("serialize");
         tranche_json["unexpected"] = serde_json::json!(1);
         assert!(serde_json::from_value::<TranchePricingResult>(tranche_json).is_err());
+    }
+
+    #[test]
+    // schema-rejection-test
+    fn draw_spread_attribution_table_and_wire_reject_legacy_option_cost_name() {
+        let currency = Currency::USD;
+        let mut result = StochasticPricingResult::new(
+            Money::from((1_000_i64, currency)),
+            Money::from((10_i64, currency)),
+            100,
+            StructuredCreditPricingMode::monte_carlo(50).expect("valid"),
+        );
+        result.draw_spread_attribution = Money::from((12_i64, currency));
+        result.tranche_results.push(
+            TranchePricingResult::new(
+                "A".to_string(),
+                TrancheSeniority::Senior,
+                Money::from((500_i64, currency)),
+            )
+            .with_draw_spread_attribution(Money::from((5_i64, currency))),
+        );
+        let table = result.to_table().expect("table");
+        assert!(table.column("draw_spread_attribution").is_some());
+        assert!(table.column("draw_option_cost").is_none());
+
+        let mut legacy_deal = serde_json::to_value(&result).expect("serialize");
+        let map = legacy_deal.as_object_mut().expect("object");
+        let val = map.remove("draw_spread_attribution").expect("present");
+        map.insert("draw_option_cost".to_string(), val);
+        assert!(serde_json::from_value::<StochasticPricingResult>(legacy_deal).is_err());
     }
 }

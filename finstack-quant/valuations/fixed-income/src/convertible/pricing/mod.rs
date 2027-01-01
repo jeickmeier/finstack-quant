@@ -35,8 +35,9 @@ pub(crate) use engine::{
     ConvertibleModel, build_convertible_schedule, calculate_accrued_interest,
     calculate_convertible_greeks, calculate_convertible_greeks_with_model, calculate_parity,
     compute_conversion_value, price_bond_floor, price_convertible_bond,
-    price_convertible_bond_held, price_convertible_bond_with_model, recoverable_principal,
-    settlement_date, settlement_dirty_price,
+    price_convertible_bond_held, price_convertible_bond_with_model,
+    price_convertible_bond_with_model_raw, recoverable_principal, settlement_date,
+    settlement_dirty_price,
 };
 pub(crate) use tree_pricer::{ConvertibleTreePricer, ConvertibleTsiveriotisFernandesPricer};
 

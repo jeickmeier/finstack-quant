@@ -216,6 +216,9 @@ fn revolver_moves_its_own_recovery_and_the_curve_together() {
         .credit_curve_id_opt(Some("USD-CREDIT".into()))
         .recovery_rate(0.40)
         .leq(0.5)
+        .business_day_convention(
+            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
+        )
         .build()
         .expect("revolver");
     // Both recoveries move. 41% / 39% PVs: 3595508.300815238 / 3594323.83985194.

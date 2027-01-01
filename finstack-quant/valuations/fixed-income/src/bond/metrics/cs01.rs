@@ -95,10 +95,21 @@ pub(super) fn z_spread_bumped_pvs(
 fn model_z_spread_bumped_pvs(context: &MetricContext) -> finstack_quant_core::Result<(f64, f64)> {
     // Use the single canonical Z-spread kernel on the standard dispatch path;
     // keep registry repricing when a caller supplies a custom pricer registry.
-    let is_standard_dispatch = matches!(
-        context.clone_pricer_dispatch(),
-        finstack_quant_valuations_core::pricer::PricingDispatch::InstrumentDefault
-    );
+    let is_standard_dispatch = match context.clone_pricer_dispatch() {
+        finstack_quant_valuations_core::pricer::PricingDispatch::FamilyDefault => true,
+        finstack_quant_valuations_core::pricer::PricingDispatch::RegistryDefault { registry } => {
+            registry.has_canonical_kernel(
+                finstack_quant_valuations_core::pricer::InstrumentType::Bond,
+                context.instrument.default_model(),
+            )
+        }
+        finstack_quant_valuations_core::pricer::PricingDispatch::Registered { model, registry } => {
+            registry.has_canonical_kernel(
+                finstack_quant_valuations_core::pricer::InstrumentType::Bond,
+                model,
+            )
+        }
+    };
     if is_standard_dispatch {
         return z_spread_bumped_pvs(context);
     }

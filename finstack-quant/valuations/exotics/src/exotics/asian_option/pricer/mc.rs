@@ -173,4 +173,14 @@ impl Pricer for AsianOptionMcPricer {
             )
         })
     }
+
+    fn price_raw_with_currency_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> std::result::Result<(f64, finstack_quant_core::currency::Currency), PricingError> {
+        let result = self.price_dyn(instrument, market, as_of)?;
+        Ok((result.value.amount(), result.value.currency()))
+    }
 }

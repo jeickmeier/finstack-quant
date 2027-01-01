@@ -246,7 +246,7 @@ fn mixed_currency_var_requires_explicit_reporting_currency() {
         &history,
         as_of,
         &VarConfig::new(0.95, VarMethod::FullRevaluation),
-        PricingDispatch::InstrumentDefault,
+        PricingDispatch::FamilyDefault,
         None,
     )
     .expect_err(
@@ -303,7 +303,7 @@ fn mixed_currency_var_converts_pnl_into_reporting_currency() -> Result<()> {
         &history,
         as_of,
         &VarConfig::new(0.95, VarMethod::FullRevaluation).with_reporting_currency(Currency::USD),
-        PricingDispatch::InstrumentDefault,
+        PricingDispatch::FamilyDefault,
         None,
     )?;
     assert!((result.pnl_distribution[0] - 30.0).abs() < 1e-12);
@@ -396,7 +396,7 @@ fn history_rejects_future_date_bad_interval_and_duplicate_ids() -> Result<()> {
             &future,
             as_of,
             &cfg,
-            PricingDispatch::InstrumentDefault,
+            PricingDispatch::FamilyDefault,
             None
         )
         .expect_err("date > as_of must fail")
@@ -418,7 +418,7 @@ fn history_rejects_future_date_bad_interval_and_duplicate_ids() -> Result<()> {
             &bad_interval,
             as_of,
             &cfg,
-            PricingDispatch::InstrumentDefault,
+            PricingDispatch::FamilyDefault,
             None
         )
         .expect_err("interval_start > interval_end must fail")
@@ -440,7 +440,7 @@ fn history_rejects_future_date_bad_interval_and_duplicate_ids() -> Result<()> {
             &dup_ids,
             as_of,
             &cfg,
-            PricingDispatch::InstrumentDefault,
+            PricingDispatch::FamilyDefault,
             None
         )
         .expect_err("duplicate scenario id must fail")
@@ -525,7 +525,7 @@ fn empty_portfolio_has_explicit_zero_var_state() -> Result<()> {
         &empty_history,
         as_of,
         &VarConfig::new(0.95, VarMethod::FullRevaluation),
-        PricingDispatch::InstrumentDefault,
+        PricingDispatch::FamilyDefault,
         None,
     );
     assert!(missing_currency.is_err());
@@ -538,7 +538,7 @@ fn empty_portfolio_has_explicit_zero_var_state() -> Result<()> {
         &empty_history,
         as_of,
         &cfg,
-        PricingDispatch::InstrumentDefault,
+        PricingDispatch::FamilyDefault,
         None,
     )?;
     assert_eq!(empty_dist.var, None);
@@ -557,7 +557,7 @@ fn empty_portfolio_has_explicit_zero_var_state() -> Result<()> {
         &valid_history,
         as_of,
         &cfg,
-        PricingDispatch::InstrumentDefault,
+        PricingDispatch::FamilyDefault,
         None,
     )?;
     assert_eq!(zero_book.var, Some(0.0));
@@ -587,7 +587,7 @@ fn empty_portfolio_has_explicit_zero_var_state() -> Result<()> {
             &bad_history,
             as_of,
             &cfg,
-            PricingDispatch::InstrumentDefault,
+            PricingDispatch::FamilyDefault,
             None,
         )
         .is_err()
@@ -657,7 +657,7 @@ fn taylor_and_full_revaluation_reject_invalid_zero_shift_vol_surfaces() -> Resul
                 &history,
                 as_of,
                 &cfg,
-                PricingDispatch::InstrumentDefault,
+                PricingDispatch::FamilyDefault,
                 None,
             )
             .expect_err(&format!("{:?} must reject zero-shift {label}", cfg.method));

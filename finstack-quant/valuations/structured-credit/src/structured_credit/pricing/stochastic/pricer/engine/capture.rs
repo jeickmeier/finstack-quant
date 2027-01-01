@@ -312,8 +312,10 @@ impl<'a> SelectedScenario<'a> {
         path.outcomes.insert(format!("loss::{id}"), metrics.loss);
         if let Some(fair) = fair_pv {
             path.outcomes.insert(format!("fair_pv::{id}"), fair);
-            path.outcomes
-                .insert(format!("draw_option_cost::{id}"), metrics.option_cost);
+            path.outcomes.insert(
+                format!("draw_spread_attribution::{id}"),
+                metrics.option_cost,
+            );
         }
     }
 

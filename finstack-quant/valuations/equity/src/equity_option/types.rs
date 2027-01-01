@@ -168,13 +168,9 @@ pub struct EquityOption {
     pub quantity: f64,
     /// Currency of the strike, premium and present value.
     pub currency: Currency,
-    /// Model year fraction for volatility, dividend carry and exercise times; defaults to ACT/365F. Discount factors retain the curve's own date convention.
-    #[serde(default = "finstack_quant_valuations_core::serde_defaults::day_count_act365f")]
-    #[builder(default = finstack_quant_core::dates::DayCount::Act365F)]
+    /// Model year fraction for volatility, dividend carry and exercise times. Discount factors retain the curve's own date convention.
     pub day_count: finstack_quant_core::dates::DayCount,
     /// Settlement type (physical or cash)
-    #[serde(default = "finstack_quant_valuations_core::serde_defaults::settlement_cash")]
-    #[builder(default = SettlementType::Cash)]
     pub settlement: SettlementType,
     /// Observed exercise or expiry state.
     ///
@@ -770,6 +766,15 @@ impl finstack_quant_valuations_core::instruments::Instrument for EquityOption {
     ) -> finstack_quant_core::Result<finstack_quant_core::money::Money> {
         use crate::equity_option::pricing;
         pricing::compute_pv(self, curves, as_of)
+    }
+
+    fn base_value_raw_with_currency(
+        &self,
+        curves: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> finstack_quant_core::Result<(f64, finstack_quant_core::currency::Currency)> {
+        use crate::equity_option::pricing;
+        Ok((pricing::compute_pv_raw(self, curves, as_of)?, self.currency))
     }
 
     fn expiry(&self) -> Option<finstack_quant_core::dates::Date> {
