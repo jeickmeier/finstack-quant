@@ -164,6 +164,8 @@ pub fn create_standard_fx_swap(id: &str, near_date: Date, far_date: Date, notion
         .notional(Money::new(notional, Currency::EUR).expect("valid money fixture"))
         .domestic_discount_curve_id("USD-OIS".into())
         .foreign_discount_curve_id("EUR-OIS".into())
+        .near_rate(1.10)
+        .far_rate(1.105)
         .build()
         .unwrap()
 }

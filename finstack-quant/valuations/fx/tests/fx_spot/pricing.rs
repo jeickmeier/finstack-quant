@@ -1,259 +1,120 @@
-//! FX Spot pricing tests.
+//! FX Spot pricing tests (booked two-leg deliverable exchange).
 
 use super::common::*;
-use finstack_quant_core::market_data::traits::Discounting;
+use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::{
     currency::Currency, market_data::context::MarketContext, money::Money, types::InstrumentId,
 };
-use finstack_quant_valuations_core::instruments::Instrument;
+use finstack_quant_valuations_core::instruments::{Instrument, Position};
 use finstack_quant_valuations_fx::fx_spot::FxSpot;
 
 #[test]
-fn test_npv_with_default_notional() {
-    let fx = FxSpot {
-        quoted_spot: Some(1.18),
-        ..sample_eurusd()
+fn test_npv_long_and_short_booked_exchange() {
+    let long = eurusd_with_notional(1_000_000.0, 1.18); // booked 1.10, market 1.18 -> +80,000 USD
+    let short = FxSpot {
+        position: Position::Short,
+        ..long.clone()
     };
     let market = MarketContext::new();
-    let pv = fx.value(&market, test_date()).unwrap();
+    let pv_long = long.value(&market, test_date()).unwrap();
+    let pv_short = short.value(&market, test_date()).unwrap();
 
-    assert_eq!(pv.currency(), Currency::USD);
-    approx_eq(pv.amount(), 1.18, EPSILON, "NPV with default notional");
+    assert_eq!(pv_long.currency(), Currency::USD);
+    approx_eq(pv_long.amount(), 80_000.0, EPSILON, "Long two-leg PV");
+    approx_eq(pv_short.amount(), -80_000.0, EPSILON, "Short two-leg PV");
 }
 
 #[test]
 fn test_npv_from_fx_matrix() {
     let fx = FxSpot {
         notional: Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"),
+        contract_rate: 1.15,
         ..sample_eurusd()
     };
-    let market = market_with_fx_matrix();
+    let market = market_with_fx_matrix(); // EUR/USD = 1.20
     let pv = fx.value(&market, test_date()).unwrap();
 
     assert_eq!(pv.currency(), Currency::USD);
-    approx_eq(
-        pv.amount(),
-        1_200_000.0,
-        LARGE_EPSILON,
-        "NPV from FX matrix",
-    );
+    approx_eq(pv.amount(), 50_000.0, LARGE_EPSILON, "NPV from FX matrix");
 }
 
 #[test]
 fn test_npv_explicit_rate_overrides_matrix() {
-    let fx = eurusd_with_notional(1_000_000.0, 1.25);
+    let fx = eurusd_with_notional(1_000_000.0, 1.25); // booked 1.10, quoted 1.25 -> +150,000
     let market = market_with_fx_matrix(); // Has EUR/USD = 1.20
     let pv = fx.value(&market, test_date()).unwrap();
 
-    // Explicit rate should override matrix
     assert_eq!(pv.currency(), Currency::USD);
     approx_eq(
         pv.amount(),
-        1_250_000.0,
+        150_000.0,
         EPSILON,
         "Explicit rate overrides matrix",
     );
 }
 
 #[test]
-fn test_gbpusd_pricing() {
-    let fx = FxSpot {
+fn test_gbpusd_and_usdjpy_pricing() {
+    let market = market_with_fx_matrix(); // GBP/USD = 1.40, USD/JPY = 110.0
+
+    let gbp = FxSpot {
         notional: Money::new(500_000.0, Currency::GBP).expect("valid money fixture"),
+        contract_rate: 1.35,
         ..sample_gbpusd()
     };
-    let market = market_with_fx_matrix(); // Has GBP/USD = 1.40
-    let pv = fx.value(&market, test_date()).unwrap();
+    let pv_gbp = gbp.value(&market, test_date()).unwrap();
+    assert_eq!(pv_gbp.currency(), Currency::USD);
+    approx_eq(pv_gbp.amount(), 25_000.0, LARGE_EPSILON, "GBP/USD PV");
 
-    assert_eq!(pv.currency(), Currency::USD);
-    approx_eq(pv.amount(), 700_000.0, LARGE_EPSILON, "GBP/USD pricing");
-}
-
-#[test]
-fn test_usdjpy_pricing() {
-    let fx = FxSpot {
+    let jpy = FxSpot {
         notional: Money::new(100_000.0, Currency::USD).expect("valid money fixture"),
+        contract_rate: 108.0,
         ..sample_usdjpy()
     };
-    let market = market_with_fx_matrix(); // Has USD/JPY = 110.0
-    let pv = fx.value(&market, test_date()).unwrap();
-
-    assert_eq!(pv.currency(), Currency::JPY);
-    approx_eq(pv.amount(), 11_000_000.0, LARGE_EPSILON, "USD/JPY pricing");
+    let pv_jpy = jpy.value(&market, test_date()).unwrap();
+    assert_eq!(pv_jpy.currency(), Currency::JPY);
+    approx_eq(pv_jpy.amount(), 200_000.0, LARGE_EPSILON, "USD/JPY PV");
 }
 
 #[test]
-fn test_zero_notional() {
-    let fx = FxSpot {
-        notional: Money::new(0.0, Currency::EUR).expect("valid money fixture"),
-        quoted_spot: Some(1.20),
-        ..sample_eurusd()
-    };
-    let market = MarketContext::new();
-    let pv = fx.value(&market, test_date()).unwrap();
+fn test_triangulated_and_inverse_pairs() {
+    let market = market_with_fx_matrix(); // EUR/USD=1.20, GBP/USD=1.40 => EUR/GBP=6/7
 
-    approx_eq(pv.amount(), 0.0, EPSILON, "Zero notional");
-}
-
-#[test]
-fn test_large_notional_pricing() {
-    let fx = eurusd_with_notional(1_000_000_000.0, 1.18);
-    let market = MarketContext::new();
-    let pv = fx.value(&market, test_date()).unwrap();
-
-    approx_eq(pv.amount(), 1_180_000_000.0, 1.0, "Large notional");
-}
-
-#[test]
-fn test_very_small_rate() {
-    let fx = eurusd_with_notional(1_000_000.0, 0.0001);
-    let market = MarketContext::new();
-    let pv = fx.value(&market, test_date()).unwrap();
-
-    approx_eq(pv.amount(), 100.0, EPSILON, "Very small rate");
-}
-
-#[test]
-fn test_very_large_rate() {
-    let fx = eurusd_with_notional(1_000.0, 1000.0);
-    let market = MarketContext::new();
-    let pv = fx.value(&market, test_date()).unwrap();
-
-    approx_eq(pv.amount(), 1_000_000.0, EPSILON, "Very large rate");
-}
-
-#[test]
-fn test_pricing_consistency_across_dates() {
-    let fx = eurusd_with_notional(1_000_000.0, 1.20);
-    let market = MarketContext::new();
-
-    let pv1 = fx.value(&market, d(2025, 1, 15)).unwrap();
-    let pv2 = fx.value(&market, d(2025, 6, 15)).unwrap();
-    let pv3 = fx.value(&market, d(2026, 1, 15)).unwrap();
-
-    // With explicit rate, PV should be independent of date
-    approx_eq(
-        pv1.amount(),
-        pv2.amount(),
-        EPSILON,
-        "PV consistency date1 vs date2",
-    );
-    approx_eq(
-        pv1.amount(),
-        pv3.amount(),
-        EPSILON,
-        "PV consistency date1 vs date3",
-    );
-}
-
-#[test]
-fn test_price_with_metrics_base_value() {
-    // Test price_with_metrics returns correct structure
-    let fx = eurusd_with_notional(1_000_000.0, 1.20);
-    let market = MarketContext::new();
-
-    let result = fx
-        .price_with_metrics(
-            &market,
-            test_date(),
-            &[],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    assert_eq!(result.instrument_id, "EURUSD");
-    approx_eq(result.value.amount(), 1_200_000.0, EPSILON, "Base value");
-}
-
-#[test]
-fn test_triangulated_rate() {
-    // EUR/GBP should be EUR/USD / GBP/USD = 1.20 / 1.40
-    let fx = FxSpot::builder()
+    let eurgbp = FxSpot::builder()
         .id(InstrumentId::new("EURGBP"))
         .base_currency(Currency::EUR)
         .quote_currency(Currency::GBP)
+        .settlement_date(default_settlement_date())
         .notional(Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"))
-        .settlement_days(2)
-        .base_calendar_id("weekends_only".into())
-        .quote_calendar_id("weekends_only".into())
+        .contract_rate(0.80)
         .build()
         .expect("valid FX spot");
+    let pv_cross = eurgbp.value(&market, test_date()).unwrap();
+    assert_eq!(pv_cross.currency(), Currency::GBP);
+    approx_eq(
+        pv_cross.amount(),
+        57_142.857_142_857_14,
+        LARGE_EPSILON,
+        "Triangulated EUR/GBP PV",
+    );
 
-    let market = market_with_fx_matrix();
-    let pv = fx.value(&market, test_date()).unwrap();
-
-    assert_eq!(pv.currency(), Currency::GBP);
-    let quote = market
-        .fx()
-        .expect("FX matrix")
-        .rate(finstack_quant_core::money::fx::FxQuery::new(
-            Currency::EUR,
-            Currency::GBP,
-            test_date(),
-            finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
-        ))
-        .expect("EUR/GBP cross");
-    assert!(quote.triangulated);
-    let expected = 857_142.857_142_857_2;
-    approx_eq(pv.amount(), expected, LARGE_EPSILON, "Triangulated rate");
-}
-
-#[test]
-fn test_inverse_pair() {
-    // Test USD/EUR (inverse of EUR/USD)
-    let fx = FxSpot::builder()
+    let usdeur = FxSpot::builder()
         .id(InstrumentId::new("USDEUR"))
         .base_currency(Currency::USD)
         .quote_currency(Currency::EUR)
+        .settlement_date(default_settlement_date())
         .notional(Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"))
-        .settlement_days(2)
-        .base_calendar_id("weekends_only".into())
-        .quote_calendar_id("weekends_only".into())
+        .contract_rate(0.80)
         .build()
         .expect("valid FX spot");
-
-    let market = market_with_fx_matrix(); // Has EUR/USD = 1.20
-    let pv = fx.value(&market, test_date()).unwrap();
-
-    assert_eq!(pv.currency(), Currency::EUR);
-    let expected = 833_333.333_333_333_4; // Inverse of EUR/USD rate
-    approx_eq(pv.amount(), expected, LARGE_EPSILON, "Inverse pair");
-}
-
-#[test]
-fn test_multiple_currencies_independence() {
-    let eurusd = eurusd_with_notional(1_000_000.0, 1.20);
-    let gbpusd = FxSpot {
-        notional: Money::new(500_000.0, Currency::GBP).expect("valid money fixture"),
-        quoted_spot: Some(1.40),
-        ..sample_gbpusd()
-    };
-
-    let market = MarketContext::new();
-
-    let pv_eur = eurusd.value(&market, test_date()).unwrap();
-    let pv_gbp = gbpusd.value(&market, test_date()).unwrap();
-
-    assert_eq!(pv_eur.currency(), Currency::USD);
-    approx_eq(pv_eur.amount(), 1_200_000.0, EPSILON, "EUR/USD PV");
-    approx_eq(pv_gbp.amount(), 700_000.0, EPSILON, "GBP/USD PV");
-}
-
-#[test]
-fn test_fx_spot_with_explicit_rate() {
-    let spot = eurusd_builder()
-        .quoted_spot(1.10)
-        .build()
-        .expect("valid FX spot");
-
-    let market = MarketContext::new();
-    let as_of = test_date();
-    let pv = spot
-        .value(&market, as_of)
-        .expect("should price with explicit rate");
-
-    // 1 EUR * 1.10 = 1.10 USD
-    assert!((pv.amount() - 1.10).abs() < 1e-10);
-    assert_eq!(pv.currency(), Currency::USD);
+    let pv_inv = usdeur.value(&market, test_date()).unwrap();
+    assert_eq!(pv_inv.currency(), Currency::EUR);
+    approx_eq(
+        pv_inv.amount(),
+        33_333.333_333_333_336,
+        LARGE_EPSILON,
+        "Inverse USD/EUR PV",
+    );
 }
 
 #[test]
@@ -261,87 +122,56 @@ fn test_fx_spot_returns_zero_when_settled() {
     let settle_date = d(2025, 1, 10);
     let spot = eurusd_builder()
         .settlement_date(settle_date)
-        .quoted_spot(1.10)
+        .quoted_spot_opt(Some(1.20))
         .build()
         .expect("valid FX spot");
 
-    let market = MarketContext::new();
-    let as_of = test_date(); // After settlement
-    let pv = spot.value(&market, as_of).expect("should price");
-
+    let pv = spot
+        .value(&MarketContext::new(), test_date())
+        .expect("should price");
     assert_eq!(pv.amount(), 0.0, "Should return zero when settled");
 }
 
 #[test]
-fn test_fx_spot_with_notional() {
-    let spot = eurusd_builder()
-        .notional(Money::from((1_000_000_i64, Currency::EUR)))
-        .quoted_spot(1.10)
-        .build()
-        .expect("valid FX spot");
-
-    let market = MarketContext::new();
+fn settlement_legs_are_discounted_on_their_matched_curves() {
     let as_of = test_date();
-    let pv = spot.value(&market, as_of).expect("should price");
-
-    // 1,000,000 EUR * 1.10 = 1,100,000 USD
-    assert!((pv.amount() - 1_100_000.0).abs() < 1e-6);
-}
-
-#[test]
-fn settlement_cashflow_is_discounted_when_curve_configured() {
-    use finstack_quant_core::market_data::term_structures::DiscountCurve;
-
-    let as_of = test_date();
-    let settle = d(2026, 1, 15); // 1y out: visible discount
-    let rate = 0.05_f64;
-    let curve = DiscountCurve::builder("USD-OIS")
+    let settle = d(2026, 1, 15);
+    let usd = DiscountCurve::builder("USD-OIS")
         .base_date(as_of)
-        .knots([
-            (0.0, 1.0),
-            (
-                2.0,
-                finstack_quant_core::math::Compounding::Continuous
-                    .df_from_rate(rate, 2.0)
-                    .expect("continuous zero rate"),
-            ),
-        ])
+        .knots([(0.0, 1.0), (1.0, 0.95)])
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
+        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
-        .expect("curve");
-    let market = MarketContext::new()
-        .insert(curve)
-        .expect("insert market curve");
-
-    let undiscounted = eurusd_builder()
-        .quoted_spot(1.10)
-        .settlement_date(settle)
+        .expect("usd");
+    let eur = DiscountCurve::builder("EUR-OIS")
+        .base_date(as_of)
+        .knots([(0.0, 1.0), (1.0, 0.97)])
+        .day_count(finstack_quant_core::dates::DayCount::Act365F)
+        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
-        .expect("valid FX spot");
-    let mut discounted = undiscounted.clone();
-    discounted.domestic_discount_curve_id =
-        Some(finstack_quant_core::types::CurveId::new("USD-OIS"));
+        .expect("eur");
+    let market = MarketContext::new()
+        .insert(usd)
+        .expect("insert usd")
+        .insert(eur)
+        .expect("insert eur");
 
-    let pv_undisc = undiscounted.value(&market, as_of).expect("pv");
-    let pv_disc = discounted.value(&market, as_of).expect("pv");
+    let spot = FxSpot::builder()
+        .id(InstrumentId::new("EURUSD-DISC"))
+        .base_currency(Currency::EUR)
+        .quote_currency(Currency::USD)
+        .settlement_date(settle)
+        .notional(Money::from((1_000_000_i64, Currency::EUR)))
+        .contract_rate(1.10)
+        .quoted_spot_opt(Some(1.20))
+        .domestic_discount_curve_id_opt(Some("USD-OIS".into()))
+        .foreign_discount_curve_id_opt(Some("EUR-OIS".into()))
+        .build()
+        .expect("spot");
 
-    let df = market
-        .get_discount("USD-OIS")
-        .expect("curve")
-        .df_between_dates(as_of, settle)
-        .expect("df");
-    assert!(
-        df < 0.96,
-        "1y DF at 5% must be materially below 1, got {df}"
-    );
-    assert!((pv_undisc.amount() - 1.10).abs() < 1e-10);
-    // USD settlement at 5% continuous for one ACT/365F year.
-    approx_eq(
-        pv_disc.amount(),
-        1.046_352_366_950_785_5,
-        1e-10,
-        "Discounted settlement",
-    );
+    let pv = spot.value(&market, as_of).expect("pv").amount();
+    // 1_000_000 * (1.20 * 0.97 - 1.10 * 0.95) = 1_164_000 - 1_045_000 = 119_000 USD.
+    approx_eq(pv, 119_000.0, 1e-6, "Two-leg matched-curve discounted PV");
 }

@@ -24,6 +24,8 @@ fn test_zero_notional() {
         .notional(Money::new(0.0, Currency::EUR).expect("valid money fixture"))
         .domestic_discount_curve_id("USD-OIS".into())
         .foreign_discount_curve_id("EUR-OIS".into())
+        .near_rate(1.10)
+        .far_rate(1.12)
         .build();
 
     assert!(result.is_err(), "zero notional must be rejected");
@@ -31,24 +33,25 @@ fn test_zero_notional() {
 
 #[test]
 fn test_same_near_far_dates() {
-    // Test swap where near and far dates are the same (degenerate case)
+    // FX-DELIVERY-CIP #1: FX swaps require near_date < far_date.
     let dates = TestDates::standard();
-    let market = setup_standard_market(dates.as_of);
-
-    let swap = create_standard_fx_swap(
-        "SAME_DATES",
-        dates.near_date,
-        dates.near_date, // Same as near date
-        1_000_000.0,
-    );
-
-    let pv = swap.value(&market, dates.as_of).unwrap();
-
-    // Degenerate swap (same near/far dates) has no net cash flow, so PV = 0
+    let err = FxSwap::builder()
+        .id("SAME_DATES".to_string().into())
+        .base_currency(Currency::EUR)
+        .quote_currency(Currency::USD)
+        .near_date(dates.near_date)
+        .far_date(dates.near_date)
+        .notional(Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"))
+        .domestic_discount_curve_id("USD-OIS".into())
+        .foreign_discount_curve_id("EUR-OIS".into())
+        .near_rate(1.10)
+        .far_rate(1.12)
+        .build()
+        .expect_err("builder must reject near_date == far_date");
     assert!(
-        pv.amount().abs() < 1.0,
-        "Swap with same near/far dates should have zero PV, got {}",
-        pv.amount()
+        err.to_string().contains("near_date") && err.to_string().contains("far_date"),
+        "Error should mention date ordering: {}",
+        err
     );
 }
 
@@ -65,6 +68,8 @@ fn test_far_before_near() {
         .notional(Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"))
         .domestic_discount_curve_id("USD-OIS".into())
         .foreign_discount_curve_id("EUR-OIS".into())
+        .near_rate(1.10)
+        .far_rate(1.12)
         .build()
         .expect_err("builder should reject inverted dates");
     assert!(
@@ -198,6 +203,8 @@ fn test_currency_mismatch_notional() {
         .notional(Money::new(1_000_000.0, Currency::GBP).expect("valid money fixture")) // Wrong currency!
         .domestic_discount_curve_id("USD-OIS".into())
         .foreign_discount_curve_id("EUR-OIS".into())
+        .near_rate(1.10)
+        .far_rate(1.12)
         .build()
         .expect_err("builder should reject notional currency mismatch");
 
@@ -229,7 +236,9 @@ fn test_valuation_at_near_date() {
 
 #[test]
 fn test_valuation_at_far_date() {
-    // Test valuation when as_of equals far date
+    use finstack_quant_valuations_core::instruments::PaymentDisposition;
+
+    // Ordinary clean-close excludes same-day far settlement; Pending retains it.
     let dates = TestDates::standard();
     let market = setup_standard_market(dates.as_of);
 
@@ -242,11 +251,21 @@ fn test_valuation_at_far_date() {
         1.15,
     );
 
-    let pv = swap.value(&market, dates.far_date_1y).unwrap();
+    let pv_clean = swap.value(&market, dates.far_date_1y).unwrap();
+    assert_eq!(
+        pv_clean.amount(),
+        0.0,
+        "ordinary clean-close must exclude same-day far-leg settlement"
+    );
 
-    assert!(
-        pv.amount().abs() > 1.0,
-        "end-of-day policy must retain far-leg settlement on the event date"
+    let mut swap_pending = swap;
+    swap_pending.far_payment_status = Some(PaymentDisposition::Pending);
+    let pv_pending = swap_pending.value(&market, dates.far_date_1y).unwrap();
+    approx_eq(
+        pv_pending.amount(),
+        50_000.0,
+        1e-7,
+        "pending far-leg settlement on due date",
     );
 }
 

@@ -28,7 +28,7 @@ pub fn fx_option_european_call(
 
     FxOption::builder()
         .spot_basis(FxSpotBasis::Cash)
-        .delivery(FxOptionDelivery::CashAtExpiry)
+        .delivery(FxOptionDelivery::cash_at_expiry())
         .id(id.into())
         .base_currency(base_currency)
         .quote_currency(quote_currency)
@@ -61,7 +61,7 @@ pub fn fx_option_european_put(
 
     FxOption::builder()
         .spot_basis(FxSpotBasis::Cash)
-        .delivery(FxOptionDelivery::CashAtExpiry)
+        .delivery(FxOptionDelivery::cash_at_expiry())
         .id(id.into())
         .base_currency(base_currency)
         .quote_currency(quote_currency)

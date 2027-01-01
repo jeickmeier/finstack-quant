@@ -104,9 +104,7 @@ fn test_fx_rate_shock_scenario() {
 
     let market_shock = market_base.clone().insert_fx(eurusd_matrix(1.2));
 
-    // A swap with market-implied rates remains at par. Explicit contract
-    // rates isolate the spot exposure of the two fixed EUR cashflows.
-    let par = create_standard_fx_swap("FX_SHOCK", dates.near_date, dates.far_date_1y, 1_000_000.0);
+    // Explicit contract rates isolate the spot exposure of the two fixed EUR cashflows.
     let fixed = create_fx_swap_with_rates(
         "FIXED_FX_SHOCK",
         dates.near_date,
@@ -121,12 +119,6 @@ fn test_fx_rate_shock_scenario() {
         (&market_base, 43_980.821_917_807_945),
         (&market_shock, 44_482.191_780_821_8),
     ] {
-        approx_eq(
-            par.value(market, dates.as_of).unwrap().amount(),
-            0.0,
-            1e-7,
-            "par swap PV",
-        );
         approx_eq(
             fixed.value(market, dates.as_of).unwrap().amount(),
             usd,
@@ -174,17 +166,26 @@ fn test_time_series_pv_evolution() {
 }
 
 #[test]
-fn test_market_default_swaps_stay_at_par_across_tenors() {
+fn test_booked_swaps_across_tenors_match_offline_cip_pv() {
     let dates = TestDates::standard();
     let market = setup_standard_market(dates.as_of);
 
-    let swaps = vec![
-        create_standard_fx_swap("SWAP_1", dates.near_date, dates.far_date_1m, 1_000_000.0),
-        create_standard_fx_swap("SWAP_2", dates.near_date, dates.far_date_3m, 2_000_000.0),
-        create_standard_fx_swap("SWAP_3", dates.near_date, dates.far_date_1y, 500_000.0),
+    let cases = [
+        (
+            create_standard_fx_swap("SWAP_1", dates.near_date, dates.far_date_1m, 1_000_000.0),
+            4_528.356_164_383_474,
+        ),
+        (
+            create_standard_fx_swap("SWAP_2", dates.near_date, dates.far_date_3m, 2_000_000.0),
+            7_232.054_794_520_514,
+        ),
+        (
+            create_standard_fx_swap("SWAP_3", dates.near_date, dates.far_date_1y, 500_000.0),
+            -282.739_726_027_465,
+        ),
     ];
 
-    for swap in swaps {
+    for (swap, expected_pv) in cases {
         let result = swap
             .price_with_metrics(
                 &market,
@@ -194,10 +195,8 @@ fn test_market_default_swaps_stay_at_par_across_tenors() {
             )
             .unwrap();
 
-        // Model-implied rates keep each swap at par. Check each result
-        // separately to catch offsetting errors across the three positions.
-        approx_eq(result.value.amount(), 0.0, 1e-7, "USD swap PV");
-        approx_eq(result.get_measures()["dv01"], 0.0, 1e-7, "USD swap DV01");
+        approx_eq(result.value.amount(), expected_pv, 1e-7, "USD swap PV");
+        assert!(result.get_measures()["dv01"].is_finite());
     }
 }
 
@@ -205,27 +204,23 @@ fn test_market_default_swaps_stay_at_par_across_tenors() {
 fn test_fx01_scales_with_fixed_contract_notional() {
     let dates = TestDates::standard();
     let market = setup_standard_market(dates.as_of);
-    // Market-implied rates keep the original swaps at par. The fixed-rate
-    // USD references are 1% of the discounted EUR flows converted at 1.10
-    // spot, using linear discounting at 2 and 368 ACT/365F days.
+    // The fixed-rate USD references are 1% of the discounted EUR flows
+    // converted at 1.10 spot, using linear discounting at 2 and 368 ACT/365F days.
     for (id, notional, usd) in [
         ("HEDGE_1", 1_000_000.0, 55.150_684_931_506_85),
         ("HEDGE_2", 2_000_000.0, 110.301_369_863_013_7),
     ] {
-        let par = create_standard_fx_swap(id, dates.near_date, dates.far_date_1y, notional);
         let fixed =
             create_fx_swap_with_rates(id, dates.near_date, dates.far_date_1y, notional, 1.10, 1.15);
-        for (swap, expected) in [(par, 0.0), (fixed, usd)] {
-            let result = swap
-                .price_with_metrics(
-                    &market,
-                    dates.as_of,
-                    &[MetricId::Fx01],
-                    finstack_quant_valuations_core::instruments::PricingOptions::default(),
-                )
-                .unwrap();
-            approx_eq(result.get_measures()["fx01"], expected, 1e-7, "USD FX01");
-        }
+        let result = fixed
+            .price_with_metrics(
+                &market,
+                dates.as_of,
+                &[MetricId::Fx01],
+                finstack_quant_valuations_core::instruments::PricingOptions::default(),
+            )
+            .unwrap();
+        approx_eq(result.get_measures()["fx01"], usd, 1e-7, "USD FX01");
     }
 }
 

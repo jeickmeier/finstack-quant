@@ -174,6 +174,7 @@ impl MetricGroup {
             ],
             Self::Greeks => &[
                 MetricId::Delta,
+                MetricId::DeltaSpot,
                 MetricId::DeltaForward,
                 MetricId::DeltaPremiumAdjustedSpot,
                 MetricId::DeltaPremiumAdjustedForward,

@@ -40,18 +40,16 @@ fn test_inverse_rate_various_rates() {
 }
 
 #[test]
-fn test_inverse_rate_independent_of_zero_notional() {
+fn test_inverse_rate_independent_of_notional() {
     // Inverse rate reports the market quote reciprocal (base per quote),
     // independent of base notional size or settlement discounting.
-    let fx = FxSpot {
-        notional: Money::new(0.0, Currency::EUR).expect("valid money fixture"),
-        quoted_spot: Some(1.20),
-        ..sample_eurusd()
-    };
+    let fx1 = eurusd_with_notional(1.0, 1.20);
+    let fx2 = eurusd_with_notional(5_000_000.0, 1.20);
 
-    let inv_rate = calculate_metric(&fx, test_date(), MetricId::InverseRate)
-        .expect("market reciprocal is defined regardless of notional");
-    approx_eq(inv_rate, 1.0 / 1.20, EPSILON, "Inverse rate");
+    let inv1 = calculate_metric(&fx1, test_date(), MetricId::InverseRate).unwrap();
+    let inv2 = calculate_metric(&fx2, test_date(), MetricId::InverseRate).unwrap();
+    approx_eq(inv1, 1.0 / 1.20, EPSILON, "Inverse rate");
+    approx_eq(inv2, 1.0 / 1.20, EPSILON, "Inverse rate");
 }
 
 #[test]

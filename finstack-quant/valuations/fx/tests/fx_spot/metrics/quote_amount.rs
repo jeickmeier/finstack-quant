@@ -1,7 +1,4 @@
-//! Quote amount tests (now in ValuationResult.value).
-//!
-//! The quote amount for FX Spot is simply the PV in the quote currency,
-//! which is always available in `ValuationResult.value`.
+//! Quote-currency PV (`ValuationResult.value`) tests for booked two-leg FX Spot.
 
 use super::super::common::*;
 use finstack_quant_core::{currency::Currency, market_data::context::MarketContext, money::Money};
@@ -10,7 +7,7 @@ use finstack_quant_valuations_fx::fx_spot::FxSpot;
 
 #[test]
 fn test_quote_amount_equals_npv() {
-    let fx = eurusd_with_notional(2_000_000.0, 1.22);
+    let fx = eurusd_with_notional(2_000_000.0, 1.22); // booked 1.10, spot 1.22 -> +240,000 USD
     let market = MarketContext::new();
     let result = fx
         .price_with_metrics(
@@ -25,7 +22,7 @@ fn test_quote_amount_equals_npv() {
     assert_eq!(direct_npv.currency(), Currency::USD);
     approx_eq(
         direct_npv.amount(),
-        2_440_000.0,
+        240_000.0,
         EPSILON,
         "EUR/USD direct NPV",
     );
@@ -38,205 +35,28 @@ fn test_quote_amount_equals_npv() {
 }
 
 #[test]
-fn test_quote_amount_default_notional() {
-    let fx = FxSpot {
-        quoted_spot: Some(1.18),
-        ..sample_eurusd()
-    };
-    let market = MarketContext::new();
-    let result = fx
-        .price_with_metrics(
-            &market,
-            test_date(),
-            &[],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    let amount = result.value.amount();
-    approx_eq(amount, 1.18, EPSILON, "Default notional quote amount");
-}
-
-#[test]
-fn test_quote_amount_various_rates() {
-    let market = MarketContext::new();
-    let rates = [
-        (0.5, 500_000.0),
-        (1.0, 1_000_000.0),
-        (1.2, 1_200_000.0),
-        (1.5, 1_500_000.0),
-        (2.0, 2_000_000.0),
-        (100.0, 100_000_000.0),
-    ];
-    let notional = 1_000_000.0;
-
-    for (rate, expected) in rates {
-        let fx = eurusd_with_notional(notional, rate);
-        let result = fx
-            .price_with_metrics(
-                &market,
-                test_date(),
-                &[],
-                finstack_quant_valuations_core::instruments::PricingOptions::default(),
-            )
-            .unwrap();
-
-        let quote_amt = result.value.amount();
-
-        approx_eq(
-            quote_amt,
-            expected,
-            EPSILON,
-            &format!("Quote amount for rate {}", rate),
-        );
-    }
-}
-
-#[test]
 fn test_quote_amount_various_currencies() {
     let market = MarketContext::new();
 
-    // GBPUSD
     let gbp_fx = FxSpot {
         notional: Money::new(500_000.0, Currency::GBP).expect("valid money fixture"),
+        contract_rate: 1.35,
         quoted_spot: Some(1.40),
         ..sample_gbpusd()
     };
     let gbp_result = gbp_fx
-        .price_with_metrics(
-            &market,
-            test_date(),
-            &[],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
+        .price_with_metrics(&market, test_date(), &[], Default::default())
         .unwrap();
-    approx_eq(
-        gbp_result.value.amount(),
-        700_000.0,
-        EPSILON,
-        "GBP/USD quote amount",
-    );
+    approx_eq(gbp_result.value.amount(), 25_000.0, EPSILON, "GBP/USD PV");
 
-    // USDJPY
     let jpy_fx = FxSpot {
         notional: Money::new(100_000.0, Currency::USD).expect("valid money fixture"),
+        contract_rate: 108.0,
         quoted_spot: Some(110.0),
         ..sample_usdjpy()
     };
     let jpy_result = jpy_fx
-        .price_with_metrics(
-            &market,
-            test_date(),
-            &[],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
+        .price_with_metrics(&market, test_date(), &[], Default::default())
         .unwrap();
-    approx_eq(
-        jpy_result.value.amount(),
-        11_000_000.0,
-        EPSILON,
-        "USD/JPY quote amount",
-    );
-}
-
-#[test]
-fn test_quote_amount_zero_notional() {
-    let fx = FxSpot {
-        notional: Money::new(0.0, Currency::EUR).expect("valid money fixture"),
-        quoted_spot: Some(1.20),
-        ..sample_eurusd()
-    };
-    let market = MarketContext::new();
-    let result = fx
-        .price_with_metrics(
-            &market,
-            test_date(),
-            &[],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    let amount = result.value.amount();
-    approx_eq(amount, 0.0, EPSILON, "Zero notional");
-}
-
-#[test]
-fn test_quote_amount_large_notional() {
-    let fx = eurusd_with_notional(1_000_000_000.0, 1.20);
-    let market = MarketContext::new();
-    let result = fx
-        .price_with_metrics(
-            &market,
-            test_date(),
-            &[],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    let amount = result.value.amount();
-    approx_eq(amount, 1_200_000_000.0, 1.0, "Large notional");
-}
-
-#[test]
-fn test_quote_amount_independence_from_date() {
-    let market = MarketContext::new();
-    let fx = eurusd_with_notional(1_000_000.0, 1.20);
-
-    let result1 = fx
-        .price_with_metrics(
-            &market,
-            d(2025, 1, 15),
-            &[],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-    let result2 = fx
-        .price_with_metrics(
-            &market,
-            d(2025, 6, 15),
-            &[],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-    let result3 = fx
-        .price_with_metrics(
-            &market,
-            d(2026, 1, 15),
-            &[],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    let amount1 = result1.value.amount();
-    let amount2 = result2.value.amount();
-    let amount3 = result3.value.amount();
-
-    // With explicit rate, quote amount should be date-independent
-    approx_eq(amount1, amount2, EPSILON, "Date independence 1");
-    approx_eq(amount1, amount3, EPSILON, "Date independence 2");
-    approx_eq(amount1, 1_200_000.0, EPSILON, "Expected value");
-}
-
-#[test]
-fn test_quote_amount_conversion_relationship() {
-    // Verify: quote_amount = base_amount * spot_rate
-    let fx = eurusd_with_notional(1_234_567.0, 1.23456);
-    let market = MarketContext::new();
-    let result = fx
-        .price_with_metrics(
-            &market,
-            test_date(),
-            &[],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-
-    let quote_amt = result.value.amount();
-    let expected_quote = 1_524_147.035_52;
-    approx_eq(
-        quote_amt,
-        expected_quote,
-        1e-2, // Relaxed tolerance for Decimal arithmetic
-        "Conversion relationship",
-    );
+    approx_eq(jpy_result.value.amount(), 200_000.0, EPSILON, "USD/JPY PV");
 }

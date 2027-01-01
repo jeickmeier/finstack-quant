@@ -154,7 +154,15 @@ fn test_expired_call_greeks_static() {
     let as_of = expiry;
     let strike = 1.10;
     let spot = 1.20;
-    let call = build_call_option(expiry, expiry, strike, 1_000_000.0);
+    let mut call = build_call_option(expiry, expiry, strike, 1_000_000.0);
+    call.delivery = finstack_quant_valuations_fx::fx_option::FxOptionDelivery::CashAtExpiry {
+        position: finstack_quant_valuations_fx::fx_option::FxOptionPosition::Long,
+        payment_date: None,
+        observed_fixing: None,
+        payment_status: Some(
+            finstack_quant_valuations_core::instruments::PaymentDisposition::Pending,
+        ),
+    };
     let market = build_market_context(
         as_of,
         MarketParams {
@@ -186,7 +194,15 @@ fn test_expired_put_greeks_static() {
     let as_of = expiry;
     let strike = 1.30;
     let spot = 1.20;
-    let put = build_put_option(expiry, expiry, strike, 1_000_000.0);
+    let mut put = build_put_option(expiry, expiry, strike, 1_000_000.0);
+    put.delivery = finstack_quant_valuations_fx::fx_option::FxOptionDelivery::CashAtExpiry {
+        position: finstack_quant_valuations_fx::fx_option::FxOptionPosition::Long,
+        payment_date: None,
+        observed_fixing: None,
+        payment_status: Some(
+            finstack_quant_valuations_core::instruments::PaymentDisposition::Pending,
+        ),
+    };
     let market = build_market_context(
         as_of,
         MarketParams {
@@ -218,7 +234,15 @@ fn test_expired_otm_call_greeks_zero() {
     let as_of = expiry;
     let strike = 1.30;
     let spot = 1.20;
-    let call = build_call_option(expiry, expiry, strike, 1_000_000.0);
+    let mut call = build_call_option(expiry, expiry, strike, 1_000_000.0);
+    call.delivery = finstack_quant_valuations_fx::fx_option::FxOptionDelivery::CashAtExpiry {
+        position: finstack_quant_valuations_fx::fx_option::FxOptionPosition::Long,
+        payment_date: None,
+        observed_fixing: None,
+        payment_status: Some(
+            finstack_quant_valuations_core::instruments::PaymentDisposition::Pending,
+        ),
+    };
     let market = build_market_context(
         as_of,
         MarketParams {
@@ -445,6 +469,9 @@ fn exercised_exchange_retains_signed_delivery_risk_without_volatility() {
                 date: delivery,
                 position,
                 exercised: Some(true),
+                payment_status: Some(
+                    finstack_quant_valuations_core::instruments::PaymentDisposition::Pending,
+                ),
             };
             option.spot_basis = basis;
             let g = compute_greeks(&option, &curves, as_of);

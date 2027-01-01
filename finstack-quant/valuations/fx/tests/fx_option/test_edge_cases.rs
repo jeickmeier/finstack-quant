@@ -165,13 +165,13 @@ fn test_very_short_dated_option() {
 
 #[test]
 fn test_at_expiry_boundary() {
-    // Arrange: Valuing exactly at expiry
+    // Arrange: Valuing exactly at expiry with explicit entitled same-day cut (`Pending`).
     let expiry = date!(2024 - 01 - 01);
     let as_of = expiry;
     let strike = 1.20;
     let spot = 1.25;
 
-    let call = build_call_option(expiry, expiry, strike, 1_000_000.0);
+    let mut call = build_call_option(expiry, expiry, strike, 1_000_000.0);
     let market = build_market_context(
         as_of,
         MarketParams {
@@ -179,15 +179,22 @@ fn test_at_expiry_boundary() {
             ..Default::default()
         },
     );
+    // Clean close returns 0.0 on expiry.
+    assert_eq!(call.value(&market, as_of).unwrap().amount(), 0.0);
 
-    // Act
+    // Explicit entitled cut returns intrinsic.
+    call.delivery = finstack_quant_valuations_fx::fx_option::FxOptionDelivery::CashAtExpiry {
+        position: finstack_quant_valuations_fx::fx_option::FxOptionPosition::Long,
+        payment_date: None,
+        observed_fixing: None,
+        payment_status: Some(
+            finstack_quant_valuations_core::instruments::PaymentDisposition::Pending,
+        ),
+    };
     let pv = call.value(&market, as_of).unwrap();
-
-    // Assert: Should equal intrinsic
-    let intrinsic = 50_000.0;
     assert_approx_eq(
         pv.amount(),
-        intrinsic,
+        50_000.0,
         1e-6,
         1e-6,
         "At expiry value = intrinsic",
@@ -312,25 +319,17 @@ fn tiny_positive_spot_propagates_the_premium_range_error() {
 
 #[test]
 fn test_strike_zero_edge_case() {
-    // Arrange: Strike = 0 (call is equivalent to forward)
-    let as_of = date!(2024 - 01 - 01);
-    let expiry = date!(2025 - 01 - 01);
-    let call = build_call_option(as_of, expiry, 0.0, 1_000_000.0);
-    let params = MarketParams::atm();
-    let market = build_market_context(as_of, params);
-
-    // Act
-    let pv = call.value(&market, as_of).unwrap();
-
-    // Assert: Call with K=0 is worth discounted forward spot
-    let expected = 1_188_027.251_361_307; // EUR 1m at 1% continuous for 366 days, in USD
-    assert_approx_eq(
-        pv.amount(),
-        expected,
-        1e-2,
-        100.0,
-        "Call with K=0 is forward",
+    // FX-VANILLA-DELTA Clause 4: zero strike shortcut is removed; strike must be strictly positive.
+    let mut call = build_call_option(
+        date!(2024 - 01 - 01),
+        date!(2025 - 01 - 01),
+        1.20,
+        1_000_000.0,
     );
+    call.strike = 0.0;
+    assert!(call.validate().is_err());
+    let market = build_market_context(date!(2024 - 01 - 01), MarketParams::atm());
+    assert!(call.value(&market, date!(2024 - 01 - 01)).is_err());
 }
 
 #[test]
@@ -378,20 +377,27 @@ fn physical_exercise_outcome_is_required_only_until_delivery() {
     let option = build_call_option(expiry, expiry, 1.1, 1_000_000.0);
     let empty = MarketContext::new();
     use finstack_quant_valuations_core::pricer::PricingError;
-    let price = |exercised, date| {
+    let price = |exercised, date, status| {
         let mut contract = option.clone();
         contract.delivery = FxOptionDelivery::Physical {
             date: delivery,
             position: FxOptionPosition::Long,
             exercised,
+            payment_status: status,
         };
         contract.price_with_metrics(&empty, date, &[MetricId::Delta], Default::default())
     };
-    for date in [expiry, delivery] {
-        let missing_status = price(None, date).expect_err("exercise confirmation required");
+    for (date, status) in [
+        (expiry, None),
+        (
+            delivery,
+            Some(finstack_quant_valuations_core::instruments::PaymentDisposition::Pending),
+        ),
+    ] {
+        let missing_status = price(None, date, status).expect_err("exercise confirmation required");
         assert!(missing_status.to_string().contains("confirmed exercise"));
-        let error =
-            price(Some(true), date).expect_err("unsettled exchange requires USD discounting");
+        let error = price(Some(true), date, status)
+            .expect_err("unsettled exchange requires USD discounting");
         assert!(
             matches!(error, PricingError::MissingMarketData { ref missing_id, .. }
             if missing_id == DOMESTIC_ID),
@@ -401,11 +407,12 @@ fn physical_exercise_outcome_is_required_only_until_delivery() {
     for (status, date) in [
         (Some(false), expiry),
         (Some(false), delivery),
+        (None, delivery),
         (None, settled),
         (Some(false), settled),
         (Some(true), settled),
     ] {
-        let result = price(status, date).expect("closed contract");
+        let result = price(status, date, None).expect("closed contract");
         assert_eq!(result.value.amount(), 0.0);
         assert_eq!(result.metric(MetricId::Delta), Some(0.0));
     }

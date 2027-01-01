@@ -42,16 +42,29 @@ pub struct FxSwap {
     pub far_date: Date,
     /// Notional amount in base currency (exchanged on near, reversed on far)
     pub notional: Money,
+    /// Holder position direction (`long` receives base on near / pays base on far; `short` reverses both legs).
+    #[builder(default = crate::market_inputs::default_position_long())]
+    #[serde(default = "crate::market_inputs::default_position_long")]
+    pub position: finstack_quant_valuations_core::instruments::Position,
+    /// Value-date basis of the active FX spot quote.
+    #[builder(default = default_fx_swap_spot_basis())]
+    #[serde(default = "default_fx_swap_spot_basis")]
+    pub spot_basis: crate::market_inputs::FxSpotBasis,
     /// Domestic discount curve id (quote currency)
     pub domestic_discount_curve_id: CurveId,
     /// Foreign discount curve id (base currency)
     pub foreign_discount_curve_id: CurveId,
-    /// Optional near leg FX rate (quote per base). If absent, use the market
-    /// outright forward from the valuation date to near settlement.
-    pub near_rate: Option<f64>,
-    /// Optional far leg FX rate (quote per base). If absent, use the market
-    /// outright forward from the valuation date to far settlement.
-    pub far_rate: Option<f64>,
+    /// Booked near leg FX rate (quote per base, strictly positive finite).
+    pub near_rate: f64,
+    /// Booked far leg FX rate (quote per base, strictly positive finite).
+    pub far_rate: f64,
+    /// Explicit settlement disposition on or after `near_date`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub near_payment_status:
+        Option<finstack_quant_valuations_core::instruments::PaymentDisposition>,
+    /// Explicit settlement disposition on or after `far_date`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub far_payment_status: Option<finstack_quant_valuations_core::instruments::PaymentDisposition>,
     /// Optional base currency calendar for spot/settlement adjustment metadata.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_calendar_id: Option<finstack_quant_core::types::CalendarId>,
@@ -88,6 +101,10 @@ pub struct FxSwap {
     pub attributes: Attributes,
 }
 
+fn default_fx_swap_spot_basis() -> crate::market_inputs::FxSpotBasis {
+    crate::market_inputs::FxSpotBasis::Cash
+}
+
 finstack_quant_valuations_core::validate_on_deserialize!(FxSwap);
 
 /// Inputs of [`FxSwap::from_trade_date`].
@@ -107,6 +124,13 @@ pub struct FxSwapTradeDateParams {
     pub far_tenor: Tenor,
     /// Notional in `base_currency`, exchanged on both legs.
     pub notional: Money,
+    /// Holder position direction (`long` receives base on near / pays base on far).
+    #[serde(default = "crate::market_inputs::default_position_long")]
+    pub position: finstack_quant_valuations_core::instruments::Position,
+    /// Booked near leg FX rate (quote per base, strictly positive finite).
+    pub near_rate: f64,
+    /// Booked far leg FX rate (quote per base, strictly positive finite).
+    pub far_rate: f64,
     /// Quote-currency (domestic) discount curve identifier.
     pub domestic_discount_curve_id: CurveId,
     /// Base-currency (foreign) discount curve identifier.
@@ -145,20 +169,17 @@ impl FxSwap {
             0.into(),
             "FxSwap notional",
         )?;
-        if self.near_date > self.far_date {
+        if self.near_date >= self.far_date {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "FxSwap near_date ({}) must be <= far_date ({})",
+                "FxSwap near_date ({}) must be strictly before far_date ({})",
                 self.near_date, self.far_date
             )));
         }
         for (name, rate) in [("near_rate", self.near_rate), ("far_rate", self.far_rate)] {
-            if let Some(rate) = rate
-                && (!rate.is_finite() || rate <= 0.0)
-            {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "FxSwap {name} must be positive and finite, got {rate}"
-                )));
-            }
+            finstack_quant_core::validation::validate_f64_positive(
+                rate,
+                &format!("FxSwap {name}"),
+            )?;
         }
         Ok(())
     }
@@ -176,8 +197,8 @@ impl FxSwap {
             .notional(Money::from((1_000_000_i64, Currency::EUR)))
             .domestic_discount_curve_id(CurveId::new("USD-OIS"))
             .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
-            .near_rate_opt(Some(1.10))
-            .far_rate_opt(Some(1.12))
+            .near_rate(1.10)
+            .far_rate(1.12)
             .attributes(Attributes::new())
             .build()
     }
@@ -205,6 +226,9 @@ impl FxSwap {
             trade_date,
             far_tenor,
             notional,
+            position,
+            near_rate,
+            far_rate,
             domestic_discount_curve_id,
             foreign_discount_curve_id,
             base_calendar_id,
@@ -230,6 +254,10 @@ impl FxSwap {
             .near_date(near_date)
             .far_date(far_date)
             .notional(notional)
+            .position(position)
+            .spot_basis(crate::market_inputs::FxSpotBasis::ValueDate { date: near_date })
+            .near_rate(near_rate)
+            .far_rate(far_rate)
             .domestic_discount_curve_id(domestic_discount_curve_id)
             .foreign_discount_curve_id(foreign_discount_curve_id)
             .base_calendar_id_opt(Some(base_calendar_id.into()))
@@ -238,59 +266,42 @@ impl FxSwap {
             .build()
     }
 
-    // Builder entrypoint is provided via derive
+    /// Return whether either swap leg remains payable at `as_of`.
+    pub(crate) fn has_payable_leg(&self, as_of: Date) -> finstack_quant_core::Result<bool> {
+        let near = crate::market_inputs::cashflow_payable(
+            self.near_payment_status,
+            self.near_date,
+            as_of,
+        )?;
+        let far =
+            crate::market_inputs::cashflow_payable(self.far_payment_status, self.far_date, as_of)?;
+        Ok(near || far)
+    }
 
-    fn single_cashflow_schedule(
-        &self,
-        as_of: Date,
+    fn exchange_flow(
         payment_date: Date,
-        amount: Money,
-    ) -> finstack_quant_core::Result<CashFlowSchedule> {
-        let flows = if crate::market_inputs::event_has_occurred(payment_date, as_of) {
-            Vec::new()
-        } else {
-            vec![(payment_date, amount)]
-        };
-        finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
-            flows
-                .into_iter()
-                .map(
-                    |(date, cash): (
-                        finstack_quant_core::dates::Date,
-                        finstack_quant_core::money::Money,
-                    )| {
-                        // The opening notional is this exchange's magnitude: a paid
-                        // leg is already held, a received leg repays it (record
-                        // CORE-CONVENTIONS-015 #4, #5).
-                        let delta = if cash.amount() < 0.0 {
-                            finstack_quant_core::money::Money::zero(cash.currency())
-                        } else {
-                            cash.checked_neg()
-                        };
-                        finstack_quant_core::cashflow::CashFlowParams::new(
-                            date,
-                            None,
-                            cash,
-                            CFKind::Notional,
-                            0.0,
-                            None,
-                        )
-                        .with_principal(delta, date)
-                        .build()
-                    },
-                )
-                .collect::<finstack_quant_core::Result<Vec<_>>>()?,
+        cash: Money,
+    ) -> finstack_quant_core::Result<finstack_quant_core::cashflow::CashFlow> {
+        // Every contractual exchange leg carries its exact native principal movement
+        // (`principal_delta = -cash`, never inferred from cash sign; CORE-CONVENTIONS-015 #4).
+        finstack_quant_core::cashflow::CashFlowParams::new(
+            payment_date,
             None,
-            finstack_quant_cashflows::builder::CashFlowMeta::new(
-                finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
-            ),
+            cash,
+            CFKind::Notional,
+            0.0,
+            None,
         )
+        .with_principal(cash.checked_neg(), payment_date)
+        .build()
     }
 }
 
 impl finstack_quant_valuations_core::instruments::Instrument for FxSwap {
     fn includes_valuation_date_cashflows(&self) -> bool {
-        true
+        use finstack_quant_valuations_core::instruments::PaymentDisposition;
+        self.near_payment_status == Some(PaymentDisposition::Pending)
+            || self.far_payment_status == Some(PaymentDisposition::Pending)
     }
     fn cashflow_export_terms(
         &self,
@@ -312,6 +323,12 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxSwap {
             .insert(self.quote_currency, self.domestic_discount_curve_id.clone());
         terms.discount_curve_id = Some(self.domestic_discount_curve_id.clone());
         terms.reporting_currency = Some(self.quote_currency);
+        if !terms.schedule.get_flows().is_empty() {
+            let ctx = super::pricing_helper::FxSwapPricingContext::build(self, market, as_of)?;
+            terms
+                .reporting_fx_rates
+                .insert(self.base_currency, ctx.model_spot);
+        }
         Ok(terms)
     }
 
@@ -380,12 +397,11 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxSwap {
     ) -> finstack_quant_core::Result<(f64, Currency)> {
         use super::pricing_helper::FxSwapPricingContext;
 
-        // End-of-day policy: far-leg settlement remains live on its event date.
-        if crate::market_inputs::event_has_occurred(self.far_date, as_of) {
+        self.validate()?;
+        if !self.has_payable_leg(as_of)? {
             return Ok((0.0, self.quote_currency));
         }
 
-        // Build pricing context after validating the contract terms.
         let ctx = FxSwapPricingContext::build(self, curves, as_of)?;
 
         Ok((ctx.total_pv(), self.quote_currency))
@@ -401,55 +417,52 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxSwap {
 impl finstack_quant_cashflows::CashflowScheduleSource for FxSwap {
     fn raw_cashflow_schedule(
         &self,
-        curves: &finstack_quant_core::market_data::context::MarketContext,
+        _curves: &finstack_quant_core::market_data::context::MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<CashFlowSchedule> {
-        use super::pricing_helper::FxSwapPricingContext;
-
         self.validate()?;
-        if crate::market_inputs::event_has_occurred(self.far_date, as_of) {
+        let include_near = crate::market_inputs::cashflow_payable(
+            self.near_payment_status,
+            self.near_date,
+            as_of,
+        )?;
+        let include_far =
+            crate::market_inputs::cashflow_payable(self.far_payment_status, self.far_date, as_of)?;
+        if !include_near && !include_far {
             return crate::market_inputs::settled_schedule();
         }
 
-        let ctx = FxSwapPricingContext::build(self, curves, as_of)?;
-        let base_amount = self.notional.amount();
-        let near_quote = self.notional.amount() * ctx.contract_near_rate;
-        let far_quote = self.notional.amount() * ctx.contract_far_rate;
-
-        let near_base = self.single_cashflow_schedule(
-            as_of,
-            self.near_date,
-            Money::new(base_amount, self.base_currency)?,
-        )?;
-        let near_quote_schedule = self.single_cashflow_schedule(
-            as_of,
-            self.near_date,
-            Money::from_model_value(-near_quote, self.quote_currency)?,
-        )?;
-        let far_base_schedule = self.single_cashflow_schedule(
-            as_of,
-            self.far_date,
-            Money::new(-base_amount, self.base_currency)?,
-        )?;
-        let far_quote_schedule = self.single_cashflow_schedule(
-            as_of,
-            self.far_date,
-            Money::from_model_value(far_quote, self.quote_currency)?,
-        )?;
+        let sign = self.position.sign();
+        let base_amount = sign * self.notional.amount();
+        let near_quote = sign * self.notional.amount() * self.near_rate;
+        let far_quote = sign * self.notional.amount() * self.far_rate;
+        let mut flows = Vec::with_capacity(4);
+        if include_near {
+            flows.push(Self::exchange_flow(
+                self.near_date,
+                Money::from_model_value(base_amount, self.base_currency)?,
+            )?);
+            flows.push(Self::exchange_flow(
+                self.near_date,
+                Money::from_model_value(-near_quote, self.quote_currency)?,
+            )?);
+        }
+        if include_far {
+            flows.push(Self::exchange_flow(
+                self.far_date,
+                Money::from_model_value(-base_amount, self.base_currency)?,
+            )?);
+            flows.push(Self::exchange_flow(
+                self.far_date,
+                Money::from_model_value(far_quote, self.quote_currency)?,
+            )?);
+        }
 
         CashFlowSchedule::from_flows(
-            [
-                near_base,
-                near_quote_schedule,
-                far_base_schedule,
-                far_quote_schedule,
-            ]
-            .into_iter()
-            .flat_map(CashFlowSchedule::into_flows)
-            .collect(),
+            flows,
             None,
             finstack_quant_cashflows::builder::CashFlowMeta::new(
-                finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
+                finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
             ),
         )
     }
@@ -536,8 +549,8 @@ mod tests {
             .notional(Money::from((1_000_000_i64, Currency::EUR)))
             .domestic_discount_curve_id(CurveId::new("USD-OIS"))
             .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
-            .near_rate_opt(Some(1.10))
-            .far_rate_opt(Some(1.12))
+            .near_rate(1.10)
+            .far_rate(1.12)
             .attributes(Attributes::new())
             .build()
             .expect_err("near_date > far_date should be rejected at construction");
@@ -627,5 +640,151 @@ mod tests {
         assert!(flows.iter().any(|(date, money)| *date == swap.far_date
             && money.currency() == swap.quote_currency
             && money.amount() > 0.0));
+    }
+
+    #[test]
+    fn fx_swap_adr_independent_spot_basis_and_risk_checks() {
+        use crate::FxSpotBasis;
+        use finstack_quant_core::dates::DayCount;
+        use finstack_quant_valuations_core::metrics::MetricId;
+
+        // Independent numerical check #1 from fx-delivery-cip.md:
+        // USD-per-EUR swap, valuation before near and near before market spot:
+        // spot 1.20 at spot date P with (D_Q, D_B) = (0.98, 0.99),
+        // near (0.99, 0.995), far (0.94, 0.96).
+        // Receiving EUR 1,000 at near 1.18, returning at far 1.21 -> USD 10.775757575758.
+        let as_of = date(2025, Month::January, 1);
+        let near = date(2025, Month::January, 2);
+        let spot_date = date(2025, Month::January, 3);
+        let far = date(2025, Month::July, 1);
+        let t_near = DayCount::Act365F
+            .year_fraction(as_of, near, Default::default())
+            .expect("t_near");
+        let t_spot = DayCount::Act365F
+            .year_fraction(as_of, spot_date, Default::default())
+            .expect("t_spot");
+        let t_far = DayCount::Act365F
+            .year_fraction(as_of, far, Default::default())
+            .expect("t_far");
+
+        let usd = DiscountCurve::builder("USD-OIS")
+            .base_date(as_of)
+            .day_count(DayCount::Act365F)
+            .knots([(0.0, 1.0), (t_near, 0.99), (t_spot, 0.98), (t_far, 0.94)])
+            .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .expect("usd");
+        let eur = DiscountCurve::builder("EUR-OIS")
+            .base_date(as_of)
+            .day_count(DayCount::Act365F)
+            .knots([(0.0, 1.0), (t_near, 0.995), (t_spot, 0.99), (t_far, 0.96)])
+            .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .expect("eur");
+        let provider = Arc::new(SimpleFxProvider::new());
+        provider
+            .set_quotes(&[(Currency::EUR, Currency::USD, 1.20)])
+            .expect("fx");
+        let market = MarketContext::new()
+            .insert(usd)
+            .expect("insert usd")
+            .insert(eur)
+            .expect("insert eur")
+            .insert_fx(FxMatrix::new(provider, None));
+
+        let swap = FxSwap::builder()
+            .id(InstrumentId::new("ADR-SWAP-1"))
+            .base_currency(Currency::EUR)
+            .quote_currency(Currency::USD)
+            .near_date(near)
+            .far_date(far)
+            .notional(Money::from((1_000_i64, Currency::EUR)))
+            .spot_basis(FxSpotBasis::ValueDate { date: spot_date })
+            .domestic_discount_curve_id(CurveId::new("USD-OIS"))
+            .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
+            .near_rate(1.18)
+            .far_rate(1.21)
+            .build()
+            .expect("swap");
+
+        let pv = swap.value(&market, as_of).expect("pv").amount();
+        assert!(
+            (pv - 10.775_757_575_758).abs() < 1e-9,
+            "expected 10.775757575758, got {pv}"
+        );
+
+        // Verify schedule uses Contractual representation and exact principal_delta = -cash.
+        let sched = finstack_quant_cashflows::CashflowScheduleSource::raw_cashflow_schedule(
+            &swap, &market, as_of,
+        )
+        .expect("schedule");
+        assert_eq!(
+            sched.get_meta().representation,
+            finstack_quant_cashflows::builder::CashflowRepresentation::Contractual
+        );
+        for cf in sched.get_flows() {
+            let p = cf.get_principal_delta().expect("principal delta");
+            assert_eq!(p, cf.get_amount().checked_neg());
+        }
+
+        // Independent numerical check #3 from fx-delivery-cip.md:
+        // EUR 10,000 swap, near = spot, spot 1.20, strikes 1.19 and 1.23,
+        // quote/base factors (.99, .98) at spot (times .10 and .125) and (.96, .94) at far (time 1.0).
+        let as_of2 = date(2025, Month::January, 1);
+        let spot2 = date(2025, Month::February, 7); // 37/365 -> use exact knot times via Act360 / Act365
+        let _ = spot2;
+        let spot_d = date(2025, Month::February, 6); // 36/360 = 0.10
+        let far_d = date(2025, Month::December, 27); // 360/360 = 1.00
+        let usd2 = DiscountCurve::builder("USD-OIS")
+            .base_date(as_of2)
+            .day_count(DayCount::Act360)
+            .knots([(0.0, 1.0), (0.10, 0.99), (1.0, 0.96)])
+            .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .expect("usd2");
+        // For base curve with time 0.125 at spot_d (36 days), use custom 288-day basis or check exact factor:
+        // 36/360 = 0.10; 45/360 = 0.125. Here check FX01 (which depends only on DFs, not clock times):
+        let eur2 = DiscountCurve::builder("EUR-OIS")
+            .base_date(as_of2)
+            .day_count(DayCount::Act360)
+            .knots([(0.0, 1.0), (0.10, 0.98), (1.0, 0.94)])
+            .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .expect("eur2");
+        let p2 = Arc::new(SimpleFxProvider::new());
+        p2.set_quotes(&[(Currency::EUR, Currency::USD, 1.20)])
+            .expect("fx");
+        let m2 = MarketContext::new()
+            .insert(usd2)
+            .expect("usd2")
+            .insert(eur2)
+            .expect("eur2")
+            .insert_fx(FxMatrix::new(p2, None));
+        let swap2 = FxSwap::builder()
+            .id(InstrumentId::new("ADR-SWAP-3"))
+            .base_currency(Currency::EUR)
+            .quote_currency(Currency::USD)
+            .near_date(spot_d)
+            .far_date(far_d)
+            .notional(Money::from((10_000_i64, Currency::EUR)))
+            .spot_basis(FxSpotBasis::ValueDate { date: spot_d })
+            .domestic_discount_curve_id(CurveId::new("USD-OIS"))
+            .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
+            .near_rate(1.19)
+            .far_rate(1.23)
+            .build()
+            .expect("swap2");
+        let res = swap2
+            .price_with_metrics(&m2, as_of2, &[MetricId::Fx01], Default::default())
+            .expect("fx01");
+        let fx01 = res.metric(MetricId::Fx01).expect("fx01 metric");
+        assert!(
+            (fx01 - 4.848_979_591_837).abs() < 1e-8,
+            "expected FX01 4.848979591837, got {fx01}"
+        );
     }
 }

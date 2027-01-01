@@ -21,15 +21,12 @@ fn test_basic_pv_at_inception() {
 
     let pv = swap.value(&market, dates.as_of).unwrap();
 
-    // At inception with model-implied rates, PV should be small
-    // Note: The near leg has T+2 settlement which creates a small discounting difference
-    // due to different domestic/foreign rates: PV ≈ N × S × (DF_for(near) - DF_dom(near))
-    // With USD ~1%, EUR ~0.5%, this is approximately $30 for $1M notional
-    // Market standard: < $100 on $1M notional (< 1bp) accounting for settlement effects
-    assert!(
-        pv.amount().abs() < 100.0,
-        "PV at inception should be near zero, got: {}",
-        pv.amount()
+    // Standard booked swap (1.10 / 1.105) vs linear USD/EUR curves at 2 and 368 ACT/365F days.
+    approx_eq(
+        pv.amount(),
+        -565.479_452_054_929,
+        1e-7,
+        "booked 1Y swap PV at inception",
     );
     assert_eq!(
         pv.currency(),
@@ -112,24 +109,10 @@ fn test_pv_different_tenors() {
     let pv_3m = swap_3m.value(&market, dates.as_of).unwrap();
     let pv_1y = swap_1y.value(&market, dates.as_of).unwrap();
 
-    // All should be close to zero at inception
-    // Note: T+2 settlement creates small discounting differences (~$30-50)
-    // Market standard: < $100 on $1M notional (< 1bp)
-    assert!(
-        pv_1m.amount().abs() < 100.0,
-        "1M swap PV should be near zero, got: {}",
-        pv_1m.amount()
-    );
-    assert!(
-        pv_3m.amount().abs() < 100.0,
-        "3M swap PV should be near zero, got: {}",
-        pv_3m.amount()
-    );
-    assert!(
-        pv_1y.amount().abs() < 100.0,
-        "1Y swap PV should be near zero, got: {}",
-        pv_1y.amount()
-    );
+    // Offline PVs for fixed 1.10/1.105 EUR 1M swaps against the standard curves.
+    approx_eq(pv_1m.amount(), 4_528.356_164_383_474, 1e-7, "1M swap PV");
+    approx_eq(pv_3m.amount(), 3_616.027_397_260_257, 1e-7, "3M swap PV");
+    approx_eq(pv_1y.amount(), -565.479_452_054_929, 1e-7, "1Y swap PV");
 }
 
 #[test]
@@ -227,12 +210,11 @@ fn test_pv_currency_consistency() {
 }
 
 #[test]
-fn test_pv_with_only_near_rate() {
-    // Test swap with only near rate specified (far rate from model)
+fn test_builder_requires_both_near_and_far_rates() {
+    // FX-DELIVERY-CIP #1: FX swaps are booked contracts; omitting near or far strike is rejected.
     let dates = TestDates::standard();
-    let market = setup_standard_market(dates.as_of);
 
-    let swap = FxSwap::builder()
+    let missing_far = FxSwap::builder()
         .id("NEAR_RATE_ONLY".to_string().into())
         .base_currency(Currency::EUR)
         .quote_currency(Currency::USD)
@@ -242,22 +224,10 @@ fn test_pv_with_only_near_rate() {
         .domestic_discount_curve_id("USD-OIS".into())
         .foreign_discount_curve_id("EUR-OIS".into())
         .near_rate(1.10)
-        .build()
-        .unwrap();
+        .build();
+    assert!(missing_far.is_err(), "omitting far_rate must be rejected");
 
-    let pv = swap.value(&market, dates.as_of).unwrap();
-
-    // Should produce valid PV using model forward
-    assert!(pv.amount().is_finite(), "PV should be finite");
-}
-
-#[test]
-fn test_pv_with_only_far_rate() {
-    // Test swap with only far rate specified (near rate from market)
-    let dates = TestDates::standard();
-    let market = setup_standard_market(dates.as_of);
-
-    let swap = FxSwap::builder()
+    let missing_near = FxSwap::builder()
         .id("FAR_RATE_ONLY".to_string().into())
         .base_currency(Currency::EUR)
         .quote_currency(Currency::USD)
@@ -267,13 +237,8 @@ fn test_pv_with_only_far_rate() {
         .domestic_discount_curve_id("USD-OIS".into())
         .foreign_discount_curve_id("EUR-OIS".into())
         .far_rate(1.20)
-        .build()
-        .unwrap();
-
-    let pv = swap.value(&market, dates.as_of).unwrap();
-
-    // Should produce valid PV using market spot
-    assert!(pv.amount().is_finite(), "PV should be finite");
+        .build();
+    assert!(missing_near.is_err(), "omitting near_rate must be rejected");
 }
 
 /// CIP parity regression test.
@@ -327,7 +292,8 @@ fn test_cip_parity_forward_at_premium() {
         .expect("insert market curve")
         .insert_fx(fx_matrix);
 
-    // Create 1M swap (spot = 1.0, no explicit rates - use model forward)
+    // Create 1M and 2M swaps booked at offline CIP outright rates
+    // F(t) = S * DF_for(t) / DF_dom(t) with S = 1.0, linear DFs at 2, 33, 62 ACT/365F days.
     let swap_1m = FxSwap::builder()
         .id("CIP_1M".to_string().into())
         .base_currency(Currency::EUR) // foreign
@@ -337,10 +303,11 @@ fn test_cip_parity_forward_at_premium() {
         .notional(Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"))
         .domestic_discount_curve_id("USD-HIGH".into())
         .foreign_discount_curve_id("EUR-LOW".into())
+        .near_rate(1.000_240_064_192_507)
+        .far_rate(1.003_977_549_164_863)
         .build()
         .unwrap();
 
-    // Create 2M swap
     let swap_2m = FxSwap::builder()
         .id("CIP_2M".to_string().into())
         .base_currency(Currency::EUR)
@@ -350,27 +317,17 @@ fn test_cip_parity_forward_at_premium() {
         .notional(Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"))
         .domestic_discount_curve_id("USD-HIGH".into())
         .foreign_discount_curve_id("EUR-LOW".into())
+        .near_rate(1.000_240_064_192_507)
+        .far_rate(1.007_502_188_000_035)
         .build()
         .unwrap();
 
-    // Verify model forward is > 1 (forward at premium when r_dom > r_for)
-    // CIP: F = S × DF_for / DF_dom
-    // With S=1, DF_for > DF_dom when r_dom > r_for, so F > 1
+    // At fair CIP outright rates, PV is zero.
     let pv_1m = swap_1m.value(&market, as_of).unwrap();
     let pv_2m = swap_2m.value(&market, as_of).unwrap();
 
-    // At model rates (no explicit contract rates), PV should be near zero
-    // Tolerance: < $100 on $1M notional (< 1bp)
-    assert!(
-        pv_1m.amount().abs() < 100.0,
-        "1M CIP swap PV at model rates should be near zero, got: {} (expected < $100)",
-        pv_1m.amount()
-    );
-    assert!(
-        pv_2m.amount().abs() < 100.0,
-        "2M CIP swap PV at model rates should be near zero, got: {} (expected < $100)",
-        pv_2m.amount()
-    );
+    approx_eq(pv_1m.amount(), 0.0, 1e-6, "1M CIP par swap PV");
+    approx_eq(pv_2m.amount(), 0.0, 1e-6, "2M CIP par swap PV");
 
     // Test with explicit forward rates to verify direction
     // Model forward ≈ 1 × 0.995 / 0.9512 ≈ 1.046 at 1Y (approx 1.004 at 2M)

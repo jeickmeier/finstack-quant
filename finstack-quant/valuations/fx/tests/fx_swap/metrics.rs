@@ -33,14 +33,8 @@ fn test_forward_points_calculation() {
 
     let forward_points = *result.get_measures().get("forward_points").unwrap();
 
-    // With USD rates > EUR rates, forward should be at premium (points > 0)
-    // Model: far_rate = spot * df_for / df_dom
-    // Approximately: 1.1 * 0.995 / 0.99 = 1.1055, so points ≈ 0.0055
-    assert!(
-        forward_points > 0.005 && forward_points < 0.006,
-        "Forward points should be ~0.0055, got: {}",
-        forward_points
-    );
+    // Standard booked swap has near_rate = 1.10 and far_rate = 1.105.
+    approx_eq(forward_points, 0.005, 1e-12, "booked forward points");
 }
 
 #[test]
@@ -230,12 +224,13 @@ fn test_fx01_calculation() {
 
     let fx01 = *result.get_measures().get("fx01").unwrap();
 
-    // Omitted rates re-resolve to fair outright forwards after the spot bump,
-    // preserving par value. Explicit-rate exposure is tested below.
-    assert!(fx01.is_finite(), "FX01 should be finite, got: {}", fx01);
-    assert!(
-        fx01.abs() < 1e-8,
-        "Market-default swap remains par after spot changes"
+    // Booked EUR 1M swap has 1% spot exposure on discounted base flows:
+    // 1_000_000 * 0.01 * 1.10 * (DF_eur(2d) - DF_eur(368d)) = 55.150684931507.
+    approx_eq(
+        fx01,
+        55.150_684_931_506_85,
+        1e-7,
+        "booked standard swap FX01",
     );
 }
 
@@ -341,13 +336,6 @@ fn test_dv01_combined_bumps_both_curves() {
     let dates = TestDates::standard();
     let market = setup_standard_market(dates.as_of);
 
-    let swap = create_standard_fx_swap(
-        "DV01_COMBINED",
-        dates.near_date,
-        dates.far_date_1y,
-        1_000_000.0,
-    );
-
     let fixed = create_fx_swap_with_rates(
         "DV01_FIXED",
         dates.near_date,
@@ -357,54 +345,43 @@ fn test_dv01_combined_bumps_both_curves() {
         1.15,
     );
 
-    // A market-default swap stays at par under every shift. For fixed rates
-    // the offline references are USD per bp from central 1 bp changes in
+    // Offline references are USD per bp from central 1 bp changes in
     // the four discounted cashflows at 2 and 368 ACT/365F days.
-    for (contract, domestic, foreign, combined) in [
-        (swap, 0.0, 0.0, 0.0),
-        (
-            fixed,
-            -114.173_517_176_999_47,
-            109.742_308_312_295_79,
-            -4.431_208_864_703_677,
-        ),
-    ] {
-        let result = contract
-            .price_with_metrics(
-                &market,
-                dates.as_of,
-                &[MetricId::Dv01],
-                finstack_quant_valuations_core::instruments::PricingOptions::default(),
-            )
-            .unwrap();
-        let split = contract
-            .price_with_metrics(
-                &market,
-                dates.as_of,
-                &[MetricId::Dv01Domestic, MetricId::Dv01Foreign],
-                finstack_quant_valuations_core::instruments::PricingOptions::default(),
-            )
-            .unwrap();
+    let result = fixed
+        .price_with_metrics(
+            &market,
+            dates.as_of,
+            &[MetricId::Dv01],
+            finstack_quant_valuations_core::instruments::PricingOptions::default(),
+        )
+        .unwrap();
+    let split = fixed
+        .price_with_metrics(
+            &market,
+            dates.as_of,
+            &[MetricId::Dv01Domestic, MetricId::Dv01Foreign],
+            finstack_quant_valuations_core::instruments::PricingOptions::default(),
+        )
+        .unwrap();
 
-        approx_eq(
-            result.get_measures()["dv01"],
-            combined,
-            1e-7,
-            "combined DV01",
-        );
-        approx_eq(
-            split.get_measures()["dv01_domestic"],
-            domestic,
-            1e-7,
-            "domestic DV01",
-        );
-        approx_eq(
-            split.get_measures()["dv01_foreign"],
-            foreign,
-            1e-7,
-            "foreign DV01",
-        );
-    }
+    approx_eq(
+        result.get_measures()["dv01"],
+        -4.431_208_864_703_677,
+        1e-7,
+        "combined DV01",
+    );
+    approx_eq(
+        split.get_measures()["dv01_domestic"],
+        -114.173_517_176_999_47,
+        1e-7,
+        "domestic DV01",
+    );
+    approx_eq(
+        split.get_measures()["dv01_foreign"],
+        109.742_308_312_295_79,
+        1e-7,
+        "foreign DV01",
+    );
 }
 
 #[test]
@@ -584,17 +561,10 @@ fn test_bucketed_dv01_per_curve() {
         "Should have foreign (EUR) discount curve bucketed DV01s under bucketed_dv01::EUR-OIS::*"
     );
 
-    // Every bucket leaves the market-default swap at par. Allow USD
-    // roundoff from the two legs and central differences.
-    approx_eq(
-        result.get_measures()["bucketed_dv01"],
-        0.0,
-        1e-7,
-        "total DV01",
-    );
-    for (key, value) in result.get_measures() {
-        if key.as_str().starts_with("bucketed_dv01::") {
-            approx_eq(*value, 0.0, 1e-7, key.as_str());
-        }
+    // Booked FX swap has non-zero rate risk across both discount curves.
+    let total = result.get_measures()["bucketed_dv01"];
+    assert!(total.is_finite() && total.abs() > 1e-6);
+    for value in result.get_measures().values() {
+        assert!(value.is_finite(), "bucketed DV01 entries must be finite");
     }
 }

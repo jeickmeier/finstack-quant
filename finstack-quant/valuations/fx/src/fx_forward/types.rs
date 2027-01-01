@@ -82,9 +82,18 @@ pub struct FxForward {
     pub maturity: Date,
     /// Notional amount in base currency.
     pub notional: Money,
-    /// Contract forward rate (quote per base). If None, valued at-market.
+    /// Holder position direction (`long` receives base / pays quote; `short` pays base / receives quote).
+    #[builder(default = crate::market_inputs::default_position_long())]
+    #[serde(default = "crate::market_inputs::default_position_long")]
+    pub position: finstack_quant_valuations_core::instruments::Position,
+    /// Booked contract forward rate (quote per base, strictly positive finite).
+    pub contract_rate: f64,
+    /// Explicit settlement disposition on or after `maturity`.
+    ///
+    /// Ordinary clean-close valuation (`None`) excludes same-day cash. Set
+    /// `Some(PaymentDisposition::Pending)` for an explicitly entitled same-day cut.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub contract_rate: Option<f64>,
+    pub payment_status: Option<finstack_quant_valuations_core::instruments::PaymentDisposition>,
     /// Domestic (quote currency) discount curve ID.
     pub domestic_discount_curve_id: CurveId,
     /// Foreign (base currency) discount curve ID.
@@ -151,6 +160,11 @@ pub struct FxForwardTradeDateParams {
     pub tenor: Tenor,
     /// Notional in `base_currency`.
     pub notional: Money,
+    /// Holder position direction (`long` receives base / pays quote; `short` pays base / receives quote).
+    #[serde(default = "crate::market_inputs::default_position_long")]
+    pub position: finstack_quant_valuations_core::instruments::Position,
+    /// Booked contract forward rate (quote per base, strictly positive finite).
+    pub contract_rate: f64,
     /// Quote-currency (domestic) discount curve identifier.
     pub domestic_discount_curve_id: CurveId,
     /// Base-currency (foreign) discount curve identifier.
@@ -199,15 +213,8 @@ impl FxForward {
         })?;
         validation::validate_money_gt(self.notional, 0.into(), "FX forward notional")?;
 
-        // Contract rate must be positive if provided
-        if let Some(rate) = self.contract_rate {
-            validation::require_with(rate > 0.0, || {
-                format!("FX forward contract_rate must be positive, got {}", rate)
-            })?;
-            validation::require_with(rate.is_finite(), || {
-                "FX forward contract_rate must be finite".to_string()
-            })?;
-        }
+        // Contract rate must be positive and finite
+        validation::validate_f64_positive(self.contract_rate, "FX forward contract_rate")?;
 
         // Spot rate override must be positive if provided
         if let Some(rate) = self.quoted_spot {
@@ -235,7 +242,7 @@ impl FxForward {
             .notional(Money::from((1_000_000_i64, Currency::EUR)))
             .domestic_discount_curve_id(CurveId::new("USD-OIS"))
             .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
-            .contract_rate_opt(Some(1.12))
+            .contract_rate(1.12)
             .attributes(Attributes::new().with_tag("fx").with_meta("pair", "EURUSD"))
             .build()
     }
@@ -267,6 +274,8 @@ impl FxForward {
             trade_date,
             tenor,
             notional,
+            position,
+            contract_rate,
             domestic_discount_curve_id,
             foreign_discount_curve_id,
             base_calendar_id,
@@ -292,6 +301,8 @@ impl FxForward {
             .maturity(maturity)
             .spot_basis(crate::market_inputs::FxSpotBasis::ValueDate { date: spot_date })
             .notional(notional)
+            .position(position)
+            .contract_rate(contract_rate)
             .domestic_discount_curve_id(domestic_discount_curve_id)
             .foreign_discount_curve_id(foreign_discount_curve_id)
             .base_calendar_id_opt(Some(base_calendar_id.into()))
@@ -378,7 +389,7 @@ impl FxForward {
                 contract_rate
             )));
         }
-        self.contract_rate = Some(contract_rate);
+        self.contract_rate = contract_rate;
         Ok(self)
     }
 
@@ -487,17 +498,12 @@ impl FxForward {
             },
         )
     }
-
-    fn contractual_forward_rate(&self, market: &MarketContext, as_of: Date) -> Result<f64> {
-        self.contract_rate
-            .map(Ok)
-            .unwrap_or_else(|| self.market_forward_rate(market, as_of))
-    }
 }
 
 impl finstack_quant_valuations_core::instruments::Instrument for FxForward {
     fn includes_valuation_date_cashflows(&self) -> bool {
-        true
+        self.payment_status
+            == Some(finstack_quant_valuations_core::instruments::PaymentDisposition::Pending)
     }
     fn cashflow_export_terms(
         &self,
@@ -600,16 +606,15 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxForward {
         market: &finstack_quant_core::market_data::context::MarketContext,
         as_of: finstack_quant_core::dates::Date,
     ) -> finstack_quant_core::Result<(f64, finstack_quant_core::currency::Currency)> {
-        // End-of-day policy: the settlement legs remain live on maturity.
-        if crate::market_inputs::event_has_occurred(self.maturity, as_of) {
+        self.validate()?;
+        if !crate::market_inputs::cashflow_payable(self.payment_status, self.maturity, as_of)? {
             return Ok((0.0, self.quote_currency));
         }
 
         let inputs = self.pricing_inputs(market, as_of)?;
-        let pv = self.contract_rate.map_or(0.0, |contract_rate| {
-            self.notional.amount()
-                * (inputs.spot * inputs.df_foreign - contract_rate * inputs.df_domestic)
-        });
+        let pv = self.position.sign()
+            * self.notional.amount()
+            * (inputs.spot * inputs.df_foreign - self.contract_rate * inputs.df_domestic);
 
         Ok((pv, self.quote_currency))
     }
@@ -636,25 +641,23 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxForward {
 impl finstack_quant_cashflows::CashflowScheduleSource for FxForward {
     fn raw_cashflow_schedule(
         &self,
-        market: &MarketContext,
+        _market: &MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<CashFlowSchedule> {
         self.validate()?;
-        if crate::market_inputs::event_has_occurred(self.maturity, as_of) {
+        if !crate::market_inputs::cashflow_payable(self.payment_status, self.maturity, as_of)? {
             return crate::market_inputs::settled_schedule();
         }
-        let contract_rate = self.contractual_forward_rate(market, as_of)?;
-        let base_amount = Money::new(self.notional.amount(), self.base_currency)?;
-        let quote_amount =
-            Money::from_model_value(-self.notional.amount() * contract_rate, self.quote_currency)?;
+        let sign = self.position.sign();
+        let base_amount =
+            Money::from_model_value(sign * self.notional.amount(), self.base_currency)?;
+        let quote_amount = Money::from_model_value(
+            -sign * self.notional.amount() * self.contract_rate,
+            self.quote_currency,
+        )?;
 
         let base_flow = (self.maturity, base_amount);
         let quote_schedule = (self.maturity, quote_amount);
-        let representation = if self.contract_rate.is_some() {
-            finstack_quant_cashflows::builder::CashflowRepresentation::Contractual
-        } else {
-            finstack_quant_cashflows::builder::CashflowRepresentation::Projected
-        };
         let schedule = finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
             vec![base_flow, quote_schedule]
                 .into_iter()
@@ -679,12 +682,9 @@ impl finstack_quant_cashflows::CashflowScheduleSource for FxForward {
                 )
                 .collect::<finstack_quant_core::Result<Vec<_>>>()?,
             None,
-            finstack_quant_cashflows::builder::CashFlowMeta {
-                representation,
-                ..finstack_quant_cashflows::builder::CashFlowMeta::new(
-                    finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
-                )
-            },
+            finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+            ),
         )?;
         Ok(schedule)
     }
@@ -757,7 +757,9 @@ mod tests {
             quote_currency: Currency::EUR, // Same as base - invalid
             maturity: Date::from_calendar_date(2025, Month::June, 15).expect("valid date"),
             notional: Money::from((1_000_000_i64, Currency::EUR)),
-            contract_rate: None,
+            position: finstack_quant_valuations_core::instruments::Position::Long,
+            contract_rate: 1.10,
+            payment_status: None,
             domestic_discount_curve_id: CurveId::new("EUR-OIS"),
             foreign_discount_curve_id: CurveId::new("EUR-OIS"),
             quoted_spot: None,
@@ -788,7 +790,9 @@ mod tests {
             quote_currency: Currency::USD,
             maturity: Date::from_calendar_date(2025, Month::June, 15).expect("valid date"),
             notional: Money::from((1_000_000_i64, Currency::USD)), // Wrong currency
-            contract_rate: None,
+            position: finstack_quant_valuations_core::instruments::Position::Long,
+            contract_rate: 1.10,
+            payment_status: None,
             domestic_discount_curve_id: CurveId::new("USD-OIS"),
             foreign_discount_curve_id: CurveId::new("EUR-OIS"),
             quoted_spot: None,
@@ -819,7 +823,9 @@ mod tests {
             quote_currency: Currency::USD,
             maturity: Date::from_calendar_date(2025, Month::June, 15).expect("valid date"),
             notional: Money::from((1_000_000_i64, Currency::EUR)),
-            contract_rate: Some(-1.10), // Negative rate - invalid
+            position: finstack_quant_valuations_core::instruments::Position::Long,
+            contract_rate: -1.10, // Negative rate - invalid
+            payment_status: None,
             domestic_discount_curve_id: CurveId::new("USD-OIS"),
             foreign_discount_curve_id: CurveId::new("EUR-OIS"),
             quoted_spot: None,
@@ -833,12 +839,7 @@ mod tests {
 
         let result = forward.validate();
         assert!(result.is_err());
-        assert!(
-            result
-                .unwrap_err()
-                .to_string()
-                .contains("contract_rate must be positive")
-        );
+        assert!(result.unwrap_err().to_string().contains("contract_rate"));
     }
 
     #[test]
@@ -850,7 +851,9 @@ mod tests {
             quote_currency: Currency::USD,
             maturity: Date::from_calendar_date(2025, Month::June, 15).expect("valid date"),
             notional: Money::from((1_000_000_i64, Currency::EUR)),
-            contract_rate: Some(1.10),
+            position: finstack_quant_valuations_core::instruments::Position::Long,
+            contract_rate: 1.10,
+            payment_status: None,
             domestic_discount_curve_id: CurveId::new("USD-OIS"),
             foreign_discount_curve_id: CurveId::new("EUR-OIS"),
             quoted_spot: Some(-1.10), // Negative rate - invalid
@@ -887,6 +890,7 @@ mod tests {
             .quote_currency(Currency::USD)
             .maturity(Date::from_calendar_date(2024, Month::July, 15).expect("valid date"))
             .notional(Money::from((1_000_000_i64, Currency::EUR)))
+            .contract_rate(1.10)
             .domestic_discount_curve_id(CurveId::new("USD-OIS"))
             .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
             .attributes(Attributes::new())
@@ -895,7 +899,7 @@ mod tests {
             .with_forward_points(1.10, 0.005)
             .expect("valid forward points");
 
-        assert_eq!(forward.contract_rate, Some(1.105));
+        assert_eq!(forward.contract_rate, 1.105);
         assert_eq!(forward.quoted_spot, None);
 
         let pv_at_trade_spot = forward
@@ -953,7 +957,7 @@ mod tests {
             .quote_currency(Currency::USD)
             .maturity(maturity)
             .notional(Money::from((1_000_000_i64, Currency::EUR)))
-            .contract_rate_opt(Some(1.12))
+            .contract_rate(1.12)
             .domestic_discount_curve_id(CurveId::new("USD-OIS"))
             .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
             .attributes(Attributes::new())

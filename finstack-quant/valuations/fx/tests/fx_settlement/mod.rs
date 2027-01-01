@@ -430,20 +430,25 @@ fn test_joint_business_days_iteration_limit() {
 fn test_fx_spot_instrument_eur_usd_us_holiday_intermediate_2025() {
     let trade_date = create_date(2025, Month::July, 3).expect("Valid date");
 
-    let fx = FxSpot::builder()
-        .id(InstrumentId::new("EURUSD"))
-        .base_currency(Currency::EUR)
-        .quote_currency(Currency::USD)
-        .notional(Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"))
-        .base_calendar_id("target2".into())
-        .quote_calendar_id("usny".into())
-        .settlement_days(2)
-        .build()
-        .expect("valid FX spot");
+    let fx = FxSpot::from_trade_date(
+        finstack_quant_valuations_fx::fx_spot::FxSpotTradeDateParams {
+            id: InstrumentId::new("EURUSD"),
+            base_currency: Currency::EUR,
+            quote_currency: Currency::USD,
+            trade_date,
+            notional: Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"),
+            position: finstack_quant_valuations_core::instruments::Position::Long,
+            contract_rate: 1.10,
+            settlement_days: 2,
+            base_calendar_id: "target2".into(),
+            quote_calendar_id: "usny".into(),
+            domestic_discount_curve_id: None,
+            foreign_discount_curve_id: None,
+        },
+    )
+    .expect("valid FX spot");
 
-    let settlement = fx
-        .effective_settlement_date(trade_date)
-        .expect("settlement date");
+    let settlement = fx.effective_settlement_date();
 
     let expected = create_date(2025, Month::July, 8).expect("Valid expected date");
     assert_eq!(
@@ -462,20 +467,25 @@ fn test_fx_spot_instrument_eur_usd_us_holiday_intermediate_2025() {
 fn test_fx_spot_instrument_eur_usd_us_holiday_final_date_2025() {
     let trade_date = create_date(2025, Month::July, 2).expect("Valid date");
 
-    let fx = FxSpot::builder()
-        .id(InstrumentId::new("EURUSD"))
-        .base_currency(Currency::EUR)
-        .quote_currency(Currency::USD)
-        .notional(Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"))
-        .base_calendar_id("target2".into())
-        .quote_calendar_id("usny".into())
-        .settlement_days(2)
-        .build()
-        .expect("valid FX spot");
+    let fx = FxSpot::from_trade_date(
+        finstack_quant_valuations_fx::fx_spot::FxSpotTradeDateParams {
+            id: InstrumentId::new("EURUSD"),
+            base_currency: Currency::EUR,
+            quote_currency: Currency::USD,
+            trade_date,
+            notional: Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"),
+            position: finstack_quant_valuations_core::instruments::Position::Long,
+            contract_rate: 1.10,
+            settlement_days: 2,
+            base_calendar_id: "target2".into(),
+            quote_calendar_id: "usny".into(),
+            domestic_discount_curve_id: None,
+            foreign_discount_curve_id: None,
+        },
+    )
+    .expect("valid FX spot");
 
-    let settlement = fx
-        .effective_settlement_date(trade_date)
-        .expect("settlement date");
+    let settlement = fx.effective_settlement_date();
 
     let expected = create_date(2025, Month::July, 7).expect("Valid expected date");
     assert_eq!(

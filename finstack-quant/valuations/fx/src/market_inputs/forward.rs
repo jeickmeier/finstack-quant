@@ -134,6 +134,43 @@ pub(crate) fn event_has_occurred(event_date: Date, as_of: Date) -> bool {
     event_date < as_of
 }
 
+/// Determine whether a contractual FX cashflow due on `due` is payable at `as_of`
+/// under the ordinary clean-close vs explicit entitled same-day settlement cut.
+///
+/// - Before `due` (`due > as_of`): payable unless explicitly `Discharged` (rejected).
+/// - On `due` (`due == as_of`): excluded under ordinary clean close (`None`) or
+///   `Discharged`; included at factor `1.0` when explicitly `Pending`.
+/// - After `due` (`due < as_of`): excluded when `None` or `Discharged`; rejected
+///   when `Pending` because overdue/failed settlement requires a residual model.
+pub(crate) fn cashflow_payable(
+    status: Option<finstack_quant_valuations_core::instruments::PaymentDisposition>,
+    due: Date,
+    as_of: Date,
+) -> finstack_quant_core::Result<bool> {
+    use finstack_quant_valuations_core::instruments::PaymentDisposition;
+    match status {
+        None => Ok(due > as_of),
+        Some(PaymentDisposition::Pending) if due < as_of => {
+            Err(finstack_quant_core::Error::Validation(format!(
+                "overdue pending cash due {due} at {as_of} requires a separate residual claim model"
+            )))
+        }
+        Some(PaymentDisposition::Pending) => Ok(true),
+        Some(PaymentDisposition::Discharged) if due > as_of => {
+            Err(finstack_quant_core::Error::Validation(format!(
+                "future cash due {due} cannot be discharged at {as_of}"
+            )))
+        }
+        Some(PaymentDisposition::Discharged) => Ok(false),
+    }
+}
+
+/// Default long position helper for serde/builder defaults.
+#[inline]
+pub(crate) fn default_position_long() -> finstack_quant_valuations_core::instruments::Position {
+    finstack_quant_valuations_core::instruments::Position::Long
+}
+
 /// Value-date basis of the selected ordered FX quote.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,

@@ -42,15 +42,11 @@ fn test_base_amount_various_currencies() {
 }
 
 #[test]
-fn test_base_amount_zero_notional() {
-    let fx = FxSpot {
-        notional: Money::new(0.0, Currency::EUR).expect("valid money fixture"),
-        quoted_spot: Some(1.20),
-        ..sample_eurusd()
-    };
-
-    let amount = calculate_metric(&fx, test_date(), MetricId::BaseAmount).unwrap();
-    approx_eq(amount, 0.0, EPSILON, "Zero notional");
+fn test_base_amount_positive_notional_required() {
+    let result = eurusd_builder()
+        .notional(Money::new(0.0, Currency::EUR).expect("valid money fixture"))
+        .build();
+    assert!(result.is_err(), "FxSpot notional must be strictly positive");
 }
 
 #[test]

@@ -88,6 +88,10 @@ impl MetricId {
     /// [`MetricDenominator::EquityUnderlying`]: crate::metrics::MetricDenominator::EquityUnderlying
     pub const Delta: Self = Self(Cow::Borrowed("delta"));
 
+    /// Unadjusted spot hedge amount in base currency (`dPV/dS / D_Q(V, P)`),
+    /// distinct from PV [`Self::Delta`] and [`Self::DeltaPremiumAdjustedSpot`].
+    pub const DeltaSpot: Self = Self(Cow::Borrowed("delta_spot"));
+
     /// Forward delta before spot/premium convention adjustments.
     pub const DeltaForward: Self = Self(Cow::Borrowed("delta_forward"));
 

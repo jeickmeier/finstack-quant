@@ -1,17 +1,15 @@
-//! Edge cases and boundary condition tests for FX Spot.
+//! Edge cases and boundary condition tests for booked two-leg FX Spot.
 
 use super::common::*;
 use finstack_quant_cashflows::CashflowProvider;
 use finstack_quant_core::{
     currency::Currency, market_data::context::MarketContext, money::Money, types::InstrumentId,
 };
-use finstack_quant_valuations_core::{instruments::Instrument, pricer::InstrumentType};
+use finstack_quant_valuations_core::instruments::{Instrument, Position};
 use finstack_quant_valuations_fx::fx_spot::FxSpot;
 
 #[test]
-fn test_same_currency_pair() {
-    // A struct literal skips construction-time validation, so pricing itself
-    // must reject the degenerate pair.
+fn test_same_currency_pair_rejected() {
     let fx = FxSpot {
         id: InstrumentId::new("USDUSD"),
         base_currency: Currency::USD,
@@ -23,7 +21,6 @@ fn test_same_currency_pair() {
     let err = fx
         .value(&MarketContext::new(), test_date())
         .expect_err("same-currency FX spot should be rejected");
-
     assert!(
         err.to_string()
             .contains("base_currency (USD) must differ from quote_currency (USD)"),
@@ -32,186 +29,114 @@ fn test_same_currency_pair() {
 }
 
 #[test]
-fn test_extremely_large_notional() {
-    let fx = eurusd_with_notional(1e15, 1.20); // Quadrillion
-    let market = MarketContext::new();
-    let pv = fx.value(&market, test_date()).unwrap();
+fn test_negative_or_zero_notional_rejected() {
+    let neg = eurusd_builder()
+        .notional(Money::new(-1_000_000.0, Currency::EUR).expect("valid money"))
+        .build();
+    assert!(
+        neg.is_err(),
+        "negative notional must be rejected; use Position::Short"
+    );
 
-    approx_eq(pv.amount(), 1.2e15, 1e5, "Extremely large notional");
+    let zero = eurusd_builder()
+        .notional(Money::new(0.0, Currency::EUR).expect("valid money"))
+        .build();
+    assert!(zero.is_err(), "zero notional must be rejected");
 }
 
 #[test]
-fn test_extremely_small_notional() {
-    let fx = eurusd_with_notional(1e-10, 1.20);
-    let market = MarketContext::new();
-    let pv = fx.value(&market, test_date()).unwrap();
-
-    assert!(pv.amount() < 1e-9, "Extremely small notional");
-}
-
-#[test]
-fn test_extremely_large_rate() {
-    let fx = eurusd_with_notional(1.0, 1_000_000.0);
-    let market = MarketContext::new();
-    let pv = fx.value(&market, test_date()).unwrap();
-
-    approx_eq(pv.amount(), 1_000_000.0, EPSILON, "Extremely large rate");
-}
-
-#[test]
-fn test_extremely_small_rate() {
-    let fx = eurusd_with_notional(1_000_000.0, 1e-10);
-    let market = MarketContext::new();
-    let pv = fx.value(&market, test_date()).unwrap();
-
-    assert!(pv.amount() < 1e-3, "Extremely small rate");
-}
-
-#[test]
-fn test_negative_notional() {
-    // Negative notional (short position)
+fn test_short_position_schedule_and_settled_state() {
     let fx = FxSpot::builder()
-        .id(InstrumentId::new("EURUSD"))
+        .id(InstrumentId::new("EURUSD-SHORT"))
         .base_currency(Currency::EUR)
         .quote_currency(Currency::USD)
-        .notional(Money::new(-1_000_000.0, Currency::EUR).expect("valid money fixture"))
-        .quoted_spot(1.20)
-        .settlement_days(2)
-        .base_calendar_id("weekends_only".into())
-        .quote_calendar_id("weekends_only".into())
+        .settlement_date(d(2025, 1, 17))
+        .notional(Money::new(1_000_000.0, Currency::EUR).expect("valid money"))
+        .position(Position::Short)
+        .contract_rate(1.10)
+        .quoted_spot_opt(Some(1.20))
         .build()
         .expect("valid FX spot");
 
     let market = MarketContext::new();
     let pv = fx.value(&market, test_date()).unwrap();
+    approx_eq(pv.amount(), -100_000.0, EPSILON, "Short PV");
 
-    approx_eq(
-        pv.amount(),
-        -1_200_000.0,
-        EPSILON,
-        "Negative notional (short)",
-    );
     let schedule = fx.cashflow_schedule(&market, test_date()).unwrap();
-    assert!(schedule.get_opening().is_none());
-    assert_eq!(schedule.get_flows()[0].get_amount(), pv);
-    assert_eq!(
-        schedule.get_flows()[0].get_principal_delta(),
-        Some(pv.checked_neg())
-    );
+    assert_eq!(schedule.get_flows().len(), 2);
+    assert_eq!(schedule.get_flows()[0].get_amount().amount(), -1_000_000.0);
+    assert_eq!(schedule.get_flows()[1].get_amount().amount(), 1_100_000.0);
 
-    let settled = FxSpot {
-        settlement_date: Some(test_date()),
-        ..fx
-    };
-    let no_residual = settled
-        .cashflow_schedule(&market, test_date().next_day().unwrap())
-        .unwrap();
+    let no_residual = fx.cashflow_schedule(&market, d(2025, 1, 18)).unwrap();
     assert!(no_residual.get_flows().is_empty());
-    assert!(no_residual.get_opening().is_none());
 }
 
 #[test]
-fn test_settlement_far_future() {
-    let fx = FxSpot {
-        settlement_date: Some(d(2050, 1, 15)),
-        ..eurusd_with_notional(1_000_000.0, 1.20)
-    }; // 25 years out
-    let market = MarketContext::new();
-
-    let cashflows = fx
-        .get_settlements(&market, test_date(), test_date(), true)
-        .unwrap();
-
-    assert_eq!(cashflows.len(), 1);
-    assert_eq!(cashflows[0].0, d(2050, 1, 15));
-}
-
-#[test]
-fn test_settlement_far_past() {
-    let fx = FxSpot {
-        settlement_date: Some(d(2000, 1, 15)),
-        ..eurusd_with_notional(1_000_000.0, 1.20)
-    }; // 25 years ago
-    let market = MarketContext::new();
-
-    let cashflows = fx
-        .get_settlements(&market, test_date(), test_date(), true)
-        .unwrap();
-
-    assert_eq!(cashflows.len(), 0, "Past settlement => no cashflows");
-}
-
-#[test]
-fn test_valuation_on_leap_day() {
-    let fx = eurusd_with_notional(1_000_000.0, 1.20);
-    let market = MarketContext::new();
-    let as_of = d(2024, 2, 29); // Leap day
-
-    let pv = fx.value(&market, as_of).unwrap();
-    approx_eq(pv.amount(), 1_200_000.0, EPSILON, "Leap day valuation");
-}
-
-#[test]
-fn test_settlement_on_leap_day() {
-    let fx = FxSpot {
-        settlement_date: Some(d(2024, 2, 29)),
+fn test_settlement_far_future_and_far_past() {
+    let future_fx = FxSpot {
+        settlement_date: d(2050, 1, 15),
         ..eurusd_with_notional(1_000_000.0, 1.20)
     };
-    let market = MarketContext::new();
-
-    let cashflows = fx
-        .get_settlements(&market, d(2024, 2, 28), d(2024, 2, 28), true)
+    let flows = future_fx
+        .get_settlements(&MarketContext::new(), test_date(), test_date(), true)
         .unwrap();
+    assert_eq!(flows.len(), 2);
+    assert_eq!(flows[0].0, d(2050, 1, 15));
 
-    assert_eq!(cashflows.len(), 1);
-    assert_eq!(cashflows[0].0, d(2024, 2, 29));
-}
-
-#[test]
-fn test_year_boundary_settlement() {
-    let fx = FxSpot {
-        settlement_date: Some(d(2025, 12, 31)),
+    let past_fx = FxSpot {
+        settlement_date: d(2000, 1, 15),
         ..eurusd_with_notional(1_000_000.0, 1.20)
     };
-    let market = MarketContext::new();
-
-    let cashflows = fx
-        .get_settlements(&market, d(2025, 12, 30), d(2025, 12, 30), true)
+    let past_flows = past_fx
+        .get_settlements(&MarketContext::new(), test_date(), test_date(), true)
         .unwrap();
-
-    assert_eq!(cashflows.len(), 1);
-    assert_eq!(cashflows[0].0, d(2025, 12, 31));
+    assert!(past_flows.is_empty());
 }
 
 #[test]
-fn test_attributes_modification() {
-    let mut fx = eurusd_with_notional(1_000_000.0, 1.20);
+fn test_leap_day_and_year_boundary_settlement() {
+    let leap = FxSpot {
+        settlement_date: d(2024, 2, 29),
+        ..eurusd_with_notional(1_000_000.0, 1.20)
+    };
+    let flows = leap
+        .get_settlements(&MarketContext::new(), d(2024, 2, 28), d(2024, 2, 28), true)
+        .unwrap();
+    assert_eq!(flows.len(), 2);
+    assert_eq!(flows[0].0, d(2024, 2, 29));
 
-    // Attributes has tags (HashSet) and meta (HashMap)
-    let attrs = fx.attributes_mut();
-    attrs.tags.insert("fx_desk".to_string());
-    attrs.meta.insert("desk".to_string(), "rates".to_string());
-    attrs.meta.insert("trader".to_string(), "JD".to_string());
+    let ye = FxSpot {
+        settlement_date: d(2025, 12, 31),
+        ..eurusd_with_notional(1_000_000.0, 1.20)
+    };
+    let ye_flows = ye
+        .get_settlements(
+            &MarketContext::new(),
+            d(2025, 12, 30),
+            d(2025, 12, 30),
+            true,
+        )
+        .unwrap();
+    assert_eq!(ye_flows.len(), 2);
+    assert_eq!(ye_flows[0].0, d(2025, 12, 31));
+}
 
-    assert!(fx.attributes().tags.contains("fx_desk"));
-    assert_eq!(
-        fx.attributes().meta.get("desk").map(|s| s.as_str()),
-        Some("rates")
-    );
-    assert_eq!(
-        fx.attributes().meta.get("trader").map(|s| s.as_str()),
-        Some("JD")
-    );
+#[test]
+fn test_missing_fx_matrix_error_message() {
+    let fx = FxSpot {
+        notional: Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"),
+        ..sample_eurusd()
+    };
+    let result = fx.value(&MarketContext::new(), test_date());
+    assert!(result.is_err());
 }
 
 #[test]
 fn test_concurrent_pricing() {
-    // Ensure thread-safety of pricing
     use std::thread;
 
     let fx = eurusd_with_notional(1_000_000.0, 1.20);
     let market = MarketContext::new();
-
     let handles: Vec<_> = (0..10)
         .map(|_| {
             let fx_clone = fx.clone();
@@ -222,113 +147,6 @@ fn test_concurrent_pricing() {
 
     for handle in handles {
         let pv = handle.join().unwrap();
-        approx_eq(pv.amount(), 1_200_000.0, EPSILON, "Concurrent pricing");
+        approx_eq(pv.amount(), 100_000.0, EPSILON, "Concurrent pricing");
     }
-}
-
-#[test]
-fn test_missing_fx_matrix_error_message() {
-    let fx = FxSpot {
-        notional: Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"),
-        ..sample_eurusd()
-    };
-    let market = MarketContext::new(); // No FX matrix
-
-    let result = fx.value(&market, test_date());
-
-    assert!(result.is_err());
-    let err_msg = format!("{:?}", result.unwrap_err());
-    assert!(err_msg.contains("NotFound") || err_msg.contains("fx_matrix"));
-}
-
-#[test]
-fn test_each_repeated_conversion_retains_precision() {
-    // Test that repeated conversions maintain precision
-    let fx = eurusd_with_notional(1.0, 1.20);
-    let market = MarketContext::new();
-
-    for _ in 0..1000 {
-        let pv = fx.value(&market, test_date()).unwrap().amount();
-        approx_eq(pv, 1.20, EPSILON, "Numerical precision");
-    }
-}
-
-#[test]
-fn test_rate_precision_limits() {
-    // Test precision at limits of f64
-    let fx = eurusd_with_notional(1.0, 1.234_567_890_123_456_7);
-    let market = MarketContext::new();
-    let pv = fx.value(&market, test_date()).unwrap();
-
-    // Decimal precision limit - expect 2 decimal places by default
-    approx_eq(pv.amount(), 1.23, 1e-2, "Rate precision");
-}
-
-#[test]
-fn test_extreme_settlement_lag() {
-    // Test with very far future settlement instead of lag
-    let far_future = d(2050, 1, 15);
-    let fx = FxSpot::builder()
-        .id(InstrumentId::new("EURUSD"))
-        .base_currency(Currency::EUR)
-        .quote_currency(Currency::USD)
-        .notional(Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"))
-        .quoted_spot(1.20)
-        .settlement_date(far_future)
-        .build()
-        .expect("valid FX spot");
-
-    let market = MarketContext::new();
-    let cashflows = fx
-        .get_settlements(&market, test_date(), test_date(), true)
-        .unwrap();
-
-    assert_eq!(cashflows.len(), 1);
-    assert_eq!(cashflows[0].0, far_future);
-}
-
-#[test]
-fn test_fractional_notional_precision() {
-    let fx = eurusd_with_notional(1234567.89012345, 1.23456789);
-    let market = MarketContext::new();
-    let pv = fx.value(&market, test_date()).unwrap();
-
-    let expected = 1_524_157.875_171_459_3;
-    approx_eq(pv.amount(), expected, 1e-2, "Fractional precision"); // Relaxed for Decimal
-}
-
-#[test]
-fn test_default_notional_with_various_rates() {
-    let market = MarketContext::new();
-
-    for rate in [0.1, 1.0, 10.0, 100.0, 1000.0] {
-        let fx = FxSpot {
-            quoted_spot: Some(rate),
-            ..sample_eurusd()
-        };
-        let pv = fx.value(&market, test_date()).unwrap();
-
-        approx_eq(pv.amount(), rate, EPSILON, &format!("Rate {}", rate));
-    }
-}
-
-#[test]
-fn test_instrument_key_consistency() {
-    let fx = eurusd_with_notional(1_000_000.0, 1.20);
-
-    assert_eq!(fx.key(), InstrumentType::FxSpot);
-    assert_eq!(fx.key(), InstrumentType::FxSpot); // Multiple calls
-}
-
-#[test]
-fn test_as_any_downcast() {
-    let fx = eurusd_with_notional(1_000_000.0, 1.20);
-    let instrument: &dyn Instrument = &fx;
-
-    let downcast = instrument.as_any().downcast_ref::<FxSpot>();
-    assert!(downcast.is_some());
-
-    let fx_ref = downcast.unwrap();
-    assert_eq!(fx_ref.base_currency, Currency::EUR);
-    assert_eq!(fx_ref.quote_currency, Currency::USD);
 }

@@ -30,7 +30,7 @@ fn test_ndf_builder() {
     assert_eq!(ndf.id.as_str(), "TEST-NDF");
     assert_eq!(ndf.base_currency, Currency::CNY);
     assert_eq!(ndf.settlement_currency, Currency::USD);
-    assert_eq!(ndf.contract_rate, Some(7.25));
+    assert_eq!(ndf.contract_rate, 7.25);
     assert!(!ndf.observed_fixing.is_some());
 }
 

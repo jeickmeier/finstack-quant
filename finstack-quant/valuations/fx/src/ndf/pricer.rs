@@ -15,43 +15,57 @@ use finstack_quant_valuations_core::impl_instrument_base;
 impl Ndf {
     /// Estimate the forward rate when in pre-fixing mode.
     ///
-    /// The forward rate is estimated in the same convention as `quote_convention`:
-    /// - **BasePerSettlement**: Returns base per settlement (e.g., CNY/USD)
-    /// - **SettlementPerBase**: Returns settlement per base (e.g., USD/CNY)
-    fn estimate_forward_rate(
-        &self,
-        market: &MarketContext,
-        as_of: Date,
-        df_settlement_cached: Option<f64>,
-    ) -> Result<f64> {
+    /// Uses `quoted_forward` when supplied, or projects the cash-equivalent spot
+    /// (via `spot_basis`) to `benchmark_value_date` (or `maturity` if unset) on
+    /// the settlement and base discount curves.
+    ///
+    /// The forward rate is returned in the same convention as `quote_convention`:
+    /// - **BasePerSettlement**: base per settlement (e.g., CNY/USD)
+    /// - **SettlementPerBase**: settlement per base (e.g., USD/CNY)
+    fn estimate_forward_rate(&self, market: &MarketContext, as_of: Date) -> Result<f64> {
         if let Some(rate) = self.quoted_forward {
             Self::validate_rate("quoted_forward", rate)?;
             return Ok(rate);
         }
 
-        let spot = self.spot_rate(market, as_of)?;
-
-        let df_settlement = match df_settlement_cached {
-            Some(df) => df,
-            None => market
-                .get_discount(self.domestic_discount_curve_id.as_str())?
-                .df_between_dates(as_of, self.maturity)?,
+        let raw_spot = self.spot_rate(market, as_of)?;
+        Self::validate_rate("spot", raw_spot)?;
+        let raw_spb = match self.quote_convention {
+            NdfQuoteConvention::BasePerSettlement => raw_spot.recip(),
+            NdfQuoteConvention::SettlementPerBase => raw_spot,
         };
 
-        if let Some(ref foreign_curve_id) = self.foreign_discount_curve_id {
-            let foreign_disc = market.get_discount(foreign_curve_id.as_str())?;
-            let df_foreign = foreign_disc.df_between_dates(as_of, self.maturity)?;
-            let (df_num, df_den) = match self.quote_convention {
-                NdfQuoteConvention::BasePerSettlement => (df_settlement, df_foreign),
-                NdfQuoteConvention::SettlementPerBase => (df_foreign, df_settlement),
-            };
-            return crate::market_inputs::cip_forward_from_dfs(spot, df_num, df_den, "Ndf");
-        }
+        let Some(ref foreign_curve_id) = self.foreign_discount_curve_id else {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "NDF {} requires foreign_discount_curve_id or quoted_forward for pre-fixing forward estimation",
+                self.id
+            )));
+        };
+        let settlement_disc = market.get_discount(self.domestic_discount_curve_id.as_str())?;
+        let foreign_disc = market.get_discount(foreign_curve_id.as_str())?;
 
-        Err(finstack_quant_core::Error::Validation(format!(
-            "NDF {} requires foreign_discount_curve_id or quoted_forward for pre-fixing forward estimation",
-            self.id
-        )))
+        // Convert the active spot quote to valuation-date cash FX in settlement-per-base units.
+        let (cash_spb, ..) = self.spot_basis.cash_rate(
+            raw_spb,
+            settlement_disc.as_ref(),
+            foreign_disc.as_ref(),
+            as_of,
+        )?;
+        let projection_date = self.benchmark_value_date.unwrap_or(self.maturity);
+        let df_settlement_proj = settlement_disc.df_between_dates(as_of, projection_date)?;
+        let df_foreign_proj = foreign_disc.df_between_dates(as_of, projection_date)?;
+        let fwd_spb = crate::market_inputs::cip_forward_from_dfs(
+            cash_spb,
+            df_foreign_proj,
+            df_settlement_proj,
+            "Ndf",
+        )?;
+        let rate = match self.quote_convention {
+            NdfQuoteConvention::BasePerSettlement => fwd_spb.recip(),
+            NdfQuoteConvention::SettlementPerBase => fwd_spb,
+        };
+        Self::validate_rate("projected_forward", rate)?;
+        Ok(rate)
     }
 
     /// Spot rate in `quote_convention` units: `quoted_spot` when set, else the
@@ -77,15 +91,6 @@ impl Ndf {
     }
 
     pub(super) fn settlement_amount(&self, market: &MarketContext, as_of: Date) -> Result<f64> {
-        self.settlement_amount_with_df(market, as_of, None)
-    }
-
-    fn settlement_amount_with_df(
-        &self,
-        market: &MarketContext,
-        as_of: Date,
-        df_settlement_cached: Option<f64>,
-    ) -> Result<f64> {
         // Realized cash is built for an opening date on a market that knows
         // later fixings. A fixing recorded for a later date is not known yet.
         let known = market.get_information_date(as_of);
@@ -99,51 +104,59 @@ impl Ndf {
                 self.id, self.fixing_date
             )));
         } else {
-            self.estimate_forward_rate(market, as_of, df_settlement_cached)?
+            self.estimate_forward_rate(market, as_of)?
         };
         Self::validate_rate("observed_fixing", observed_fixing)?;
-        // At-market NDF: the contract rate equals the market forward, so the
-        // settlement amount is zero.
-        let Some(contract_rate) = self.contract_rate else {
-            return Ok(0.0);
-        };
-        Self::validate_rate("contract_rate", contract_rate)?;
+        Self::validate_rate("contract_rate", self.contract_rate)?;
 
         // Express both rates in settlement currency per unit of base, then
-        // value the same long-base position under either quotation convention.
+        // value the signed holder position under either quotation convention.
         let settlement_per_base = |rate: f64| match self.quote_convention {
             NdfQuoteConvention::BasePerSettlement => rate.recip(),
             NdfQuoteConvention::SettlementPerBase => rate,
         };
-        Ok(self.notional.amount()
-            * (settlement_per_base(observed_fixing) - settlement_per_base(contract_rate)))
+        Ok(self.position.sign()
+            * self.notional.amount()
+            * (settlement_per_base(observed_fixing) - settlement_per_base(self.contract_rate)))
+    }
+
+    /// Return whether the fixing is already known under `market`'s information cut.
+    #[inline]
+    pub(super) fn is_fixed_at(&self, market: &MarketContext, as_of: Date) -> bool {
+        self.observed_fixing.is_some() && self.fixing_date <= market.get_information_date(as_of)
+    }
+
+    /// Clone with an explicit quote override bumped by `relative` in settlement-per-base economics.
+    pub(super) fn bump_quote_override(&self, relative: f64) -> Option<Self> {
+        let mut bumped = self.clone();
+        let quote = if bumped.quoted_forward.is_some() {
+            bumped.quoted_forward.as_mut()?
+        } else {
+            bumped.quoted_spot.as_mut()?
+        };
+        match bumped.quote_convention {
+            NdfQuoteConvention::SettlementPerBase => *quote *= 1.0 + relative,
+            NdfQuoteConvention::BasePerSettlement => *quote /= 1.0 + relative,
+        }
+        Some(bumped)
     }
 }
 
 impl finstack_quant_valuations_core::instruments::Instrument for Ndf {
     fn includes_valuation_date_cashflows(&self) -> bool {
-        true
+        self.payment_status
+            == Some(finstack_quant_valuations_core::instruments::PaymentDisposition::Pending)
     }
+
     fn with_bumped_fx_quote(
         &self,
         relative: f64,
-        as_of: Date,
+        _as_of: Date,
     ) -> Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>> {
-        let mut bumped = self.clone();
-        // From the fixing date an observed fixing settles the contract and the
-        // quote no longer prices it.
-        if bumped.observed_fixing.is_none() || as_of < bumped.fixing_date {
-            let quote = if bumped.quoted_forward.is_some() {
-                bumped.quoted_forward.as_mut()?
-            } else {
-                bumped.quoted_spot.as_mut()?
-            };
-            match bumped.quote_convention {
-                NdfQuoteConvention::SettlementPerBase => *quote *= 1.0 + relative,
-                NdfQuoteConvention::BasePerSettlement => *quote /= 1.0 + relative,
-            }
-        }
-        Some(Box::new(bumped))
+        // Bump active quote override unconditionally; `settlement_amount` honors
+        // `market.get_information_date(as_of)` so known fixings ignore the quote
+        // while pending fixings (even under non-default info cuts) reflect it.
+        Some(Box::new(self.bump_quote_override(relative)?))
     }
 
     impl_instrument_base!(
@@ -229,16 +242,20 @@ impl finstack_quant_valuations_core::instruments::Instrument for Ndf {
         market: &finstack_quant_core::market_data::context::MarketContext,
         as_of: finstack_quant_core::dates::Date,
     ) -> finstack_quant_core::Result<(f64, Currency)> {
-        // End-of-day policy: settlement remains live on maturity.
-        if crate::market_inputs::event_has_occurred(self.maturity, as_of) {
+        self.validate()?;
+        if !crate::market_inputs::cashflow_payable(self.payment_status, self.maturity, as_of)? {
             return Ok((0.0, self.settlement_currency));
         }
 
-        let settlement_disc = market.get_discount(self.domestic_discount_curve_id.as_str())?;
-        let df_settlement = settlement_disc.df_between_dates(as_of, self.maturity)?;
+        let df_settlement = if self.maturity == as_of {
+            1.0
+        } else {
+            market
+                .get_discount(self.domestic_discount_curve_id.as_str())?
+                .df_between_dates(as_of, self.maturity)?
+        };
 
-        let settlement_amount =
-            self.settlement_amount_with_df(market, as_of, Some(df_settlement))?;
+        let settlement_amount = self.settlement_amount(market, as_of)?;
 
         Ok((settlement_amount * df_settlement, self.settlement_currency))
     }
@@ -286,14 +303,12 @@ impl finstack_quant_cashflows::CashflowScheduleSource for Ndf {
         as_of: Date,
     ) -> finstack_quant_core::Result<CashFlowSchedule> {
         self.validate()?;
-        if crate::market_inputs::event_has_occurred(self.maturity, as_of) {
+        if !crate::market_inputs::cashflow_payable(self.payment_status, self.maturity, as_of)? {
             return crate::market_inputs::settled_schedule();
         }
         let settlement_amount = self.settlement_amount(market, as_of)?;
         let ccy = self.settlement_currency;
-        let representation = if self.observed_fixing.is_some()
-            && self.fixing_date <= market.get_information_date(as_of)
-        {
+        let representation = if self.is_fixed_at(market, as_of) {
             finstack_quant_cashflows::builder::CashflowRepresentation::Contractual
         } else {
             finstack_quant_cashflows::builder::CashflowRepresentation::Projected

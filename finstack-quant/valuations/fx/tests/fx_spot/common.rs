@@ -35,24 +35,30 @@ pub fn test_date() -> Date {
     d(2025, 1, 15)
 }
 
-/// One euro with a two-business-day settlement lag and weekends-only calendars.
+/// Standard settlement date (T+2 after `test_date()`).
+pub fn default_settlement_date() -> Date {
+    d(2025, 1, 17)
+}
+
+/// One euro with a fixed T+2 settlement date and booked contract rate 1.10.
 pub(super) fn eurusd_builder() -> FxSpotBuilder {
     FxSpot::builder()
         .id(InstrumentId::new("EURUSD"))
         .base_currency(Currency::EUR)
         .quote_currency(Currency::USD)
+        .settlement_date(default_settlement_date())
         .notional(Money::from((1_i64, Currency::EUR)))
-        .settlement_days(2)
-        .base_calendar_id("weekends_only".into())
-        .quote_calendar_id("weekends_only".into())
+        .contract_rate(1.10)
+        .base_calendar_id_opt(Some("weekends_only".into()))
+        .quote_calendar_id_opt(Some("weekends_only".into()))
 }
 
-/// Create a simple EURUSD FX spot
+/// Create a simple EURUSD FX spot booked at 1.10.
 pub fn sample_eurusd() -> FxSpot {
     eurusd_builder().build().expect("valid FX spot")
 }
 
-/// Create EURUSD with explicit notional and rate
+/// Create EURUSD with explicit notional and market spot override (booked at 1.10).
 pub fn eurusd_with_notional(notional: f64, rate: f64) -> FxSpot {
     FxSpot {
         notional: Money::new(notional, Currency::EUR).expect("valid money fixture"),
@@ -61,30 +67,32 @@ pub fn eurusd_with_notional(notional: f64, rate: f64) -> FxSpot {
     }
 }
 
-/// Create GBPUSD FX spot
+/// Create GBPUSD FX spot booked at 1.35.
 pub fn sample_gbpusd() -> FxSpot {
     FxSpot::builder()
         .id(InstrumentId::new("GBPUSD"))
         .base_currency(Currency::GBP)
         .quote_currency(Currency::USD)
+        .settlement_date(default_settlement_date())
         .notional(Money::from((1_i64, Currency::GBP)))
-        .settlement_days(2)
-        .base_calendar_id("weekends_only".into())
-        .quote_calendar_id("weekends_only".into())
+        .contract_rate(1.35)
+        .base_calendar_id_opt(Some("weekends_only".into()))
+        .quote_calendar_id_opt(Some("weekends_only".into()))
         .build()
         .expect("valid FX spot")
 }
 
-/// Create USDJPY FX spot
+/// Create USDJPY FX spot booked at 108.0.
 pub fn sample_usdjpy() -> FxSpot {
     FxSpot::builder()
         .id(InstrumentId::new("USDJPY"))
         .base_currency(Currency::USD)
         .quote_currency(Currency::JPY)
+        .settlement_date(default_settlement_date())
         .notional(Money::from((1_i64, Currency::USD)))
-        .settlement_days(2)
-        .base_calendar_id("weekends_only".into())
-        .quote_calendar_id("weekends_only".into())
+        .contract_rate(108.0)
+        .base_calendar_id_opt(Some("weekends_only".into()))
+        .quote_calendar_id_opt(Some("weekends_only".into()))
         .build()
         .expect("valid FX spot")
 }

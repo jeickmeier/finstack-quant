@@ -29,6 +29,7 @@ pub(crate) fn register_fx_option_metrics(
             // Standard metrics for rho split by domestic/foreign.
             (Rho, finstack_quant_valuations_core::metrics::sensitivities::option_greeks::OptionGreekCalculator::<crate::fx_option::FxOption>::rho()),
             (ForeignRho, finstack_quant_valuations_core::metrics::sensitivities::option_greeks::OptionGreekCalculator::<crate::fx_option::FxOption>::foreign_rho()),
+            (DeltaSpot, super::delta_conventions::DeltaSpotCalculator),
             (DeltaForward, super::delta_conventions::DeltaForwardCalculator),
             (DeltaPremiumAdjustedSpot, super::delta_conventions::DeltaPremiumAdjustedSpotCalculator),
             (DeltaPremiumAdjustedForward, super::delta_conventions::DeltaPremiumAdjustedForwardCalculator),
@@ -83,6 +84,8 @@ impl finstack_quant_valuations_core::metrics::MetricCalculator for ImpliedVolCal
             .instrument_pricing_overrides
             .market_quotes
             .required_quoted_premium()?;
-        option.implied_vol(&context.curves, context.as_of, target_price)
+        let controls =
+            finstack_quant_models::closed_form::IvControls::new(20.0, 1e-14, 150, 0.0, 1e-8)?;
+        option.implied_vol(&context.curves, context.as_of, target_price, &controls)
     }
 }

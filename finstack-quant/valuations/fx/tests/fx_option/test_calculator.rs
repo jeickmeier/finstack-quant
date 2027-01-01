@@ -224,13 +224,21 @@ fn test_year_fraction_uses_day_count() {
 
 #[test]
 fn test_npv_expired_call_returns_intrinsic() {
-    // Arrange: Expired ITM call
+    // Arrange: ITM call at expiry with explicit entitled same-day cut (`Pending`).
     let expiry = date!(2024 - 01 - 01);
-    let as_of = expiry; // At expiry
+    let as_of = expiry;
     let strike = 1.10;
     let spot = 1.20;
 
-    let call = build_call_option(expiry, expiry, strike, 1_000_000.0);
+    let mut call = build_call_option(expiry, expiry, strike, 1_000_000.0);
+    call.delivery = finstack_quant_valuations_fx::fx_option::FxOptionDelivery::CashAtExpiry {
+        position: finstack_quant_valuations_fx::fx_option::FxOptionPosition::Long,
+        payment_date: None,
+        observed_fixing: None,
+        payment_status: Some(
+            finstack_quant_valuations_core::instruments::PaymentDisposition::Pending,
+        ),
+    };
     let market = build_market_context(
         as_of,
         MarketParams {
@@ -239,23 +247,27 @@ fn test_npv_expired_call_returns_intrinsic() {
         },
     );
 
-    // Act
     let pv = call.value(&market, as_of).unwrap();
-
-    // Assert: Should equal intrinsic value
-    let intrinsic = 100_000.0;
-    assert_approx_eq(pv.amount(), intrinsic, 1e-6, 1e-6, "Expired call intrinsic");
+    assert_approx_eq(pv.amount(), 100_000.0, 1e-6, 1e-6, "Expired call intrinsic");
 }
 
 #[test]
 fn test_npv_expired_put_returns_intrinsic() {
-    // Arrange: Expired ITM put
+    // Arrange: ITM put at expiry with explicit entitled same-day cut (`Pending`).
     let expiry = date!(2024 - 01 - 01);
     let as_of = expiry;
     let strike = 1.30;
     let spot = 1.20;
 
-    let put = build_put_option(expiry, expiry, strike, 1_000_000.0);
+    let mut put = build_put_option(expiry, expiry, strike, 1_000_000.0);
+    put.delivery = finstack_quant_valuations_fx::fx_option::FxOptionDelivery::CashAtExpiry {
+        position: finstack_quant_valuations_fx::fx_option::FxOptionPosition::Long,
+        payment_date: None,
+        observed_fixing: None,
+        payment_status: Some(
+            finstack_quant_valuations_core::instruments::PaymentDisposition::Pending,
+        ),
+    };
     let market = build_market_context(
         as_of,
         MarketParams {
@@ -264,12 +276,8 @@ fn test_npv_expired_put_returns_intrinsic() {
         },
     );
 
-    // Act
     let pv = put.value(&market, as_of).unwrap();
-
-    // Assert: Should equal intrinsic value
-    let intrinsic = 100_000.0;
-    assert_approx_eq(pv.amount(), intrinsic, 1e-6, 1e-6, "Expired put intrinsic");
+    assert_approx_eq(pv.amount(), 100_000.0, 1e-6, 1e-6, "Expired put intrinsic");
 }
 
 #[test]

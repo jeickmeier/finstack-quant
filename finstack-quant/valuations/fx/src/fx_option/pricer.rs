@@ -18,10 +18,10 @@ thread_local! {
     pub(crate) static COMPUTE_GREEKS_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// Expiry fixes the exchange. Both currency legs remain live on delivery day.
+/// Expiry fixes the exchange or cash claim. Payment cut governs same-day inclusion.
 pub(super) enum OptionState {
     Live,
-    CashDue,
+    CashDue { date: Date },
     Exchange { date: Date, base_amount: f64 },
     Closed,
 }
@@ -31,11 +31,12 @@ pub(super) fn option_state(inst: &FxOption, as_of: Date) -> Result<OptionState> 
     if as_of < inst.expiry {
         return Ok(OptionState::Live);
     }
-    if crate::market_inputs::event_has_occurred(inst.delivery.value_date(inst.expiry), as_of) {
+    let value_date = inst.delivery.value_date(inst.expiry);
+    if !crate::market_inputs::cashflow_payable(inst.delivery.payment_status(), value_date, as_of)? {
         return Ok(OptionState::Closed);
     }
     match inst.delivery {
-        FxOptionDelivery::CashAtExpiry => Ok(OptionState::CashDue),
+        FxOptionDelivery::CashAtExpiry { .. } => Ok(OptionState::CashDue { date: value_date }),
         FxOptionDelivery::Physical {
             exercised: Some(false),
             ..
@@ -59,6 +60,60 @@ pub(super) fn option_state(inst: &FxOption, as_of: Date) -> Result<OptionState> 
                 base_amount: sign * inst.notional.amount() * inst.delivery.position_sign(),
             })
         }
+    }
+}
+
+/// Signed cash settlement amount for a cash-settled option at or after expiry.
+pub(super) fn cash_settlement_amount(
+    inst: &FxOption,
+    curves: &MarketContext,
+    as_of: Date,
+) -> Result<f64> {
+    let observed_fixing = match inst.delivery {
+        FxOptionDelivery::CashAtExpiry {
+            observed_fixing, ..
+        } => observed_fixing,
+        FxOptionDelivery::Physical { .. } => None,
+    };
+    let fixing = if let Some(rate) = observed_fixing {
+        rate
+    } else if as_of == inst.expiry {
+        expiry_spot(inst, curves, as_of)?.0
+    } else {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "cash-settled FX option {} past expiry ({}) requires observed_fixing until payment",
+            inst.id, inst.expiry
+        )));
+    };
+    Ok(inst.option_type.intrinsic(fixing, inst.strike)
+        * inst.notional.amount()
+        * inst.delivery.position_sign())
+}
+
+/// Quote-currency PV of any unpaid booked premium obligation.
+fn booked_premium_pv(inst: &FxOption, curves: &MarketContext, as_of: Date) -> Result<f64> {
+    let Some(premium) = inst.booked_premium else {
+        return Ok(0.0);
+    };
+    if !crate::market_inputs::cashflow_payable(premium.payment_status, premium.payment_date, as_of)?
+        || premium.amount.amount() == 0.0
+    {
+        return Ok(0.0);
+    }
+    if premium.amount.currency() == inst.quote_currency {
+        let df = curves
+            .get_discount(inst.domestic_discount_curve_id.as_str())?
+            .df_between_dates(as_of, premium.payment_date)?;
+        Ok(premium.amount.amount() * df)
+    } else {
+        let domestic = curves.get_discount(inst.domestic_discount_curve_id.as_str())?;
+        let foreign = curves.get_discount(inst.foreign_discount_curve_id.as_str())?;
+        let df_base = foreign.df_between_dates(as_of, premium.payment_date)?;
+        let quote_spot = input_request(inst, curves, as_of).spot()?;
+        let (cash_fx, ..) =
+            inst.spot_basis
+                .cash_rate(quote_spot, domestic.as_ref(), foreign.as_ref(), as_of)?;
+        Ok(premium.amount.amount() * df_base * cash_fx)
     }
 }
 
@@ -121,57 +176,57 @@ pub(crate) fn compute_pv(inst: &FxOption, curves: &MarketContext, as_of: Date) -
 }
 
 pub(crate) fn compute_pv_raw(inst: &FxOption, curves: &MarketContext, as_of: Date) -> Result<f64> {
-    match option_state(inst, as_of)? {
-        OptionState::Closed => return Ok(0.0),
+    let prem_pv = booked_premium_pv(inst, curves, as_of)?;
+    let option_pv = match option_state(inst, as_of)? {
+        OptionState::Closed => 0.0,
         OptionState::Exchange { date, base_amount } => {
             let inputs = exchange_inputs(inst, curves, as_of, date)?;
-            return Ok(
-                base_amount * (inputs.spot * inputs.df_foreign - inst.strike * inputs.df_domestic)
-            );
+            base_amount * (inputs.spot * inputs.df_foreign - inst.strike * inputs.df_domestic)
         }
-        OptionState::CashDue => {
-            let (spot, ..) = expiry_spot(inst, curves, as_of)?;
-            return Ok(inst.option_type.intrinsic(spot, inst.strike) * inst.notional.amount());
+        OptionState::CashDue { date } => {
+            let amount = cash_settlement_amount(inst, curves, as_of)?;
+            let df = if date == as_of {
+                1.0
+            } else {
+                curves
+                    .get_discount(inst.domestic_discount_curve_id.as_str())?
+                    .df_between_dates(as_of, date)?
+            };
+            amount * df
         }
-        OptionState::Live => {}
-    }
-    let signed_notional = inst.notional.amount() * inst.delivery.position_sign();
-    let FxOptionInputs {
-        spot,
-        r_domestic: r_d,
-        r_foreign: r_f,
-        sigma,
-        t,
-        df_domestic,
-        df_foreign,
-        ..
-    } = collect_fx_option_inputs(input_request(inst, curves, as_of))?;
+        OptionState::Live => {
+            let signed_notional = inst.notional.amount() * inst.delivery.position_sign();
+            let FxOptionInputs {
+                spot,
+                r_domestic: r_d,
+                r_foreign: r_f,
+                sigma,
+                t,
+                df_domestic,
+                df_foreign,
+                ..
+            } = collect_fx_option_inputs(input_request(inst, curves, as_of))?;
 
-    if t <= 0.0 {
-        let intrinsic = inst
-            .option_type
-            .intrinsic(spot * df_foreign / df_domestic, inst.strike);
-        return Ok(intrinsic * df_domestic * signed_notional);
-    }
-
-    if inst.strike == 0.0 {
-        let unit_price = match inst.option_type {
-            OptionType::Call => spot * (-r_f * t).exp(),
-            OptionType::Put => 0.0,
-        };
-        return Ok(unit_price * signed_notional);
-    }
-
-    let price = bs_price(&OptionMarketParams {
-        spot,
-        strike: inst.strike,
-        rate: r_d,
-        dividend_yield: r_f,
-        volatility: sigma,
-        time_to_expiry: t,
-        option_type: inst.option_type,
-    })?;
-    Ok(price * signed_notional)
+            if t <= 0.0 {
+                let intrinsic = inst
+                    .option_type
+                    .intrinsic(spot * df_foreign / df_domestic, inst.strike);
+                intrinsic * df_domestic * signed_notional
+            } else {
+                let price = bs_price(&OptionMarketParams {
+                    spot,
+                    strike: inst.strike,
+                    rate: r_d,
+                    dividend_yield: r_f,
+                    volatility: sigma,
+                    time_to_expiry: t,
+                    option_type: inst.option_type,
+                })?;
+                price * signed_notional
+            }
+        }
+    };
+    Ok(option_pv + prem_pv)
 }
 
 pub(crate) fn input_request<'a>(
@@ -191,7 +246,7 @@ pub(crate) fn input_request<'a>(
         domestic_discount_curve_id: &inst.domestic_discount_curve_id,
         foreign_discount_curve_id: &inst.foreign_discount_curve_id,
         vol_surface_id: inst.vol_surface_id.as_str(),
-        vol_strike: (inst.strike != 0.0).then_some(inst.strike),
+        vol_strike: Some(inst.strike),
         instrument_pricing_overrides: &inst.instrument_pricing_overrides,
         spot_id: None,
         rate_context: "FxOption",
@@ -203,6 +258,7 @@ pub(crate) fn implied_vol(
     curves: &MarketContext,
     as_of: Date,
     target_price: f64,
+    controls: &finstack_quant_models::closed_form::IvControls,
 ) -> Result<f64> {
     inst.validate()?;
     let FxOptionInputsNoVol {
@@ -222,7 +278,7 @@ pub(crate) fn implied_vol(
 
     let target_unit = target_price / (inst.notional.amount() * inst.delivery.position_sign());
 
-    use finstack_quant_models::closed_form::{IvControls, OptionModel, implied_vol};
+    use finstack_quant_models::closed_form::{OptionModel, implied_vol};
     let model = OptionModel::BlackScholes {
         spot,
         strike: inst.strike,
@@ -231,11 +287,7 @@ pub(crate) fn implied_vol(
         expiry: t,
         is_call: inst.option_type == finstack_quant_models::types::OptionType::Call,
     };
-    implied_vol(
-        &model,
-        target_unit,
-        &IvControls::new(20.0, 1e-14, 150, 0.0, 1e-8)?,
-    )
+    implied_vol(&model, target_unit, controls)
 }
 
 /// The active quote and the hedge amount have different settlement dates.
@@ -252,6 +304,7 @@ fn exchange_greeks(
         .day_count
         .year_fraction(as_of, date, Default::default())?;
     let spot_time = spot_time(inst, as_of)?;
+    let delta_spot = base_amount * inputs.df_foreign / inputs.spot_base_df;
     let adjusted_forward = if inst.delta_convention.premium_currency == inst.base_currency {
         base_amount * inst.strike / inputs.forward_rate()
     } else {
@@ -261,6 +314,7 @@ fn exchange_greeks(
     let quote_pv = base_amount * inst.strike * inputs.df_domestic;
     Ok(FxOptionGreeks {
         delta: base_amount * inputs.df_foreign * inputs.spot_conversion,
+        delta_spot,
         delta_forward: base_amount,
         delta_premium_adjusted_spot: adjusted_forward * inputs.df_foreign / inputs.spot_base_df,
         delta_premium_adjusted_forward: adjusted_forward,
@@ -285,8 +339,34 @@ pub(crate) fn compute_greeks(
             return exchange_greeks(inst, curves, as_of, date, base_amount);
         }
         OptionState::Live => {}
-        OptionState::CashDue => {
-            // The cash payoff is due today. Use the midpoint of its two slopes at the strike.
+        OptionState::CashDue { date } => {
+            // Once an observed fixing locks the cash payoff, spot/vol risk is zero
+            // and only domestic discounting to payment remains.
+            if matches!(
+                inst.delivery,
+                FxOptionDelivery::CashAtExpiry {
+                    observed_fixing: Some(_),
+                    ..
+                }
+            ) {
+                let amount = cash_settlement_amount(inst, curves, as_of)?;
+                let (df, pay_time) = if date == as_of {
+                    (1.0, 0.0)
+                } else {
+                    (
+                        curves
+                            .get_discount(inst.domestic_discount_curve_id.as_str())?
+                            .df_between_dates(as_of, date)?,
+                        inst.day_count
+                            .year_fraction(as_of, date, Default::default())?,
+                    )
+                };
+                return Ok(FxOptionGreeks {
+                    rho_domestic_bp: -pay_time * amount * df * 1e-4,
+                    ..FxOptionGreeks::default()
+                });
+            }
+            // The cash payoff is unfixed on expiry day. Use the midpoint of its two slopes at the strike.
             let (spot, conversion, spot_base_df) = expiry_spot(inst, curves, as_of)?;
             let call_slope = match spot.total_cmp(&inst.strike) {
                 std::cmp::Ordering::Less => 0.0,
@@ -297,7 +377,14 @@ pub(crate) fn compute_greeks(
                 OptionType::Call => call_slope,
                 OptionType::Put => call_slope - 1.0,
             };
-            let delta = slope * inst.notional.amount();
+            let df_pay = if date == as_of {
+                1.0
+            } else {
+                curves
+                    .get_discount(inst.domestic_discount_curve_id.as_str())?
+                    .df_between_dates(as_of, date)?
+            };
+            let delta = slope * inst.notional.amount() * inst.delivery.position_sign() * df_pay;
             let adjusted =
                 if inst.delta_convention.premium_currency == inst.base_currency && slope != 0.0 {
                     inst.strike / spot * delta
@@ -305,12 +392,23 @@ pub(crate) fn compute_greeks(
                     delta
                 };
             let bridge_rho = spot_time(inst, as_of)? * spot * delta * 0.0001;
+            let pay_time = if date == as_of {
+                0.0
+            } else {
+                inst.day_count
+                    .year_fraction(as_of, date, Default::default())?
+            };
+            let pv = inst.option_type.intrinsic(spot, inst.strike)
+                * inst.notional.amount()
+                * inst.delivery.position_sign()
+                * df_pay;
             return Ok(FxOptionGreeks {
                 delta: delta * conversion,
+                delta_spot: delta / spot_base_df,
                 delta_forward: delta,
                 delta_premium_adjusted_spot: adjusted / spot_base_df,
                 delta_premium_adjusted_forward: adjusted,
-                rho_domestic_bp: -bridge_rho,
+                rho_domestic_bp: -bridge_rho - pay_time * pv * 0.0001,
                 rho_foreign_bp: bridge_rho,
                 ..FxOptionGreeks::default()
             });
@@ -340,31 +438,6 @@ pub(crate) fn compute_greeks(
     };
     let scale = inst.notional.amount() * inst.delivery.position_sign();
     let premium_in_base = inst.delta_convention.premium_currency == inst.base_currency;
-    if inst.strike == 0.0 {
-        // A zero-strike put pays nothing. A call receives the foreign
-        // balance, which also funds the entire hedge for a base premium.
-        if inst.option_type == OptionType::Put {
-            return Ok(FxOptionGreeks::default());
-        }
-        let foreign_df = (-r_f * t).exp();
-        let pv = scale * spot * foreign_df;
-        return Ok(FxOptionGreeks {
-            delta: foreign_df * scale * spot_conversion,
-            delta_forward: scale,
-            delta_premium_adjusted_spot: if premium_in_base {
-                0.0
-            } else {
-                foreign_df * scale / spot_base_df
-            },
-            delta_premium_adjusted_forward: if premium_in_base { 0.0 } else { scale },
-            // The cash spot includes the domestic / foreign discount
-            // ratio to the quote date, even when no strike is payable.
-            rho_domestic_bp: -spot_time * pv * 0.0001,
-            rho_foreign_bp: (spot_time - t) * pv * 0.0001,
-            theta: r_f * pv / inst.metric_pricing_overrides.theta_days_per_year(),
-            ..Default::default()
-        });
-    }
 
     let greeks_unit = bs_greeks(&OptionMarketParams {
         spot,
@@ -388,6 +461,7 @@ pub(crate) fn compute_greeks(
         OptionType::Call => 1.0,
         OptionType::Put => -1.0,
     };
+    let delta_spot_unit = greeks_unit.get_delta() / spot_base_df;
     let delta_forward_unit =
         sign * finstack_quant_core::math::special_functions::norm_cdf(sign * d1)?;
     let signed_cdf_d2 = sign * finstack_quant_core::math::special_functions::norm_cdf(sign * d2)?;
@@ -395,7 +469,7 @@ pub(crate) fn compute_greeks(
     let delta_premium_adjusted_spot_unit = if premium_in_base {
         (inst.strike / spot) * exp_rd_t * signed_cdf_d2 / spot_base_df
     } else {
-        greeks_unit.get_delta() / spot_base_df
+        delta_spot_unit
     };
     let forward = spot * ((r_d - r_f) * t).exp();
     let delta_premium_adjusted_forward_unit = if premium_in_base {
@@ -412,6 +486,7 @@ pub(crate) fn compute_greeks(
     let bridge_rho = spot_time * spot * greeks_unit.get_delta() * scale * 0.0001;
     Ok(FxOptionGreeks {
         delta: greeks_unit.get_delta() * scale * spot_conversion,
+        delta_spot: delta_spot_unit * scale,
         delta_forward: delta_forward_unit * scale,
         delta_premium_adjusted_spot: delta_premium_adjusted_spot_unit * scale,
         delta_premium_adjusted_forward: delta_premium_adjusted_forward_unit * scale,
@@ -426,11 +501,10 @@ pub(crate) fn compute_greeks(
 
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct FxOptionGreeks {
-    /// Garman–Kohlhagen **spot delta** `e^{-r_f·T}·N(d1)` (premium-unadjusted).
-    ///
-    /// This is one of four explicit FX delta metrics; consumers select the
-    /// metric that matches their quoting convention.
+    /// PV sensitivity `dPV/dS` per unit of the active spot quote.
     pub(crate) delta: f64,
+    /// Unadjusted spot hedge amount in base currency (`dPV/dS / D_Q(V, P)`).
+    pub(crate) delta_spot: f64,
     /// Forward delta `N(d1)` — the interbank G10 quoting convention.
     pub(crate) delta_forward: f64,
     /// Premium-adjusted spot delta under the instrument's premium currency.
@@ -510,7 +584,7 @@ mod delegation_tests {
     fn build_option(expiry: Date) -> FxOption {
         FxOption::builder()
             .spot_basis(crate::FxSpotBasis::Cash)
-            .delivery(crate::fx_option::FxOptionDelivery::CashAtExpiry)
+            .delivery(crate::fx_option::FxOptionDelivery::cash_at_expiry())
             .id(InstrumentId::new("FX-OPTION-TEST"))
             .base_currency(Currency::EUR)
             .quote_currency(Currency::USD)
@@ -539,7 +613,11 @@ mod delegation_tests {
         let target_price = 82_837.193_474_097_48;
         let pv = compute_pv(&option, &market, as_of).expect("pv");
         assert!((pv.amount() - target_price).abs() < 1e-8);
-        let implied = implied_vol(&option, &market, as_of, target_price).expect("implied vol");
+        let controls =
+            finstack_quant_models::closed_form::IvControls::new(20.0, 1e-14, 150, 0.0, 1e-8)
+                .expect("iv controls");
+        let implied =
+            implied_vol(&option, &market, as_of, target_price, &controls).expect("implied vol");
         assert!(
             (implied - 0.15).abs() < 1e-6,
             "implied={implied} expected ~0.15"
@@ -658,6 +736,7 @@ mod delegation_tests {
             date: delivery,
             position: FxOptionPosition::Long,
             exercised: None,
+            payment_status: None,
         };
         let mut put = call.clone();
         put.option_type = OptionType::Put;
@@ -678,6 +757,7 @@ mod delegation_tests {
             date: delivery,
             position: FxOptionPosition::Short,
             exercised: None,
+            payment_status: None,
         };
         assert_eq!(pv(&call, &market), -pv(&sold, &market));
 
@@ -705,6 +785,14 @@ mod delegation_tests {
         let as_of = date!(2025 - 01 - 01);
         let market = build_market(as_of);
         let mut option = build_option(as_of);
+        option.delivery = FxOptionDelivery::CashAtExpiry {
+            position: crate::fx_option::FxOptionPosition::Long,
+            payment_date: None,
+            observed_fixing: None,
+            payment_status: Some(
+                finstack_quant_valuations_core::instruments::PaymentDisposition::Pending,
+            ),
+        };
         option.strike = 1.2;
         option
             .instrument_pricing_overrides
@@ -727,29 +815,28 @@ mod delegation_tests {
         let as_of = date!(2025 - 01 - 01);
         let market = build_market(as_of);
         let mut option = build_option(as_of);
+        option.delivery = FxOptionDelivery::CashAtExpiry {
+            position: crate::fx_option::FxOptionPosition::Long,
+            payment_date: None,
+            observed_fixing: None,
+            payment_status: Some(
+                finstack_quant_valuations_core::instruments::PaymentDisposition::Pending,
+            ),
+        };
         option.strike = 1.0;
         let g = compute_greeks(&option, &market, as_of).unwrap();
+        assert_eq!(g.delta_spot, 1_000_000.0);
         assert_eq!(g.delta_forward, 1_000_000.0);
         assert_eq!(g.delta_premium_adjusted_forward, 1_000_000.0);
         option.delta_convention.premium_currency = Currency::EUR;
         let g = compute_greeks(&option, &market, as_of).unwrap();
+        assert_eq!(g.delta_spot, 1_000_000.0);
         assert!((g.delta_premium_adjusted_forward - 833_333.333_333_333_4).abs() < 1e-9);
+        // Zero strike is rejected per FX-VANILLA-DELTA Clause 4.
         option.expiry = date!(2026 - 01 - 01);
         option.strike = 0.0;
-        option.vol_surface_id = CurveId::new("UNUSED");
-        let g = compute_greeks(&option, &market, as_of).unwrap();
-        let pv = compute_pv(&option, &market, as_of).unwrap().amount();
-        assert_eq!(g.delta_forward, 1_000_000.0);
-        assert_eq!(g.delta_premium_adjusted_forward, 0.0);
-        assert_eq!(g.delta_premium_adjusted_spot, 0.0);
-        // Zero-strike call delivers EUR 1m after a year. USD PV and
-        // foreign rho per bp at 1% continuous EUR interest and 1.20 spot.
-        assert!((pv - 1_188_059.800_499_001_8).abs() < 1e-8);
-        assert!((g.rho_foreign_bp + 118.805_980_049_900_17).abs() < 1e-8);
-        option.option_type = OptionType::Put;
-        let g = compute_greeks(&option, &market, as_of).unwrap();
-        assert_eq!(g.delta_forward, 0.0);
-        assert_eq!(g.rho_foreign_bp, 0.0);
+        assert!(compute_pv(&option, &market, as_of).is_err());
+        assert!(compute_greeks(&option, &market, as_of).is_err());
     }
 
     #[test]
@@ -847,7 +934,11 @@ mod delegation_tests {
         // QuantLib 1.43 Black call at the independently interpolated smile vol.
         let premium = 11_915.524_118_282_325;
         assert!((pv.amount() - premium).abs() < 1e-8);
-        let recovered = implied_vol(&option, &market, as_of, premium).expect("implied vol");
+        let controls =
+            finstack_quant_models::closed_form::IvControls::new(20.0, 1e-14, 150, 0.0, 1e-8)
+                .expect("iv controls");
+        let recovered =
+            implied_vol(&option, &market, as_of, premium, &controls).expect("implied vol");
         assert!((recovered - expected_vol).abs() < 1e-6);
     }
 
@@ -961,7 +1052,7 @@ mod delegation_tests {
         let expiry = date!(2025 - 02 - 01);
         let option = FxOption::builder()
             .spot_basis(crate::FxSpotBasis::Cash)
-            .delivery(FxOptionDelivery::CashAtExpiry)
+            .delivery(FxOptionDelivery::cash_at_expiry())
             .id(InstrumentId::new("FXOPT-DEEP-OTM"))
             .base_currency(Currency::EUR)
             .quote_currency(Currency::USD)
@@ -1028,6 +1119,7 @@ mod delegation_tests {
             date: delivery,
             position: FxOptionPosition::Long,
             exercised: None,
+            payment_status: None,
         };
         call.instrument_pricing_overrides =
             InstrumentPricingOverrides::default().with_implied_volatility(0.20);
@@ -1036,6 +1128,39 @@ mod delegation_tests {
         let pv = compute_pv(&call, &market, as_of).expect("call pv").amount();
         assert!((pv - 65_693.688_967).abs() < 1e-5, "pv={pv}");
 
+        // Independently booked unpaid EUR 2,500 premium at base factor 0.997 adds USD -2,960.787879.
+        let mut with_prem = call.clone();
+        let prem_date = date!(2025 - 01 - 02);
+        let t_prem = 1.0 / 360.0;
+        let mut prem_market = market.clone();
+        let eur_prem_curve = DiscountCurve::builder("EUR-OIS")
+            .base_date(as_of)
+            .day_count(DayCount::Act360)
+            .knots([
+                (0.0, 1.0),
+                (t_prem, 0.997),
+                (t_spot, 0.99),
+                (t_delivery, 0.96),
+            ])
+            .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .expect("eur curve with premium knot");
+        prem_market.insert_mut(eur_prem_curve).expect("insert eur");
+        with_prem.booked_premium = Some(crate::fx_option::FxOptionPremium {
+            amount: Money::from((-2_500_i64, Currency::EUR)),
+            payment_date: prem_date,
+            payment_status: None,
+        });
+        let pv_with_prem = compute_pv(&with_prem, &prem_market, as_of)
+            .expect("pv with booked premium")
+            .amount();
+        assert!(
+            ((pv_with_prem - pv) - (-2_960.787_879)).abs() < 1e-5,
+            "booked premium delta={}",
+            pv_with_prem - pv
+        );
+
         let quote_premium = compute_greeks(&call, &market, as_of).expect("quote-premium greeks");
         assert!(
             (quote_premium.delta - 508_890.365_658).abs() < 1e-5,
@@ -1043,8 +1168,13 @@ mod delegation_tests {
             quote_premium.delta
         );
         assert!(
-            (quote_premium.delta_premium_adjusted_spot - 519_275.883_324).abs() < 1e-5,
+            (quote_premium.delta_spot - 519_275.883_324).abs() < 1e-5,
             "delta_spot={}",
+            quote_premium.delta_spot
+        );
+        assert!(
+            (quote_premium.delta_premium_adjusted_spot - 519_275.883_324).abs() < 1e-5,
+            "delta_pa_spot={}",
             quote_premium.delta_premium_adjusted_spot
         );
         assert!(
@@ -1057,6 +1187,12 @@ mod delegation_tests {
         base_premium_call.delta_convention = FxDeltaConvention::new(Currency::EUR);
         let base_premium =
             compute_greeks(&base_premium_call, &market, as_of).expect("base-premium greeks");
+        // Unadjusted spot hedge remains distinct from premium-adjusted spot hedge.
+        assert!(
+            (base_premium.delta_spot - 519_275.883_324).abs() < 1e-5,
+            "base-premium delta_spot={}",
+            base_premium.delta_spot
+        );
         assert!(
             (base_premium.delta_premium_adjusted_spot - 463_413.902_910).abs() < 1e-5,
             "premium_adjusted_spot={}",
@@ -1068,12 +1204,16 @@ mod delegation_tests {
             base_premium.delta_premium_adjusted_forward
         );
 
-        // Cash due today with a T+2 spot quote. Independent decimal
-        // valuation using the 0.98 USD / 0.99 EUR bridge gives cash FX
-        // 1.187878787878... and reverses exercise at strike 1.19. The
-        // rate sensitivities cover only the two days to the quote date.
+        // Cash due today with a T+2 spot quote (explicitly entitled same-day cut).
         let mut today = call.clone();
-        today.delivery = FxOptionDelivery::CashAtExpiry;
+        today.delivery = FxOptionDelivery::CashAtExpiry {
+            position: FxOptionPosition::Long,
+            payment_date: None,
+            observed_fixing: None,
+            payment_status: Some(
+                finstack_quant_valuations_core::instruments::PaymentDisposition::Pending,
+            ),
+        };
         today.expiry = as_of;
         today.strike = 1.19;
         today.vol_surface_id = CurveId::new("UNUSED");
@@ -1081,11 +1221,10 @@ mod delegation_tests {
         assert_eq!(compute_pv(&today, &market, as_of).unwrap().amount(), 0.);
         today.option_type = OptionType::Put;
         let put_pv = compute_pv(&today, &market, as_of).unwrap();
-        // Allow 1e-8 USD or EUR on a million-unit trade for curve and
-        // intrinsic rounding, and 1e-12 USD per bp on the local rhos.
         assert!((put_pv.amount() - 2_121.212_121_212_121).abs() < 1e-8);
         let put = compute_greeks(&today, &market, as_of).unwrap();
         assert!((put.delta + 989_898.989_898_989_9).abs() < 1e-8);
+        assert!((put.delta_spot + 1_010_101.010_101_010_1).abs() < 1e-8);
         assert_eq!(put.delta_forward, -1_000_000.);
         assert!((put.delta_premium_adjusted_spot + 1_010_101.010_101_010_1).abs() < 1e-8);
         assert!((put.rho_domestic_bp - 0.659_932_659_932_659_9).abs() < 1e-12);
@@ -1095,26 +1234,12 @@ mod delegation_tests {
         assert!((base.delta_premium_adjusted_forward + 1_001_785.714_285_714_3).abs() < 1e-8);
         assert!((base.delta_premium_adjusted_spot + 1_011_904.761_904_761_9).abs() < 1e-8);
 
-        // Zero-strike ValueDate call (cash-settled, quote-currency premium; delivery=182/360 => df_for=0.96):
-        // delta = 1_000_000 * 0.96 * (0.98 / 0.99), delta_spot = 1_000_000 * 0.96 / 0.99.
-        call.delivery = FxOptionDelivery::CashAtExpiry;
+        // Zero strike is rejected for all FX options (FX-VANILLA-DELTA Clause 4).
+        call.delivery = FxOptionDelivery::cash_at_expiry();
         call.expiry = delivery;
         call.strike = 0.0;
-        let zero_strike = compute_greeks(&call, &market, as_of).expect("zero-strike greeks");
-        // Offline decimal sensitivities of the EUR balance in USD per bp.
-        // The USD leg runs to spot (2 days), EUR from spot to cash (180).
-        // Allow 1e-12 relative order for curve logarithms and annualization.
-        assert!((zero_strike.rho_domestic_bp + 0.633_535_353_535_353_5).abs() < 1e-12);
-        assert!((zero_strike.rho_foreign_bp + 57.018_181_818_181_816).abs() < 1e-11);
-        assert!(
-            (zero_strike.delta - 950_303.030_303_030_3).abs() < 1e-6,
-            "zero-strike delta={}",
-            zero_strike.delta
-        );
-        assert!(
-            (zero_strike.delta_premium_adjusted_spot - 969_696.969_696_969_7).abs() < 1e-6,
-            "zero-strike delta_spot={}",
-            zero_strike.delta_premium_adjusted_spot
-        );
+        assert!(call.validate().is_err());
+        assert!(compute_pv(&call, &market, as_of).is_err());
+        assert!(compute_greeks(&call, &market, as_of).is_err());
     }
 }
