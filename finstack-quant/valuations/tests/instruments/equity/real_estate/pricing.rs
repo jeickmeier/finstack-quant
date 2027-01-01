@@ -126,7 +126,6 @@ fn test_real_estate_terminal_growth_applies_to_exit_value() {
         .discount_rate_opt(Some(0.10))
         .terminal_cap_rate_opt(Some(0.08))
         .terminal_noi_opt(Some(Money::from((102_i64, Currency::USD))))
-        .terminal_growth_rate_opt(Some(0.02))
         .day_count(DayCount::Act365F)
         .attributes(Attributes::new())
         .build()

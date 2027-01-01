@@ -606,10 +606,10 @@ pub(crate) fn cashflows_between(
     start: Date,
     end: Date,
 ) -> Result<f64> {
-    let cashflows = instrument.get_settlements(market, start, start, false)?;
+    let cashflows = instrument.get_settlements(market, start, end, true)?;
     let amounts = cashflows
         .into_iter()
-        .filter(|(date, _)| *date <= end)
+        .filter(|(date, _)| *date > start && *date <= end)
         .map(|(date, amount)| {
             convert_amount(
                 market,

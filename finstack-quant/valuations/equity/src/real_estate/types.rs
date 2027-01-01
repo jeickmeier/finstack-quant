@@ -98,16 +98,6 @@ pub struct RealEstateAsset {
     /// Optional explicit post-exit annual NOI used for exit-cap terminal value (`terminal_noi / terminal_cap_rate`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terminal_noi: Option<Money>,
-    /// Optional terminal growth rate used to project `NOI_{N+1}` for exit valuation.
-    ///
-    /// Market convention for exit-cap terminal value is \(TV = NOI_{N+1} / cap\_rate\_exit\).
-    /// When not provided, defaults to 0 (uses last NOI as-is, i.e. a trailing-NOI
-    /// terminal value). Exactly **one** period of growth is applied to the last
-    /// NOI on/before the exit date — it is not compounded over any gap between
-    /// the last scheduled NOI and a later `sale_date`.
-    /// Validation range is \([-100\%, 20\%]\) to guard against configuration errors.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub terminal_growth_rate: Option<f64>,
     /// Optional sale/exit date that truncates the DCF horizon.
     ///
     /// When set, DCF only values unlevered flows up to and including `sale_date`.
@@ -312,15 +302,6 @@ impl RealEstateAsset {
                     tnoi.amount()
                 )));
             }
-        }
-        if let Some(g) = self.terminal_growth_rate
-            && (!g.is_finite() || !(-1.0..=0.20).contains(&g))
-        {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "RealEstateAsset '{}' terminal_growth_rate must be in [-1.0, 0.20], got {}",
-                self.id.as_str(),
-                g
-            )));
         }
         if let Some(pct) = self.disposition_cost_decimal
             && (!pct.is_finite() || !(0.0..1.0).contains(&pct))
@@ -650,13 +631,6 @@ mod tests {
         asset.cap_rate = None;
         let err = asset.validate().expect_err("DirectCap needs cap_rate");
         assert!(err.to_string().contains("DirectCap"));
-    }
-
-    #[test]
-    fn validate_rejects_terminal_growth_above_band() {
-        let mut asset = build_dcf_asset();
-        asset.terminal_growth_rate = Some(1.5);
-        assert!(asset.validate().is_err());
     }
 
     #[test]

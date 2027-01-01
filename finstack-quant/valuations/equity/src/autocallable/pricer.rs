@@ -127,24 +127,6 @@ fn observed_history(
     Ok(history)
 }
 
-/// Discharge only the legs included in the held-spot roll's cash ledger.
-pub(super) fn settle_roll(inst: &mut Autocallable, start: Date, end: Date) -> Result<bool> {
-    let history = observed_history(inst, inst.initial_level, end)?;
-    let mut changed = false;
-    for &(row, date, _) in &history.coupons {
-        if date > start && date <= end {
-            inst.observations[row].coupon_status = Some(PaymentDisposition::Discharged);
-            changed = true;
-        }
-    }
-    let due = history.called.unwrap_or(inst.expiry);
-    if due > start && due <= end {
-        inst.principal_status = Some(PaymentDisposition::Discharged);
-        changed = true;
-    }
-    Ok(changed)
-}
-
 /// Build the cashflow schedule with separate dated confirmed coupon and
 /// principal legs rather than collapsing earned intermediate coupons to expiry.
 pub(super) fn confirmed_cashflow_schedule(
@@ -229,25 +211,16 @@ pub(super) fn confirmed_cashflow_schedule(
     )
 }
 
-/// Coupons and redemption paid in `(start, end]`.
+/// Coupons and redemption paid in `(start, end]` from recorded fixings.
 ///
-/// A market that knows the window's end uses the recorded levels. Otherwise
-/// the observations still to come take the opening spot.
+/// Does not fabricate missing fixings from held opening spot (consistent with
+/// `theta_observed_state` returning `Ok(None)`).
 pub(crate) fn paid_cash(
     inst: &Autocallable,
     market: &MarketContext,
     (start, end): (Date, Date),
     base_currency: finstack_quant_core::currency::Currency,
 ) -> Result<PeriodCash> {
-    let known = market
-        .get_fixings_known_through()
-        .is_some_and(|known| known >= end);
-    let held = if known {
-        None
-    } else {
-        inst.held_over(market, start, end)?
-    };
-    let inst = held.as_ref().unwrap_or(inst);
     let mut cash = PeriodCash::zero(base_currency);
     let mut pay = |date: Date, paid: Money, is_income: bool| -> Result<()> {
         if date > start && date <= end {

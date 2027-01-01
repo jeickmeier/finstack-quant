@@ -123,7 +123,11 @@ fn test_equity_forward_price() {
 
     // Forward price at t=1 year: S0 * exp((r - q) * t) = 100 * exp((0.05 - 0.02) * 1)
     let forward_price = equity
-        .forward_price_per_share(&market, base_date, 1.0)
+        .forward_price_per_share(
+            &market,
+            base_date,
+            Date::from_calendar_date(2024, time::Month::December, 31).unwrap(),
+        )
         .unwrap();
     let expected = 103.045_453_395_351_69; // One year at continuous 3% net carry.
     assert!((forward_price.amount() - expected).abs() < 0.01);
@@ -235,7 +239,11 @@ fn test_equity_forward_price_zero_rates() {
 
     // With zero rates and no dividend, forward = spot
     let forward_price = equity
-        .forward_price_per_share(&market, base_date, 1.0)
+        .forward_price_per_share(
+            &market,
+            base_date,
+            Date::from_calendar_date(2024, time::Month::December, 31).unwrap(),
+        )
         .unwrap();
     assert!((forward_price.amount() - 100.0).abs() < 0.01);
 }
@@ -260,7 +268,11 @@ fn test_equity_forward_price_high_dividend() {
 
     // Forward should be lower than spot when div yield > r
     let forward_price = equity
-        .forward_price_per_share(&market, base_date, 1.0)
+        .forward_price_per_share(
+            &market,
+            base_date,
+            Date::from_calendar_date(2024, time::Month::December, 31).unwrap(),
+        )
         .unwrap();
     assert!(forward_price.amount() < 100.0);
 
@@ -292,7 +304,11 @@ fn test_equity_forward_price_with_discrete_dividend() {
         .expect("insert market curve");
 
     let forward_price = equity
-        .forward_price_per_share(&market, base_date, 1.0)
+        .forward_price_per_share(
+            &market,
+            base_date,
+            Date::from_calendar_date(2024, time::Month::December, 31).unwrap(),
+        )
         .unwrap();
 
     let expected = 102.531579644898; // USD 2.50 dividend at three months, continuous 5%.

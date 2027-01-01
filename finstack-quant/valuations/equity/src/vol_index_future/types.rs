@@ -45,6 +45,7 @@
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CurveId, InstrumentId};
@@ -113,6 +114,10 @@ pub struct VolatilityIndexFuture {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub payment_date: Option<Date>,
+    /// Optional discount curve ID used to discount confirmed unpaid SOQ variation
+    /// when `settlement_date <= as_of < payment_date`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub discount_curve_id: Option<CurveId>,
     /// Instrument-owned pricing inputs.
     #[builder(default)]
     #[serde(
@@ -207,7 +212,16 @@ impl VolatilityIndexFuture {
         if as_of > pay_date {
             return Ok(0.0);
         }
-        self.terms.mark_to_market(self.mark_price(market, as_of)?)
+        let variation = self.terms.mark_to_market(self.mark_price(market, as_of)?)?;
+        if as_of >= self.terms.settlement_date
+            && as_of < pay_date
+            && let Some(curve_id) = &self.discount_curve_id
+        {
+            let disc = market.get_discount(curve_id.as_str())?;
+            let df = disc.df_between_dates(as_of, pay_date)?;
+            return Ok(variation * df);
+        }
+        Ok(variation)
     }
 
     /// Model futures level in index points: the volatility index curve read at
@@ -284,6 +298,9 @@ impl finstack_quant_valuations_core::instruments::Instrument for VolatilityIndex
         // The vol-index curve is a volatility input (a forward curve of an
         // implied-volatility index), not a rates projection curve.
         let mut deps = finstack_quant_valuations_core::instruments::MarketDependencies::new();
+        if let Some(curve_id) = &self.discount_curve_id {
+            deps.add_discount_curve(curve_id.clone());
+        }
         deps.add_volatility_dependency(
             finstack_quant_valuations_core::instruments::VolatilityDependency::new(
                 self.vol_index_curve_id.clone(),
@@ -668,6 +685,29 @@ mod tests {
         assert_eq!(
             future.npv_raw(&market, after_pay).expect("after payment"),
             0.0
+        );
+
+        // With a discount curve, unpaid SOQ variation between settlement and T+1 payment is discounted.
+        let mut discounted = future;
+        discounted.discount_curve_id = Some(CurveId::new("USD-OIS"));
+        let disc = DiscountCurve::builder("USD-OIS")
+            .base_date(settlement)
+            .day_count(finstack_quant_core::dates::DayCount::Act365F)
+            .knots([(0.0, 1.0), (1.0 / 365.0, 0.999)])
+            .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Flat)
+            .build()
+            .expect("discount curve");
+        let disc_market = MarketContext::new().insert(disc).expect("insert disc");
+        let pv = discounted
+            .npv_raw(&disc_market, settlement)
+            .expect("discounted soq");
+        assert!((pv - 2_497.5).abs() < 1e-9, "got {pv}");
+        assert_eq!(
+            discounted
+                .npv_raw(&disc_market, pay_date)
+                .expect("on payment date"),
+            2_500.0
         );
     }
 }

@@ -490,6 +490,14 @@ fn scaled_fund(
     bump: f64,
 ) -> finstack_quant_core::Result<PrivateMarketsFund> {
     let mut scaled = fund.clone();
+    if let Some(nav) = scaled.unrealized_nav {
+        // In NAV-mark mode, Nav01 shocks only the qualified LP NAV, holding ledger cash fixed.
+        scaled.unrealized_nav = Some(Money::from_model_value(
+            nav.amount() * (1.0 + bump),
+            nav.currency(),
+        )?);
+        return Ok(scaled);
+    }
     for event in &mut scaled.events {
         if event.date > as_of
             && matches!(
@@ -502,12 +510,6 @@ fn scaled_fund(
                 event.amount.currency(),
             )?;
         }
-    }
-    if let Some(nav) = scaled.unrealized_nav {
-        scaled.unrealized_nav = Some(Money::from_model_value(
-            nav.amount() * (1.0 + bump),
-            nav.currency(),
-        )?);
     }
     Ok(scaled)
 }
