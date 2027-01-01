@@ -219,14 +219,14 @@ def test_stochastic_pool_reports_draws_and_the_option_cost_by_tranche() -> None:
     # 16 antithetic estimators simulate 32 mirrored paths.
     assert result.num_paths == 32
     assert result.pricing_mode == {"monte_carlo": {"num_paths": 16, "antithetic": True}}
-    # 16 antithetic estimators simulate 32 mirrored paths with widening hazard
-    # spread, producing positive draws and negative draw spread attribution.
+    # Deterministic 32-path (16 antithetic pairs) Philox4x32-10 weekly OU grid +
+    # 2-tranche sequential CLO waterfall regression pin (USD; Record 11 §3 / Wave 7F).
     assert result.npv.currency == Currency("USD")
-    assert result.expected_collateral_draws.amount > 0.0
-    assert 0.0 <= result.unfunded_draw_path_fraction <= 1.0
+    assert result.expected_collateral_draws.amount == pytest.approx(44_964_064.52464201, abs=1e-6, rel=0)
+    assert result.unfunded_draw_path_fraction == pytest.approx(0.4375, abs=1e-12, rel=0)
     assert result.draw_spread_attribution is not None
-    assert result.draw_spread_attribution.amount < 0.0
-    assert result.npv.amount > 0.0
+    assert result.draw_spread_attribution.amount == pytest.approx(-688_344.3662053327, abs=1e-6, rel=0)
+    assert result.npv.amount == pytest.approx(54_404_359.23520867, abs=1e-6, rel=0)
     assert result.pv_confidence_interval[0] <= result.npv.amount <= result.pv_confidence_interval[1]
     assert 0.0 < result.es_confidence < 1.0
     assert result.dirty_price is not None
@@ -235,16 +235,19 @@ def test_stochastic_pool_reports_draws_and_the_option_cost_by_tranche() -> None:
     assert result.unexpected_loss.amount >= 0.0
     assert result.expected_shortfall.amount >= 0.0
 
-    # Tranche results, table, and captured path distribution reconcile with deal totals.
+    # Check the tranche results, table, and captured path distribution against fixed USD references.
     tranche_costs = [Money.from_json(json.dumps(t["draw_spread_attribution"])) for t in result.tranche_results]
     tranche_npvs = [Money.from_json(json.dumps(t["npv"])) for t in result.tranche_results]
-    assert all(m.amount > 0.0 for m in tranche_npvs)
+    assert [m.amount for m in tranche_npvs] == pytest.approx(
+        [1_785_167.8244994842, 52_619_191.41070918], abs=1e-6, rel=0
+    )
+    assert [m.amount for m in tranche_costs] == pytest.approx([-688_344.3662053328, 0.0], abs=1e-6, rel=0)
     assert sum(m.amount for m in tranche_npvs) == pytest.approx(result.npv.amount, rel=1e-12)
     assert sum(m.amount for m in tranche_costs) == pytest.approx(result.draw_spread_attribution.amount, rel=1e-12)
 
     frame = result.to_pandas()
     assert list(frame["tranche_id"]) == ["EQ", "A"]
-    assert frame["draw_spread_attribution"].tolist() == pytest.approx([m.amount for m in tranche_costs], rel=1e-12)
+    assert frame["draw_spread_attribution"].tolist() == pytest.approx([-688_344.3662053328, 0.0], abs=1e-6, rel=0)
     assert result.capture is not None
     assert result.capture.error is None
     paths = result.capture.paths
@@ -252,6 +255,9 @@ def test_stochastic_pool_reports_draws_and_the_option_cost_by_tranche() -> None:
     assert paths.is_complete()
     distribution = paths.outcomes_table().to_pandas()
     assert list(distribution["path_id"]) == list(range(32))
+    costs = list(distribution["draw_spread_attribution"])
+    assert costs[:3] == pytest.approx([-454_492.4678809212, -904_576.7967137243, -449_242.58342482103], abs=1e-6, rel=0)
+    assert costs[-1] == pytest.approx(-1_790_547.8074471334, abs=1e-6, rel=0)
     assert distribution["draw_spread_attribution"].mean() == pytest.approx(
         result.draw_spread_attribution.amount, rel=1e-12
     )

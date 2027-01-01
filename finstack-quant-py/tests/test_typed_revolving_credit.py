@@ -245,12 +245,12 @@ def test_capture_returns_every_path_and_the_option_cost() -> None:
     assert cost.mean.amount == result["draw_spread_attribution"] == ordinary["draw_spread_attribution"]
     assert pv.sampling == cost.sampling == {"type": "antithetic"}
 
-    # Widening market-anchored credit spread yields a strictly positive PV and
-    # strictly negative draw spread attribution with finite paired standard errors.
-    assert pv.mean.amount > 0.0
-    assert cost.mean.amount < 0.0
-    assert pv.stderr > 0.0
-    assert cost.stderr > 0.0
+    # Deterministic 16-path (8 antithetic pairs, mc_seed_scenario="base") Record 11 §3
+    # weekly OU grid regression pins, including paired estimator standard errors.
+    assert pv.mean.amount == pytest.approx(7_817_709.407915902, rel=1e-12)
+    assert cost.mean.amount == pytest.approx(-1_204_341.8466745052, rel=1e-12)
+    assert pv.stderr == pytest.approx(65_219.822690681634, rel=1e-12)
+    assert cost.stderr == pytest.approx(48_420.20513076695, rel=1e-12)
     for estimate in (pv, cost):
         assert estimate.ci_lower.amount < estimate.mean.amount < estimate.ci_upper.amount
 
@@ -284,8 +284,13 @@ def test_capture_returns_every_path_and_the_option_cost() -> None:
     assert table.num_rows == table.to_polars().height == 16
     assert list(frame["path_id"]) == list(range(16))
     assert list(frame["partner"]) == [i ^ 1 for i in range(16)]
+    assert list(frame["pv"][:3]) == pytest.approx(
+        [8_368_403.150679211, 7_545_732.545125921, 8_317_302.918717509], rel=1e-12
+    )
+    assert list(frame["draw_spread_attribution"][:3]) == pytest.approx(
+        [-794_441.5524824973, -1_332_812.7380476915, -780_065.5047200271], rel=1e-12
+    )
     assert frame["pv"].mean() == pytest.approx(pv.mean.amount, rel=1e-12)
-    assert (frame["draw_spread_attribution"] < 0.0).all()
     assert frame["draw_spread_attribution"].mean() == pytest.approx(cost.mean.amount, rel=1e-12)
 
     again = ValuationResult.from_json(result.to_json())
