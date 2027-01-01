@@ -338,10 +338,10 @@ impl RevolvingCredit {
     ///
     /// Returns an error when the upfront fee amount is not representable.
     pub fn oid_schedule(&self) -> finstack_quant_core::Result<crate::loan_quotes::OidSchedule> {
-        let include_fees = self.oid_eir.clone().unwrap_or_default().include_fees;
+        let include_upfront = self.oid_eir.clone().unwrap_or_default().includes_upfront();
         let fee = self.upfront_fee_amount()?;
         let mut paid = std::collections::BTreeMap::new();
-        if include_fees && fee.amount() > 0.0 {
+        if include_upfront && fee.amount() > 0.0 {
             paid.insert(self.issue_date, fee.amount());
         }
         Ok(crate::loan_quotes::OidSchedule::ratable(

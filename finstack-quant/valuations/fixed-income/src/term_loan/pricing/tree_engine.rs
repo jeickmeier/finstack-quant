@@ -50,10 +50,6 @@
 //! intervening call, path-dependent principal or future floating PIK
 //! requires an instrument with enough state to carry the pending claim.
 
-#[cfg(test)]
-#[path = "../../../tests/performance/cashflow_accrual_loan_owner.rs"]
-mod cashflow_accrual_owner;
-
 use crate::bond::pricing::tree::config::resolve_rates_credit_config;
 use crate::oas_solve::{check_held_today, largest_oas_bp, solve_oas_bp};
 use crate::rates_credit::{
@@ -63,8 +59,9 @@ use crate::rates_credit::{
 use crate::term_loan::TermLoan;
 use finstack_quant_cashflows::builder::RateSpec;
 use finstack_quant_core::Result;
-use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
+use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::Compounding;
 use finstack_quant_core::money::Money;
 use finstack_quant_models::trees::short_rate_tree::{ShortRateTree, ShortRateTreeConfig};
@@ -122,93 +119,141 @@ fn reject_stochastic_short_rate_floating(loan: &TermLoan, rate_volatility: f64) 
     )))
 }
 
-/// Select the calendar date nearest each tree time on the curve's day-count axis.
-fn dates_on_time_grid(
-    origin: Date,
-    maturity: Date,
-    day_count: DayCount,
-    time_steps: &[f64],
-) -> Result<Vec<Date>> {
-    if origin >= maturity {
-        return Ok(vec![origin; time_steps.len()]);
+/// Exact integer lattice step index for a mandatory civil date on a uniform
+/// ACT/365F grid over `[origin, origin + horizon_days]` with `steps` intervals.
+///
+/// Requires `steps * elapsed_days == j * horizon_days` identically (Rec 08 §4).
+/// Never snaps, rounds, or splits off-grid dates.
+fn exact_step(date: Date, origin: Date, horizon_days: u64, steps: usize) -> Result<usize> {
+    if date < origin {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "tree event date {date} precedes valuation origin {origin}"
+        )));
     }
-
-    let mut dated_times = Vec::with_capacity((maturity - origin).whole_days() as usize + 1);
-    let mut date = origin;
-    loop {
-        let time = day_count.year_fraction(origin, date, DayCountContext::default())?;
-        dated_times.push((date, time));
-        if date == maturity {
-            break;
-        }
-        date = date.next_day().ok_or_else(|| {
-            finstack_quant_core::Error::Validation(format!(
-                "cannot advance tree grid date beyond {date}"
-            ))
-        })?;
+    let elapsed_days = u64::try_from((date - origin).whole_days()).map_err(|_| {
+        finstack_quant_core::Error::Validation(format!(
+            "invalid elapsed days from {origin} to {date}"
+        ))
+    })?;
+    if elapsed_days > horizon_days {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "tree event date {date} exceeds tree horizon ({horizon_days} days from {origin})"
+        )));
     }
-
-    Ok(time_steps
-        .iter()
-        .map(|target| {
-            let upper = dated_times.partition_point(|(_, time)| *time <= *target);
-            match upper {
-                0 => dated_times[0].0,
-                index if index == dated_times.len() => dated_times[index - 1].0,
-                index => {
-                    let lower = dated_times[index - 1];
-                    let upper = dated_times[index];
-                    if (upper.1 - target).abs() <= (target - lower.1).abs() {
-                        upper.0
-                    } else {
-                        lower.0
-                    }
-                }
-            }
-        })
-        .collect())
+    let numer = u128::from(steps as u64) * u128::from(elapsed_days);
+    let denom = u128::from(horizon_days);
+    if numer % denom != 0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "tree event date {date} ({elapsed_days} days from {origin} on a {horizon_days}-day \
+             horizon) does not land on an exact integer step for tree_steps={steps}; choose a \
+             multiple of the exact alignment grid or set model_config.substeps_per_day"
+        )));
+    }
+    usize::try_from(numer / denom).map_err(|_| {
+        finstack_quant_core::Error::Validation("exact tree step index overflow".into())
+    })
 }
 
-/// Replay outstanding events once to capture balances immediately before and
-/// after payments at each tree time.
-fn outstanding_on_time_grid(
+/// Exact civil date represented by lattice step `step`, or `None` for an
+/// interior fractional-day numerical node (Rec 08 §4).
+fn exact_step_date(
+    origin: Date,
+    horizon_days: u64,
+    steps: usize,
+    step: usize,
+) -> Result<Option<Date>> {
+    let numer = u128::from(step as u64) * u128::from(horizon_days);
+    let denom = u128::from(steps as u64);
+    if numer % denom != 0 {
+        return Ok(None);
+    }
+    let elapsed_days = i64::try_from(numer / denom).map_err(|_| {
+        finstack_quant_core::Error::Validation("tree step date offset overflow".into())
+    })?;
+    origin
+        .checked_add(time::Duration::days(elapsed_days))
+        .ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "cannot advance tree grid date by {elapsed_days} days from {origin}"
+            ))
+        })
+        .map(Some)
+}
+
+/// Replay exact step-indexed economic balance events to capture pre-payment
+/// outstanding principal at each tree step.
+fn economic_outstanding_on_step_grid(
     initial_outstanding: f64,
-    outstanding_events: &[(f64, f64)],
-    time_steps: &[f64],
-) -> (Vec<f64>, Vec<f64>) {
-    let mut call_outstanding = Vec::with_capacity(time_steps.len());
-    let mut recovery_outstanding = Vec::with_capacity(time_steps.len());
+    outstanding_events: &[(usize, f64)],
+    num_steps: usize,
+) -> Vec<f64> {
+    let mut call_outstanding = Vec::with_capacity(num_steps);
     let mut outstanding = initial_outstanding;
     let mut event_index = 0;
 
-    for step_time in time_steps {
-        while event_index < outstanding_events.len()
-            && outstanding_events[event_index].0 < *step_time
-        {
+    for step in 0..num_steps {
+        while event_index < outstanding_events.len() && outstanding_events[event_index].0 < step {
             outstanding = outstanding_events[event_index].1;
             event_index += 1;
         }
         call_outstanding.push(outstanding.max(0.0));
+    }
 
-        while event_index < outstanding_events.len()
-            && outstanding_events[event_index].0 <= *step_time
-        {
-            outstanding = outstanding_events[event_index].1;
+    call_outstanding
+}
+
+/// Replay exact step-indexed recovery exposure deltas (Rec 08 §5): cash
+/// principal repayments reduce recoverable par on their actual cash-payment
+/// boundary, while non-cash capitalization/write-downs act on their economic
+/// dates. Returns the recoverable par remaining after step `step` settles.
+fn recovery_outstanding_on_step_grid(
+    initial_recovery_par: f64,
+    recovery_deltas: &[(usize, f64)],
+    num_steps: usize,
+) -> Vec<f64> {
+    let mut recovery_outstanding = Vec::with_capacity(num_steps);
+    let mut outstanding = initial_recovery_par;
+    let mut event_index = 0;
+
+    for step in 0..num_steps {
+        while event_index < recovery_deltas.len() && recovery_deltas[event_index].0 <= step {
+            outstanding += recovery_deltas[event_index].1;
             event_index += 1;
         }
         recovery_outstanding.push(outstanding.max(0.0));
     }
 
-    (call_outstanding, recovery_outstanding)
+    recovery_outstanding
 }
 
-/// Tree time steps when `model_config.tree_steps` is unset.
-const DEFAULT_TREE_STEPS: usize = 100;
 /// Short-rate volatility of the risk-free short-rate tree (no credit curve)
 /// when `model_config.hw1f_sigma` is unset on a fixed-rate loan. The
 /// rates-credit path takes its volatilities from
 /// [`resolve_rates_credit_config`].
 const DEFAULT_RATE_VOLATILITY: f64 = 0.01;
+
+/// Which claim the valuation-origin tree prices: the full holder claim at
+/// `as_of`, or the buyer's settlement claim starting on `settlement` (valued
+/// at `as_of`, Rec 08 §3 & §8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ClaimScope {
+    /// Holder claim: all flows strictly after `as_of` and calls from `as_of`.
+    Holder,
+    /// Buyer settlement claim: flows strictly after `settlement` and calls
+    /// from `settlement`, valued at `as_of`.
+    Buyer { settlement: Date },
+}
+
+/// Inputs bundled for [`TermLoanValuator::new`] to stay within clippy's
+/// argument-count limit.
+struct ValuatorBuildParams {
+    as_of: Date,
+    horizon_date: Date,
+    horizon_days: u64,
+    tree_steps: usize,
+    recovery_rate: Option<f64>,
+    scope: ClaimScope,
+}
 
 /// Calibrated tree plus valuator shared by direct PV and OAS solves.
 enum PreparedTree {
@@ -244,29 +289,23 @@ impl PreparedTree {
     }
 }
 
-/// Term loan valuator for tree-based callable pricing.
+/// Term loan valuator for tree-based callable pricing on exact integer
+/// ACT/365F grids rooted at the valuation origin `as_of` (Rec 08 §3 & §4).
 ///
-/// Implements `TreeValuator` by mapping dated loan cashflows and call schedules into
-/// step-indexed vectors and applying the selected borrower call rule.
+/// Implements `TreeValuator` by mapping dated loan cashflows and call schedules
+/// onto exact integer step indices with zero snapping or timing corrections.
 /// Call redemption is dirty: clean strike plus cash accrued at the step date.
 struct TermLoanValuator {
     loan: TermLoan,
-    /// Coupon + fee cashflows by step (paid regardless of call decision).
+    /// Coupon + fee cashflows by exact step (paid regardless of call decision).
     coupon_fee_vec: Vec<f64>,
-    /// Coupon/fee pieces paired with true-time offsets from their assigned step.
-    coupon_fee_components: Vec<Vec<crate::tree_cash::DatedPiece>>,
-    /// Scheduled principal cashflows by step (only received if not called).
+    /// Scheduled principal cashflows by exact step (only received if not called).
     principal_vec: Vec<f64>,
-    /// Principal pieces paired with true-time offsets from their assigned step.
-    principal_components: Vec<Vec<crate::tree_cash::DatedPiece>>,
-    /// Dirty call redemption by step (pre-exercise outstanding × clean price
-    /// plus cash accrued, DF-timed onto the step).
+    /// Dirty call redemption by exact civil-date step (pre-exercise outstanding
+    /// × clean price plus cash accrued). `None` on non-callable or
+    /// fractional-day numerical steps.
     call_vec: Vec<Option<f64>>,
-    /// True-time offset from the assigned step for each call redemption.
-    call_time_offset_vec: Vec<Option<f64>>,
     /// Outstanding principal (pre-exercise) corresponding to `call_vec` steps.
-    ///
-    /// This is used to compute exercise friction consistently with the call redemption.
     call_outstanding_vec: Vec<Option<f64>>,
     /// Outstanding principal at start of step (used for friction and call strike).
     outstanding_vec: Vec<f64>,
@@ -289,14 +328,13 @@ struct TermLoanValuator {
     /// Resolved call rate by step under `call_rate`; empty otherwise. `None`
     /// where the loan cannot be called or has nothing outstanding to call.
     call_rate_vec: Vec<Option<CallRate>>,
-    /// Calendar date of each step.
-    step_dates: Vec<Date>,
-    /// Uniform tree time grid, kept for node-coupon descriptor
-    /// construction on the stochastic-rate rates-credit path.
+    /// Exact calendar date of each step, or `None` on fractional-day nodes.
+    step_dates: Vec<Option<Date>>,
+    /// Uniform ACT/365F tree time grid from valuation origin `as_of`.
     time_steps: Vec<f64>,
     folded: Vec<NodeCoupon>,
-    /// Settlement origin — the tree's `t = 0`.
-    origin: Date,
+    /// Step index of the settlement date when pricing a buyer claim, else `0`.
+    settlement_step: usize,
     /// Pricing schedule (fixings applied) the step vectors were built from.
     schedule: finstack_quant_cashflows::builder::CashFlowSchedule,
 }
@@ -305,115 +343,60 @@ impl TermLoanValuator {
     fn new(
         loan: TermLoan,
         market: &MarketContext,
-        as_of: Date,
-        origin: Date,
-        time_to_maturity: f64,
-        tree_steps: usize,
-        recovery_rate: Option<f64>,
+        schedule: finstack_quant_cashflows::builder::CashFlowSchedule,
+        params: ValuatorBuildParams,
     ) -> Result<Self> {
         use finstack_quant_core::cashflow::CFKind;
+
+        let origin = params.as_of;
+        let horizon_date = params.horizon_date;
+        let horizon_days = params.horizon_days;
+        let tree_steps = params.tree_steps;
+        let time_to_maturity = horizon_days as f64 / 365.0;
+        let num_steps = tree_steps + 1;
         let time_steps: Vec<f64> = (0..=tree_steps)
             .map(|i| time_to_maturity * (i as f64 / tree_steps as f64))
             .collect();
-        let num_steps = tree_steps + 1;
+        let step_dates: Vec<Option<Date>> = (0..=tree_steps)
+            .map(|step| exact_step_date(origin, horizon_days, tree_steps, step))
+            .collect::<Result<Vec<_>>>()?;
 
-        let raw_disc = market.get_discount(&loan.discount_curve_id)?;
-        let disc = finstack_quant_models::rates::clock::ModelDiscountCurve::new(
-            raw_disc.as_ref(),
-            origin,
-        )?;
-        let dc_curve = DayCount::Act365F;
-        let step_dates = dates_on_time_grid(origin, loan.maturity, dc_curve, &time_steps)?;
-
-        // DF timing correction for cashflows mapped onto the tree grid
-        // (same correction the bond valuator's `value_at_step_time` applies):
-        // a piece booked at `step_time` is scaled by `DF(event_time) /
-        // DF(step_time)` so that, once the tree discounts it from
-        // `step_time`, its PV equals the cashflow's PV at its true time.
-        // Without this the floor/ceil linear split silently mis-times
-        // discounting.
-        let value_at_step_time = |amount: f64, event_time: f64, step_time: f64| -> Result<f64> {
-            let step_df = disc.get_df(step_time)?;
-            if !step_df.is_finite() || step_df <= 0.0 {
-                return Err(finstack_quant_core::Error::Validation(
-                    "invalid loan step discount".into(),
-                ));
+        let (flow_cutoff, call_cutoff, settlement_step) = match params.scope {
+            ClaimScope::Holder => (origin, origin, 0),
+            ClaimScope::Buyer { settlement } => {
+                let s_step = exact_step(settlement, origin, horizon_days, tree_steps)?;
+                (settlement, settlement, s_step)
             }
-            Ok(amount * disc.get_df(event_time)? / step_df)
         };
 
-        let schedule =
-            super::discounting::TermLoanDiscountingPricer::pricing_schedule(&loan, market, as_of)?;
         let out_path = schedule.outstanding_by_date()?;
+        let opening_balance = schedule
+            .get_opening()
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation("tracked principal required".into())
+            })?
+            .balance;
+        let initial_funded =
+            crate::balance_path::balance_on(&out_path, origin, opening_balance).amount();
 
-        // Helper: outstanding BEFORE a target date (pre-exercise).
-        // Initialise with the schedule's actually funded balance. The facility
-        // limit includes undrawn DDTL commitment and is not current principal.
-        let initial_funded = crate::balance_path::balance_on(
-            &out_path,
-            origin,
-            schedule
-                .get_opening()
-                .ok_or_else(|| {
-                    finstack_quant_core::Error::Validation("tracked principal required".into())
-                })?
-                .balance,
-        )
-        .amount();
-        let outstanding_before = |target: Date| -> f64 {
-            let mut last = initial_funded;
-            for (d, amt) in &out_path {
-                if *d < target {
-                    last = amt.amount();
-                } else {
-                    break;
-                }
-            }
-            last
-        };
-
-        // Build coupon/fee and principal flow vectors.
         let mut coupon_fee_vec = vec![0.0; num_steps];
-        let mut coupon_fee_components = vec![Vec::new(); num_steps];
         let mut principal_vec = vec![0.0; num_steps];
-        let mut principal_components = vec![Vec::new(); num_steps];
 
-        // Identify exercise dates for snapping cashflows to exercise steps.
+        // Collect all live call provision start dates and verify exact placement.
         let mut exercise_dates = std::collections::BTreeSet::new();
         if let Some(ref cs) = loan.call_schedule {
             for c in &cs.calls {
-                if c.date >= origin && c.date <= loan.maturity {
+                if c.date > origin && c.date < loan.maturity {
+                    let _ = exact_step(c.date, origin, horizon_days, tree_steps)?;
+                }
+                if c.date >= call_cutoff && c.date < loan.maturity {
                     exercise_dates.insert(c.date);
                 }
             }
         }
-
-        // Book a cashflow onto the grid: exercise cashflows snap to their
-        // (ceil) step, others go to their single nearest step (no smearing
-        // across adjacent slices), carrying the DF timing correction to its
-        // destination step time.
-        let book = |vec: &mut Vec<f64>,
-                    components: &mut Vec<Vec<crate::tree_cash::DatedPiece>>,
-                    amount: f64,
-                    t: f64,
-                    raw_clamped: f64,
-                    snap: bool|
-         -> Result<()> {
-            let step = if snap {
-                raw_clamped.ceil()
-            } else {
-                raw_clamped.round()
-            } as usize;
-            let step = step.clamp(0, num_steps - 1);
-            let adjusted = value_at_step_time(amount, t, time_steps[step])?;
-            vec[step] += adjusted;
-            components[step].push((
-                adjusted,
-                t - time_steps[step],
-                disc.get_df(t)? / disc.get_df(time_steps[step])?,
-            ));
-            Ok(())
-        };
+        if loan.maturity > origin && loan.maturity < horizon_date {
+            let _ = exact_step(loan.maturity, origin, horizon_days, tree_steps)?;
+        }
 
         let folded = if loan.credit_curve_id.is_some()
             && loan
@@ -423,39 +406,36 @@ impl TermLoanValuator {
                 .is_some_and(|v| v > 0.0)
             && matches!(loan.rate, RateSpec::Floating(_))
         {
-            if crate::floating_reset_descriptors::has_future_pik(&schedule, origin) {
+            if crate::floating_reset_descriptors::has_future_pik(&schedule, flow_cutoff) {
                 return Err(finstack_quant_core::Error::Validation(
                     "floating PIK under stochastic rates requires path-dependent principal".into(),
                 ));
             }
-            crate::floating_reset_descriptors::build_node_coupons(
+            let mut coupons = crate::floating_reset_descriptors::build_node_coupons(
                 &schedule,
                 origin,
-                loan.maturity,
-                dc_curve,
+                horizon_date,
+                DayCount::Act365F,
                 &time_steps,
                 &exercise_dates,
-            )?
+            )?;
+            if flow_cutoff > origin {
+                let cutoff_step = settlement_step;
+                coupons.retain(|c| c.payment_step > cutoff_step);
+            }
+            coupons
         } else {
             Vec::new()
         };
+
         let parent_ids = schedule.get_coupon_parent_indices()?;
         for (cf, parent) in schedule.get_flows().iter().zip(parent_ids) {
             if parent.is_some_and(|id| folded.iter().any(|c| c.parent == id)) {
                 continue;
             }
-            // The tree is valued immediately after settlement. Contractual
-            // funding and other flows on the settlement date have already
-            // exchanged and must not enter the holder's forward value.
-            if cf.get_date() <= origin {
+            if cf.get_date() <= flow_cutoff {
                 continue;
             }
-            let t = dc_curve.year_fraction(origin, cf.get_date(), DayCountContext::default())?;
-            let raw = (t / time_to_maturity) * tree_steps as f64;
-            let raw_clamped = raw.clamp(0.0, tree_steps as f64);
-
-            let is_exercise = exercise_dates.contains(&cf.get_date());
-
             match cf.get_kind() {
                 CFKind::Fixed
                 | CFKind::Floating
@@ -466,117 +446,87 @@ impl TermLoanValuator {
                 | CFKind::FacilityFee
                 | CFKind::LcFee
                 | CFKind::FrontingFee => {
-                    book(
-                        &mut coupon_fee_vec,
-                        &mut coupon_fee_components,
-                        cf.get_amount().amount(),
-                        t,
-                        raw_clamped,
-                        is_exercise,
-                    )?;
+                    let step = exact_step(cf.get_date(), origin, horizon_days, tree_steps)?;
+                    coupon_fee_vec[step] += cf.get_amount().amount();
                 }
-                // Signed principal cashflows: positive repayments/prepayments/redemption
-                // and negative future DDTL funding legs. Zero-cash PrincipalPosting rows
-                // carry `cash = 0` and book 0.0 without double-counting.
                 CFKind::Amortization | CFKind::Notional | CFKind::PrePayment => {
-                    book(
-                        &mut principal_vec,
-                        &mut principal_components,
-                        cf.get_amount().amount(),
-                        t,
-                        raw_clamped,
-                        is_exercise,
-                    )?;
+                    let step = exact_step(cf.get_date(), origin, horizon_days, tree_steps)?;
+                    principal_vec[step] += cf.get_amount().amount();
                 }
                 _ => {}
             }
         }
 
-        // Replay the dated balance path in tree time order. Call exercise uses
-        // the balance strictly before events at the step; recovery over the
-        // following interval uses the balance after events at that step.
-        let mut outstanding_events: Vec<(f64, f64)> = out_path
-            .iter()
-            .filter(|(d, _)| *d >= origin && *d <= loan.maturity)
-            .map(|(d, amt)| {
-                dc_curve
-                    .year_fraction(origin, *d, DayCountContext::default())
-                    .map(|t| (t, amt.amount()))
-            })
-            .collect::<Result<Vec<_>>>()?;
-        outstanding_events.sort_by(|a, b| a.0.total_cmp(&b.0));
-
-        let (outstanding_vec, recovery_outstanding_vec) =
-            outstanding_on_time_grid(outstanding_before(origin), &outstanding_events, &time_steps);
-
-        // Dirty call redemption (pre-exercise outstanding × call price + accrued).
-        //
-        // Call type semantics:
-        // - Hard/Soft: borrower exercises at `price_pct_of_par` × outstanding.
-        //   Soft calls behave identically to Hard in pricing; the premium is
-        //   already captured in `price_pct_of_par`.
-        // - MakeWhole: reference-curve PV of remaining cashflows, floored at
-        //   the contractual clean call price, plus accrued once. Preparation
-        //   rejects stochastic rates because no reference-curve state is modeled.
-        let mut call_vec: Vec<Option<f64>> = vec![None; num_steps];
-        let mut call_time_offset_vec: Vec<Option<f64>> = vec![None; num_steps];
-        let mut call_outstanding_vec: Vec<Option<f64>> = vec![None; num_steps];
-        if let Some(ref cs) = loan.call_schedule {
-            let mut call_boundaries = Vec::with_capacity(cs.calls.len());
-            for call in &cs.calls {
-                if call.date > loan.maturity {
-                    continue;
-                }
-                let start_step = if call.date <= origin {
-                    0
-                } else {
-                    let t =
-                        dc_curve.year_fraction(origin, call.date, DayCountContext::default())?;
-                    let raw = (t / time_to_maturity) * tree_steps as f64;
-                    (raw.clamp(0.0, tree_steps as f64).ceil() as usize).clamp(0, num_steps - 1)
-                };
-                call_boundaries.push((start_step, call));
+        // Replay economic balance changes on exact integer steps.
+        let mut outstanding_events: Vec<(usize, f64)> = Vec::new();
+        let mut prev_amt = initial_funded;
+        for (d, amt) in &out_path {
+            if *d <= origin || *d > horizon_date {
+                continue;
             }
+            if (amt.amount() - prev_amt).abs() > 0.0 {
+                let step = exact_step(*d, origin, horizon_days, tree_steps)?;
+                outstanding_events.push((step, amt.amount()));
+                prev_amt = amt.amount();
+            }
+        }
+        outstanding_events.sort_by_key(|&(step, _)| step);
 
-            // Each call entry is an effective-dated provision. It remains active
-            // at every subsequent exercise step until the next entry replaces it.
-            // Make-whole entries replace prior hard/soft provisions identically.
-            let claims = if call_boundaries.is_empty() {
-                None
-            } else {
-                Some(super::call::ExerciseClaims::new(&loan, &schedule)?)
+        let outstanding_vec =
+            economic_outstanding_on_step_grid(initial_funded, &outstanding_events, num_steps);
+
+        // Keep the recovery exposure view distinct from the economic principal
+        // book (Rec 08 §5): cash principal repayments reduce recoverable par on
+        // their actual cash-payment date, while non-cash capitalization and
+        // write-down changes apply on their economic balance date.
+        let initial_recovery_par =
+            initial_funded + crate::balance_path::principal_due_unpaid(&schedule, origin);
+        let mut recovery_deltas: Vec<(usize, f64)> = Vec::new();
+        for cf in schedule.get_flows() {
+            let Some(delta) = cf.get_principal_delta() else {
+                continue;
             };
-            let mut boundary_index = 0usize;
-            let mut active_call = None;
-            for step in 0..num_steps {
-                while boundary_index < call_boundaries.len()
-                    && call_boundaries[boundary_index].0 <= step
-                {
-                    active_call = Some(call_boundaries[boundary_index].1);
-                    boundary_index += 1;
-                }
-                let (Some(call), Some(claims)) = (active_call, &claims) else {
+            let delta_amt = delta.amount();
+            if delta_amt == 0.0 {
+                continue;
+            }
+            let effective_date = if cf.get_kind().is_cash_settlement() {
+                cf.get_date()
+            } else {
+                cf.get_balance_date().unwrap_or(cf.get_date())
+            };
+            if effective_date <= origin || effective_date > horizon_date {
+                continue;
+            }
+            let step = exact_step(effective_date, origin, horizon_days, tree_steps)?;
+            recovery_deltas.push((step, delta_amt));
+        }
+        recovery_deltas.sort_by_key(|&(step, _)| step);
+        let recovery_outstanding_vec =
+            recovery_outstanding_on_step_grid(initial_recovery_par, &recovery_deltas, num_steps);
+
+        // Dirty call redemption at every exact civil-date step where a call
+        // provision is in force (Rec 08 §4 & §7).
+        let mut call_vec: Vec<Option<f64>> = vec![None; num_steps];
+        let mut call_outstanding_vec: Vec<Option<f64>> = vec![None; num_steps];
+        if let Some(ref cs) = loan.call_schedule
+            && !cs.calls.is_empty()
+        {
+            let claims = super::call::ExerciseClaims::new(&loan, &schedule)?;
+            for (step, step_date) in step_dates.iter().enumerate() {
+                let Some(d) = *step_date else {
                     continue;
                 };
-                let step_date = step_dates[step];
-                // Calendar rounding can label the penultimate sub-day node
-                // with maturity. Redemption remains booked at the terminal
-                // node; there is no remaining principal to call on maturity.
-                if step_date >= loan.maturity {
+                if d < call_cutoff || d >= loan.maturity {
                     continue;
                 }
-                let (out, accrued) = claims.at(step_date)?;
-                let clean = super::call::clean_call_price(
-                    call, &schedule, market, step_date, out, accrued,
-                )?;
-                let event_time =
-                    dc_curve.year_fraction(origin, step_date, DayCountContext::default())?;
-                call_vec[step] = Some(value_at_step_time(
-                    clean + accrued,
-                    event_time,
-                    time_steps[step],
-                )?);
-                call_time_offset_vec[step] = Some(event_time - time_steps[step]);
+                let Some(call) = cs.call_in_force(d) else {
+                    continue;
+                };
+                let (out, accrued) = claims.at(d)?;
+                let clean =
+                    super::call::clean_call_price(call, &schedule, market, d, out, accrued)?;
+                call_vec[step] = Some(clean + accrued);
                 call_outstanding_vec[step] = Some(out);
             }
         }
@@ -598,15 +548,12 @@ impl TermLoanValuator {
             folded,
             loan,
             coupon_fee_vec,
-            coupon_fee_components,
             principal_vec,
-            principal_components,
             call_vec,
-            call_time_offset_vec,
             call_outstanding_vec,
             outstanding_vec,
             recovery_outstanding_vec,
-            recovery_rate,
+            recovery_rate: params.recovery_rate,
             spread_in_factor: 0.0,
             spread_compounding: Compounding::Continuous,
             call_friction_cents,
@@ -614,18 +561,15 @@ impl TermLoanValuator {
             call_rate_vec: Vec::new(),
             step_dates,
             time_steps,
-            origin,
+            settlement_step,
             schedule,
         };
         valuator.resolve_call_rates();
         Ok(valuator)
     }
 
-    /// Give each callable step the call exposure up to the next callable step,
-    /// or to maturity after the last one.
-    ///
-    /// Runs again whenever the callable steps change, so that the yearly rate
-    /// covers the same total time however few steps allow a call.
+    /// Give each callable civil-date step the call exposure up to the next
+    /// callable step, or to maturity after the last one.
     fn resolve_call_rates(&mut self) {
         let Some(model) = self.call_rate else {
             return;
@@ -634,10 +578,11 @@ impl TermLoanValuator {
         let mut covered_to = maturity;
         let mut rates = vec![None; self.call_vec.len()];
         for (step, rate) in rates.iter_mut().enumerate().rev() {
-            let Some(outstanding) = self.call_outstanding_at(step) else {
+            let (Some(outstanding), Some(date)) =
+                (self.call_outstanding_at(step), self.step_dates[step])
+            else {
                 continue;
             };
-            let date = self.step_dates[step];
             if outstanding > 0.0 {
                 *rate = Some(model.over_interval(date, covered_to, maturity, outstanding));
             }
@@ -653,18 +598,6 @@ impl TermLoanValuator {
             compounding: self.spread_compounding,
             in_factor: self.spread_in_factor,
         }
-    }
-
-    #[inline]
-    fn call_at(&self, step: usize, oas_rate: f64) -> Result<Option<f64>> {
-        let Some(amount) = self.call_vec.get(step).copied().flatten() else {
-            return Ok(None);
-        };
-        let offset = self.call_time_offset_vec[step].ok_or_else(|| {
-            finstack_quant_core::Error::Validation("missing call settlement timing".into())
-        })?;
-        crate::tree_cash::dated_amount(&[(amount, offset, 1.0)], oas_rate, Compounding::Continuous)
-            .map(Some)
     }
 
     #[inline]
@@ -712,16 +645,8 @@ impl TermLoanValuator {
 impl TreeValuator for TermLoanValuator {
     fn claim_at_maturity(&self, state: &NodeState) -> Result<NodeClaim> {
         let step = state.step;
-        let spread = finstack_quant_models::trees::tree_framework::tree_oas_rate(
-            state.oas_bp,
-            self.spread_compounding,
-        )?;
-        let amount = |pieces: &[crate::tree_cash::DatedPiece]| {
-            crate::tree_cash::dated_amount(pieces, spread, self.spread_compounding)
-        };
         Ok(NodeClaim {
-            cashflow: amount(&self.coupon_fee_components[step])?
-                + amount(&self.principal_components[step])?,
+            cashflow: self.coupon_fee_vec[step] + self.principal_vec[step],
             ..NodeClaim::settled(0.0)
         })
     }
@@ -736,23 +661,6 @@ impl TreeValuator for TermLoanValuator {
         let shift = state.shift.ok_or_else(|| {
             finstack_quant_core::Error::Validation("missing applied spread".into())
         })?;
-        let oas_rate = shift + self.spread_in_factor;
-        let (coupon_fee, principal_cf) = if oas_rate == 0.0 {
-            (self.coupon_fee_vec[step], self.principal_vec[step])
-        } else {
-            (
-                crate::tree_cash::dated_amount(
-                    &self.coupon_fee_components[step],
-                    oas_rate,
-                    Compounding::Continuous,
-                )?,
-                crate::tree_cash::dated_amount(
-                    &self.principal_components[step],
-                    oas_rate,
-                    Compounding::Continuous,
-                )?,
-            )
-        };
 
         // The tree has already rate/OAS-discounted `continuation_value`. Apply
         // survival and FRP recovery only to that hold value. Current coupon
@@ -775,19 +683,18 @@ impl TreeValuator for TermLoanValuator {
             (continuation_value, None)
         };
 
-        // The borrower's call is left unresolved so the lattice can take the
-        // decision across the whole level. Friction and the call rate decide
-        // only whether or how often the borrower calls; the lender still
-        // receives the call price.
         Ok(NodeClaim {
             hold: risky_continuation,
             recovery,
             floor: None,
             cap: self
-                .call_at(step, oas_rate)?
+                .call_vec
+                .get(step)
+                .copied()
+                .flatten()
                 .zip(self.call_exercise_at(step))
                 .map(|(price, exercise)| CallCap { price, exercise }),
-            cashflow: coupon_fee + principal_cf,
+            cashflow: self.coupon_fee_vec[step] + self.principal_vec[step],
         })
     }
 }
@@ -816,20 +723,54 @@ pub(crate) struct LoanOutcomes {
 pub struct TermLoanTreePricer;
 
 impl TermLoanTreePricer {
-    /// Tree steps: `model_config.tree_steps`, else [`DEFAULT_TREE_STEPS`].
-    fn tree_steps(loan: &TermLoan) -> Result<usize> {
-        let steps = loan
-            .instrument_pricing_overrides
-            .model_config
-            .tree_steps
-            .unwrap_or(DEFAULT_TREE_STEPS);
-        if steps == 0 {
+    /// Resolve explicit step count and ACT/365F horizon from `model_config`
+    /// (Rec 08 §4: no implicit 100-step default).
+    fn resolve_steps(
+        loan: &TermLoan,
+        origin: Date,
+        horizon_date: Date,
+    ) -> Result<(usize, f64, u64)> {
+        let model_config = &loan.instrument_pricing_overrides.model_config;
+        let span_days_raw = (horizon_date - origin).whole_days();
+        if span_days_raw <= 0 {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "TermLoan '{}' instrument_pricing_overrides.model_config.tree_steps must be at least 1",
+                "TermLoan '{}' tree horizon {horizon_date} must follow valuation origin {origin}",
                 loan.id
             )));
         }
-        Ok(steps)
+        let horizon_days = u64::try_from(span_days_raw).map_err(|_| {
+            finstack_quant_core::Error::Validation("tree horizon exceeds supported range".into())
+        })?;
+        match (model_config.substeps_per_day, model_config.tree_steps) {
+            (Some(substeps_per_day), explicit_steps) => {
+                let layout =
+                    daily_grid_layout_with_substeps(origin, horizon_date, substeps_per_day)?;
+                if let Some(steps) = explicit_steps
+                    && steps != layout.steps
+                {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "TermLoan '{}' sets both tree_steps={steps} and substeps_per_day={substeps_per_day} \
+                         (which implies {} steps); specify one consistent step control",
+                        loan.id, layout.steps
+                    )));
+                }
+                Ok((layout.steps, layout.horizon, horizon_days))
+            }
+            (None, Some(steps)) => {
+                if steps == 0 {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "TermLoan '{}' instrument_pricing_overrides.model_config.tree_steps must be at least 1",
+                        loan.id
+                    )));
+                }
+                Ok((steps, horizon_days as f64 / 365.0, horizon_days))
+            }
+            (None, None) => Err(finstack_quant_core::Error::Validation(format!(
+                "TermLoan '{}' tree pricing requires an explicit step count: set \
+                 model_config.tree_steps or model_config.substeps_per_day",
+                loan.id
+            ))),
+        }
     }
 
     /// Risk-free short-rate volatility: `model_config.hw1f_sigma`, else zero
@@ -848,18 +789,39 @@ impl TermLoanTreePricer {
             })
     }
 
-    /// Fit the tree and book the loan on it; `None` once the loan has matured
-    /// by settlement. `credit_factor` matters only with a credit curve.
+    /// Fit the tree at valuation origin `as_of` and book the loan on exact
+    /// integer nodes; `None` once the final cashflow date is on or before
+    /// `as_of`. `credit_factor` matters only with a credit curve.
     fn prepare(
         &self,
         loan: &TermLoan,
         market: &MarketContext,
         as_of: Date,
         credit_factor: CreditFactor,
+        scope: ClaimScope,
     ) -> Result<Option<PreparedTree>> {
         loan.instrument_pricing_overrides.model_config.validate()?;
-        let origin = loan.settlement_date(as_of)?;
-        if origin >= loan.maturity {
+        let rate_volatility = Self::rate_volatility(loan);
+        if loan.credit_curve_id.is_none() {
+            reject_inert_hazard_inputs(loan)?;
+            reject_stochastic_short_rate_floating(loan, rate_volatility)?;
+        }
+        let schedule =
+            super::discounting::TermLoanDiscountingPricer::pricing_schedule(loan, market, as_of)?;
+        let horizon_date = schedule
+            .get_flows()
+            .iter()
+            .filter(|cf| cf.get_kind().is_cash_settlement())
+            .map(|cf| cf.get_date())
+            .max()
+            .map_or(loan.maturity, |last| last.max(loan.maturity));
+        let origin = as_of;
+        if origin >= horizon_date {
+            return Ok(None);
+        }
+        if let ClaimScope::Buyer { settlement } = scope
+            && settlement >= horizon_date
+        {
             return Ok(None);
         }
 
@@ -874,30 +836,17 @@ impl TermLoanTreePricer {
             .instrument_pricing_overrides
             .model_config
             .substeps_per_day;
-        let (steps, time_to_maturity) = match (hazard_curve.is_some(), explicit_substeps) {
-            (true, Some(substeps_per_day)) => {
-                let layout =
-                    daily_grid_layout_with_substeps(origin, loan.maturity, substeps_per_day)?;
-                (layout.steps, layout.horizon)
-            }
-            _ => {
-                let ttm = DayCount::Act365F.year_fraction(
-                    origin,
-                    loan.maturity,
-                    DayCountContext::default(),
-                )?;
-                if ttm <= 0.0 {
-                    return Ok(None);
-                }
-                (Self::tree_steps(loan)?, ttm)
-            }
-        };
-        let rate_volatility = Self::rate_volatility(loan);
+        let (steps, time_to_maturity, horizon_days) =
+            Self::resolve_steps(loan, origin, horizon_date)?;
 
         let effective_rate_volatility = if hazard_curve.is_some() {
             resolve_rates_credit_config(&loan.instrument_pricing_overrides, steps)?.rate_vol
         } else {
             rate_volatility
+        };
+        let call_origin = match scope {
+            ClaimScope::Holder => origin,
+            ClaimScope::Buyer { settlement } => settlement,
         };
         let has_live_make_whole = loan.call_schedule.as_ref().is_some_and(|schedule| {
             schedule.calls.iter().enumerate().any(|(index, call)| {
@@ -906,7 +855,7 @@ impl TermLoanTreePricer {
                     && schedule
                         .calls
                         .get(index + 1)
-                        .is_none_or(|next| next.date > origin)
+                        .is_none_or(|next| next.date > call_origin)
             })
         });
         if effective_rate_volatility > 0.0
@@ -930,22 +879,21 @@ impl TermLoanTreePricer {
             )));
         }
 
-        if hazard_curve.is_none() {
-            reject_inert_hazard_inputs(loan)?;
-            reject_stochastic_short_rate_floating(loan, rate_volatility)?;
-        }
-
         let mut valuator = TermLoanValuator::new(
             loan.clone(),
             market,
-            as_of,
-            origin,
-            time_to_maturity,
-            steps,
-            hazard_curve
-                .as_ref()
-                .filter(|_| credit_factor == CreditFactor::Default)
-                .map(|hc| hc.recovery_rate()),
+            schedule,
+            ValuatorBuildParams {
+                as_of: origin,
+                horizon_date,
+                horizon_days,
+                tree_steps: steps,
+                recovery_rate: hazard_curve
+                    .as_ref()
+                    .filter(|_| credit_factor == CreditFactor::Default)
+                    .map(|hc| hc.recovery_rate()),
+                scope,
+            },
         )?;
         // A spread on top of the hazard curve is never a quote.
         valuator.spread_compounding = match credit_factor {
@@ -961,14 +909,14 @@ impl TermLoanTreePricer {
                     disc.as_ref(),
                     hc.as_ref(),
                     origin,
-                    loan.maturity,
+                    horizon_date,
                     substeps_per_day,
                 )?,
                 None => build_rates_credit_targets(
                     disc.as_ref(),
                     hc.as_ref(),
                     origin,
-                    loan.maturity,
+                    horizon_date,
                     time_to_maturity,
                     steps,
                 )?,
@@ -1011,25 +959,23 @@ impl TermLoanTreePricer {
         }
     }
 
-    /// How and when the loan ends on the default model.
+    /// How and when the loan ends on the default model, measured on ACT/365F
+    /// directly from the valuation origin `as_of` (Rec 08 §3 & §4).
     ///
     /// Calls are decided at the loan's `curve_fit_spread`, or on the curves
     /// alone when it is unset. A quote on the loan itself is not read.
-    ///
-    /// The tree starts at settlement, so the settlement lag is added to both
-    /// times and the chances assume that the loan reaches settlement.
     ///
     /// # Arguments
     ///
     /// * `loan` - Term loan with a `credit_curve_id`, callable or not.
     /// * `market` - Discount and hazard curves.
-    /// * `as_of` - Trade date the times are measured from.
+    /// * `as_of` - Trade/valuation date the tree and times start from.
     ///
     /// # Errors
     ///
-    /// Returns a validation error when the loan has no credit curve, matures by
-    /// settlement or is fully repaid before its maturity date, and propagates
-    /// tree and market-data failures.
+    /// Returns a validation error when the loan has no credit curve, matures on
+    /// or before `as_of`, or is fully repaid before its maturity date, and
+    /// propagates tree and market-data failures.
     pub(crate) fn outcomes(
         &self,
         loan: &TermLoan,
@@ -1042,8 +988,15 @@ impl TermLoanTreePricer {
                 loan.id
             ))
         };
-        let Some(prepared) = self.prepare(loan, market, as_of, CreditFactor::Default)? else {
-            return Err(unavailable("it matures by its settlement date"));
+        let Some(prepared) = self.prepare(
+            loan,
+            market,
+            as_of,
+            CreditFactor::Default,
+            ClaimScope::Holder,
+        )?
+        else {
+            return Err(unavailable("it matures on or before the valuation date"));
         };
         let PreparedTree::RatesCredit {
             tree,
@@ -1071,34 +1024,28 @@ impl TermLoanTreePricer {
             tree.price_with_outcomes(valuator.lattice_spread(spread_bp), valuator, node_coupons)
         })?;
 
-        // Tree time is already ACT/365F from settlement; keep the scale explicit.
-        let actual_years = |from: Date, to: Date| (to - from).whole_days() as f64 / 365.0;
-        let lag = actual_years(as_of, valuator.origin);
-        let tree_years = valuator.time_steps.last().copied().unwrap_or(0.0);
-        let scale = actual_years(valuator.origin, loan.maturity) / tree_years;
         Ok(LoanOutcomes {
             call: outcomes.call,
             default: outcomes.default,
             maturity: outcomes.maturity,
-            call_time: outcomes.call_time().map(|time| lag + time * scale),
-            life: lag + outcomes.life * scale,
+            call_time: outcomes.call_time(),
+            life: outcomes.life,
         })
     }
 
-    /// Price a callable term loan using tree-based backward induction.
+    /// Price a callable term loan using tree-based backward induction rooted
+    /// directly at the valuation origin `as_of` (Rec 08 §3 & §4).
     ///
     /// With `quoted_oas` (decimal) the loan is priced at that whole spread over
     /// the risk-free curve, and the hazard curve's default losses are not charged
     /// again. Without a quote it is priced on its curves: at the hazard curve's
-    /// default risk with a `credit_curve_id`, and risk-free without one. The tree
-    /// values the loan on its settlement date; the result is carried to the PV on
-    /// `as_of` like the discounting engine's.
+    /// default risk with a `credit_curve_id`, and risk-free without one.
     ///
     /// # Arguments
     ///
     /// * `loan` - Callable or credit-risky term loan to value.
     /// * `market` - Discount curve and, when `credit_curve_id` is set, hazard curve.
-    /// * `as_of` - Trade/valuation date used to resolve settlement and the schedule.
+    /// * `as_of` - Valuation date that anchors the lattice `t = 0`.
     pub fn price_callable(
         &self,
         loan: &TermLoan,
@@ -1137,38 +1084,18 @@ impl TermLoanTreePricer {
                 loan.id
             )));
         }
-        let Some(prepared) = self.prepare(loan, market, as_of, credit_factor)? else {
-            if as_of >= loan.maturity {
-                return Ok(Money::from((0_i64, loan.currency)));
-            }
-            // Settlement-window carry: when `as_of < loan.maturity <= settlement_date`,
-            // settlement value is zero but pre-settlement cashflows in `(as_of, settlement]`
-            // (including final maturity redemption) still belong to the holder on `as_of`.
-            let schedule = super::discounting::TermLoanDiscountingPricer::pricing_schedule(
-                loan, market, as_of,
-            )?;
-            return super::discounting::TermLoanDiscountingPricer::value_at_as_of(
-                loan,
-                market,
-                as_of,
-                &schedule,
-                Money::from((0_i64, loan.currency)),
-            );
+        let Some(prepared) =
+            self.prepare(loan, market, as_of, credit_factor, ClaimScope::Holder)?
+        else {
+            return Ok(Money::from((0_i64, loan.currency)));
         };
-        let settlement_value = Money::new(Self::price_on_tree(&prepared, oas_bp)?, loan.currency)?;
-        let carry = super::discounting::TermLoanDiscountingPricer::settlement_carry(
-            loan,
-            market,
-            as_of,
-            prepared.schedule(),
-        )?;
-        let pv = carry.apply(settlement_value)?;
+        let pv = Money::new(Self::price_on_tree(&prepared, oas_bp)?, loan.currency)?;
         finstack_quant_models::capture::update_tree(|tree| {
             tree.currency = Some(loan.currency.to_string());
             tree.quantity = Some(1.0);
-            tree.settlement_discount_factor = Some(carry.discount_factor);
-            tree.pre_settlement_pv = Some(carry.pre_settlement_pv.amount());
-            tree.basis = Some("settlement value before carry to valuation date".into());
+            tree.settlement_discount_factor = None;
+            tree.pre_settlement_pv = None;
+            tree.basis = Some("holder value at valuation date".into());
             if credit_factor == CreditFactor::Spread && loan.credit_curve_id.is_some() {
                 report_spread_factor(tree, |_| Some(1.0));
             }
@@ -1178,35 +1105,23 @@ impl TermLoanTreePricer {
 
     /// Calculate OAS (in bp) for a callable term loan given a market clean price (% of par).
     ///
-    /// # OAS Convention
-    ///
-    /// The OAS is the loan's **whole spread** over the risk-free curve after
-    /// removing the borrower's call, the market-standard figure: one constant
-    /// spread at which the promised cash, discounted through the tree with the
-    /// call, is worth the quote. It is compounded like the loan's other spreads,
-    /// by its `quote_compounding`, unless `oas_quote_compounding` is set. It pays for default
-    /// risk as well as everything else, so the level of a hazard curve does not
-    /// enter it. With a `credit_curve_id` the spread also moves over time, by
-    /// `(1 - recovery) * hazard_sigma` a year, which gives the call its value on
-    /// a floating-rate loan. Without one only rates move.
-    ///
-    /// A call exercisable at settlement is withheld while solving, because it
-    /// makes the price flat at the call price. With call friction the price also
-    /// jumps, and the result is the largest OAS found that reproduces the quote
-    /// to 5 cents per 100. See the `oas_solve` module.
+    /// Fits at the valuation origin `as_of` to `J(s) - F(as_of, settlement) * Q_target = 0`,
+    /// where `J(s)` is the valuation-origin PV of the buyer's post-settlement claim
+    /// on the exact integer lattice (Rec 08 §3 & §8).
     ///
     /// # Arguments
     ///
-    /// * `loan` - Term loan whose tree model is calibrated once and then shifted.
+    /// * `loan` - Term loan whose tree model is calibrated once at `as_of` and then shifted.
     /// * `market` - Discount curve and, with a `credit_curve_id`, the hazard curve
     ///   that supplies the recovery rate.
-    /// * `as_of` - Trade/valuation date used to convert the clean quote to settlement dirty.
+    /// * `as_of` - Trade/valuation date anchoring the lattice and settlement financing.
     /// * `clean_price_pct_of_par` - Market clean price as a percent of funded outstanding.
     ///
     /// # Errors
     ///
-    /// Returns a validation error when the borrower would call at settlement at
-    /// the OAS that matches the quote, or when friction jumps pass over it.
+    /// Returns a validation error when settlement is on or after final payment,
+    /// the borrower would call at settlement at the OAS that matches the quote,
+    /// or friction jumps pass over it.
     pub fn calculate_oas(
         &self,
         loan: &TermLoan,
@@ -1214,27 +1129,42 @@ impl TermLoanTreePricer {
         as_of: Date,
         clean_price_pct_of_par: f64,
     ) -> Result<f64> {
-        let Some(prepared) = self.prepare(loan, market, as_of, CreditFactor::Spread)? else {
-            return Ok(0.0);
+        let settlement = loan.settlement_date(as_of)?;
+        let Some(prepared) = self.prepare(
+            loan,
+            market,
+            as_of,
+            CreditFactor::Spread,
+            ClaimScope::Buyer { settlement },
+        )?
+        else {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "TermLoan '{}' OAS is undefined when settlement {settlement} is on or after final payment",
+                loan.id
+            )));
         };
         let dirty_target = Self::settlement_dirty(loan, &prepared, as_of, clean_price_pct_of_par)?;
-        Self::solve_spread_bp(loan, prepared, dirty_target)
+        let financing_df = market
+            .get_discount(&loan.discount_curve_id)?
+            .df_between_dates(as_of, settlement)?;
+        if !financing_df.is_finite() || financing_df <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "TermLoan '{}' settlement financing factor DF({as_of}, {settlement}) must be positive, got {financing_df}",
+                loan.id
+            )));
+        }
+        Self::solve_spread_bp(loan, prepared, financing_df * dirty_target)
     }
 
     /// Spread, as a decimal, at which the default model reproduces the loan's
-    /// quoted price or OAS.
-    ///
-    /// It is what the quote pays beyond the hazard curve's default losses, so it
-    /// is near zero when the loan trades in line with its curve. Risk metrics and
-    /// call and default chances need the default model at the market price and
-    /// hold this spread. It is not an OAS and is never reported.
+    /// quoted price or OAS on the buyer claim at valuation origin `as_of`.
     ///
     /// # Arguments
     ///
     /// * `loan` - Term loan with a `credit_curve_id` and one of
     ///   `quoted_clean_price_pct` and `quoted_oas`.
     /// * `market` - Discount and hazard curves.
-    /// * `as_of` - Trade date used to resolve settlement and the schedule.
+    /// * `as_of` - Trade/valuation date used to anchor the lattice and settlement.
     ///
     /// # Errors
     ///
@@ -1246,23 +1176,31 @@ impl TermLoanTreePricer {
         market: &MarketContext,
         as_of: Date,
     ) -> Result<f64> {
-        let Some(mut prepared) = self.prepare(loan, market, as_of, CreditFactor::Default)? else {
+        let settlement = loan.settlement_date(as_of)?;
+        let scope = ClaimScope::Buyer { settlement };
+        let Some(mut prepared) = self.prepare(loan, market, as_of, CreditFactor::Default, scope)?
+        else {
             return Ok(0.0);
         };
         let quotes = &loan.instrument_pricing_overrides.market_quotes;
-        let dirty_target = match (quotes.quoted_clean_price_pct, quotes.quoted_oas) {
-            (Some(clean), _) => Self::settlement_dirty(loan, &prepared, as_of, clean)?,
+        let settlement_step = prepared.valuator().settlement_step;
+        let target_at_origin = match (quotes.quoted_clean_price_pct, quotes.quoted_oas) {
+            (Some(clean), _) => {
+                let dirty = Self::settlement_dirty(loan, &prepared, as_of, clean)?;
+                let financing_df = market
+                    .get_discount(&loan.discount_curve_id)?
+                    .df_between_dates(as_of, settlement)?;
+                financing_df * dirty
+            }
             (None, Some(oas)) => {
-                let Some(mut at_oas) = self.prepare(loan, market, as_of, CreditFactor::Spread)?
+                let Some(mut at_oas) =
+                    self.prepare(loan, market, as_of, CreditFactor::Spread, scope)?
                 else {
                     return Ok(0.0);
                 };
-                // A loan called today is worth its call price at every spread.
-                // Its value if held still depends on the spread.
-                // A call rate has no such cutoff.
                 if at_oas.valuator().call_rate.is_none() {
-                    prepared.valuator_mut().call_vec[0] = None;
-                    at_oas.valuator_mut().call_vec[0] = None;
+                    prepared.valuator_mut().call_vec[settlement_step] = None;
+                    at_oas.valuator_mut().call_vec[settlement_step] = None;
                 }
                 finstack_quant_models::capture::without_capture(|| {
                     Self::price_on_tree(&at_oas, oas * 10_000.0)
@@ -1275,7 +1213,7 @@ impl TermLoanTreePricer {
                 )));
             }
         };
-        Ok(Self::solve_spread_bp(loan, prepared, dirty_target)? / 10_000.0)
+        Ok(Self::solve_spread_bp(loan, prepared, target_at_origin)? / 10_000.0)
     }
 
     /// Dirty settlement value of a clean quote, in the loan currency.
@@ -1294,49 +1232,52 @@ impl TermLoanTreePricer {
         Ok(dirty.amount())
     }
 
-    /// Spread, in basis points, at which `prepared` is worth `dirty_target`.
+    /// Spread, in basis points, at which `prepared` is worth `target_at_origin`.
     fn solve_spread_bp(
         loan: &TermLoan,
         mut prepared: PreparedTree,
-        dirty_target: f64,
+        target_at_origin: f64,
     ) -> Result<f64> {
         finstack_quant_models::capture::without_capture(|| {
             // A call rate has no cutoff, so its price is never flat.
             if prepared.valuator().call_rate.is_some() {
-                return solve_oas_bp(|oas| Self::price_on_tree(&prepared, oas), dirty_target);
+                return solve_oas_bp(|oas| Self::price_on_tree(&prepared, oas), target_at_origin);
             }
             let instrument = format!("TermLoan '{}'", loan.id);
+            let settlement_step = prepared.valuator().settlement_step;
             let friction_cents = prepared.valuator().call_friction_cents;
             let without_calls = if friction_cents > 0.0 {
                 let calls = std::mem::take(&mut prepared.valuator_mut().call_vec);
-                let oas_bp = solve_oas_bp(|oas| Self::price_on_tree(&prepared, oas), dirty_target)?;
+                let oas_bp =
+                    solve_oas_bp(|oas| Self::price_on_tree(&prepared, oas), target_at_origin)?;
                 prepared.valuator_mut().call_vec = calls;
                 Some(oas_bp)
             } else {
                 None
             };
-            let call_today = prepared.valuator_mut().call_vec[0].take();
+            let call_at_settlement = prepared.valuator_mut().call_vec[settlement_step].take();
             prepared.valuator_mut().call_friction_cents = 0.0;
-            let mut oas_bp = solve_oas_bp(|oas| Self::price_on_tree(&prepared, oas), dirty_target)?;
+            let mut oas_bp =
+                solve_oas_bp(|oas| Self::price_on_tree(&prepared, oas), target_at_origin)?;
             prepared.valuator_mut().call_friction_cents = friction_cents;
             if let Some(without_calls) = without_calls {
                 let horizon = prepared.valuator().time_steps.last().copied();
                 oas_bp = largest_oas_bp(
                     &instrument,
                     |oas| Self::price_on_tree(&prepared, oas),
-                    dirty_target,
+                    target_at_origin,
                     (oas_bp, without_calls),
                     horizon.unwrap_or(0.0),
                 )?;
             }
-            if call_today.is_some() {
+            if call_at_settlement.is_some() {
                 let held_today = Self::price_on_tree(&prepared, oas_bp)?;
-                prepared.valuator_mut().call_vec[0] = call_today;
+                prepared.valuator_mut().call_vec[settlement_step] = call_at_settlement;
                 let repriced = Self::price_on_tree(&prepared, oas_bp)?;
                 check_held_today(
                     &instrument,
                     oas_bp,
-                    dirty_target,
+                    target_at_origin,
                     held_today,
                     repriced,
                     "A borrower who does not call at this price needs call_rate or \
@@ -1417,14 +1358,8 @@ mod tests {
         TermLoanValuator {
             loan,
             coupon_fee_vec: vec![coupon_fee, coupon_fee],
-            coupon_fee_components: vec![vec![(coupon_fee, 0.0, 1.0)]; 2],
             principal_vec: principal.to_vec(),
-            principal_components: principal
-                .iter()
-                .map(|amount| vec![(*amount, 0.0, 1.0)])
-                .collect(),
             call_vec: call.to_vec(),
-            call_time_offset_vec: call.iter().map(|price| price.map(|_| 0.0)).collect(),
             call_outstanding_vec: vec![Some(outstanding), None],
             outstanding_vec: vec![outstanding, 0.0],
             recovery_outstanding_vec: vec![recovery_outstanding, 0.0],
@@ -1434,10 +1369,10 @@ mod tests {
             call_friction_cents,
             call_rate: None,
             call_rate_vec: Vec::new(),
-            step_dates: vec![date!(2025 - 01 - 01), date!(2026 - 01 - 01)],
+            step_dates: vec![Some(date!(2025 - 01 - 01)), Some(date!(2026 - 01 - 01))],
             time_steps: vec![0.0, 1.0],
             folded: Vec::new(),
-            origin: date!(2025 - 01 - 01),
+            settlement_step: 0,
             schedule: finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
                 Vec::new(),
                 Some(finstack_quant_cashflows::builder::Opening {
@@ -1455,25 +1390,32 @@ mod tests {
     }
 
     #[test]
-    fn step_dates_follow_the_tree_day_count_axis() {
-        let origin = date!(2025 - 01 - 31);
-        let maturity = date!(2025 - 03 - 31);
-        let day_count = DayCount::Thirty360;
-        // Two equal 30-day steps on the 30/360 clock.
-        let time_steps = [0.0, 0.083_333_333_333_333_33, 0.166_666_666_666_666_66];
-        let dates =
-            dates_on_time_grid(origin, maturity, day_count, &time_steps).expect("step dates");
-
-        assert_eq!(dates, [origin, date!(2025 - 03 - 01), maturity]);
+    fn exact_step_enforces_integer_date_alignment() {
+        // Rec 08 §4 independent arithmetic: day-31 event on a 92-day uniform
+        // horizon fails alignment at 46 steps and aligns at 92 or 184.
+        let origin = date!(2025 - 01 - 01);
+        let event = date!(2025 - 02 - 01); // 31 days after origin
+        assert!(exact_step(event, origin, 92, 46).is_err());
+        assert_eq!(exact_step(event, origin, 92, 92).expect("92 steps"), 31);
+        assert_eq!(exact_step(event, origin, 92, 184).expect("184 steps"), 62);
+        // Fractional-day numerical nodes map to None; civil-day nodes map to exact date.
+        assert_eq!(
+            exact_step_date(origin, 92, 184, 61).expect("fractional node"),
+            None
+        );
+        assert_eq!(
+            exact_step_date(origin, 92, 184, 62).expect("civil node"),
+            Some(event)
+        );
     }
 
     #[test]
     fn outstanding_grid_keeps_pre_and_post_payment_balances() {
-        let time_steps = [0.0, 0.5, 1.0];
-        let outstanding_events = [(0.5, 80.0), (1.0, 0.0)];
+        let outstanding_events = [(1, 80.0), (2, 0.0)];
+        let recovery_deltas = [(1, -20.0), (2, -80.0)];
 
-        let (call_outstanding, recovery_outstanding) =
-            outstanding_on_time_grid(100.0, &outstanding_events, &time_steps);
+        let call_outstanding = economic_outstanding_on_step_grid(100.0, &outstanding_events, 3);
+        let recovery_outstanding = recovery_outstanding_on_step_grid(100.0, &recovery_deltas, 3);
 
         assert_eq!(call_outstanding, [100.0, 100.0, 80.0]);
         assert_eq!(recovery_outstanding, [100.0, 80.0, 0.0]);
@@ -1571,7 +1513,9 @@ mod tests {
     fn capture_loan_excludes_oas_trials() -> Result<()> {
         use finstack_quant_models::capture::{CaptureRequest, TreeWindow, with_capture};
         let mut loan = TermLoan::example()?;
-        loan.instrument_pricing_overrides.model_config.tree_steps = Some(40);
+        loan.instrument_pricing_overrides
+            .model_config
+            .substeps_per_day = Some(1);
         let market = MarketContext::new().insert(
             finstack_quant_core::market_data::term_structures::DiscountCurve::flat(
                 "USD-OIS",
@@ -1598,11 +1542,9 @@ mod tests {
     }
 
     #[test]
-    fn b2_settlement_window_and_zero_steps_guarded() {
+    fn b2_settlement_window_and_missing_or_zero_steps_guarded() {
         let mut loan = TermLoan::example().expect("example");
         loan.credit_curve_id = None;
-        let mut invalid = loan.clone();
-        invalid.instrument_pricing_overrides.model_config.tree_steps = Some(0);
         let market = MarketContext::new()
             .insert(
                 finstack_quant_core::market_data::term_structures::DiscountCurve::builder(
@@ -1617,6 +1559,16 @@ mod tests {
                 .expect("disc"),
             )
             .expect("mkt");
+        // Missing explicit step count must error (DEFAULT_TREE_STEPS = 100 retired, Rec 08 §4).
+        let err = TermLoanTreePricer
+            .price_callable(&loan, &market, loan.issue_date)
+            .expect_err("missing step count must fail");
+        assert!(
+            err.to_string().contains("explicit step count"),
+            "unexpected error: {err}"
+        );
+        let mut invalid = loan.clone();
+        invalid.instrument_pricing_overrides.model_config.tree_steps = Some(0);
         assert!(
             TermLoanTreePricer
                 .price_callable(&invalid, &market, invalid.issue_date)
@@ -1624,7 +1576,10 @@ mod tests {
         );
 
         // Inside T+2 settlement window (as_of < maturity <= settlement_date): pre-settlement maturity
-        // redemption must be retained rather than returning 0, matching deterministic carry.
+        // redemption must be retained on the valuation-origin tree, matching deterministic carry.
+        loan.instrument_pricing_overrides
+            .model_config
+            .substeps_per_day = Some(1);
         let pre_mat = loan.maturity.previous_day().expect("prev day");
         let tree_pv = TermLoanTreePricer
             .price_callable(&loan, &market, pre_mat)

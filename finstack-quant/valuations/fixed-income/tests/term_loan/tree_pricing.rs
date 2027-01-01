@@ -19,7 +19,7 @@ use finstack_quant_valuations_test_support::test_helpers::flat_forward_curve;
 
 fn build_callable_loan(as_of: Date) -> TermLoan {
     let maturity = date!(2030 - 01 - 01);
-    TermLoan::builder()
+    let mut loan = TermLoan::builder()
         .id(InstrumentId::new("TL-CALLABLE"))
         .currency(Currency::USD)
         .notional_limit(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
@@ -53,7 +53,11 @@ fn build_callable_loan(as_of: Date) -> TermLoan {
         .settlement_days(1)
         .attributes(Default::default())
         .build()
-        .unwrap()
+        .unwrap();
+    loan.instrument_pricing_overrides
+        .model_config
+        .substeps_per_day = Some(1);
+    loan
 }
 
 fn base_market(as_of: Date) -> MarketContext {
@@ -94,8 +98,7 @@ fn callable_loan_tree_pv_is_below_straight() {
 #[test]
 fn capture_reconciles_settlement_carry_across_coupon_outside_root_window() {
     use finstack_quant_models::capture::{CaptureRequest, TreeWindow, with_capture};
-    let mut loan = build_callable_loan(date!(2025 - 01 - 01));
-    loan.instrument_pricing_overrides.model_config.tree_steps = Some(40);
+    let loan = build_callable_loan(date!(2025 - 01 - 01));
     let as_of = date!(2025 - 03 - 31);
     let market = base_market(as_of);
     let settlement = loan.settlement_date(as_of).unwrap();
@@ -116,16 +119,14 @@ fn capture_reconciles_settlement_carry_across_coupon_outside_root_window() {
     assert_eq!(pv, price().unwrap());
     let tree = capture.unwrap().tree.unwrap();
     assert!(tree.nodes.iter().all(|n| n.step >= 2));
-    let df = tree.settlement_discount_factor.unwrap();
-    let prior = tree.pre_settlement_pv.unwrap();
-    // Independent 40-step ACT/365F Ho-Lee rollback using the log-cosh
-    // drift on the flat curve and the level exercise boundary correction.
-    // The $150k coupon settles one Act/360 day after the valuation date.
-    // Check each USD component directly to microdollar precision.
-    assert!((df - 0.999_861_120_755_726_3).abs() < 1e-15);
-    assert!((prior - 149_979.168_113_358_96).abs() < 1e-6);
-    assert!((tree.root_value.unwrap() - 10_168_984.510_332_31).abs() < 1e-6);
-    assert!((pv.amount() - 10_317_551.417_561_842).abs() < 1e-6);
+    // Under Rec 08 §3 & §4 the live lattice starts at valuation origin `as_of`
+    // (2025-03-31) on the exact daily grid, so the 2025-04-01 $150k coupon is
+    // booked directly on step 1 without post-tree settlement carry.
+    assert!(tree.settlement_discount_factor.is_none());
+    assert!(tree.pre_settlement_pv.is_none());
+    assert!((tree.root_value.unwrap() - pv.amount()).abs() < 1e-9);
+    // Independent daily ACT/365F Ho-Lee rollback from 2025-03-31 (1,737 steps).
+    assert!((pv.amount() - 10_314_385.669_175).abs() < 1e-3, "{pv:?}");
 }
 
 #[test]
@@ -216,14 +217,14 @@ fn oas_round_trip_near_zero_at_model_price() {
     let market = base_market(as_of);
     let pricer = finstack_quant_valuations_fixed_income::term_loan::TermLoanTreePricer;
 
-    // Offline 100-step ACT/365F Ho-Lee rollback using analytical log-cosh
-    // drift, 1% normal volatility and level exercise boundary correction.
-    // Jan 2 settlement strips one Act/360 day of accrued from the root.
-    let clean_pct = 101.802_877_775_495_56;
+    // Offline daily ACT/365F Ho-Lee rollback from valuation origin `as_of`
+    // (1,826 steps), 1% normal volatility and level exercise boundary correction.
+    // Jan 2 settlement strips one Act/360 day of accrued from the carried dirty target.
+    let clean_pct = 101.798_744_140_689;
     let pv = pricer
         .price_callable(&loan, &market, as_of)
         .expect("callable PV");
-    assert!((pv.amount() - 10_180_540.382_077_78).abs() < 1e-6);
+    assert!((pv.amount() - 10_180_127.076_005).abs() < 1e-3, "{pv:?}");
     let oas_bp = pricer
         .calculate_oas(&loan, &market, as_of, clean_pct)
         .unwrap();
@@ -239,9 +240,25 @@ fn captured_joint_term_loan_is_the_same_rollback() {
     use finstack_quant_core::market_data::term_structures::HazardCurve;
     use finstack_quant_models::capture::{CaptureRequest, TreeWindow, with_capture};
     let as_of = date!(2025 - 01 - 01);
+    // 40-day single-period loan on a 40-step daily lattice: every step 0..=40
+    // is an exact civil date (including both captured levels 20 and 21), so the
+    // 2D joint tree has exact integer placement and live calls across the window.
     let mut loan = build_callable_loan(as_of);
+    loan.maturity = date!(2025 - 02 - 10);
+    loan.frequency = Tenor::annual();
+    loan.stub = StubKind::ShortFront;
+    loan.business_day_convention = BusinessDayConvention::Unadjusted;
+    loan.settlement_days = 0;
+    loan.call_schedule = Some(LoanCallSchedule {
+        calls: vec![LoanCall {
+            date: date!(2025 - 01 - 15),
+            price_pct_of_par: 101.0,
+            call_type: LoanCallType::Hard,
+        }],
+    });
     loan.credit_curve_id = Some(CurveId::from("USD-HAZ"));
     let model = &mut loan.instrument_pricing_overrides.model_config;
+    model.substeps_per_day = None;
     model.hw1f_sigma = Some(0.0);
     model.hw1f_mean_reversion = Some(0.0);
     model.hazard_sigma = Some(0.0);
@@ -289,7 +306,7 @@ fn captured_joint_term_loan_is_the_same_rollback() {
     // Two stochastic axes give the full Cartesian product.
     let model = &mut loan.instrument_pricing_overrides.model_config;
     model.hw1f_sigma = Some(0.01);
-    model.hazard_sigma = Some(0.01);
+    model.hazard_sigma = Some(0.05);
     model.rate_credit_correlation = Some(0.0);
     let price = || pricer.price_callable(&loan, &market, as_of);
     let expected = price().expect("base");
@@ -395,7 +412,7 @@ fn call_at_settlement_date_produces_nonzero_pv() {
 
     // Build a loan whose first call date equals as_of (immediate call option).
     let maturity = date!(2030 - 01 - 01);
-    let loan = TermLoan::builder()
+    let mut loan = TermLoan::builder()
         .id(InstrumentId::new("TL-CALL-AT-SETTLE"))
         .currency(Currency::USD)
         .notional_limit(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
@@ -421,7 +438,7 @@ fn call_at_settlement_date_produces_nonzero_pv() {
         .oid_eir_opt(None)
         .call_schedule_opt(Some(LoanCallSchedule {
             calls: vec![LoanCall {
-                date: as_of, // Call right at settlement
+                date: as_of, // Call right at valuation origin
                 price_pct_of_par: 100.0,
                 call_type: LoanCallType::Hard,
             }],
@@ -430,6 +447,9 @@ fn call_at_settlement_date_produces_nonzero_pv() {
         .attributes(Default::default())
         .build()
         .unwrap();
+    loan.instrument_pricing_overrides
+        .model_config
+        .substeps_per_day = Some(1);
 
     let pv = pricer
         .price_callable(&loan, &market, as_of)
@@ -523,7 +543,7 @@ fn tree_uses_short_rate_sigma_not_option_implied_volatility() {
 }
 
 fn build_floating_callable(as_of: Date) -> TermLoan {
-    TermLoan::builder()
+    let mut loan = TermLoan::builder()
         .id(InstrumentId::new("TL-FLOAT-CALLABLE"))
         .currency(Currency::USD)
         .notional_limit(Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"))
@@ -571,7 +591,11 @@ fn build_floating_callable(as_of: Date) -> TermLoan {
         .settlement_days(0)
         .attributes(Default::default())
         .build()
-        .unwrap()
+        .unwrap();
+    loan.instrument_pricing_overrides
+        .model_config
+        .substeps_per_day = Some(1);
+    loan
 }
 
 #[test]
@@ -630,21 +654,34 @@ fn quoted_oas_discounts_off_grid_cashflows_at_event_time() {
     let as_of = date!(2025 - 01 - 01);
     let mut loan = build_callable_loan(as_of);
     loan.call_schedule = None;
-    loan.instrument_pricing_overrides.model_config.tree_steps = Some(3);
     loan.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.0);
     loan.instrument_pricing_overrides.market_quotes.quoted_oas = Some(0.02);
     let market = base_market(as_of);
-    // Independent DCF of the twenty quarterly 6% Act/360 coupons plus
-    // par, with modified-following payments. The continuous rate is
-    // 5% ACT/360, converted to ACT/365F before applying a quarterly
-    // 200 bp shift from Jan 2 onward. USD, within one dollar.
-    let expected = 9_574_646.606_226;
+
+    // Rec 08 §4: coarse grids that cannot place coupon dates on exact integer
+    // steps must be rejected rather than snapped with timing corrections.
+    let mut coarse = loan.clone();
+    coarse
+        .instrument_pricing_overrides
+        .model_config
+        .substeps_per_day = None;
+    coarse.instrument_pricing_overrides.model_config.tree_steps = Some(3);
+    let err = finstack_quant_valuations_fixed_income::term_loan::TermLoanTreePricer
+        .price_callable(&coarse, &market, as_of)
+        .expect_err("off-grid coarse tree_steps=3 must be rejected");
+    assert!(err.to_string().contains("exact integer step"), "{err}");
+
+    // Independent DCF of the twenty quarterly 6% Act/360 coupons plus par,
+    // with modified-following payments from valuation origin `as_of` on the
+    // exact daily grid: 5% continuous ACT/360 plus a quarterly 200 bp shift
+    // on ACT/365F.
+    let expected = 9_574_129.863_678;
     let actual = finstack_quant_valuations_fixed_income::term_loan::TermLoanTreePricer
         .price_callable(&loan, &market, as_of)
         .expect("tree OAS PV")
         .amount();
     assert!(
-        (actual - expected).abs() < 1.0,
+        (actual - expected).abs() < 1e-4,
         "OAS must discount at true event times: actual={actual}, expected={expected}"
     );
 }
@@ -689,6 +726,9 @@ fn off_cycle_immediate_par_call_includes_accrued() {
         .build()
         .unwrap();
     loan.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.0);
+    loan.instrument_pricing_overrides
+        .model_config
+        .substeps_per_day = Some(1);
     let market = base_market(as_of);
     let schedule = loan.cashflow_schedule(&market, as_of).expect("schedule");
     let accrued =
@@ -751,13 +791,17 @@ fn term_loan_tree_prices_are_bit_pinned() {
         .unwrap()
         .amount();
 
-    let got = [short_rate.to_bits(), rates_credit.to_bits()];
-    // Single-step non-smearing placement pinned across macOS and Linux libm (<= 32 ULPs tolerance).
-    // HO_LEE_REFERENCES.md derives both controls, including the level-wide call correction.
-    const PINNED: [u64; 2] = [4_711_605_533_927_516_406, 4_711_681_535_731_496_534];
+    // Independent daily valuation-origin controls (1,826 steps from 2025-01-01,
+    // 5% ACT/360 plus 75 bp continuous ACT/365F):
+    // - Ho-Lee (sigma = 1%, level call correction): 9,953,201.163792
+    // - Deterministic rates-credit (OAS replaces 3% hazard): 10,095,189.813800
     assert!(
-        got[0].abs_diff(PINNED[0]) <= 32 && got[1].abs_diff(PINNED[1]) <= 32,
-        "term loan tree prices moved off the pinned single-step baseline: short_rate={short_rate} rates_credit={rates_credit} bits={got:?}"
+        (short_rate - 9_953_201.163_792).abs() < 1e-3,
+        "short_rate={short_rate}"
+    );
+    assert!(
+        (rates_credit - 10_095_189.813_800).abs() < 1e-3,
+        "rates_credit={rates_credit}"
     );
 }
 

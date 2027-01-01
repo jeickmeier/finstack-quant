@@ -126,6 +126,20 @@ impl TermLoanDiscountingPricer {
         Self::value_at_as_of(loan, market, as_of, &schedule, settlement_value)
     }
 
+    /// Final cash settlement date on `schedule`, floored at `loan.maturity`.
+    fn final_payment_date(
+        loan: &TermLoan,
+        schedule: &finstack_quant_cashflows::builder::CashFlowSchedule,
+    ) -> finstack_quant_core::dates::Date {
+        schedule
+            .get_flows()
+            .iter()
+            .filter(|cf| cf.get_kind().is_cash_settlement())
+            .map(|cf| cf.get_date())
+            .max()
+            .map_or(loan.maturity, |last| last.max(loan.maturity))
+    }
+
     /// Model value on the settlement date of the flows a buyer settling
     /// today receives: [`Self::pricing_flows`] discounted to settlement (at
     /// the `quoted_z_spread` when set). This is the price quote-space
@@ -147,7 +161,7 @@ impl TermLoanDiscountingPricer {
         as_of: finstack_quant_core::dates::Date,
         schedule: &finstack_quant_cashflows::builder::CashFlowSchedule,
     ) -> finstack_quant_core::Result<Money> {
-        if loan.settlement_date(as_of)? >= loan.maturity {
+        if loan.settlement_date(as_of)? >= Self::final_payment_date(loan, schedule) {
             return Ok(Money::from((0_i64, loan.currency)));
         }
         let (settlement_date, flows) = Self::pricing_flows(loan, schedule, as_of)?;
@@ -239,7 +253,7 @@ impl TermLoanDiscountingPricer {
         schedule: &finstack_quant_cashflows::builder::CashFlowSchedule,
         settlement_value: Money,
     ) -> finstack_quant_core::Result<Money> {
-        if as_of >= loan.maturity {
+        if as_of >= Self::final_payment_date(loan, schedule) {
             return Ok(Money::from((0_i64, loan.currency)));
         }
         Self::settlement_carry(loan, market, as_of, schedule)?.apply(settlement_value)

@@ -90,3 +90,4 @@ pub(crate) use register::register_term_loan_metrics;
 pub(crate) use ytm::YtmCalculator;
 pub(crate) use ytn::AssumedLifeYieldCalculator;
 pub(crate) use ytw::YtwCalculator;
+pub use ytw::{TermLoanWorkoutCandidate, TermLoanWorkoutKind, TermLoanYtwResult, evaluate_ytw};

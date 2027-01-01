@@ -1478,7 +1478,7 @@ fn oid_effective_rate_exceeds_the_running_rate_with_an_upfront_fee() {
     let m = market();
     let mut with_fee = origination_facility(Some(UpfrontFee::FractionOfCommitment(0.02)), 0.0);
     with_fee.oid_eir =
-        Some(finstack_quant_valuations_fixed_income::loan_terms::OidEirSpec { include_fees: true });
+        Some(finstack_quant_valuations_fixed_income::loan_terms::OidEirSpec::upfront_only());
     let run = |facility: &RevolvingCredit| {
         finstack_quant_valuations_fixed_income::FIXED_INCOME
             .pricers()
@@ -1500,11 +1500,8 @@ fn oid_effective_rate_exceeds_the_running_rate_with_an_upfront_fee() {
     assert!(eir > 0.075 && eir < 0.085, "eir {eir}");
 
     let mut without_fees = with_fee;
-    without_fees.oid_eir = Some(
-        finstack_quant_valuations_fixed_income::loan_terms::OidEirSpec {
-            include_fees: false,
-        },
-    );
+    without_fees.oid_eir =
+        Some(finstack_quant_valuations_fixed_income::loan_terms::OidEirSpec::default());
     let plain = run(&without_fees).get_measures()[&MetricId::OidEirRate];
     assert!(
         plain < eir && plain > 0.069 && plain < 0.075,

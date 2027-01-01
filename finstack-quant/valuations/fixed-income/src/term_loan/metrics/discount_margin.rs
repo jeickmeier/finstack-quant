@@ -25,7 +25,10 @@
 //!   curve is included in the solved DM.
 
 use super::irr_helpers::{assumed_exit, cached_full_schedule, target_price_from_quote_or_model};
-use crate::loan_quotes::{floating_margin, pv_with_discount_margin, solve_discount_margin};
+use crate::loan_quotes::{
+    DEFAULT_DM_PRICE_TOLERANCE, DiscountMarginSolveControls, discount_margin_bracket,
+    solve_discount_margin,
+};
 use crate::term_loan::TermLoan;
 use crate::term_loan::pricing::TermLoanDiscountingPricer;
 use finstack_quant_cashflows::builder::RateSpec;
@@ -51,18 +54,17 @@ impl MetricCalculator for DiscountMarginCalculator {
     }
 }
 
-/// Settlement dirty price the margin solves against: the clean quote plus
-/// accrued interest, or the model value at settlement when there is no quote.
+/// Settlement dirty price the margin solves against from an explicit clean quote.
 ///
 /// # Errors
 ///
-/// Returns a validation error for a fixed-rate loan, and for a callable loan
-/// without a quoted price, whose margin would be measured against the model.
+/// Returns a validation error for a fixed-rate loan or when
+/// `quoted_clean_price_pct` is absent (unquoted loans cannot self-target model PV).
 fn quoted_target(context: &mut MetricContext) -> Result<f64> {
     let as_of = context.as_of;
     let schedule = cached_full_schedule(context)?;
     let loan: &TermLoan = context.instrument_as()?;
-    contractual_margin(loan)?;
+    require_floating(loan)?;
     let quotes = &loan.instrument_pricing_overrides.market_quotes;
     if quotes.quoted_clean_price_pct.is_none() {
         return Err(Error::Validation(
@@ -80,9 +82,9 @@ fn quoted_target(context: &mut MetricContext) -> Result<f64> {
     Ok(price.amount())
 }
 
-fn contractual_margin(loan: &TermLoan) -> Result<f64> {
+fn require_floating(loan: &TermLoan) -> Result<()> {
     match &loan.rate {
-        RateSpec::Floating(spec) => floating_margin(spec),
+        RateSpec::Floating(_) => Ok(()),
         RateSpec::Fixed { .. } => Err(Error::Validation(
             "a discount margin is only defined for floating-rate loans".to_string(),
         )),
@@ -90,7 +92,8 @@ fn contractual_margin(loan: &TermLoan) -> Result<f64> {
 }
 
 /// Margin over the discount curve at which the loan's cash is worth `target`
-/// at settlement.
+/// at settlement, solved via the hardened Rec 06 §3 bracketed solver with
+/// monotonicity admission and no contractual-margin root guess (Rec 09 §4).
 ///
 /// # Arguments
 ///
@@ -101,9 +104,7 @@ fn margin_at_price(context: &mut MetricContext, years: Option<i32>, target: f64)
     let as_of = context.as_of;
     let schedule = cached_full_schedule(context)?;
     let loan: &TermLoan = context.instrument_as()?;
-    // The contractual margin is the exact solution for a par-quoted loan on a
-    // flat consistent curve.
-    let guess = contractual_margin(loan)?;
+    require_floating(loan)?;
 
     // The loan's unchanged contractual cash (coupons at the contractual margin
     // including step-ups; PIK and pre-settlement flows excluded), built once
@@ -123,12 +124,19 @@ fn margin_at_price(context: &mut MetricContext, years: Option<i32>, target: f64)
         .curves
         .get_discount(loan.discount_curve_id.as_str())?;
     let compounding = loan.quote_compounding;
-    // Each flow is discounted from settlement with the margin added to the zero
-    // rate in the loan's quote compounding (z-spread mechanics), so a margin of
-    // zero gives the settlement-date model value.
+    let (lower, upper) = discount_margin_bracket(&flows, settlement, curve.as_ref(), compounding)?;
     solve_discount_margin(
-        |dm| pv_with_discount_margin(&flows, settlement, curve.as_ref(), compounding, dm),
+        &flows,
+        settlement,
+        curve.as_ref(),
+        compounding,
         target,
-        guess,
+        DiscountMarginSolveControls {
+            lower,
+            upper,
+            spread_tolerance: 1e-12,
+            max_iterations: 100,
+            price_tolerance: DEFAULT_DM_PRICE_TOLERANCE,
+        },
     )
 }

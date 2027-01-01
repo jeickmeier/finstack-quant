@@ -294,8 +294,8 @@ pub struct CashSweepEvent {
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TermLoanCovenantEvents {
-    /// Margin steps, each a non-negative cumulative bp change effective from
-    /// the start of the first interest period on or after its date.
+    /// Margin steps, each a non-negative cumulative bp change effective on an
+    /// original coupon period start date (off-grid dates are rejected per Rec 07 §5).
     pub margin_steps: Vec<MarginStep>,
     /// PIK toggle schedule
     pub pik_toggles: Vec<PikToggle>,

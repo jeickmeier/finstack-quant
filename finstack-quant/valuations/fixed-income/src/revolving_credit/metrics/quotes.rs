@@ -22,7 +22,8 @@ use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::dates::{Date, DayCountContext};
 
 use crate::loan_quotes::{
-    all_in_rate_from_schedule, pv_with_discount_margin, solve_discount_margin,
+    DEFAULT_DM_PRICE_TOLERANCE, DiscountMarginSolveControls, all_in_rate_from_schedule,
+    discount_margin_bracket, pv_with_discount_margin, solve_discount_margin,
 };
 use crate::revolving_credit::RevolvingCredit;
 use finstack_quant_cashflows::CashflowScheduleSource;
@@ -186,7 +187,7 @@ impl MetricCalculator for DiscountMarginCalculator {
         let schedule = cached_schedule(context)?;
         let facility: &RevolvingCredit = context.instrument_as()?;
         let as_of = context.as_of;
-        let margin = contractual_margin(facility, as_of)?;
+        let _margin = contractual_margin(facility, as_of)?;
         let settlement = facility.settlement_date(as_of)?;
         let target = target_price(facility, &schedule, context, settlement)?;
         let flows = holder_flows(&schedule, settlement);
@@ -194,10 +195,20 @@ impl MetricCalculator for DiscountMarginCalculator {
             .curves
             .get_discount(facility.discount_curve_id.as_str())?;
         let compounds = facility.quote_compounding;
+        let (lower, upper) = discount_margin_bracket(&flows, settlement, disc.as_ref(), compounds)?;
         solve_discount_margin(
-            |dm| pv_with_discount_margin(&flows, settlement, disc.as_ref(), compounds, dm),
+            &flows,
+            settlement,
+            disc.as_ref(),
+            compounds,
             target,
-            margin,
+            DiscountMarginSolveControls {
+                lower,
+                upper,
+                spread_tolerance: 1e-12,
+                max_iterations: 100,
+                price_tolerance: DEFAULT_DM_PRICE_TOLERANCE,
+            },
         )
     }
 }

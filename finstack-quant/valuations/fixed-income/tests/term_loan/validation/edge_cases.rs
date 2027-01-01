@@ -363,3 +363,72 @@ fn test_ddtl_commitment_step_fee_rejected() {
         "unexpected error: {err}"
     );
 }
+
+#[test]
+fn step_remaining_rejects_above_notional_and_increasing_targets() {
+    let build = |amort: AmortizationSpec| {
+        TermLoan::builder()
+            .id("TL-STEP-REM".into())
+            .currency(Currency::USD)
+            .notional_limit(Money::new(10_000_000.0, Currency::USD).expect("money"))
+            .issue_date(date!(2025 - 01 - 01))
+            .maturity(date!(2028 - 01 - 01))
+            .rate(RateSpec::Fixed {
+                rate: rust_decimal::Decimal::new(6, 2),
+            })
+            .frequency(Tenor::annual())
+            .quote_compounding(finstack_quant_core::math::Compounding::ANNUAL)
+            .day_count(DayCount::Act360)
+            .yield_basis(finstack_quant_valuations_core::metrics::returns::YieldBasis::Act360)
+            .business_day_convention(BusinessDayConvention::Unadjusted)
+            .stub(StubKind::None)
+            .discount_curve_id(CurveId::from("USD-OIS"))
+            .amortization(amort)
+            .coupon_type(CouponType::Cash)
+            .attributes(Default::default())
+            .build()
+    };
+
+    // Decision #16A: valid non-increasing targets <= notional_limit succeed.
+    assert!(
+        build(AmortizationSpec::StepRemaining {
+            schedule: vec![
+                (
+                    date!(2026 - 01 - 01),
+                    Money::new(7_000_000.0, Currency::USD).expect("money"),
+                ),
+                (
+                    date!(2027 - 01 - 01),
+                    Money::new(5_000_000.0, Currency::USD).expect("money"),
+                ),
+            ],
+        })
+        .is_ok()
+    );
+
+    // Target exceeding notional_limit must fail.
+    let err = build(AmortizationSpec::StepRemaining {
+        schedule: vec![(
+            date!(2026 - 01 - 01),
+            Money::new(12_000_000.0, Currency::USD).expect("money"),
+        )],
+    })
+    .expect_err("target > notional_limit must error");
+    assert!(err.to_string().contains("notional_limit"), "{err}");
+
+    // Increasing target balance must fail.
+    let err = build(AmortizationSpec::StepRemaining {
+        schedule: vec![
+            (
+                date!(2026 - 01 - 01),
+                Money::new(5_000_000.0, Currency::USD).expect("money"),
+            ),
+            (
+                date!(2027 - 01 - 01),
+                Money::new(7_000_000.0, Currency::USD).expect("money"),
+            ),
+        ],
+    })
+    .expect_err("increasing target balance must error");
+    assert!(err.to_string().contains("non-increasing"), "{err}");
+}

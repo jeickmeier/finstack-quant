@@ -129,7 +129,8 @@ fn test_dm_callable_without_price_rejects() {
             call_type: Default::default(),
         }],
     };
-    let overrides = InstrumentPricingOverrides::default();
+    let mut overrides = InstrumentPricingOverrides::default();
+    overrides.model_config.substeps_per_day = Some(1);
     let loan = build_floating_loan(Some(call_schedule), overrides);
     let market = build_market();
     let as_of = date!(2025 - 01 - 01);
@@ -412,4 +413,43 @@ fn a_fixed_rate_loan_has_no_assumed_life_margin() {
             "{error}"
         );
     }
+}
+
+#[test]
+fn discount_margin_rejects_future_ddtl_draw_non_monotone_strip() {
+    use finstack_quant_valuations_fixed_income::loan_terms::DrawEvent;
+    use finstack_quant_valuations_fixed_income::term_loan::{CommitmentFeeBase, DdtlSpec};
+
+    let as_of = date!(2025 - 01 - 01);
+    let mut loan = quoted_loan(date!(2028 - 01 - 01), 99.0, AmortizationSpec::None, 0);
+    loan.ddtl = Some(DdtlSpec {
+        commitment: Money::new(10_000_000.0, Currency::USD).expect("money"),
+        availability_start: as_of,
+        availability_end: date!(2026 - 01 - 01),
+        draws: vec![
+            DrawEvent {
+                date: as_of,
+                amount: Money::new(5_000_000.0, Currency::USD).expect("money"),
+            },
+            DrawEvent {
+                date: date!(2025 - 06 - 01),
+                amount: Money::new(5_000_000.0, Currency::USD).expect("money"),
+            },
+        ],
+        commitment_steps: vec![],
+        usage_fee_bp: rust_decimal_macros::dec!(0),
+        commitment_fee_bp: rust_decimal_macros::dec!(0),
+        fee_base: CommitmentFeeBase::Undrawn,
+        oid_policy: None,
+    });
+    let err = loan
+        .price_with_metrics(
+            &flat_market(as_of),
+            as_of,
+            &[MetricId::DiscountMargin],
+            finstack_quant_valuations_core::instruments::PricingOptions::default(),
+        )
+        .expect_err("negative future DDTL draw breaks Rec 06 §3 DM monotonicity")
+        .to_string();
+    assert!(err.contains("non-negative net cash"), "{err}");
 }

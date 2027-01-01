@@ -47,7 +47,7 @@ fn loan(maturity: Date, calls: Vec<LoanCall>, friction_cents: Option<f64>) -> Te
         .build()
         .expect("loan fixture");
     let model = &mut loan.instrument_pricing_overrides.model_config;
-    model.tree_steps = Some(28);
+    model.substeps_per_day = Some(1);
     model.hw1f_sigma = Some(0.0);
     model.hw1f_mean_reversion = Some(0.0);
     model.hazard_sigma = Some(0.04);
@@ -108,7 +108,10 @@ fn a_quote_at_todays_call_price_has_the_oas_of_the_loan_held() {
 
 #[test]
 fn oas_is_continuous_as_the_quote_reaches_a_standing_call_price() {
-    let loan = loan(date!(2032 - 06 - 02), vec![call(AS_OF, 100.0)], None);
+    let mut loan = loan(date!(2027 - 06 - 02), vec![call(AS_OF, 100.0)], None);
+    let model = &mut loan.instrument_pricing_overrides.model_config;
+    model.substeps_per_day = None;
+    model.tree_steps = Some(28);
     let market = market(0.04, 0.08, 0.65);
     let [below, at] = [99.99, 100.0].map(|quote| oas_bp(&loan, &market, quote).expect("OAS"));
     assert!(at < below && below - at < 5.0, "{below} then {at}");
@@ -128,7 +131,10 @@ fn oas_is_continuous_as_the_quote_reaches_a_standing_call_price() {
 /// Friction makes the price jump, so its OAS reproduces a quote to 5 cents.
 #[test]
 fn friction_reaches_quotes_above_the_call_price() {
-    let loan = loan(date!(2032 - 06 - 02), vec![call(AS_OF, 100.0)], Some(100.0));
+    let mut loan = loan(date!(2027 - 06 - 02), vec![call(AS_OF, 100.0)], Some(100.0));
+    let model = &mut loan.instrument_pricing_overrides.model_config;
+    model.substeps_per_day = None;
+    model.tree_steps = Some(28);
     let market = market(0.04, 0.08, 0.65);
     for quote in [99.5, 100.0, 100.25, 100.6] {
         let solved = oas_bp(&loan, &market, quote).expect("OAS with friction");

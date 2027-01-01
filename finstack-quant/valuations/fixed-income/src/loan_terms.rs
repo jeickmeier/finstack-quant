@@ -414,17 +414,110 @@ pub struct MarginStep {
     pub delta_bp: Decimal,
 }
 
+/// Fee category that can be explicitly elected as integral to a loan's
+/// effective interest rate under record VALUATIONS-OTHER-FIXED-INCOME-06 §7.
+///
+/// A fee's contract type or running cash-cost eligibility does not make it
+/// integral; each category enters the effective-interest-rate schedule only
+/// when explicitly listed in [`OidEirSpec::integral_fees`].
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum IntegralFeeKind {
+    /// Upfront arrangement, origination, scheduled fixed, or separately paid
+    /// OID fees (`CFKind::Fee` and explicit extra upfront fees).
+    UpfrontAndOrigination,
+    /// Commitment fees on undrawn capacity (`CFKind::CommitmentFee`).
+    Commitment,
+    /// Usage / utilization fees on drawn balances (`CFKind::UsageFee`).
+    Usage,
+    /// Facility fees on total commitment (`CFKind::FacilityFee`).
+    Facility,
+    /// Letter-of-credit participation fees (`CFKind::LcFee`).
+    LetterOfCredit,
+    /// Letter-of-credit fronting fees (`CFKind::FrontingFee`).
+    Fronting,
+}
+
 /// Optional configuration for effective interest rate (EIR) amortization schedules.
 ///
 /// When enabled, EIR amortization schedules are computed for reporting using
-/// the loan's full cashflow schedule (including OID effects).
-#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+/// the loan's full cashflow schedule (including OID effects) and only the fee
+/// categories explicitly authorized in [`Self::integral_fees`].
+#[derive(
+    Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
 #[serde(deny_unknown_fields, default)]
 pub struct OidEirSpec {
-    /// Include fee cashflows (upfront, commitment, usage) in the EIR schedule.
+    /// Explicit fee categories authorized as integral to the effective
+    /// interest rate (record VALUATIONS-OTHER-FIXED-INCOME-06 §7).
     ///
-    /// Defaults to `false` (explicit opt-in per Rec 06).
-    pub include_fees: bool,
+    /// Empty by default: no fee category enters EIR or discount amortization
+    /// unless explicitly elected.
+    pub integral_fees: std::collections::BTreeSet<IntegralFeeKind>,
+}
+
+impl OidEirSpec {
+    /// Construct an EIR fee-eligibility specification from an explicit set of
+    /// integral fee categories.
+    ///
+    /// # Arguments
+    ///
+    /// * `integral_fees` - Fee categories authorized as integral to the
+    ///   effective interest rate.
+    #[must_use]
+    pub fn new(integral_fees: impl IntoIterator<Item = IntegralFeeKind>) -> Self {
+        Self {
+            integral_fees: integral_fees.into_iter().collect(),
+        }
+    }
+
+    /// Construct an EIR specification authorizing only upfront/origination
+    /// fees (`IntegralFeeKind::UpfrontAndOrigination`).
+    #[must_use]
+    pub fn upfront_only() -> Self {
+        Self::new([IntegralFeeKind::UpfrontAndOrigination])
+    }
+
+    /// Whether a schedule cashflow of `kind` is authorized as an integral fee.
+    ///
+    /// # Arguments
+    ///
+    /// * `kind` - Cashflow kind to test against [`Self::integral_fees`].
+    #[must_use]
+    pub fn includes_kind(&self, kind: CFKind) -> bool {
+        let Some(category) = (match kind {
+            CFKind::Fee => Some(IntegralFeeKind::UpfrontAndOrigination),
+            CFKind::CommitmentFee => Some(IntegralFeeKind::Commitment),
+            CFKind::UsageFee => Some(IntegralFeeKind::Usage),
+            CFKind::FacilityFee => Some(IntegralFeeKind::Facility),
+            CFKind::LcFee => Some(IntegralFeeKind::LetterOfCredit),
+            CFKind::FrontingFee => Some(IntegralFeeKind::Fronting),
+            _ => None,
+        }) else {
+            return false;
+        };
+        self.integral_fees.contains(&category)
+    }
+
+    /// Whether upfront/origination fees (including extra upfront receipts not
+    /// carried on the schedule) are authorized as integral.
+    #[must_use]
+    pub fn includes_upfront(&self) -> bool {
+        self.integral_fees
+            .contains(&IntegralFeeKind::UpfrontAndOrigination)
+    }
 }
 
 /// A scheduled change of a facility's commitment.

@@ -63,6 +63,9 @@ fn test_term_loan_yields_with_callability() {
             call_type: LoanCallType::Hard,
         }],
     });
+    loan.instrument_pricing_overrides
+        .model_config
+        .substeps_per_day = Some(1);
 
     let disc_curve = flat_discount("USD-OIS", as_of, 0.05, DayCount::Act360);
     let market = MarketContext::new()
@@ -83,11 +86,11 @@ fn test_term_loan_yields_with_callability() {
     let ytc = *result.get_measures().get("ytc").unwrap();
     let ytw = *result.get_measures().get("ytw").unwrap();
 
-    // Independent ACT/360 XIRRs on the settlement value from a 100-step
-    // ACT/365F Ho-Lee rollback (HO_LEE_REFERENCES.md). The 2027 call at 101 is worst.
-    assert!((ytm - 0.055_317_823_926).abs() < 1e-9, "{ytm}");
-    assert!((ytc - 0.055_194_110_190).abs() < 1e-9, "{ytc}");
-    assert!((ytw - 0.055_194_110_190).abs() < 1e-9, "{ytw}");
+    // Independent ACT/360 XIRRs on the settlement value from a daily ACT/365F
+    // Ho-Lee rollback starting at `as_of` (1,461 steps). The 2027 call at 101 is worst.
+    assert!((ytm - 0.055_335_351_620).abs() < 1e-9, "{ytm}");
+    assert!((ytc - 0.055_227_268_702).abs() < 1e-9, "{ytc}");
+    assert!((ytw - 0.055_227_268_702).abs() < 1e-9, "{ytw}");
 }
 
 #[test]
