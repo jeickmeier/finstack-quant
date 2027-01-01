@@ -19,7 +19,7 @@ fn test_builder_pattern_creates_valid_option() {
     // Arrange & Act
     let option = FxOption::builder()
         .spot_basis(finstack_quant_valuations_fx::FxSpotBasis::Cash)
-        .delivery(finstack_quant_valuations_fx::fx_option::FxOptionDelivery::CashAtExpiry)
+        .delivery(finstack_quant_valuations_fx::fx_option::FxOptionDelivery::cash_at_expiry())
         .id(InstrumentId::new("TEST_CALL"))
         .base_currency(Currency::EUR)
         .quote_currency(Currency::USD)
@@ -95,7 +95,7 @@ fn test_builder_with_explicit_pair_fields() {
     // Act
     let option = FxOption::builder()
         .spot_basis(finstack_quant_valuations_fx::FxSpotBasis::Cash)
-        .delivery(finstack_quant_valuations_fx::fx_option::FxOptionDelivery::CashAtExpiry)
+        .delivery(finstack_quant_valuations_fx::fx_option::FxOptionDelivery::cash_at_expiry())
         .id("TEST_OPTION".into())
         .base_currency(base_currency)
         .quote_currency(quote_currency)
@@ -147,7 +147,11 @@ fn test_implied_vol_method() {
 
     // Act
     let pv = call.value(&market, as_of).unwrap();
-    let iv = call.implied_vol(&market, as_of, pv.amount()).unwrap();
+    let controls =
+        finstack_quant_models::closed_form::IvControls::new(20.0, 1e-14, 150, 0.0, 1e-8).unwrap();
+    let iv = call
+        .implied_vol(&market, as_of, pv.amount(), &controls)
+        .unwrap();
 
     // Assert
     assert_approx_eq(iv, 0.15, 1e-6, 1e-6, "IV method should recover market vol");

@@ -1,11 +1,12 @@
 //! Lookback option pricers (Monte Carlo and analytical).
 
 // Common imports for all pricers
-use crate::exotics::lookback_option::types::{LookbackOption, LookbackType};
-use finstack_quant_core::dates::{Date, DayCountContext};
+use crate::exotics::lookback_option::types::{FlatCarryPolicy, LookbackOption, LookbackType};
+use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
-use finstack_quant_valuations_core::instruments::Instrument;
+use finstack_quant_valuations_core::instruments::{Instrument, PaymentDisposition};
 use finstack_quant_valuations_core::pricer::{
     InstrumentType, ModelKey, Pricer, PricerKey, PricingError, PricingErrorContext, expect_inst,
 };
@@ -47,16 +48,8 @@ impl LookbackOptionMcPricer {
         finstack_quant_core::money::Money,
         Option<finstack_quant_models::monte_carlo::results::MoneyEstimate>,
     )> {
-        require_observed_extremum(inst, as_of)?;
-        if as_of >= inst.expiry {
-            let payoff = completed_payoff(inst, curves, as_of)?;
-            return Ok((
-                finstack_quant_core::money::Money::from_model_value(
-                    payoff * inst.quantity,
-                    inst.currency,
-                )?,
-                None,
-            ));
+        if let Some(value) = settled_lookback_value(inst, curves, as_of)? {
+            return Ok((value, None));
         }
 
         let t = inst
@@ -73,10 +66,11 @@ impl LookbackOptionMcPricer {
             r,
             q,
             sigma,
-            df: discount_factor,
+            payment_df: discount_factor,
             ..
         } = collect_lookback_inputs(inst, curves, as_of)?;
         let disc_curve = curves.get_discount(inst.discount_curve_id.as_str())?;
+        let due = inst.effective_payment_date();
 
         let gbm_params = GbmParams::new(r, q, sigma)?;
         let process = GbmProcess::new(gbm_params);
@@ -124,7 +118,7 @@ impl LookbackOptionMcPricer {
 
         let currency = inst.currency;
 
-        let pricer = PathDependentPricer::new(config).with_settlement_date(inst.expiry);
+        let pricer = PathDependentPricer::new(config).with_settlement_date(due);
         // Seed the tracked extremum with the observed one if seasoned.
         let initial_extremum = if tracks_max(inst) {
             inst.observed_max
@@ -202,7 +196,16 @@ impl LookbackOptionMcPricer {
             }
         };
 
-        Ok((result.estimate.mean, Some(result.estimate)))
+        let mut estimate = result.estimate;
+        let sign = inst.position.sign();
+        if sign < 0.0 {
+            estimate.mean = estimate.mean.checked_neg();
+            estimate.ci_95 = estimate
+                .ci_95
+                .map(|(lo, hi)| (hi.checked_neg(), lo.checked_neg()));
+            estimate.validate()?;
+        }
+        Ok((estimate.mean, Some(estimate)))
     }
 }
 
@@ -266,22 +269,44 @@ pub(super) fn tracks_max(inst: &LookbackOption) -> bool {
     )
 }
 
-pub(super) fn require_observed_extremum(
+/// Whether the lookback payoff is completely determined at `known`:
+/// either expiry has arrived (`known >= expiry`) or a discretely monitored
+/// fixed-strike lookback's final scheduled observation is on or before `known`.
+pub(super) fn is_payoff_determined(inst: &LookbackOption, known: Date) -> bool {
+    use finstack_quant_valuations_core::instruments::Monitoring;
+    if known >= inst.expiry {
+        return true;
+    }
+    inst.lookback_type == LookbackType::FixedStrike
+        && matches!(
+            &inst.monitoring,
+            Monitoring::Discrete { observation_dates }
+                if observation_dates.last().is_some_and(|&last| last <= known)
+        )
+}
+
+pub(super) fn require_observed_extremum_at(
     inst: &LookbackOption,
-    as_of: Date,
+    known: Date,
 ) -> finstack_quant_core::Result<()> {
     use finstack_quant_valuations_core::instruments::Monitoring;
+    let determined = is_payoff_determined(inst, known);
     let has_history = match &inst.monitoring {
         Monitoring::Continuous => {
-            if inst.monitoring_start.is_some_and(|date| date > as_of) {
+            if inst.monitoring_start.is_some_and(|date| date > known) {
                 return Err(finstack_quant_core::Error::Validation(
                     "continuous lookback monitoring has not started".into(),
                 ));
             }
-            inst.monitoring_start != Some(as_of.min(inst.expiry))
+            inst.monitoring_start != Some(known.min(inst.expiry))
         }
         Monitoring::Discrete { observation_dates } => {
-            observation_dates.iter().any(|date| *date < as_of)
+            if determined && inst.lookback_type == LookbackType::FixedStrike && known < inst.expiry
+            {
+                true
+            } else {
+                observation_dates.iter().any(|date| *date < known)
+            }
         }
     };
     let needs_max = tracks_max(inst);
@@ -302,7 +327,45 @@ pub(super) fn require_observed_extremum(
             }
         )));
     }
+    if (has_history || determined) && inst.fixing_authority.is_none() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "LookbackOption '{}' requires fixing_authority provenance for elapsed or determined observations through {known}",
+            inst.id
+        )));
+    }
     Ok(())
+}
+
+/// Resolve a discharged, post-expiry, or early-closed discrete fixed-strike lookback
+/// before requesting live market volatility or running simulation.
+pub(super) fn settled_lookback_value(
+    inst: &LookbackOption,
+    curves: &MarketContext,
+    as_of: Date,
+) -> finstack_quant_core::Result<Option<Money>> {
+    inst.validate_invariants()?;
+    let due = inst.effective_payment_date();
+    if !PaymentDisposition::payable(inst.payment_status, due, as_of)? {
+        return Ok(Some(Money::zero(inst.currency)));
+    }
+    let known = curves.get_information_date(as_of);
+    require_observed_extremum_at(inst, known)?;
+    if !is_payoff_determined(inst, known) {
+        return Ok(None);
+    }
+    let unit = completed_payoff(inst, curves, as_of, known)?;
+    let df = if as_of < due && unit != 0.0 {
+        curves
+            .get_discount(inst.discount_curve_id.as_str())?
+            .df_between_dates(as_of, due)?
+    } else {
+        1.0
+    };
+    Money::from_model_value(
+        unit * inst.quantity * df * inst.position.sign(),
+        inst.currency,
+    )
+    .map(Some)
 }
 
 /// Underlying positive spot from `spot_id`; a price-typed scalar must be quoted
@@ -340,13 +403,19 @@ pub(super) fn completed_payoff(
     inst: &LookbackOption,
     market: &MarketContext,
     as_of: Date,
+    known: Date,
 ) -> finstack_quant_core::Result<f64> {
     use finstack_quant_valuations_core::instruments::Monitoring;
-    if inst.lookback_type == LookbackType::FixedStrike
-        && matches!(&inst.monitoring,Monitoring::Discrete{observation_dates} if !observation_dates.contains(&inst.expiry))
-    {
-        // All scheduled observations precede expiry. The certified extremum
-        // fixes this payoff independently of any terminal underlying fixing.
+    let closed_before_expiry = inst.lookback_type == LookbackType::FixedStrike
+        && matches!(
+            &inst.monitoring,
+            Monitoring::Discrete { observation_dates }
+                if !observation_dates.contains(&inst.expiry)
+                    && observation_dates.last().is_some_and(|&last| last <= known)
+        );
+    if closed_before_expiry {
+        // All scheduled observations precede expiry and are already closed.
+        // The certified extremum fixes this payoff independently of any terminal spot.
         let extremum = if tracks_max(inst) {
             inst.observed_max
         } else {
@@ -457,15 +526,61 @@ fn expired_lookback_payoff(inst: &LookbackOption, spot: f64) -> finstack_quant_c
 /// Market inputs shared by the Monte Carlo and analytical lookback pricers.
 struct LookbackInputs {
     spot: f64,
-    /// Zero rate consistent with the dated discount factor `df`.
+    /// Zero rate consistent with the dated discount factor to expiry.
     r: f64,
     q: f64,
     /// Volatility at the strike (spot for floating-strike lookbacks).
     sigma: f64,
     /// Instrument-day-count time to expiry.
     t: f64,
-    /// Dated discount factor to expiry.
-    df: f64,
+    /// Dated discount factor to actual contractual payment date.
+    payment_df: f64,
+}
+
+/// Verify that the discount curve has a constant continuously-compounded carry rate
+/// on the model clock over `(as_of, expiry]`, unless the caller explicitly elected
+/// `FlatCarryPolicy::TerminalMatchedProxy` (`VALUATIONS-FX-AND-EXOTICS-ASSET-LOOKBACK` #3).
+fn verify_constant_or_elected_flat_carry(
+    disc_curve: &dyn Discounting,
+    as_of: Date,
+    expiry: Date,
+    day_count: DayCount,
+    r_eff: f64,
+    policy: FlatCarryPolicy,
+    instrument_id: &str,
+) -> finstack_quant_core::Result<()> {
+    if policy == FlatCarryPolicy::TerminalMatchedProxy {
+        return Ok(());
+    }
+    let total_days = (expiry - as_of).whole_days();
+    if total_days <= 1 {
+        return Ok(());
+    }
+    let tol = 1e-7 * r_eff.abs().max(1.0);
+    for num in [1_i64, 2, 3] {
+        let offset = (total_days * num) / 4;
+        if offset <= 0 || offset >= total_days {
+            continue;
+        }
+        let probe = as_of + time::Duration::days(offset);
+        let t_probe = day_count.year_fraction(as_of, probe, DayCountContext::default())?;
+        if !t_probe.is_finite() || t_probe <= 0.0 {
+            continue;
+        }
+        let df_probe = disc_curve.df_between_dates(as_of, probe)?;
+        if !df_probe.is_finite() || df_probe <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "LookbackOption '{instrument_id}' discount curve has invalid factor {df_probe} at {probe}"
+            )));
+        }
+        let r_probe = -df_probe.ln() / t_probe;
+        if (r_probe - r_eff).abs() > tol {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "LookbackOption '{instrument_id}' analytical pricer requires a flat discount curve over [{as_of}, {expiry}] (implied zero rate at {probe} is {r_probe:.6} vs terminal {r_eff:.6}); use Monte Carlo or explicitly set flat_carry_policy = terminal_matched_proxy"
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// Collect the lookback pricing inputs in a fixed read order: discount curve,
@@ -500,13 +615,21 @@ fn collect_lookback_inputs(
         bs.t,
         "LookbackOption discount curve",
     )?;
+    let due = inst.effective_payment_date();
+    let payment_df = if due == inst.expiry {
+        bs.df
+    } else {
+        curves
+            .get_discount(inst.discount_curve_id.as_str())?
+            .df_between_dates(as_of, due)?
+    };
     Ok(LookbackInputs {
         spot: bs.spot,
         r,
         q: bs.q,
         sigma: bs.sigma,
         t: bs.t,
-        df: bs.df,
+        payment_df,
     })
 }
 
@@ -528,11 +651,8 @@ impl LookbackOptionAnalyticalPricer {
                 PricingErrorContext::from_instrument(lookback),
             ));
         }
-        require_observed_extremum(lookback, as_of)?;
-
-        if as_of >= lookback.expiry {
-            let payoff = completed_payoff(lookback, market, as_of)?;
-            return Ok(payoff * lookback.quantity);
+        if let Some(value) = settled_lookback_value(lookback, market, as_of)? {
+            return Ok(value.amount());
         }
 
         let LookbackInputs {
@@ -541,7 +661,7 @@ impl LookbackOptionAnalyticalPricer {
             q,
             sigma,
             t,
-            df,
+            payment_df,
         } = collect_lookback_inputs(lookback, market, as_of)?;
 
         if t <= 0. {
@@ -550,6 +670,17 @@ impl LookbackOptionAnalyticalPricer {
                 PricingErrorContext::from_instrument(lookback),
             ));
         }
+
+        let disc_curve = market.get_discount(lookback.discount_curve_id.as_str())?;
+        verify_constant_or_elected_flat_carry(
+            disc_curve.as_ref(),
+            as_of,
+            lookback.expiry,
+            lookback.day_count,
+            r,
+            lookback.flat_carry_policy,
+            lookback.id.as_str(),
+        )?;
 
         // The dated instrument holds prior history; continuous monitoring
         // includes this eligible observation before the inclusive quote.
@@ -575,13 +706,13 @@ impl LookbackOptionAnalyticalPricer {
             spot,
             strike,
             carry: r - q,
-            discount: df,
+            discount: payment_df,
             time: t,
             volatility: sigma,
             extremum: spot_extremum,
             option_type: lookback.option_type,
         })?;
-        Ok(price * lookback.quantity)
+        Ok(price * lookback.quantity * lookback.position.sign())
     }
 }
 

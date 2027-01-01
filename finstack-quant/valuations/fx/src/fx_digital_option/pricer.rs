@@ -1,13 +1,292 @@
 //! FX digital option pricer implementation.
 
 use crate::fx_digital_option::types::{DigitalPayoutType, FxDigitalOption};
-use crate::market_inputs::{FxOptionInputRequest, FxOptionInputs, collect_fx_option_inputs};
+use crate::market_inputs::{
+    FxOptionInputRequest, FxSpotBasis, cip_forward_from_dfs, resolve_fx_matrix_spot,
+};
 use finstack_quant_core::Result;
-use finstack_quant_core::dates::Date;
+use finstack_quant_core::dates::{Date, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
-use finstack_quant_models::closed_form::d1_d2;
-use finstack_quant_models::types::{OptionMarketParams, OptionType};
+use finstack_quant_models::types::OptionType;
+use finstack_quant_valuations_core::instruments::PaymentDisposition;
+
+/// Resolved dated market inputs for a live FX digital option.
+#[derive(Debug, Clone, Copy)]
+struct DatedDigitalInputs {
+    /// Active market quote (before spot-to-cash bridge).
+    raw_spot: f64,
+    /// Cash-equivalent FX rate `X_V` at `as_of`.
+    cash_fx: f64,
+    /// Derivative `∂X_V / ∂S_quote`.
+    spot_conversion: f64,
+    /// Qualified benchmark forward `F_L` at `benchmark_value_date`.
+    forward_bench: f64,
+    /// Expiry volatility time `t` on the option day-count basis.
+    t: f64,
+    /// Annualized volatility `σ` on the option clock.
+    sigma: f64,
+    /// Quote discount factor `D_Q(as_of, payment_date)`.
+    df_dom_pay: f64,
+    /// Base discount factor `D_B(as_of, payment_date)`.
+    df_for_pay: f64,
+    /// Implied continuous quote zero rate to `payment_date` on `inst.day_count`.
+    r_dom_pay: f64,
+    /// Implied continuous base zero rate to `payment_date` on `inst.day_count`.
+    r_for_pay: f64,
+    /// Implied drift `d(ln F_L)/dτ` on `inst.day_count`.
+    bench_drift: f64,
+    /// Implied spot-bridge carry `r_d_spot - r_f_spot` on `inst.day_count`.
+    spot_carry: f64,
+    /// Quote curve clock times `[spot_value_date, benchmark_value_date, payment_date]`.
+    t_q_spot: f64,
+    t_q_bench: f64,
+    t_q_pay: f64,
+    /// Base curve clock times `[spot_value_date, benchmark_value_date, payment_date]`.
+    t_b_spot: f64,
+    t_b_bench: f64,
+    t_b_pay: f64,
+}
+
+/// Resolve the valuation-date cash FX rate `X_V` using the option's `spot_basis`.
+pub(crate) fn cash_fx_rate(
+    inst: &FxDigitalOption,
+    curves: &MarketContext,
+    as_of: Date,
+) -> Result<f64> {
+    let raw_spot = resolve_fx_matrix_spot(
+        curves,
+        inst.base_currency,
+        inst.quote_currency,
+        as_of,
+        None,
+        None,
+    )?;
+    if matches!(inst.spot_basis, FxSpotBasis::Cash) {
+        finstack_quant_core::validation::validate_f64_positive(raw_spot, "FxDigitalOption spot")?;
+        return Ok(raw_spot);
+    }
+    let domestic = curves.get_discount(inst.domestic_discount_curve_id.as_str())?;
+    let foreign = curves.get_discount(inst.foreign_discount_curve_id.as_str())?;
+    let (cash_fx, _, _) =
+        inst.spot_basis
+            .cash_rate(raw_spot, domestic.as_ref(), foreign.as_ref(), as_of)?;
+    Ok(cash_fx)
+}
+
+/// Resolve the authoritative expiry fixing on or after `inst.expiry`.
+pub(crate) fn resolve_expiry_fixing(
+    inst: &FxDigitalOption,
+    curves: &MarketContext,
+    as_of: Date,
+) -> Result<f64> {
+    if let Some(fixing) = inst.observed_fixing {
+        finstack_quant_core::validation::validate_f64_positive(
+            fixing,
+            "FxDigitalOption observed_fixing",
+        )?;
+        return Ok(fixing);
+    }
+    if as_of == inst.expiry {
+        let spot = resolve_fx_matrix_spot(
+            curves,
+            inst.base_currency,
+            inst.quote_currency,
+            as_of,
+            None,
+            None,
+        )?;
+        finstack_quant_core::validation::validate_f64_positive(spot, "FxDigitalOption spot")?;
+        return Ok(spot);
+    }
+    Err(finstack_quant_core::Error::Validation(format!(
+        "FxDigitalOption '{}' after expiry ({}) requires observed_fixing or discharged payment_status at {as_of}",
+        inst.id, inst.expiry
+    )))
+}
+
+fn rate_over(
+    day_count: finstack_quant_core::dates::DayCount,
+    as_of: Date,
+    end: Date,
+    df: f64,
+    context: &str,
+) -> Result<f64> {
+    if end == as_of {
+        return Ok(0.0);
+    }
+    let tau = day_count.year_fraction(as_of, end, DayCountContext::default())?;
+    if tau <= 0.0 {
+        return Ok(0.0);
+    }
+    finstack_quant_valuations_core::instruments::pricing::discounting::zero_rate_from_df(
+        df, tau, context,
+    )
+}
+
+fn collect_dated_inputs(
+    inst: &FxDigitalOption,
+    curves: &MarketContext,
+    as_of: Date,
+) -> Result<DatedDigitalInputs> {
+    let raw_spot = resolve_fx_matrix_spot(
+        curves,
+        inst.base_currency,
+        inst.quote_currency,
+        as_of,
+        None,
+        None,
+    )?;
+    finstack_quant_core::validation::validate_f64_positive(raw_spot, "FxDigitalOption spot")?;
+    let domestic = curves.get_discount(inst.domestic_discount_curve_id.as_str())?;
+    let foreign = curves.get_discount(inst.foreign_discount_curve_id.as_str())?;
+    let (cash_fx, spot_conversion, _) =
+        inst.spot_basis
+            .cash_rate(raw_spot, domestic.as_ref(), foreign.as_ref(), as_of)?;
+
+    let t = inst
+        .day_count
+        .year_fraction(as_of, inst.expiry, DayCountContext::default())?;
+    if t <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(
+            "live FxDigitalOption requires positive model time to expiry".into(),
+        ));
+    }
+
+    let df_dom_bench = domestic.df_between_dates(as_of, inst.benchmark_value_date)?;
+    let df_for_bench = foreign.df_between_dates(as_of, inst.benchmark_value_date)?;
+    let forward_bench = cip_forward_from_dfs(
+        cash_fx,
+        df_for_bench,
+        df_dom_bench,
+        "FxDigitalOption benchmark",
+    )?;
+
+    let df_dom_pay = domestic.df_between_dates(as_of, inst.payment_date)?;
+    let df_for_pay = foreign.df_between_dates(as_of, inst.payment_date)?;
+
+    let pair =
+        finstack_quant_core::money::fx::CurrencyPair::new(inst.base_currency, inst.quote_currency)?;
+    let sigma = finstack_quant_valuations_core::instruments::pricing::volatility::resolve_fx_sigma(
+        finstack_quant_valuations_core::instruments::pricing::volatility::FxVolatilityRequest {
+            delta_rel_tol: 1e-3,
+            overrides: &inst.instrument_pricing_overrides.market_quotes,
+            curves,
+            vol_surface_id: inst.vol_surface_id.as_str(),
+            pair,
+            as_of,
+            expiry: inst.expiry,
+            model_time: t,
+            strike: inst.strike,
+            forward: forward_bench,
+            extrapolation: inst
+                .instrument_pricing_overrides
+                .model_config
+                .vol_surface_extrapolation,
+        },
+    )?;
+
+    let r_dom_pay = rate_over(
+        inst.day_count,
+        as_of,
+        inst.payment_date,
+        df_dom_pay,
+        "FxDigitalOption domestic payment",
+    )?;
+    let r_for_pay = rate_over(
+        inst.day_count,
+        as_of,
+        inst.payment_date,
+        df_for_pay,
+        "FxDigitalOption foreign payment",
+    )?;
+    let r_dom_bench = rate_over(
+        inst.day_count,
+        as_of,
+        inst.benchmark_value_date,
+        df_dom_bench,
+        "FxDigitalOption domestic benchmark",
+    )?;
+    let r_for_bench = rate_over(
+        inst.day_count,
+        as_of,
+        inst.benchmark_value_date,
+        df_for_bench,
+        "FxDigitalOption foreign benchmark",
+    )?;
+    let (spot_carry, t_q_spot, t_b_spot) = match inst.spot_basis {
+        FxSpotBasis::Cash => (0.0, 0.0, 0.0),
+        FxSpotBasis::ValueDate { date } => {
+            let df_q_s = domestic.df_between_dates(as_of, date)?;
+            let df_b_s = foreign.df_between_dates(as_of, date)?;
+            let r_q_s = rate_over(
+                inst.day_count,
+                as_of,
+                date,
+                df_q_s,
+                "FxDigitalOption domestic spot value date",
+            )?;
+            let r_b_s = rate_over(
+                inst.day_count,
+                as_of,
+                date,
+                df_b_s,
+                "FxDigitalOption foreign spot value date",
+            )?;
+            let tqs =
+                domestic
+                    .day_count()
+                    .year_fraction(as_of, date, domestic.day_count_context())?;
+            let tbs =
+                foreign
+                    .day_count()
+                    .year_fraction(as_of, date, foreign.day_count_context())?;
+            (r_q_s - r_b_s, tqs, tbs)
+        }
+    };
+    let bench_drift = (r_dom_bench - r_for_bench) - spot_carry;
+    let t_q_bench = domestic.day_count().year_fraction(
+        as_of,
+        inst.benchmark_value_date,
+        domestic.day_count_context(),
+    )?;
+    let t_q_pay = domestic.day_count().year_fraction(
+        as_of,
+        inst.payment_date,
+        domestic.day_count_context(),
+    )?;
+    let t_b_bench = foreign.day_count().year_fraction(
+        as_of,
+        inst.benchmark_value_date,
+        foreign.day_count_context(),
+    )?;
+    let t_b_pay =
+        foreign
+            .day_count()
+            .year_fraction(as_of, inst.payment_date, foreign.day_count_context())?;
+
+    Ok(DatedDigitalInputs {
+        raw_spot,
+        cash_fx,
+        spot_conversion,
+        forward_bench,
+        t,
+        sigma,
+        df_dom_pay,
+        df_for_pay,
+        r_dom_pay,
+        r_for_pay,
+        bench_drift,
+        spot_carry,
+        t_q_spot,
+        t_q_bench,
+        t_q_pay,
+        t_b_spot,
+        t_b_bench,
+        t_b_pay,
+    })
+}
 
 pub(crate) fn compute_pv(
     inst: &FxDigitalOption,
@@ -23,38 +302,93 @@ pub(crate) fn compute_pv_raw(
     curves: &MarketContext,
     as_of: Date,
 ) -> Result<f64> {
-    if as_of > inst.expiry {
+    inst.validate()?;
+    if inst.payment_status == Some(PaymentDisposition::Discharged) && as_of >= inst.payment_date {
         return Ok(0.0);
     }
-    let FxOptionInputs {
-        spot,
-        r_domestic: r_d,
-        r_foreign: r_f,
-        sigma,
-        t,
-        ..
-    } = collect_fx_option_inputs(input_request(inst, curves, as_of))?;
-
-    if t <= 0.0 {
+    if as_of >= inst.expiry {
+        let fixing = resolve_expiry_fixing(inst, curves, as_of)?;
         let itm = match inst.option_type {
-            OptionType::Call => spot > inst.strike,
-            OptionType::Put => spot < inst.strike,
+            OptionType::Call => fixing > inst.strike,
+            OptionType::Put => fixing < inst.strike,
         };
-        return if itm {
-            match inst.payout_type {
-                DigitalPayoutType::CashOrNothing => Ok(inst.payout_amount.amount()),
-                DigitalPayoutType::AssetOrNothing => Ok(spot * inst.payout_amount.amount()),
+        if !itm {
+            if inst.payment_status == Some(PaymentDisposition::Discharged)
+                && inst.payment_date > as_of
+            {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "future cash due {} cannot be discharged at {as_of}",
+                    inst.payment_date
+                )));
             }
-        } else {
-            Ok(0.0)
+            return Ok(0.0);
+        }
+        if !PaymentDisposition::payable(inst.payment_status, inst.payment_date, as_of)? {
+            return Ok(0.0);
+        }
+        let sign = inst.position.sign();
+        return match inst.payout_type {
+            DigitalPayoutType::CashOrNothing => {
+                let df = if as_of == inst.payment_date {
+                    1.0
+                } else {
+                    curves
+                        .get_discount(inst.domestic_discount_curve_id.as_str())?
+                        .df_between_dates(as_of, inst.payment_date)?
+                };
+                Ok(sign * inst.payout_amount.amount() * df)
+            }
+            DigitalPayoutType::AssetOrNothing => {
+                let df = if as_of == inst.payment_date {
+                    1.0
+                } else {
+                    curves
+                        .get_discount(inst.foreign_discount_curve_id.as_str())?
+                        .df_between_dates(as_of, inst.payment_date)?
+                };
+                let cash_fx = cash_fx_rate(inst, curves, as_of)?;
+                Ok(sign * inst.payout_amount.amount() * cash_fx * df)
+            }
         };
     }
 
-    price_digital(
-        &fx_market(spot, inst.strike, r_d, r_f, sigma, t, inst.option_type),
-        inst.payout_type,
-        inst.payout_amount.amount(),
-    )
+    if inst.payment_status == Some(PaymentDisposition::Discharged) {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "future cash due {} cannot be discharged at {as_of}",
+            inst.payment_date
+        )));
+    }
+    let inputs = collect_dated_inputs(inst, curves, as_of)?;
+    price_dated_digital(inst, &inputs)
+}
+
+fn price_dated_digital(inst: &FxDigitalOption, inputs: &DatedDigitalInputs) -> Result<f64> {
+    let sign = inst.position.sign();
+    let phi = match inst.option_type {
+        OptionType::Call => 1.0,
+        OptionType::Put => -1.0,
+    };
+    let probability = if inputs.sigma == 0.0 {
+        let m = phi * (inputs.forward_bench - inst.strike);
+        if m > 0.0 { 1.0 } else { 0.0 }
+    } else {
+        let sd = inputs.sigma * inputs.t.sqrt();
+        let d1 = ((inputs.forward_bench / inst.strike).ln() + 0.5 * sd * sd) / sd;
+        let d2 = d1 - sd;
+        let d = match inst.payout_type {
+            DigitalPayoutType::CashOrNothing => d2,
+            DigitalPayoutType::AssetOrNothing => d1,
+        };
+        finstack_quant_core::math::special_functions::norm_cdf(phi * d)?
+    };
+    Ok(match inst.payout_type {
+        DigitalPayoutType::CashOrNothing => {
+            sign * inputs.df_dom_pay * probability * inst.payout_amount.amount()
+        }
+        DigitalPayoutType::AssetOrNothing => {
+            sign * inputs.cash_fx * inputs.df_for_pay * probability * inst.payout_amount.amount()
+        }
+    })
 }
 
 pub(crate) fn compute_greeks(
@@ -62,52 +396,140 @@ pub(crate) fn compute_greeks(
     curves: &MarketContext,
     as_of: Date,
 ) -> Result<FxDigitalOptionGreeks> {
-    if as_of > inst.expiry {
+    inst.validate()?;
+    if inst.payment_status == Some(PaymentDisposition::Discharged) && as_of >= inst.payment_date {
         return Ok(FxDigitalOptionGreeks::default());
     }
-    let FxOptionInputs {
-        spot,
-        r_domestic: r_d,
-        r_foreign: r_f,
-        sigma,
-        t,
-        ..
-    } = collect_fx_option_inputs(input_request(inst, curves, as_of))?;
-
-    if t <= 0.0 {
-        return Ok(FxDigitalOptionGreeks::default());
+    if as_of >= inst.expiry {
+        let fixing = resolve_expiry_fixing(inst, curves, as_of)?;
+        let itm = match inst.option_type {
+            OptionType::Call => fixing > inst.strike,
+            OptionType::Put => fixing < inst.strike,
+        };
+        if !itm || !PaymentDisposition::payable(inst.payment_status, inst.payment_date, as_of)? {
+            return Ok(FxDigitalOptionGreeks::default());
+        }
+        let theta_days = inst.metric_pricing_overrides.theta_days_per_year();
+        let sign = inst.position.sign();
+        let amount = inst.payout_amount.amount();
+        return match inst.payout_type {
+            DigitalPayoutType::CashOrNothing => {
+                if as_of == inst.payment_date {
+                    return Ok(FxDigitalOptionGreeks::default());
+                }
+                let domestic = curves.get_discount(inst.domestic_discount_curve_id.as_str())?;
+                let df = domestic.df_between_dates(as_of, inst.payment_date)?;
+                let pv = sign * amount * df;
+                let r_d_pay = rate_over(
+                    inst.day_count,
+                    as_of,
+                    inst.payment_date,
+                    df,
+                    "FxDigitalOption post-expiry domestic",
+                )?;
+                let t_q_pay = domestic.day_count().year_fraction(
+                    as_of,
+                    inst.payment_date,
+                    domestic.day_count_context(),
+                )?;
+                Ok(FxDigitalOptionGreeks {
+                    theta: r_d_pay * pv / theta_days,
+                    rho_domestic_bp: -t_q_pay * pv * 0.0001,
+                    ..Default::default()
+                })
+            }
+            DigitalPayoutType::AssetOrNothing => {
+                let raw_spot = resolve_fx_matrix_spot(
+                    curves,
+                    inst.base_currency,
+                    inst.quote_currency,
+                    as_of,
+                    None,
+                    None,
+                )?;
+                let domestic = curves.get_discount(inst.domestic_discount_curve_id.as_str())?;
+                let foreign = curves.get_discount(inst.foreign_discount_curve_id.as_str())?;
+                let (cash_fx, spot_conversion, _) = inst.spot_basis.cash_rate(
+                    raw_spot,
+                    domestic.as_ref(),
+                    foreign.as_ref(),
+                    as_of,
+                )?;
+                let df_b = if as_of == inst.payment_date {
+                    1.0
+                } else {
+                    foreign.df_between_dates(as_of, inst.payment_date)?
+                };
+                let delta = sign * spot_conversion * amount * df_b;
+                let pv = sign * amount * cash_fx * df_b;
+                let (spot_carry, t_q_spot, t_b_spot) = match inst.spot_basis {
+                    FxSpotBasis::Cash => (0.0, 0.0, 0.0),
+                    FxSpotBasis::ValueDate { date } => {
+                        let df_q_s = domestic.df_between_dates(as_of, date)?;
+                        let df_b_s = foreign.df_between_dates(as_of, date)?;
+                        let r_q_s =
+                            rate_over(inst.day_count, as_of, date, df_q_s, "spot domestic")?;
+                        let r_b_s = rate_over(inst.day_count, as_of, date, df_b_s, "spot foreign")?;
+                        let tqs = domestic.day_count().year_fraction(
+                            as_of,
+                            date,
+                            domestic.day_count_context(),
+                        )?;
+                        let tbs = foreign.day_count().year_fraction(
+                            as_of,
+                            date,
+                            foreign.day_count_context(),
+                        )?;
+                        (r_q_s - r_b_s, tqs, tbs)
+                    }
+                };
+                let (r_f_pay, t_b_pay) = if as_of == inst.payment_date {
+                    (0.0, 0.0)
+                } else {
+                    (
+                        rate_over(
+                            inst.day_count,
+                            as_of,
+                            inst.payment_date,
+                            df_b,
+                            "FxDigitalOption post-expiry foreign",
+                        )?,
+                        foreign.day_count().year_fraction(
+                            as_of,
+                            inst.payment_date,
+                            foreign.day_count_context(),
+                        )?,
+                    )
+                };
+                let theta =
+                    if as_of == inst.payment_date && matches!(inst.spot_basis, FxSpotBasis::Cash) {
+                        0.0
+                    } else {
+                        (r_f_pay + spot_carry) * pv / theta_days
+                    };
+                Ok(FxDigitalOptionGreeks {
+                    delta,
+                    theta,
+                    rho_domestic_bp: -t_q_spot * pv * 0.0001,
+                    rho_foreign_bp: (t_b_spot - t_b_pay) * pv * 0.0001,
+                    ..Default::default()
+                })
+            }
+        };
     }
 
-    greeks_digital(
-        &fx_market(spot, inst.strike, r_d, r_f, sigma, t, inst.option_type),
-        inst.payout_type,
-        inst.payout_amount.amount(),
+    if inst.payment_status == Some(PaymentDisposition::Discharged) {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "future cash due {} cannot be discharged at {as_of}",
+            inst.payment_date
+        )));
+    }
+    let inputs = collect_dated_inputs(inst, curves, as_of)?;
+    greeks_dated_digital(
+        inst,
+        &inputs,
         inst.metric_pricing_overrides.theta_days_per_year(),
     )
-}
-
-/// Garman-Kohlhagen market inputs as [`OptionMarketParams`]: the domestic
-/// rate `r_d` is the discount `rate` and the foreign rate `r_f` the carry
-/// `dividend_yield` (both continuously compounded decimals); `t` is the time
-/// to expiry in years.
-fn fx_market(
-    spot: f64,
-    strike: f64,
-    r_d: f64,
-    r_f: f64,
-    sigma: f64,
-    t: f64,
-    option_type: OptionType,
-) -> OptionMarketParams {
-    OptionMarketParams {
-        spot,
-        strike,
-        rate: r_d,
-        volatility: sigma,
-        time_to_expiry: t,
-        dividend_yield: r_f,
-        option_type,
-    }
 }
 
 pub(crate) fn input_request<'a>(
@@ -121,8 +543,8 @@ pub(crate) fn input_request<'a>(
         base_currency: inst.base_currency,
         quote_currency: inst.quote_currency,
         expiry: inst.expiry,
-        delivery: inst.expiry,
-        spot_basis: crate::market_inputs::FxSpotBasis::Cash,
+        delivery: inst.benchmark_value_date,
+        spot_basis: inst.spot_basis,
         day_count: inst.day_count,
         domestic_discount_curve_id: &inst.domestic_discount_curve_id,
         foreign_discount_curve_id: &inst.foreign_discount_curve_id,
@@ -136,179 +558,34 @@ pub(crate) fn input_request<'a>(
 
 /// Greeks for an FX digital option.
 ///
-/// `theta` is analytic for both payout types: `−∂V/∂τ / theta_days_per_year`,
-/// where `τ` is time-to-expiry in years, i.e. the per-day value decay from the
-/// closed-form Garman–Kohlhagen digital formula on the theta day basis.
+/// `theta` is the exact local analytic daily derivative `−∂V/∂τ / theta_days_per_year`
+/// for both payout types (including at zero volatility away from the deterministic strike).
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct FxDigitalOptionGreeks {
     pub(crate) delta: f64,
     pub(crate) gamma: f64,
     pub(crate) vega: f64,
     pub(crate) theta: f64,
-    /// Quote PV per positive domestic basis point on the option model clock.
+    /// Quote PV per positive domestic basis point on the domestic curve clock.
     pub(crate) rho_domestic_bp: f64,
-    /// Quote PV per positive foreign basis point on the option model clock.
+    /// Quote PV per positive foreign basis point on the foreign curve clock.
     pub(crate) rho_foreign_bp: f64,
 }
 
-/// Before expiry at exact zero volatility, both deterministic ties and expiry
-/// ties use strict inequality and pay zero.
-fn deterministic_moneyness(market: &OptionMarketParams) -> Result<f64> {
-    market.validate()?;
-    let forward =
-        market.spot * ((market.rate - market.dividend_yield) * market.time_to_expiry).exp();
-    finstack_quant_core::validation::validate_f64_positive(
-        forward,
-        "FX digital deterministic forward",
-    )?;
-    Ok(match market.option_type {
-        OptionType::Call => forward - market.strike,
-        OptionType::Put => market.strike - forward,
-    })
-}
-
-/// Garman-Kohlhagen digital value in quote currency: `payout_amount` is in
-/// quote currency for cash-or-nothing and in base currency for
-/// asset-or-nothing (see [`fx_market`] for the rate mapping).
-fn price_digital(
-    market: &OptionMarketParams,
-    payout_type: DigitalPayoutType,
-    payout_amount: f64,
-) -> Result<f64> {
-    let &OptionMarketParams {
-        spot,
-        strike,
-        rate: r_d,
-        volatility: sigma,
-        time_to_expiry: t,
-        dividend_yield: r_f,
-        option_type,
-    } = market;
-    let probability = if sigma == 0.0 || t == 0.0 {
-        let m = deterministic_moneyness(market)?;
-        if m > 0.0 { 1.0 } else { 0.0 }
-    } else {
-        let (d1, d2) = d1_d2(spot, strike, r_d, sigma, t, r_f)?;
-        let d = match payout_type {
-            DigitalPayoutType::CashOrNothing => d2,
-            DigitalPayoutType::AssetOrNothing => d1,
-        };
-        finstack_quant_core::math::special_functions::norm_cdf(match option_type {
-            OptionType::Call => d,
-            OptionType::Put => -d,
-        })?
-    };
-    Ok(match payout_type {
-        DigitalPayoutType::CashOrNothing => (-r_d * t).exp() * probability * payout_amount,
-        DigitalPayoutType::AssetOrNothing => spot * (-r_f * t).exp() * probability * payout_amount,
-    })
-}
-
-/// Garman-Kohlhagen intermediates shared by the cash-or-nothing price and its
-/// theta: `d₂`, `√τ`, `exp(−r_d τ)` and the standard normal density `n(d₂)`.
-#[derive(Clone, Copy)]
-struct D2Terms {
-    d2: f64,
-    sqrt_t: f64,
-    exp_rd_t: f64,
-    pdf_d2: f64,
-}
-
-/// Analytic theta (per calendar day) for a cash-or-nothing digital option.
-///
-/// Returns `∂V/∂τ × (−1/365)` where `τ` is time-to-expiry in years — the
-/// exact closed-form daily decay from the Garman–Kohlhagen digital formula,
-/// matching the convention `V(τ − 1/365) − V(τ)` as `τ → ∞`.
-///
-/// For a **call**: `V = exp(−r_d τ) N(d₂) Q`
-/// ```text
-/// ∂V/∂τ = −r_d V + exp(−r_d τ) n(d₂) (∂d₂/∂τ) Q
-/// ∂d₂/∂τ = (r_d − r_f − σ²/2)/(σ√τ) − d₂/(2τ)
-/// ```
-/// For a **put**: `V = exp(−r_d τ) N(−d₂) Q`
-/// ```text
-/// ∂V/∂τ = −r_d V − exp(−r_d τ) n(d₂) (∂d₂/∂τ) Q
-/// ```
-/// Theta per day = `−∂V/∂τ / theta_days_per_year` (negative = daily decay).
-///
-/// `market` supplies `r_d`, `r_f`, `σ`, `τ` and the call/put direction;
-/// `terms` the intermediates already computed for the price.
-fn analytic_theta_cash_or_nothing(
-    market: &OptionMarketParams,
-    terms: D2Terms,
-    base_pv: f64,
-    payout_amount: f64,
-    theta_days_per_year: f64,
-) -> f64 {
-    let &OptionMarketParams {
-        rate: r_d,
-        volatility: sigma,
-        time_to_expiry: t,
-        dividend_yield: r_f,
-        option_type,
-        ..
-    } = market;
-    let D2Terms {
-        d2,
-        sqrt_t,
-        exp_rd_t,
-        pdf_d2,
-    } = terms;
-    // ∂d₂/∂τ = (r_d - r_f - σ²/2)/(σ√τ) - d₂/(2τ)
-    let dd2_dt = (r_d - r_f - 0.5 * sigma * sigma) / (sigma * sqrt_t) - d2 / (2.0 * t);
-    // ∂V/∂τ differs by sign of the n(d₂)·∂d₂/∂τ term for put vs call.
-    let dv_dt = match option_type {
-        OptionType::Call => -r_d * base_pv + exp_rd_t * pdf_d2 * dd2_dt * payout_amount,
-        OptionType::Put => -r_d * base_pv - exp_rd_t * pdf_d2 * dd2_dt * payout_amount,
-    };
-    // Theta per day: -∂V/∂τ / 365 (negative means option value decays each day)
-    -dv_dt / theta_days_per_year
-}
-
-/// Garman-Kohlhagen digital Greeks (see [`FxDigitalOptionGreeks`] for units),
-/// with theta on a `theta_days_per_year` day basis.
-fn greeks_digital(
-    market: &OptionMarketParams,
-    payout_type: DigitalPayoutType,
-    payout_amount: f64,
+fn greeks_dated_digital(
+    inst: &FxDigitalOption,
+    inputs: &DatedDigitalInputs,
     theta_days_per_year: f64,
 ) -> Result<FxDigitalOptionGreeks> {
-    let &OptionMarketParams {
-        spot,
-        strike,
-        rate: r_d,
-        volatility: sigma,
-        time_to_expiry: t,
-        dividend_yield: r_f,
-        option_type,
-    } = market;
-    let exp_rd_t = (-r_d * t).exp();
-    let exp_rf_t = (-r_f * t).exp();
-    // One-day finite difference, including a possible change in exercise state.
-    let asset_theta = |base_pv: f64| -> Result<f64> {
-        let t_minus = (t - 1.0 / theta_days_per_year).max(0.0);
-        let pv_t_minus = if t_minus > 0.0 {
-            price_digital(
-                &OptionMarketParams {
-                    time_to_expiry: t_minus,
-                    ..market.clone()
-                },
-                payout_type,
-                payout_amount,
-            )?
-        } else {
-            match option_type {
-                OptionType::Call if spot > strike => spot * payout_amount,
-                OptionType::Put if spot < strike => spot * payout_amount,
-                _ => 0.0,
-            }
-        };
-        Ok(pv_t_minus - base_pv)
+    let sign = inst.position.sign();
+    let phi = match inst.option_type {
+        OptionType::Call => 1.0,
+        OptionType::Put => -1.0,
     };
+    let payout_amount = inst.payout_amount.amount();
 
-    if sigma == 0.0 {
-        let m = deterministic_moneyness(market)?;
-        // Spot/rate derivatives do not exist at the binary discontinuity.
+    if inputs.sigma == 0.0 {
+        let m = phi * (inputs.forward_bench - inst.strike);
         if m == 0.0 {
             return Err(finstack_quant_core::Error::Validation(
                 "FxDigitalOption Greeks are undefined at zero volatility when the deterministic forward equals the strike"
@@ -316,74 +593,79 @@ fn greeks_digital(
             ));
         }
         let itm = m > 0.0;
-        return Ok(match payout_type {
+        return Ok(match inst.payout_type {
             DigitalPayoutType::CashOrNothing => {
-                let pv = if itm { exp_rd_t * payout_amount } else { 0.0 };
+                let pv = if itm {
+                    sign * inputs.df_dom_pay * payout_amount
+                } else {
+                    0.0
+                };
                 FxDigitalOptionGreeks {
-                    theta: r_d * pv / theta_days_per_year,
-                    rho_domestic_bp: -t * pv * 0.0001,
+                    theta: inputs.r_dom_pay * pv / theta_days_per_year,
+                    rho_domestic_bp: -inputs.t_q_pay * pv * 0.0001,
                     ..Default::default()
                 }
             }
             DigitalPayoutType::AssetOrNothing => {
-                let delta = if itm { exp_rf_t * payout_amount } else { 0.0 };
-                let pv = spot * delta;
+                let delta = if itm {
+                    sign * inputs.spot_conversion * inputs.df_for_pay * payout_amount
+                } else {
+                    0.0
+                };
+                let pv = inputs.raw_spot * delta;
                 FxDigitalOptionGreeks {
                     delta,
-                    theta: asset_theta(pv)?,
-                    rho_foreign_bp: -t * pv * 0.0001,
+                    theta: (inputs.r_for_pay + inputs.spot_carry) * pv / theta_days_per_year,
+                    rho_domestic_bp: -inputs.t_q_spot * pv * 0.0001,
+                    rho_foreign_bp: (inputs.t_b_spot - inputs.t_b_pay) * pv * 0.0001,
                     ..Default::default()
                 }
             }
         });
     }
 
-    let (d1, d2) = d1_d2(spot, strike, r_d, sigma, t, r_f)?;
-    let sqrt_t = t.sqrt();
+    let sqrt_t = inputs.t.sqrt();
+    let sigma_sqrt_t = inputs.sigma * sqrt_t;
+    let d1 = ((inputs.forward_bench / inst.strike).ln() + 0.5 * sigma_sqrt_t * sigma_sqrt_t)
+        / sigma_sqrt_t;
+    let d2 = d1 - sigma_sqrt_t;
     let pdf_d1 = finstack_quant_core::math::special_functions::norm_pdf(d1)?;
     let pdf_d2 = finstack_quant_core::math::special_functions::norm_pdf(d2)?;
-    let cdf_d1 = finstack_quant_core::math::special_functions::norm_cdf(d1)?;
-    let cdf_d2 = finstack_quant_core::math::special_functions::norm_cdf(d2)?;
-    let sigma_sqrt_t = sigma * sqrt_t;
-    Ok(match payout_type {
+    let cdf_d1 = finstack_quant_core::math::special_functions::norm_cdf(phi * d1)?;
+    let cdf_d2 = finstack_quant_core::math::special_functions::norm_cdf(phi * d2)?;
+    let dt_q_bench = inputs.t_q_bench - inputs.t_q_spot;
+    let dt_b_bench = inputs.t_b_bench - inputs.t_b_spot;
+
+    Ok(match inst.payout_type {
         DigitalPayoutType::CashOrNothing => {
-            let delta_sign = match option_type {
-                OptionType::Call => 1.0,
-                OptionType::Put => -1.0,
-            };
-            let delta = delta_sign * exp_rd_t * pdf_d2 * payout_amount / (spot * sigma_sqrt_t);
-            let gamma = -delta_sign * exp_rd_t * pdf_d2 * d1 * payout_amount
-                / (spot * spot * sigma * sigma * t);
-            let vega = -delta_sign * exp_rd_t * pdf_d2 * (d1 / sigma) * payout_amount / 100.0;
-
-            let base_pv = match option_type {
-                OptionType::Call => exp_rd_t * cdf_d2 * payout_amount,
-                OptionType::Put => exp_rd_t * (1.0 - cdf_d2) * payout_amount,
-            };
-            // Analytic theta: exact −∂V/∂τ / theta_days_per_year from the
-            // closed-form Garman–Kohlhagen formula.
-            let theta = analytic_theta_cash_or_nothing(
-                market,
-                D2Terms {
-                    d2,
-                    sqrt_t,
-                    exp_rd_t,
-                    pdf_d2,
-                },
-                base_pv,
-                payout_amount,
-                theta_days_per_year,
-            );
-
-            let rho_sign = match option_type {
-                OptionType::Call => 1.0,
-                OptionType::Put => -1.0,
-            };
-            let rho_domestic_bp = (-t * base_pv
-                + rho_sign * exp_rd_t * pdf_d2 * (t / sigma_sqrt_t) * payout_amount)
+            let base_pv = sign * inputs.df_dom_pay * cdf_d2 * payout_amount;
+            let delta = sign * phi * inputs.df_dom_pay * pdf_d2 * payout_amount
+                / (inputs.raw_spot * sigma_sqrt_t);
+            let gamma = -sign * phi * inputs.df_dom_pay * pdf_d2 * d1 * payout_amount
+                / (inputs.raw_spot * inputs.raw_spot * sigma_sqrt_t * sigma_sqrt_t);
+            let vega =
+                -sign * phi * inputs.df_dom_pay * pdf_d2 * (d1 / inputs.sigma) * payout_amount
+                    / 100.0;
+            let dd2_dt = (inputs.bench_drift - 0.5 * inputs.sigma * inputs.sigma) / sigma_sqrt_t
+                - d2 / (2.0 * inputs.t);
+            let dv_dt = -inputs.r_dom_pay * base_pv
+                + sign * phi * inputs.df_dom_pay * pdf_d2 * dd2_dt * payout_amount;
+            let theta = -dv_dt / theta_days_per_year;
+            let rho_domestic_bp = (-inputs.t_q_pay * base_pv
+                + sign
+                    * phi
+                    * inputs.df_dom_pay
+                    * pdf_d2
+                    * (dt_q_bench / sigma_sqrt_t)
+                    * payout_amount)
                 * 0.0001;
-            let rho_foreign_bp =
-                -rho_sign * exp_rd_t * pdf_d2 * (t / sigma_sqrt_t) * payout_amount * 0.0001;
+            let rho_foreign_bp = -sign
+                * phi
+                * inputs.df_dom_pay
+                * pdf_d2
+                * (dt_b_bench / sigma_sqrt_t)
+                * payout_amount
+                * 0.0001;
 
             FxDigitalOptionGreeks {
                 delta,
@@ -395,32 +677,50 @@ fn greeks_digital(
             }
         }
         DigitalPayoutType::AssetOrNothing => {
-            let delta_sign = match option_type {
-                OptionType::Call => 1.0,
-                OptionType::Put => -1.0,
-            };
-            let delta = match option_type {
-                OptionType::Call => exp_rf_t * (cdf_d1 + pdf_d1 / sigma_sqrt_t) * payout_amount,
-                OptionType::Put => {
-                    exp_rf_t * ((1.0 - cdf_d1) - pdf_d1 / sigma_sqrt_t) * payout_amount
-                }
-            };
-            let pv_base = match option_type {
-                OptionType::Call => spot * exp_rf_t * cdf_d1 * payout_amount,
-                OptionType::Put => spot * exp_rf_t * (1.0 - cdf_d1) * payout_amount,
-            };
-            let gamma =
-                -delta_sign * exp_rf_t * pdf_d1 * d2 * payout_amount / (spot * sigma * sigma * t);
-            let vega =
-                -delta_sign * spot * exp_rf_t * pdf_d1 * (d2 / sigma) * payout_amount / 100.0;
-            let dd1_dt = (r_d - r_f + 0.5 * sigma * sigma) / sigma_sqrt_t - d1 / (2.0 * t);
-            let dv_dt =
-                -r_f * pv_base + delta_sign * spot * exp_rf_t * pdf_d1 * dd1_dt * payout_amount;
+            let pv_base = sign * inputs.cash_fx * inputs.df_for_pay * cdf_d1 * payout_amount;
+            let delta = sign
+                * inputs.spot_conversion
+                * inputs.df_for_pay
+                * (cdf_d1 + phi * pdf_d1 / sigma_sqrt_t)
+                * payout_amount;
+            let gamma = -sign
+                * phi
+                * inputs.spot_conversion
+                * inputs.df_for_pay
+                * pdf_d1
+                * d2
+                * payout_amount
+                / (inputs.raw_spot * sigma_sqrt_t * sigma_sqrt_t);
+            let vega = -sign
+                * phi
+                * inputs.cash_fx
+                * inputs.df_for_pay
+                * pdf_d1
+                * (d2 / inputs.sigma)
+                * payout_amount
+                / 100.0;
+            let dd1_dt = (inputs.bench_drift + 0.5 * inputs.sigma * inputs.sigma) / sigma_sqrt_t
+                - d1 / (2.0 * inputs.t);
+            let dv_dt = -(inputs.r_for_pay + inputs.spot_carry) * pv_base
+                + sign * phi * inputs.cash_fx * inputs.df_for_pay * pdf_d1 * dd1_dt * payout_amount;
             let theta = -dv_dt / theta_days_per_year;
-            let rho_domestic_bp =
-                delta_sign * spot * exp_rf_t * pdf_d1 * (t / sigma_sqrt_t) * payout_amount * 0.0001;
-            let rho_foreign_bp = (-t * pv_base
-                - delta_sign * spot * exp_rf_t * pdf_d1 * (t / sigma_sqrt_t) * payout_amount)
+            let rho_domestic_bp = (-inputs.t_q_spot * pv_base
+                + sign
+                    * phi
+                    * inputs.cash_fx
+                    * inputs.df_for_pay
+                    * pdf_d1
+                    * (dt_q_bench / sigma_sqrt_t)
+                    * payout_amount)
+                * 0.0001;
+            let rho_foreign_bp = ((inputs.t_b_spot - inputs.t_b_pay) * pv_base
+                - sign
+                    * phi
+                    * inputs.cash_fx
+                    * inputs.df_for_pay
+                    * pdf_d1
+                    * (dt_b_bench / sigma_sqrt_t)
+                    * payout_amount)
                 * 0.0001;
 
             FxDigitalOptionGreeks {
@@ -449,11 +749,11 @@ mod tests {
     use finstack_quant_core::types::Attributes;
     use finstack_quant_core::types::{CurveId, InstrumentId};
     use finstack_quant_models::types::OptionType;
-    use finstack_quant_valuations_core::instruments::Instrument;
+    use finstack_quant_valuations_core::instruments::{Instrument, Position};
     use std::sync::Arc;
     use time::macros::date;
 
-    fn build_market(as_of: Date, eur_rate: f64) -> MarketContext {
+    fn build_market(as_of: Date, usd_rate: f64, eur_rate: f64) -> MarketContext {
         let curve = |id: &str, rate: f64| {
             DiscountCurve::from_zero_rates(
                 id,
@@ -466,7 +766,7 @@ mod tests {
             )
             .expect("flat zero curve")
         };
-        let usd_curve = curve("USD-OIS", 0.03);
+        let usd_curve = curve("USD-OIS", usd_rate);
         let eur_curve = curve("EUR-OIS", eur_rate);
         let vol_surface = VolSurface::builder("EURUSD-VOL")
             .expiries(&[0.25, 0.5, 1.0, 2.0])
@@ -498,15 +798,18 @@ mod tests {
     fn build_option(expiry: Date) -> FxDigitalOption {
         FxDigitalOption::builder()
             .id(InstrumentId::new("FX-DIGITAL-TEST"))
+            .position(Position::Long)
+            .spot_basis(FxSpotBasis::Cash)
             .base_currency(Currency::EUR)
             .quote_currency(Currency::USD)
             .strike(1.20)
             .option_type(OptionType::Call)
-            .payout_type(crate::fx_digital_option::DigitalPayoutType::CashOrNothing)
+            .payout_type(DigitalPayoutType::CashOrNothing)
             .payout_amount(Money::from((100_000_i64, Currency::USD)))
             .expiry(expiry)
+            .benchmark_value_date(expiry)
+            .payment_date(expiry)
             .day_count(DayCount::Act365F)
-            .notional(Money::from((1_000_000_i64, Currency::EUR)))
             .domestic_discount_curve_id(CurveId::new("USD-OIS"))
             .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
             .vol_surface_id(CurveId::new("EURUSD-VOL"))
@@ -518,9 +821,8 @@ mod tests {
     #[test]
     fn theta_day_basis_scales_analytic_theta() {
         // QuantLib 1.43 cash-or-nothing BlackCalculator, 181 ACT/365F days.
-        // USD per calendar or trading day, within floating-point roundoff.
         let as_of = date!(2025 - 01 - 02);
-        let market = build_market(as_of, 0.01);
+        let market = build_market(as_of, 0.03, 0.01);
         let calendar = build_option(date!(2025 - 07 - 02));
         let mut trading = calendar.clone();
         trading.metric_pricing_overrides.theta_day_basis =
@@ -537,18 +839,23 @@ mod tests {
     }
 
     #[test]
-    fn zero_vol_digital_greeks_match_price_sensitivities() {
-        let spot = 1.20_f64;
-        let t = 1.0;
-        // One-year deterministic discounted payouts and derivatives, evaluated
-        // offline. Cash theta uses annual decay / 365. Asset theta rolls one day.
+    fn zero_vol_digital_greeks_use_exact_local_derivatives_and_position_sign() {
+        let as_of = date!(2025 - 01 - 01);
+        let expiry = date!(2026 - 01 - 01); // exact 365 days = 1.0 ACT/365F year
         use DigitalPayoutType::{AssetOrNothing, CashOrNothing};
         use OptionType::{Call, Put};
+
+        // Offline exact local derivatives at S=1.20, t=1.0, r_f=0.01, sigma=0.0:
+        // Asset ITM (1m EUR): PV = 1.20 * exp(-0.01) * 1e6 = 1_188_059.8004990018,
+        //   delta = exp(-0.01)*1e6 = 990_049.8337491681,
+        //   exact local theta = r_f * PV / 365 = 32.54958357531512,
+        //   foreign_rho_bp = -1.0 * PV * 1e-4 = -118.80598004990018.
         let asset = [
             1_188_059.800_499_001_8,
             990_049.833_749_168_1,
             0.0,
-            32.550_029_464_051_28,
+            -118.805_980_049_900_18,
+            32.549_583_575_315_12,
         ];
         for (r_d, cash) in [
             (
@@ -557,6 +864,7 @@ mod tests {
                     97_044.553_354_850_81,
                     0.0,
                     -9.704_455_335_485_08,
+                    0.0,
                     7.976_264_659_302_807,
                 ],
             ),
@@ -566,55 +874,196 @@ mod tests {
                     102_020.134_002_675_58,
                     0.0,
                     -10.202_013_400_267_557,
+                    0.0,
                     -5.590_144_328_913_730_5,
                 ],
             ),
         ] {
-            for (strike, side, payout, [pv, delta, rho, theta]) in [
-                (1.10, Call, CashOrNothing, cash),
-                (1.10, Call, AssetOrNothing, asset),
-                (1.30, Put, CashOrNothing, cash),
-                (1.30, Put, AssetOrNothing, asset),
-                (1.30, Call, CashOrNothing, [0.0; 4]),
-                (1.30, Call, AssetOrNothing, [0.0; 4]),
-                (1.10, Put, CashOrNothing, [0.0; 4]),
-                (1.10, Put, AssetOrNothing, [0.0; 4]),
-            ] {
-                let market = fx_market(spot, strike, r_d, 0.01, 0.0, t, side);
-                let amount = match payout {
-                    CashOrNothing => 100_000.0,
-                    AssetOrNothing => 1_000_000.0,
-                };
-                let price = price_digital(&market, payout, amount).expect("digital PV");
-                let greeks = greeks_digital(&market, payout, amount, 365.0).expect("greeks");
-                assert!((price - pv).abs() < 1e-8);
-                assert!((greeks.delta - delta).abs() < 1e-4);
-                assert_eq!(greeks.gamma, 0.0);
-                assert!((greeks.rho_domestic_bp - rho).abs() < 1e-5);
-                assert_eq!(greeks.vega, 0.0);
-                assert!((greeks.theta - theta).abs() < 1e-5);
+            let market = build_market(as_of, r_d, 0.01);
+            for position in [Position::Long, Position::Short] {
+                let s = position.sign();
+                for (strike, side, payout, [pv, delta, rho_d, rho_f, theta]) in [
+                    (1.10, Call, CashOrNothing, cash),
+                    (1.10, Call, AssetOrNothing, asset),
+                    (1.30, Put, CashOrNothing, cash),
+                    (1.30, Put, AssetOrNothing, asset),
+                    (1.30, Call, CashOrNothing, [0.0; 5]),
+                    (1.30, Call, AssetOrNothing, [0.0; 5]),
+                    (1.10, Put, CashOrNothing, [0.0; 5]),
+                    (1.10, Put, AssetOrNothing, [0.0; 5]),
+                ] {
+                    let mut option = build_option(expiry);
+                    option.position = position;
+                    option.strike = strike;
+                    option.option_type = side;
+                    option.payout_type = payout;
+                    option.payout_amount = match payout {
+                        CashOrNothing => Money::from((100_000_i64, Currency::USD)),
+                        AssetOrNothing => Money::from((1_000_000_i64, Currency::EUR)),
+                    };
+                    option
+                        .instrument_pricing_overrides
+                        .market_quotes
+                        .implied_volatility = Some(0.0);
+                    let price = compute_pv_raw(&option, &market, as_of).expect("digital PV");
+                    let greeks = compute_greeks(&option, &market, as_of).expect("greeks");
+                    assert!((price - s * pv).abs() < 1e-8);
+                    assert!((greeks.delta - s * delta).abs() < 1e-8);
+                    assert_eq!(greeks.gamma, 0.0);
+                    assert!((greeks.rho_domestic_bp - s * rho_d).abs() < 1e-8);
+                    assert!((greeks.rho_foreign_bp - s * rho_f).abs() < 1e-8);
+                    assert_eq!(greeks.vega, 0.0);
+                    assert!((greeks.theta - s * theta).abs() < 1e-10);
+                }
             }
         }
     }
 
     #[test]
-    fn zero_vol_asset_digital_theta_includes_exercise_state_change() {
-        let spot = 1.20_f64;
-        let t = 1.0;
-        // Strike at the deterministic 364.5-day forward. USD per day.
+    fn zero_vol_asset_digital_theta_is_exact_local_derivative_near_strike() {
+        // Strike sits between the 365-day forward and 364-day forward:
+        // accepted FX-DIGITAL Clause 5 requires the exact local branch derivative
+        // `r_f * pv / theta_days_per_year` rather than a 1-day finite difference
+        // that jumps across the trigger.
+        let as_of = date!(2025 - 01 - 01);
+        let expiry = date!(2026 - 01 - 01);
+        let market = build_market(as_of, 0.03, 0.01);
         let strike = 1.224_208_067_625_593;
-        for (option_type, expected) in [
-            (OptionType::Call, -1_188_059.800_499_001_8),
-            (OptionType::Put, 1_188_092.350_528_465_8),
+        for (option_type, position, expected_theta) in [
+            (OptionType::Call, Position::Long, 32.549_583_575_315_12),
+            (OptionType::Call, Position::Short, -32.549_583_575_315_12),
+            (OptionType::Put, Position::Long, 0.0),
+            (OptionType::Put, Position::Short, 0.0),
         ] {
-            let greeks = greeks_digital(
-                &fx_market(spot, strike, 0.03, 0.01, 0.0, t, option_type),
+            let mut option = build_option(expiry);
+            option.position = position;
+            option.strike = strike;
+            option.option_type = option_type;
+            option.payout_type = DigitalPayoutType::AssetOrNothing;
+            option.payout_amount = Money::from((1_000_000_i64, Currency::EUR));
+            option
+                .instrument_pricing_overrides
+                .market_quotes
+                .implied_volatility = Some(0.0);
+            let greeks = compute_greeks(&option, &market, as_of).expect("greeks");
+            assert!(
+                (greeks.theta - expected_theta).abs() < 1e-10,
+                "option={option_type:?} pos={position:?} got={} expected={expected_theta}",
+                greeks.theta
+            );
+        }
+    }
+
+    #[test]
+    fn dated_spot_benchmark_and_payment_dates_match_decision_reference() {
+        // Independent FX-DIGITAL decision check:
+        // spot 1.20 USD/EUR at spot value date with DFs (0.98, 0.99),
+        // benchmark value date with DFs (0.94, 0.96) -> F_L = 3136/2585,
+        // payment date with DFs (0.93, 0.95), strike 1.21, expiry time 0.5, vol 0.20.
+        // USD 10,000 cash call/put: 4,456.009472 / 4,843.990528.
+        // EUR 10,000 asset call/put: 6,043.073092 / 5,241.775393.
+        let as_of = date!(2025 - 01 - 01);
+        let spot_val = date!(2025 - 01 - 03);
+        let expiry = date!(2025 - 07 - 02); // 182 days; use 0.5y with Act365F? 182.5 -> use Act360 (180 days = 0.5 exactly!)
+        let expiry_180 = date!(2025 - 06 - 30); // 180 days from 2025-01-01 -> exactly 0.5 under Act360!
+        let bench_val = date!(2025 - 07 - 02); // 182 days
+        let pay_date = date!(2025 - 07 - 04); // 184 days
+        let _ = expiry;
+
+        let t_spot = DayCount::Act360
+            .year_fraction(as_of, spot_val, DayCountContext::default())
+            .expect("t_spot");
+        let t_bench = DayCount::Act360
+            .year_fraction(as_of, bench_val, DayCountContext::default())
+            .expect("t_bench");
+        let t_pay = DayCount::Act360
+            .year_fraction(as_of, pay_date, DayCountContext::default())
+            .expect("t_pay");
+
+        let usd = DiscountCurve::builder("USD-OIS")
+            .base_date(as_of)
+            .day_count(DayCount::Act360)
+            .knots([(0.0, 1.0), (t_spot, 0.98), (t_bench, 0.94), (t_pay, 0.93)])
+            .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .expect("usd");
+        let eur = DiscountCurve::builder("EUR-OIS")
+            .base_date(as_of)
+            .day_count(DayCount::Act360)
+            .knots([(0.0, 1.0), (t_spot, 0.99), (t_bench, 0.96), (t_pay, 0.95)])
+            .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+            .build()
+            .expect("eur");
+        let provider = SimpleFxProvider::new();
+        provider
+            .set_quotes(&[(Currency::EUR, Currency::USD, 1.20)])
+            .expect("spot");
+        let market = MarketContext::new()
+            .insert(usd)
+            .expect("usd")
+            .insert(eur)
+            .expect("eur")
+            .insert_fx(FxMatrix::new(Arc::new(provider), None));
+
+        for (payout_type, amount, option_type, expected) in [
+            (
+                DigitalPayoutType::CashOrNothing,
+                Money::from((10_000_i64, Currency::USD)),
+                OptionType::Call,
+                4_456.009_472,
+            ),
+            (
+                DigitalPayoutType::CashOrNothing,
+                Money::from((10_000_i64, Currency::USD)),
+                OptionType::Put,
+                4_843.990_528,
+            ),
+            (
                 DigitalPayoutType::AssetOrNothing,
-                1_000_000.0,
-                365.0,
-            )
-            .expect("greeks");
-            assert!((greeks.theta - expected).abs() < 1e-8);
+                Money::from((10_000_i64, Currency::EUR)),
+                OptionType::Call,
+                6_043.073_092,
+            ),
+            (
+                DigitalPayoutType::AssetOrNothing,
+                Money::from((10_000_i64, Currency::EUR)),
+                OptionType::Put,
+                5_241.775_393,
+            ),
+        ] {
+            let mut opt = FxDigitalOption::builder()
+                .id(InstrumentId::new("FXDIG-DATED-REF"))
+                .position(Position::Long)
+                .spot_basis(FxSpotBasis::ValueDate { date: spot_val })
+                .base_currency(Currency::EUR)
+                .quote_currency(Currency::USD)
+                .strike(1.21)
+                .option_type(option_type)
+                .payout_type(payout_type)
+                .payout_amount(amount)
+                .expiry(expiry_180)
+                .benchmark_value_date(bench_val)
+                .payment_date(pay_date)
+                .day_count(DayCount::Act360)
+                .domestic_discount_curve_id(CurveId::new("USD-OIS"))
+                .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
+                .vol_surface_id(CurveId::new("EURUSD-VOL"))
+                .attributes(Attributes::new())
+                .build()
+                .expect("dated digital");
+            opt.instrument_pricing_overrides
+                .market_quotes
+                .implied_volatility = Some(0.20);
+            let long_pv = opt.value(&market, as_of).expect("long pv").amount();
+            assert!(
+                (long_pv - expected).abs() < 1e-5,
+                "{payout_type:?} {option_type:?} got {long_pv} expected {expected}"
+            );
+            opt.position = Position::Short;
+            let short_pv = opt.value(&market, as_of).expect("short pv").amount();
+            assert!((short_pv + expected).abs() < 1e-5);
         }
     }
 
@@ -623,13 +1072,13 @@ mod tests {
         let as_of = date!(2024 - 01 - 01);
         let mut option = build_option(date!(2025 - 01 - 01));
         option.payout_type = DigitalPayoutType::AssetOrNothing;
-        option.payout_amount = option.notional;
+        option.payout_amount = Money::from((1_000_000_i64, Currency::EUR));
         option.strike = 1.10;
         option
             .instrument_pricing_overrides
             .market_quotes
             .implied_volatility = Some(0.0);
-        let market = build_market(as_of, 0.01);
+        let market = build_market(as_of, 0.03, 0.01);
         let result = option
             .price_with_metrics(
                 &market,
@@ -645,11 +1094,8 @@ mod tests {
     #[test]
     fn zero_vol_forward_at_strike_rejects_undefined_greeks() {
         let as_of = date!(2024 - 01 - 01);
-        // ATM strikes from the ratio of the 1Y discount factors extended to
-        // 366 ACT/365F days. Under accepted FX-DIGITAL Clause 3 (Decision #11
-        // Option A), an exact deterministic zero-vol ATM tie pays strict zero.
-        for (eur_rate, strike) in [(0.01, 1.224_308_691_601_943_2), (0.03, 1.20)] {
-            let market = build_market(as_of, eur_rate);
+        for (eur_rate, strike) in [(0.01, 1.224_308_691_601_943_4), (0.03, 1.20)] {
+            let market = build_market(as_of, 0.03, eur_rate);
             let mut option = build_option(date!(2025 - 01 - 01));
             option
                 .instrument_pricing_overrides
@@ -663,7 +1109,9 @@ mod tests {
                 option.payout_type = payout_type;
                 option.payout_amount = match payout_type {
                     DigitalPayoutType::CashOrNothing => Money::from((100_000_i64, Currency::USD)),
-                    DigitalPayoutType::AssetOrNothing => option.notional,
+                    DigitalPayoutType::AssetOrNothing => {
+                        Money::from((1_000_000_i64, Currency::EUR))
+                    }
                 };
                 let price = option.value(&market, as_of).expect("price").amount();
                 assert_eq!(
@@ -687,11 +1135,35 @@ mod tests {
         }
     }
 
-    /// QuantLib 1.43 BlackCalculator cash digital references, 0.25 years,
-    /// 15% vol, USD 100k. Analytic USD/day theta distinguishes a one-day
-    /// finite difference. Tight tolerances cover floating-point roundoff.
     #[test]
     fn cash_or_nothing_theta_is_analytic() {
+        let as_of = date!(2025 - 01 - 01);
+        let expiry = date!(2025 - 04 - 02); // 91.25 -> use Act360 90 days = 0.25 exactly
+        let expiry_90 = date!(2025 - 04 - 01);
+        let _ = expiry;
+        let curve = |id: &str, rate: f64| {
+            DiscountCurve::from_zero_rates(
+                id,
+                as_of,
+                &[(0.0, rate), (1.0, rate)],
+                finstack_quant_core::math::Compounding::Continuous,
+                DayCount::Act360,
+                finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+                finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+            )
+            .expect("flat zero curve")
+        };
+        let provider = SimpleFxProvider::new();
+        provider
+            .set_quotes(&[(Currency::EUR, Currency::USD, 1.20)])
+            .expect("quote");
+        let market = MarketContext::new()
+            .insert(curve("USD-OIS", 0.03))
+            .expect("usd")
+            .insert(curve("EUR-OIS", 0.01))
+            .expect("eur")
+            .insert_fx(FxMatrix::new(Arc::new(provider), None));
+
         for (side, pv, theta) in [
             (
                 OptionType::Call,
@@ -704,11 +1176,15 @@ mod tests {
                 10.309_432_847_142_897,
             ),
         ] {
-            let market = fx_market(1.20, 1.20, 0.03, 0.01, 0.15, 0.25, side);
-            let payout = DigitalPayoutType::CashOrNothing;
-            let price = price_digital(&market, payout, 100_000.0).expect("digital PV");
-            let greeks =
-                greeks_digital(&market, payout, 100_000.0, 365.0).expect("cash digital Greeks");
+            let mut option = build_option(expiry_90);
+            option.option_type = side;
+            option.day_count = DayCount::Act360;
+            option
+                .instrument_pricing_overrides
+                .market_quotes
+                .implied_volatility = Some(0.15);
+            let price = compute_pv_raw(&option, &market, as_of).expect("digital PV");
+            let greeks = compute_greeks(&option, &market, as_of).expect("cash digital Greeks");
             assert!((price - pv).abs() < 1e-8);
             assert!((greeks.theta - theta).abs() < 1e-8);
         }
@@ -719,7 +1195,7 @@ mod tests {
         let as_of = date!(2024 - 01 - 01);
         let expiry = date!(2025 - 01 - 01);
         let option = build_option(expiry);
-        let market = build_market(as_of, 0.01);
+        let market = build_market(as_of, 0.03, 0.01);
 
         let via_pricer = compute_pv(&option, &market, as_of).expect("pricer pv");
         let via_instrument = option.value(&market, as_of).expect("instrument pv");
@@ -729,18 +1205,15 @@ mod tests {
     }
 
     #[test]
-    fn asset_or_nothing_scales_strictly_with_payout_amount_not_notional() {
+    fn asset_or_nothing_scales_strictly_with_payout_amount() {
         let as_of = date!(2024 - 01 - 01);
         let expiry = date!(2024 - 12 - 31); // exact 365 days = 1.0 ACT/365F year
-        let market = build_market(as_of, 0.01);
+        let market = build_market(as_of, 0.03, 0.01);
         let mut option = build_option(expiry);
         option.payout_type = DigitalPayoutType::AssetOrNothing;
-        option.notional = Money::from((1_000_000_i64, Currency::EUR));
         option.payout_amount = Money::from((250_000_i64, Currency::EUR));
         option.strike = 1.10;
 
-        // Offline Garman-Kohlhagen asset call: S=1.20, K=1.10, r_d=0.03, r_f=0.01,
-        // sigma=0.15, T=1.0, payout_amount=250,000 EUR (not notional 1,000,000 EUR).
         let pv = option.value(&market, as_of).expect("live pv").amount();
         let expected_pv = 233_088.808_095_706_13;
         assert!(
@@ -755,7 +1228,8 @@ mod tests {
             greeks.delta
         );
 
-        // Expiry-day ITM (FX matrix 1.25 > 1.10) pays 1.25 * 250,000 EUR = 312,500 USD.
+        // Expiry-day ITM (FX matrix 1.25 > 1.10) with Pending status pays 1.25 * 250,000 EUR = 312,500 USD.
+        option.payment_status = Some(PaymentDisposition::Pending);
         let expiry_provider = SimpleFxProvider::new();
         expiry_provider
             .set_quotes(&[(Currency::EUR, Currency::USD, 1.25)])

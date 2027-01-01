@@ -9,7 +9,7 @@
 //! with sample deviation and standard error from its discounted residuals.
 
 use super::inputs::{gbm_schedule, live_inputs};
-use crate::exotics::asian_option::types::AsianOption;
+use crate::exotics::asian_option::types::{AsianMcEstimator, AsianOption};
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_models::capture::PathRequest;
@@ -151,7 +151,16 @@ fn fixture(case: Case, scenario: &str) -> (AsianOption, MarketContext, Date) {
         spot_id: "SPOT".into(),
         strike: 100.0,
         option_type: OptionType::Call,
+        position: finstack_quant_valuations_core::instruments::Position::Long,
         expiry,
+        payment_date: None,
+        payment_status: None,
+        fixing_authority: Some(finstack_quant_core::market_data::scalars::SeriesAuthority {
+            source: "official".into(),
+            version: "final".into(),
+            basis: "close".into(),
+        }),
+        mc_estimator: Some(AsianMcEstimator::PlainGbm),
         quantity: 1.0,
         currency: Currency::USD,
         averaging_method: AveragingMethod::Arithmetic,

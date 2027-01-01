@@ -8,9 +8,10 @@ mod tests;
 
 pub(crate) use forward::FxSpotBasis;
 pub(crate) use forward::{
-    FAR_EXPIRY, FxForwardRateRequest, cip_forward_from_dfs, collect_fx_forward_inputs,
-    covered_interest_parity_forward, event_has_occurred, joint_calendar, resolve_fx_matrix_spot,
-    roll_fx_spot_and_maturity, spot_date_from_lag,
+    FAR_EXPIRY, FxForwardRateRequest, cashflow_payable, cip_forward_from_dfs,
+    collect_fx_forward_inputs, covered_interest_parity_forward, default_position_long,
+    event_has_occurred, joint_calendar, resolve_fx_matrix_spot, roll_fx_spot_and_maturity,
+    spot_date_from_lag, terminal_period_cash_override,
 };
 pub(crate) use greeks::{
     FxSpotGreekSpec, FxVolGreekSpec, VolScenarios, active_vol_scenarios, discount_rho_greek,

@@ -20,6 +20,7 @@ fn test_fx_forward_builder() {
         .quote_currency(Currency::USD)
         .maturity(Date::from_calendar_date(2025, Month::June, 15).expect("valid date"))
         .notional(Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"))
+        .contract_rate(1.10)
         .domestic_discount_curve_id(CurveId::new("USD-OIS"))
         .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
         .attributes(Attributes::new())
@@ -30,7 +31,7 @@ fn test_fx_forward_builder() {
     assert_eq!(forward.base_currency, Currency::EUR);
     assert_eq!(forward.quote_currency, Currency::USD);
     assert_eq!(forward.notional.amount(), 1_000_000.0);
-    assert!(forward.contract_rate.is_none());
+    assert_eq!(forward.contract_rate, 1.10);
 }
 
 #[test]
@@ -42,7 +43,7 @@ fn test_fx_forward_builder_with_optional_fields() {
         .quote_currency(Currency::USD)
         .maturity(Date::from_calendar_date(2025, Month::June, 15).expect("valid date"))
         .notional(Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"))
-        .contract_rate_opt(Some(1.12))
+        .contract_rate(1.12)
         .quoted_spot_opt(Some(1.10))
         .domestic_discount_curve_id(CurveId::new("USD-OIS"))
         .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
@@ -52,7 +53,7 @@ fn test_fx_forward_builder_with_optional_fields() {
         .build()
         .expect("should build");
 
-    assert_eq!(forward.contract_rate, Some(1.12));
+    assert_eq!(forward.contract_rate, 1.12);
     assert_eq!(forward.quoted_spot, Some(1.10));
     assert_eq!(forward.base_calendar_id, Some("EUR".into()));
     assert_eq!(forward.quote_calendar_id, Some("USD".into()));
@@ -82,6 +83,8 @@ fn test_fx_forward_from_trade_date() {
             trade_date,
             tenor: Tenor::parse("3M").expect("valid tenor"),
             notional: Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"),
+            position: finstack_quant_valuations_core::instruments::Position::Long,
+            contract_rate: 1.10,
             domestic_discount_curve_id: "USD-OIS".into(),
             foreign_discount_curve_id: "EUR-OIS".into(),
             base_calendar_id: "weekends_only".to_string(),
@@ -109,6 +112,8 @@ fn standard_forward_tenor_preserves_explicit_end_of_month_policy() {
             trade_date: Date::from_calendar_date(2024, Month::January, 29).expect("valid date"),
             tenor: Tenor::parse("1M").expect("valid tenor"),
             notional: Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"),
+            position: finstack_quant_valuations_core::instruments::Position::Long,
+            contract_rate: 1.10,
             domestic_discount_curve_id: "USD-OIS".into(),
             foreign_discount_curve_id: "EUR-OIS".into(),
             base_calendar_id: "weekends_only".to_string(),
@@ -169,6 +174,7 @@ fn test_fx_forward_with_forward_points_builder() {
         .quote_currency(Currency::USD)
         .maturity(Date::from_calendar_date(2025, Month::June, 15).expect("valid date"))
         .notional(Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"))
+        .contract_rate(1.10)
         .domestic_discount_curve_id(CurveId::new("USD-OIS"))
         .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
         .attributes(Attributes::new())
@@ -178,7 +184,7 @@ fn test_fx_forward_with_forward_points_builder() {
         .expect("valid forward points"); // 100 pips
 
     assert_eq!(forward.quoted_spot, None);
-    assert!((forward.contract_rate.unwrap() - 1.11).abs() < 1e-10);
+    assert!((forward.contract_rate - 1.11).abs() < 1e-10);
 }
 
 #[test]
@@ -190,6 +196,7 @@ fn test_fx_forward_with_forward_pips() {
         .quote_currency(Currency::USD)
         .maturity(Date::from_calendar_date(2025, Month::June, 15).expect("valid date"))
         .notional(Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"))
+        .contract_rate(1.10)
         .domestic_discount_curve_id(CurveId::new("USD-OIS"))
         .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
         .attributes(Attributes::new())
@@ -203,7 +210,7 @@ fn test_fx_forward_with_forward_pips() {
         .expect("valid forward pips");
 
     assert_eq!(forward.quoted_spot, None);
-    assert!((forward.contract_rate.unwrap() - 1.1050).abs() < 1e-10);
+    assert!((forward.contract_rate - 1.1050).abs() < 1e-10);
 }
 
 #[test]
@@ -215,6 +222,7 @@ fn test_fx_forward_with_forward_pips_jpy_pair() {
         .quote_currency(Currency::JPY)
         .maturity(Date::from_calendar_date(2025, Month::June, 15).expect("valid date"))
         .notional(Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"))
+        .contract_rate(150.00)
         .domestic_discount_curve_id(CurveId::new("JPY-OIS"))
         .foreign_discount_curve_id(CurveId::new("USD-OIS"))
         .attributes(Attributes::new())
@@ -228,7 +236,7 @@ fn test_fx_forward_with_forward_pips_jpy_pair() {
         .expect("valid JPY pips");
 
     assert_eq!(forward.quoted_spot, None);
-    assert!((forward.contract_rate.unwrap() - 150.50).abs() < 1e-10);
+    assert!((forward.contract_rate - 150.50).abs() < 1e-10);
 }
 
 #[test]

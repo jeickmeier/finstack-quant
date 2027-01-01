@@ -96,6 +96,7 @@ fn test_commodity_forward_creation() {
         .multiplier(1.0)
         .maturity(Date::from_calendar_date(2025, Month::June, 15).expect("valid date"))
         .position(Position::Long)
+        .contract_price(72.0)
         .forward_curve_id(CurveId::new("CL-FWD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .settlement_calendar_id_opt(Some("usny".into()))
@@ -113,7 +114,7 @@ fn test_commodity_forward_creation() {
     assert_eq!(forward.quantity, 1000.0);
     assert_eq!(forward.underlying.currency, Currency::USD);
     assert_eq!(forward.position, Position::Long);
-    assert!(forward.contract_price.is_none());
+    assert_eq!(forward.contract_price, 72.0);
 }
 
 #[test]
@@ -127,8 +128,16 @@ fn validation_rejects_non_finite_or_degenerate_contract_scalars() {
     assert!(forward.validate_for_pricing().is_err());
 
     forward.multiplier = 1.0;
-    forward.contract_price = Some(f64::INFINITY);
+    forward.contract_price = f64::INFINITY;
     assert!(forward.validate_for_pricing().is_err());
+
+    // Omitting required contract_price on wire must fail deserialization.
+    let mut wire =
+        serde_json::to_value(CommodityForward::example().expect("example")).expect("serialize");
+    wire.as_object_mut()
+        .expect("object")
+        .remove("contract_price");
+    assert!(serde_json::from_value::<CommodityForward>(wire).is_err());
 }
 
 #[test]
@@ -154,6 +163,7 @@ fn test_commodity_forward_with_quoted_forward() {
         .quantity(100.0)
         .multiplier(1.0)
         .maturity(Date::from_calendar_date(2025, Month::April, 15).expect("valid date"))
+        .contract_price(2000.0)
         .quoted_forward_opt(Some(2000.0))
         .forward_curve_id(CurveId::new("GC-FWD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
@@ -184,7 +194,7 @@ fn test_commodity_forward_at_market_npv_near_zero() {
     let as_of = Date::from_calendar_date(2025, Month::January, 15).expect("valid date");
     let market = test_market(as_of);
 
-    // At-market forward (no contract_price)
+    // Booked at the exact market forward price (day 90 linear interpolation on WTI-FORWARD)
     let forward = CommodityForward::builder()
         .id(InstrumentId::new("WTI-AT-MARKET"))
         .underlying(CommodityUnderlyingParams::new(
@@ -197,6 +207,7 @@ fn test_commodity_forward_at_market_npv_near_zero() {
         .multiplier(1.0)
         .maturity(Date::from_calendar_date(2025, Month::April, 15).expect("valid date"))
         .position(Position::Long)
+        .contract_price(75.986_301_369_863_01)
         .forward_curve_id(CurveId::new("WTI-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .settlement_calendar_id_opt(Some("usny".into()))
@@ -235,7 +246,7 @@ fn test_commodity_forward_off_market_long() {
         .multiplier(1.0)
         .maturity(Date::from_calendar_date(2025, Month::April, 15).expect("valid date"))
         .position(Position::Long)
-        .contract_price_opt(Some(72.0)) // Bought at $72, market is ~$76
+        .contract_price(72.0) // Bought at $72, market is ~$76
         .forward_curve_id(CurveId::new("WTI-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .settlement_calendar_id_opt(Some("usny".into()))
@@ -274,7 +285,7 @@ fn test_commodity_forward_off_market_short() {
         .multiplier(1.0)
         .maturity(Date::from_calendar_date(2025, Month::April, 15).expect("valid date"))
         .position(Position::Short)
-        .contract_price_opt(Some(72.0)) // Sold at $72, market is ~$76
+        .contract_price(72.0) // Sold at $72, market is ~$76
         .forward_curve_id(CurveId::new("WTI-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .settlement_calendar_id_opt(Some("usny".into()))
@@ -309,7 +320,7 @@ fn test_commodity_forward_position_sign_symmetry() {
         .multiplier(1.0)
         .maturity(settlement)
         .position(Position::Long)
-        .contract_price_opt(Some(72.0))
+        .contract_price(72.0)
         .forward_curve_id(CurveId::new("WTI-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .settlement_calendar_id_opt(Some("usny".into()))
@@ -328,7 +339,7 @@ fn test_commodity_forward_position_sign_symmetry() {
         .multiplier(1.0)
         .maturity(settlement)
         .position(Position::Short)
-        .contract_price_opt(Some(72.0))
+        .contract_price(72.0)
         .forward_curve_id(CurveId::new("WTI-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .settlement_calendar_id_opt(Some("usny".into()))
@@ -389,6 +400,7 @@ fn test_commodity_forward_convention_defaults() {
         .multiplier(1.0)
         .maturity(Date::from_calendar_date(2025, Month::June, 15).expect("valid date"))
         .position(Position::Long)
+        .contract_price(75.0)
         .forward_curve_id(CurveId::new("WTI-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .settlement_calendar_id_opt(Some("usny".into()))
@@ -420,6 +432,7 @@ fn test_commodity_forward_convention_defaults() {
         .multiplier(1.0)
         .maturity(Date::from_calendar_date(2025, Month::June, 15).expect("valid date"))
         .position(Position::Long)
+        .contract_price(2000.0)
         .forward_curve_id(CurveId::new("GC-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .settlement_calendar_id_opt(Some("usny".into()))
@@ -455,6 +468,7 @@ fn test_commodity_forward_explicit_override_convention() {
         .multiplier(1.0)
         .maturity(Date::from_calendar_date(2025, Month::June, 15).expect("valid date"))
         .position(Position::Long)
+        .contract_price(75.0)
         .forward_curve_id(CurveId::new("WTI-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .settlement_calendar_id_opt(Some("usny".into()))
@@ -492,6 +506,7 @@ fn test_commodity_forward_no_convention_defaults() {
         .multiplier(1.0)
         .maturity(Date::from_calendar_date(2025, Month::June, 15).expect("valid date"))
         .position(Position::Long)
+        .contract_price(75.0)
         .forward_curve_id(CurveId::new("WTI-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .settlement_calendar_id_opt(Some("usny".into()))
@@ -512,6 +527,7 @@ fn test_commodity_forward_no_convention_defaults() {
         .multiplier(1.0)
         .maturity(Date::from_calendar_date(2025, Month::June, 15).expect("valid date"))
         .position(Position::Long)
+        .contract_price(75.0)
         .forward_curve_id(CurveId::new("WTI-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .settlement_calendar_id_opt(Some("usny".into()))
@@ -543,11 +559,14 @@ fn test_commodity_forward_serde_roundtrip() {
 }
 
 #[test]
-fn test_cashflow_provider_emits_contractual_invoice_flow() {
+fn test_cashflow_provider_rejects_outstanding_physical_and_emits_fulfilled_invoice() {
+    use finstack_quant_cashflows::CashflowScheduleSource;
+    use finstack_quant_core::cashflow::CFKind;
+
     let as_of = Date::from_calendar_date(2025, Month::January, 15).expect("valid date");
     let market = test_market(as_of);
 
-    let forward = CommodityForward::builder()
+    let mut forward = CommodityForward::builder()
         .id(InstrumentId::new("WTI-INVOICE"))
         .underlying(CommodityUnderlyingParams::new(
             "Energy",
@@ -560,7 +579,7 @@ fn test_cashflow_provider_emits_contractual_invoice_flow() {
         .maturity(Date::from_calendar_date(2025, Month::April, 15).expect("valid date"))
         .position(Position::Long)
         .settlement(SettlementType::Physical)
-        .contract_price_opt(Some(72.0))
+        .contract_price(72.0)
         .forward_curve_id(CurveId::new("WTI-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .settlement_calendar_id_opt(Some("usny".into()))
@@ -571,27 +590,113 @@ fn test_cashflow_provider_emits_contractual_invoice_flow() {
         .build()
         .expect("should build");
 
-    let flows = forward
-        .get_settlements(&market, as_of, as_of, true)
-        .expect("contractual schedule should build");
+    // Outstanding physical exchange cannot be exported as a cash-only schedule.
+    assert!(forward.raw_cashflow_schedule(&market, as_of).is_err());
 
-    assert_eq!(
-        flows.len(),
-        1,
-        "commodity forward should emit one invoice flow"
-    );
-    // Pays T+2 weekends-only after the 2025-04-15 maturity (V25 settlement wiring).
-    assert_eq!(flows[0].0, date!(2025 - 04 - 17));
-    assert_eq!(flows[0].1.currency(), Currency::USD);
+    // Once physical delivery is fulfilled, the unpaid invoice exports as DerivativeSettlement
+    // with no cash-sign-inferred principal_delta.
+    forward.delivery_fulfilled = true;
+    let sched = forward
+        .raw_cashflow_schedule(&market, date!(2025 - 04 - 16))
+        .expect("fulfilled physical invoice schedule");
+    assert_eq!(sched.get_flows().len(), 1);
+    let flow = &sched.get_flows()[0];
+    assert_eq!(flow.get_date(), date!(2025 - 04 - 17));
+    assert_eq!(flow.get_kind(), CFKind::DerivativeSettlement);
+    assert!(flow.get_principal_delta().is_none());
+    assert_eq!(flow.get_amount().currency(), Currency::USD);
     assert!(
-        (flows[0].1.amount() + 72_000.0).abs() < 1e-10,
+        (flow.get_amount().amount() + 72_000.0).abs() < 1e-10,
         "expected invoice flow of -72,000 USD, got {}",
-        flows[0].1.amount()
+        flow.get_amount().amount()
     );
 }
 
 #[test]
-fn commodity_forward_cash_schedule_reconciles_pv_and_physical_invoice() {
+fn commodity_forward_physical_exchange_and_fulfilled_invoice_match_independent_calculations() {
+    use finstack_quant_valuations_core::metrics::MetricId;
+
+    // COMMODITY-DELIVERY-LISTED independent calculation:
+    // Long 1,000 units at K=70, F=74, D_delivery=0.990, D_payment=0.985:
+    //   Cash PV = 3,940; Physical PV = 4,310; Physical delta = 990.
+    // After cash fixing of 68 at remaining factor 0.998 -> -1,996.
+    // After fulfilled physical delivery at remaining factor 0.998 -> invoice PV -69,860, delta 0.
+    let as_of = date!(2025 - 01 - 15);
+    let delivery = date!(2025 - 04 - 15);
+    let payment = date!(2025 - 04 - 17);
+    let t_deliv = 90.0 / 365.0;
+    let t_pay = 92.0 / 365.0;
+    let disc = DiscountCurve::builder("USD-OIS")
+        .base_date(as_of)
+        .knots([(0.0, 1.0), (t_deliv, 0.990), (t_pay, 0.985), (1.0, 0.95)])
+        .day_count(finstack_quant_core::dates::DayCount::Act365F)
+        .interp(finstack_quant_core::math::interp::InterpStyle::Linear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .expect("disc");
+    let market = MarketContext::new().insert(disc).expect("insert disc");
+
+    let mut fwd = CommodityForward::example().expect("example");
+    fwd.quantity = 1_000.0;
+    fwd.multiplier = 1.0;
+    fwd.maturity = delivery;
+    fwd.payment_date_override = Some(payment);
+    fwd.position = Position::Long;
+    fwd.contract_price = 70.0;
+    fwd.quoted_forward = Some(74.0);
+
+    fwd.settlement = SettlementType::Cash;
+    assert!((fwd.value(&market, as_of).expect("cash pv").amount() - 3_940.0).abs() < 1e-8);
+
+    fwd.settlement = SettlementType::Physical;
+    let phys_res = fwd
+        .price_with_metrics(&market, as_of, &[MetricId::Delta], Default::default())
+        .expect("physical pv and delta");
+    assert!((phys_res.value.amount() - 4_310.0).abs() < 1e-8);
+    assert!((phys_res.metric(MetricId::Delta).expect("delta") - 990.0).abs() < 1e-8);
+
+    // Post-delivery valuation on 2025-04-16 with remaining payment factor 0.998.
+    let post_as_of = date!(2025 - 04 - 16);
+    let disc_post = DiscountCurve::builder("USD-OIS")
+        .base_date(post_as_of)
+        .knots([(0.0, 1.0), (1.0 / 365.0, 0.998), (1.0, 0.95)])
+        .day_count(finstack_quant_core::dates::DayCount::Act365F)
+        .interp(finstack_quant_core::math::interp::InterpStyle::Linear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .expect("disc_post");
+    let post_market = MarketContext::new().insert(disc_post).expect("insert");
+
+    // Cash fixing of 68 -> -1,996.
+    let mut cash_fixed = fwd.clone();
+    cash_fixed.settlement = SettlementType::Cash;
+    cash_fixed.quoted_forward = Some(68.0);
+    assert!(
+        (cash_fixed
+            .value(&post_market, post_as_of)
+            .expect("cash fixed")
+            .amount()
+            - (-1_996.0))
+            .abs()
+            < 1e-8
+    );
+
+    // Fulfilled physical delivery -> invoice-only PV -69,860 and delta 0.
+    fwd.delivery_fulfilled = true;
+    let inv_res = fwd
+        .price_with_metrics(
+            &post_market,
+            post_as_of,
+            &[MetricId::Delta],
+            Default::default(),
+        )
+        .expect("invoice only");
+    assert!((inv_res.value.amount() - (-69_860.0)).abs() < 1e-8);
+    assert_eq!(inv_res.metric(MetricId::Delta).expect("delta"), 0.0);
+}
+
+#[test]
+fn commodity_forward_cash_schedule_reconciles_pv_and_rejects_outstanding_physical() {
     use finstack_quant_cashflows::CashflowScheduleSource;
     use finstack_quant_cashflows::builder::CashflowRepresentation;
     let as_of = Date::from_calendar_date(2025, Month::January, 15).expect("date");
@@ -606,151 +711,67 @@ fn commodity_forward_cash_schedule_reconciles_pv_and_physical_invoice() {
     // WTI on the CME calendar: Tue 2025-04-15 + 2 business days.
     let payment_date = forward.payment_date().expect("payment date");
     assert_eq!(payment_date, date!(2025 - 04 - 17));
-    // Offline USD settlement and PV pairs before and on delivery, followed
-    // by physical invoice amounts. Act/365F linear WTI forward at 90 days,
-    // April 15 fixing 77 unless quoted, Hagan-West USD-OIS to April 17.
-    for (quoted, position, strike, projected, delivered, expected) in [
+    for (quoted, position, strike, projected, delivered) in [
         (
             None,
             Position::Long,
-            None,
-            [0.0, 0.0],
-            [0.0, 0.0],
-            -151972.60273972602,
-        ),
-        (
-            None,
-            Position::Long,
-            Some(70.98630136986301),
+            70.98630136986301,
             [10000.0, 9899.178055171678],
             [12027.397260273972, 12024.734826484122],
-            -141972.60273972602,
         ),
         (
             None,
             Position::Long,
-            Some(75.98630136986301),
+            75.98630136986301,
             [0.0, 0.0],
             [2027.3972602739718, 2026.9484673344527],
-            -151972.60273972602,
-        ),
-        (
-            None,
-            Position::Long,
-            Some(80.98630136986301),
-            [-10000.0, -9899.178055171678],
-            [-7972.602739726028, -7970.837891815217],
-            -161972.60273972602,
         ),
         (
             None,
             Position::Short,
-            None,
-            [0.0, 0.0],
-            [0.0, 0.0],
-            151972.60273972602,
-        ),
-        (
-            None,
-            Position::Short,
-            Some(70.98630136986301),
+            70.98630136986301,
             [-10000.0, -9899.178055171678],
             [-12027.397260273972, -12024.734826484122],
-            141972.60273972602,
-        ),
-        (
-            None,
-            Position::Short,
-            Some(75.98630136986301),
-            [0.0, 0.0],
-            [-2027.3972602739718, -2026.9484673344527],
-            151972.60273972602,
-        ),
-        (
-            None,
-            Position::Short,
-            Some(80.98630136986301),
-            [10000.0, 9899.178055171678],
-            [7972.602739726028, 7970.837891815217],
-            161972.60273972602,
         ),
         (
             Some(80.0),
             Position::Long,
-            None,
-            [0.0, 0.0],
-            [0.0, 0.0],
-            -160000.0,
-        ),
-        (
-            Some(80.0),
-            Position::Long,
-            Some(75.0),
+            75.0,
             [10000.0, 9899.178055171678],
             [10000.0, 9997.78635914967],
-            -150000.0,
-        ),
-        (
-            Some(80.0),
-            Position::Long,
-            Some(80.0),
-            [0.0, 0.0],
-            [0.0, 0.0],
-            -160000.0,
-        ),
-        (
-            Some(80.0),
-            Position::Long,
-            Some(85.0),
-            [-10000.0, -9899.178055171678],
-            [-10000.0, -9997.78635914967],
-            -170000.0,
         ),
         (
             Some(80.0),
             Position::Short,
-            None,
-            [0.0, 0.0],
-            [0.0, 0.0],
-            160000.0,
-        ),
-        (
-            Some(80.0),
-            Position::Short,
-            Some(75.0),
-            [-10000.0, -9899.178055171678],
-            [-10000.0, -9997.78635914967],
-            150000.0,
-        ),
-        (
-            Some(80.0),
-            Position::Short,
-            Some(80.0),
-            [0.0, 0.0],
-            [0.0, 0.0],
-            160000.0,
-        ),
-        (
-            Some(80.0),
-            Position::Short,
-            Some(85.0),
+            85.0,
             [10000.0, 9899.178055171678],
             [10000.0, 9997.78635914967],
-            170000.0,
         ),
     ] {
         forward.quoted_forward = quoted;
         forward.position = position;
         forward.contract_price = strike;
         forward.settlement = SettlementType::Cash;
-        for (valuation_date, [cash, pv]) in [(as_of, projected), (forward.maturity, delivered)] {
+        for (valuation_date, [cash, pv], expected_repr) in [
+            (
+                as_of,
+                projected,
+                if quoted.is_some() {
+                    CashflowRepresentation::Contractual
+                } else {
+                    CashflowRepresentation::Projected
+                },
+            ),
+            (
+                forward.maturity,
+                delivered,
+                CashflowRepresentation::Contractual,
+            ),
+        ] {
             let schedule = forward
                 .raw_cashflow_schedule(&market, valuation_date)
                 .expect("cash schedule");
-            assert_eq!(
-                schedule.get_meta().representation,
-                CashflowRepresentation::Projected
-            );
+            assert_eq!(schedule.get_meta().representation, expected_repr);
             let flows = forward
                 .get_settlements(&market, valuation_date, valuation_date, true)
                 .expect("flows");
@@ -782,22 +803,9 @@ fn commodity_forward_cash_schedule_reconciles_pv_and_physical_invoice() {
             0.0
         );
         forward.settlement = SettlementType::Physical;
-        let flows = forward
-            .get_settlements(&market, as_of, as_of, true)
-            .expect("physical flows");
-        assert!((flows[0].1.amount() - expected).abs() < 1e-8);
-        let representation = forward
-            .raw_cashflow_schedule(&market, as_of)
-            .expect("physical schedule")
-            .get_meta()
-            .representation;
-        assert_eq!(
-            representation,
-            if strike.is_some() {
-                CashflowRepresentation::Contractual
-            } else {
-                CashflowRepresentation::Projected
-            }
+        assert!(
+            forward.raw_cashflow_schedule(&market, as_of).is_err(),
+            "outstanding physical exchange must reject cash-only export"
         );
     }
 }
@@ -840,7 +848,7 @@ fn pv_discounts_to_the_payment_date_until_it_passes() {
     forward.spot_id = Some("WTI-SETTLE".into());
     forward.forward_curve_id = CurveId::new("WTI-FORWARD");
     forward.discount_curve_id = CurveId::new("USD-OIS");
-    forward.contract_price = Some(70.0);
+    forward.contract_price = 70.0;
     let payment_date = forward.payment_date().expect("payment date");
     // USD PV of 1000 units vs K=70 using the same April curve and calendar.
     let expected = 5_925.946_315_219_211;
@@ -862,7 +870,7 @@ fn to_builder_round_trip_preserves_builder_default_fields() {
     // Non-default values for `#[builder(default = ...)]` fields (`1.0`, `Cash`).
     original.multiplier = 42.0;
     original.settlement = SettlementType::Physical;
-    original.contract_price = Some(71.5);
+    original.contract_price = 71.5;
     original.quoted_forward = Some(74.25);
     original.attributes = Attributes::new()
         .with_tag("commodities-desk")
@@ -878,7 +886,7 @@ fn to_builder_round_trip_preserves_builder_default_fields() {
     );
     assert_eq!(rebuilt.multiplier, 42.0);
     assert_eq!(rebuilt.settlement, SettlementType::Physical);
-    assert_eq!(rebuilt.contract_price, Some(71.5));
+    assert_eq!(rebuilt.contract_price, 71.5);
     assert_eq!(rebuilt.quoted_forward, Some(74.25));
     assert!(rebuilt.attributes.has_tag("commodities-desk"));
 }
@@ -906,7 +914,7 @@ fn spot_fallback_enforces_currency_and_post_maturity_delta_is_zero() {
     let mut settled_fix_fwd = CommodityForward::example().expect("example");
     settled_fix_fwd.maturity = date!(2025 - 04 - 15);
     settled_fix_fwd.spot_id = Some("WTI-SETTLE".into());
-    settled_fix_fwd.contract_price = Some(70.0);
+    settled_fix_fwd.contract_price = 70.0;
     let payment_date = settled_fix_fwd.payment_date().expect("payment date");
     let after_maturity = settled_fix_fwd.maturity + time::Duration::days(1);
     assert!(after_maturity <= payment_date);
@@ -936,7 +944,7 @@ fn cash_commodity_forward_emits_derivative_settlement_without_principal_delta() 
     let mut forward = CommodityForward::example().expect("example");
     forward.maturity = date!(2025 - 04 - 15);
     forward.settlement = SettlementType::Cash;
-    forward.contract_price = Some(70.0);
+    forward.contract_price = 70.0;
     let sched = forward
         .raw_cashflow_schedule(&market, as_of)
         .expect("cash schedule");

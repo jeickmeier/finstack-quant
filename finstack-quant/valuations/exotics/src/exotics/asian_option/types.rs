@@ -2,12 +2,27 @@
 
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
+use finstack_quant_core::market_data::scalars::SeriesAuthority;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CurveId, InstrumentId, PriceId};
 use finstack_quant_models::monte_carlo::payoff::asian::AveragingMethod;
 use finstack_quant_models::types::OptionType;
 use finstack_quant_valuations_core::impl_instrument_base;
 use finstack_quant_valuations_core::instruments::pricing::observations::hold_observations;
+use finstack_quant_valuations_core::instruments::{PaymentDisposition, Position};
+
+/// Explicit Monte Carlo estimator election for GBM Asian option pricing.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum AsianMcEstimator {
+    /// Uncontrolled plain GBM Monte Carlo (valid for arithmetic or geometric averaging).
+    PlainGbm,
+    /// Arithmetic GBM Monte Carlo with an independently fitted geometric control variate
+    /// (requires arithmetic averaging and explicit `model_config.asian_control_pilot_groups`).
+    GeometricControlVariate,
+}
 
 /// Asian option instrument.
 ///
@@ -66,11 +81,27 @@ pub struct AsianOption {
     pub strike: f64,
     /// Option type (call or put)
     pub option_type: OptionType,
+    /// Holder position direction (`long` receives the payoff; `short` pays it).
+    pub position: Position,
     /// Averaging method (arithmetic or geometric)
     pub averaging_method: AveragingMethod,
-    /// Option expiry date
+    /// Option expiry (determination) date
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub expiry: Date,
+    /// Optional contractual cash payment date (must be on or after `expiry`; defaults to `expiry`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
+    pub payment_date: Option<Date>,
+    /// Settlement disposition for the terminal cash claim. Required on and after the payment date.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payment_status: Option<PaymentDisposition>,
+    /// Publication authority and adjustment basis for recorded `past_fixings`.
+    /// Required whenever past fixings are supplied or an observation date has elapsed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fixing_authority: Option<SeriesAuthority>,
+    /// Explicit estimator election required by `ModelKey::MonteCarloGBM` (plain GBM vs geometric control variate).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mc_estimator: Option<AsianMcEstimator>,
     /// Dates on which underlying is observed for averaging.
     ///
     /// **Note**: These dates should be pre-adjusted for business day conventions.
@@ -137,11 +168,33 @@ finstack_quant_valuations_core::validate_on_deserialize!(
 );
 
 impl AsianOption {
+    /// Effective contractual cash payment date (`payment_date` if set, else `expiry`).
+    #[must_use]
+    pub fn effective_payment_date(&self) -> Date {
+        self.payment_date.unwrap_or(self.expiry)
+    }
+
     fn validate_structure(&self) -> finstack_quant_core::Result<()> {
         if self.underlying_ticker.trim().is_empty() {
             return Err(finstack_quant_core::Error::Validation(
                 "AsianOption requires a non-empty underlying_ticker".to_string(),
             ));
+        }
+        if let Some(payment_date) = self.payment_date
+            && payment_date < self.expiry
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "AsianOption '{}' payment_date ({payment_date}) must be on or after expiry ({})",
+                self.id, self.expiry
+            )));
+        }
+        if let Some(authority) = &self.fixing_authority {
+            authority.validate()?;
+        } else if !self.past_fixings.is_empty() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "AsianOption '{}' supplies past_fixings without fixing_authority provenance",
+                self.id
+            )));
         }
         crate::exotics::asian_option::pricer::schedule::validate_asian_fixing_schedule(
             &crate::exotics::asian_option::pricer::schedule::AsianScheduleSpec {
@@ -176,8 +229,14 @@ impl AsianOption {
             .underlying_ticker("SPX".to_string())
             .strike(4500.0)
             .option_type(finstack_quant_models::types::OptionType::Call)
+            .position(Position::Long)
             .averaging_method(AveragingMethod::Arithmetic)
             .expiry(date!(2024 - 06 - 30))
+            .fixing_authority_opt(Some(SeriesAuthority {
+                source: "official".into(),
+                version: "final".into(),
+                basis: "close".into(),
+            }))
             .fixing_dates(fixing_dates)
             .quantity(100_000.0)
             .currency(Currency::USD)
@@ -188,6 +247,54 @@ impl AsianOption {
             .div_yield_id_opt(Some(PriceId::new("SPX-DIV")))
             .attributes(Attributes::new())
             .build()
+    }
+
+    /// Validate that past fixing history exactly covers every scheduled
+    /// observation on or before the effective publication cutoff, carries
+    /// valid authority provenance, and contains no future-dated observations.
+    ///
+    /// # Arguments
+    ///
+    /// * `known` - Effective information cutoff date (typically from
+    ///   `market.get_information_date(as_of)`); every scheduled fixing on or
+    ///   before `known` must have a recorded value in `past_fixings`, and no
+    ///   fixing after `known` may be supplied.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error when the instrument structure is invalid,
+    /// `fixing_authority` is missing for elapsed observations, a scheduled
+    /// fixing on or before `known` is missing, or a fixing after `known` is
+    /// present.
+    pub fn validate_past_fixings_at(&self, known: Date) -> finstack_quant_core::Result<()> {
+        self.validate_structure()?;
+        for (date, _) in &self.past_fixings {
+            if *date > known {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "AsianOption '{}' supplies future-dated past fixing for {date} beyond information cutoff {known}",
+                    self.id
+                )));
+            }
+        }
+        let mut has_elapsed = false;
+        for date in &self.fixing_dates {
+            if *date <= known {
+                has_elapsed = true;
+                if !self.past_fixings.iter().any(|(d, _)| d == date) {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "AsianOption '{}' is missing a past fixing for {} as of information cutoff {}",
+                        self.id, date, known
+                    )));
+                }
+            }
+        }
+        if has_elapsed && self.fixing_authority.is_none() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "AsianOption '{}' requires fixing_authority provenance for elapsed fixings through {known}",
+                self.id
+            )));
+        }
+        Ok(())
     }
 
     /// Validate that past fixing history exactly covers every scheduled
@@ -204,22 +311,13 @@ impl AsianOption {
     /// (see `validate_invariants`) or a scheduled fixing on or before `as_of`
     /// has no recorded value.
     pub fn validate_past_fixings(&self, as_of: Date) -> finstack_quant_core::Result<()> {
-        self.validate_structure()?;
-        for date in &self.fixing_dates {
-            if *date <= as_of && !self.past_fixings.iter().any(|(d, _)| d == date) {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "AsianOption '{}' is missing a past fixing for {} as of {}",
-                    self.id, date, as_of
-                )));
-            }
-        }
-        Ok(())
+        self.validate_past_fixings_at(as_of)
     }
 }
 
 impl finstack_quant_valuations_core::instruments::Instrument for AsianOption {
     fn includes_valuation_date_cashflows(&self) -> bool {
-        true
+        self.payment_status == Some(PaymentDisposition::Pending)
     }
     impl_instrument_base!(
         finstack_quant_valuations_core::pricer::InstrumentType::AsianOption,
@@ -243,6 +341,14 @@ impl finstack_quant_valuations_core::instruments::Instrument for AsianOption {
 
     fn expiry(&self) -> Option<Date> {
         Some(self.expiry)
+    }
+
+    fn last_payment_date(
+        &self,
+        _curves: &finstack_quant_core::market_data::context::MarketContext,
+        _as_of: Date,
+    ) -> finstack_quant_core::Result<Option<Date>> {
+        Ok(Some(self.effective_payment_date()))
     }
 
     fn market_dependencies(
@@ -340,12 +446,35 @@ impl finstack_quant_valuations_core::instruments::Instrument for AsianOption {
                 "AsianOption",
             )
         })?;
-        Ok(changed.then(|| {
-            Box::new(Self {
-                past_fixings,
-                ..self.clone()
-            }) as Box<dyn finstack_quant_valuations_core::instruments::Instrument>
-        }))
+        let due = self.effective_payment_date();
+        let next_payment_status =
+            if rolled_date > due || (rolled_date == due && self.payment_status.is_none()) {
+                Some(PaymentDisposition::Discharged)
+            } else {
+                self.payment_status
+            };
+        let status_changed = next_payment_status != self.payment_status;
+        if !changed && !status_changed {
+            return Ok(None);
+        }
+        let fixing_authority = if changed && self.fixing_authority.is_none() {
+            Some(SeriesAuthority {
+                source: "theta_held_spot".into(),
+                version: "hypothetical".into(),
+                basis: "spot".into(),
+            })
+        } else {
+            self.fixing_authority.clone()
+        };
+        Ok(Some(Box::new(Self {
+            past_fixings,
+            payment_status: next_payment_status,
+            fixing_authority,
+            ..self.clone()
+        })
+            as Box<
+                dyn finstack_quant_valuations_core::instruments::Instrument,
+            >))
     }
 
     fn has_settlement_record(&self) -> bool {
@@ -354,31 +483,84 @@ impl finstack_quant_valuations_core::instruments::Instrument for AsianOption {
             .all(|date| self.past_fixings.iter().any(|(fixed, _)| fixed == date))
     }
 
+    fn period_cash_override(
+        &self,
+        curves: &finstack_quant_core::market_data::context::MarketContext,
+        start: Date,
+        end: Date,
+        currency: Currency,
+    ) -> finstack_quant_core::Result<Option<finstack_quant_valuations_core::metrics::PeriodCash>>
+    {
+        use finstack_quant_valuations_core::metrics::PeriodCash;
+
+        let due = self.effective_payment_date();
+        let include_start = self.includes_cashflows_on(start)?;
+        let include_end = !self.includes_cashflows_on(end)?;
+        let in_window = (due > start || (include_start && due == start))
+            && (due < end || (include_end && due == end));
+        if !in_window {
+            return Ok(Some(PeriodCash::zero(currency)));
+        }
+        let known = curves
+            .get_fixings_known_through()
+            .is_some_and(|known| known >= due);
+        let mut settled = if due == start {
+            self.clone()
+        } else if !known {
+            match self.theta_observed_state(curves, start, due, self.default_model())? {
+                Some(boxed) => boxed
+                    .as_any()
+                    .downcast_ref::<Self>()
+                    .cloned()
+                    .unwrap_or_else(|| self.clone()),
+                None => self.clone(),
+            }
+        } else if self.has_settlement_record() {
+            self.clone()
+        } else {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "'{}' settled on {due}, inside the period-cash window {start} to {end}, but it \
+                 records no settlement observation; supply the observed settlement, or end one \
+                 window and start the next on {due}",
+                self.id()
+            )));
+        };
+        if self.payment_status == Some(PaymentDisposition::Discharged) {
+            return Ok(Some(PeriodCash::zero(currency)));
+        }
+        settled.payment_status = Some(PaymentDisposition::Pending);
+        let due_market = curves.condition_from(start, due)?;
+        let paid = settled.value(&due_market, due)?;
+        PeriodCash::paid_on(paid, false, curves, due, currency).map(Some)
+    }
+
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 
 impl finstack_quant_cashflows::CashflowScheduleSource for AsianOption {
     fn raw_cashflow_schedule(
         &self,
-        _market: &finstack_quant_core::market_data::context::MarketContext,
+        market: &finstack_quant_core::market_data::context::MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
         use finstack_quant_cashflows::builder::{
             CashFlowMeta, CashFlowSchedule, CashflowRepresentation,
         };
-        use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
+        use finstack_quant_core::cashflow::{CFKind, CashFlowParams, SettlementSource};
         use finstack_quant_models::closed_form::{AsianPriceParams, asian_option_price};
 
         self.validate_structure()?;
-        if as_of > self.expiry {
+        let due = self.effective_payment_date();
+        if !PaymentDisposition::payable(self.payment_status, due, as_of)? {
             return CashFlowSchedule::from_flows(
                 Vec::new(),
                 None,
                 CashFlowMeta::new(CashflowRepresentation::NoResidual),
             );
         }
-        self.validate_past_fixings(as_of)?;
-        if self.fixing_dates.iter().any(|&date| date > as_of) {
+        let known = market.get_information_date(as_of);
+        self.validate_past_fixings_at(known)?;
+        if self.fixing_dates.iter().any(|&date| date > known) {
             return Err(finstack_quant_core::Error::Validation(
                 "AsianOption complete contractual cashflow schedule is unavailable while future fixings remain"
                     .into(),
@@ -391,11 +573,11 @@ impl finstack_quant_cashflows::CashflowScheduleSource for AsianOption {
             volatility: 0.0,
             payment_time: 0.0,
             payment_df: 1.0,
-            observed_fixings: super::pricer::schedule::observed_fixings(&self.past_fixings, as_of),
+            observed_fixings: super::pricer::schedule::observed_fixings(&self.past_fixings, known),
             projected_fixings: Vec::new(),
         })?;
         let cash = finstack_quant_core::money::Money::from_model_value(
-            unit * self.quantity,
+            unit * self.quantity * self.position.sign(),
             self.currency,
         )?;
         if cash.amount() == 0.0 {
@@ -405,18 +587,20 @@ impl finstack_quant_cashflows::CashflowScheduleSource for AsianOption {
                 CashFlowMeta::new(CashflowRepresentation::NoResidual),
             );
         }
+        let authority = self.fixing_authority.clone().ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "AsianOption '{}' requires fixing_authority provenance to export settlement",
+                self.id
+            ))
+        })?;
+        let mut row = CashFlowParams::new(due, None, cash, CFKind::DerivativeSettlement, 0.0, None);
+        row.settlement_source = Some(Box::new(SettlementSource {
+            id: self.id.as_str().to_owned(),
+            authority,
+            cutoff: known,
+        }));
         CashFlowSchedule::from_flows(
-            vec![
-                CashFlowParams::new(
-                    self.expiry,
-                    None,
-                    cash,
-                    CFKind::DerivativeSettlement,
-                    0.0,
-                    None,
-                )
-                .build()?,
-            ],
+            vec![row.build()?],
             None,
             CashFlowMeta::new(CashflowRepresentation::Contractual),
         )

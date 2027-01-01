@@ -20,12 +20,12 @@
 //!
 //! **Asset-or-nothing call:**
 //! ```text
-//! PV = S × e^{-r_f T} × N(d₁) × notional
+//! PV = X_V × D_B(V, T) × N(d₁) × payout_amount
 //! ```
 //!
 //! **Asset-or-nothing put:**
 //! ```text
-//! PV = S × e^{-r_f T} × N(-d₁) × notional
+//! PV = X_V × D_B(V, T) × N(-d₁) × payout_amount
 //! ```
 //!
 //! # Key Properties
@@ -40,8 +40,8 @@
 //! - In-the-money asset digitals retain spot delta; cash digitals retain
 //!   discount-rate sensitivity
 //! - Requests fail when the deterministic forward equals the strike
-//! - Cash digital theta is an analytic daily derivative; asset digital theta
-//!   uses a one-day finite difference, including exercise-state changes
+//! - Both cash and asset digital theta are exact local analytic derivatives on
+//!   the configured theta day basis (including at zero volatility away from strike)
 //!
 //! # References
 //!

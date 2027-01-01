@@ -1,12 +1,15 @@
 //! Analytical Reiner-Rubinstein pricer for continuously monitored FX barrier options.
 
-use super::{BarrierState, barrier_pricing_context, barrier_state, validate_monitoring_state};
+use super::{
+    BarrierState, FxBarrierLiveInputs, barrier_pricing_context, barrier_state,
+    validate_monitoring_state,
+};
 use crate::fx_barrier_option::types::FxBarrierOption;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::types::BarrierType;
+use finstack_quant_core::types::{BarrierType, PayoutTiming};
 use finstack_quant_models::closed_form::{BarrierCash, BarrierParams, barrier_cash, barrier_price};
-use finstack_quant_valuations_core::instruments::{Instrument, Monitoring};
+use finstack_quant_valuations_core::instruments::{Instrument, Monitoring, SettlementType};
 use finstack_quant_valuations_core::pricer::{
     InstrumentType, ModelKey, Pricer, PricerKey, PricingError, expect_inst,
 };
@@ -15,37 +18,53 @@ use finstack_quant_valuations_core::results::ValuationResult;
 /// FX Barrier option analytical pricer (continuous monitoring).
 pub(crate) struct FxBarrierOptionAnalyticalPricer;
 
-/// Scale the option once by base notional. The rebate is already quote cash.
+/// Scale the option once by base notional and apply delivery lag and holder position sign.
 fn bs_barrier_value_raw(
     fx_barrier: &FxBarrierOption,
-    fx_spot: f64,
-    r_dom: f64,
-    r_for: f64,
-    sigma: f64,
-    t: f64,
+    live: FxBarrierLiveInputs,
     analytical_barrier_type: BarrierType,
 ) -> finstack_quant_core::Result<f64> {
-    let params = BarrierParams::new(fx_spot, fx_barrier.barrier, t, r_dom, r_for, sigma)?;
+    let inputs = live.option;
+    let params = BarrierParams::new(
+        inputs.spot,
+        fx_barrier.barrier,
+        inputs.t,
+        inputs.r_domestic,
+        inputs.r_foreign,
+        inputs.sigma,
+    )?;
+    let (eff_strike, opt_scale) = match fx_barrier.settlement_type {
+        SettlementType::Cash => (fx_barrier.strike, live.d_q_lag),
+        SettlementType::Physical => (
+            fx_barrier.strike * live.d_q_lag / live.d_b_lag,
+            live.d_b_lag,
+        ),
+    };
     let price = barrier_price(
         &params,
-        fx_barrier.strike,
+        eff_strike,
         analytical_barrier_type,
         fx_barrier.option_type,
     )?;
 
     let rebate_val = if let Some((rebate, timing)) = fx_barrier.rebate.zip(fx_barrier.rebate_timing)
     {
-        barrier_cash(
+        let raw_rebate = barrier_cash(
             &params,
             analytical_barrier_type.direction(),
             BarrierCash::from_rebate(analytical_barrier_type, timing)?,
             rebate.amount(),
-        )?
+        )?;
+        match timing {
+            PayoutTiming::AtHit => raw_rebate,
+            PayoutTiming::AtExpiry => raw_rebate * live.d_q_lag,
+        }
     } else {
         0.0
     };
 
-    Ok(price.mul_add(fx_barrier.notional.amount(), rebate_val))
+    Ok(fx_barrier.position.sign()
+        * (price * opt_scale).mul_add(fx_barrier.notional.amount(), rebate_val))
 }
 
 impl FxBarrierOptionAnalyticalPricer {
@@ -80,15 +99,9 @@ impl FxBarrierOptionAnalyticalPricer {
         barrier_state(fx_barrier, market, as_of)
             .and_then(|state| match state {
                 BarrierState::Fixed(amount) => Ok(amount.amount()),
-                BarrierState::Live(inputs) => bs_barrier_value_raw(
-                    fx_barrier,
-                    inputs.spot,
-                    inputs.r_domestic,
-                    inputs.r_foreign,
-                    inputs.sigma,
-                    inputs.t,
-                    fx_barrier.barrier_type,
-                ),
+                BarrierState::Live(live) => {
+                    bs_barrier_value_raw(fx_barrier, live, fx_barrier.barrier_type)
+                }
             })
             .map_err(|error| PricingError::from_core(error, context))
     }

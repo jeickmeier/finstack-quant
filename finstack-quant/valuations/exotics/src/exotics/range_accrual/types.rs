@@ -1,12 +1,13 @@
 //! Range accrual instrument definition.
 
 use finstack_quant_core::dates::Date;
+use finstack_quant_core::market_data::scalars::SeriesAuthority;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CurveId, IndexId, InstrumentId, PriceId};
 use finstack_quant_core::validation;
 use finstack_quant_valuations_core::impl_instrument_base;
-use finstack_quant_valuations_core::instruments::QuantoSpec;
+use finstack_quant_valuations_core::instruments::{Position, QuantoSpec};
 
 /// Specifies how the range bounds are interpreted.
 #[derive(
@@ -76,9 +77,20 @@ pub enum BoundsType {
 pub struct RangeAccrual {
     /// Unique instrument identifier
     pub id: InstrumentId,
+    /// Holder position direction (`long` receives the conditional coupon; `short` pays it).
+    pub position: Position,
     /// Contract terms of the range accrual, serialized flat at this level.
     #[serde(flatten)]
     pub terms: RangeAccrualTerms,
+    /// Explicit relative outer call-spread bandwidth `0 < b < 1` for static replication
+    /// (`K_0 = L(1 - b)`, `K_3 = U(1 + b)`). Required by `ModelKey::StaticReplication`
+    /// when live stochastic observations remain.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub static_replication_bandwidth: Option<f64>,
+    /// Publication authority and adjustment basis for certified historical observation tallies.
+    /// Required whenever historical observations have elapsed or `past_observations_in_range` is set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observation_authority: Option<SeriesAuthority>,
     /// Evidence for the single coupon. Required on and after its due date.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub payment_status: Option<finstack_quant_valuations_core::instruments::PaymentDisposition>,
@@ -231,6 +243,13 @@ impl RangeAccrual {
         ];
         RangeAccrual::builder()
             .id(InstrumentId::new("RANGE-SPX-1Y"))
+            .position(Position::Long)
+            .static_replication_bandwidth_opt(Some(0.01))
+            .observation_authority_opt(Some(SeriesAuthority {
+                source: "official".into(),
+                version: "final".into(),
+                basis: "close".into(),
+            }))
             .terms(
                 RangeAccrualTerms::builder()
                     .underlying_ticker("SPX".to_string())
@@ -268,6 +287,12 @@ impl RangeAccrual {
         ];
         RangeAccrual::builder()
             .id(InstrumentId::new("RANGE-SOFR-3M"))
+            .position(Position::Long)
+            .observation_authority_opt(Some(SeriesAuthority {
+                source: "official".into(),
+                version: "final".into(),
+                basis: "close".into(),
+            }))
             .terms(
                 RangeAccrualTerms::builder()
                     .underlying_ticker("SOFR".to_string())
@@ -295,13 +320,61 @@ impl RangeAccrual {
     /// Validate the range accrual parameters.
     ///
     /// Checks positive lower bound for lognormal equity/FX contracts (when
-    /// `index_id` is absent) in addition to [`RangeAccrualTerms::validate`].
+    /// `index_id` is absent), optional outer call-spread bandwidth `0 < b < 1`,
+    /// observation authority provenance, and [`RangeAccrualTerms::validate`].
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
         self.terms.validate()?;
         if self.terms.index_id.is_none() && self.terms.lower_bound <= 0.0 {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "RangeAccrual '{}' lognormal contract requires lower_bound > 0.0, got {}",
                 self.id, self.terms.lower_bound
+            )));
+        }
+        if let Some(bandwidth) = self.static_replication_bandwidth
+            && (!bandwidth.is_finite() || !(bandwidth > 0.0 && bandwidth < 1.0))
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "RangeAccrual '{}' static_replication_bandwidth must be finite and in (0, 1), got {bandwidth}",
+                self.id
+            )));
+        }
+        if let Some(authority) = &self.observation_authority {
+            authority.validate()?;
+        } else if self.terms.past_observations_in_range.is_some()
+            || self.terms.total_past_observations.is_some()
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "RangeAccrual '{}' supplies certified historical observation tallies without observation_authority provenance",
+                self.id
+            )));
+        }
+        Ok(())
+    }
+
+    /// Check that historical observation counts and publication-cut authority
+    /// cover every observation dated on or before the effective information date.
+    ///
+    /// # Arguments
+    ///
+    /// * `known` - Effective publication cutoff date (typically from
+    ///   `market.get_information_date(as_of)`).
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error when historical counts do not match the
+    /// elapsed observations through `known`, or when `observation_authority`
+    /// is missing for elapsed observations.
+    pub(crate) fn validate_historical_observations_at(
+        &self,
+        known: Date,
+    ) -> finstack_quant_core::Result<()> {
+        self.terms
+            .validate_historical_observations("RangeAccrual", &self.id, known)?;
+        let has_elapsed = self.terms.observation_dates.iter().any(|&d| d <= known);
+        if has_elapsed && self.observation_authority.is_none() {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "RangeAccrual '{}' requires observation_authority provenance for elapsed observations through {known}",
+                self.id
             )));
         }
         Ok(())
@@ -770,6 +843,13 @@ impl finstack_quant_valuations_core::instruments::Instrument for RangeAccrual {
         let mut observed = self.clone();
         if let Some(terms) = terms {
             observed.terms = terms;
+            if observed.observation_authority.is_none() {
+                observed.observation_authority = Some(SeriesAuthority {
+                    source: "theta_held_spot".into(),
+                    version: "hypothetical".into(),
+                    basis: "spot".into(),
+                });
+            }
         }
         if paid {
             observed.payment_status =
@@ -786,15 +866,18 @@ impl finstack_quant_valuations_core::instruments::Instrument for RangeAccrual {
         base_currency: finstack_quant_core::currency::Currency,
     ) -> finstack_quant_core::Result<Option<finstack_quant_valuations_core::metrics::PeriodCash>>
     {
-        self.terms
-            .paid_coupon(
-                "RangeAccrual",
-                &self.id,
-                market,
-                (start_date, end_date),
-                base_currency,
-            )
-            .map(Some)
+        let mut period_cash = self.terms.paid_coupon(
+            "RangeAccrual",
+            &self.id,
+            market,
+            (start_date, end_date),
+            base_currency,
+        )?;
+        if self.position == Position::Short {
+            period_cash.total = period_cash.total.checked_mul_f64(-1.0)?;
+            period_cash.income = period_cash.income.checked_mul_f64(-1.0)?;
+        }
+        Ok(Some(period_cash))
     }
 
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
@@ -809,7 +892,8 @@ impl finstack_quant_cashflows::CashflowScheduleSource for RangeAccrual {
         use finstack_quant_cashflows::builder::{
             CashFlowMeta, CashFlowSchedule, CashflowRepresentation,
         };
-        use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
+        use finstack_quant_core::cashflow::{CFKind, CashFlowAccrual, CashFlowParams};
+        use finstack_quant_core::dates::DayCountContextState;
         use finstack_quant_valuations_core::instruments::{Instrument, PaymentDisposition};
 
         self.validate()?;
@@ -821,11 +905,13 @@ impl finstack_quant_cashflows::CashflowScheduleSource for RangeAccrual {
                 CashFlowMeta::new(CashflowRepresentation::NoResidual),
             );
         }
+        let known = market.get_information_date(as_of);
+        self.validate_historical_observations_at(known)?;
         if self
             .terms
             .observation_dates
             .iter()
-            .any(|&date| date > as_of)
+            .any(|&date| date > known)
         {
             return Err(finstack_quant_core::Error::Validation(
                 "RangeAccrual complete contractual cashflow schedule is unavailable while future observations remain"
@@ -840,20 +926,38 @@ impl finstack_quant_cashflows::CashflowScheduleSource for RangeAccrual {
                 CashFlowMeta::new(CashflowRepresentation::NoResidual),
             );
         }
+        let signed_coupon = if self.position == Position::Short {
+            coupon.checked_mul_f64(-1.0)?
+        } else {
+            coupon
+        };
         let rate = self.terms.coupon_rate
             * self.terms.past_observations_in_range.unwrap_or(0) as f64
             / self.terms.observation_dates.len() as f64;
         let accrual_fraction = self.terms.accrual_year_fraction()?;
+        let accrual_end = *self.terms.observation_dates.last().ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "RangeAccrual requires at least one observation date".into(),
+            )
+        })?;
+        let accrual = CashFlowAccrual::new(
+            self.terms.start_date,
+            accrual_end,
+            self.terms.day_count,
+            None,
+            DayCountContextState::new(None, None, None, None, Some(true))?,
+        )?;
         CashFlowSchedule::from_flows(
             vec![
                 CashFlowParams::new(
                     final_date,
                     None,
-                    coupon,
+                    signed_coupon,
                     CFKind::Floating,
                     accrual_fraction,
                     Some(rate),
                 )
+                .with_accrual(accrual)
                 .build()?,
             ],
             None,

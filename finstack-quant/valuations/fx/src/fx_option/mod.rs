@@ -124,5 +124,5 @@ mod types;
 
 pub use types::{
     FxDeltaConvention, FxOption, FxOptionBuilder, FxOptionDelivery, FxOptionParams,
-    FxOptionPosition,
+    FxOptionPosition, FxOptionPremium,
 };

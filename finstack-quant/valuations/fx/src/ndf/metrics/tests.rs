@@ -120,7 +120,7 @@ fn ndf_fx01_base_per_settlement() {
     assert_eq!(fx01_of(&recorded, &base_market, as_of), fx01);
     let mut reciprocal = ndf.clone();
     reciprocal.quote_convention = NdfQuoteConvention::SettlementPerBase;
-    reciprocal.contract_rate = Some(0.136_986_301_369_863);
+    reciprocal.contract_rate = 0.136_986_301_369_863;
     assert!((fx01_of(&reciprocal, &base_market, as_of) - fx01).abs() < 1e-8);
     assert!(
         (reciprocal
@@ -179,4 +179,44 @@ fn ndf_fx01_post_fixing_is_zero() {
     assert!((pv.amount() - 3_762.844_434_294_755).abs() < 1e-8);
     let fx01 = fx01_of(&ndf, &market, as_of);
     assert_eq!(fx01, 0.0, "post-fixing NDF must have zero Fx01, got {fx01}");
+}
+
+#[test]
+fn ndf_fx01_honors_information_date_for_quoted_override() {
+    let as_of_before = Date::from_calendar_date(2024, Month::April, 12).expect("date");
+    let fixing = Date::from_calendar_date(2024, Month::April, 13).expect("date");
+    let maturity = Date::from_calendar_date(2024, Month::April, 15).expect("date");
+
+    let ndf = Ndf::builder()
+        .id(InstrumentId::new("USDCNY-INFO-CUT"))
+        .base_currency(Currency::CNY)
+        .settlement_currency(Currency::USD)
+        .fixing_date(fixing)
+        .maturity(maturity)
+        .notional(Money::from((700_000_i64, Currency::CNY)))
+        .contract_rate(7.25)
+        .quoted_forward_opt(Some(7.0))
+        .observed_fixing_opt(Some(7.10))
+        .domestic_discount_curve_id(CurveId::new("USD-OIS"))
+        .quote_convention(NdfQuoteConvention::BasePerSettlement)
+        .build()
+        .expect("ndf");
+
+    // Before fixing date with default information cut (known = as_of_before < fixing),
+    // observed_fixing is not yet known so quoted_forward MUST be bumped by FX01.
+    let market_pending = curves(as_of_before);
+    let fx01_pending = fx01_of(&ndf, &market_pending, as_of_before);
+    assert!(
+        fx01_pending > 900.0,
+        "pending fixing must bump quoted_forward, got {fx01_pending}"
+    );
+
+    // Before fixing date with fixings_known_through == fixing (known >= fixing),
+    // observed_fixing IS already known under the information cut, so FX01 MUST be 0.
+    let market_known = curves(as_of_before).with_fixings_known_through(fixing);
+    let fx01_known = fx01_of(&ndf, &market_known, as_of_before);
+    assert_eq!(
+        fx01_known, 0.0,
+        "known fixing under active info cut must yield zero FX01, got {fx01_known}"
+    );
 }

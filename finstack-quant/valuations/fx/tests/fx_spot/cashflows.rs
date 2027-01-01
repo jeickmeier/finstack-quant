@@ -1,18 +1,19 @@
-//! FX Spot cashflow generation and settlement tests.
+//! FX Spot cashflow generation and settlement tests (two-leg booked exchanges).
 
 use super::common::*;
 use finstack_quant_cashflows::CashflowProvider;
+use finstack_quant_cashflows::builder::CashflowRepresentation;
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_core::{currency::Currency, market_data::context::MarketContext, money::Money};
-use finstack_quant_valuations_core::instruments::Instrument;
-use finstack_quant_valuations_fx::fx_spot::FxSpot;
+use finstack_quant_valuations_core::instruments::{Instrument, PaymentDisposition, Position};
+use finstack_quant_valuations_fx::fx_spot::{FxSpot, FxSpotTradeDateParams};
 
 #[test]
-fn test_full_schedule_marks_settlement_as_notional() {
+fn test_full_schedule_emits_two_notional_exchange_legs() {
     let settlement = d(2025, 1, 17);
     let fx = FxSpot {
-        settlement_date: Some(settlement),
+        settlement_date: settlement,
         ..eurusd_with_notional(1_000_000.0, 1.20)
     };
     let market = MarketContext::new();
@@ -21,436 +22,115 @@ fn test_full_schedule_marks_settlement_as_notional() {
         .cashflow_schedule(&market, test_date())
         .expect("full schedule should build");
 
-    assert_eq!(schedule.get_flows().len(), 1);
-    assert_eq!(schedule.get_flows()[0].get_kind(), CFKind::Notional);
-}
-
-#[test]
-fn test_settlement_lag_default() {
-    // Default lag is T+2 business days
-    let fx = eurusd_with_notional(1_000_000.0, 1.20);
-    let market = MarketContext::new();
-    let as_of = d(2025, 1, 15); // Wednesday
-
-    let cashflows = fx.get_settlements(&market, as_of, as_of, true).unwrap();
-
-    assert_eq!(cashflows.len(), 1);
-    // T+2 business days from Wed Jan 15 = Fri Jan 17
-    assert_eq!(cashflows[0].0, d(2025, 1, 17));
+    assert_eq!(
+        schedule.get_meta().representation,
+        CashflowRepresentation::Contractual
+    );
+    let flows = schedule.get_flows();
+    assert_eq!(flows.len(), 2);
+    assert_eq!(flows[0].get_kind(), CFKind::Notional);
+    assert_eq!(flows[0].get_amount().currency(), Currency::EUR);
+    approx_eq(
+        flows[0].get_amount().amount(),
+        1_000_000.0,
+        EPSILON,
+        "base leg",
+    );
+    assert_eq!(
+        flows[0].get_principal_delta(),
+        Some(flows[0].get_amount().checked_neg())
+    );
+    assert_eq!(flows[1].get_kind(), CFKind::Notional);
+    assert_eq!(flows[1].get_amount().currency(), Currency::USD);
+    approx_eq(
+        flows[1].get_amount().amount(),
+        -1_100_000.0,
+        EPSILON,
+        "quote leg",
+    );
+    assert_eq!(
+        flows[1].get_principal_delta(),
+        Some(flows[1].get_amount().checked_neg())
+    );
 }
 
 #[test]
 fn test_settlement_already_settled() {
     let settlement = d(2025, 1, 10);
     let fx = FxSpot {
-        settlement_date: Some(settlement),
+        settlement_date: settlement,
         ..eurusd_with_notional(1_000_000.0, 1.20)
     };
     let market = MarketContext::new();
     let as_of = d(2025, 1, 15);
 
     let cashflows = fx.get_settlements(&market, as_of, as_of, true).unwrap();
-
-    // Already settled - no cashflows
     assert_eq!(cashflows.len(), 0);
 }
 
 #[test]
-fn test_settlement_on_valuation_date() {
+fn test_same_day_clean_close_vs_explicit_entitled_cut() {
+    // Independent numerical check #2 from fx-delivery-cip.md:
+    // Same-day base EUR 10,000 bought at 1.17 with cash FX 1.22 gives USD 500
+    // when explicitly entitled (`Pending`). Ordinary clean-close (`None`) is zero.
     let settlement = d(2025, 1, 15);
-    let fx = FxSpot {
-        settlement_date: Some(settlement),
-        ..eurusd_with_notional(1_000_000.0, 1.20)
-    };
-    let market = MarketContext::new();
+    let mut fx = FxSpot::builder()
+        .id(InstrumentId::new("EURUSD-SAMEDAY"))
+        .base_currency(Currency::EUR)
+        .quote_currency(Currency::USD)
+        .settlement_date(settlement)
+        .notional(Money::from((10_000_i64, Currency::EUR)))
+        .position(Position::Long)
+        .contract_rate(1.17)
+        .quoted_spot_opt(Some(1.22))
+        .build()
+        .expect("valid fx spot");
 
+    let market = MarketContext::new();
+    // Clean close excludes same-day cash.
+    assert!(!fx.includes_valuation_date_cashflows());
+    assert_eq!(fx.value(&market, settlement).unwrap().amount(), 0.0);
+    assert!(
+        fx.get_settlements(&market, settlement, settlement, true)
+            .unwrap()
+            .is_empty()
+    );
+
+    // Explicit entitled cut includes same-day cash at factor 1.
+    fx.payment_status = Some(PaymentDisposition::Pending);
+    assert!(fx.includes_valuation_date_cashflows());
+    let pv = fx.value(&market, settlement).unwrap();
+    assert_eq!(pv.currency(), Currency::USD);
+    approx_eq(
+        pv.amount(),
+        500.0,
+        1e-10,
+        "ADR check #2 same-day entitled PV",
+    );
     let cashflows = fx
         .get_settlements(&market, settlement, settlement, true)
         .unwrap();
-
-    // End-of-day policy: settlement remains live on the event date.
-    assert_eq!(cashflows.len(), 1);
-    assert_eq!(cashflows[0].0, settlement);
+    assert_eq!(cashflows.len(), 2);
 }
 
 #[test]
-fn test_settlement_from_fx_matrix() {
-    let fx = FxSpot {
-        notional: Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"),
-        settlement_date: Some(d(2025, 1, 17)),
-        ..sample_eurusd()
-    };
-    let market = market_with_fx_matrix();
+fn test_from_trade_date_rolls_over_weekend_once() {
+    let fx = FxSpot::from_trade_date(FxSpotTradeDateParams {
+        id: InstrumentId::new("EURUSD-WKND"),
+        base_currency: Currency::EUR,
+        quote_currency: Currency::USD,
+        trade_date: d(2025, 1, 17), // Friday
+        notional: Money::from((1_000_000_i64, Currency::EUR)),
+        position: Position::Long,
+        contract_rate: 1.20,
+        settlement_days: 2,
+        base_calendar_id: "weekends_only".into(),
+        quote_calendar_id: "weekends_only".into(),
+        domestic_discount_curve_id: None,
+        foreign_discount_curve_id: None,
+    })
+    .expect("from_trade_date");
 
-    let cashflows = fx
-        .get_settlements(&market, test_date(), test_date(), true)
-        .unwrap();
-
-    assert_eq!(cashflows.len(), 1);
-    assert_eq!(cashflows[0].1.currency(), Currency::USD);
-    approx_eq(
-        cashflows[0].1.amount(),
-        1_200_000.0,
-        LARGE_EPSILON,
-        "FX matrix cashflow",
-    );
-}
-
-#[test]
-fn test_settlement_explicit_rate_overrides_matrix() {
-    let fx = FxSpot {
-        settlement_date: Some(d(2025, 1, 17)),
-        ..eurusd_with_notional(1_000_000.0, 1.25)
-    };
-    let market = market_with_fx_matrix(); // Has EUR/USD = 1.20
-
-    let cashflows = fx
-        .get_settlements(&market, test_date(), test_date(), true)
-        .unwrap();
-
-    assert_eq!(cashflows.len(), 1);
-    // Should use explicit rate 1.25, not matrix rate 1.20
-    approx_eq(
-        cashflows[0].1.amount(),
-        1_250_000.0,
-        EPSILON,
-        "Explicit rate overrides",
-    );
-}
-
-#[test]
-fn test_settlement_lag_custom() {
-    let fx = FxSpot::builder()
-        .id(InstrumentId::new("EURUSD"))
-        .base_currency(Currency::EUR)
-        .quote_currency(Currency::USD)
-        .notional(Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"))
-        .quoted_spot(1.20)
-        .settlement_date(d(2025, 1, 16))
-        .build()
-        .expect("valid FX spot"); // T+1
-
-    let market = MarketContext::new();
-    let as_of = d(2025, 1, 15); // Wednesday
-
-    let cashflows = fx.get_settlements(&market, as_of, as_of, true).unwrap();
-
-    assert_eq!(cashflows.len(), 1);
-    assert_eq!(cashflows[0].0, d(2025, 1, 16));
-}
-
-#[test]
-fn test_settlement_lag_over_weekend() {
-    let fx = eurusd_with_notional(1_000_000.0, 1.20);
-    let market = MarketContext::new();
-    let as_of = d(2025, 1, 17); // Friday
-
-    let cashflows = fx.get_settlements(&market, as_of, as_of, true).unwrap();
-
-    assert_eq!(cashflows.len(), 1);
-    // T+2 business days from Fri Jan 17 = Tue Jan 21 (skips weekend)
-    assert_eq!(cashflows[0].0, d(2025, 1, 21));
-}
-
-#[test]
-fn test_settlement_zero_notional() {
-    let fx = FxSpot {
-        notional: Money::new(0.0, Currency::EUR).expect("valid money fixture"),
-        quoted_spot: Some(1.20),
-        settlement_date: Some(d(2025, 1, 17)),
-        ..sample_eurusd()
-    };
-    let market = MarketContext::new();
-
-    let cashflows = fx
-        .get_settlements(&market, test_date(), test_date(), true)
-        .unwrap();
-
-    assert_eq!(cashflows.len(), 1);
-    approx_eq(
-        cashflows[0].1.amount(),
-        0.0,
-        EPSILON,
-        "Zero notional cashflow",
-    );
-}
-
-#[test]
-fn test_multiple_instruments_independent_settlement() {
-    let fx1 = FxSpot {
-        settlement_date: Some(d(2025, 1, 17)),
-        ..eurusd_with_notional(1_000_000.0, 1.20)
-    };
-    let fx2 = FxSpot {
-        settlement_date: Some(d(2025, 1, 20)),
-        ..eurusd_with_notional(2_000_000.0, 1.22)
-    };
-
-    let market = MarketContext::new();
-    let as_of = test_date();
-
-    let cf1 = fx1.get_settlements(&market, as_of, as_of, true).unwrap();
-    let cf2 = fx2.get_settlements(&market, as_of, as_of, true).unwrap();
-
-    assert_eq!(cf1.len(), 1);
-    assert_eq!(cf2.len(), 1);
-    assert_eq!(cf1[0].0, d(2025, 1, 17));
-    assert_eq!(cf2[0].0, d(2025, 1, 20));
-    assert_eq!(cf1[0].1.currency(), Currency::USD);
-    approx_eq(cf1[0].1.amount(), 1_200_000.0, EPSILON, "FX1 amount");
-    approx_eq(cf2[0].1.amount(), 2_440_000.0, EPSILON, "FX2 amount");
-}
-
-#[test]
-fn test_settlement_without_rate_or_matrix_fails() {
-    let fx = FxSpot {
-        notional: Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"),
-        settlement_date: Some(d(2025, 1, 17)),
-        ..sample_eurusd()
-    };
-    let market = MarketContext::new(); // No FX matrix
-
-    let result = fx.get_settlements(&market, test_date(), test_date(), true);
-    assert!(result.is_err());
-}
-
-#[test]
-fn test_value_matches_provider_flows() {
-    let fx = FxSpot {
-        settlement_date: Some(d(2025, 1, 17)),
-        ..eurusd_with_notional(1_000_000.0, 1.20)
-    };
-    let market = MarketContext::new();
-    let as_of = test_date();
-
-    let value = fx.value(&market, as_of).expect("fx spot value");
-    let provider_flows = fx
-        .get_settlements(&market, as_of, as_of, true)
-        .expect("provider flows should build");
-    let expected = Money::from((1_200_000_i64, Currency::USD));
-    assert_eq!(provider_flows, vec![(d(2025, 1, 17), expected)]);
-    assert_eq!(value, expected);
-}
-
-#[test]
-fn test_settlement_lag_negative() {
-    // Test backward-looking settlement (unusual but valid)
-    let fx = FxSpot::builder()
-        .id(InstrumentId::new("EURUSD"))
-        .base_currency(Currency::EUR)
-        .quote_currency(Currency::USD)
-        .notional(Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"))
-        .quoted_spot(1.20)
-        .settlement_date(d(2025, 1, 15))
-        .build()
-        .expect("valid FX spot"); // Past date
-
-    let market = MarketContext::new();
-    let as_of = d(2025, 1, 17); // Friday
-
-    let cashflows = fx.get_settlements(&market, as_of, as_of, true).unwrap();
-
-    // Past date means no cashflow
-    assert_eq!(cashflows.len(), 0);
-}
-
-#[test]
-fn test_calendar_aware_settlement_lag() {
-    let fx = FxSpot::builder()
-        .id(InstrumentId::new("EURUSD"))
-        .base_currency(Currency::EUR)
-        .quote_currency(Currency::USD)
-        .notional(Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"))
-        .quoted_spot(1.20)
-        .base_calendar_id("target2".into())
-        .quote_calendar_id("usny".into())
-        .settlement_date(d(2025, 1, 17))
-        .build()
-        .expect("valid FX spot"); // T+2
-
-    let market = MarketContext::new();
-    let as_of = d(2025, 1, 15);
-
-    let cashflows = fx.get_settlements(&market, as_of, as_of, true).unwrap();
-
-    assert_eq!(cashflows.len(), 1);
-    // Should respect calendar holidays if any
-    assert!(cashflows[0].0 > as_of);
-}
-
-#[test]
-fn cashflow_uses_valuation_date_spot_not_settlement_date_rate() {
-    use finstack_quant_core::dates::Date;
-    use finstack_quant_core::money::fx::{FxConversionPolicy, FxMatrix, FxProvider};
-    use std::sync::Arc;
-
-    struct DateAwareFx {
-        valuation_date: Date,
-    }
-
-    impl FxProvider for DateAwareFx {
-        fn rate(
-            &self,
-            _from: Currency,
-            _to: Currency,
-            on: Date,
-            _policy: FxConversionPolicy,
-        ) -> finstack_quant_core::Result<f64> {
-            Ok(if on == self.valuation_date {
-                1.10
-            } else {
-                9.99
-            })
-        }
-    }
-
-    let as_of = d(2025, 1, 15);
-    let spot = FxSpot::builder()
-        .id(InstrumentId::new("EURUSD-DATE-AWARE"))
-        .base_currency(Currency::EUR)
-        .quote_currency(Currency::USD)
-        .notional(Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"))
-        .settlement_date(d(2025, 1, 17))
-        .build()
-        .expect("valid FX spot");
-    let market = MarketContext::new().insert_fx(FxMatrix::new(
-        Arc::new(DateAwareFx {
-            valuation_date: as_of,
-        }),
-        None,
-    ));
-
-    let cashflows = spot
-        .get_settlements(&market, as_of, as_of, true)
-        .expect("cashflow schedule");
-    assert_eq!(cashflows.len(), 1);
-    approx_eq(
-        cashflows[0].1.amount(),
-        1_100_000.0,
-        EPSILON,
-        "cashflow must use as-of spot",
-    );
-}
-
-#[test]
-fn test_fx_spot_effective_settlement_date_t_plus_two() {
-    let spot = eurusd_builder().build().expect("valid FX spot");
-
-    // Wednesday -> Friday (T+2 on weekends-only calendars)
-    let as_of = test_date(); // Wednesday
-    let settle = spot
-        .effective_settlement_date(as_of)
-        .expect("should compute");
-    assert_eq!(settle, d(2025, 1, 17)); // Friday
-}
-
-#[test]
-fn test_fx_spot_effective_settlement_date_explicit() {
-    let settle_date = d(2025, 1, 20);
-    let spot = eurusd_builder()
-        .settlement_date(settle_date)
-        .build()
-        .expect("valid FX spot");
-
-    let as_of = test_date();
-    let settle = spot
-        .effective_settlement_date(as_of)
-        .expect("should compute");
-    assert_eq!(settle, settle_date);
-}
-
-#[test]
-fn test_fx_spot_effective_settlement_date_custom_lag() {
-    let spot = eurusd_builder()
-        .settlement_days(1)
-        .build()
-        .expect("valid FX spot");
-
-    // A contractual T+1 (tom) lag is honored: Wednesday settles Thursday.
-    let as_of = test_date(); // Wednesday
-    let settle = spot
-        .effective_settlement_date(as_of)
-        .expect("should compute");
-    assert_eq!(settle, d(2025, 1, 16)); // Thursday
-}
-
-#[test]
-fn an_explicit_one_day_lag_is_counted_on_the_joint_calendar() {
-    let spot = FxSpot::builder()
-        .id(InstrumentId::new("USDCAD"))
-        .base_currency(Currency::USD)
-        .quote_currency(Currency::CAD)
-        .notional(Money::from((1_i64, Currency::USD)))
-        .settlement_days(1)
-        .base_calendar_id("weekends_only".into())
-        .quote_calendar_id("weekends_only".into())
-        .build()
-        .expect("valid FX spot");
-    let as_of = test_date(); // Wednesday
-    let settle = spot
-        .effective_settlement_date(as_of)
-        .expect("should compute");
-    assert_eq!(settle, d(2025, 1, 16)); // Thursday (T+1)
-}
-
-#[test]
-fn test_fx_spot_zero_settlement_lag() {
-    // T+0 same-day settlement
-    let spot = eurusd_builder()
-        .settlement_days(0)
-        .build()
-        .expect("valid FX spot");
-
-    let as_of = test_date();
-    let settle = spot
-        .effective_settlement_date(as_of)
-        .expect("should compute");
-    assert_eq!(settle, as_of, "T+0 should settle same day");
-}
-
-#[test]
-fn cashflow_schedule_marks_future_spot_settlement_as_contractual() {
-    let as_of = test_date();
-    let market = MarketContext::new();
-    let spot = eurusd_builder()
-        .quoted_spot(1.10)
-        .build()
-        .expect("valid FX spot");
-
-    let schedule = spot
-        .cashflow_schedule(&market, as_of)
-        .expect("future-dated spot schedule");
-
-    assert_eq!(
-        schedule.get_meta().representation,
-        finstack_quant_cashflows::builder::CashflowRepresentation::Contractual
-    );
-    assert_eq!(schedule.get_flows().len(), 1);
-}
-
-#[test]
-fn cashflow_schedule_marks_settled_spot_as_no_residual() {
-    let settlement = test_date();
-    let as_of = d(2025, 1, 16);
-    let market = MarketContext::new();
-    let spot = FxSpot::builder()
-        .id(InstrumentId::new("EURUSD-SETTLED"))
-        .base_currency(Currency::EUR)
-        .quote_currency(Currency::USD)
-        .notional(Money::from((1_i64, Currency::EUR)))
-        .quoted_spot(1.10)
-        .settlement_date(settlement)
-        .build()
-        .expect("valid FX spot");
-
-    let schedule = spot
-        .cashflow_schedule(&market, as_of)
-        .expect("post-settlement spot schedule");
-
-    assert_eq!(
-        schedule.get_meta().representation,
-        finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
-    );
-    assert!(schedule.get_flows().is_empty());
-    assert_eq!(spot.fx_exposure(), Some((Currency::EUR, Currency::USD)));
+    // T+2 business days from Fri Jan 17 = Tue Jan 21 (fixed at booking).
+    assert_eq!(fx.effective_settlement_date(), d(2025, 1, 21));
 }

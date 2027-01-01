@@ -405,7 +405,8 @@ fn bench_callable_range_accrual_lsmc(c: &mut Criterion) {
         let market = hw1f_market(as_of);
         let inst = with_mc_paths(
             CallableRangeAccrual::example().expect("example"),
-            |inst, overrides| {
+            |inst, mut overrides| {
+                overrides.model_config.hw1f_training_groups = Some(MC_PATHS as usize);
                 inst.instrument_pricing_overrides = overrides;
             },
         );

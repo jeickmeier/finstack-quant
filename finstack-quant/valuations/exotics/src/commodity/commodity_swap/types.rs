@@ -7,18 +7,19 @@
 use crate::commodity::CommodityUnderlyingParams;
 use finstack_quant_cashflows::builder::CashFlowSchedule;
 use finstack_quant_core::Result;
-use finstack_quant_core::cashflow::CashFlowAccrual;
-use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowParams};
+use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{BusinessDayConvention, Date, Tenor, calendar_by_id_strict};
+use finstack_quant_core::dates::{
+    BusinessDayConvention, Date, DayCount, StubKind, Tenor, calendar_by_id_strict,
+};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CalendarId, CurveId, InstrumentId};
 use finstack_quant_valuations_core::impl_instrument_base;
-use finstack_quant_valuations_core::instruments::PayReceive;
 use finstack_quant_valuations_core::instruments::pricing::observations::hold_observations;
+use finstack_quant_valuations_core::instruments::{PayReceive, PaymentDisposition};
 
 /// Commodity swap (fixed-for-floating commodity price exchange).
 ///
@@ -54,6 +55,8 @@ use finstack_quant_valuations_core::instruments::pricing::observations::hold_obs
 ///     .start_date(Date::from_calendar_date(2025, Month::January, 1).unwrap())
 ///     .maturity(Date::from_calendar_date(2025, Month::December, 31).unwrap())
 ///     .frequency(Tenor::new(1, TenorUnit::Months).expect("valid tenor fixture"))
+///     .calendar_id_opt(Some("weekends_only".into()))
+///     .business_day_convention(BusinessDayConvention::ModifiedFollowing)
 ///     .discount_curve_id(CurveId::new("USD-OIS"))
 ///     .build()
 ///     .expect("Valid swap");
@@ -74,13 +77,17 @@ pub struct CommoditySwap {
     /// Underlying commodity parameters (type, ticker, unit, currency).
     #[serde(flatten)]
     pub underlying: CommodityUnderlyingParams,
-    /// Notional quantity per period.
+    /// Notional quantity per period (used when `period_quantities` is not supplied).
     #[serde(
         serialize_with = "finstack_quant_core::wire::serialize_positive_f64",
         deserialize_with = "finstack_quant_core::wire::deserialize_positive_f64"
     )]
     #[schemars(with = "finstack_quant_core::wire::PositiveF64Wire")]
     pub quantity: f64,
+    /// Optional explicit per-period (including stub) total quantities, one entry
+    /// per generated contractual period.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub period_quantities: Option<Vec<f64>>,
     /// Fixed price per commodity unit, in the notional currency (finite).
     pub fixed_price: f64,
     /// Commodity forward `PriceCurve` that projects the floating-leg price observations.
@@ -96,32 +103,60 @@ pub struct CommoditySwap {
     pub maturity: Date,
     /// Payment frequency as a Tenor.
     pub frequency: Tenor,
-    /// Optional calendar ID for date adjustments.
+    /// Stub rule for non-integer tenor multiples (defaults to `ShortBack`).
+    #[builder(default = StubKind::ShortBack)]
+    #[serde(default = "default_stub")]
+    pub stub: StubKind,
+    /// Schedule metadata day-count convention (defaults to `Act365F`).
+    #[builder(default = DayCount::Act365F)]
+    #[serde(default = "default_day_count")]
+    pub day_count: DayCount,
+    /// Payment calendar ID for payment-date adjustments and payment lag.
+    ///
+    /// Also used for floating-leg observations when `observation_calendar_id`
+    /// is omitted. At least one of `calendar_id` or `observation_calendar_id`
+    /// must be supplied.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub calendar_id: Option<CalendarId>,
+    /// Optional separate observation calendar ID for filtering floating-leg
+    /// pricing dates. Falls back to `calendar_id` when omitted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observation_calendar_id: Option<CalendarId>,
     /// Business day convention for payment-schedule date adjustments.
-    ///
-    /// Only applied when `calendar_id` is set and resolves to a registered
-    /// holiday calendar; without a calendar the schedule dates are left
-    /// unadjusted.
     pub business_day_convention: BusinessDayConvention,
+    /// Non-negative business-day lag applied on the payment calendar after the
+    /// adjusted period end date.
+    #[builder(default)]
+    #[serde(default)]
+    pub payment_lag_days: u32,
+    /// Whether the final shifted observation window includes its right endpoint.
+    #[builder(default = true)]
+    #[serde(default = "default_include_end")]
+    pub include_end: bool,
     /// Discount curve ID.
     pub discount_curve_id: CurveId,
     /// Optional index lag in **calendar days**: the floating-leg averaging
-    /// window is shifted back by exactly this many calendar days (no
-    /// business-day adjustment of the shifted window endpoints).
+    /// window is shifted back by exactly this many calendar days before applying
+    /// the observation calendar.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub index_lag_days: Option<i32>,
     /// Realized floating-index fixings as `(date, price)` pairs.
     ///
-    /// Floating-leg observations with date strictly before the valuation date
-    /// read from this store; a missing past fixing is an error — no silent
-    /// substitution of today's spot . Observations on or
-    /// after the valuation date project from the price curve.
+    /// Observations strictly before the market information date must be present
+    /// here; observations on the information date consume a supplied fixing if
+    /// present and otherwise project from `forward_curve_id`.
     #[builder(default)]
     #[serde(default)]
     #[schemars(with = "Vec<(finstack_quant_core::wire::DateWire, f64)>")]
     pub past_fixings: Vec<(Date, f64)>,
+    /// Optional per-payment-date settlement dispositions (`Pending` or `Discharged`).
+    ///
+    /// Confirmed discharged periods are skipped before inactive fixing or curve
+    /// lookups.
+    #[builder(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(with = "Vec<(finstack_quant_core::wire::DateWire, PaymentDisposition)>")]
+    pub payment_dispositions: Vec<(Date, PaymentDisposition)>,
     /// Instrument-owned pricing inputs.
     #[builder(default)]
     #[serde(
@@ -159,7 +194,43 @@ pub struct CommoditySwap {
 
 finstack_quant_valuations_core::validate_on_deserialize!(CommoditySwap, CommoditySwap::validate);
 
+fn default_stub() -> StubKind {
+    StubKind::ShortBack
+}
+
+fn default_day_count() -> DayCount {
+    DayCount::Act365F
+}
+
+fn default_include_end() -> bool {
+    true
+}
+
 impl CommoditySwap {
+    pub(crate) fn effective_observation_calendar_id(&self) -> Result<&str> {
+        self.observation_calendar_id
+            .as_deref()
+            .or(self.calendar_id.as_deref())
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(format!(
+                    "CommoditySwap '{}' requires an explicit observation_calendar_id or calendar_id",
+                    self.id
+                ))
+            })
+    }
+
+    pub(crate) fn effective_payment_calendar_id(&self) -> Result<&str> {
+        self.calendar_id
+            .as_deref()
+            .or(self.observation_calendar_id.as_deref())
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(format!(
+                    "CommoditySwap '{}' requires an explicit calendar_id or observation_calendar_id",
+                    self.id
+                ))
+            })
+    }
+
     pub(crate) fn validate(&self) -> Result<()> {
         use finstack_quant_core::validation;
 
@@ -172,8 +243,19 @@ impl CommoditySwap {
                 "CommoditySwap frequency must contain at least one tenor unit".to_string(),
             ));
         }
-        if let Some(calendar_id) = self.calendar_id.as_deref() {
-            calendar_by_id_strict(calendar_id)?;
+        let obs_cal = self.effective_observation_calendar_id()?;
+        calendar_by_id_strict(obs_cal)?;
+        let pay_cal = self.effective_payment_calendar_id()?;
+        calendar_by_id_strict(pay_cal)?;
+        let payment_lag = i32::try_from(self.payment_lag_days).map_err(|_| {
+            finstack_quant_core::Error::Validation(
+                "CommoditySwap payment_lag_days exceeds supported range".to_string(),
+            )
+        })?;
+        if payment_lag > 3650 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "CommoditySwap payment_lag_days must be in 0..=3650, got {payment_lag}"
+            )));
         }
         if let Some(lag_days) = self.index_lag_days
             && !(0..=3650).contains(&lag_days)
@@ -181,6 +263,23 @@ impl CommoditySwap {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "CommoditySwap index_lag_days must be in 0..=3650, got {lag_days}"
             )));
+        }
+        if let Some(quantities) = &self.period_quantities {
+            for (idx, q) in quantities.iter().enumerate() {
+                validation::validate_f64_positive(
+                    *q,
+                    &format!("CommoditySwap period_quantities[{idx}]"),
+                )?;
+            }
+            let periods = self.build_raw_periods()?;
+            if quantities.len() != periods.len() {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "CommoditySwap '{}' period_quantities length {} must match generated period count {}",
+                    self.id,
+                    quantities.len(),
+                    periods.len()
+                )));
+            }
         }
         let mut seen = std::collections::BTreeSet::new();
         for (date, value) in &self.past_fixings {
@@ -191,6 +290,15 @@ impl CommoditySwap {
                 )));
             }
             validation::validate_f64_finite(*value, "CommoditySwap realized-fixing value")?;
+        }
+        let mut seen_disp = std::collections::BTreeSet::new();
+        for (date, _) in &self.payment_dispositions {
+            if !seen_disp.insert(*date) {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "CommoditySwap '{}' has duplicate payment disposition for date {date}",
+                    self.id
+                )));
+            }
         }
         Ok(())
     }
@@ -214,6 +322,7 @@ impl CommoditySwap {
             .start_date(time::macros::date!(2025 - 01 - 01))
             .maturity(time::macros::date!(2025 - 12 - 31))
             .frequency(Tenor::monthly())
+            .calendar_id_opt(Some("weekends_only".into()))
             .business_day_convention(BusinessDayConvention::ModifiedFollowing)
             .discount_curve_id(CurveId::new("USD-OIS"))
             .attributes(
@@ -224,15 +333,54 @@ impl CommoditySwap {
             .build()
     }
 
+    fn build_raw_periods(&self) -> Result<Vec<finstack_quant_cashflows::builder::SchedulePeriod>> {
+        let payment_lag_days = i32::try_from(self.payment_lag_days).map_err(|_| {
+            finstack_quant_core::Error::Validation(
+                "CommoditySwap payment_lag_days exceeds supported range".to_string(),
+            )
+        })?;
+        super::super::averaging::commodity_periods(
+            super::super::averaging::CommodityScheduleParams {
+                start: self.start_date,
+                maturity: self.maturity,
+                frequency: self.frequency,
+                stub: self.stub,
+                day_count: self.day_count,
+                payment_calendar_id: self.effective_payment_calendar_id()?,
+                payment_business_day_convention: self.business_day_convention,
+                payment_lag_days,
+            },
+        )
+    }
+
     pub(crate) fn periods(&self) -> Result<Vec<finstack_quant_cashflows::builder::SchedulePeriod>> {
         self.validate()?;
-        super::super::averaging::commodity_periods(
-            self.start_date,
-            self.maturity,
-            self.frequency,
-            self.calendar_id.as_deref(),
-            self.business_day_convention,
-        )
+        self.build_raw_periods()
+    }
+
+    pub(crate) fn period_quantity(&self, period_index: usize) -> f64 {
+        self.period_quantities
+            .as_ref()
+            .map_or(self.quantity, |qs| qs[period_index])
+    }
+
+    pub(crate) fn period_is_open(&self, payment_date: Date, as_of: Date) -> Result<bool> {
+        let disposition = self
+            .payment_dispositions
+            .iter()
+            .find_map(|(date, status)| (*date == payment_date).then_some(*status));
+        if disposition.is_some() {
+            PaymentDisposition::payable(disposition, payment_date, as_of)
+        } else {
+            Ok(payment_date >= as_of)
+        }
+    }
+
+    pub(crate) fn period_includes_end(
+        &self,
+        period: &finstack_quant_cashflows::builder::SchedulePeriod,
+    ) -> bool {
+        self.include_end && period.get_accrual_end() == self.maturity
     }
 
     pub(crate) fn shifted_observation_window(
@@ -259,75 +407,73 @@ impl CommoditySwap {
         Ok((obs_start, obs_end))
     }
 
-    // Prepare curve, calendar and historical fixings once for the requested periods.
-    fn projected_period_prices(
+    // Prepare curve (lazily when any observation projects), calendar, and historical
+    // fixings once for the open periods. Returns `(period, quantity, avg_price, has_projected)`.
+    fn resolved_open_periods(
         &self,
         market: &MarketContext,
         as_of: Date,
-        periods: impl IntoIterator<Item = finstack_quant_cashflows::builder::SchedulePeriod>,
-    ) -> Result<Vec<(finstack_quant_cashflows::builder::SchedulePeriod, f64)>> {
-        let price_curve = market.get_price_curve(self.forward_curve_id.as_str())?;
-        let is_business_day =
-            super::super::averaging::business_day_filter(self.calendar_id.as_deref())?;
+    ) -> Result<
+        Vec<(
+            finstack_quant_cashflows::builder::SchedulePeriod,
+            f64,
+            f64,
+            bool,
+        )>,
+    > {
+        let periods = self.periods()?;
+        let is_business_day = super::super::averaging::business_day_filter(
+            self.effective_observation_calendar_id()?,
+        )?;
         let fixings: std::collections::BTreeMap<Date, f64> =
             self.past_fixings.iter().copied().collect();
         let known = market.get_information_date(as_of);
-        let get_price = |date: Date| -> Result<f64> {
-            if date < known {
-                fixings.get(&date).copied().ok_or_else(|| {
-                    finstack_quant_core::Error::Validation(format!(
-                        "CommoditySwap '{}' is missing a past fixing for past observation date {date} (as_of {known}); past floating-leg observations must be supplied via past_fixings",
-                        self.id
-                    ))
-                })
-            } else {
-                price_curve.price_on_date(date)
-            }
-        };
-        periods
-            .into_iter()
-            .map(|period| {
-                let (obs_start, obs_end) = self.shifted_observation_window(&period)?;
-                let price = super::super::averaging::business_day_average_price(
-                    get_price,
-                    &is_business_day,
-                    obs_start,
-                    obs_end,
-                    period.get_accrual_end() == self.maturity,
-                )?;
-                Ok((period, price))
-            })
-            .collect()
-    }
 
-    fn classified_flow(
-        &self,
-        period: &finstack_quant_cashflows::builder::SchedulePeriod,
-        amount: f64,
-        kind: CFKind,
-    ) -> Result<CashFlow> {
-        CashFlowParams::new(
-            period.get_payment_date(),
-            (kind == CFKind::Floating).then_some(period.get_accrual_start()),
-            Money::new(amount, self.underlying.currency)?,
-            kind,
-            period.get_accrual_year_fraction(),
-            None,
-        )
-        .with_accrual(CashFlowAccrual::new(
-            period.get_accrual_start(),
-            period.get_accrual_end(),
-            finstack_quant_core::dates::DayCount::Act365F,
-            None,
-            finstack_quant_core::dates::DayCountContextState::new(
-                self.calendar_id.as_deref().map(str::to_owned),
-                None,
-                None,
-                None,
-                Some(period.get_accrual_end() == self.maturity),
-            )?,
-        )?)
-        .build()
+        let mut open = Vec::new();
+        for (idx, period) in periods.into_iter().enumerate() {
+            if !self.period_is_open(period.get_payment_date(), as_of)? {
+                continue;
+            }
+            open.push((period, self.period_quantity(idx)));
+        }
+
+        let mut cached_curve = None;
+        let mut results = Vec::with_capacity(open.len());
+        for (period, qty) in open {
+            let (obs_start, obs_end) = self.shifted_observation_window(&period)?;
+            let include_end = self.period_includes_end(&period);
+            let mut has_projected = false;
+            let avg_price = super::super::averaging::business_day_average_price(
+                |date: Date| -> Result<f64> {
+                    if date < known {
+                        fixings.get(&date).copied().ok_or_else(|| {
+                            finstack_quant_core::Error::Validation(format!(
+                                "CommoditySwap '{}' is missing a past fixing for past observation date {date} (as_of {known}); past floating-leg observations must be supplied via past_fixings",
+                                self.id
+                            ))
+                        })
+                    } else if date == known
+                        && let Some(&fixed) = fixings.get(&date)
+                    {
+                        Ok(fixed)
+                    } else {
+                        has_projected = true;
+                        let curve = match &cached_curve {
+                            Some(c) => c,
+                            None => cached_curve
+                                .insert(market.get_price_curve(self.forward_curve_id.as_str())?),
+                        };
+                        curve.price_on_date(date)
+                    }
+                },
+                &is_business_day,
+                obs_start,
+                obs_end,
+                include_end,
+            )?;
+            results.push((period, qty, avg_price, has_projected));
+        }
+        Ok(results)
     }
 }
 
@@ -383,22 +529,31 @@ impl finstack_quant_valuations_core::instruments::Instrument for CommoditySwap {
         market: &finstack_quant_core::market_data::context::MarketContext,
         as_of: finstack_quant_core::dates::Date,
     ) -> finstack_quant_core::Result<(f64, finstack_quant_core::currency::Currency)> {
-        let disc = market.get_discount(self.discount_curve_id.as_str())?;
-        let periods = self
-            .periods()?
-            .into_iter()
-            .filter(|p| p.get_payment_date() >= as_of);
-        let mut fixed_pv = 0.0;
-        let mut floating_pv = 0.0;
-        for (period, floating_price) in self.projected_period_prices(market, as_of, periods)? {
-            let df = disc.df_between_dates(as_of, period.get_payment_date())?;
-            fixed_pv += self.quantity * self.fixed_price * df;
-            floating_pv += self.quantity * floating_price * df;
+        let open = self.resolved_open_periods(market, as_of)?;
+        if open.is_empty() {
+            return Ok((0.0, self.underlying.currency));
         }
-        let npv = match self.side {
-            PayReceive::Pay => floating_pv - fixed_pv,
-            PayReceive::Receive => fixed_pv - floating_pv,
+        let mut cached_disc = None;
+        let float_sign = match self.side {
+            PayReceive::Pay => 1.0,
+            PayReceive::Receive => -1.0,
         };
+        let mut npv = 0.0;
+        for (period, qty, floating_price, _) in open {
+            let pay_date = period.get_payment_date();
+            let df = if pay_date == as_of {
+                1.0
+            } else {
+                let disc = match &cached_disc {
+                    Some(d) => d,
+                    None => {
+                        cached_disc.insert(market.get_discount(self.discount_curve_id.as_str())?)
+                    }
+                };
+                disc.df_between_dates(as_of, pay_date)?
+            };
+            npv += float_sign * qty * (floating_price - self.fixed_price) * df;
+        }
 
         Ok((npv, self.underlying.currency))
     }
@@ -435,12 +590,13 @@ impl finstack_quant_valuations_core::instruments::Instrument for CommoditySwap {
         Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
     > {
         let price_curve = market.get_price_curve(self.forward_curve_id.as_str())?;
-        let is_business_day =
-            super::super::averaging::business_day_filter(self.calendar_id.as_deref())?;
+        let is_business_day = super::super::averaging::business_day_filter(
+            self.effective_observation_calendar_id()?,
+        )?;
         let mut crossed = Vec::new();
         for period in self.periods()? {
             let (obs_start, obs_end) = self.shifted_observation_window(&period)?;
-            let last = if period.get_accrual_end() == self.maturity {
+            let last = if self.period_includes_end(&period) {
                 obs_end
             } else {
                 obs_end - time::Duration::days(1)
@@ -474,30 +630,42 @@ impl finstack_quant_cashflows::CashflowScheduleSource for CommoditySwap {
         market: &MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<CashFlowSchedule> {
-        let periods = self
-            .periods()?
-            .into_iter()
-            .filter(|p| p.get_payment_date() >= as_of);
-        let mut flows = Vec::new();
-        let fixed_sign = self.side.sign();
-        for (period, floating_price) in self.projected_period_prices(market, as_of, periods)? {
-            flows.push(self.classified_flow(
-                &period,
-                fixed_sign * self.quantity * self.fixed_price,
-                CFKind::Fixed,
-            )?);
-            flows.push(self.classified_flow(
-                &period,
-                -fixed_sign * self.quantity * floating_price,
-                CFKind::Floating,
-            )?);
+        use finstack_quant_cashflows::builder::{CashFlowMeta, CashflowRepresentation};
+
+        let open = self.resolved_open_periods(market, as_of)?;
+        if open.is_empty() {
+            return CashFlowSchedule::from_flows(
+                Vec::new(),
+                None,
+                CashFlowMeta::new(CashflowRepresentation::NoResidual),
+            );
         }
-        finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
-            flows,
-            None,
-            finstack_quant_cashflows::builder::CashFlowMeta::new(
-                finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
-            ),
-        )
+        let float_sign = match self.side {
+            PayReceive::Pay => 1.0,
+            PayReceive::Receive => -1.0,
+        };
+        let mut flows = Vec::with_capacity(open.len());
+        let mut any_projected = false;
+        for (period, qty, floating_price, has_projected) in open {
+            any_projected |= has_projected;
+            let net_amount = float_sign * qty * (floating_price - self.fixed_price);
+            flows.push(
+                CashFlowParams::new(
+                    period.get_payment_date(),
+                    None,
+                    Money::from_model_value(net_amount, self.underlying.currency)?,
+                    CFKind::DerivativeSettlement,
+                    0.0,
+                    None,
+                )
+                .build()?,
+            );
+        }
+        let representation = if any_projected {
+            CashflowRepresentation::Projected
+        } else {
+            CashflowRepresentation::Contractual
+        };
+        CashFlowSchedule::from_flows(flows, None, CashFlowMeta::new(representation))
     }
 }

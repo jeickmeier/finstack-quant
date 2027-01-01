@@ -76,26 +76,69 @@ impl FxDeltaConvention {
     }
 }
 
-/// Holder direction of a physically delivered FX option.
+/// Holder direction of an FX option.
 #[derive(
-    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+    Debug,
+    Clone,
+    Copy,
+    Default,
+    PartialEq,
+    Eq,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
 )]
 #[serde(rename_all = "snake_case")]
 pub enum FxOptionPosition {
-    /// Holder receives the exercised option exchange.
+    /// Holder receives the option payoff or exercised exchange.
+    #[default]
     Long,
-    /// Writer owes the opposite exchange when exercised.
+    /// Writer owes the opposite payoff or exchange when exercised.
     Short,
+}
+
+/// Independently booked option premium cashflow.
+///
+/// Valued separately from the model option premium on its own currency curve
+/// and payment date so an unpaid premium survives expiry/non-exercise until
+/// discharged (`FX-VANILLA-DELTA` Clause 2).
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(deny_unknown_fields)]
+pub struct FxOptionPremium {
+    /// Signed premium cashflow from the holder's perspective (negative when paid by the holder).
+    pub amount: Money,
+    /// Contractual payment date of the booked premium.
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
+    pub payment_date: Date,
+    /// Settlement disposition on or after `payment_date`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payment_status: Option<finstack_quant_valuations_core::instruments::PaymentDisposition>,
 }
 
 /// Settlement profile of the FX option.
 #[derive(
-    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+    Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum FxOptionDelivery {
-    /// Cash-settled benchmark option whose intrinsic payoff is due at expiry.
-    CashAtExpiry,
+    /// Cash-settled benchmark option with signed holder side and explicit payment date.
+    CashAtExpiry {
+        /// Signed holder position with positive base notional.
+        #[serde(default)]
+        position: FxOptionPosition,
+        /// Contractual payment date on or after expiry (defaults to `expiry` when omitted).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
+        payment_date: Option<Date>,
+        /// Authoritative observed benchmark fixing at or after expiry (quote per base).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        observed_fixing: Option<f64>,
+        /// Explicit settlement disposition on or after the payment date.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        payment_status: Option<finstack_quant_valuations_core::instruments::PaymentDisposition>,
+    },
     /// Deliverable option with a fixed native cash exchange on exercise.
     Physical {
         /// Booked value date of both currency legs, on or after expiry.
@@ -105,13 +148,30 @@ pub enum FxOptionDelivery {
         position: FxOptionPosition,
         /// Confirmed expiry outcome. The live option has no known outcome.
         exercised: Option<bool>,
+        /// Explicit settlement disposition on or after the delivery date.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        payment_status: Option<finstack_quant_valuations_core::instruments::PaymentDisposition>,
     },
 }
 
 impl FxOptionDelivery {
+    /// Construct a long cash-settled delivery profile paying at expiry with no recorded fixing.
+    pub const fn cash_at_expiry() -> Self {
+        Self::CashAtExpiry {
+            position: FxOptionPosition::Long,
+            payment_date: None,
+            observed_fixing: None,
+            payment_status: None,
+        }
+    }
+
     pub(crate) fn position_sign(self) -> f64 {
         match self {
-            Self::Physical {
+            Self::CashAtExpiry {
+                position: FxOptionPosition::Short,
+                ..
+            }
+            | Self::Physical {
                 position: FxOptionPosition::Short,
                 ..
             } => -1.0,
@@ -121,8 +181,18 @@ impl FxOptionDelivery {
 
     pub(crate) fn value_date(self, expiry: Date) -> Date {
         match self {
-            Self::CashAtExpiry => expiry,
+            Self::CashAtExpiry { payment_date, .. } => payment_date.unwrap_or(expiry),
             Self::Physical { date, .. } => date,
+        }
+    }
+
+    pub(crate) fn payment_status(
+        self,
+    ) -> Option<finstack_quant_valuations_core::instruments::PaymentDisposition> {
+        match self {
+            Self::CashAtExpiry { payment_status, .. } | Self::Physical { payment_status, .. } => {
+                payment_status
+            }
         }
     }
 }
@@ -173,6 +243,9 @@ pub struct FxOption {
     pub foreign_discount_curve_id: CurveId,
     /// FX volatility surface ID
     pub vol_surface_id: CurveId,
+    /// Optional independently booked option premium obligation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub booked_premium: Option<FxOptionPremium>,
     /// Instrument-owned pricing inputs.
     #[builder(default)]
     #[serde(
@@ -266,17 +339,33 @@ impl FxOption {
                 self.delta_convention.premium_currency, self.base_currency, self.quote_currency
             )));
         }
-        if !self.strike.is_finite() || self.strike < 0.0 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "FxOption strike must be finite and non-negative, got {}",
-                self.strike
-            )));
-        }
-        if matches!(self.delivery, FxOptionDelivery::Physical { .. }) {
+        finstack_quant_core::validation::validate_f64_positive(self.strike, "FxOption strike")?;
+        if let FxOptionDelivery::CashAtExpiry {
+            observed_fixing: Some(fixing),
+            ..
+        } = self.delivery
+        {
             finstack_quant_core::validation::validate_f64_positive(
-                self.strike,
-                "deliverable FX strike",
+                fixing,
+                "FxOption observed_fixing",
             )?;
+        }
+        if let Some(premium) = self.booked_premium {
+            if premium.amount.currency() != self.base_currency
+                && premium.amount.currency() != self.quote_currency
+            {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "FxOption booked_premium currency {} must be either base {} or quote {} currency",
+                    premium.amount.currency(),
+                    self.base_currency,
+                    self.quote_currency
+                )));
+            }
+            if !premium.amount.amount().is_finite() {
+                return Err(finstack_quant_core::Error::Validation(
+                    "FxOption booked_premium amount must be finite".into(),
+                ));
+            }
         }
         finstack_quant_core::validation::validate_money_gt(
             self.notional,
@@ -294,7 +383,7 @@ impl FxOption {
     pub fn example() -> finstack_quant_core::Result<Self> {
         Self::builder()
             .spot_basis(crate::market_inputs::FxSpotBasis::Cash)
-            .delivery(FxOptionDelivery::CashAtExpiry)
+            .delivery(FxOptionDelivery::cash_at_expiry())
             .id(InstrumentId::new("FXOPT-EURUSD-CALL"))
             .base_currency(Currency::EUR)
             .quote_currency(Currency::USD)
@@ -366,7 +455,8 @@ impl FxOption {
     ///
     /// * `market` - FX spot and domestic and foreign discount curves for this pair.
     /// * `as_of` - Valuation date strictly before expiry, measured on the option day count.
-    /// * `target_price` - Total premium in the quote currency, including the position sign.
+    /// * `target_price` - Total standalone gross option premium in the quote currency, including the position sign.
+    /// * `controls` - Explicit bounded implied-volatility solver controls and acceptance tolerances.
     ///
     /// Expired options have no identifiable volatility, even at intrinsic value.
     pub fn implied_vol(
@@ -374,14 +464,19 @@ impl FxOption {
         market: &finstack_quant_core::market_data::context::MarketContext,
         as_of: Date,
         target_price: f64,
+        controls: &finstack_quant_models::closed_form::IvControls,
     ) -> Result<f64> {
-        pricer::implied_vol(self, market, as_of, target_price)
+        pricer::implied_vol(self, market, as_of, target_price, controls)
     }
 }
 
 impl finstack_quant_valuations_core::instruments::Instrument for FxOption {
     fn includes_valuation_date_cashflows(&self) -> bool {
-        true
+        use finstack_quant_valuations_core::instruments::PaymentDisposition;
+        self.delivery.payment_status() == Some(PaymentDisposition::Pending)
+            || self
+                .booked_premium
+                .is_some_and(|p| p.payment_status == Some(PaymentDisposition::Pending))
     }
     impl_instrument_base!(
         finstack_quant_valuations_core::pricer::InstrumentType::FxOption,
@@ -409,12 +504,11 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxOption {
         let mut deps = finstack_quant_valuations_core::instruments::MarketDependencies::new();
         deps.add_discount_curve(self.domestic_discount_curve_id.clone());
         deps.add_discount_curve(self.foreign_discount_curve_id.clone());
-        if self.strike > 0.0
-            && self
-                .instrument_pricing_overrides
-                .market_quotes
-                .implied_volatility
-                .is_none()
+        if self
+            .instrument_pricing_overrides
+            .market_quotes
+            .implied_volatility
+            .is_none()
         {
             deps.add_volatility_dependency(
                 finstack_quant_valuations_core::instruments::VolatilityDependency::new(
@@ -481,21 +575,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxOption {
     ) -> finstack_quant_core::Result<
         Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
     > {
-        if model != finstack_quant_valuations_core::pricer::ModelKey::Black76 {
-            return Ok(None);
-        }
-        let Some(sigma) = crate::market_inputs::held_volatility(
-            pricer::input_request(self, market, as_of),
-            rolled_date,
-        )?
-        else {
-            return Ok(None);
-        };
-        let mut held = self.clone();
-        held.instrument_pricing_overrides
-            .market_quotes
-            .implied_volatility = Some(sigma);
-        Ok(Some(Box::new(held)))
+        self.roll_observed_state(market, as_of, rolled_date, model, true)
     }
 
     fn horizon_observed_state(
@@ -508,10 +588,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxOption {
     ) -> finstack_quant_core::Result<
         Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
     > {
-        if !hold.volatility {
-            return Ok(None);
-        }
-        self.theta_observed_state(market, as_of, rolled_date, model)
+        self.roll_observed_state(market, as_of, rolled_date, model, hold.volatility)
     }
 
     /// The contract records only that a physical option expired unexercised.
@@ -532,10 +609,49 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxOption {
         _curves: &finstack_quant_core::market_data::context::MarketContext,
         as_of: Date,
     ) -> Result<Option<Date>> {
-        Ok(Some(match pricer::option_state(self, as_of)? {
-            pricer::OptionState::Exchange { date, .. } => date,
-            _ => self.expiry,
-        }))
+        let option_date = match pricer::option_state(self, as_of)? {
+            pricer::OptionState::Exchange { date, .. } | pricer::OptionState::CashDue { date } => {
+                date
+            }
+            _ => self.delivery.value_date(self.expiry),
+        };
+        let last = match self.booked_premium {
+            Some(p) => option_date.max(p.payment_date),
+            None => option_date,
+        };
+        Ok(Some(last))
+    }
+
+    fn period_cash_override(
+        &self,
+        curves: &finstack_quant_core::market_data::context::MarketContext,
+        start: Date,
+        end: Date,
+        currency: Currency,
+    ) -> Result<Option<finstack_quant_valuations_core::metrics::PeriodCash>> {
+        use finstack_quant_cashflows::CashflowScheduleSource;
+        use finstack_quant_core::cashflow::CFKind;
+        use finstack_quant_valuations_core::metrics::PeriodCash;
+
+        if start < self.expiry {
+            return Ok(None);
+        }
+        let schedule = self.raw_cashflow_schedule(curves, start)?;
+        let include_start = self.includes_cashflows_on(start)?;
+        let include_end = !self.includes_cashflows_on(end)?;
+        let mut net = PeriodCash::zero(currency);
+        for flow in schedule.get_flows() {
+            let d = flow.get_date();
+            let in_window = (d > start || (include_start && d == start))
+                && (d < end || (include_end && d == end));
+            if !in_window {
+                continue;
+            }
+            let is_income = matches!(flow.get_kind(), CFKind::Fee);
+            let paid = PeriodCash::paid_on(flow.get_amount(), is_income, curves, d, currency)?;
+            net = net.checked_add(paid)?;
+        }
+        Ok(Some(net))
     }
 
     fn valuation_details(
@@ -580,9 +696,16 @@ impl finstack_quant_valuations_core::instruments::OptionGreeksProvider for FxOpt
                     delta: Some(greeks.delta),
                     gamma: Some(greeks.gamma),
                     vega: Some(greeks.vega),
-                    // The dated theta calculator owns exercised exchanges.
-                    theta: (as_of < self.expiry || self.delivery == FxOptionDelivery::CashAtExpiry)
-                        .then_some(greeks.theta),
+                    // The dated theta calculator owns exercised exchanges and deferred cash claims.
+                    theta: (as_of < self.expiry
+                        || matches!(
+                            self.delivery,
+                            FxOptionDelivery::CashAtExpiry {
+                                payment_date: None,
+                                ..
+                            }
+                        ))
+                    .then_some(greeks.theta),
                     rho_bp: Some(greeks.rho_domestic_bp),
                     foreign_rho_bp: Some(greeks.rho_foreign_bp),
                     ..OptionGreeks::default()
@@ -617,22 +740,77 @@ type FxOptionVolScenarios = (
 );
 
 impl FxOption {
+    fn roll_observed_state(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+        rolled_date: finstack_quant_core::dates::Date,
+        model: finstack_quant_valuations_core::pricer::ModelKey,
+        hold_volatility: bool,
+    ) -> finstack_quant_core::Result<
+        Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
+    > {
+        use finstack_quant_valuations_core::instruments::PaymentDisposition;
+
+        let mut modified = false;
+        let mut rolled = self.clone();
+
+        // Any pending payment whose due date has been passed by the horizon roll
+        // is already counted in period carry and is discharged at `rolled_date`.
+        let due = rolled.delivery.value_date(rolled.expiry);
+        if due < rolled_date
+            && rolled.delivery.payment_status() == Some(PaymentDisposition::Pending)
+        {
+            match &mut rolled.delivery {
+                FxOptionDelivery::CashAtExpiry { payment_status, .. }
+                | FxOptionDelivery::Physical { payment_status, .. } => {
+                    *payment_status = Some(PaymentDisposition::Discharged);
+                }
+            }
+            modified = true;
+        }
+        if let Some(ref mut prem) = rolled.booked_premium
+            && prem.payment_date < rolled_date
+            && prem.payment_status == Some(PaymentDisposition::Pending)
+        {
+            prem.payment_status = Some(PaymentDisposition::Discharged);
+            modified = true;
+        }
+
+        if hold_volatility
+            && model == finstack_quant_valuations_core::pricer::ModelKey::Black76
+            && let Some(sigma) = crate::market_inputs::held_volatility(
+                pricer::input_request(self, market, as_of),
+                rolled_date,
+            )?
+        {
+            rolled
+                .instrument_pricing_overrides
+                .market_quotes
+                .implied_volatility = Some(sigma);
+            modified = true;
+        }
+        if modified {
+            Ok(Some(Box::new(rolled)))
+        } else {
+            Ok(None)
+        }
+    }
+
     /// Central volatility scenarios for vanna and volga.
     ///
     /// The half-width is `requested_bump_abs` capped at half the resolved
     /// volatility (the implied-volatility override, else the surface at
-    /// expiry and strike). Returns `None` once expired or for zero strike,
-    /// where both Greeks are reported as zero. Returns a `Validation` error
-    /// when a live positive-strike option has non-positive volatility.
+    /// expiry and strike). Returns `None` once expired, where both Greeks are
+    /// reported as zero. Returns a `Validation` error when a live option has
+    /// non-positive volatility or only a one-sided forward bump is admissible.
     fn vol_scenarios(
         &self,
         market: &finstack_quant_core::market_data::context::MarketContext,
         as_of: finstack_quant_core::dates::Date,
         requested_bump_abs: f64,
     ) -> finstack_quant_core::Result<Option<FxOptionVolScenarios>> {
-        if self.strike == 0.0
-            || crate::market_inputs::greeks_expired(self.day_count, as_of, self.expiry)?
-        {
+        if crate::market_inputs::greeks_expired(self.day_count, as_of, self.expiry)? {
             return Ok(None);
         }
 
@@ -665,14 +843,11 @@ impl FxOption {
                 up,
                 down,
             } => Ok(Some((half_width, up, *down))),
-            crate::market_inputs::VolScenarios::Forward { step, up } => {
-                let down = finstack_quant_valuations_core::metrics::bump_active_volatility(
-                    self,
-                    market,
-                    self.vol_surface_id.as_str(),
-                    -step,
-                )?;
-                Ok(Some((step, up, down)))
+            crate::market_inputs::VolScenarios::Forward { .. } => {
+                Err(finstack_quant_core::Error::Validation(
+                    "live FX option vanna and volga require admissible symmetric volatility scenarios"
+                        .into(),
+                ))
             }
         }
     }
@@ -730,22 +905,21 @@ impl finstack_quant_cashflows::CashflowScheduleSource for FxOption {
         market: &finstack_quant_core::market_data::context::MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
+        let mut flows = Vec::new();
         match pricer::option_state(self, as_of)? {
-            pricer::OptionState::Closed => crate::market_inputs::settled_schedule(),
-            pricer::OptionState::Live => Err(finstack_quant_core::Error::Validation(
-                "FxOption complete contractual cashflow schedule is unavailable before expiry"
-                    .into(),
-            )),
-            pricer::OptionState::CashDue => {
-                let (spot, ..) = pricer::expiry_spot(self, market, as_of)?;
-                let amount = self.option_type.intrinsic(spot, self.strike) * self.notional.amount();
-                if amount == 0.0 {
-                    return crate::market_inputs::settled_schedule();
-                }
-                finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
-                    vec![
+            pricer::OptionState::Closed => {}
+            pricer::OptionState::Live => {
+                return Err(finstack_quant_core::Error::Validation(
+                    "FxOption complete contractual cashflow schedule is unavailable before expiry"
+                        .into(),
+                ));
+            }
+            pricer::OptionState::CashDue { date } => {
+                let amount = pricer::cash_settlement_amount(self, market, as_of)?;
+                if amount != 0.0 {
+                    flows.push(
                         finstack_quant_core::cashflow::CashFlowParams::new(
-                            self.expiry,
+                            date,
                             None,
                             Money::from_model_value(amount, self.quote_currency)?,
                             finstack_quant_core::cashflow::CFKind::DerivativeSettlement,
@@ -753,40 +927,59 @@ impl finstack_quant_cashflows::CashflowScheduleSource for FxOption {
                             None,
                         )
                         .build()?,
-                    ],
-                    None,
-                    finstack_quant_cashflows::builder::CashFlowMeta::new(
-                        finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
-                    ),
-                )
+                    );
+                }
             }
             pricer::OptionState::Exchange { date, base_amount } => {
                 let base_flow = Money::from_model_value(base_amount, self.base_currency)?;
                 let quote_flow =
                     Money::from_model_value(-base_amount * self.strike, self.quote_currency)?;
-                finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
-                    [base_flow, quote_flow]
-                        .into_iter()
-                        .map(|cash| {
-                            finstack_quant_core::cashflow::CashFlowParams::new(
-                                date,
-                                None,
-                                cash,
-                                finstack_quant_core::cashflow::CFKind::Notional,
-                                0.0,
-                                None,
-                            )
-                            .with_principal(cash.checked_neg(), date)
-                            .build()
-                        })
-                        .collect::<finstack_quant_core::Result<Vec<_>>>()?,
-                    None,
-                    finstack_quant_cashflows::builder::CashFlowMeta::new(
-                        finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
-                    ),
-                )
+                for cash in [base_flow, quote_flow] {
+                    flows.push(
+                        finstack_quant_core::cashflow::CashFlowParams::new(
+                            date,
+                            None,
+                            cash,
+                            finstack_quant_core::cashflow::CFKind::Notional,
+                            0.0,
+                            None,
+                        )
+                        .with_principal(cash.checked_neg(), date)
+                        .build()?,
+                    );
+                }
             }
         }
+        if let Some(premium) = self.booked_premium
+            && crate::market_inputs::cashflow_payable(
+                premium.payment_status,
+                premium.payment_date,
+                as_of,
+            )?
+            && premium.amount.amount() != 0.0
+        {
+            flows.push(
+                finstack_quant_core::cashflow::CashFlowParams::new(
+                    premium.payment_date,
+                    None,
+                    premium.amount,
+                    finstack_quant_core::cashflow::CFKind::Fee,
+                    0.0,
+                    None,
+                )
+                .build()?,
+            );
+        }
+        if flows.is_empty() {
+            return crate::market_inputs::settled_schedule();
+        }
+        finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
+            flows,
+            None,
+            finstack_quant_cashflows::builder::CashFlowMeta::new(
+                finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+            ),
+        )
     }
 }
 
@@ -822,7 +1015,7 @@ mod validation_tests {
     fn builder_rejects_same_base_and_quote_currency() {
         let result = FxOption::builder()
             .spot_basis(crate::FxSpotBasis::Cash)
-            .delivery(crate::fx_option::FxOptionDelivery::CashAtExpiry)
+            .delivery(crate::fx_option::FxOptionDelivery::cash_at_expiry())
             .id(InstrumentId::new("FXOPT-USDUSD"))
             .base_currency(Currency::USD)
             .quote_currency(Currency::USD)
@@ -923,6 +1116,14 @@ mod validation_tests {
         let mut option = FxOption::example().expect("example");
         option.expiry = time::macros::date!(2026 - 01 - 01);
         option.strike = 1.10;
+        option.delivery = FxOptionDelivery::CashAtExpiry {
+            position: FxOptionPosition::Long,
+            payment_date: None,
+            observed_fixing: None,
+            payment_status: Some(
+                finstack_quant_valuations_core::instruments::PaymentDisposition::Pending,
+            ),
+        };
 
         let live = option
             .raw_cashflow_schedule(&market, time::macros::date!(2025 - 12 - 31))
@@ -942,6 +1143,16 @@ mod validation_tests {
         assert_eq!(cash_flows[0].get_amount().currency(), Currency::USD);
         assert!((cash_flows[0].get_amount().amount() - 100_000.0).abs() < 1e-9);
 
+        // Clean-close on expiry without Pending returns NoResidual.
+        option.delivery = FxOptionDelivery::cash_at_expiry();
+        let clean_close = option
+            .raw_cashflow_schedule(&MarketContext::new(), option.expiry)
+            .expect("clean close schedule");
+        assert_eq!(
+            clean_close.get_meta().representation,
+            CashflowRepresentation::NoResidual
+        );
+
         let closed = option
             .raw_cashflow_schedule(
                 &MarketContext::new(),
@@ -959,6 +1170,7 @@ mod validation_tests {
             date: delivery,
             position: FxOptionPosition::Long,
             exercised: Some(true),
+            payment_status: None,
         };
         let exchange = option
             .raw_cashflow_schedule(&MarketContext::new(), option.expiry)

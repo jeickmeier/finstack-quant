@@ -6,67 +6,80 @@
 //! Payment adjustments leave these observation dates unchanged. The
 //! averaging windows are **half-open** `[start, end)` so a shared boundary is
 //! never observed by two adjacent periods; the final period sets
-//! `include_end = true` so the swap maturity date is observed exactly once.
+//! `include_end = true` only when expressly elected.
 
 use finstack_quant_core::Result;
-use finstack_quant_core::dates::{Date, DateExt, calendar_by_id_strict};
+use finstack_quant_core::dates::{
+    BusinessDayConvention, Date, DateExt, DayCount, StubKind, Tenor, calendar_by_id_strict,
+};
+
+/// Explicit schedule parameters for contractual commodity averaging periods.
+pub(crate) struct CommodityScheduleParams<'a> {
+    /// Inclusive contractual observation start before payment adjustments.
+    pub(crate) start: Date,
+    /// Final contractual observation date; must follow `start`.
+    pub(crate) maturity: Date,
+    /// Positive interval between commodity settlement periods.
+    pub(crate) frequency: Tenor,
+    /// Explicit stub rule for non-integer tenor multiples.
+    pub(crate) stub: StubKind,
+    /// Schedule metadata day-count convention.
+    pub(crate) day_count: DayCount,
+    /// Registered payment calendar ID used to adjust payment dates and apply `payment_lag_days`.
+    pub(crate) payment_calendar_id: &'a str,
+    /// Payment date business-day convention applied on `payment_calendar_id`.
+    pub(crate) payment_business_day_convention: BusinessDayConvention,
+    /// Non-negative payment lag in business days after the adjusted period end.
+    pub(crate) payment_lag_days: i32,
+}
 
 /// Observation-date filter shared by the swap floating leg and the swaption
-/// forward swap rate: weekends are excluded, plus the holidays of `calendar_id`
-/// when one is configured.
+/// forward swap rate: weekends and holidays of `calendar_id` are excluded.
 ///
 /// # Arguments
-/// * `calendar_id` - Registered holiday calendar; `None` filters weekends only.
+/// * `calendar_id` - Registered holiday calendar ID (pass `"weekends_only"` explicitly
+///   when only weekends are excluded).
 ///
 /// # Errors
 ///
 /// Returns an error when `calendar_id` names an unregistered calendar.
 pub(crate) fn business_day_filter(
-    calendar_id: Option<&str>,
+    calendar_id: &str,
 ) -> Result<impl Fn(Date) -> Result<bool> + use<>> {
-    let calendar = calendar_id.map(calendar_by_id_strict).transpose()?;
+    let calendar = calendar_by_id_strict(calendar_id)?;
     Ok(move |date: Date| {
         if date.is_weekend() {
             return Ok(false);
         }
-        match calendar {
-            Some(cal) => cal.is_business_day(date),
-            None => Ok(true),
-        }
+        calendar.is_business_day(date)
     })
 }
 
 /// Build contractual commodity observation periods and separately adjusted payments.
 ///
 /// # Arguments
-/// * `start` - Inclusive contractual observation start before payment adjustments.
-/// * `maturity` - Final contractual observation date; must follow `start`.
-/// * `frequency` - Positive interval between commodity settlement periods.
-/// * `calendar_id` - Registered payment and observation calendar; absent calendars leave payments unadjusted.
-/// * `business_day_convention` - Payment adjustment applied only when a calendar is supplied.
+/// * `params` - Explicit schedule boundaries, stub, payment calendar, BDC, and payment lag.
 pub(crate) fn commodity_periods(
-    start: Date,
-    maturity: Date,
-    frequency: finstack_quant_core::dates::Tenor,
-    calendar_id: Option<&str>,
-    business_day_convention: finstack_quant_core::dates::BusinessDayConvention,
+    params: CommodityScheduleParams<'_>,
 ) -> Result<Vec<finstack_quant_cashflows::builder::SchedulePeriod>> {
     use finstack_quant_cashflows::builder::{BuildPeriodsParams, build_periods};
-    use finstack_quant_core::dates::{BusinessDayConvention, DayCount, StubKind};
+    if params.payment_lag_days < 0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "commodity payment_lag_days must be non-negative, got {}",
+            params.payment_lag_days
+        )));
+    }
+    let _ = calendar_by_id_strict(params.payment_calendar_id)?;
     build_periods(BuildPeriodsParams {
-        start,
-        end: maturity,
-        frequency,
-        stub: StubKind::ShortBack,
-        business_day_convention: if calendar_id.is_some() {
-            business_day_convention
-        } else {
-            BusinessDayConvention::Unadjusted
-        },
-        calendar_id: Some(calendar_id.unwrap_or(finstack_quant_core::dates::WEEKENDS_ONLY_ID)),
+        start: params.start,
+        end: params.maturity,
+        frequency: params.frequency,
+        stub: params.stub,
+        business_day_convention: params.payment_business_day_convention,
+        calendar_id: Some(params.payment_calendar_id),
         grid: finstack_quant_core::dates::GridMode::Natural,
-        day_count: DayCount::Act365F,
-        payment_lag_days: 0,
+        day_count: params.day_count,
+        payment_lag_days: params.payment_lag_days,
         end_is_termination_date: Some(true),
         fixing_calendar_id: None,
         reset_lag_days: None,
@@ -75,18 +88,16 @@ pub(crate) fn commodity_periods(
 }
 
 /// Average `get_price` over the business days of the half-open window
-/// `[obs_start, obs_end)`, optionally including `obs_end` itself (used by
-/// the final period of a schedule so the maturity date is observed exactly
-/// once across the whole swap).
+/// `[obs_start, obs_end)`, optionally including `obs_end` itself when
+/// expressly elected for the final period.
 ///
 /// `is_business_day` filters observation dates (weekends/holidays).
 /// `get_price` failures (missing fixings, curve coverage) are propagated —
 /// never silently substituted (W-11 policy).
 ///
-/// Degenerate windows with no business-day observations fall back to a
-/// single mid-window observation.
+/// Empty observation windows with no business days return a validation error.
 pub(crate) fn business_day_average_price(
-    get_price: impl Fn(Date) -> Result<f64>,
+    mut get_price: impl FnMut(Date) -> Result<f64>,
     is_business_day: impl Fn(Date) -> Result<bool>,
     obs_start: Date,
     obs_end: Date,
@@ -122,14 +133,15 @@ pub(crate) fn business_day_average_price(
 }
 
 /// Count `(projected_observations, total_observations)` across the half-open window
-/// `[obs_start, obs_end)` (optionally including `obs_end`), where an observation
-/// is projected from the forward curve iff `date >= as_of`.
+/// `[obs_start, obs_end)` (optionally including `obs_end`), where `is_projected(date)`
+/// indicates whether the slot projects from the forward curve rather than reading a
+/// realized fixing.
 pub(crate) fn business_day_observation_weights(
     is_business_day: impl Fn(Date) -> Result<bool>,
+    is_projected: impl Fn(Date) -> bool,
     obs_start: Date,
     obs_end: Date,
     include_end: bool,
-    as_of: Date,
 ) -> Result<(u64, u64)> {
     let mut projected = 0u64;
     let mut total = 0u64;
@@ -138,7 +150,7 @@ pub(crate) fn business_day_observation_weights(
     while current < obs_end {
         if is_business_day(current)? {
             total += 1;
-            if current >= as_of {
+            if is_projected(current) {
                 projected += 1;
             }
         }
@@ -146,7 +158,7 @@ pub(crate) fn business_day_observation_weights(
     }
     if include_end && obs_end >= obs_start && is_business_day(obs_end)? {
         total += 1;
-        if obs_end >= as_of {
+        if is_projected(obs_end) {
             projected += 1;
         }
     }
@@ -186,7 +198,8 @@ mod tests {
 
         // July 16–31 contains twelve weekdays. The first window excludes
         // July 16 and the final window includes it and July 31.
-        let filter = business_day_filter(None).expect("weekdays");
+        let filter =
+            business_day_filter(finstack_quant_core::dates::WEEKENDS_ONLY_ID).expect("weekdays");
         let left = business_day_average_price(price, &filter, start, boundary, false)
             .expect("left average");
         let right =
@@ -203,7 +216,8 @@ mod tests {
 
         let price = |date: Date| -> Result<f64> { Ok(if date == end { 1.0 } else { 0.0 }) };
 
-        let filter = business_day_filter(None).expect("weekdays");
+        let filter =
+            business_day_filter(finstack_quant_core::dates::WEEKENDS_ONLY_ID).expect("weekdays");
         let without =
             business_day_average_price(price, &filter, start, end, false).expect("avg without end");
         let with = business_day_average_price(price, &filter, start, end, true).expect("avg");
@@ -226,7 +240,7 @@ mod tests {
         };
         let error = business_day_average_price(
             price,
-            business_day_filter(None).expect("weekdays"),
+            business_day_filter(finstack_quant_core::dates::WEEKENDS_ONLY_ID).expect("weekdays"),
             start,
             end,
             false,
@@ -242,12 +256,14 @@ mod tests {
         // Weekend-only window: Sat 2025-07-05 .. Mon 2025-07-07 (half-open).
         let start = d(2025, Month::July, 5);
         let end = d(2025, Month::July, 7);
-        let filter = business_day_filter(None).expect("weekdays");
+        let filter =
+            business_day_filter(finstack_quant_core::dates::WEEKENDS_ONLY_ID).expect("weekdays");
         let avg_err = business_day_average_price(|_| Ok(100.0), &filter, start, end, false)
             .expect_err("empty average window must error");
         assert!(avg_err.to_string().contains("contains no business days"));
-        let weight_err = business_day_observation_weights(&filter, start, end, false, start)
-            .expect_err("empty weight window must error");
+        let weight_err =
+            business_day_observation_weights(&filter, |date| date >= start, start, end, false)
+                .expect_err("empty weight window must error");
         assert!(weight_err.to_string().contains("contains no business days"));
     }
 }

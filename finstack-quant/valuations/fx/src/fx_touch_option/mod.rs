@@ -50,4 +50,5 @@ pub(crate) mod metrics;
 pub(crate) mod pricer;
 mod types;
 
+pub use crate::fx_barrier_option::FxBarrierObservation;
 pub use types::{FxTouchOption, FxTouchOptionBuilder, TouchType};

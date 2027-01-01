@@ -21,7 +21,7 @@ fn flat_vol_surface(id: &str, vol: f64) -> VolSurface {
         .quote_type(VolQuoteType::BlackLognormal)
         .interpolation_mode(VolInterpolationMode::Vol)
         .expiries(&[0.25, 1.0, 2.0, 5.0])
-        .secondary_values(&[50.0, 100.0, 150.0])
+        .secondary_values(&[50.0, 100.0, 250.0])
         .row(&[vol, vol, vol])
         .row(&[vol, vol, vol])
         .row(&[vol, vol, vol])
@@ -513,5 +513,162 @@ fn large_positive_spread_deep_itm_call() {
         "Deep ITM call ({}) should be >= discounted intrinsic ({})",
         pv,
         intrinsic
+    );
+}
+
+#[test]
+fn strict_surface_support_rejects_out_of_domain_and_bridges_quote_clock() {
+    use finstack_quant_core::dates::{DayCountContextState, VolatilityClock};
+
+    let as_of = finstack_quant_core::dates::Date::from_calendar_date(2025, time::Month::January, 1)
+        .expect("valid date");
+    let expiry =
+        finstack_quant_core::dates::Date::from_calendar_date(2026, time::Month::January, 1)
+            .expect("valid date");
+    let opt = make_spread_option(OptionType::Call, 5.0, 0.5, expiry);
+
+    // Leg 1 forward = 300.0 exceeds surface upper strike 250.0 -> strict support must reject.
+    let oob_market = make_market(as_of, 300.0, 80.0, 0.25, 0.30, 0.05);
+    assert!(
+        opt.value(&oob_market, as_of).is_err(),
+        "out-of-range leg forward must be rejected instead of silently clamped"
+    );
+
+    // Quote-to-model clock variance bridge: ACT/360 surface clock on 365-day ACT/365F expiry
+    // scales sigma by sqrt(365/360) and increases option PV vs unclocked ACT/365F surface.
+    let base_market = make_market(as_of, 100.0, 80.0, 0.25, 0.30, 0.05);
+    let pv_unclocked = opt.value(&base_market, as_of).expect("unclocked").amount();
+    let clock = VolatilityClock::new(as_of, DayCount::Act360, DayCountContextState::default())
+        .expect("clock");
+    let v1_clocked = VolSurface::builder("LEG1-VOL")
+        .secondary_axis(VolSurfaceAxis::Strike)
+        .quote_type(VolQuoteType::BlackLognormal)
+        .interpolation_mode(VolInterpolationMode::Vol)
+        .expiries(&[0.25, 1.0, 2.0])
+        .secondary_values(&[50.0, 100.0, 250.0])
+        .expiry_clock(clock.clone())
+        .row(&[0.25, 0.25, 0.25])
+        .row(&[0.25, 0.25, 0.25])
+        .row(&[0.25, 0.25, 0.25])
+        .build()
+        .expect("v1 clocked");
+    let v2_clocked = VolSurface::builder("LEG2-VOL")
+        .secondary_axis(VolSurfaceAxis::Strike)
+        .quote_type(VolQuoteType::BlackLognormal)
+        .interpolation_mode(VolInterpolationMode::Vol)
+        .expiries(&[0.25, 1.0, 2.0])
+        .secondary_values(&[50.0, 100.0, 250.0])
+        .expiry_clock(clock)
+        .row(&[0.30, 0.30, 0.30])
+        .row(&[0.30, 0.30, 0.30])
+        .row(&[0.30, 0.30, 0.30])
+        .build()
+        .expect("v2 clocked");
+    let clocked_market = base_market
+        .insert_surface(v1_clocked)
+        .insert_surface(v2_clocked);
+    let pv_clocked = opt.value(&clocked_market, as_of).expect("clocked").amount();
+    assert!(
+        pv_clocked > pv_unclocked + 0.01,
+        "ACT/360 variance bridge must lift PV: clocked={pv_clocked} vs unclocked={pv_unclocked}"
+    );
+}
+
+#[test]
+fn unit_conversion_position_observed_fixing_and_retained_cash_settlement() {
+    use finstack_quant_cashflows::CashflowScheduleSource;
+    use finstack_quant_cashflows::builder::CashflowRepresentation;
+    use finstack_quant_core::cashflow::CFKind;
+    use finstack_quant_valuations_core::instruments::{PaymentDisposition, Position};
+    use finstack_quant_valuations_exotics::commodity::commodity_spread_option::CommoditySpreadObservedFixing;
+
+    // COMMODITY-SPREAD independent calculation #3:
+    // RBOB USD 2.15/gal * 42 gal/bbl = 90.30/bbl vs WTI 82/bbl, K=6.25/bbl, Q=1000 bbl:
+    //   Long call fixes USD 2,050; short fixes -2,050; at payment DF 0.9925 -> long PV = 2,034.625.
+    let expiry = finstack_quant_core::dates::Date::from_calendar_date(2025, time::Month::June, 15)
+        .expect("expiry");
+    let post_expiry =
+        finstack_quant_core::dates::Date::from_calendar_date(2025, time::Month::June, 16)
+            .expect("post");
+    let pay_date =
+        finstack_quant_core::dates::Date::from_calendar_date(2025, time::Month::June, 20)
+            .expect("pay");
+    let disc = DiscountCurve::builder("USD-OIS")
+        .base_date(post_expiry)
+        .day_count(DayCount::Act365F)
+        .knots([(0.0, 1.0), (4.0 / 365.0, 0.9925), (1.0, 0.95)])
+        .interp(InterpStyle::Linear)
+        .extrapolation(ExtrapolationPolicy::Extend)
+        .build()
+        .expect("disc");
+    let market = MarketContext::new().insert(disc).expect("insert");
+
+    let mut opt = CommoditySpreadOption::builder()
+        .id(InstrumentId::new("RBOB-WTI-CRACK"))
+        .currency(Currency::USD)
+        .option_type(OptionType::Call)
+        .position(Position::Long)
+        .expiry(expiry)
+        .payment_date_opt(Some(pay_date))
+        .observed_fixing_opt(Some(CommoditySpreadObservedFixing {
+            date: expiry,
+            leg1_price: 2.15,
+            leg2_price: 82.0,
+        }))
+        .strike(6.25)
+        .quantity(1_000.0)
+        .leg1_conversion(42.0)
+        .leg2_conversion(1.0)
+        .leg1_forward_curve_id(CurveId::new("RBOB-FWD"))
+        .leg2_forward_curve_id(CurveId::new("WTI-FWD"))
+        .leg1_vol_surface_id(CurveId::new("RBOB-VOL"))
+        .leg2_vol_surface_id(CurveId::new("WTI-VOL"))
+        .discount_curve_id(CurveId::new("USD-OIS"))
+        .correlation(0.85)
+        .day_count(DayCount::Act365F)
+        .build()
+        .expect("crack spread");
+
+    assert!((opt.value(&market, post_expiry).expect("long pv").amount() - 2_034.625).abs() < 1e-8);
+    let sched = opt
+        .raw_cashflow_schedule(&market, post_expiry)
+        .expect("fixed schedule");
+    assert_eq!(sched.get_flows().len(), 1);
+    assert_eq!(sched.get_flows()[0].get_date(), pay_date);
+    assert_eq!(
+        sched.get_flows()[0].get_kind(),
+        CFKind::DerivativeSettlement
+    );
+    assert!((sched.get_flows()[0].get_amount().amount() - 2_050.0).abs() < 1e-8);
+
+    // At expiry itself with observed_fixing also emits DerivativeSettlement.
+    let exp_sched = opt
+        .raw_cashflow_schedule(&market, expiry)
+        .expect("expiry fixed schedule");
+    assert_eq!(exp_sched.get_flows().len(), 1);
+    assert!((exp_sched.get_flows()[0].get_amount().amount() - 2_050.0).abs() < 1e-8);
+
+    // Short position flips PV and cashflow sign.
+    opt.position = Position::Short;
+    assert!((opt.value(&market, post_expiry).expect("short pv").amount() + 2_034.625).abs() < 1e-8);
+    let short_sched = opt
+        .raw_cashflow_schedule(&market, post_expiry)
+        .expect("short schedule");
+    assert!((short_sched.get_flows()[0].get_amount().amount() + 2_050.0).abs() < 1e-8);
+
+    // Discharged payment -> NoResidual and zero PV.
+    opt.payment_status = Some(PaymentDisposition::Discharged);
+    assert_eq!(
+        opt.value(&MarketContext::new(), pay_date)
+            .expect("discharged")
+            .amount(),
+        0.0
+    );
+    assert_eq!(
+        opt.raw_cashflow_schedule(&MarketContext::new(), pay_date)
+            .expect("discharged sched")
+            .get_meta()
+            .representation,
+        CashflowRepresentation::NoResidual
     );
 }

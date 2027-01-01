@@ -1,13 +1,13 @@
 //! Barrier option pricers (Monte Carlo and analytical).
 
 // Common imports for all pricers
-use crate::exotics::barrier_option::types::BarrierOption;
-use finstack_quant_core::dates::Date;
+use crate::exotics::barrier_option::types::{BarrierOption, FlatCarryPolicy};
+use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_models::monte_carlo::payoff::barrier::{BarrierBridge, BarrierOptionParams};
-use finstack_quant_valuations_core::instruments::Instrument;
+use finstack_quant_valuations_core::instruments::{Instrument, PaymentDisposition};
 use finstack_quant_valuations_core::pricer::{
     InstrumentType, ModelKey, Pricer, PricerKey, PricingError, PricingErrorContext, expect_inst,
 };
@@ -61,6 +61,75 @@ pub(crate) fn resolve_spot(
     )
 }
 
+/// Verify that the discount curve has a constant continuously-compounded carry rate
+/// on the model clock over `(as_of, expiry]`, unless the caller explicitly elected
+/// `FlatCarryPolicy::TerminalMatchedProxy` (`VALUATIONS-FX-AND-EXOTICS-ASSET-BARRIER` #3, #5).
+pub(crate) fn verify_constant_or_elected_flat_carry(
+    disc_curve: &dyn Discounting,
+    as_of: Date,
+    expiry: Date,
+    day_count: DayCount,
+    r_eff: f64,
+    policy: FlatCarryPolicy,
+    instrument_id: &str,
+) -> finstack_quant_core::Result<()> {
+    if policy == FlatCarryPolicy::TerminalMatchedProxy {
+        return Ok(());
+    }
+    let total_days = (expiry - as_of).whole_days();
+    if total_days <= 1 {
+        return Ok(());
+    }
+    let tol = 1e-7 * r_eff.abs().max(1.0);
+    for num in [1_i64, 2, 3] {
+        let offset = (total_days * num) / 4;
+        if offset <= 0 || offset >= total_days {
+            continue;
+        }
+        let probe = as_of + time::Duration::days(offset);
+        let t_probe = day_count.year_fraction(as_of, probe, DayCountContext::default())?;
+        if !t_probe.is_finite() || t_probe <= 0.0 {
+            continue;
+        }
+        let df_probe = disc_curve.df_between_dates(as_of, probe)?;
+        if !df_probe.is_finite() || df_probe <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "BarrierOption '{instrument_id}' discount curve has invalid factor {df_probe} at {probe}"
+            )));
+        }
+        let r_probe = -df_probe.ln() / t_probe;
+        if (r_probe - r_eff).abs() > tol {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "BarrierOption '{instrument_id}' constant-rate pricing requires a flat discount curve over [{as_of}, {expiry}] (implied zero rate at {probe} is {r_probe:.6} vs terminal {r_eff:.6}); use dated Monte Carlo or explicitly set flat_carry_policy = terminal_matched_proxy"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Expiry-to-payment discount ratio `DF(as_of, payment_date) / DF(as_of, expiry)`.
+pub(crate) fn expiry_to_payment_df(
+    inst: &BarrierOption,
+    curves: &MarketContext,
+    as_of: Date,
+    expiry_df: f64,
+) -> finstack_quant_core::Result<f64> {
+    let due = inst.effective_payment_date();
+    if due == inst.expiry {
+        return Ok(1.0);
+    }
+    let payment_df = curves
+        .get_discount(inst.discount_curve_id.as_str())?
+        .df_between_dates(as_of, due)?;
+    if !payment_df.is_finite() || payment_df <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "BarrierOption '{}' invalid payment discount factor ({payment_df}) for {due}",
+            inst.id
+        )));
+    }
+    Ok(payment_df / expiry_df)
+}
+
 /// Resolve a historical knockout, a failed knock-in, or a new eligible
 /// origin contact before requesting volatility and carry.
 fn known_rebate_value(
@@ -87,29 +156,51 @@ fn known_rebate_value(
     {
         return Ok(None);
     }
+    let sign = inst.position.sign();
     if let (Some(payment), Some(cash)) = (inst.at_hit_payment, inst.rebate) {
+        let signed_cash = if sign < 0.0 {
+            cash.checked_mul_f64(-1.0)?
+        } else {
+            cash
+        };
         return payment
-            .value(cash, curves, inst.discount_curve_id.as_str(), as_of)
+            .value(signed_cash, curves, inst.discount_curve_id.as_str(), as_of)
             .map(Some);
     }
+    let due = inst.effective_payment_date();
     let mut value = match inst.rebate.zip(inst.rebate_timing) {
-        Some((money, finstack_quant_core::types::PayoutTiming::AtExpiry)) => money.amount(),
+        Some((money, finstack_quant_core::types::PayoutTiming::AtExpiry)) => {
+            if !PaymentDisposition::payable(inst.payment_status, due, as_of)? {
+                return Ok(Some(Money::zero(inst.currency)));
+            }
+            money.amount()
+        }
         Some((cash, finstack_quant_core::types::PayoutTiming::AtHit)) => {
             if recorded && cash.amount() != 0. {
                 return Err(finstack_quant_core::Error::Validation(
                     "missing at_hit_payment".into(),
                 ));
             }
-            return Ok(Some(cash));
+            let signed_cash = if sign < 0.0 {
+                cash.checked_mul_f64(-1.0)?
+            } else {
+                cash
+            };
+            return Ok(Some(signed_cash));
         }
-        None => 0.0,
+        None => {
+            if as_of >= due {
+                let _ = PaymentDisposition::payable(inst.payment_status, due, as_of)?;
+            }
+            0.0
+        }
     };
-    if value != 0.0 && as_of < inst.expiry {
+    if value != 0.0 && as_of < due {
         value *= curves
             .get_discount(inst.discount_curve_id.as_str())?
-            .df_between_dates(as_of, inst.expiry)?;
+            .df_between_dates(as_of, due)?;
     }
-    Money::from_model_value(value, inst.currency).map(Some)
+    Money::from_model_value(value * sign, inst.currency).map(Some)
 }
 
 /// Whether the instrument's rebate should be paid at the hit time.
@@ -140,6 +231,7 @@ pub(crate) fn settled_barrier_value(
 /// Live option remaining after a knock-in or a completed no-hit knock-out window.
 pub(crate) fn vanilla_value(
     inst: &BarrierOption,
+    curves: &MarketContext,
     as_of: Date,
     inputs: &crate::exotics::bs_gbm::BlackScholesInputsDf,
 ) -> finstack_quant_core::Result<Option<Money>> {
@@ -157,7 +249,12 @@ pub(crate) fn vanilla_value(
             option_type: inst.option_type,
         },
     )?;
-    Money::from_model_value(unit * inst.quantity, inst.currency).map(Some)
+    let pay_ratio = expiry_to_payment_df(inst, curves, as_of, inputs.df)?;
+    Money::from_model_value(
+        unit * inst.quantity * pay_ratio * inst.position.sign(),
+        inst.currency,
+    )
+    .map(Some)
 }
 
 /// Preserve the total cash rebate and use the specified bridge variance law.
@@ -170,6 +267,7 @@ pub(crate) fn barrier_payoff(
     time_grid: &finstack_quant_core::math::time_grid::TimeGrid,
     monitoring: finstack_quant_models::monte_carlo::payoff::barrier::BarrierMonitoring,
     factors: Vec<f64>,
+    notional_scale: f64,
 ) -> finstack_quant_core::Result<BarrierOptionPayoff> {
     let dates = inst.monitoring.capture_dates(
         time_grid,
@@ -184,7 +282,7 @@ pub(crate) fn barrier_payoff(
         barrier_type: inst.barrier_type,
         option_type: inst.option_type,
         rebate: inst.rebate,
-        notional: inst.quantity,
+        notional: inst.quantity * notional_scale,
         maturity_step: time_grid.get_num_steps(),
         bridge,
         time_grid,
@@ -239,12 +337,20 @@ impl BarrierOptionMcPricer {
             return Ok((value, None));
         }
         let inputs = collect_barrier_inputs(inst, curves, as_of)?;
-        if let Some(value) = vanilla_value(inst, as_of, &inputs)? {
+        if let Some(value) = vanilla_value(inst, curves, as_of, &inputs)? {
             return Ok((value, None));
         }
-        let (spot, q, sigma, t_vol, discount_factor) =
+        let (spot, q, sigma, t_vol, expiry_df) =
             (inputs.spot, inputs.q, inputs.sigma, inputs.t, inputs.df);
         let r = inputs.r_eff()?;
+        let pay_ratio = expiry_to_payment_df(inst, curves, as_of, expiry_df)?;
+        let due = inst.effective_payment_date();
+        let at_hit = wants_at_hit_rebate(inst);
+        let (discount_factor, notional_scale, settlement_date) = if at_hit {
+            (expiry_df, pay_ratio, inst.expiry)
+        } else {
+            (expiry_df * pay_ratio, 1.0, due)
+        };
 
         let gbm_params = GbmParams::new(r, q, sigma)?;
 
@@ -282,10 +388,11 @@ impl BarrierOptionMcPricer {
             &time_grid,
             monitoring,
             factors,
+            notional_scale,
         )?;
 
         // Price using path-dependent pricer (using vol surface time basis for simulation)
-        let pricer = PathDependentPricer::new(config).with_settlement_date(inst.expiry);
+        let pricer = PathDependentPricer::new(config).with_settlement_date(settlement_date);
         let result = pricer.price(
             &process,
             spot,
@@ -295,7 +402,16 @@ impl BarrierOptionMcPricer {
             discount_factor,
         )?;
 
-        Ok((result.estimate.mean, Some(result.estimate)))
+        let mut estimate = result.estimate;
+        let sign = inst.position.sign();
+        if sign < 0.0 {
+            estimate.mean = estimate.mean.checked_neg();
+            estimate.ci_95 = estimate
+                .ci_95
+                .map(|(lo, hi)| (hi.checked_neg(), lo.checked_neg()));
+            estimate.validate()?;
+        }
+        Ok((estimate.mean, Some(estimate)))
     }
 }
 
@@ -361,6 +477,10 @@ pub(crate) fn price_expired_barrier(
     if let Some(value) = known_rebate_value(inst, curves, as_of)? {
         return Ok(value);
     }
+    let due = inst.effective_payment_date();
+    if !PaymentDisposition::payable(inst.payment_status, due, as_of)? {
+        return Ok(Money::zero(inst.currency));
+    }
     let spot = if let Some(fixing) = inst.expiry_fixing {
         fixing
     } else if as_of == inst.expiry {
@@ -390,15 +510,20 @@ pub(crate) fn price_expired_barrier(
         .zip(inst.rebate_timing)
         .map(|(money, timing)| (money.amount(), timing));
 
-    let pv = if barrier_breached == inst.barrier_type.is_knock_in() {
+    let mut pv = if barrier_breached == inst.barrier_type.is_knock_in() {
         intrinsic
     } else if let Some((amount, finstack_quant_core::types::PayoutTiming::AtExpiry)) = rebate {
         amount
     } else {
         0.
     };
+    if pv != 0.0 && as_of < due {
+        pv *= curves
+            .get_discount(inst.discount_curve_id.as_str())?
+            .df_between_dates(as_of, due)?;
+    }
 
-    Money::from_model_value(pv, inst.currency)
+    Money::from_model_value(pv * inst.position.sign(), inst.currency)
 }
 
 use finstack_quant_models::closed_form::{BarrierCash, BarrierParams, barrier_cash, barrier_price};
@@ -412,6 +537,7 @@ pub(in crate::exotics::barrier_option) struct BarrierContinuousSeed {
     min_vol: Option<f64>,
     t: f64,
     df: f64,
+    pay_ratio: f64,
     pv_base: f64,
 }
 
@@ -462,7 +588,7 @@ impl BarrierOptionAnalyticalPricer {
             return Ok((value.amount(), None));
         }
         let bs_inputs = collect_barrier_inputs(barrier_opt, market, as_of).map_err(wrap)?;
-        if let Some(value) = vanilla_value(barrier_opt, as_of, &bs_inputs).map_err(wrap)? {
+        if let Some(value) = vanilla_value(barrier_opt, market, as_of, &bs_inputs).map_err(wrap)? {
             return Ok((value.amount(), None));
         }
         let (spot, q, sigma, t, df) = (
@@ -478,6 +604,20 @@ impl BarrierOptionAnalyticalPricer {
         let effective_barrier = barrier_opt.barrier;
 
         let rate = zero_rate_from_df(df, t, "continuous barrier flat proxy")?;
+        let disc_curve = market
+            .get_discount(barrier_opt.discount_curve_id.as_str())
+            .map_err(wrap)?;
+        verify_constant_or_elected_flat_carry(
+            disc_curve.as_ref(),
+            as_of,
+            barrier_opt.expiry,
+            barrier_opt.day_count,
+            rate,
+            barrier_opt.flat_carry_policy,
+            barrier_opt.id.as_str(),
+        )
+        .map_err(wrap)?;
+        let pay_ratio = expiry_to_payment_df(barrier_opt, market, as_of, df).map_err(wrap)?;
         let params = BarrierParams::new(spot, effective_barrier, t, rate, q, sigma)?;
         let price = barrier_price(
             &params,
@@ -487,17 +627,22 @@ impl BarrierOptionAnalyticalPricer {
         )?;
         let rebate_val =
             if let Some((rebate, timing)) = barrier_opt.rebate.zip(barrier_opt.rebate_timing) {
-                barrier_cash(
+                let raw_rebate = barrier_cash(
                     &params,
                     analytical_barrier_type.direction(),
                     BarrierCash::from_rebate(analytical_barrier_type, timing)?,
                     rebate.amount(),
-                )?
+                )?;
+                if timing == finstack_quant_core::types::PayoutTiming::AtExpiry {
+                    raw_rebate * pay_ratio
+                } else {
+                    raw_rebate
+                }
             } else {
                 0.
             };
         let pv_raw = finstack_quant_models::closed_form::checked_closed_form_value(
-            price * barrier_opt.quantity + rebate_val,
+            (price * barrier_opt.quantity * pay_ratio + rebate_val) * barrier_opt.position.sign(),
             "barrier closed-form price",
         )?;
 
@@ -527,6 +672,7 @@ impl BarrierOptionAnalyticalPricer {
                 min_vol,
                 t,
                 df,
+                pay_ratio,
                 pv_base: pv_raw,
             }
         });
@@ -627,8 +773,8 @@ pub(in crate::exotics::barrier_option) fn compute_continuous_fd_greeks(
     }
 
     inst.validate_monitoring_state(as_of)?;
-    let (t, df, spot, q) = match seed {
-        Some(s) => (s.t, s.df, s.spot, s.q),
+    let (t, df, spot, q, pay_ratio) = match seed {
+        Some(s) => (s.t, s.df, s.spot, s.q, s.pay_ratio),
         None => {
             let t = inst
                 .day_count
@@ -646,12 +792,24 @@ pub(in crate::exotics::barrier_option) fn compute_continuous_fd_greeks(
                 "spot price for barrier fd greeks",
             )?;
             let q = resolve_optional_dividend_yield(curves, inst.div_yield_id.as_ref())?;
-            (t, df, spot, q)
+            let pay_ratio = expiry_to_payment_df(inst, curves, as_of, df)?;
+            (t, df, spot, q, pay_ratio)
         }
     };
     if !df.is_finite() || df <= 0.0 {
         return Ok(None);
     }
+    let rate = zero_rate_from_df(df, t, "continuous barrier flat proxy")?;
+    let disc_curve = curves.get_discount(inst.discount_curve_id.as_str())?;
+    verify_constant_or_elected_flat_carry(
+        disc_curve.as_ref(),
+        as_of,
+        inst.expiry,
+        inst.day_count,
+        rate,
+        inst.flat_carry_policy,
+        inst.id.as_str(),
+    )?;
 
     let (sigma, min_vol) = if let Some(s) = seed
         && let Some(mv) = s.min_vol
@@ -717,22 +875,27 @@ pub(in crate::exotics::barrier_option) fn compute_continuous_fd_greeks(
     let dn_width = spot - spot_dn;
     let spot_span = up_width + dn_width;
 
+    let sign = inst.position.sign();
     let eval = |s: f64, sig: f64| -> finstack_quant_core::Result<f64> {
-        let rate = zero_rate_from_df(df, t, "continuous barrier flat proxy")?;
         let params = BarrierParams::new(s, inst.barrier, t, rate, q, sig)?;
         let price = barrier_price(&params, inst.strike, inst.barrier_type, inst.option_type)?;
         let rebate_val = if let Some((rebate, timing)) = inst.rebate.zip(inst.rebate_timing) {
-            barrier_cash(
+            let raw_rebate = barrier_cash(
                 &params,
                 inst.barrier_type.direction(),
                 BarrierCash::from_rebate(inst.barrier_type, timing)?,
                 rebate.amount(),
-            )?
+            )?;
+            if timing == finstack_quant_core::types::PayoutTiming::AtExpiry {
+                raw_rebate * pay_ratio
+            } else {
+                raw_rebate
+            }
         } else {
             0.0
         };
         checked_closed_form_value(
-            price * inst.quantity + rebate_val,
+            (price * inst.quantity * pay_ratio + rebate_val) * sign,
             "barrier closed-form price",
         )
     };

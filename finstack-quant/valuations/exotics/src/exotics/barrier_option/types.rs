@@ -7,9 +7,90 @@ use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CurveId, InstrumentId, PriceId};
 use finstack_quant_models::types::OptionType;
 use finstack_quant_valuations_core::impl_instrument_base;
-use finstack_quant_valuations_core::instruments::Monitoring;
+use finstack_quant_valuations_core::instruments::{
+    AtHitPayment, Monitoring, PaymentDisposition, Position,
+};
 
 use finstack_quant_core::types::{BarrierType, PayoutTiming};
+
+/// Financing carry policy for constant-coefficient analytical and PDE barrier pricing.
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Default,
+    PartialEq,
+    Eq,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum FlatCarryPolicy {
+    /// Require the discount curve to have a constant continuously-compounded carry
+    /// rate on the model clock over `[as_of, expiry]` (reject non-flat term structures).
+    #[default]
+    ExactConstant,
+    /// Explicitly elect the terminal-matched flat rate proxy `r_eff = -ln(DF(as_of, expiry)) / t`
+    /// when pricing with constant-coefficient formulas or PDE on a non-flat term structure.
+    TerminalMatchedProxy,
+}
+
+/// Explicit caller-supplied mesh, truncation, and work-limit controls for 1D log-spot
+/// barrier PDE pricing (`VALUATIONS-FX-AND-EXOTICS-ASSET-BARRIER` #5).
+#[derive(
+    Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(deny_unknown_fields)]
+pub struct BarrierPdeConfig {
+    /// Minimum number of spatial log-spot nodes (must be `>= 5`).
+    pub space_points: usize,
+    /// Number of base time steps across `[0, maturity]` (must be `>= 4`).
+    pub time_steps: usize,
+    /// Number of diffusion standard deviations (`σ√T`) sizing the remote spatial boundary (`> 0`).
+    pub truncation_std_devs: f64,
+    /// Minimum half-width in log-spot units for the truncation boundary (`> 0`).
+    pub min_truncation_half_width: f64,
+    /// Sinh grid concentration intensity around the strike or barrier (`> 0`).
+    pub grid_concentration: f64,
+    /// Hard upper bound on grid-point × time-step updates (`nodes * total_steps`) per solve (`> 0`).
+    pub max_grid_work: usize,
+}
+
+impl BarrierPdeConfig {
+    /// Validate that mesh sizes, truncation parameters, concentration, and work limit are admissible.
+    pub fn validate(&self) -> finstack_quant_core::Result<()> {
+        use finstack_quant_core::validation;
+        validation::require_with(self.space_points >= 5, || {
+            format!(
+                "BarrierPdeConfig space_points must be at least 5, got {}",
+                self.space_points
+            )
+        })?;
+        validation::require_with(self.time_steps >= 4, || {
+            format!(
+                "BarrierPdeConfig time_steps must be at least 4, got {}",
+                self.time_steps
+            )
+        })?;
+        validation::validate_f64_positive(
+            self.truncation_std_devs,
+            "BarrierPdeConfig truncation_std_devs",
+        )?;
+        validation::validate_f64_positive(
+            self.min_truncation_half_width,
+            "BarrierPdeConfig min_truncation_half_width",
+        )?;
+        validation::validate_f64_positive(
+            self.grid_concentration,
+            "BarrierPdeConfig grid_concentration",
+        )?;
+        validation::require_with(self.max_grid_work > 0, || {
+            "BarrierPdeConfig max_grid_work must be positive".to_string()
+        })?;
+        Ok(())
+    }
+}
 
 /// Barrier option with a total trade rebate and explicit contractual monitoring.
 /// Continuous monitoring uses closed-form pricing by default. Discrete monitoring
@@ -49,11 +130,31 @@ pub struct BarrierOption {
     pub rebate_timing: Option<PayoutTiming>,
     /// Option type (call or put)
     pub option_type: OptionType,
+    /// Holder position direction (`long` receives option/rebate cash; `short` pays it).
+    pub position: Position,
     /// Barrier type (up/down, in/out)
     pub barrier_type: BarrierType,
-    /// Option expiry date
+    /// Option expiry (determination) date
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub expiry: Date,
+    /// Optional contractual cash payment date for earned intrinsic and deferred (`at_expiry`) rebates
+    /// (must be on or after `expiry`; defaults to `expiry`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
+    pub payment_date: Option<Date>,
+    /// Settlement disposition for deferred (`at_expiry`) intrinsic or rebate claims.
+    /// Required on and after the contractual payment date.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payment_status: Option<PaymentDisposition>,
+    /// Financing carry policy for constant-coefficient analytical and PDE pricing
+    /// (defaults to `exact_constant`, requiring explicit `terminal_matched_proxy` on non-flat curves).
+    #[builder(default)]
+    #[serde(default)]
+    pub flat_carry_policy: FlatCarryPolicy,
+    /// Explicit caller-supplied PDE mesh, truncation, and work controls required when pricing
+    /// with `ModelKey::PdeCrankNicolson1D` via the registry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pde_config: Option<BarrierPdeConfig>,
     /// Terminal underlying fixing observed at expiry, in the same quote units
     /// as `strike`.
     ///
@@ -124,6 +225,13 @@ pub struct BarrierOption {
 finstack_quant_valuations_core::validate_on_deserialize!(BarrierOption);
 
 impl BarrierOption {
+    /// Effective contractual cash payment date for earned intrinsic and deferred rebates
+    /// (`payment_date` if set, else `expiry`).
+    #[must_use]
+    pub fn effective_payment_date(&self) -> Date {
+        self.payment_date.unwrap_or(self.expiry)
+    }
+
     /// Create a canonical example barrier option (up-and-out call).
     ///
     /// Uses continuous contractual monitoring by default.
@@ -139,6 +247,7 @@ impl BarrierOption {
             .rebate(Money::from((50_i64, Currency::USD)))
             .rebate_timing(PayoutTiming::AtHit)
             .option_type(finstack_quant_models::types::OptionType::Call)
+            .position(Position::Long)
             .barrier_type(BarrierType::UpAndOut)
             .expiry(date!(2024 - 12 - 20))
             .monitoring_start_date_opt(Some(date!(2023 - 12 - 28)))
@@ -188,7 +297,9 @@ impl BarrierOption {
 
 impl finstack_quant_valuations_core::instruments::Instrument for BarrierOption {
     fn includes_valuation_date_cashflows(&self) -> bool {
-        true
+        self.at_hit_payment
+            .is_some_and(|payment| matches!(payment, AtHitPayment::Unpaid { .. }))
+            || self.payment_status == Some(PaymentDisposition::Pending)
     }
 
     fn has_only_terminal_payment(&self) -> bool {
@@ -204,7 +315,7 @@ impl finstack_quant_valuations_core::instruments::Instrument for BarrierOption {
             self.validate_monitoring_state(as_of)?;
             return payment.outstanding_date(as_of);
         }
-        Ok(Some(self.expiry))
+        Ok(Some(self.effective_payment_date()))
     }
 
     impl_instrument_base!(
@@ -264,6 +375,17 @@ impl finstack_quant_valuations_core::instruments::Instrument for BarrierOption {
         }
         if let Some(fixing) = self.expiry_fixing {
             validation::validate_f64_positive(fixing, "BarrierOption expiry_fixing")?;
+        }
+        if let Some(payment_date) = self.payment_date
+            && payment_date < self.expiry
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "BarrierOption '{}' payment_date ({payment_date}) must be on or after expiry ({})",
+                self.id, self.expiry
+            )));
+        }
+        if let Some(pde_config) = self.pde_config {
+            pde_config.validate()?;
         }
         Ok(())
     }
@@ -369,41 +491,58 @@ impl finstack_quant_valuations_core::instruments::Instrument for BarrierOption {
     ) -> finstack_quant_core::Result<
         Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
     > {
-        if as_of >= self.expiry {
+        let due = self.effective_payment_date();
+        if as_of >= due {
+            if rolled_date > due && self.payment_status == Some(PaymentDisposition::Pending) {
+                let mut observed = self.clone();
+                observed.payment_status = Some(PaymentDisposition::Discharged);
+                return Ok(Some(Box::new(observed)));
+            }
             return Ok(None);
         }
-        let expires = rolled_date >= self.expiry;
+        let expires = as_of < self.expiry && rolled_date >= self.expiry;
         self.validate_monitoring_state(as_of)?;
-        let monitored = match &self.monitoring {
-            Monitoring::Continuous => self
-                .monitoring_start_date
-                .is_none_or(|d| d < rolled_date || (expires && d == self.expiry)),
-            Monitoring::Discrete { observation_dates } => observation_dates
-                .iter()
-                .any(|&d| d >= as_of && (d < rolled_date || (expires && d == self.expiry))),
-        };
+        let monitored = as_of < self.expiry
+            && match &self.monitoring {
+                Monitoring::Continuous => self
+                    .monitoring_start_date
+                    .is_none_or(|d| d < rolled_date || (expires && d == self.expiry)),
+                Monitoring::Discrete { observation_dates } => observation_dates
+                    .iter()
+                    .any(|&d| d >= as_of && (d < rolled_date || (expires && d == self.expiry))),
+            };
         let state_known = self.observed_barrier_breached == Some(true);
-        if (!monitored || state_known) && !expires {
+        let next_payment_status =
+            if rolled_date > due || (rolled_date == due && self.payment_status.is_none()) {
+                Some(PaymentDisposition::Discharged)
+            } else {
+                self.payment_status
+            };
+        let status_changed = next_payment_status != self.payment_status;
+        if (!monitored || state_known) && !expires && !status_changed {
             return Ok(None);
         }
-        let spot = crate::exotics::bs_gbm::resolve_positive_spot(
-            market,
-            &self.spot_id,
-            self.currency,
-            "BarrierOption",
-        )?;
-        let breached = if self.barrier_type.is_up() {
-            spot >= self.barrier
-        } else {
-            spot <= self.barrier
-        };
         let mut observed = self.clone();
-        if monitored && !state_known {
-            observed.observed_barrier_breached = Some(breached);
+        if (monitored && !state_known) || expires {
+            let spot = crate::exotics::bs_gbm::resolve_positive_spot(
+                market,
+                &self.spot_id,
+                self.currency,
+                "BarrierOption",
+            )?;
+            let breached = if self.barrier_type.is_up() {
+                spot >= self.barrier
+            } else {
+                spot <= self.barrier
+            };
+            if monitored && !state_known {
+                observed.observed_barrier_breached = Some(breached);
+            }
+            if expires {
+                observed.expiry_fixing = Some(spot);
+            }
         }
-        if expires {
-            observed.expiry_fixing = Some(spot);
-        }
+        observed.payment_status = next_payment_status;
         Ok(Some(Box::new(observed)))
     }
 
@@ -413,13 +552,67 @@ impl finstack_quant_valuations_core::instruments::Instrument for BarrierOption {
         knocked_out || (self.observed_barrier_breached.is_some() && self.expiry_fixing.is_some())
     }
 
+    fn period_cash_override(
+        &self,
+        curves: &finstack_quant_core::market_data::context::MarketContext,
+        start: Date,
+        end: Date,
+        currency: Currency,
+    ) -> finstack_quant_core::Result<Option<finstack_quant_valuations_core::metrics::PeriodCash>>
+    {
+        use finstack_quant_valuations_core::metrics::PeriodCash;
+
+        if self.at_hit_payment.is_some() {
+            return Ok(None);
+        }
+        let due = self.effective_payment_date();
+        let include_start = self.includes_cashflows_on(start)?;
+        let include_end = !self.includes_cashflows_on(end)?;
+        let in_window = (due > start || (include_start && due == start))
+            && (due < end || (include_end && due == end));
+        if !in_window {
+            return Ok(Some(PeriodCash::zero(currency)));
+        }
+        let known = curves
+            .get_fixings_known_through()
+            .is_some_and(|known| known >= due);
+        let mut settled = if due == start {
+            self.clone()
+        } else if !known {
+            match self.theta_observed_state(curves, start, due, self.default_model())? {
+                Some(boxed) => boxed
+                    .as_any()
+                    .downcast_ref::<Self>()
+                    .cloned()
+                    .unwrap_or_else(|| self.clone()),
+                None => self.clone(),
+            }
+        } else if self.has_settlement_record() {
+            self.clone()
+        } else {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "'{}' settled on {due}, inside the period-cash window {start} to {end}, but it \
+                 records no settlement observation; supply the observed settlement, or end one \
+                 window and start the next on {due}",
+                self.id()
+            )));
+        };
+        if self.payment_status == Some(PaymentDisposition::Discharged) {
+            return Ok(Some(PeriodCash::zero(currency)));
+        }
+        settled.payment_status = Some(PaymentDisposition::Pending);
+        let due_market = curves.condition_from(start, due)?;
+        let paid = settled.value(&due_market, due)?;
+        PeriodCash::paid_on(paid, false, curves, due, currency).map(Some)
+    }
+
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 
 impl finstack_quant_cashflows::CashflowScheduleSource for BarrierOption {
     fn raw_cashflow_schedule(
         &self,
-        _curves: &finstack_quant_core::market_data::context::MarketContext,
+        curves: &finstack_quant_core::market_data::context::MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
         use finstack_quant_cashflows::builder::{
@@ -428,16 +621,23 @@ impl finstack_quant_cashflows::CashflowScheduleSource for BarrierOption {
         use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
 
         self.validate_monitoring_state(as_of)?;
+        let sign = self.position.sign();
         if let Some((payment, cash)) = self.at_hit_payment.zip(self.rebate) {
-            return payment.schedule(cash, as_of);
+            let signed_cash = if sign < 0.0 {
+                cash.checked_mul_f64(-1.0)?
+            } else {
+                cash
+            };
+            return payment.schedule(signed_cash, as_of);
         }
+        let due = self.effective_payment_date();
         let known_knockout =
             self.observed_barrier_breached == Some(true) && self.barrier_type.is_knock_out();
         let inactive_knockin = (as_of >= self.expiry || self.monitoring.closed_before(as_of))
             && self.observed_barrier_breached == Some(false)
             && self.barrier_type.is_knock_in();
         if known_knockout || inactive_knockin {
-            if as_of > self.expiry {
+            if !PaymentDisposition::payable(self.payment_status, due, as_of)? {
                 return CashFlowSchedule::from_flows(
                     Vec::new(),
                     None,
@@ -459,12 +659,17 @@ impl finstack_quant_cashflows::CashflowScheduleSource for BarrierOption {
                 );
             }
             if self.rebate_timing == Some(finstack_quant_core::types::PayoutTiming::AtExpiry) {
+                let signed_rebate = if sign < 0.0 {
+                    rebate.checked_mul_f64(-1.0)?
+                } else {
+                    rebate
+                };
                 return CashFlowSchedule::from_flows(
                     vec![
                         CashFlowParams::new(
-                            self.expiry,
+                            due,
                             None,
-                            rebate,
+                            signed_rebate,
                             CFKind::DerivativeSettlement,
                             0.0,
                             None,
@@ -475,9 +680,71 @@ impl finstack_quant_cashflows::CashflowScheduleSource for BarrierOption {
                     CashFlowMeta::new(CashflowRepresentation::Contractual),
                 );
             }
+            return CashFlowSchedule::from_flows(
+                Vec::new(),
+                None,
+                CashFlowMeta::new(CashflowRepresentation::NoResidual),
+            );
+        }
+        if as_of >= self.expiry {
+            if !PaymentDisposition::payable(self.payment_status, due, as_of)? {
+                return CashFlowSchedule::from_flows(
+                    Vec::new(),
+                    None,
+                    CashFlowMeta::new(CashflowRepresentation::NoResidual),
+                );
+            }
+            let breached = self.observed_barrier_breached.ok_or_else(|| {
+                finstack_quant_core::Error::Validation(
+                    "Expired barrier option requires `observed_barrier_breached` to export realized payoff"
+                        .to_string(),
+                )
+            })?;
+            if breached == self.barrier_type.is_knock_in() {
+                let spot = if let Some(fixing) = self.expiry_fixing {
+                    fixing
+                } else if as_of == self.expiry {
+                    super::pricer::resolve_spot(self, curves)?
+                } else {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "BarrierOption '{}' requires expiry_fixing when valued after expiry {}",
+                        self.id, self.expiry
+                    )));
+                };
+                let intrinsic = self.option_type.intrinsic(spot, self.strike) * self.quantity;
+                if intrinsic == 0.0 {
+                    return CashFlowSchedule::from_flows(
+                        Vec::new(),
+                        None,
+                        CashFlowMeta::new(CashflowRepresentation::NoResidual),
+                    );
+                }
+                let cash = Money::from_model_value(intrinsic * sign, self.currency)?;
+                return CashFlowSchedule::from_flows(
+                    vec![
+                        CashFlowParams::new(
+                            due,
+                            None,
+                            cash,
+                            CFKind::DerivativeSettlement,
+                            0.0,
+                            None,
+                        )
+                        .build()?,
+                    ],
+                    None,
+                    CashFlowMeta::new(CashflowRepresentation::Contractual),
+                );
+            }
+            return CashFlowSchedule::from_flows(
+                Vec::new(),
+                None,
+                CashFlowMeta::new(CashflowRepresentation::NoResidual),
+            );
         }
         Err(finstack_quant_core::Error::Validation(
-            "BarrierOption cashflow schedule requires a recorded at-hit settlement".into(),
+            "BarrierOption complete contractual cashflow schedule is unavailable while payoff remains contingent"
+                .into(),
         ))
     }
 }

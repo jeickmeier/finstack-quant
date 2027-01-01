@@ -38,10 +38,9 @@ fn base_swaption_builder() -> CommoditySwaptionBuilder {
         .forward_curve_id(CurveId::new("NG-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .vol_surface_id(CurveId::new("NG-VOL"))
+        .calendar_id_opt(Some("weekends_only".into()))
         .day_count(DayCount::Act365F)
-        .business_day_convention(
-            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
 }
 
 #[test]
@@ -274,10 +273,9 @@ fn w02_forward_swap_rate_uses_period_average_not_payment_date() {
         .forward_curve_id(CurveId::new("NG-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .vol_surface_id(CurveId::new("NG-VOL"))
+        .calendar_id_opt(Some("weekends_only".into()))
         .day_count(DayCount::Act365F)
-        .business_day_convention(
-            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
         .build()
         .expect("swaption");
 
@@ -363,10 +361,9 @@ fn zero_vol_itm_swaption_matches_underlying_swap_pv_on_sloped_curve() {
         .forward_curve_id(CurveId::new("NG-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .vol_surface_id(CurveId::new("NG-VOL"))
+        .calendar_id_opt(Some("weekends_only".into()))
         .day_count(DayCount::Act365F)
-        .business_day_convention(
-            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
         .build()
         .expect("swaption");
 
@@ -391,10 +388,9 @@ fn zero_vol_itm_swaption_matches_underlying_swap_pv_on_sloped_curve() {
         .start_date(swap_start)
         .maturity(swap_end)
         .frequency(Tenor::new(1, TenorUnit::Months).expect("valid tenor fixture"))
+        .calendar_id_opt(Some("weekends_only".into()))
         .discount_curve_id(CurveId::new("USD-OIS"))
-        .business_day_convention(
-            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
         .build()
         .expect("swap");
     let swap_pv = swap.value(&market, as_of).expect("swap pricing").amount();
@@ -486,10 +482,9 @@ fn base_swaption(option_type: OptionType, fixed_price: f64) -> CommoditySwaption
         .forward_curve_id(CurveId::new("NG-FORWARD"))
         .discount_curve_id(CurveId::new("USD-OIS"))
         .vol_surface_id(CurveId::new("NG-VOL"))
+        .calendar_id_opt(Some("weekends_only".into()))
         .day_count(DayCount::Act365F)
-        .business_day_convention(
-            finstack_quant_core::dates::BusinessDayConvention::ModifiedFollowing,
-        )
+        .business_day_convention(finstack_quant_core::dates::BusinessDayConvention::Unadjusted)
         .build()
         .expect("should build")
 }
@@ -702,4 +697,199 @@ fn low_vol_analytical_greeks_succeed() {
         let val = res.metric(id.clone()).expect("metric");
         assert!(val.is_finite(), "{id:?} not finite: {val}");
     }
+}
+
+#[test]
+fn commodity_swaption_per_period_quantities_lookback_cash_closeout_and_position() {
+    use finstack_quant_cashflows::CashflowScheduleSource;
+    use finstack_quant_cashflows::builder::CashflowRepresentation;
+    use finstack_quant_core::cashflow::CFKind;
+    use finstack_quant_core::dates::{BusinessDayConvention, TenorUnit};
+    use finstack_quant_core::market_data::term_structures::{DiscountCurve, PriceCurve};
+    use finstack_quant_valuations_core::instruments::{PaymentDisposition, Position};
+    use finstack_quant_valuations_exotics::commodity::commodity_swaption::{
+        CommoditySwaptionExercise, CommoditySwaptionSettlement,
+    };
+
+    // COMMODITY-SWAPTION independent calculation #1:
+    // 2 periods with quantities [1000, 250], projected averages [64, 92], DFs [0.99, 0.95]:
+    //   A = 1,227.50, F = 69.4175152749.
+    //   At K=70, vol=0.32, T=0.75 (270/360):
+    //   Payer (Call) PV = 9,076.75595424, Receiver (Put) PV = 9,791.75595424 (diff = -715.00).
+    let as_of = date(2025, 1, 1);
+    let expiry = as_of + time::Duration::days(270);
+    let start = date(2025, 10, 1);
+    let mid = date(2025, 11, 1);
+    let maturity = date(2025, 12, 1);
+    let t_p1 = (mid - as_of).whole_days() as f64 / 365.0;
+    let t_p2 = (maturity - as_of).whole_days() as f64 / 365.0;
+    let disc = DiscountCurve::builder("USD-OIS")
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .knots([(0.0, 1.0), (t_p1, 0.99), (t_p2, 0.95), (2.0, 0.90)])
+        .interp(finstack_quant_core::math::interp::InterpStyle::Linear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .expect("disc");
+    let fwd = PriceCurve::builder("NG-FORWARD")
+        .kind(finstack_quant_core::market_data::term_structures::PriceCurveKind::Price)
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .knots([
+            (0.0, 64.0),
+            (
+                (mid - time::Duration::days(1) - as_of).whole_days() as f64 / 365.0,
+                64.0,
+            ),
+            (t_p1, 92.0),
+            (2.0, 92.0),
+        ])
+        .interp(finstack_quant_core::math::interp::InterpStyle::Linear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Flat)
+        .build()
+        .expect("fwd");
+    let market = MarketContext::new()
+        .insert(disc)
+        .expect("disc")
+        .insert(fwd)
+        .expect("fwd");
+
+    let mut payer = CommoditySwaption::builder()
+        .id(InstrumentId::new("SWAPTION-PER-PERIOD"))
+        .underlying(CommodityUnderlyingParams::new(
+            "Energy",
+            "WTI",
+            "BBL",
+            Currency::USD,
+        ))
+        .option_type(OptionType::Call)
+        .position(Position::Long)
+        .expiry(expiry)
+        .underlying_start_date(start)
+        .underlying_maturity(maturity)
+        .swap_frequency(Tenor::new(1, TenorUnit::Months).expect("1m"))
+        .fixed_price(70.0)
+        .quantity(1_000.0)
+        .period_quantities_opt(Some(vec![1_000.0, 250.0]))
+        .forward_curve_id(CurveId::new("NG-FORWARD"))
+        .discount_curve_id(CurveId::new("USD-OIS"))
+        .vol_surface_id(CurveId::new("NG-VOL"))
+        .calendar_id_opt(Some("weekends_only".into()))
+        .business_day_convention(BusinessDayConvention::Unadjusted)
+        .day_count(DayCount::Act360)
+        .build()
+        .expect("payer");
+    payer
+        .instrument_pricing_overrides
+        .market_quotes
+        .implied_volatility = Some(0.32);
+
+    assert!((payer.quantity_weighted_annuity(&market, as_of).expect("A") - 1_227.50).abs() < 1e-10);
+    assert!(
+        (payer.forward_swap_rate(&market, as_of).expect("F") - 69.417_515_274_949_1).abs() < 1e-9
+    );
+    let payer_pv = payer.value(&market, as_of).expect("payer pv").amount();
+    assert!(
+        (payer_pv - 9_076.755_954_24).abs() < 1e-5,
+        "payer_pv={payer_pv}"
+    );
+
+    let mut receiver = payer.clone();
+    receiver.option_type = OptionType::Put;
+    let receiver_pv = receiver
+        .value(&market, as_of)
+        .expect("receiver pv")
+        .amount();
+    assert!(
+        (receiver_pv - 9_791.755_954_24).abs() < 1e-5,
+        "receiver_pv={receiver_pv}"
+    );
+    assert!((payer_pv - receiver_pv + 715.0).abs() < 1e-8);
+
+    // Short holder flips sign.
+    let mut short_payer = payer.clone();
+    short_payer.position = Position::Short;
+    assert!((short_payer.value(&market, as_of).expect("short").amount() + payer_pv).abs() < 1e-8);
+
+    // Lookback putting first observation before expiry must be rejected.
+    let mut bad_lag = payer.clone();
+    bad_lag.index_lag_days = Some(10); // Oct 1 - 10d = Sep 21 < Sep 28 expiry
+    assert!(bad_lag.validate().is_err());
+
+    // Cash closeout with observed exercise and separate payment_date:
+    // Closeout 1,930.00 at factor 0.996 -> PV 1,922.28, emits DerivativeSettlement.
+    let post_ex = expiry + time::Duration::days(1);
+    let pay_date = expiry + time::Duration::days(3);
+    let disc_post = DiscountCurve::builder("USD-OIS")
+        .base_date(post_ex)
+        .day_count(DayCount::Act365F)
+        .knots([(0.0, 1.0), (2.0 / 365.0, 0.996), (1.0, 0.95)])
+        .interp(finstack_quant_core::math::interp::InterpStyle::Linear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .expect("disc_post");
+    let post_mkt = MarketContext::new().insert(disc_post).expect("insert");
+
+    let mut cash_ex = payer;
+    cash_ex.settlement = CommoditySwaptionSettlement::CashCloseout;
+    cash_ex.payment_date = Some(pay_date);
+    cash_ex.observed_exercise = Some(CommoditySwaptionExercise {
+        date: expiry,
+        exercised: true,
+        cash_settlement_amount: Some(1_930.0),
+        payment_date: Some(pay_date),
+    });
+    assert!((cash_ex.value(&post_mkt, post_ex).expect("cash pv").amount() - 1_922.28).abs() < 1e-8);
+    assert!(
+        (cash_ex
+            .value(&MarketContext::new(), pay_date)
+            .expect("due par")
+            .amount()
+            - 1_930.0)
+            .abs()
+            < 1e-8
+    );
+    let sched = cash_ex
+        .raw_cashflow_schedule(&post_mkt, post_ex)
+        .expect("cash schedule");
+    assert_eq!(sched.get_flows().len(), 1);
+    assert_eq!(sched.get_flows()[0].get_date(), pay_date);
+    assert_eq!(
+        sched.get_flows()[0].get_kind(),
+        CFKind::DerivativeSettlement
+    );
+    assert!((sched.get_flows()[0].get_amount().amount() - 1_930.0).abs() < 1e-8);
+
+    // Swap handoff completed or discharged cash closeout -> NoResidual and zero PV.
+    cash_ex.payment_status = Some(PaymentDisposition::Discharged);
+    assert_eq!(
+        cash_ex
+            .value(&MarketContext::new(), pay_date)
+            .expect("discharged")
+            .amount(),
+        0.0
+    );
+    assert_eq!(
+        cash_ex
+            .raw_cashflow_schedule(&MarketContext::new(), pay_date)
+            .expect("discharged sched")
+            .get_meta()
+            .representation,
+        CashflowRepresentation::NoResidual
+    );
+
+    cash_ex.settlement = CommoditySwaptionSettlement::SwapHandoff;
+    cash_ex.payment_status = None;
+    assert_eq!(
+        cash_ex.value(&post_mkt, post_ex).expect("handoff").amount(),
+        0.0
+    );
+    assert_eq!(
+        cash_ex
+            .raw_cashflow_schedule(&post_mkt, post_ex)
+            .expect("handoff sched")
+            .get_meta()
+            .representation,
+        CashflowRepresentation::NoResidual
+    );
 }

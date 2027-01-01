@@ -16,12 +16,12 @@ fn seasoned_discrete_monitoring_requires_payoff_extremum() {
             option.option_type = side;
             option.observed_min = None;
             option.observed_max = None;
-            assert!(super::require_observed_extremum(&option, date!(2024 - 05 - 31)).is_ok());
-            assert!(super::require_observed_extremum(&option, date!(2024 - 06 - 02)).is_err());
-            assert!(super::require_observed_extremum(&option, option.expiry).is_err());
+            assert!(super::require_observed_extremum_at(&option, date!(2024 - 05 - 31)).is_ok());
+            assert!(super::require_observed_extremum_at(&option, date!(2024 - 06 - 02)).is_err());
+            assert!(super::require_observed_extremum_at(&option, option.expiry).is_err());
             option.observed_min = Some(90.0);
             option.observed_max = Some(110.0);
-            assert!(super::require_observed_extremum(&option, date!(2024 - 06 - 02)).is_ok());
+            assert!(super::require_observed_extremum_at(&option, date!(2024 - 06 - 02)).is_ok());
         }
     }
 }
@@ -84,14 +84,24 @@ fn market(as_of: Date, spot: f64, vol: f64, rate: f64, div_yield: f64) -> Market
         )
 }
 
+fn default_authority() -> finstack_quant_core::market_data::scalars::SeriesAuthority {
+    finstack_quant_core::market_data::scalars::SeriesAuthority {
+        source: "official".into(),
+        version: "final".into(),
+        basis: "close".into(),
+    }
+}
+
 fn fixed_strike_call(expiry: Date, strike: f64, observed_max: Option<f64>) -> LookbackOption {
     LookbackOption::builder()
         .id(InstrumentId::new("LOOKBACK-FIXED-CALL"))
         .underlying_ticker("SPX".to_string())
         .strike_opt(Some(strike))
         .option_type(OptionType::Call)
+        .position(finstack_quant_valuations_core::instruments::Position::Long)
         .lookback_type(LookbackType::FixedStrike)
         .expiry(expiry)
+        .fixing_authority_opt(Some(default_authority()))
         .quantity(1.0)
         .currency(Currency::USD)
         .day_count(DayCount::Act365F)
@@ -112,8 +122,10 @@ fn fixed_strike_put(expiry: Date, strike: f64, observed_min: Option<f64>) -> Loo
         .underlying_ticker("SPX".to_string())
         .strike_opt(Some(strike))
         .option_type(OptionType::Put)
+        .position(finstack_quant_valuations_core::instruments::Position::Long)
         .lookback_type(LookbackType::FixedStrike)
         .expiry(expiry)
+        .fixing_authority_opt(Some(default_authority()))
         .quantity(1.0)
         .currency(Currency::USD)
         .day_count(DayCount::Act365F)
@@ -134,8 +146,10 @@ fn floating_strike_call(expiry: Date, observed_min: Option<f64>) -> LookbackOpti
         .underlying_ticker("SPX".to_string())
         .strike_opt(None)
         .option_type(OptionType::Call)
+        .position(finstack_quant_valuations_core::instruments::Position::Long)
         .lookback_type(LookbackType::FloatingStrike)
         .expiry(expiry)
+        .fixing_authority_opt(Some(default_authority()))
         .quantity(1.0)
         .currency(Currency::USD)
         .day_count(DayCount::Act365F)
@@ -156,8 +170,10 @@ fn floating_strike_put(expiry: Date, observed_max: Option<f64>) -> LookbackOptio
         .underlying_ticker("SPX".to_string())
         .strike_opt(None)
         .option_type(OptionType::Put)
+        .position(finstack_quant_valuations_core::instruments::Position::Long)
         .lookback_type(LookbackType::FloatingStrike)
         .expiry(expiry)
+        .fixing_authority_opt(Some(default_authority()))
         .quantity(1.0)
         .currency(Currency::USD)
         .day_count(DayCount::Act365F)
@@ -309,6 +325,7 @@ fn completed_fixed_schedule_needs_no_terminal_price() {
     option.monitoring = finstack_quant_valuations_core::instruments::Monitoring::Discrete {
         observation_dates: vec![date(2025, 1, 30)],
     };
+    option.payment_status = Some(PaymentDisposition::Pending);
     assert_eq!(
         option
             .value(&MarketContext::new(), expiry)
@@ -462,6 +479,7 @@ fn discrete_lookback_live_to_expiry_preserves_monitoring_payoff() {
                 .expect("live discrete payoff")
                 .amount();
             option.expiry_fixing = Some(spot);
+            option.payment_status = Some(PaymentDisposition::Pending);
             let terminal = option
                 .value(&curves, expiry)
                 .expect("expiry payoff")
@@ -516,6 +534,7 @@ fn foreign_currency_spot_price_is_rejected_on_every_path() {
     // Expired at expiry without a fixing: terminal spot read.
     let mut expiring = fixed_strike_call(as_of, 100.0, Some(110.0));
     expiring.expiry_fixing = None;
+    expiring.payment_status = Some(PaymentDisposition::Pending);
     let err = expiring.value(&curves, as_of).expect_err("terminal spot");
     assert!(
         err.to_string().contains("Currency mismatch"),
@@ -631,4 +650,208 @@ fn dv01_reprices_with_the_requested_model() {
         (dv01 - expected).abs() <= 1e-9 * expected.abs().max(1e-12),
         "MC dv01 {dv01} must match the same-model central bump {expected}"
     );
+}
+
+#[test]
+fn lookback_cashflow_schedule_handles_closed_discrete_fixed_strike_and_post_expiry_claim() {
+    use finstack_quant_cashflows::CashflowScheduleSource;
+    use finstack_quant_cashflows::builder::CashflowRepresentation;
+    use finstack_quant_core::cashflow::CFKind;
+    use finstack_quant_valuations_core::instruments::{PaymentDisposition, Position};
+
+    // (a) Discrete fixed-strike call whose final observation has already closed (as_of < expiry):
+    // Accepted record `asset-lookback.md` independent calculation:
+    // Q = 1,000, K = 110, observed_max = 115 -> cash = 5,000 USD, PV = 4,970 USD at DF = 0.994.
+    let as_of = date(2025, 6, 15);
+    let expiry = date(2025, 9, 15);
+    let payment = date(2025, 9, 20);
+    let curve = DiscountCurve::builder("USD-OIS")
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .knots([(0.0, 1.0), (97.0 / 365.0, 0.994)])
+        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Flat)
+        .build()
+        .expect("curve");
+    let mkt = MarketContext::new().insert(curve).expect("insert curve");
+
+    let mut opt = fixed_strike_call(expiry, 110.0, Some(115.0));
+    opt.quantity = 1_000.0;
+    opt.payment_date = Some(payment);
+    opt.monitoring = Monitoring::Discrete {
+        observation_dates: vec![date(2025, 3, 15), date(2025, 6, 1)],
+    };
+
+    // Pricing requires no live spot/vol and discounts deterministically to payment_date.
+    let pv = opt.value(&mkt, as_of).expect("closed discrete pv").amount();
+    assert!((pv - 4_970.0).abs() < 1e-9, "got {pv}");
+
+    let sched = opt
+        .raw_cashflow_schedule(&mkt, as_of)
+        .expect("closed discrete fixed-strike schedule before expiry");
+    assert_eq!(
+        sched.get_meta().representation,
+        CashflowRepresentation::Contractual
+    );
+    let flows = sched.get_flows();
+    assert_eq!(flows.len(), 1);
+    assert_eq!(flows[0].get_date(), payment);
+    assert_eq!(flows[0].get_kind(), CFKind::DerivativeSettlement);
+    assert!((flows[0].get_amount().amount() - 5_000.0).abs() < 1e-9);
+    assert!(flows[0].get_settlement_source().is_some());
+
+    // (b) Post-expiry retained realized claim (expiry < post_as_of <= payment_date):
+    let post_as_of = date(2025, 9, 17);
+    let mut cont = fixed_strike_call(expiry, 110.0, Some(115.0));
+    cont.quantity = 1_000.0;
+    cont.payment_date = Some(payment);
+    cont.expiry_fixing = Some(130.0);
+    cont.position = Position::Short;
+
+    let post_sched = cont
+        .raw_cashflow_schedule(&MarketContext::new(), post_as_of)
+        .expect("post-expiry retained claim schedule");
+    assert_eq!(
+        post_sched.get_meta().representation,
+        CashflowRepresentation::Contractual
+    );
+    // max(115, 130) - 110 = 20 * 1000 = 20,000; Short -> -20,000.
+    assert!((post_sched.get_flows()[0].get_amount().amount() + 20_000.0).abs() < 1e-9);
+
+    // On payment date: Pending pays par; Discharged gives 0 / NoResidual.
+    cont.payment_status = Some(PaymentDisposition::Pending);
+    assert!(
+        (cont
+            .value(&MarketContext::new(), payment)
+            .expect("pending")
+            .amount()
+            + 20_000.0)
+            .abs()
+            < 1e-9
+    );
+    cont.payment_status = Some(PaymentDisposition::Discharged);
+    assert_eq!(
+        cont.value(&MarketContext::new(), payment)
+            .expect("discharged")
+            .amount(),
+        0.0
+    );
+    let disch_sched = cont
+        .raw_cashflow_schedule(&MarketContext::new(), payment)
+        .expect("discharged schedule");
+    assert_eq!(
+        disch_sched.get_meta().representation,
+        CashflowRepresentation::NoResidual
+    );
+    assert!(disch_sched.get_flows().is_empty());
+}
+
+#[test]
+fn lookback_analytical_requires_explicit_flat_carry_proxy_on_non_flat_curve() {
+    use crate::exotics::lookback_option::types::FlatCarryPolicy;
+
+    let as_of = date(2025, 1, 1);
+    let expiry = date(2026, 1, 1);
+    let non_flat = DiscountCurve::builder("USD-OIS")
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .knots([(0.0, 1.0), (0.5, 0.995), (1.0, 0.90)])
+        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Flat)
+        .build()
+        .expect("non-flat curve");
+    let curves = market(as_of, 100.0, 0.2, 0.0, 0.0)
+        .insert(non_flat)
+        .expect("insert non-flat");
+
+    let mut opt = fixed_strike_call(expiry, 100.0, Some(100.0));
+    opt.monitoring_start = Some(as_of);
+
+    // Default ExactConstant must reject the non-flat curve.
+    let err = opt
+        .value(&curves, as_of)
+        .expect_err("non-flat curve without flat proxy election must error");
+    assert!(err.to_string().contains("terminal_matched_proxy"), "{err}");
+
+    // Explicit TerminalMatchedProxy election succeeds.
+    opt.flat_carry_policy = FlatCarryPolicy::TerminalMatchedProxy;
+    let pv = opt
+        .value(&curves, as_of)
+        .expect("elected proxy succeeds")
+        .amount();
+    assert!(pv > 0.0 && pv.is_finite());
+}
+
+#[test]
+fn lookback_short_mc_negates_ci_95_and_dated_theta_crosses_expiry_and_pending_due() {
+    use finstack_quant_valuations_core::instruments::{
+        PaymentDisposition, Position, PricingOptions,
+    };
+    use finstack_quant_valuations_core::metrics::MetricId;
+    use finstack_quant_valuations_core::pricer::Pricer;
+
+    // 1. Short-position MC 95% CI brackets negative PV.
+    let as_of = date(2025, 1, 2);
+    let expiry = date(2025, 7, 2);
+    let mkt = market(as_of, 100.0, 0.25, 0.04, 0.01);
+    let mut short_opt = fixed_strike_call(expiry, 100.0, None);
+    short_opt.position = Position::Short;
+    short_opt.monitoring_start = Some(as_of);
+    short_opt.instrument_pricing_overrides.model_config.mc_paths = Some(4_000);
+    let mc_res = LookbackOptionMcPricer::new()
+        .price_dyn(&short_opt, &mkt, as_of)
+        .expect("short lookback MC");
+    let pv = mc_res.value.amount();
+    let ci_lo = *mc_res
+        .get_measures()
+        .get(&MetricId::custom("mc_ci_95_low"))
+        .expect("ci_95_low");
+    let ci_hi = *mc_res
+        .get_measures()
+        .get(&MetricId::custom("mc_ci_95_high"))
+        .expect("ci_95_high");
+    assert!(
+        pv < 0.0 && ci_lo < pv && pv < ci_hi && ci_hi < 0.0,
+        "lookback short MC: expected ci_lo < pv < ci_hi < 0, got [{ci_lo}, {ci_hi}] around {pv}"
+    );
+
+    // 2. Dated 1D theta crossing clean-close expiry collects 10.0 USD ITM settlement.
+    let exp2 = date(2025, 4, 2);
+    let t_before = date(2025, 4, 1);
+    let mkt_before = market(t_before, 110.0, 0.20, 0.05, 0.0);
+    let mut lb = fixed_strike_call(exp2, 100.0, Some(110.0));
+    lb.monitoring_start = Some(date(2025, 1, 2));
+    lb.instrument_pricing_overrides
+        .model_config
+        .vol_surface_extrapolation =
+        finstack_quant_valuations_core::instruments::pricing_overrides::VolSurfaceExtrapolation::Clamp;
+    let res = lb
+        .price_with_metrics(
+            &mkt_before,
+            t_before,
+            &[MetricId::Theta, MetricId::ThetaCarry],
+            PricingOptions::default(),
+        )
+        .expect("lookback 1D theta across expiry");
+    assert!(
+        (res.metric(MetricId::ThetaCarry).expect("carry") - 10.0).abs() < 1e-9,
+        "carry={:?}",
+        res.metric(MetricId::ThetaCarry)
+    );
+    assert!(res.metric(MetricId::Theta).expect("theta") < 0.0);
+
+    // 3. Due-date Pending rolls past expiry cleanly with 10.0 USD carry and theta = 0.
+    lb.expiry_fixing = Some(110.0);
+    lb.payment_status = Some(PaymentDisposition::Pending);
+    let mkt_due = market(exp2, 110.0, 0.20, 0.05, 0.0);
+    let due_res = lb
+        .price_with_metrics(
+            &mkt_due,
+            exp2,
+            &[MetricId::Theta, MetricId::ThetaCarry],
+            PricingOptions::default(),
+        )
+        .expect("lookback due-date pending theta");
+    assert!((due_res.metric(MetricId::ThetaCarry).expect("carry") - 10.0).abs() < 1e-9);
+    assert!(due_res.metric(MetricId::Theta).expect("theta").abs() < 1e-9);
 }

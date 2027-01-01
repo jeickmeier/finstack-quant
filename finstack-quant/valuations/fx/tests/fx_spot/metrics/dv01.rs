@@ -13,7 +13,7 @@ use finstack_quant_valuations_fx::fx_spot::FxSpot;
 /// Request `metric` on an FX spot position and return the rejection message.
 fn reject_message(metric: MetricId) -> String {
     let fx = FxSpot {
-        settlement_date: Some(d(2025, 1, 17)),
+        settlement_date: d(2025, 1, 17),
         ..eurusd_with_notional(1_000_000.0, 1.20)
     };
     let error = fx
@@ -45,7 +45,7 @@ fn test_bucketed_dv01_not_registered_for_fx_spot() {
 #[test]
 fn fx_spot_still_computes_its_registered_metrics() {
     let fx = FxSpot {
-        settlement_date: Some(d(2025, 1, 17)),
+        settlement_date: d(2025, 1, 17),
         ..eurusd_with_notional(1_000_000.0, 1.20)
     };
     let result = fx

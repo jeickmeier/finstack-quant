@@ -3,9 +3,12 @@
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::scalars::SeriesAuthority;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CurveId, InstrumentId, PriceId};
-use finstack_quant_valuations_core::instruments::{Instrument, Monitoring};
+use finstack_quant_valuations_core::instruments::{
+    Instrument, Monitoring, PaymentDisposition, Position,
+};
 use finstack_quant_valuations_exotics::exotics::lookback_option::{
     LookbackOption, LookbackOptionBuilder, LookbackType,
 };
@@ -20,8 +23,14 @@ fn get_base_builder(as_of: Date) -> LookbackOptionBuilder {
         .underlying_ticker("SPX".to_string())
         .strike_opt(Some(100.0))
         .option_type(finstack_quant_models::types::OptionType::Call)
+        .position(Position::Long)
         .lookback_type(LookbackType::FixedStrike)
         .expiry(expiry)
+        .fixing_authority_opt(Some(SeriesAuthority {
+            source: "official".into(),
+            version: "final".into(),
+            basis: "close".into(),
+        }))
         .quantity(1.0)
         .currency(Currency::USD)
         .day_count(DayCount::Act365F)
@@ -246,8 +255,15 @@ fn test_expired_fixed_strike_call_returns_realized_payoff() {
         .underlying_ticker("SPX".to_string())
         .strike_opt(Some(100.0))
         .option_type(finstack_quant_models::types::OptionType::Call)
+        .position(Position::Long)
         .lookback_type(LookbackType::FixedStrike)
         .expiry(as_of)
+        .payment_status_opt(Some(PaymentDisposition::Pending))
+        .fixing_authority_opt(Some(SeriesAuthority {
+            source: "official".into(),
+            version: "final".into(),
+            basis: "close".into(),
+        }))
         .quantity(1.0)
         .currency(Currency::USD)
         .day_count(DayCount::Act365F)

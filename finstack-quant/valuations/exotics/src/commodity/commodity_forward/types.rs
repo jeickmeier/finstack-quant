@@ -15,9 +15,7 @@ use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CurveId, InstrumentId, PriceId};
 use finstack_quant_valuations_core::impl_instrument_base;
-use finstack_quant_valuations_core::instruments::Position;
-
-use finstack_quant_valuations_core::instruments::SettlementType;
+use finstack_quant_valuations_core::instruments::{PaymentDisposition, Position, SettlementType};
 
 /// Commodity forward or futures contract.
 ///
@@ -27,30 +25,23 @@ use finstack_quant_valuations_core::instruments::SettlementType;
 ///
 /// # Pricing
 ///
-/// Forward value is calculated as:
-/// ```text
-/// NPV = sign(position) × (F - K) × Q × M × DF(T)
-/// ```
-/// where:
-/// - sign = +1.0 for Long, -1.0 for Short
-/// - F = Forward price from price curve (or quoted_forward if provided)
-/// - K = Contract price (entry price). If None, treated as at-market (K = F)
-/// - Q = Quantity
-/// - M = Contract multiplier
-/// - DF(T_pay) = Discount factor to the payment date (see below)
+/// With signed notional quantity `sQ = sign(position) × Q × M`, contractual
+/// price `K`, dated delivery factor `D_delivery = DF(T_delivery)`, and dated
+/// payment factor `D_payment = DF(T_pay)`:
+///
+/// - **Cash settlement**: `NPV = sQ × (F − K) × D_payment`
+/// - **Physical settlement (outstanding exchange)**:
+///   `NPV = sQ × (F × D_delivery − K × D_payment)`
+/// - **Physical settlement (after fulfilled delivery)**:
+///   `NPV = −sQ × K × D_payment` (unpaid invoice only)
 ///
 /// # Settlement
 ///
-/// The forward fixes on `maturity` (the last pricing date) and pays
-/// [`CommodityForward::payment_date`]: `maturity` plus the effective settlement
-/// lag in business days on the effective settlement calendar, adjusted by the
-/// effective business-day convention (for example T+2 on the CME calendar for
-/// WTI). The value is zero once the payment date is before `as_of`.
-///
-/// # At-Market vs Off-Market
-///
-/// - **At-market**: `contract_price = None` → NPV ≈ 0 (like entering a new futures position)
-/// - **Off-market**: `contract_price = Some(K)` → NPV reflects mark-to-market vs K
+/// The forward fixes/delivers on `maturity` (`T_delivery`) and pays on
+/// [`CommodityForward::payment_date`] (`T_pay`), which is either an explicit
+/// `payment_date` override or `maturity` plus the effective settlement lag in
+/// business days on the effective settlement calendar, adjusted by the
+/// effective business-day convention.
 ///
 /// # Examples
 ///
@@ -63,32 +54,14 @@ use finstack_quant_valuations_core::instruments::SettlementType;
 /// use finstack_quant_core::types::{CurveId, InstrumentId};
 /// use time::Month;
 ///
-/// // At-market long forward (NPV ≈ 0)
-/// let at_market = CommodityForward::builder()
-///     .id(InstrumentId::new("WTI-FWD-2025M03"))
-///     .underlying(CommodityUnderlyingParams::new("Energy", "CL", "BBL", Currency::USD))
-///     .quantity(1000.0)
-///     .multiplier(1.0)
-///     .maturity(Date::from_calendar_date(2025, Month::March, 15).unwrap())
-///     .position(Position::Long)
-///     .forward_curve_id(CurveId::new("WTI-FORWARD"))
-///     .discount_curve_id(CurveId::new("USD-OIS"))
-///     // Illustrative contract settlement calendar; real contracts state theirs.
-///     .settlement_calendar_id_opt(Some("usny".into()))
-///     .settlement_days_opt(Some(2))
-///     .settlement_business_day_convention_opt(Some(finstack_quant_core::dates::BusinessDayConvention::Following))
-///     .build()
-///     .expect("Valid forward");
-///
-/// // Off-market forward with specific contract price
-/// let off_market = CommodityForward::builder()
+/// let forward = CommodityForward::builder()
 ///     .id(InstrumentId::new("WTI-FWD-2025M03-TRADE"))
 ///     .underlying(CommodityUnderlyingParams::new("Energy", "CL", "BBL", Currency::USD))
 ///     .quantity(1000.0)
 ///     .multiplier(1.0)
 ///     .maturity(Date::from_calendar_date(2025, Month::March, 15).unwrap())
 ///     .position(Position::Long)
-///     .contract_price_opt(Some(72.0)) // Entry price
+///     .contract_price(72.0)
 ///     .forward_curve_id(CurveId::new("WTI-FORWARD"))
 ///     .discount_curve_id(CurveId::new("USD-OIS"))
 ///     // Illustrative contract settlement calendar; real contracts state theirs.
@@ -140,15 +113,21 @@ pub struct CommodityForward {
     /// - Long: buyer of the commodity at settlement
     /// - Short: seller of the commodity at settlement
     pub position: Position,
-    /// Contract price (entry/trade price K).
+    /// Booked contractual price `K` (required; finite signed prices admitted).
+    pub contract_price: f64,
+    /// Optional explicit cash payment or physical invoice date (on or after `maturity`).
     ///
-    /// If `None`, the forward is treated as **at-market** (K = F), meaning
-    /// NPV ≈ 0 at inception (like a newly opened futures position).
-    ///
-    /// If `Some(K)`, the forward is **off-market** and NPV reflects the
-    /// mark-to-market difference: sign × (F - K) × Q × M × DF.
+    /// When supplied, overrides the lag-derived payment date.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub contract_price: Option<f64>,
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
+    pub payment_date_override: Option<Date>,
+    /// True once physical commodity delivery has been fulfilled, leaving only any unpaid invoice.
+    #[builder(default)]
+    #[serde(default)]
+    pub delivery_fulfilled: bool,
+    /// Recorded disposition of the cash settlement or physical invoice payment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payment_status: Option<PaymentDisposition>,
     /// Optional quoted forward price (overrides curve lookup for F).
     ///
     /// This is a market price override, not the contract entry price.
@@ -260,11 +239,23 @@ impl CommodityForward {
         self.underlying.validate("CommodityForward")?;
         validation::validate_f64_positive(self.quantity, "CommodityForward quantity")?;
         validation::validate_f64_positive(self.multiplier, "CommodityForward multiplier")?;
-        if let Some(price) = self.contract_price {
-            validation::validate_f64_finite(price, "CommodityForward contract_price")?;
-        }
+        validation::validate_f64_finite(self.contract_price, "CommodityForward contract_price")?;
         if let Some(price) = self.quoted_forward {
             validation::validate_f64_finite(price, "CommodityForward quoted_forward")?;
+        }
+        if let Some(pay_date) = self.payment_date_override
+            && pay_date < self.maturity
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "CommodityForward '{}' payment_date_override {pay_date} cannot precede maturity {}",
+                self.id, self.maturity
+            )));
+        }
+        if self.delivery_fulfilled && self.settlement != SettlementType::Physical {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "CommodityForward '{}' delivery_fulfilled applies only to physical settlement",
+                self.id
+            )));
         }
         if self
             .spot_id
@@ -306,6 +297,7 @@ impl CommodityForward {
             .maturity(time::macros::date!(2025 - 03 - 15))
             .settlement(SettlementType::Cash)
             .position(Position::Long)
+            .contract_price(75.0)
             .forward_curve_id(CurveId::new("WTI-FORWARD"))
             .discount_curve_id(CurveId::new("USD-OIS"))
             .exchange_opt(Some("NYMEX".to_string()))
@@ -448,6 +440,15 @@ impl CommodityForward {
     /// exceeds the supported range or no business day is found while adjusting.
     pub fn payment_date(&self) -> Result<Date> {
         use finstack_quant_core::dates::DateExt;
+        if let Some(explicit) = self.payment_date_override {
+            if explicit < self.maturity {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "CommodityForward '{}' payment_date_override {explicit} cannot precede maturity {}",
+                    self.id, self.maturity
+                )));
+            }
+            return Ok(explicit);
+        }
         let id = self.settlement_calendar_id.as_deref().ok_or_else(|| {
             finstack_quant_core::Error::Validation(format!(
                 "CommodityForward '{}' requires the contract's settlement_calendar_id to compute its payment date",
@@ -468,12 +469,16 @@ impl CommodityForward {
         )
     }
 
-    fn contractual_invoice_amount(&self, market: &MarketContext, as_of: Date) -> Result<Money> {
-        let contract_price = match self.contract_price {
-            Some(price) => price,
-            None => self.forward_price(market, as_of)?,
-        };
-        let amount = -self.position.sign() * contract_price * self.quantity * self.multiplier;
+    fn cash_is_payable(&self, payment_date: Date, as_of: Date) -> Result<bool> {
+        if self.payment_status.is_some() {
+            PaymentDisposition::payable(self.payment_status, payment_date, as_of)
+        } else {
+            Ok(payment_date >= as_of)
+        }
+    }
+
+    fn contractual_invoice_amount(&self) -> Result<Money> {
+        let amount = -self.position.sign() * self.contract_price * self.quantity * self.multiplier;
         Money::new(amount, self.underlying.currency)
     }
 }
@@ -536,28 +541,70 @@ impl finstack_quant_valuations_core::instruments::Instrument for CommodityForwar
         market: &finstack_quant_core::market_data::context::MarketContext,
         as_of: finstack_quant_core::dates::Date,
     ) -> finstack_quant_core::Result<(f64, finstack_quant_core::currency::Currency)> {
-        // Zero once the payment date is before `as_of`; a payment on `as_of`
-        // is still owed, matching the `date >= as_of` flow-inclusion rule.
+        self.validate()?;
         let payment_date = self.payment_date()?;
-        if payment_date < as_of {
-            return Ok((0.0, self.underlying.currency));
+        let cash_payable = self.cash_is_payable(payment_date, as_of)?;
+        let signed_qty = self.position.sign() * self.quantity * self.multiplier;
+
+        match self.settlement {
+            SettlementType::Cash => {
+                if !cash_payable {
+                    return Ok((0.0, self.underlying.currency));
+                }
+                let forward_price = self.forward_price(market, as_of)?;
+                let df_payment = if as_of == payment_date {
+                    1.0
+                } else {
+                    market
+                        .get_discount(self.discount_curve_id.as_str())?
+                        .df_between_dates(as_of, payment_date)?
+                };
+                let pv = signed_qty * (forward_price - self.contract_price) * df_payment;
+                Ok((pv, self.underlying.currency))
+            }
+            SettlementType::Physical => {
+                if self.delivery_fulfilled {
+                    if !cash_payable {
+                        return Ok((0.0, self.underlying.currency));
+                    }
+                    let df_payment = if as_of == payment_date {
+                        1.0
+                    } else {
+                        market
+                            .get_discount(self.discount_curve_id.as_str())?
+                            .df_between_dates(as_of, payment_date)?
+                    };
+                    let pv = -signed_qty * self.contract_price * df_payment;
+                    return Ok((pv, self.underlying.currency));
+                }
+                if !cash_payable && as_of > self.maturity {
+                    return Ok((0.0, self.underlying.currency));
+                }
+                if as_of > self.maturity {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "CommodityForward '{}' physical delivery on {} is overdue at {as_of} without delivery_fulfilled",
+                        self.id, self.maturity
+                    )));
+                }
+                let forward_price = self.forward_price(market, as_of)?;
+                let disc = market.get_discount(self.discount_curve_id.as_str())?;
+                let df_delivery = if as_of == self.maturity {
+                    1.0
+                } else {
+                    disc.df_between_dates(as_of, self.maturity)?
+                };
+                let df_payment = if !cash_payable {
+                    0.0
+                } else if as_of == payment_date {
+                    1.0
+                } else {
+                    disc.df_between_dates(as_of, payment_date)?
+                };
+                let pv =
+                    signed_qty * (forward_price * df_delivery - self.contract_price * df_payment);
+                Ok((pv, self.underlying.currency))
+            }
         }
-
-        // Get market forward price F from quoted_forward or the curve
-        let forward_price = self.forward_price(market, as_of)?;
-
-        // Get contract price K (entry price). If None, treat as at-market (K = F)
-        let contract_price = self.contract_price.unwrap_or(forward_price);
-
-        let disc = market.get_discount(self.discount_curve_id.as_str())?;
-        let df = disc.df_between_dates(as_of, payment_date)?;
-
-        // NPV = sign(position) × (F - K) × Q × M × DF(T_pay)
-        let price_diff = forward_price - contract_price;
-        let notional_qty = self.quantity * self.multiplier;
-        let pv = self.position.sign() * price_diff * notional_qty * df;
-
-        Ok((pv, self.underlying.currency))
     }
 
     fn expiry(&self) -> Option<Date> {
@@ -616,9 +663,11 @@ impl finstack_quant_valuations_core::instruments::Instrument for CommodityForwar
             ));
         }
         let forward = self.forward_price(market, start_date)?;
-        let contract = self.contract_price.unwrap_or(forward);
         let settled = Money::from_model_value(
-            self.position.sign() * (forward - contract) * self.quantity * self.multiplier,
+            self.position.sign()
+                * (forward - self.contract_price)
+                * self.quantity
+                * self.multiplier,
             self.underlying.currency,
         )?;
         finstack_quant_valuations_core::metrics::PeriodCash::paid_on(
@@ -640,73 +689,87 @@ impl finstack_quant_cashflows::CashflowScheduleSource for CommodityForward {
         market: &MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<CashFlowSchedule> {
+        use finstack_quant_cashflows::builder::{CashFlowMeta, CashflowRepresentation};
+        use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
+
         self.validate()?;
-        let (settlement, representation) = match self.settlement {
-            SettlementType::Cash => {
-                let forward = self.forward_price(market, as_of)?;
-                let strike = self.contract_price.unwrap_or(forward);
-                (
-                    Money::from_model_value(
-                        self.position.sign() * (forward - strike) * self.quantity * self.multiplier,
-                        self.underlying.currency,
-                    )?,
-                    finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
-                )
-            }
-            SettlementType::Physical => (
-                self.contractual_invoice_amount(market, as_of)?,
-                if self.contract_price.is_some() {
-                    finstack_quant_cashflows::builder::CashflowRepresentation::Contractual
-                } else {
-                    finstack_quant_cashflows::builder::CashflowRepresentation::Projected
-                },
-            ),
+        let payment_date = self.payment_date()?;
+        let cash_payable = self.cash_is_payable(payment_date, as_of)?;
+        let empty = || {
+            CashFlowSchedule::from_flows(
+                Vec::new(),
+                None,
+                CashFlowMeta::new(CashflowRepresentation::NoResidual),
+            )
         };
-        let schedule = finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
-            vec![(self.payment_date()?, settlement)]
-                .into_iter()
-                .map(
-                    |(date, cash): (
-                        finstack_quant_core::dates::Date,
-                        finstack_quant_core::money::Money,
-                    )| match self.settlement {
-                        SettlementType::Cash => finstack_quant_core::cashflow::CashFlowParams::new(
-                            date,
+
+        match self.settlement {
+            SettlementType::Cash => {
+                if !cash_payable {
+                    return empty();
+                }
+                let forward = self.forward_price(market, as_of)?;
+                let settlement = Money::from_model_value(
+                    self.position.sign()
+                        * (forward - self.contract_price)
+                        * self.quantity
+                        * self.multiplier,
+                    self.underlying.currency,
+                )?;
+                let fixed = self.quoted_forward.is_some()
+                    || market.get_information_date(as_of) > self.maturity
+                    || self.maturity <= as_of;
+                let representation = if fixed {
+                    CashflowRepresentation::Contractual
+                } else {
+                    CashflowRepresentation::Projected
+                };
+                CashFlowSchedule::from_flows(
+                    vec![
+                        CashFlowParams::new(
+                            payment_date,
                             None,
-                            cash,
-                            finstack_quant_core::cashflow::CFKind::DerivativeSettlement,
+                            settlement,
+                            CFKind::DerivativeSettlement,
                             0.0,
                             None,
                         )
-                        .build(),
-                        SettlementType::Physical => {
-                            let delta = if cash.amount() < 0.0 {
-                                finstack_quant_core::money::Money::zero(cash.currency())
-                            } else {
-                                cash.checked_neg()
-                            };
-                            finstack_quant_core::cashflow::CashFlowParams::new(
-                                date,
-                                None,
-                                cash,
-                                finstack_quant_core::cashflow::CFKind::Notional,
-                                0.0,
-                                None,
-                            )
-                            .with_principal(delta, date)
-                            .build()
-                        }
-                    },
+                        .build()?,
+                    ],
+                    None,
+                    CashFlowMeta::new(representation),
                 )
-                .collect::<finstack_quant_core::Result<Vec<_>>>()?,
-            None,
-            finstack_quant_cashflows::builder::CashFlowMeta {
-                representation,
-                ..finstack_quant_cashflows::builder::CashFlowMeta::new(
-                    finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+            }
+            SettlementType::Physical => {
+                if !self.delivery_fulfilled {
+                    if !cash_payable && as_of > self.maturity {
+                        return empty();
+                    }
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "CommodityForward '{}' physical exchange cannot be represented as a cash-only schedule while commodity delivery is outstanding",
+                        self.id
+                    )));
+                }
+                if !cash_payable {
+                    return empty();
+                }
+                let invoice = self.contractual_invoice_amount()?;
+                CashFlowSchedule::from_flows(
+                    vec![
+                        CashFlowParams::new(
+                            payment_date,
+                            None,
+                            invoice,
+                            CFKind::DerivativeSettlement,
+                            0.0,
+                            None,
+                        )
+                        .build()?,
+                    ],
+                    None,
+                    CashFlowMeta::new(CashflowRepresentation::Contractual),
                 )
-            },
-        )?;
-        Ok(schedule)
+            }
+        }
     }
 }

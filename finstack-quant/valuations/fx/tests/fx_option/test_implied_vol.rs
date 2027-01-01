@@ -7,8 +7,13 @@
 //! The IV tolerances allow for the solver stopping error in decimal volatility.
 
 use super::helpers::*;
+use finstack_quant_models::closed_form::IvControls;
 use finstack_quant_valuations_core::instruments::Instrument;
 use time::macros::date;
+
+fn iv_controls() -> IvControls {
+    IvControls::new(20.0, 1e-14, 150, 0.0, 1e-8).expect("valid iv controls")
+}
 
 #[test]
 fn test_implied_vol_recovers_market_vol() {
@@ -18,7 +23,9 @@ fn test_implied_vol_recovers_market_vol() {
     let params = MarketParams::atm();
     let market = build_market_context(as_of, params);
 
-    let implied_vol = call.implied_vol(&market, as_of, ATM_CALL_USD).unwrap();
+    let implied_vol = call
+        .implied_vol(&market, as_of, ATM_CALL_USD, &iv_controls())
+        .unwrap();
 
     // Assert: Should recover market vol (15%)
     assert_approx_eq(
@@ -41,7 +48,9 @@ fn test_implied_vol_high_vol_scenario() {
 
     // Act
     let market_pv = 175_683.359_607_811_03;
-    let implied_vol = call.implied_vol(&market, as_of, market_pv).unwrap();
+    let implied_vol = call
+        .implied_vol(&market, as_of, market_pv, &iv_controls())
+        .unwrap();
 
     // Assert: Should recover high vol (35%)
     assert_approx_eq(implied_vol, 0.35, 1e-6, 1e-6, "IV should recover high vol");
@@ -58,7 +67,9 @@ fn test_implied_vol_low_vol_scenario() {
 
     // Act
     let market_pv = 37_145.536_364_859_92;
-    let implied_vol = call.implied_vol(&market, as_of, market_pv).unwrap();
+    let implied_vol = call
+        .implied_vol(&market, as_of, market_pv, &iv_controls())
+        .unwrap();
 
     // Assert: Should recover low vol (5%)
     assert_approx_eq(implied_vol, 0.05, 1e-6, 1e-6, "IV should recover low vol");
@@ -75,7 +86,9 @@ fn test_implied_vol_put_option() {
 
     // Act
     let market_pv = 59_248.871_128_481_43;
-    let implied_vol = put.implied_vol(&market, as_of, market_pv).unwrap();
+    let implied_vol = put
+        .implied_vol(&market, as_of, market_pv, &iv_controls())
+        .unwrap();
 
     // Assert
     assert_approx_eq(
@@ -98,7 +111,9 @@ fn test_implied_vol_itm_option() {
 
     // Act
     let market_pv = 144_235.049_430_963_6;
-    let implied_vol = call.implied_vol(&market, as_of, market_pv).unwrap();
+    let implied_vol = call
+        .implied_vol(&market, as_of, market_pv, &iv_controls())
+        .unwrap();
 
     // Assert
     assert_approx_eq(
@@ -121,7 +136,9 @@ fn test_implied_vol_otm_option() {
 
     // Act
     let market_pv = 29_038.619_709_817_72;
-    let implied_vol = call.implied_vol(&market, as_of, market_pv).unwrap();
+    let implied_vol = call
+        .implied_vol(&market, as_of, market_pv, &iv_controls())
+        .unwrap();
 
     // Assert
     assert_approx_eq(
@@ -144,7 +161,9 @@ fn test_implied_vol_short_dated_option() {
 
     // Act
     let market_pv = 38_724.902_861_443_6;
-    let implied_vol = call.implied_vol(&market, as_of, market_pv).unwrap();
+    let implied_vol = call
+        .implied_vol(&market, as_of, market_pv, &iv_controls())
+        .unwrap();
 
     // Assert
     assert_approx_eq(
@@ -167,7 +186,9 @@ fn test_implied_vol_long_dated_option() {
 
     // Act
     let market_pv = 122_284.211_782_290_79;
-    let implied_vol = call.implied_vol(&market, as_of, market_pv).unwrap();
+    let implied_vol = call
+        .implied_vol(&market, as_of, market_pv, &iv_controls())
+        .unwrap();
 
     // Assert
     assert_approx_eq(
@@ -186,7 +207,9 @@ fn implied_vol_rejects_expiry_even_at_intrinsic_value() {
     let params = MarketParams::atm();
     let market = build_market_context(expiry, params);
     for target in [0.0, 10_000.0] {
-        let error = call.implied_vol(&market, expiry, target).unwrap_err();
+        let error = call
+            .implied_vol(&market, expiry, target, &iv_controls())
+            .unwrap_err();
         assert!(
             matches!(error, finstack_quant_core::Error::Validation(message) if message.contains("expiry"))
         );
@@ -221,7 +244,9 @@ fn test_implied_vol_recovers_price_after_override_is_removed() {
     call.instrument_pricing_overrides
         .market_quotes
         .implied_volatility = None;
-    let implied_vol = call.implied_vol(&market, as_of, expected).unwrap();
+    let implied_vol = call
+        .implied_vol(&market, as_of, expected, &iv_controls())
+        .unwrap();
     assert_approx_eq(
         implied_vol,
         override_vol,

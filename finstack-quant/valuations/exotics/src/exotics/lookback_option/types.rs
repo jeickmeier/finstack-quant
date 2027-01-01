@@ -45,11 +45,35 @@
 
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
+use finstack_quant_core::market_data::scalars::SeriesAuthority;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CurveId, InstrumentId, PriceId};
 use finstack_quant_models::types::OptionType;
 use finstack_quant_valuations_core::impl_instrument_base;
-use finstack_quant_valuations_core::instruments::Monitoring;
+use finstack_quant_valuations_core::instruments::{Monitoring, PaymentDisposition, Position};
+
+/// Financing carry policy for constant-coefficient continuous analytical lookback pricing.
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Default,
+    PartialEq,
+    Eq,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum FlatCarryPolicy {
+    /// Require the discount curve to have a constant continuously-compounded carry
+    /// rate on the model clock over `[as_of, expiry]` (reject non-flat term structures).
+    #[default]
+    ExactConstant,
+    /// Explicitly elect the terminal-matched flat rate proxy `r = -ln(DF(as_of, expiry)) / t`
+    /// when pricing analytically on a non-flat term structure.
+    TerminalMatchedProxy,
+}
 
 /// Lookback option type.
 #[derive(
@@ -100,11 +124,29 @@ pub struct LookbackOption {
     pub strike: Option<f64>, // None for floating strike
     /// Option type (call or put)
     pub option_type: OptionType,
+    /// Holder position direction (`long` receives the payoff; `short` pays it).
+    pub position: Position,
     /// Lookback type (fixed or floating strike)
     pub lookback_type: LookbackType,
-    /// Option expiry date
+    /// Option expiry (determination) date
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub expiry: Date,
+    /// Optional contractual cash payment date (must be on or after `expiry`; defaults to `expiry`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
+    pub payment_date: Option<Date>,
+    /// Settlement disposition for the terminal cash claim. Required on and after the payment date.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payment_status: Option<PaymentDisposition>,
+    /// Publication authority and adjustment basis for `observed_min`, `observed_max`,
+    /// and `expiry_fixing`. Required whenever observations have elapsed or recorded values are set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fixing_authority: Option<SeriesAuthority>,
+    /// Financing carry policy for `LookbackOptionAnalyticalPricer` (defaults to `exact_constant`,
+    /// requiring explicit `terminal_matched_proxy` election on non-flat curves).
+    #[builder(default)]
+    #[serde(default)]
+    pub flat_carry_policy: FlatCarryPolicy,
     /// Terminal underlying fixing observed at expiry, in the same quote units
     /// as `strike`.
     ///
@@ -177,6 +219,12 @@ pub struct LookbackOption {
 finstack_quant_valuations_core::validate_on_deserialize!(LookbackOption);
 
 impl LookbackOption {
+    /// Effective contractual cash payment date (`payment_date` if set, else `expiry`).
+    #[must_use]
+    pub fn effective_payment_date(&self) -> Date {
+        self.payment_date.unwrap_or(self.expiry)
+    }
+
     /// Create a canonical example lookback option (fixed strike call).
     pub fn example() -> finstack_quant_core::Result<Self> {
         use finstack_quant_core::currency::Currency;
@@ -187,8 +235,14 @@ impl LookbackOption {
             .underlying_ticker("SPX".to_string())
             .strike_opt(Some(4500.0))
             .option_type(finstack_quant_models::types::OptionType::Call)
+            .position(Position::Long)
             .lookback_type(LookbackType::FixedStrike)
             .expiry(date!(2024 - 12 - 20))
+            .fixing_authority_opt(Some(SeriesAuthority {
+                source: "official".into(),
+                version: "final".into(),
+                basis: "close".into(),
+            }))
             .monitoring_start_opt(Some(date!(2023 - 12 - 28)))
             .expiry_fixing_opt(None)
             .quantity(100_000.0)
@@ -208,7 +262,7 @@ impl LookbackOption {
 
 impl finstack_quant_valuations_core::instruments::Instrument for LookbackOption {
     fn includes_valuation_date_cashflows(&self) -> bool {
-        true
+        self.payment_status == Some(PaymentDisposition::Pending)
     }
     impl_instrument_base!(
         finstack_quant_valuations_core::pricer::InstrumentType::LookbackOption,
@@ -277,6 +331,25 @@ impl finstack_quant_valuations_core::instruments::Instrument for LookbackOption 
         }
         if let Some(fixing) = self.expiry_fixing {
             validation::validate_f64_positive(fixing, "LookbackOption expiry_fixing")?;
+        }
+        if let Some(payment_date) = self.payment_date
+            && payment_date < self.expiry
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "LookbackOption '{}' payment_date ({payment_date}) must be on or after expiry ({})",
+                self.id, self.expiry
+            )));
+        }
+        if let Some(authority) = &self.fixing_authority {
+            authority.validate()?;
+        } else if self.observed_min.is_some()
+            || self.observed_max.is_some()
+            || self.expiry_fixing.is_some()
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "LookbackOption '{}' supplies recorded extrema or expiry_fixing without fixing_authority provenance",
+                self.id
+            )));
         }
         Ok(())
     }
@@ -357,6 +430,14 @@ impl finstack_quant_valuations_core::instruments::Instrument for LookbackOption 
         Some(self.expiry)
     }
 
+    fn last_payment_date(
+        &self,
+        _curves: &finstack_quant_core::market_data::context::MarketContext,
+        _as_of: Date,
+    ) -> finstack_quant_core::Result<Option<Date>> {
+        Ok(Some(self.effective_payment_date()))
+    }
+
     /// Record the held `as_of` spot as the running extremum when theta rolls
     /// across expiry or a discrete observation date without an existing extremum.
     ///
@@ -374,37 +455,65 @@ impl finstack_quant_valuations_core::instruments::Instrument for LookbackOption 
     ) -> finstack_quant_core::Result<
         Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
     > {
-        if as_of >= self.expiry {
+        let due = self.effective_payment_date();
+        if as_of >= due {
+            if rolled_date > due && self.payment_status == Some(PaymentDisposition::Pending) {
+                let mut observed = self.clone();
+                observed.payment_status = Some(PaymentDisposition::Discharged);
+                return Ok(Some(Box::new(observed)));
+            }
             return Ok(None);
         }
-        super::pricer::require_observed_extremum(self, as_of)?;
-        let needs_roll_extremum = match &self.monitoring {
-            Monitoring::Continuous => rolled_date > as_of,
-            Monitoring::Discrete { observation_dates } => observation_dates
-                .iter()
-                .any(|date| *date >= as_of && *date < rolled_date),
-        };
-        if !needs_roll_extremum && rolled_date < self.expiry {
+        let known = market.get_information_date(as_of);
+        super::pricer::require_observed_extremum_at(self, known)?;
+        let needs_roll_extremum = as_of < self.expiry
+            && match &self.monitoring {
+                Monitoring::Continuous => rolled_date > as_of,
+                Monitoring::Discrete { observation_dates } => observation_dates
+                    .iter()
+                    .any(|date| *date >= as_of && *date < rolled_date),
+            };
+        let crosses_expiry = as_of < self.expiry && rolled_date >= self.expiry;
+        let next_payment_status =
+            if rolled_date > due || (rolled_date == due && self.payment_status.is_none()) {
+                Some(PaymentDisposition::Discharged)
+            } else {
+                self.payment_status
+            };
+        let status_changed = next_payment_status != self.payment_status;
+        if !needs_roll_extremum && !crosses_expiry && !status_changed {
             return Ok(None);
         }
-        let spot = crate::exotics::bs_gbm::resolve_positive_spot(
-            market,
-            &self.spot_id,
-            self.currency,
-            "LookbackOption",
-        )?;
         let mut observed = self.clone();
-        if needs_roll_extremum && super::pricer::tracks_max(self) {
-            observed.observed_max = Some(self.observed_max.map_or(spot, |prev| prev.max(spot)));
-        } else if needs_roll_extremum {
-            observed.observed_min = Some(self.observed_min.map_or(spot, |prev| prev.min(spot)));
+        if needs_roll_extremum || crosses_expiry {
+            let spot = crate::exotics::bs_gbm::resolve_positive_spot(
+                market,
+                &self.spot_id,
+                self.currency,
+                "LookbackOption",
+            )?;
+            if needs_roll_extremum && super::pricer::tracks_max(self) {
+                observed.observed_max = Some(self.observed_max.map_or(spot, |prev| prev.max(spot)));
+            } else if needs_roll_extremum {
+                observed.observed_min = Some(self.observed_min.map_or(spot, |prev| prev.min(spot)));
+            }
+            if crosses_expiry {
+                observed.expiry_fixing = Some(spot);
+            }
+            if observed.fixing_authority.is_none() {
+                observed.fixing_authority = Some(SeriesAuthority {
+                    source: "theta_held_spot".into(),
+                    version: "hypothetical".into(),
+                    basis: "spot".into(),
+                });
+            }
         }
-        if rolled_date >= self.expiry {
-            observed.expiry_fixing = Some(spot);
-        }
+        observed.payment_status = next_payment_status;
         let changed = observed.observed_max != self.observed_max
             || observed.observed_min != self.observed_min
-            || observed.expiry_fixing != self.expiry_fixing;
+            || observed.expiry_fixing != self.expiry_fixing
+            || observed.payment_status != self.payment_status
+            || observed.fixing_authority != self.fixing_authority;
         Ok(changed.then(|| {
             Box::new(observed) as Box<dyn finstack_quant_valuations_core::instruments::Instrument>
         }))
@@ -412,6 +521,57 @@ impl finstack_quant_valuations_core::instruments::Instrument for LookbackOption 
 
     fn has_settlement_record(&self) -> bool {
         self.expiry_fixing.is_some()
+    }
+
+    fn period_cash_override(
+        &self,
+        curves: &finstack_quant_core::market_data::context::MarketContext,
+        start: Date,
+        end: Date,
+        currency: Currency,
+    ) -> finstack_quant_core::Result<Option<finstack_quant_valuations_core::metrics::PeriodCash>>
+    {
+        use finstack_quant_valuations_core::metrics::PeriodCash;
+
+        let due = self.effective_payment_date();
+        let include_start = self.includes_cashflows_on(start)?;
+        let include_end = !self.includes_cashflows_on(end)?;
+        let in_window = (due > start || (include_start && due == start))
+            && (due < end || (include_end && due == end));
+        if !in_window {
+            return Ok(Some(PeriodCash::zero(currency)));
+        }
+        let known = curves
+            .get_fixings_known_through()
+            .is_some_and(|known| known >= due);
+        let mut settled = if due == start {
+            self.clone()
+        } else if !known {
+            match self.theta_observed_state(curves, start, due, self.default_model())? {
+                Some(boxed) => boxed
+                    .as_any()
+                    .downcast_ref::<Self>()
+                    .cloned()
+                    .unwrap_or_else(|| self.clone()),
+                None => self.clone(),
+            }
+        } else if self.has_settlement_record() {
+            self.clone()
+        } else {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "'{}' settled on {due}, inside the period-cash window {start} to {end}, but it \
+                 records no settlement observation; supply the observed settlement, or end one \
+                 window and start the next on {due}",
+                self.id()
+            )));
+        };
+        if self.payment_status == Some(PaymentDisposition::Discharged) {
+            return Ok(Some(PeriodCash::zero(currency)));
+        }
+        settled.payment_status = Some(PaymentDisposition::Pending);
+        let due_market = curves.condition_from(start, due)?;
+        let paid = settled.value(&due_market, due)?;
+        PeriodCash::paid_on(paid, false, curves, due, currency).map(Some)
     }
 
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
@@ -426,23 +586,26 @@ impl finstack_quant_cashflows::CashflowScheduleSource for LookbackOption {
         use finstack_quant_cashflows::builder::{
             CashFlowMeta, CashFlowSchedule, CashflowRepresentation,
         };
-        use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
+        use finstack_quant_core::cashflow::{CFKind, CashFlowParams, SettlementSource};
 
         finstack_quant_valuations_core::instruments::Instrument::validate_invariants(self)?;
-        if as_of > self.expiry {
+        let due = self.effective_payment_date();
+        if !PaymentDisposition::payable(self.payment_status, due, as_of)? {
             return CashFlowSchedule::from_flows(
                 Vec::new(),
                 None,
                 CashFlowMeta::new(CashflowRepresentation::NoResidual),
             );
         }
-        if as_of < self.expiry {
+        let known = market.get_information_date(as_of);
+        if !super::pricer::is_payoff_determined(self, known) {
             return Err(finstack_quant_core::Error::Validation(
-                "LookbackOption complete contractual cashflow schedule is unavailable before expiry fixing"
+                "LookbackOption complete contractual cashflow schedule is unavailable while observations or terminal fixing remain"
                     .into(),
             ));
         }
-        let unit = super::pricer::completed_payoff(self, market, as_of)?;
+        super::pricer::require_observed_extremum_at(self, known)?;
+        let unit = super::pricer::completed_payoff(self, market, as_of, known)?;
         if unit == 0.0 {
             return CashFlowSchedule::from_flows(
                 Vec::new(),
@@ -450,21 +613,30 @@ impl finstack_quant_cashflows::CashflowScheduleSource for LookbackOption {
                 CashFlowMeta::new(CashflowRepresentation::NoResidual),
             );
         }
+        let authority = self.fixing_authority.clone().ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "LookbackOption '{}' requires fixing_authority provenance to export settlement",
+                self.id
+            ))
+        })?;
+        let mut row = CashFlowParams::new(
+            due,
+            None,
+            finstack_quant_core::money::Money::from_model_value(
+                unit * self.quantity * self.position.sign(),
+                self.currency,
+            )?,
+            CFKind::DerivativeSettlement,
+            0.0,
+            None,
+        );
+        row.settlement_source = Some(Box::new(SettlementSource {
+            id: self.id.as_str().to_owned(),
+            authority,
+            cutoff: known,
+        }));
         CashFlowSchedule::from_flows(
-            vec![
-                CashFlowParams::new(
-                    self.expiry,
-                    None,
-                    finstack_quant_core::money::Money::from_model_value(
-                        unit * self.quantity,
-                        self.currency,
-                    )?,
-                    CFKind::DerivativeSettlement,
-                    0.0,
-                    None,
-                )
-                .build()?,
-            ],
+            vec![row.build()?],
             None,
             CashFlowMeta::new(CashflowRepresentation::Contractual),
         )

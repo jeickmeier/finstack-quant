@@ -52,6 +52,28 @@ fn market(as_of: Date, spot: f64, vol: f64, rate: f64) -> MarketContext {
         )
 }
 
+fn default_continuous_pde_config() -> BarrierPdeConfig {
+    BarrierPdeConfig {
+        space_points: 200,
+        time_steps: 100,
+        truncation_std_devs: 5.0,
+        min_truncation_half_width: 0.5,
+        grid_concentration: 0.1,
+        max_grid_work: 50_000_000,
+    }
+}
+
+fn default_discrete_pde_config() -> BarrierPdeConfig {
+    BarrierPdeConfig {
+        space_points: 200,
+        time_steps: 100,
+        truncation_std_devs: 7.0,
+        min_truncation_half_width: 1.0,
+        grid_concentration: 0.1,
+        max_grid_work: 50_000_000,
+    }
+}
+
 fn barrier_option(
     barrier_type: BarrierType,
     option_type: OptionType,
@@ -68,8 +90,13 @@ fn barrier_option(
         rebate: None,
         rebate_timing: None,
         option_type,
+        position: finstack_quant_valuations_core::instruments::Position::Long,
         barrier_type,
         expiry,
+        payment_date: None,
+        payment_status: None,
+        flat_carry_policy: crate::exotics::barrier_option::types::FlatCarryPolicy::ExactConstant,
+        pde_config: Some(default_continuous_pde_config()),
         monitoring_start_date: Some(date(2024, 1, 1)),
         at_hit_payment: None,
         observed_barrier_breached: None,
@@ -109,10 +136,7 @@ fn barrier_pde_prices() -> Vec<u64> {
     let as_of = date(2024, 1, 1);
     let expiry = date(2025, 1, 1);
     let mkt = market(as_of, 100.0, 0.25, 0.05);
-    let pricer = BarrierOptionPdePricer {
-        space_points: 200,
-        time_steps: 100,
-    };
+    let pricer = BarrierOptionPdePricer::new(default_continuous_pde_config()).expect("config");
     let mut out = Vec::new();
     for ((barrier_type, level), prices) in REFERENCE_BARRIERS.into_iter().zip(BARRIER_REFERENCE) {
         for (option_type, target) in [OptionType::Call, OptionType::Put].into_iter().zip(prices) {
@@ -206,18 +230,20 @@ fn w01_rannacher_knock_out_no_oscillation_near_barrier() {
     let vol = 0.25;
     let rate = 0.05;
 
-    let pricer = BarrierOptionPdePricer {
-        space_points: 200,
+    let pricer = BarrierOptionPdePricer::new(BarrierPdeConfig {
         time_steps: 25,
-    };
+        ..default_continuous_pde_config()
+    })
+    .expect("config");
     let price_at = |spot: f64| -> f64 {
-        let option = barrier_option(
+        let mut option = barrier_option(
             BarrierType::UpAndOut,
             OptionType::Call,
             expiry,
             strike,
             barrier,
         );
+        option.pde_config = None;
         pricer
             .price_internal(&option, &market(as_of, spot, vol, rate), as_of)
             .expect("PDE price")
@@ -352,10 +378,13 @@ fn production_barrier_pde_rebate_matches_continuous_closed_form() {
                 continue;
             }
             let analytical = option.value(&mkt, as_of).expect("analytical").amount();
-            let pde = BarrierOptionPdePricer {
+            option.pde_config = None;
+            let pde = BarrierOptionPdePricer::new(BarrierPdeConfig {
                 space_points: 600,
                 time_steps: 800,
-            }
+                ..default_continuous_pde_config()
+            })
+            .expect("config")
             .price_internal(&option, &mkt, as_of)
             .expect("PDE")
             .amount();
@@ -379,15 +408,19 @@ fn production_barrier_pde_expiry_only_monitoring_matches_truncated_call() {
         100.0,
         120.0,
     );
+    option.pde_config = Some(default_discrete_pde_config());
     option.monitoring = finstack_quant_valuations_core::instruments::Monitoring::Discrete {
         observation_dates: vec![expiry],
     };
     // Offline truncated lognormal integral over 100 <= S_T < 120.
     let expected = 2.4286542556500628;
-    let pde = BarrierOptionPdePricer {
+    option.pde_config = None;
+    let pde = BarrierOptionPdePricer::new(BarrierPdeConfig {
         space_points: 1_200,
         time_steps: 800,
-    }
+        ..default_discrete_pde_config()
+    })
+    .expect("config")
     .price_internal(&option, &mkt, as_of)
     .expect("PDE")
     .amount();
@@ -427,6 +460,7 @@ fn production_barrier_pde_discrete_monitoring_matches_quadrature() {
     }
     for ((barrier_type, level, option_type), reference) in cases.into_iter().zip(references) {
         let mut option = barrier_option(barrier_type, option_type, expiry, 100.0, level);
+        option.pde_config = Some(default_discrete_pde_config());
         option.monitoring = finstack_quant_valuations_core::instruments::Monitoring::Discrete {
             observation_dates: vec![
                 date(2024, 4, 1),
@@ -467,6 +501,7 @@ fn production_barrier_pde_daily_monitoring_matches_quadrature() {
         100.0,
         120.0,
     );
+    option.pde_config = Some(default_discrete_pde_config());
     let mut observation_dates = Vec::new();
     let mut day = as_of;
     while day < expiry {
@@ -512,6 +547,7 @@ fn production_barrier_pde_unobserved_expiry_matches_quadrature() {
         ),
     ] {
         let mut option = barrier_option(barrier_type, option_type, expiry, 100.0, level);
+        option.pde_config = Some(default_discrete_pde_config());
         option.monitoring = finstack_quant_valuations_core::instruments::Monitoring::Discrete {
             observation_dates: vec![date(2024, 4, 1), date(2024, 7, 1), date(2024, 10, 1)],
         };
@@ -524,4 +560,66 @@ fn production_barrier_pde_unobserved_expiry_matches_quadrature() {
             "{barrier_type:?} {option_type:?}: PDE {pv}, quadrature {reference}"
         );
     }
+}
+
+#[test]
+fn pde_pricer_requires_explicit_config_enforces_work_limit_and_flat_proxy() {
+    use crate::exotics::barrier_option::types::FlatCarryPolicy;
+
+    let as_of = date(2024, 1, 1);
+    let expiry = date(2025, 1, 1);
+    let mkt = market(as_of, 100.0, 0.25, 0.05);
+
+    // 1. Default registry pricer rejects when instrument lacks explicit pde_config.
+    let mut opt = barrier_option(
+        BarrierType::DownAndOut,
+        OptionType::Call,
+        expiry,
+        100.0,
+        90.0,
+    );
+    opt.pde_config = None;
+    let err = BarrierOptionPdePricer::default()
+        .price_internal(&opt, &mkt, as_of)
+        .expect_err("missing pde_config must fail");
+    assert!(err.to_string().contains("pde_config"), "{err}");
+
+    // 2. Exceeding max_grid_work is rejected cleanly.
+    opt.pde_config = Some(BarrierPdeConfig {
+        space_points: 200,
+        time_steps: 100,
+        truncation_std_devs: 5.0,
+        min_truncation_half_width: 0.5,
+        grid_concentration: 0.1,
+        max_grid_work: 1_000, // 200 * 100 = 20,000 > 1,000
+    });
+    let work_err = BarrierOptionPdePricer::default()
+        .price_internal(&opt, &mkt, as_of)
+        .expect_err("exceeding max_grid_work must fail");
+    assert!(work_err.to_string().contains("max_grid_work"), "{work_err}");
+
+    // 3. Non-flat discount curve is rejected unless flat_carry_policy = TerminalMatchedProxy.
+    opt.pde_config = Some(default_continuous_pde_config());
+    let non_flat = DiscountCurve::builder("USD_DISC")
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .knots([(0.0, 1.0), (0.5, 0.995), (1.0, 0.90)])
+        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Flat)
+        .build()
+        .expect("non-flat");
+    let non_flat_mkt = mkt.insert(non_flat).expect("insert non-flat");
+    let curve_err = BarrierOptionPdePricer::default()
+        .price_internal(&opt, &non_flat_mkt, as_of)
+        .expect_err("non-flat curve without proxy must fail");
+    assert!(
+        curve_err.to_string().contains("terminal_matched_proxy"),
+        "{curve_err}"
+    );
+    opt.flat_carry_policy = FlatCarryPolicy::TerminalMatchedProxy;
+    let pv = BarrierOptionPdePricer::default()
+        .price_internal(&opt, &non_flat_mkt, as_of)
+        .expect("elected proxy succeeds")
+        .amount();
+    assert!(pv > 0.0 && pv.is_finite());
 }

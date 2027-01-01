@@ -17,6 +17,15 @@ fn convention_greeks(context: &mut MetricContext) -> Result<FxOptionGreeks> {
     Ok(greeks)
 }
 
+/// Unadjusted spot hedge amount calculator for FX options.
+pub(crate) struct DeltaSpotCalculator;
+
+impl MetricCalculator for DeltaSpotCalculator {
+    fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
+        Ok(convention_greeks(context)?.delta_spot)
+    }
+}
+
 /// Forward delta calculator for FX options.
 pub(crate) struct DeltaForwardCalculator;
 
@@ -109,7 +118,8 @@ mod tests {
     #[test]
     fn convention_metrics_compute_once_and_preserve_model_values_in_every_order() {
         let as_of = date!(2025 - 01 - 01);
-        let calculators: [&dyn MetricCalculator; 3] = [
+        let calculators: [&dyn MetricCalculator; 4] = [
+            &DeltaSpotCalculator,
             &DeltaForwardCalculator,
             &DeltaPremiumAdjustedSpotCalculator,
             &DeltaPremiumAdjustedForwardCalculator,
@@ -119,7 +129,6 @@ mod tests {
                 (date!(2026 - 01 - 01), 1.12),
                 (as_of, 1.2),
                 (date!(2024 - 12 - 31), 1.12),
-                (date!(2026 - 01 - 01), 0.0),
             ] {
                 let mut option = FxOption::example().expect("option");
                 option.expiry = expiry;
@@ -128,11 +137,12 @@ mod tests {
                 let market = Arc::new(market());
                 let expected = compute_greeks(&option, &market, as_of).expect("model greeks");
                 let expected = [
+                    expected.delta_spot,
                     expected.delta_forward,
                     expected.delta_premium_adjusted_spot,
                     expected.delta_premium_adjusted_forward,
                 ];
-                for order in [[0, 1, 2], [2, 0, 1], [1, 2, 0]] {
+                for order in [[0, 1, 2, 3], [3, 2, 0, 1], [1, 3, 2, 0]] {
                     let mut context = MetricContext::new(
                         Arc::new(option.clone()),
                         Arc::clone(&market),

@@ -246,14 +246,30 @@ pub struct Ndf {
     pub maturity: Date,
     /// Notional amount in base currency.
     pub notional: Money,
-    /// Contract forward rate. Interpretation depends on `quote_convention`:
+    /// Holder position direction (`long` buys base / sells settlement; `short` sells base / buys settlement).
+    #[builder(default = crate::market_inputs::default_position_long())]
+    #[serde(default = "crate::market_inputs::default_position_long")]
+    pub position: finstack_quant_valuations_core::instruments::Position,
+    /// Booked contract forward rate (strictly positive finite). Interpretation depends on `quote_convention`:
     /// - BasePerSettlement: base per settlement (e.g., 7.25 CNY per USD)
     /// - SettlementPerBase: settlement per base (e.g., 0.138 USD per CNY)
+    pub contract_rate: f64,
+    /// Value-date basis of the selected spot quote for pre-fixing CIP projection.
+    #[builder(default = default_ndf_spot_basis())]
+    #[serde(default = "default_ndf_spot_basis")]
+    pub spot_basis: crate::market_inputs::FxSpotBasis,
+    /// Optional benchmark reference value date for pre-fixing CIP projection.
     ///
-    /// `None` values the NDF at-market: the contract rate equals the market
-    /// forward, so the settlement amount and PV are zero.
+    /// When omitted, pre-fixing CIP projection uses `maturity` (the payment date).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub contract_rate: Option<f64>,
+    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
+    pub benchmark_value_date: Option<Date>,
+    /// Explicit settlement disposition on or after `maturity`.
+    ///
+    /// Ordinary clean-close valuation (`None`) excludes same-day cash. Set
+    /// `Some(PaymentDisposition::Pending)` for an explicitly entitled same-day cut.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payment_status: Option<finstack_quant_valuations_core::instruments::PaymentDisposition>,
     /// Settlement currency discount curve ID.
     pub domestic_discount_curve_id: CurveId,
     /// Quote convention for contract_rate and observed_fixing.
@@ -317,6 +333,10 @@ pub struct Ndf {
     #[builder(default)]
     #[serde(default)]
     pub attributes: Attributes,
+}
+
+fn default_ndf_spot_basis() -> crate::market_inputs::FxSpotBasis {
+    crate::market_inputs::FxSpotBasis::Cash
 }
 
 finstack_quant_valuations_core::validate_on_deserialize!(Ndf);
@@ -459,10 +479,16 @@ impl Ndf {
                 self.fixing_date, self.maturity
             )));
         }
-
-        if let Some(rate) = self.contract_rate {
-            Self::validate_rate("contract_rate", rate)?;
+        if let Some(ref_date) = self.benchmark_value_date
+            && ref_date < self.fixing_date
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "NDF benchmark_value_date ({ref_date}) must be >= fixing_date ({})",
+                self.fixing_date
+            )));
         }
+
+        Self::validate_rate("contract_rate", self.contract_rate)?;
         if let Some(rate) = self.observed_fixing {
             Self::validate_rate("observed_fixing", rate)?;
         }

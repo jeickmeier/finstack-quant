@@ -32,4 +32,7 @@
 pub(crate) mod metrics;
 mod types;
 
-pub use types::{CommoditySwaption, CommoditySwaptionBuilder};
+pub use types::{
+    CommoditySwaption, CommoditySwaptionBuilder, CommoditySwaptionExercise,
+    CommoditySwaptionSettlement,
+};

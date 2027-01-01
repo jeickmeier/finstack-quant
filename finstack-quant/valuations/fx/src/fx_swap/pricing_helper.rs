@@ -11,9 +11,6 @@ use finstack_quant_core::market_data::traits::Discounting;
 use super::FxSwap;
 
 /// Resolved market data and computed values for FX swap pricing.
-///
-/// This struct captures all the intermediate values needed for PV calculation
-/// and risk metrics, ensuring consistent computation across the codebase.
 #[derive(Debug, Clone)]
 pub(crate) struct FxSwapPricingContext {
     /// Domestic discount factor from as_of to near_date
@@ -24,67 +21,69 @@ pub(crate) struct FxSwapPricingContext {
     pub(crate) df_for_near: f64,
     /// Foreign discount factor from as_of to far_date
     pub(crate) df_for_far: f64,
-    /// Model spot rate from FX matrix (quote per base)
+    /// Cash-equivalent FX rate `X_V` (quote per base) derived via `swap.spot_basis`
     pub(crate) model_spot: f64,
-    /// Contract near rate (explicit or as-of-to-near CIP forward)
+    /// Booked contract near rate
     pub(crate) contract_near_rate: f64,
-    /// Contract far rate (explicit or model forward)
+    /// Booked contract far rate
     pub(crate) contract_far_rate: f64,
-    /// Whether near leg should be included (near_date >= as_of)
+    /// Whether near leg is payable at `as_of`
     pub(crate) include_near: bool,
-    /// Whether far leg should be included (far_date >= as_of)
+    /// Whether far leg is payable at `as_of`
     pub(crate) include_far: bool,
-    /// Base notional amount
-    pub(crate) notional: f64,
+    /// Signed base notional (`position.sign() * notional`)
+    pub(crate) signed_notional: f64,
 }
 
 impl FxSwapPricingContext {
     /// Build pricing context from market data and instrument.
     ///
     /// # Arguments
-    /// * `swap` - Validated FX swap with base-currency notional and quote-per-base contract rates.
+    /// * `swap` - Validated FX swap with base-currency notional, side, spot basis, and booked rates.
     /// * `curves` - Market snapshot containing quote/base discount curves and current FX spot.
-    /// * `as_of` - Valuation date from which settlement discount factors and omitted outright forwards are resolved.
-    ///
-    /// # Errors
-    /// Returns error if:
-    /// - Required discount curves are missing
-    /// - FX matrix is missing
-    /// - Discount factors are near-zero (degenerate market data)
+    /// * `as_of` - Valuation date from which settlement discount factors and cash FX are resolved.
     pub(crate) fn build(swap: &FxSwap, curves: &MarketContext, as_of: Date) -> Result<Self> {
         let domestic_disc = curves.get_discount(swap.domestic_discount_curve_id.as_str())?;
         let foreign_disc = curves.get_discount(swap.foreign_discount_curve_id.as_str())?;
 
-        // Settlement checks
-        let include_near = swap.near_date >= as_of;
-        let include_far = swap.far_date >= as_of;
+        let include_near = crate::market_inputs::cashflow_payable(
+            swap.near_payment_status,
+            swap.near_date,
+            as_of,
+        )?;
+        let include_far =
+            crate::market_inputs::cashflow_payable(swap.far_payment_status, swap.far_date, as_of)?;
 
         let (df_dom_near, df_for_near) = if include_near {
-            (
-                domestic_disc.df_between_dates(as_of, swap.near_date)?,
-                foreign_disc.df_between_dates(as_of, swap.near_date)?,
-            )
+            if swap.near_date == as_of {
+                (1.0, 1.0)
+            } else {
+                (
+                    domestic_disc.df_between_dates(as_of, swap.near_date)?,
+                    foreign_disc.df_between_dates(as_of, swap.near_date)?,
+                )
+            }
         } else {
-            // Near leg has settled - use 1.0 as placeholder since include_near is false
             (1.0, 1.0)
         };
         let (df_dom_far, df_for_far) = if include_far {
-            (
-                domestic_disc.df_between_dates(as_of, swap.far_date)?,
-                foreign_disc.df_between_dates(as_of, swap.far_date)?,
-            )
+            if swap.far_date == as_of {
+                (1.0, 1.0)
+            } else {
+                (
+                    domestic_disc.df_between_dates(as_of, swap.far_date)?,
+                    foreign_disc.df_between_dates(as_of, swap.far_date)?,
+                )
+            }
         } else {
-            // Far leg has settled - use 1.0 as placeholder since include_far is false
             (1.0, 1.0)
         };
 
-        // Resolve model spot from FX matrix. Explicit swap contract rates define
-        // exchanged cashflows; they are not valid substitutes for market spot.
         let missing_msg = format!(
             "FxSwap {} requires FxMatrix market data for {}/{}; near_rate/far_rate are contract terms and cannot be used as synthetic model spot",
             swap.id, swap.base_currency, swap.quote_currency
         );
-        let model_spot = crate::market_inputs::resolve_fx_matrix_spot(
+        let raw_spot = crate::market_inputs::resolve_fx_matrix_spot(
             curves,
             swap.base_currency,
             swap.quote_currency,
@@ -92,21 +91,14 @@ impl FxSwapPricingContext {
             None,
             Some(&missing_msg),
         )?;
-
-        let model_near = crate::market_inputs::cip_forward_from_dfs(
-            model_spot,
-            df_for_near,
-            df_dom_near,
-            "FxSwap",
-        )?;
-        let model_forward = crate::market_inputs::cip_forward_from_dfs(
-            model_spot, df_for_far, df_dom_far, "FxSwap",
+        let (model_spot, ..) = swap.spot_basis.cash_rate(
+            raw_spot,
+            domestic_disc.as_ref(),
+            foreign_disc.as_ref(),
+            as_of,
         )?;
 
-        let contract_near_rate = swap.near_rate.unwrap_or(model_near);
-        let contract_far_rate = swap.far_rate.unwrap_or(model_forward);
-
-        let notional = swap.notional.amount();
+        let signed_notional = swap.position.sign() * swap.notional.amount();
 
         Ok(Self {
             df_dom_near,
@@ -114,44 +106,40 @@ impl FxSwapPricingContext {
             df_for_near,
             df_for_far,
             model_spot,
-            contract_near_rate,
-            contract_far_rate,
+            contract_near_rate: swap.near_rate,
+            contract_far_rate: swap.far_rate,
             include_near,
             include_far,
-            notional,
+            signed_notional,
         })
     }
 
-    /// Calculate PV of the foreign leg in base currency.
-    ///
-    /// Foreign leg: receive base currency at near, pay base currency at far.
+    /// Calculate signed PV of the foreign leg in base currency.
     pub(crate) fn pv_foreign_leg_base(&self) -> f64 {
         let mut pv = 0.0;
         if self.include_near {
-            pv += self.notional * self.df_for_near;
+            pv += self.signed_notional * self.df_for_near;
         }
         if self.include_far {
-            pv -= self.notional * self.df_for_far;
+            pv -= self.signed_notional * self.df_for_far;
         }
         pv
     }
 
     /// Calculate total PV in quote (domestic) currency.
-    ///
-    /// Converts foreign leg to quote currency at model spot and adds domestic leg.
     pub(crate) fn total_pv(&self) -> f64 {
         let pv_foreign_dom = self.pv_foreign_leg_base() * self.model_spot;
         let mut pv_dom_leg = 0.0;
         if self.include_near {
-            pv_dom_leg -= self.notional * self.contract_near_rate * self.df_dom_near;
+            pv_dom_leg -= self.signed_notional * self.contract_near_rate * self.df_dom_near;
         }
         if self.include_far {
-            pv_dom_leg += self.notional * self.contract_far_rate * self.df_dom_far;
+            pv_dom_leg += self.signed_notional * self.contract_far_rate * self.df_dom_far;
         }
         pv_foreign_dom + pv_dom_leg
     }
 
-    /// Calculate forward points (far_rate - near_rate).
+    /// Calculate booked forward points (`far_rate - near_rate`).
     pub(crate) fn forward_points(&self) -> f64 {
         self.contract_far_rate - self.contract_near_rate
     }
@@ -218,7 +206,7 @@ mod tests {
             .insert(eur)
             .expect("insert market curve")
             .insert_fx(FxMatrix::new(Arc::new(provider), None));
-        let mut swap = FxSwap::builder()
+        let swap = FxSwap::builder()
             .id(InstrumentId::new("FUTURE-NEAR"))
             .base_currency(Currency::EUR)
             .quote_currency(Currency::USD)
@@ -227,13 +215,21 @@ mod tests {
             .notional(Money::from((1_000_000_i64, Currency::EUR)))
             .domestic_discount_curve_id("USD-OIS".into())
             .foreign_discount_curve_id("EUR-OIS".into())
+            .near_rate(near_forward)
+            .far_rate(far_forward)
             .attributes(Attributes::new())
             .build()
             .expect("swap");
         let ctx = FxSwapPricingContext::build(&swap, &market, as_of).expect("pricing context");
         assert!((ctx.contract_near_rate - near_forward).abs() < 1e-12);
         assert!((ctx.contract_far_rate - far_forward).abs() < 1e-12);
-        assert!(swap.value_raw(&market, as_of).expect("default PV").abs() < 1e-8);
+        assert!(
+            swap.value_raw(&market, as_of)
+                .expect("explicit fair PV")
+                .abs()
+                < 1e-8
+        );
+        // Booked fair-rate swap retains non-zero DV01/FX01 because strikes stay fixed under shocks.
         let result = swap
             .price_with_metrics(
                 &market,
@@ -246,21 +242,9 @@ mod tests {
                 PricingOptions::default(),
             )
             .expect("risk");
-        for value in result.get_measures().values() {
-            assert!(
-                value.abs() < 1e-8,
-                "market-default repricing remains par: {value}"
-            );
-        }
-        swap.near_rate = Some(near_forward);
-        assert!(swap.value_raw(&market, as_of).expect("fixed near PV").abs() < 1e-8);
-        swap.far_rate = Some(far_forward);
-        assert!(
-            swap.value_raw(&market, as_of)
-                .expect("explicit fair PV")
-                .abs()
-                < 1e-8
-        );
+        assert!(result.metric(MetricId::Fx01).expect("fx01").abs() > 1.0);
+        assert!(result.metric(MetricId::Dv01Domestic).expect("dom").abs() > 1.0);
+        assert!(result.metric(MetricId::Dv01Foreign).expect("for").abs() > 1.0);
     }
 
     #[test]
@@ -357,8 +341,8 @@ mod tests {
             .notional(Money::from((10_000_000_i64, Currency::EUR)))
             .domestic_discount_curve_id(CurveId::new("USD-OIS"))
             .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
-            .near_rate_opt(Some(1.0850))
-            .far_rate_opt(Some(1.1300))
+            .near_rate(1.0850)
+            .far_rate(1.1300)
             .attributes(Attributes::new())
             .build()
             .expect("off-market swap");
@@ -433,6 +417,8 @@ mod tests {
             .notional(Money::from((1_000_000_i64, Currency::EUR)))
             .domestic_discount_curve_id("USD-OIS".into())
             .foreign_discount_curve_id("EUR-OIS".into())
+            .near_rate(1.10)
+            .far_rate(1.12)
             .attributes(Attributes::new())
             .build()
             .expect("swap");

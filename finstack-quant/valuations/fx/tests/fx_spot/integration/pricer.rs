@@ -42,7 +42,7 @@ fn test_registry_prices_fx_spot() {
     assert_eq!(result.instrument_id, "EURUSD");
     assert_eq!(result.value.currency(), Currency::USD);
     assert!(result.get_measures().is_empty(), "No metrics by default");
-    approx_eq(result.value.amount(), 1_200_000.0, EPSILON, "PV");
+    approx_eq(result.value.amount(), 100_000.0, EPSILON, "PV");
 }
 
 #[test]
@@ -133,7 +133,7 @@ fn test_pricer_with_fx_matrix() {
 
     approx_eq(
         result.value.amount(),
-        1_200_000.0,
+        100_000.0,
         LARGE_EPSILON,
         "FX matrix pricing",
     );

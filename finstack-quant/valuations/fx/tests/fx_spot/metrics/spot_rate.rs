@@ -30,14 +30,10 @@ fn test_spot_rate_default_notional() {
 }
 
 #[test]
-fn test_spot_rate_independent_of_zero_notional() {
+fn test_spot_rate_independent_of_notional() {
     // Spot rate reports the market outright quote (quote per base),
     // independent of base notional size or settlement discounting.
-    let fx = FxSpot {
-        notional: Money::new(0.0, Currency::EUR).expect("valid money fixture"),
-        quoted_spot: Some(1.20),
-        ..sample_eurusd()
-    };
+    let fx = eurusd_with_notional(1.0, 1.20);
 
     let rate = calculate_metric(&fx, test_date(), MetricId::SpotRate)
         .expect("market spot rate is defined regardless of notional");
@@ -132,8 +128,8 @@ fn test_spot_rate_fractional_values() {
 
 #[test]
 fn test_spot_rate_relationship_with_amounts() {
-    // Verify: spot_rate = quote_amount / base_amount
-    let fx = eurusd_with_notional(1_500_000.0, 1.25);
+    // Verify: two-leg PV = base_amount * (spot_rate - contract_rate) when undiscounted
+    let fx = eurusd_with_notional(1_500_000.0, 1.25); // booked at 1.10 -> PV = 225,000 USD
     let result = fx
         .price_with_metrics(
             &MarketContext::new(),
@@ -148,7 +144,7 @@ fn test_spot_rate_relationship_with_amounts() {
         EPSILON,
         "EUR",
     );
-    approx_eq(result.value.amount(), 1_875_000.0, EPSILON, "USD");
+    approx_eq(result.value.amount(), 225_000.0, LARGE_EPSILON, "USD");
     approx_eq(
         result.metric(MetricId::SpotRate).expect("spot"),
         1.25,

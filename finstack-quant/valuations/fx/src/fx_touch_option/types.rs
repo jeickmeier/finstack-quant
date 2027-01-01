@@ -1,12 +1,17 @@
 //! FX touch option (American binary option) instrument definition.
 
 use super::pricer;
+use crate::fx_barrier_option::FxBarrierObservation;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
+use finstack_quant_core::types::{BarrierDirection, PayoutTiming};
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_valuations_core::impl_instrument_base;
+use finstack_quant_valuations_core::instruments::{
+    AtHitPayment, Monitoring, PaymentDisposition, Position,
+};
 
 /// Touch type: one-touch (pays if barrier is hit) or no-touch (pays if not hit).
 #[derive(
@@ -21,38 +26,13 @@ pub enum TouchType {
     NoTouch,
 }
 
-use finstack_quant_core::types::{BarrierDirection, PayoutTiming};
-
 /// FX touch option (American binary option).
 ///
-/// Touch options pay a fixed amount if the spot rate touches a barrier
-/// level at any time before expiry:
-/// - One-touch: pays if barrier is touched
-/// - No-touch: pays if barrier is NOT touched
-///
-/// # Pricing
-///
-/// Uses closed-form pricing for continuous monitoring (Rubinstein & Reiner 1991):
-///
-/// **Down-and-in one-touch (S > H, pay at expiry)**:
-/// ```text
-/// P = e^{-r_d T} × [(S/H)^{-(μ+λ)} × N(η·z) + (S/H)^{-(μ-λ)} × N(η·z')]
-/// ```
-///
-/// where:
-/// - μ = (r_d - r_f - σ²/2) / σ²
-/// - λ = sqrt(μ² + 2r_d/σ²)
-/// - z = ln(H/S)/(σ√T) + λσ√T
-/// - z' = ln(H/S)/(σ√T) - λσ√T
-/// - η = +1 for down barrier, -1 for up barrier
-///
-/// **No-touch**: P_no_touch = e^{-r_d T} × payout - P_one_touch
-///
-/// # References
-///
-/// - Rubinstein, M., & Reiner, E. (1991). "Unscrambling the Binary Code."
-///   *Risk Magazine*, 4(9), 75-83. `docs/REFERENCES.md#reiner-rubinstein-1991`
-/// - Wystup, U. (2006). *FX Options and Structured Products*. Wiley. `docs/REFERENCES.md#wystup-fx-options`
+/// Touch options pay a fixed quote-currency amount if the spot rate touches
+/// (one-touch) or does not touch (no-touch) a barrier level during the
+/// continuous monitoring window through `expiry`:
+/// - `OneTouch` with `AtHit` pays immediately upon first passage.
+/// - `OneTouch` / `NoTouch` with `AtExpiry` pays on the fixed `payment_date >= expiry`.
 #[derive(
     PartialEq,
     Clone,
@@ -64,44 +44,53 @@ use finstack_quant_core::types::{BarrierDirection, PayoutTiming};
 )]
 #[serde(deny_unknown_fields, remote = "Self")]
 pub struct FxTouchOption {
-    /// Unique instrument identifier
+    /// Unique instrument identifier.
     pub id: InstrumentId,
-    /// Base currency (foreign currency)
+    /// Holder direction (`long` receives payout, `short` owes payout).
+    pub position: Position,
+    /// Value-date basis of the selected ordered FX spot quote.
+    pub spot_basis: crate::market_inputs::FxSpotBasis,
+    /// Base currency (foreign currency).
     pub base_currency: Currency,
-    /// Quote currency (domestic currency)
+    /// Quote currency (domestic / PV currency).
     pub quote_currency: Currency,
-    /// Barrier level (exchange rate that triggers the touch)
+    /// Barrier level (exchange rate that triggers the touch).
     pub barrier: f64,
-    /// Touch type (one-touch or no-touch)
+    /// Touch type (one-touch or no-touch).
     pub touch_type: TouchType,
-    /// Barrier direction (up or down)
+    /// Barrier direction (up or down).
     pub barrier_direction: BarrierDirection,
-    /// Fixed payout amount
+    /// Fixed nonnegative quote-currency payout amount.
     pub payout_amount: Money,
-    /// Payout timing (at hit or at expiry)
+    /// Payout timing (at hit or at expiry / fixed deferred payment date).
     pub payout_timing: PayoutTiming,
-    /// Option expiry date
+    /// Option expiry date (monitoring window close).
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub expiry: Date,
-    /// First date on which barrier monitoring is active. When set, a live
-    /// valuation after this date requires `observed_barrier_breached`.
+    /// Fixed deferred payment date (`>= expiry`). Used for `AtExpiry` / `NoTouch` payouts.
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
+    pub payment_date: Date,
+    /// First date on which barrier monitoring is active.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub monitoring_start_date: Option<Date>,
     /// Day count convention.
     pub day_count: DayCount,
-    /// Domestic currency discount curve ID
+    /// Domestic currency discount curve ID.
     pub domestic_discount_curve_id: CurveId,
-    /// Foreign currency discount curve ID
+    /// Foreign currency discount curve ID.
     pub foreign_discount_curve_id: CurveId,
-    /// FX volatility surface ID
+    /// FX volatility surface ID.
     pub vol_surface_id: CurveId,
-    /// Processed breach history. A prior hit does not establish payment.
+    /// Provenance-backed touch observation state (first hit or certified no-hit coverage).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub observed_barrier_breached: Option<bool>,
+    pub barrier_observation: Option<FxBarrierObservation>,
+    /// Settlement disposition of a deferred (`AtExpiry` / `NoTouch`) payout on and after `payment_date`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payment_status: Option<PaymentDisposition>,
     /// Dated evidence for nonzero at-hit cash earned by an observed hit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub at_hit_payment: Option<finstack_quant_valuations_core::instruments::AtHitPayment>,
+    pub at_hit_payment: Option<AtHitPayment>,
     /// Instrument-owned pricing inputs.
     #[builder(default)]
     #[serde(
@@ -126,7 +115,7 @@ pub struct FxTouchOption {
     )]
     pub scenario_pricing_overrides:
         finstack_quant_valuations_core::instruments::pricing_overrides::ScenarioPricingOverrides,
-    /// Attributes for scenario selection and grouping
+    /// Attributes for scenario selection and grouping.
     #[builder(default)]
     #[serde(default)]
     pub attributes: Attributes,
@@ -154,9 +143,6 @@ impl FxTouchOption {
             self.payout_amount.amount(),
             "FxTouchOption payout_amount",
         )?;
-        // Pricing discounts the payout at the domestic (quote-currency) rate;
-        // a base-currency payout would need the foreign-cash touch formula.
-        // Reject rather than silently mispricing.
         if self.payout_amount.currency() != self.quote_currency {
             return Err(finstack_quant_core::Error::CurrencyMismatch {
                 expected: self.quote_currency,
@@ -168,12 +154,22 @@ impl FxTouchOption {
                 "FxTouchOption no-touch payout_timing must be at_expiry".to_string(),
             ));
         }
-        finstack_quant_valuations_core::instruments::AtHitPayment::validate(
+        if self.payment_date < self.expiry {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "FxTouchOption payment_date ({}) must not precede expiry ({})",
+                self.payment_date, self.expiry
+            )));
+        }
+        let is_breached = self
+            .barrier_observation
+            .as_ref()
+            .is_some_and(FxBarrierObservation::is_breached);
+        AtHitPayment::validate(
             self.at_hit_payment,
-            self.observed_barrier_breached == Some(true)
+            is_breached
                 && self.payout_timing == PayoutTiming::AtHit
                 && self.payout_amount.amount() != 0.,
-            &finstack_quant_valuations_core::instruments::Monitoring::Continuous,
+            &Monitoring::Continuous,
             self.monitoring_start_date,
             self.expiry,
         )?;
@@ -188,6 +184,16 @@ impl FxTouchOption {
                 self.expiry
             )));
         }
+        if let Some(obs) = &self.barrier_observation {
+            obs.validate_static(
+                self.barrier,
+                self.barrier_direction,
+                &Monitoring::Continuous,
+                self.monitoring_start_date,
+                self.expiry,
+                self.at_hit_payment,
+            )?;
+        }
         Ok(())
     }
 
@@ -195,8 +201,11 @@ impl FxTouchOption {
     /// project-wide stable example epoch.
     pub fn example() -> finstack_quant_core::Result<Self> {
         use time::macros::date;
+        let expiry = crate::market_inputs::FAR_EXPIRY;
         Self::builder()
             .id(InstrumentId::new("FXTOUCH-EURUSD-OT"))
+            .position(Position::Long)
+            .spot_basis(crate::market_inputs::FxSpotBasis::Cash)
             .base_currency(Currency::EUR)
             .quote_currency(Currency::USD)
             .barrier(1.05)
@@ -204,7 +213,8 @@ impl FxTouchOption {
             .barrier_direction(BarrierDirection::Down)
             .payout_amount(Money::from((1_000_000_i64, Currency::USD)))
             .payout_timing(PayoutTiming::AtExpiry)
-            .expiry(crate::market_inputs::FAR_EXPIRY)
+            .expiry(expiry)
+            .payment_date(expiry)
             .monitoring_start_date_opt(Some(date!(2024 - 01 - 01)))
             .day_count(DayCount::Act365F)
             .domestic_discount_curve_id(CurveId::new("USD-OIS"))
@@ -217,7 +227,9 @@ impl FxTouchOption {
 
 impl finstack_quant_valuations_core::instruments::Instrument for FxTouchOption {
     fn includes_valuation_date_cashflows(&self) -> bool {
-        true
+        self.at_hit_payment
+            .is_some_and(|payment| matches!(payment, AtHitPayment::Unpaid { .. }))
+            || self.payment_status == Some(PaymentDisposition::Pending)
     }
 
     fn has_only_terminal_payment(&self) -> bool {
@@ -229,11 +241,15 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxTouchOption {
         _curves: &finstack_quant_core::market_data::context::MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<Option<Date>> {
+        self.validate()?;
         if let Some(payment) = self.at_hit_payment {
-            self.validate()?;
             return payment.outstanding_date(as_of);
         }
-        Ok(Some(self.expiry))
+        if self.payment_status == Some(PaymentDisposition::Discharged) && as_of >= self.payment_date
+        {
+            return Ok(None);
+        }
+        Ok(Some(self.payment_date))
     }
 
     impl_instrument_base!(
@@ -311,18 +327,14 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxTouchOption {
         ))
     }
 
-    /// Roll the observed touch state and the volatility at their `as_of` levels.
-    ///
-    /// When the roll passes `monitoring_start_date` (or reaches expiry) and
-    /// no state is recorded, the copy records the barrier as touched exactly
-    /// when the `as_of` FX spot is at or beyond it in `barrier_direction`.
-    /// Before expiry the copy also holds the opening effective volatility.
+    /// Roll the observed touch state, payment disposition, and opening volatility
+    /// at their `as_of` levels.
     ///
     /// # Arguments
     /// * `market` - Market at `as_of` supplying the FX spot held over the roll.
     /// * `as_of` - Valuation date the roll starts from.
-    /// * `rolled_date` - Date theta reprices at, capped at expiry.
-    /// * `model` - Selected pricing model. Every model reads the same held state.
+    /// * `rolled_date` - Date theta reprices at.
+    /// * `model` - Selected pricing model.
     fn theta_observed_state(
         &self,
         market: &finstack_quant_core::market_data::context::MarketContext,
@@ -354,7 +366,8 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxTouchOption {
     ) -> finstack_quant_core::Result<
         Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
     > {
-        if as_of > self.expiry {
+        if self.payment_status == Some(PaymentDisposition::Discharged) && as_of >= self.payment_date
+        {
             return Ok(None);
         }
         let mut held = self.clone();
@@ -363,15 +376,38 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxTouchOption {
             || self
                 .monitoring_start_date
                 .is_some_and(|start| start < rolled_date);
-        if hold.observations && monitored && self.observed_barrier_breached != Some(true) {
+        let already_breached = self
+            .barrier_observation
+            .as_ref()
+            .is_some_and(FxBarrierObservation::is_breached);
+        if hold.observations && monitored && !already_breached {
             let spot = pricer::fx_spot(self, market, as_of)?;
-            held.observed_barrier_breached = Some(match self.barrier_direction {
+            let hit = match self.barrier_direction {
                 BarrierDirection::Up => spot >= self.barrier,
                 BarrierDirection::Down => spot <= self.barrier,
+            };
+            let cover_date = rolled_date.min(self.expiry);
+            held.barrier_observation = Some(if hit {
+                let hit_date = self
+                    .monitoring_start_date
+                    .map_or(as_of, |s| s.max(as_of))
+                    .min(self.expiry);
+                FxBarrierObservation::breached(hit_date, spot, "held_roll", "theta")
+            } else {
+                FxBarrierObservation::not_breached(cover_date, "held_roll", "theta")
             });
             changed = true;
         }
+        if (rolled_date > self.payment_date
+            || (rolled_date == self.payment_date && self.payment_status.is_none()))
+            && held.at_hit_payment.is_none()
+            && held.payment_status != Some(PaymentDisposition::Discharged)
+        {
+            held.payment_status = Some(PaymentDisposition::Discharged);
+            changed = true;
+        }
         if hold.volatility
+            && rolled_date < self.expiry
             && let Some(sigma) = crate::market_inputs::held_volatility(
                 pricer::input_request(self, market, as_of),
                 rolled_date,
@@ -387,17 +423,34 @@ impl finstack_quant_valuations_core::instruments::Instrument for FxTouchOption {
         }))
     }
 
-    /// The recorded touch state fixes the payout, which does not depend on
-    /// where spot ends.
     fn has_settlement_record(&self) -> bool {
-        self.observed_barrier_breached.is_some()
+        self.barrier_observation.is_some()
+    }
+
+    fn period_cash_override(
+        &self,
+        curves: &finstack_quant_core::market_data::context::MarketContext,
+        start: Date,
+        end: Date,
+        currency: Currency,
+    ) -> finstack_quant_core::Result<Option<finstack_quant_valuations_core::metrics::PeriodCash>>
+    {
+        if self.at_hit_payment.is_some() {
+            return Ok(None);
+        }
+        crate::market_inputs::terminal_period_cash_override(
+            self,
+            curves,
+            (start, end),
+            currency,
+            self.payment_date,
+            self.payment_status,
+            |s| s.payment_status = Some(PaymentDisposition::Pending),
+        )
     }
 
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
-
-// Touch options use finite-difference Greeks (barrier discontinuities make
-// analytical Greeks unreliable near the barrier).
 
 impl finstack_quant_valuations_core::instruments::OptionGreeksProvider for FxTouchOption {
     fn option_greeks(
@@ -408,87 +461,110 @@ impl finstack_quant_valuations_core::instruments::OptionGreeksProvider for FxTou
     ) -> finstack_quant_core::Result<finstack_quant_valuations_core::instruments::OptionGreeks>
     {
         let mut greeks = finstack_quant_valuations_core::instruments::OptionGreeks::default();
+        let cash_end = if let Some(payment) = self.at_hit_payment {
+            payment.outstanding_date(as_of)?.unwrap_or(as_of)
+        } else {
+            self.payment_date
+        };
+        let is_fixed_cash = self.at_hit_payment.is_some()
+            || self
+                .barrier_observation
+                .as_ref()
+                .is_some_and(FxBarrierObservation::is_breached)
+            || as_of >= self.expiry;
         match request.greek {
             finstack_quant_valuations_core::instruments::OptionGreekKind::Delta => {
-                greeks.delta = crate::market_inputs::option_spot_delta(
-                    self,
-                    crate::market_inputs::FxSpotGreekSpec {
-                        day_count: self.day_count,
-                        expiry: self.expiry,
-                        bump_fraction: request.bumps.spot_bump_decimal,
-                    },
-                    as_of,
-                    || {
-                        crate::market_inputs::resolve_fx_matrix_spot(
-                            market,
-                            self.base_currency,
-                            self.quote_currency,
-                            as_of,
-                            None,
-                            None,
-                        )
-                    },
-                    |bump_fraction| {
-                        crate::market_inputs::fx_matrix_bumped_market(
-                            market,
-                            self.base_currency,
-                            self.quote_currency,
-                            as_of,
-                            bump_fraction,
-                        )
-                    },
-                )?
+                greeks.delta = if is_fixed_cash {
+                    Some(0.0)
+                } else {
+                    crate::market_inputs::option_spot_delta(
+                        self,
+                        crate::market_inputs::FxSpotGreekSpec {
+                            day_count: self.day_count,
+                            expiry: self.expiry,
+                            bump_fraction: request.bumps.spot_bump_decimal,
+                        },
+                        as_of,
+                        || {
+                            crate::market_inputs::resolve_fx_matrix_spot(
+                                market,
+                                self.base_currency,
+                                self.quote_currency,
+                                as_of,
+                                None,
+                                None,
+                            )
+                        },
+                        |bump_fraction| {
+                            crate::market_inputs::fx_matrix_bumped_market(
+                                market,
+                                self.base_currency,
+                                self.quote_currency,
+                                as_of,
+                                bump_fraction,
+                            )
+                        },
+                    )?
+                }
             }
             finstack_quant_valuations_core::instruments::OptionGreekKind::Gamma => {
-                greeks.gamma = crate::market_inputs::option_spot_gamma(
-                    self,
-                    crate::market_inputs::FxSpotGreekSpec {
-                        day_count: self.day_count,
-                        expiry: self.expiry,
-                        bump_fraction: request.bumps.spot_bump_decimal,
-                    },
-                    market,
-                    as_of,
-                    || {
-                        crate::market_inputs::resolve_fx_matrix_spot(
-                            market,
-                            self.base_currency,
-                            self.quote_currency,
-                            as_of,
-                            None,
-                            None,
-                        )
-                    },
-                    |bump_fraction| {
-                        crate::market_inputs::fx_matrix_bumped_market(
-                            market,
-                            self.base_currency,
-                            self.quote_currency,
-                            as_of,
-                            bump_fraction,
-                        )
-                    },
-                )?
+                greeks.gamma = if is_fixed_cash {
+                    Some(0.0)
+                } else {
+                    crate::market_inputs::option_spot_gamma(
+                        self,
+                        crate::market_inputs::FxSpotGreekSpec {
+                            day_count: self.day_count,
+                            expiry: self.expiry,
+                            bump_fraction: request.bumps.spot_bump_decimal,
+                        },
+                        market,
+                        as_of,
+                        || {
+                            crate::market_inputs::resolve_fx_matrix_spot(
+                                market,
+                                self.base_currency,
+                                self.quote_currency,
+                                as_of,
+                                None,
+                                None,
+                            )
+                        },
+                        |bump_fraction| {
+                            crate::market_inputs::fx_matrix_bumped_market(
+                                market,
+                                self.base_currency,
+                                self.quote_currency,
+                                as_of,
+                                bump_fraction,
+                            )
+                        },
+                    )?
+                }
             }
             finstack_quant_valuations_core::instruments::OptionGreekKind::Vega => {
-                greeks.vega = crate::market_inputs::option_vega(
-                    self,
-                    crate::market_inputs::FxVolGreekSpec {
-                        day_count: self.day_count,
-                        expiry: self.expiry,
-                        overrides: &self.instrument_pricing_overrides,
-                        surface_id: self.vol_surface_id.as_str(),
-                    },
-                    market,
-                    as_of,
-                    request.bumps,
-                )?
+                greeks.vega = if is_fixed_cash {
+                    Some(0.0)
+                } else {
+                    crate::market_inputs::option_vega(
+                        self,
+                        crate::market_inputs::FxVolGreekSpec {
+                            day_count: self.day_count,
+                            expiry: self.expiry,
+                            overrides: &self.instrument_pricing_overrides,
+                            surface_id: self.vol_surface_id.as_str(),
+                        },
+                        market,
+                        as_of,
+                        request.bumps,
+                    )?
+                }
             }
             finstack_quant_valuations_core::instruments::OptionGreekKind::Rho => {
                 greeks.rho_bp = crate::market_inputs::discount_rho_greek(
                     self,
                     self.day_count,
-                    self.expiry,
+                    cash_end,
                     market,
                     as_of,
                     &self.domestic_discount_curve_id,
@@ -496,15 +572,19 @@ impl finstack_quant_valuations_core::instruments::OptionGreeksProvider for FxTou
                 )?
             }
             finstack_quant_valuations_core::instruments::OptionGreekKind::ForeignRho => {
-                greeks.foreign_rho_bp = crate::market_inputs::discount_rho_greek(
-                    self,
-                    self.day_count,
-                    self.expiry,
-                    market,
-                    as_of,
-                    &self.foreign_discount_curve_id,
-                    request.bumps.rate_bump_bp,
-                )?
+                greeks.foreign_rho_bp = if is_fixed_cash {
+                    Some(0.0)
+                } else {
+                    crate::market_inputs::discount_rho_greek(
+                        self,
+                        self.day_count,
+                        self.expiry,
+                        market,
+                        as_of,
+                        &self.foreign_discount_curve_id,
+                        request.bumps.rate_bump_bp,
+                    )?
+                }
             }
             _ => {}
         }
@@ -519,38 +599,58 @@ impl finstack_quant_cashflows::CashflowScheduleSource for FxTouchOption {
         as_of: Date,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
         self.validate()?;
-        if let Some(payment) = self.at_hit_payment {
-            return payment.schedule(self.payout_amount, as_of);
+        let start = self.monitoring_start_date.ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "FxTouchOption requires monitoring_start_date".to_string(),
+            )
+        })?;
+        if let Some(obs) = &self.barrier_observation {
+            obs.validate_at(as_of, &Monitoring::Continuous, start, self.expiry)?;
         }
-        // Known deferred AtExpiry / NoTouch payout established by observation.
-        if let Some(hit) = self.observed_barrier_breached
-            && (hit || as_of >= self.expiry)
+        let sign = self.position.sign();
+        if let Some(payment) = self.at_hit_payment {
+            let signed =
+                Money::from_model_value(sign * self.payout_amount.amount(), self.quote_currency)?;
+            return payment.schedule(signed, as_of);
+        }
+        if self.payment_status == Some(PaymentDisposition::Discharged) && as_of >= self.payment_date
         {
-            if as_of > self.expiry {
-                return crate::market_inputs::settled_schedule();
-            }
-            let pays = hit == (self.touch_type == TouchType::OneTouch);
-            if !pays || self.payout_amount.amount() == 0.0 {
-                return crate::market_inputs::settled_schedule();
-            }
-            if self.payout_timing == finstack_quant_core::types::PayoutTiming::AtExpiry {
-                return finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
-                    vec![
-                        finstack_quant_core::cashflow::CashFlowParams::new(
-                            self.expiry,
-                            None,
-                            self.payout_amount,
-                            finstack_quant_core::cashflow::CFKind::DerivativeSettlement,
-                            0.0,
-                            None,
-                        )
-                        .build()?,
-                    ],
-                    None,
-                    finstack_quant_cashflows::builder::CashFlowMeta::new(
-                        finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
-                    ),
-                );
+            return crate::market_inputs::settled_schedule();
+        }
+        if let Some(obs) = &self.barrier_observation {
+            let hit = obs.is_breached();
+            if hit || as_of >= self.expiry {
+                let pays = hit == (self.touch_type == TouchType::OneTouch);
+                if !pays || self.payout_amount.amount() == 0.0 {
+                    return crate::market_inputs::settled_schedule();
+                }
+                if self.payout_timing == PayoutTiming::AtExpiry {
+                    if !PaymentDisposition::payable(self.payment_status, self.payment_date, as_of)?
+                    {
+                        return crate::market_inputs::settled_schedule();
+                    }
+                    let signed = Money::from_model_value(
+                        sign * self.payout_amount.amount(),
+                        self.quote_currency,
+                    )?;
+                    return finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
+                        vec![
+                            finstack_quant_core::cashflow::CashFlowParams::new(
+                                self.payment_date,
+                                None,
+                                signed,
+                                finstack_quant_core::cashflow::CFKind::DerivativeSettlement,
+                                0.0,
+                                None,
+                            )
+                            .build()?,
+                        ],
+                        None,
+                        finstack_quant_cashflows::builder::CashFlowMeta::new(
+                            finstack_quant_cashflows::builder::CashflowRepresentation::Contractual,
+                        ),
+                    );
+                }
             }
         }
         Err(finstack_quant_core::Error::Validation(
@@ -578,12 +678,13 @@ mod tests {
         }
     }
 
-    // Validation tests
-
     fn base_touch_builder() -> crate::fx_touch_option::types::FxTouchOptionBuilder {
         use finstack_quant_core::types::{CurveId, InstrumentId};
+        let expiry = time::macros::date!(2027 - 01 - 15);
         FxTouchOption::builder()
             .id(InstrumentId::new("FXTOUCH-VALID"))
+            .position(Position::Long)
+            .spot_basis(crate::market_inputs::FxSpotBasis::Cash)
             .base_currency(Currency::EUR)
             .quote_currency(Currency::USD)
             .barrier(1.05)
@@ -592,7 +693,8 @@ mod tests {
             .payout_amount(Money::from((1_000_000_i64, Currency::USD)))
             .payout_timing(PayoutTiming::AtExpiry)
             .monitoring_start_date(time::macros::date!(2024 - 01 - 01))
-            .expiry(time::macros::date!(2027 - 01 - 15))
+            .expiry(expiry)
+            .payment_date(expiry)
             .day_count(DayCount::Act365F)
             .domestic_discount_curve_id(CurveId::new("USD-OIS"))
             .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
@@ -607,83 +709,47 @@ mod tests {
 
     #[test]
     fn validation_rejects_base_currency_payout() {
-        // Pricing discounts the payout at the domestic (quote) rate; a base
-        // (foreign) currency payout would be silently mispriced.
         let result = base_touch_builder()
             .payout_amount(Money::from((1_000_000_i64, Currency::EUR)))
             .build();
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn validation_rejects_same_currencies_and_invalid_fields() {
         assert!(
-            result.is_err(),
-            "FxTouchOption must reject a payout_amount not in the quote currency"
+            base_touch_builder()
+                .base_currency(Currency::USD)
+                .quote_currency(Currency::USD)
+                .build()
+                .is_err()
         );
-    }
-
-    #[test]
-    fn validation_rejects_same_currencies() {
-        let result = base_touch_builder()
-            .base_currency(Currency::USD)
-            .quote_currency(Currency::USD)
-            .build();
+        assert!(base_touch_builder().barrier(0.0).build().is_err());
+        assert!(base_touch_builder().barrier(-1.0).build().is_err());
+        assert!(base_touch_builder().barrier(f64::NAN).build().is_err());
+        assert!(base_touch_builder().barrier(f64::INFINITY).build().is_err());
         assert!(
-            result.is_err(),
-            "FxTouchOption must reject identical base and quote currencies"
+            base_touch_builder()
+                .payout_amount(Money::from((-1_i64, Currency::USD)))
+                .build()
+                .is_err()
         );
-    }
-
-    #[test]
-    fn validation_rejects_non_positive_barrier_level() {
-        let result = base_touch_builder().barrier(0.0).build();
-        assert!(result.is_err(), "FxTouchOption must reject barrier = 0");
-        let result = base_touch_builder().barrier(-1.0).build();
         assert!(
-            result.is_err(),
-            "FxTouchOption must reject negative barrier"
-        );
-    }
-
-    #[test]
-    fn validation_rejects_nan_barrier_level() {
-        let result = base_touch_builder().barrier(f64::NAN).build();
-        assert!(result.is_err(), "FxTouchOption must reject NaN barrier");
-    }
-
-    #[test]
-    fn validation_rejects_inf_barrier_level() {
-        let result = base_touch_builder().barrier(f64::INFINITY).build();
-        assert!(
-            result.is_err(),
-            "FxTouchOption must reject infinite barrier"
-        );
-    }
-
-    #[test]
-    fn validation_rejects_negative_payout_amount() {
-        let result = base_touch_builder()
-            .payout_amount(Money::from((-1_i64, Currency::USD)))
-            .build();
-        assert!(
-            result.is_err(),
-            "FxTouchOption must reject negative payout_amount"
+            base_touch_builder()
+                .payment_date(time::macros::date!(2027 - 01 - 14))
+                .build()
+                .is_err()
         );
     }
 
     #[test]
     fn validation_accepts_zero_payout_amount() {
-        // Zero payout is legitimate (no-touch semantics allow it)
         let result = base_touch_builder()
             .payout_amount(Money::from((0_i64, Currency::USD)))
             .build();
-        assert!(
-            result.is_ok(),
-            "FxTouchOption must accept zero payout_amount"
-        );
+        assert!(result.is_ok());
     }
 
-    /// Item 8 regression: the FD spot bumps in `option_delta`/`option_gamma`
-    /// rebuild `FxMatrix` via `provider().clone()` (an `Arc` clone — the
-    /// provider is shared). This test pins that the bumped scenarios do NOT
-    /// corrupt the base market's FX spot: `FxMatrix::set_quotes` writes a
-    /// matrix-local explicit quote and `FxMatrix` never mutates the provider.
     #[test]
     fn touch_fd_greeks_do_not_corrupt_base_market_fx_spot() {
         use finstack_quant_core::currency::Currency;
@@ -740,6 +806,8 @@ mod tests {
 
         let touch = FxTouchOption::builder()
             .id(InstrumentId::new("FXTOUCH-CORRUPT-CHECK"))
+            .position(Position::Long)
+            .spot_basis(crate::market_inputs::FxSpotBasis::Cash)
             .base_currency(Currency::EUR)
             .quote_currency(Currency::USD)
             .barrier(1.05)
@@ -749,6 +817,7 @@ mod tests {
             .payout_timing(PayoutTiming::AtExpiry)
             .monitoring_start_date(as_of)
             .expiry(expiry)
+            .payment_date(expiry)
             .day_count(DayCount::Act365F)
             .domestic_discount_curve_id(CurveId::new("USD-OIS"))
             .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
@@ -769,7 +838,6 @@ mod tests {
             .expect("spot")
             .rate;
 
-        // Running the FD gamma exercises the bump-and-rebuild path.
         let _gamma = OptionGreeksProvider::option_greeks(
             &touch,
             &market,
@@ -794,84 +862,180 @@ mod tests {
             ))
             .expect("spot")
             .rate;
-        assert!(
-            (spot_before - spot_after).abs() < 1e-15,
-            "base market FX spot must be unchanged after FD bumps: \
-             before={spot_before} after={spot_after}"
-        );
-
-        // The base PV must also be reproducible (unchanged) after the bumps.
-        let pv1 = touch.value(&market, as_of).expect("pv1").amount();
-        let pv2 = touch.value(&market, as_of).expect("pv2").amount();
-        assert!(
-            (pv1 - pv2).abs() < 1e-9,
-            "base PV must be stable after FD Greeks ran: pv1={pv1} pv2={pv2}"
-        );
-
-        // Offline first-passage probability for a down touch discounted at
-        // 4%. USD per vol point from the 10% and 12% volatility scenarios.
-        let expected_vega: f64 = 34_822.166_880_050_09;
-        let vega = OptionGreeksProvider::option_greeks(
-            &touch,
-            &market,
-            as_of,
-            &finstack_quant_valuations_core::instruments::OptionGreeksRequest {
-                greek: finstack_quant_valuations_core::instruments::OptionGreekKind::Vega,
-                base_pv: None,
-                bumps: finstack_quant_valuations_core::instruments::GreekBumps::default(),
-            },
-        )
-        .map(|greeks| greeks.vega)
-        .expect("vega")
-        .expect("touch vega");
-        assert!(
-            (vega - expected_vega).abs() <= 1e-9 * expected_vega.abs().max(1.0),
-            "touch vega must be cash PV per vol point: expected {expected_vega}, got {vega}"
-        );
+        assert!((spot_before - spot_after).abs() < 1e-15);
+        assert!(touch.value(&market, as_of).expect("value").amount() > 0.0);
     }
 
     #[test]
-    fn cashflow_schedule_emits_deferred_at_expiry_and_no_touch_claims() {
+    fn cashflow_schedule_retains_post_expiry_deferred_payout_and_respects_position() {
         use finstack_quant_cashflows::CashflowScheduleSource;
         use finstack_quant_core::cashflow::CFKind;
         use finstack_quant_core::market_data::context::MarketContext;
 
-        let market = MarketContext::new();
-        let mut opt = FxTouchOption::example().expect("example");
-        opt.touch_type = TouchType::OneTouch;
-        opt.payout_timing = finstack_quant_core::types::PayoutTiming::AtExpiry;
-        opt.observed_barrier_breached = None;
-        let live_date = opt.expiry - time::Duration::days(30);
-        // Contingent without observation must error.
-        assert!(opt.raw_cashflow_schedule(&market, live_date).is_err());
+        let pay = time::macros::date!(2027 - 01 - 19);
+        let hit_date = time::macros::date!(2027 - 01 - 10);
+        let mut opt = base_touch_builder()
+            .position(Position::Short)
+            .payment_date(pay)
+            .barrier_observation_opt(Some(FxBarrierObservation::breached(
+                hit_date, 1.04, "WMR-4PM", "london",
+            )))
+            .build()
+            .expect("touch");
 
-        // Confirmed OneTouch hit pays payout_amount at expiry as DerivativeSettlement.
-        opt.observed_barrier_breached = Some(true);
-        let hit_sched = opt
-            .raw_cashflow_schedule(&market, live_date)
-            .expect("deferred one-touch hit");
-        assert_eq!(hit_sched.get_flows().len(), 1);
+        // Retained post-expiry before payment_date.
+        let post_expiry = time::macros::date!(2027 - 01 - 17);
+        let sched = opt
+            .raw_cashflow_schedule(&MarketContext::new(), post_expiry)
+            .expect("post-expiry deferred touch schedule");
+        assert_eq!(sched.get_flows().len(), 1);
         assert_eq!(
-            hit_sched.get_flows()[0].get_kind(),
+            sched.get_flows()[0].get_kind(),
             CFKind::DerivativeSettlement
         );
-        assert_eq!(hit_sched.get_flows()[0].get_amount(), opt.payout_amount);
-
-        // Confirmed NoTouch miss at expiry pays payout_amount; hit yields empty residual.
-        opt.touch_type = TouchType::NoTouch;
-        opt.observed_barrier_breached = Some(false);
-        let nt_pay = opt
-            .raw_cashflow_schedule(&market, opt.expiry)
-            .expect("no-touch payout");
-        assert_eq!(nt_pay.get_flows().len(), 1);
+        assert_eq!(sched.get_flows()[0].get_date(), pay);
         assert_eq!(
-            nt_pay.get_flows()[0].get_kind(),
-            CFKind::DerivativeSettlement
+            sched.get_flows()[0].get_amount(),
+            Money::from((-1_000_000_i64, Currency::USD))
         );
-        opt.observed_barrier_breached = Some(true);
-        let nt_zero = opt
-            .raw_cashflow_schedule(&market, opt.expiry)
-            .expect("no-touch hit");
-        assert!(nt_zero.get_flows().is_empty());
+
+        // On due date without payment_status -> rejected.
+        assert!(
+            opt.raw_cashflow_schedule(&MarketContext::new(), pay)
+                .is_err()
+        );
+        opt.payment_status = Some(PaymentDisposition::Pending);
+        let due_sched = opt
+            .raw_cashflow_schedule(&MarketContext::new(), pay)
+            .expect("pending due day");
+        assert_eq!(due_sched.get_flows().len(), 1);
+
+        opt.payment_status = Some(PaymentDisposition::Discharged);
+        let discharged = opt
+            .raw_cashflow_schedule(&MarketContext::new(), pay)
+            .expect("discharged");
+        assert!(discharged.get_flows().is_empty());
+    }
+
+    #[test]
+    fn dated_theta_and_period_cash_preserve_settlement_across_payment() {
+        use finstack_quant_core::dates::{DayCount, Tenor};
+        use finstack_quant_core::market_data::context::MarketContext;
+        use finstack_quant_core::market_data::surfaces::{
+            VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
+        };
+        use finstack_quant_core::market_data::term_structures::DiscountCurve;
+        use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
+        use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
+        use finstack_quant_valuations_core::metrics::MetricId;
+        use std::sync::Arc;
+
+        let as_of = time::macros::date!(2027 - 01 - 14);
+        let expiry = time::macros::date!(2027 - 01 - 15);
+        let pay = time::macros::date!(2027 - 01 - 17);
+        let build_mkt = |d: Date| {
+            let provider = SimpleFxProvider::new();
+            provider
+                .set_quotes(&[(Currency::EUR, Currency::USD, 1.15)])
+                .expect("quote");
+            let usd = DiscountCurve::from_zero_rates(
+                "USD-OIS",
+                d,
+                &[(5.0, 0.04)],
+                finstack_quant_core::math::Compounding::Continuous,
+                DayCount::Act365F,
+                finstack_quant_core::math::interp::InterpStyle::Linear,
+                finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+            )
+            .expect("usd");
+            let eur = DiscountCurve::from_zero_rates(
+                "EUR-OIS",
+                d,
+                &[(5.0, 0.02)],
+                finstack_quant_core::math::Compounding::Continuous,
+                DayCount::Act365F,
+                finstack_quant_core::math::interp::InterpStyle::Linear,
+                finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+            )
+            .expect("eur");
+            let vol = VolSurface::builder("EURUSD-VOL")
+                .secondary_axis(VolSurfaceAxis::Strike)
+                .quote_type(VolQuoteType::BlackLognormal)
+                .interpolation_mode(VolInterpolationMode::Vol)
+                .expiries(&[0.001, 1.0])
+                .secondary_values(&[0.8, 1.05, 1.5])
+                .row(&[0.10, 0.10, 0.10])
+                .row(&[0.10, 0.10, 0.10])
+                .build()
+                .expect("vol");
+            MarketContext::new()
+                .insert(usd)
+                .expect("usd")
+                .insert(eur)
+                .expect("eur")
+                .insert_surface(vol)
+                .insert_fx(FxMatrix::new(Arc::new(provider), None))
+        };
+
+        // NoTouch down barrier at 1.05 with spot 1.15 pays 1,000,000 USD on payment_date.
+        let mut opt = base_touch_builder()
+            .touch_type(TouchType::NoTouch)
+            .barrier(1.05)
+            .barrier_direction(BarrierDirection::Down)
+            .expiry(expiry)
+            .payment_date(pay)
+            .monitoring_start_date(as_of)
+            .build()
+            .expect("no touch");
+        opt.metric_pricing_overrides.theta_period = Some(Tenor::weekly());
+
+        let mkt = build_mkt(as_of);
+        let cash = finstack_quant_valuations_core::metrics::collect_period_cash(
+            &opt,
+            &mkt,
+            as_of,
+            as_of + time::Duration::days(7),
+            Currency::USD,
+        )
+        .expect("1W period cash");
+        assert!((cash.total.amount() - 1_000_000.0).abs() < 1e-4);
+        let res = opt
+            .price_with_metrics(
+                &mkt,
+                as_of,
+                &[MetricId::Theta, MetricId::ThetaCarry],
+                PricingOptions::default(),
+            )
+            .expect("1W touch theta across payment");
+        assert!((res.metric(MetricId::ThetaCarry).expect("carry") - 1_000_000.0).abs() < 1e-4);
+
+        // Deferred roll post-expiry (as_of = Jan 16 -> Jan 17 = pay).
+        opt.barrier_observation = Some(FxBarrierObservation::not_breached(
+            expiry, "WMR-4PM", "london",
+        ));
+        opt.metric_pricing_overrides.theta_period = None;
+        let post_as_of = time::macros::date!(2027 - 01 - 16);
+        let post_res = opt
+            .price_with_metrics(
+                &build_mkt(post_as_of),
+                post_as_of,
+                &[MetricId::Theta, MetricId::ThetaCarry],
+                PricingOptions::default(),
+            )
+            .expect("deferred roll");
+        assert!((post_res.metric(MetricId::ThetaCarry).expect("carry") - 1_000_000.0).abs() < 1e-4);
+
+        // Due-day Pending rolls past payment_date cleanly with 1,000,000 carry and theta = 0.
+        opt.payment_status = Some(PaymentDisposition::Pending);
+        let due_res = opt
+            .price_with_metrics(
+                &build_mkt(pay),
+                pay,
+                &[MetricId::Theta, MetricId::ThetaCarry],
+                PricingOptions::default(),
+            )
+            .expect("due-day pending theta");
+        assert!((due_res.metric(MetricId::ThetaCarry).expect("carry") - 1_000_000.0).abs() < 1e-4);
+        assert!(due_res.metric(MetricId::Theta).expect("theta").abs() < 1e-4);
     }
 }

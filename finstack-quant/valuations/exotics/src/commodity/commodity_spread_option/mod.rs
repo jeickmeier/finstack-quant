@@ -9,4 +9,6 @@ pub(crate) mod metrics;
 pub(crate) mod pricer;
 mod types;
 
-pub use types::{CommoditySpreadOption, CommoditySpreadOptionBuilder};
+pub use types::{
+    CommoditySpreadObservedFixing, CommoditySpreadOption, CommoditySpreadOptionBuilder,
+};

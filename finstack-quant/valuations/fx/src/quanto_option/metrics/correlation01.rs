@@ -61,7 +61,7 @@ impl MetricCalculator for Correlation01Calculator {
                     sigma_eq * sigma_fx * t * params.payment_df * fwd * norm_cdf(-d1)?
                 }
             };
-            return Ok(dv_drho * payoff_scale(option)? * CORRELATION_BUMP);
+            return Ok(option.position.sign() * dv_drho * payoff_scale(option)? * CORRELATION_BUMP);
         }
 
         let mut option_up = option.clone();

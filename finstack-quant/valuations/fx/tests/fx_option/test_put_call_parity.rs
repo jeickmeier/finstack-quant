@@ -27,7 +27,7 @@ fn assert_forward(
         .quote_currency(QUOTE)
         .maturity(expiry)
         .notional(Money::new(notional, BASE).expect("EUR notional"))
-        .contract_rate_opt(Some(strike))
+        .contract_rate(strike)
         .domestic_discount_curve_id(CurveId::new(DOMESTIC_ID))
         .foreign_discount_curve_id(CurveId::new(FOREIGN_ID))
         .attributes(Attributes::new())

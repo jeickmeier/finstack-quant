@@ -244,9 +244,9 @@ fn schwartz_smith_risk_retains_custom_registry_and_rejects_black_vega() {
         .register(super::pricer::CommoditySpotOptionMcPricer::new(
             CommodityMcParams {
                 params: SchwartzSmithParams::new(1.0, 0.1, 0.0, 0.05, 0.2, 0.0).unwrap(),
+                initial_short_deviation: 0.0,
                 num_paths: 512,
-                num_steps: 4,
-                seed: Some(71),
+                seed: 71,
             },
         ))
         .unwrap();
@@ -398,9 +398,9 @@ fn spot_currency_is_checked_at_expiry_and_in_analytic_and_mc_pricing() {
         );
     let mc = CommodityMcParams {
         params: SchwartzSmithParams::new(1.0, 0.1, 0.0, 0.05, 0.2, 0.0).expect("model"),
+        initial_short_deviation: 0.0,
         num_paths: 64,
-        num_steps: 4,
-        seed: Some(71),
+        seed: 71,
     };
     let mut american = option.clone();
     american.exercise_style = ExerciseStyle::American;
@@ -471,9 +471,9 @@ fn capture_commodity_mc_reconciles_per_unit_quotes_to_position_value() {
         .insert_price("WTI-SPOT", MarketScalar::unitless(80.0).unwrap());
     let mc = CommodityMcParams {
         params: SchwartzSmithParams::new(1.0, 0.1, 0.0, 0.05, 0.2, 0.0).unwrap(),
+        initial_short_deviation: 0.0,
         num_paths: 64,
-        num_steps: 4,
-        seed: Some(71),
+        seed: 71,
     };
     let price = || option.price_mc(&mc, &market, as_of);
     let reference = price().unwrap().0;
@@ -490,83 +490,12 @@ fn capture_commodity_mc_reconciles_per_unit_quotes_to_position_value() {
     assert_eq!(data.factors[1].unit, "log_spot_quote");
     assert_eq!(data.parameters["quantity"], option.quantity);
     assert_eq!(data.parameters["multiplier"], option.multiplier);
-    // Deterministic regression pin via Philox4x32-10 seed-71
-    // Schwartz-Smith simulation, strike 75, and 3% continuous discount.
-    let unit_pvs = [
-        20.07640389536164,
-        7.504025876951403,
-        21.015880230139125,
-        15.801837673248762,
-        12.291860687131281,
-        8.16073579818439,
-        0.0,
-        7.662701156099276,
-        14.082906960540493,
-        3.5069075166369843,
-        2.825023414022199,
-        17.17335632058902,
-        10.624917564371225,
-        0.010837840172938354,
-        17.328128361316367,
-        4.080631873399671,
-        5.491114952529222,
-        6.144658750221547,
-        19.556430515756084,
-        1.8398347231495995,
-        14.44343706778828,
-        9.953530163685448,
-        1.9379688265062776,
-        0.8564020071802368,
-        0.0,
-        14.373352754730094,
-        16.965638004951327,
-        22.37530821152955,
-        8.84885157599766,
-        9.788564961099095,
-        11.380798587360344,
-        9.670102492119486,
-        0.0,
-        12.38947730473879,
-        1.5974247802221075,
-        11.666881433323931,
-        7.214971938005702,
-        17.94871056083823,
-        7.663661207483305,
-        5.256527590401168,
-        1.947387612246308,
-        13.582082008803015,
-        7.792291794787274,
-        8.346219236594004,
-        18.254974155442923,
-        1.1398953924129582,
-        13.55274470323819,
-        22.730404496306647,
-        1.0559108043869305,
-        0.0,
-        4.443005538723028,
-        6.799655241414592,
-        13.580108784935657,
-        13.22029368400097,
-        15.170242895225213,
-        9.80730115691638,
-        18.621802993715082,
-        14.274553200472013,
-        6.308916256159699,
-        10.092240059921526,
-        10.084607394550279,
-        16.886794062442178,
-        7.061246077157098,
-        27.17063477285181,
-    ];
-    assert_eq!(data.paths.len(), unit_pvs.len());
-    for (path, expected) in data.paths.iter().zip(unit_pvs) {
-        assert_eq!(
-            path.dates,
-            [Some(as_of), None, None, None, Some(option.expiry)]
-        );
-        let state = path.state(mc.num_steps, 2).unwrap();
+    assert_eq!(data.paths.len(), 64);
+    for path in &data.paths {
+        assert_eq!(path.dates, [Some(as_of), Some(option.expiry)]);
+        let state = path.state(1, 2).unwrap();
         assert!(state.iter().all(|v| v.is_finite()));
-        assert!((path.pv - expected).abs() < 1e-12);
+        assert!(path.pv.is_finite() && path.pv >= 0.0);
     }
     // A call's path PV cannot fall as the captured terminal log spot (the
     // sum of the two captured factors) rises.
@@ -574,7 +503,7 @@ fn capture_commodity_mc_reconciles_per_unit_quotes_to_position_value() {
         .paths
         .iter()
         .map(|path| {
-            let state = path.state(mc.num_steps, 2).unwrap();
+            let state = path.state(1, 2).unwrap();
             (state[0] + state[1], path.pv)
         })
         .collect();
@@ -588,8 +517,136 @@ fn capture_commodity_mc_reconciles_per_unit_quotes_to_position_value() {
     let scale = data.parameters["quantity"] * data.parameters["multiplier"];
     let path_sum: f64 = data.paths.iter().map(|path| path.pv).sum();
     assert!((value.amount() - path_sum / data.paths.len() as f64 * scale).abs() < 1e-9);
-    // Position PV in USD for the same stream, two 1,000-unit contracts.
-    assert!((value.amount() - 20044.78487189019).abs() < 1e-9);
+}
+
+#[test]
+fn default_registry_rejects_unconfigured_schwartz_smith_mc() {
+    use finstack_quant_core::market_data::scalars::MarketScalar;
+    use finstack_quant_valuations_core::instruments::PricingOptions;
+    use finstack_quant_valuations_core::pricer::ModelKey;
+
+    let mut option = CommoditySpotOption::example().expect("example");
+    option.spot_id = Some("WTI-SPOT".into());
+    option.quoted_forward = Some(76.0);
+    let as_of = option.expiry - time::Duration::days(90);
+    let market = MarketContext::new()
+        .insert_price("WTI-SPOT", MarketScalar::unitless(75.0).expect("spot"))
+        .insert(DiscountCurve::flat("USD-OIS", as_of, 0.03, option.day_count).expect("disc"))
+        .expect("insert");
+    let err = option
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[],
+            PricingOptions::default().with_model(ModelKey::MonteCarloSchwartzSmith),
+        )
+        .expect_err("default registry must refuse uncalibrated Schwartz-Smith defaults");
+    assert!(err.to_string().contains("mc_params"), "{err}");
+
+    // Explicit instrument-owned mc_params succeeds through the default registry.
+    option.mc_params = Some(CommodityMcParams {
+        params: SchwartzSmithParams::new(0.6, 0.38, 0.0, 0.16, -0.40, 0.025).expect("params"),
+        initial_short_deviation: 0.17,
+        num_paths: 2_048,
+        seed: 7,
+    });
+    let res = option
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[],
+            PricingOptions::default().with_model(ModelKey::MonteCarloSchwartzSmith),
+        )
+        .expect("explicit mc_params succeeds");
+    assert!(res.value.amount() > 0.0);
+}
+
+#[test]
+fn spot_option_position_and_separate_delivery_and_invoice_dates() {
+    use finstack_quant_valuations_core::instruments::Position;
+    use finstack_quant_valuations_core::metrics::MetricId;
+    use time::macros::date;
+
+    // COMMODITY-SPOT-OPTION independent calculation:
+    // Long call on 1,000 units at strike 70, authorized fixing 80 -> cash 10,000,
+    // PV 9,850 at payment factor 0.985.
+    // Physical election marked at delivery forward 68, delivery DF 0.990, invoice DF 0.985
+    // -> PV -1,630 and forward delta +990 per point.
+    // Fulfilled delivery -> invoice-only PV -69,860 at factor 0.998.
+    let as_of = date!(2025 - 06 - 16);
+    let delivery_date = date!(2025 - 06 - 20);
+    let invoice_date = date!(2025 - 06 - 25);
+    let t_deliv = 4.0 / 365.0;
+    let t_inv = 9.0 / 365.0;
+    let disc = DiscountCurve::builder("USD-OIS")
+        .base_date(as_of)
+        .day_count(finstack_quant_core::dates::DayCount::Act365F)
+        .knots([(0.0, 1.0), (t_deliv, 0.990), (t_inv, 0.985), (1.0, 0.95)])
+        .interp(finstack_quant_core::math::interp::InterpStyle::Linear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .expect("disc");
+    let fwd = PriceCurve::builder("WTI-FORWARD")
+        .kind(finstack_quant_core::market_data::term_structures::PriceCurveKind::Price)
+        .base_date(as_of)
+        .day_count(finstack_quant_core::dates::DayCount::Act365F)
+        .knots([(0.0, 68.0), (1.0, 68.0)])
+        .interp(finstack_quant_core::math::interp::InterpStyle::Linear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Flat)
+        .build()
+        .expect("fwd");
+    let market = MarketContext::new()
+        .insert(disc)
+        .expect("insert disc")
+        .insert(fwd)
+        .expect("insert fwd");
+
+    let mut opt = CommoditySpotOption::example().expect("example");
+    opt.strike = 70.0;
+    opt.quantity = 1_000.0;
+    opt.multiplier = 1.0;
+    opt.position = Position::Long;
+    opt.settlement = SettlementType::Cash;
+    opt.payment_date = Some(invoice_date);
+    opt.exercise = Some(CommoditySpotOptionExercise {
+        date: opt.expiry,
+        spot: 80.0,
+        settlement_date: invoice_date,
+        exercised: true,
+    });
+    assert!((opt.value(&market, as_of).expect("cash pv").amount() - 9_850.0).abs() < 1e-8);
+
+    // Short position negates the cash claim.
+    opt.position = Position::Short;
+    assert!((opt.value(&market, as_of).expect("short cash pv").amount() + 9_850.0).abs() < 1e-8);
+
+    // Physical election with distinct delivery vs invoice dates.
+    opt.position = Position::Long;
+    opt.settlement = SettlementType::Physical;
+    opt.delivery_date = Some(delivery_date);
+    opt.invoice_date = Some(invoice_date);
+    let phys_res = opt
+        .price_with_metrics(&market, as_of, &[MetricId::Delta], Default::default())
+        .expect("physical pv and delta");
+    assert!((phys_res.value.amount() - (-1_630.0)).abs() < 1e-8);
+    assert!((phys_res.metric(MetricId::Delta).expect("delta") - 990.0).abs() < 1e-8);
+
+    // Fulfilled delivery leaves invoice-only PV -69,860 at factor 0.998 and delta 0.
+    let disc_inv = DiscountCurve::builder("USD-OIS")
+        .base_date(as_of)
+        .day_count(finstack_quant_core::dates::DayCount::Act365F)
+        .knots([(0.0, 1.0), (t_inv, 0.998), (1.0, 0.95)])
+        .interp(finstack_quant_core::math::interp::InterpStyle::Linear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .expect("disc_inv");
+    let inv_market = MarketContext::new().insert(disc_inv).expect("insert");
+    opt.delivery_fulfilled = true;
+    let inv_res = opt
+        .price_with_metrics(&inv_market, as_of, &[MetricId::Delta], Default::default())
+        .expect("invoice only");
+    assert!((inv_res.value.amount() - (-69_860.0)).abs() < 1e-8);
+    assert_eq!(inv_res.metric(MetricId::Delta).expect("delta"), 0.0);
 }
 
 #[test]

@@ -2,7 +2,7 @@
 //! variance reduction.
 
 use super::inputs::{fixed_value, gbm_schedule, live_inputs};
-use crate::exotics::asian_option::types::AsianOption;
+use crate::exotics::asian_option::types::{AsianMcEstimator, AsianOption};
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
@@ -63,6 +63,8 @@ impl AsianOptionMcPricer {
             return Ok(ValuationResult::stamped(inst.id(), as_of, value));
         }
         let (bs, params) = live_inputs(inst, curves, as_of)?;
+        let known = curves.get_information_date(as_of);
+        let due = inst.effective_payment_date();
         let (fixing_grid, drift, fixing_multipliers) =
             gbm_schedule(&bs, &params.projected_fixings)?;
         let process = GbmProcess::new(GbmParams::new(bs.r_eff()?, bs.q, bs.sigma)?)
@@ -86,35 +88,45 @@ impl AsianOptionMcPricer {
                     .projected_fixings
                     .iter()
                     .map(|f| f.time)
-                    .zip(inst.fixing_dates.iter().copied().filter(|&d| d > as_of)),
+                    .zip(inst.fixing_dates.iter().copied().filter(|&d| d > known)),
             ),
         );
-        let pricer = PathDependentPricer::new(config).with_settlement_date(inst.expiry);
+        let pricer = PathDependentPricer::new(config).with_settlement_date(due);
+        let sign = inst.position.sign();
 
-        let (estimate, diagnostics) = if let Some(groups) = model.asian_control_pilot_groups {
-            let controlled = pricer.price_controlled_asian(
-                &process,
-                bs.spot,
-                fixing_grid.time_grid,
-                &payoff,
-                inst.currency,
-                AsianControl {
-                    discount_factor: bs.df,
-                    coefficient: Coefficient::Pilot(groups),
-                },
-            )?;
-            let diagnostics = [
-                ("mc_control_beta", controlled.beta),
-                ("mc_geometric_control_pv", controlled.expectation.amount()),
-                ("mc_pilot_groups", controlled.pilot_groups as f64),
-                (
-                    "mc_pilot_trajectories",
-                    controlled.pilot_trajectories as f64,
-                ),
-            ];
-            (controlled.pricing.estimate, Some(diagnostics))
-        } else {
-            (
+        let (mut estimate, diagnostics) = match inst.mc_estimator {
+            Some(AsianMcEstimator::GeometricControlVariate) => {
+                let groups = model.asian_control_pilot_groups.ok_or_else(|| {
+                    finstack_quant_core::Error::Validation(
+                        "AsianOption with mc_estimator = geometric_control_variate requires explicit model_config.asian_control_pilot_groups".into(),
+                    )
+                })?;
+                let controlled = pricer.price_controlled_asian(
+                    &process,
+                    bs.spot,
+                    fixing_grid.time_grid,
+                    &payoff,
+                    inst.currency,
+                    AsianControl {
+                        discount_factor: params.payment_df,
+                        coefficient: Coefficient::Pilot(groups),
+                    },
+                )?;
+                let diagnostics = [
+                    ("mc_control_beta", controlled.beta),
+                    (
+                        "mc_geometric_control_pv",
+                        controlled.expectation.amount() * sign,
+                    ),
+                    ("mc_pilot_groups", controlled.pilot_groups as f64),
+                    (
+                        "mc_pilot_trajectories",
+                        controlled.pilot_trajectories as f64,
+                    ),
+                ];
+                (controlled.pricing.estimate, Some(diagnostics))
+            }
+            Some(AsianMcEstimator::PlainGbm) => (
                 pricer
                     .price(
                         &process,
@@ -122,12 +134,24 @@ impl AsianOptionMcPricer {
                         fixing_grid.time_grid,
                         &payoff,
                         inst.currency,
-                        bs.df,
+                        params.payment_df,
                     )?
                     .estimate,
                 None,
-            )
+            ),
+            None => {
+                return Err(finstack_quant_core::Error::Validation(
+                    "AsianOption GBM Monte Carlo requires an explicit mc_estimator election (plain_gbm or geometric_control_variate)".into(),
+                ));
+            }
         };
+        if sign < 0.0 {
+            estimate.mean = estimate.mean.checked_neg();
+            estimate.ci_95 = estimate
+                .ci_95
+                .map(|(lo, hi)| (hi.checked_neg(), lo.checked_neg()));
+            estimate.validate()?;
+        }
         check_mc_precision(&estimate, model.mc_target_ci_half_width)?;
         let mut result = ValuationResult::stamped(inst.id(), as_of, estimate.mean);
         attach_mc_diagnostics(&mut result, &estimate)?;

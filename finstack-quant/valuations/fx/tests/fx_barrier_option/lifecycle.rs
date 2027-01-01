@@ -3,9 +3,9 @@
 use finstack_quant_core::dates::Tenor;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::MarketScalar;
-use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
+use finstack_quant_valuations_core::instruments::{Instrument, PaymentDisposition, PricingOptions};
 use finstack_quant_valuations_core::metrics::MetricId;
-use finstack_quant_valuations_fx::fx_barrier_option::FxBarrierOption;
+use finstack_quant_valuations_fx::fx_barrier_option::{FxBarrierObservation, FxBarrierOption};
 use finstack_quant_valuations_test_support::date::date;
 use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount_with_tenor;
 use finstack_quant_valuations_test_support::volatility::flat_vol_surface;
@@ -32,9 +32,12 @@ fn fx_barrier_generic_theta_horizon_caps_at_expiry() -> finstack_quant_core::Res
         );
     let mut option = FxBarrierOption::example()?;
     option.expiry = expiry;
+    option.payment_date = expiry;
     option.barrier = 1.60;
     option.monitoring_start_date = Some(as_of);
-    option.observed_barrier_breached = Some(false);
+    option.barrier_observation = Some(FxBarrierObservation::not_breached(
+        as_of, "WMR-4PM", "london",
+    ));
     option.vol_surface_id = "EURUSD-VOL".into();
     option
         .instrument_pricing_overrides
@@ -65,6 +68,10 @@ fn fx_barrier_generic_theta_horizon_caps_at_expiry() -> finstack_quant_core::Res
         (result.metric(MetricId::Theta).expect("theta") - (-4_932.566_047_045_074)).abs() < 1e-8
     );
 
+    option.barrier_observation = Some(FxBarrierObservation::not_breached(
+        expiry, "WMR-4PM", "london",
+    ));
+    option.payment_status = Some(PaymentDisposition::Discharged);
     let expired = option.price_with_metrics(
         &market,
         date(2025, 1, 2),

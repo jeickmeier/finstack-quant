@@ -65,7 +65,10 @@ fn forward_settlement_is_live_on_maturity_and_extinguished_afterward() {
         .quote_currency(Currency::USD)
         .maturity(maturity)
         .notional(Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"))
-        .contract_rate_opt(Some(1.05))
+        .contract_rate(1.05)
+        .payment_status_opt(Some(
+            finstack_quant_valuations_core::instruments::PaymentDisposition::Pending,
+        ))
         .domestic_discount_curve_id(CurveId::new("USD-OIS"))
         .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
         .attributes(Attributes::new())
@@ -77,8 +80,18 @@ fn forward_settlement_is_live_on_maturity_and_extinguished_afterward() {
         .expect("maturity value");
     assert!((on_event.amount() - 50_000.0).abs() < 1e-9);
 
+    let mut clean = forward;
+    clean.payment_status = None;
+    assert_eq!(
+        clean
+            .value(&create_test_market(maturity), maturity)
+            .expect("clean close")
+            .amount(),
+        0.0
+    );
+
     let after = maturity + time::Duration::days(1);
-    let after_event = forward
+    let after_event = clean
         .value(&create_test_market(after), after)
         .expect("post-maturity value");
     assert_eq!(after_event.amount(), 0.0);
@@ -90,7 +103,7 @@ fn test_fx_forward_pricing_at_market() {
     let maturity = Date::from_calendar_date(2024, Month::July, 15).expect("valid date");
     let market = create_test_market(as_of);
 
-    // Create at-market forward (no contract rate specified)
+    // Book forward at exact CIP forward -> PV == 0.
     let forward = FxForward::builder()
         .spot_basis(finstack_quant_valuations_fx::FxSpotBasis::Cash)
         .id(InstrumentId::new("EURUSD-ATM"))
@@ -98,6 +111,7 @@ fn test_fx_forward_pricing_at_market() {
         .quote_currency(Currency::USD)
         .maturity(maturity)
         .notional(Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"))
+        .contract_rate(1.111_022_594_196_052_8)
         .domestic_discount_curve_id(CurveId::new("USD-OIS"))
         .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
         .attributes(Attributes::new())
@@ -130,7 +144,7 @@ fn test_fx_forward_pricing_favorable_contract_rate() {
         .quote_currency(Currency::USD)
         .maturity(maturity)
         .notional(Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"))
-        .contract_rate_opt(Some(1.05))
+        .contract_rate(1.05)
         .domestic_discount_curve_id(CurveId::new("USD-OIS"))
         .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
         .attributes(Attributes::new())
@@ -162,7 +176,7 @@ fn test_fx_forward_pricing_unfavorable_contract_rate() {
         .quote_currency(Currency::USD)
         .maturity(maturity)
         .notional(Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"))
-        .contract_rate_opt(Some(1.15))
+        .contract_rate(1.15)
         .domestic_discount_curve_id(CurveId::new("USD-OIS"))
         .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
         .attributes(Attributes::new())
@@ -195,6 +209,8 @@ fn booked_spot_date_sets_delivery_forward_on_each_valuation_date() {
         trade_date,
         tenor: Tenor::parse("3M").expect("maturity tenor"),
         notional: Money::from((1_000_000_i64, Currency::EUR)),
+        position: finstack_quant_valuations_core::instruments::Position::Long,
+        contract_rate: 1.10,
         domestic_discount_curve_id: "USD-OIS".into(),
         foreign_discount_curve_id: "EUR-OIS".into(),
         base_calendar_id: "target2".into(),
@@ -232,6 +248,7 @@ fn test_fx_forward_market_forward_rate() {
         .quote_currency(Currency::USD)
         .maturity(maturity)
         .notional(Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"))
+        .contract_rate(1.10)
         .domestic_discount_curve_id(CurveId::new("USD-OIS"))
         .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
         .attributes(Attributes::new())
@@ -265,6 +282,7 @@ fn test_fx_forward_expired() {
         .quote_currency(Currency::USD)
         .maturity(maturity)
         .notional(Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"))
+        .contract_rate(1.10)
         .domestic_discount_curve_id(CurveId::new("USD-OIS"))
         .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
         .attributes(Attributes::new())
@@ -288,6 +306,7 @@ fn test_fx_forward_same_day_maturity() {
         .quote_currency(Currency::USD)
         .maturity(as_of)
         .notional(Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"))
+        .contract_rate(1.10)
         .domestic_discount_curve_id(CurveId::new("USD-OIS"))
         .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
         .attributes(Attributes::new())
@@ -317,7 +336,7 @@ fn test_fx_forward_with_spot_override() {
         .quote_currency(Currency::USD)
         .maturity(maturity)
         .notional(Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"))
-        .contract_rate_opt(Some(1.12))
+        .contract_rate(1.12)
         .quoted_spot_opt(Some(1.12)) // Override spot to match contract
         .domestic_discount_curve_id(CurveId::new("USD-OIS"))
         .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
@@ -353,6 +372,7 @@ fn test_fx_forward_with_forward_points() {
         .quote_currency(Currency::USD)
         .maturity(maturity)
         .notional(Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"))
+        .contract_rate(1.10)
         .domestic_discount_curve_id(CurveId::new("USD-OIS"))
         .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
         .attributes(Attributes::new())
@@ -362,7 +382,7 @@ fn test_fx_forward_with_forward_points() {
         .expect("valid forward points");
 
     assert_eq!(forward.quoted_spot, None);
-    assert!((forward.contract_rate.unwrap() - 1.105).abs() < 1e-10);
+    assert!((forward.contract_rate - 1.105).abs() < 1e-10);
 
     let npv = forward.value(&market, as_of).expect("should price");
     assert_eq!(npv.currency(), Currency::USD);
@@ -381,6 +401,7 @@ fn test_fx_forward_with_forward_pips() {
         .quote_currency(Currency::USD)
         .maturity(maturity)
         .notional(Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"))
+        .contract_rate(1.10)
         .domestic_discount_curve_id(CurveId::new("USD-OIS"))
         .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
         .attributes(Attributes::new())
@@ -394,7 +415,7 @@ fn test_fx_forward_with_forward_pips() {
         .expect("valid forward pips");
 
     assert_eq!(forward.quoted_spot, None);
-    assert!((forward.contract_rate.unwrap() - 1.105).abs() < 1e-10);
+    assert!((forward.contract_rate - 1.105).abs() < 1e-10);
 
     let npv = forward.value(&market, as_of).expect("should price");
     assert_eq!(npv.currency(), Currency::USD);
@@ -414,6 +435,7 @@ fn test_fx_forward_with_forward_pips_inverted_pair_still_prices() {
         .quote_currency(Currency::EUR)
         .maturity(maturity)
         .notional(Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"))
+        .contract_rate(inverted)
         .domestic_discount_curve_id(CurveId::new("EUR-OIS"))
         .foreign_discount_curve_id(CurveId::new("USD-OIS"))
         .attributes(Attributes::new())
@@ -445,6 +467,7 @@ fn test_fx_forward_registry_pricer() {
         .quote_currency(Currency::USD)
         .maturity(maturity)
         .notional(Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"))
+        .contract_rate(1.10)
         .domestic_discount_curve_id(CurveId::new("USD-OIS"))
         .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
         .attributes(Attributes::new())

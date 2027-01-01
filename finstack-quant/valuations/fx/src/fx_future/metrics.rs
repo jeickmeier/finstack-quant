@@ -16,6 +16,10 @@ struct Delta;
 impl MetricCalculator for Delta {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let future: &crate::fx_future::FxFuture = context.instrument_as()?;
+        if context.as_of > future.terms.last_trading_date || future.terms.settlement_price.is_some()
+        {
+            return Ok(0.0);
+        }
         future.futures_price_delta()
     }
 }

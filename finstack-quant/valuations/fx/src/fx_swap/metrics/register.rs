@@ -42,7 +42,7 @@ pub(crate) struct BaseLegPv;
 impl MetricCalculator for BaseLegPv {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let fx_swap: &FxSwap = context.instrument_as()?;
-        if crate::market_inputs::event_has_occurred(fx_swap.far_date, context.as_of) {
+        if !fx_swap.has_payable_leg(context.as_of)? {
             return Ok(0.0);
         }
         let curves = std::sync::Arc::clone(&context.curves);
@@ -73,7 +73,7 @@ pub(crate) struct ForwardPoints;
 impl MetricCalculator for ForwardPoints {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let fx_swap: &FxSwap = context.instrument_as()?;
-        if crate::market_inputs::event_has_occurred(fx_swap.far_date, context.as_of) {
+        if !fx_swap.has_payable_leg(context.as_of)? {
             return Ok(0.0);
         }
         let curves = std::sync::Arc::clone(&context.curves);

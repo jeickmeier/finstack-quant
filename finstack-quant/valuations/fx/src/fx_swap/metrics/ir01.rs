@@ -25,7 +25,7 @@ pub(crate) struct FxSwapIr01(pub(crate) Ir01Curve);
 impl MetricCalculator for FxSwapIr01 {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let fx_swap: &FxSwap = context.instrument_as()?;
-        if crate::market_inputs::event_has_occurred(fx_swap.far_date, context.as_of) {
+        if !fx_swap.has_payable_leg(context.as_of)? {
             return Ok(0.0);
         }
         let curve_id = match self.0 {

@@ -86,7 +86,7 @@ fn test_ndf_quote_convention_display_and_parse() {
 #[test]
 fn test_ndf_base_per_settlement_settlement_formula() {
     let mut ndf = Ndf::example().expect("example");
-    ndf.contract_rate = Some(7.25);
+    ndf.contract_rate = 7.25;
     ndf.observed_fixing = Some(7.30);
     // Long 10m CNY loses USD value on the five-cent depreciation.
     let expected = -9_447.331_128_956_07;
@@ -97,28 +97,124 @@ fn test_ndf_base_per_settlement_settlement_formula() {
 }
 
 #[test]
-fn test_ndf_without_contract_rate_settles_at_market() {
-    // At-market: the contract rate equals the market forward, so the
-    // settlement amount is exactly zero whatever the fixing.
+fn test_ndf_short_position_reverses_settlement_sign() {
     let mut ndf = Ndf::example().expect("example");
-    ndf.contract_rate = None;
+    ndf.contract_rate = 7.25;
     ndf.observed_fixing = Some(7.30);
+    ndf.position = finstack_quant_valuations_core::instruments::Position::Short;
+    let expected = 9_447.331_128_956_07;
     let settlement = ndf
         .settlement_amount(&MarketContext::new(), ndf.fixing_date)
         .expect("settlement");
-    assert_eq!(settlement, 0.0);
+    assert!((settlement - expected).abs() < 1e-8);
 }
 
 #[test]
 fn test_ndf_settlement_per_base_settlement_formula() {
     let mut ndf = Ndf::example().expect("example");
     ndf.quote_convention = NdfQuoteConvention::SettlementPerBase;
-    ndf.contract_rate = Some(0.138);
+    ndf.contract_rate = 0.138;
     ndf.observed_fixing = Some(0.140);
     let settlement = ndf
         .settlement_amount(&MarketContext::new(), ndf.fixing_date)
         .expect("settlement");
     assert!((settlement - 20_000.0).abs() < 1e-8);
+}
+
+#[test]
+fn ndf_adr_independent_benchmark_value_date_and_same_day_checks() {
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_core::market_data::term_structures::DiscountCurve;
+    use finstack_quant_valuations_core::instruments::{Instrument, PaymentDisposition};
+
+    // Independent numerical check #2 from ndf-fixing-settlement.md:
+    // Cash FX 0.20 settlement/base, notional 1,000, strike 0.19;
+    // base/settlement DF pairs: (.98,.99) at fixing, (.96,.98) at benchmark value date,
+    // (.90,.95) at payment.
+    let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("date");
+    let fixing = Date::from_calendar_date(2025, Month::March, 1).expect("date");
+    let bench = Date::from_calendar_date(2025, Month::March, 5).expect("date");
+    let payment = Date::from_calendar_date(2025, Month::April, 1).expect("date");
+    let tf = DayCount::Act365F
+        .year_fraction(as_of, fixing, Default::default())
+        .expect("tf");
+    let tb = DayCount::Act365F
+        .year_fraction(as_of, bench, Default::default())
+        .expect("tb");
+    let tp = DayCount::Act365F
+        .year_fraction(as_of, payment, Default::default())
+        .expect("tp");
+
+    let dom = DiscountCurve::builder("USD-OIS")
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .knots([(0.0, 1.0), (tf, 0.99), (tb, 0.98), (tp, 0.95)])
+        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .expect("dom");
+    let foreign = DiscountCurve::builder("BRL-OIS")
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .knots([(0.0, 1.0), (tf, 0.98), (tb, 0.96), (tp, 0.90)])
+        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .expect("for");
+    let market = MarketContext::new()
+        .insert(dom)
+        .expect("insert dom")
+        .insert(foreign)
+        .expect("insert for");
+
+    let base_ndf = Ndf::builder()
+        .id(InstrumentId::new("BRLUSD-BENCH"))
+        .base_currency(Currency::BRL)
+        .settlement_currency(Currency::USD)
+        .fixing_date(fixing)
+        .maturity(payment)
+        .benchmark_value_date_opt(Some(bench))
+        .notional(Money::from((1_000_i64, Currency::BRL)))
+        .contract_rate(0.19)
+        .domestic_discount_curve_id(CurveId::new("USD-OIS"))
+        .foreign_discount_curve_id_opt(Some(CurveId::new("BRL-OIS")))
+        .quote_convention(NdfQuoteConvention::SettlementPerBase)
+        .quoted_spot_opt(Some(0.20))
+        .build()
+        .expect("ndf");
+
+    let pv_bench = base_ndf.value(&market, as_of).expect("bench pv").amount();
+    assert!(
+        (pv_bench - 5.622_448_979_592).abs() < 1e-9,
+        "pv_bench={pv_bench}"
+    );
+
+    let mut ndf_fix = base_ndf.clone();
+    ndf_fix.benchmark_value_date = Some(fixing);
+    let pv_fix = ndf_fix.value(&market, as_of).expect("fix pv").amount();
+    assert!((pv_fix - 7.580_808_080_808).abs() < 1e-9, "pv_fix={pv_fix}");
+
+    let mut ndf_pay = base_ndf.clone();
+    ndf_pay.benchmark_value_date = None;
+    let pv_pay = ndf_pay.value(&market, as_of).expect("pay pv").amount();
+    assert!((pv_pay - (-0.50)).abs() < 1e-9, "pv_pay={pv_pay}");
+
+    // Same-day settlement cut: clean close returns 0, Pending includes at factor 1.
+    let mut fixed = base_ndf;
+    fixed.observed_fixing = Some(0.25);
+    assert_eq!(
+        fixed
+            .value(&MarketContext::new(), payment)
+            .expect("clean close")
+            .amount(),
+        0.0
+    );
+    fixed.payment_status = Some(PaymentDisposition::Pending);
+    let entitled = fixed
+        .value(&MarketContext::new(), payment)
+        .expect("entitled")
+        .amount();
+    assert!((entitled - 60.0).abs() < 1e-12, "entitled={entitled}");
 }
 
 #[test]

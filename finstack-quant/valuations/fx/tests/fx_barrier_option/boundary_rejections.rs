@@ -10,10 +10,11 @@ use finstack_quant_core::types::{
     Attributes, BarrierDirection, BarrierType, CurveId, InstrumentId, PayoutTiming,
 };
 use finstack_quant_models::types::OptionType;
-use finstack_quant_valuations_core::instruments::{Instrument, Monitoring};
+use finstack_quant_valuations_core::instruments::{Instrument, Monitoring, Position};
 use finstack_quant_valuations_core::pricer::{InstrumentType, ModelKey, PricerKey};
 use finstack_quant_valuations_fx::FX;
-use finstack_quant_valuations_fx::fx_barrier_option::FxBarrierOption;
+use finstack_quant_valuations_fx::FxSpotBasis;
+use finstack_quant_valuations_fx::fx_barrier_option::{FxBarrierObservation, FxBarrierOption};
 use finstack_quant_valuations_fx::fx_touch_option::{FxTouchOption, TouchType};
 use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount;
 use finstack_quant_valuations_test_support::volatility::flat_vol_surface;
@@ -53,6 +54,8 @@ fn usd(amount: f64) -> Money {
 fn barrier_option(barrier_type: BarrierType, monitoring_start: Date) -> FxBarrierOption {
     FxBarrierOption::builder()
         .id(InstrumentId::new("FX-BARRIER-CALL"))
+        .position(Position::Long)
+        .spot_basis(FxSpotBasis::Cash)
         .strike(1.1)
         .barrier(1.25)
         .rebate_opt(Some(usd(10_000.0)))
@@ -60,6 +63,7 @@ fn barrier_option(barrier_type: BarrierType, monitoring_start: Date) -> FxBarrie
         .option_type(OptionType::Call)
         .barrier_type(barrier_type)
         .expiry(EXPIRY)
+        .payment_date(EXPIRY)
         .monitoring_start_date_opt(Some(monitoring_start))
         .notional(Money::new(1_000_000.0, Currency::EUR).expect("notional"))
         .base_currency(Currency::EUR)
@@ -83,6 +87,8 @@ fn touch_option(
 ) -> finstack_quant_core::Result<FxTouchOption> {
     FxTouchOption::builder()
         .id(InstrumentId::new("FX-TOUCH-UP"))
+        .position(Position::Long)
+        .spot_basis(FxSpotBasis::Cash)
         .base_currency(Currency::EUR)
         .quote_currency(Currency::USD)
         .barrier(barrier)
@@ -91,6 +97,7 @@ fn touch_option(
         .payout_amount(usd(100_000.0))
         .payout_timing(payout_timing)
         .expiry(EXPIRY)
+        .payment_date(EXPIRY)
         .monitoring_start_date_opt(Some(monitoring_start))
         .day_count(DayCount::Act365F)
         .domestic_discount_curve_id(CurveId::new("USD-OIS"))
@@ -115,7 +122,12 @@ fn price(model: ModelKey, option: &FxBarrierOption, market: &MarketContext) -> R
 fn a_processed_hit_has_no_remaining_immediate_cash() {
     let market = market(1.1);
     let mut knock_out = barrier_option(BarrierType::UpAndOut, SEASONED_START);
-    knock_out.observed_barrier_breached = Some(true);
+    knock_out.barrier_observation = Some(FxBarrierObservation::breached(
+        SEASONED_START,
+        1.26,
+        "WMR-4PM",
+        "london",
+    ));
     for engine in [ModelKey::FxBarrierBSContinuous, ModelKey::MonteCarloGBM] {
         knock_out.rebate_timing = Some(PayoutTiming::AtHit);
         assert!(price(engine, &knock_out, &market).is_err());
@@ -149,7 +161,12 @@ fn a_processed_hit_has_no_remaining_immediate_cash() {
         SEASONED_START,
     )
     .unwrap();
-    touch.observed_barrier_breached = Some(true);
+    touch.barrier_observation = Some(FxBarrierObservation::breached(
+        SEASONED_START,
+        1.26,
+        "WMR-4PM",
+        "london",
+    ));
     assert!(touch.value(&market, AS_OF).is_err());
     touch.at_hit_payment = Some(
         finstack_quant_valuations_core::instruments::AtHitPayment::Unpaid {
@@ -193,10 +210,7 @@ fn seasoned_window_without_recorded_history_is_rejected() {
     let market = market(1.1);
     for model in [ModelKey::FxBarrierBSContinuous, ModelKey::MonteCarloGBM] {
         let error = price(model, &barrier, &market).expect_err("history is required");
-        assert!(
-            error.contains("observed_barrier_breached"),
-            "{model:?}: {error}"
-        );
+        assert!(error.contains("barrier_observation"), "{model:?}: {error}");
     }
 
     let touch = touch_option(
@@ -209,10 +223,7 @@ fn seasoned_window_without_recorded_history_is_rejected() {
     let error = touch
         .value(&market, AS_OF)
         .expect_err("history is required");
-    assert!(
-        error.to_string().contains("observed_barrier_breached"),
-        "{error}"
-    );
+    assert!(error.to_string().contains("barrier_observation"), "{error}");
 }
 
 #[test]

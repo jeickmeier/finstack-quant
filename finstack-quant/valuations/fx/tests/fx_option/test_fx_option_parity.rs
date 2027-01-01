@@ -107,7 +107,7 @@ fn create_market(as_of: Date) -> MarketContext {
 fn create_fx_option(expiry: Date, option_type: OptionType) -> FxOption {
     FxOption::builder()
         .spot_basis(finstack_quant_valuations_fx::FxSpotBasis::Cash)
-        .delivery(finstack_quant_valuations_fx::fx_option::FxOptionDelivery::CashAtExpiry)
+        .delivery(finstack_quant_valuations_fx::fx_option::FxOptionDelivery::cash_at_expiry())
         .id(InstrumentId::new("EURUSD-QLPARITY"))
         .base_currency(BASE)
         .quote_currency(QUOTE)

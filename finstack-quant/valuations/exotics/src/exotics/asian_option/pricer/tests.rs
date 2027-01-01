@@ -108,8 +108,19 @@ fn asian_option(
         .underlying_ticker("SPX".to_string())
         .strike(strike)
         .option_type(option_type)
+        .position(finstack_quant_valuations_core::instruments::Position::Long)
         .averaging_method(averaging)
         .expiry(expiry)
+        .fixing_authority_opt(Some(
+            finstack_quant_core::market_data::scalars::SeriesAuthority {
+                source: "official".into(),
+                version: "final".into(),
+                basis: "close".into(),
+            },
+        ))
+        .mc_estimator_opt(Some(
+            crate::exotics::asian_option::types::AsianMcEstimator::PlainGbm,
+        ))
         .fixing_dates(fixing_dates)
         .quantity(1.0)
         .currency(Currency::USD)
@@ -294,6 +305,8 @@ fn mc_pricer_expired_uses_realized_arithmetic_average() {
         .copied()
         .zip([90.0, 110.0, 120.0])
         .collect();
+    option.payment_status =
+        Some(finstack_quant_valuations_core::instruments::PaymentDisposition::Pending);
 
     let pv = AsianOptionMcPricer::new()
         .price_internal(&option, &market(as_of, 999.0, 0.20, 0.05, 0.0), as_of)
@@ -307,13 +320,15 @@ fn mc_pricer_expired_uses_realized_arithmetic_average() {
 #[test]
 fn mc_pricer_expired_without_fixings_errors() {
     let as_of = date(2025, 6, 30);
-    let option = asian_option(
+    let mut option = asian_option(
         AveragingMethod::Geometric,
         OptionType::Put,
         as_of,
         100.0,
         vec![date(2025, 3, 31), date(2025, 6, 30)],
     );
+    option.payment_status =
+        Some(finstack_quant_valuations_core::instruments::PaymentDisposition::Pending);
 
     let err = AsianOptionMcPricer::new()
         .price_internal(&option, &market(as_of, 80.0, 0.20, 0.05, 0.0), as_of)
@@ -351,6 +366,8 @@ fn analytical_geometric_expired_uses_realized_average_and_ignores_spot() {
         fixing_dates.clone(),
     );
     option.past_fixings = fixing_dates.iter().copied().zip([100.0, 121.0]).collect();
+    option.payment_status =
+        Some(finstack_quant_valuations_core::instruments::PaymentDisposition::Pending);
 
     let pricer = AsianOptionAnalyticalGeometricPricer;
     let low_spot_pv = pricer
@@ -378,13 +395,15 @@ fn analytical_geometric_expired_uses_realized_average_and_ignores_spot() {
 #[test]
 fn analytical_geometric_expired_without_fixings_errors() {
     let as_of = date(2025, 6, 30);
-    let option = asian_option(
+    let mut option = asian_option(
         AveragingMethod::Geometric,
         OptionType::Call,
         as_of,
         100.0,
         vec![date(2025, 3, 31), date(2025, 6, 30)],
     );
+    option.payment_status =
+        Some(finstack_quant_valuations_core::instruments::PaymentDisposition::Pending);
 
     let err = AsianOptionAnalyticalGeometricPricer
         .price_dyn(&option, &market(as_of, 125.0, 0.20, 0.05, 0.0), as_of)
@@ -569,13 +588,15 @@ fn turnbull_wakeman_negative_effective_strike_put_is_outside_support() {
 #[test]
 fn mc_pricer_expired_without_fixings_rejects_price_scalar_fallback() {
     let as_of = date(2025, 6, 30);
-    let option = asian_option(
+    let mut option = asian_option(
         AveragingMethod::Arithmetic,
         OptionType::Call,
         as_of,
         100.0,
         vec![date(2025, 3, 31), date(2025, 6, 30)],
     );
+    option.payment_status =
+        Some(finstack_quant_valuations_core::instruments::PaymentDisposition::Pending);
 
     let market = market(as_of, 80.0, 0.20, 0.05, 0.0).insert_price(
         "SPX-SPOT",
@@ -622,6 +643,7 @@ fn w04_close_fixings_map_to_distinct_steps() {
     let grid = map_fixings_to_steps(
         &fixing_dates,
         DayCount::Act365F,
+        as_of,
         as_of,
         t,
         &PathDependentPricerConfig {
@@ -672,6 +694,7 @@ fn w04_well_separated_fixings_keep_base_grid() {
     let grid = map_fixings_to_steps(
         &fixing_dates,
         DayCount::Act365F,
+        as_of,
         as_of,
         t,
         &PathDependentPricerConfig {
@@ -785,7 +808,8 @@ fn asian_grid_contains_exact_close_fixings_and_equal_time_weights() {
             ..PathDependentPricerConfig::new(100_000, 42, !cfg!(target_arch = "wasm32"), false)
         }
     };
-    let grid = map_fixings_to_steps(&dates, DayCount::Act365F, as_of, 1.0, &config).expect("grid");
+    let grid =
+        map_fixings_to_steps(&dates, DayCount::Act365F, as_of, as_of, 1.0, &config).expect("grid");
     // Independent Act/365F offsets from January 1: 363 and 364 days.
     assert_eq!(
         grid.future_times(),
@@ -798,6 +822,7 @@ fn asian_grid_contains_exact_close_fixings_and_equal_time_weights() {
     let grid = map_fixings_to_steps(
         &[date(2025, 1, 30), expiry],
         DayCount::ThirtyE360,
+        as_of,
         as_of,
         t,
         &config,
@@ -1253,6 +1278,8 @@ fn geometric_pilot_rejects_incompatible_models_and_missing_pricing_budget() {
     let as_of = date(2025, 1, 2);
     let curves = market(as_of, 100., 0.2, 0.03, 0.);
     let mut option = quarterly_asian(AveragingMethod::Arithmetic);
+    option.mc_estimator =
+        Some(crate::exotics::asian_option::types::AsianMcEstimator::GeometricControlVariate);
     option
         .instrument_pricing_overrides
         .model_config
@@ -1299,6 +1326,8 @@ fn fully_observed_claim_uses_only_payment_discount_in_every_engine() {
         let mut inst = asian_option(method, OptionType::Call, expiry, 100.0, vec![first, as_of]);
         inst.past_fixings = vec![(as_of, 121.0), (first, 100.0)];
         inst.quantity = 25.0;
+        inst.payment_status =
+            Some(finstack_quant_valuations_core::instruments::PaymentDisposition::Pending);
         // Calendar payment is still tomorrow even though the contract clock
         // maps the 30th and 31st to the same time.
         for clock in [DayCount::Act365F, DayCount::ThirtyE360] {
@@ -1459,6 +1488,8 @@ fn single_fixing_mc_control_recovers_exact_discounted_premium_for_nonunit_quanti
             vec![fixing],
         );
         option.quantity = 37.0;
+        option.mc_estimator =
+            Some(crate::exotics::asian_option::types::AsianMcEstimator::GeometricControlVariate);
         option
             .instrument_pricing_overrides
             .model_config
@@ -1502,6 +1533,8 @@ fn capture_keeps_arithmetic_price_and_records_the_matching_geometric_control() {
             .model_config
             .mc_antithetic = Some(paired);
         option.instrument_pricing_overrides.model_config.mc_paths = Some(1000);
+        option.mc_estimator =
+            Some(crate::exotics::asian_option::types::AsianMcEstimator::GeometricControlVariate);
         option
             .instrument_pricing_overrides
             .model_config
@@ -1767,4 +1800,378 @@ fn gbm_mc_publishes_stderr_scaling_with_paths() {
     assert!(coarse > 0.0 && fine > 0.0, "stderr {coarse}, {fine}");
     let ratio = coarse / fine;
     assert!((1.8..=2.2).contains(&ratio), "stderr ratio {ratio}");
+}
+
+#[test]
+fn gbm_mc_requires_explicit_estimator_election_and_rejects_mismatches() {
+    use crate::exotics::asian_option::types::AsianMcEstimator;
+    use finstack_quant_valuations_core::pricer::Pricer;
+
+    let as_of = date(2025, 1, 2);
+    let curves = market(as_of, 100.0, 0.2, 0.03, 0.0);
+    let mut option = quarterly_asian(AveragingMethod::Arithmetic);
+
+    // Omitting mc_estimator must error instead of silently running plain GBM.
+    option.mc_estimator = None;
+    let err = AsianOptionMcPricer::new()
+        .price_dyn(&option, &curves, as_of)
+        .expect_err("omitted mc_estimator must fail");
+    assert!(err.to_string().contains("mc_estimator"), "{err}");
+
+    // PlainGbm rejects asian_control_pilot_groups.
+    option.mc_estimator = Some(AsianMcEstimator::PlainGbm);
+    option
+        .instrument_pricing_overrides
+        .model_config
+        .asian_control_pilot_groups = Some(32);
+    option.instrument_pricing_overrides.model_config.mc_paths = Some(64);
+    assert!(
+        AsianOptionMcPricer::new()
+            .price_dyn(&option, &curves, as_of)
+            .is_err()
+    );
+
+    // GeometricControlVariate requires asian_control_pilot_groups and arithmetic averaging.
+    option.mc_estimator = Some(AsianMcEstimator::GeometricControlVariate);
+    option
+        .instrument_pricing_overrides
+        .model_config
+        .asian_control_pilot_groups = None;
+    assert!(
+        AsianOptionMcPricer::new()
+            .price_dyn(&option, &curves, as_of)
+            .is_err()
+    );
+
+    let mut geo = quarterly_asian(AveragingMethod::Geometric);
+    geo.mc_estimator = Some(AsianMcEstimator::GeometricControlVariate);
+    geo.instrument_pricing_overrides
+        .model_config
+        .asian_control_pilot_groups = Some(32);
+    geo.instrument_pricing_overrides.model_config.mc_paths = Some(64);
+    assert!(
+        AsianOptionMcPricer::new()
+            .price_dyn(&geo, &curves, as_of)
+            .is_err()
+    );
+}
+
+#[test]
+fn asian_position_payment_date_and_authority_provenance_match_record_reference() {
+    use finstack_quant_cashflows::CashflowScheduleSource;
+    use finstack_quant_cashflows::builder::CashflowRepresentation;
+    use finstack_quant_core::cashflow::CFKind;
+    use finstack_quant_core::market_data::scalars::SeriesAuthority;
+    use finstack_quant_valuations_core::instruments::{PaymentDisposition, Position};
+
+    // Accepted record `asset-asian.md` independent calculation:
+    // spot=100, known fixing=88, future fixing times 0.25 & 0.75 (days 91.25 -> use exact
+    // 365-day fractions via knots at t=0.25, 0.75, 1.0), financing factors 0.997 & 0.958,
+    // q=0.015, vol=0.29, strike=100, quantity=750, payment DF=0.925.
+    // Geometric call PV = 2,049.59967514; Arithmetic TW PV = 2,496.09020121.
+    let as_of = date(2025, 1, 1);
+    let past_date = date(2024, 10, 1);
+    let fix1 = date(2025, 4, 2); // 91 / 365
+    let fix2 = date(2025, 10, 2); // 274 / 365
+    let expiry = fix2;
+    let payment = date(2026, 1, 1); // 365 / 365 = 1.0
+
+    let t1 = 91.0 / 365.0;
+    let t2 = 274.0 / 365.0;
+    let curve = DiscountCurve::builder("USD-OIS")
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .knots([(0.0, 1.0), (t1, 0.997), (t2, 0.958), (1.0, 0.925)])
+        .interp(InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Flat)
+        .build()
+        .expect("dated curve");
+    let curves = market(as_of, 100.0, 0.29, 0.0, 0.015)
+        .insert(curve)
+        .expect("insert curve");
+
+    let mut opt = asian_option(
+        AveragingMethod::Geometric,
+        OptionType::Call,
+        expiry,
+        100.0,
+        vec![past_date, fix1, fix2],
+    );
+    opt.quantity = 750.0;
+    opt.payment_date = Some(payment);
+    opt.past_fixings = vec![(past_date, 88.0)];
+
+    // Missing authority with past fixings is rejected.
+    let mut no_auth = opt.clone();
+    no_auth.fixing_authority = None;
+    assert!(no_auth.validate_invariants().is_err());
+
+    // Long vs Short exact negation with independent payment discounting (DF = 0.925).
+    let pv_long = opt.value(&curves, as_of).expect("long pv").amount();
+    let mut short_opt = opt.clone();
+    short_opt.position = Position::Short;
+    let pv_short = short_opt.value(&curves, as_of).expect("short pv").amount();
+    assert!((pv_long + pv_short).abs() < 1e-12);
+
+    // Post-expiry pre-payment retained claim (`expiry < post_as_of < payment`):
+    // All 3 fixings known: (88, 110, 120) -> arithmetic avg = 106 -> payoff = 6 * 750 = 4,500 USD.
+    let mut realized = opt.clone();
+    realized.averaging_method = AveragingMethod::Arithmetic;
+    realized.past_fixings = vec![(past_date, 88.0), (fix1, 110.0), (fix2, 120.0)];
+    let post_as_of = date(2025, 11, 1);
+    let post_curve = DiscountCurve::builder("USD-OIS")
+        .base_date(post_as_of)
+        .day_count(DayCount::Act365F)
+        .knots([(0.0, 1.0), (61.0 / 365.0, 0.99)])
+        .interp(InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Flat)
+        .build()
+        .expect("post curve");
+    let post_market = MarketContext::new()
+        .insert(post_curve)
+        .expect("insert post curve");
+    // No spot/vol needed once all fixings are known!
+    let pv_post = realized.value(&post_market, post_as_of).expect("post pv");
+    assert!((pv_post.amount() - 4_500.0 * 0.99).abs() < 1e-9);
+
+    let sched = realized
+        .raw_cashflow_schedule(&post_market, post_as_of)
+        .expect("post-expiry schedule");
+    assert_eq!(
+        sched.get_meta().representation,
+        CashflowRepresentation::Contractual
+    );
+    let flows = sched.get_flows();
+    assert_eq!(flows.len(), 1);
+    assert_eq!(flows[0].get_date(), payment);
+    assert_eq!(flows[0].get_kind(), CFKind::DerivativeSettlement);
+    assert!((flows[0].get_amount().amount() - 4_500.0).abs() < 1e-9);
+    let src = flows[0]
+        .get_settlement_source()
+        .expect("settlement provenance attached");
+    assert_eq!(
+        src.authority,
+        SeriesAuthority {
+            source: "official".into(),
+            version: "final".into(),
+            basis: "close".into(),
+        }
+    );
+    assert_eq!(src.cutoff, post_as_of);
+
+    // On payment date: omitted payment_status errors; Pending pays par; Discharged pays 0 / NoResidual.
+    assert!(realized.value(&post_market, payment).is_err());
+    realized.payment_status = Some(PaymentDisposition::Pending);
+    assert!(
+        (realized
+            .value(&MarketContext::new(), payment)
+            .expect("pending")
+            .amount()
+            - 4_500.0)
+            .abs()
+            < 1e-9
+    );
+    realized.payment_status = Some(PaymentDisposition::Discharged);
+    assert_eq!(
+        realized
+            .value(&MarketContext::new(), payment)
+            .expect("discharged")
+            .amount(),
+        0.0
+    );
+    let discharged_sched = realized
+        .raw_cashflow_schedule(&MarketContext::new(), payment)
+        .expect("discharged schedule");
+    assert_eq!(
+        discharged_sched.get_meta().representation,
+        CashflowRepresentation::NoResidual
+    );
+    assert!(discharged_sched.get_flows().is_empty());
+
+    // Publication-cut check: future-dated fixing beyond information date is rejected,
+    // while advancing information date via `with_fixings_known_through` admits it.
+    let mut future_fixing = opt;
+    future_fixing.past_fixings = vec![(past_date, 88.0), (fix1, 102.0)];
+    assert!(future_fixing.value(&curves, as_of).is_err());
+    let cut_market = curves.with_fixings_known_through(fix1);
+    assert!(future_fixing.value(&cut_market, as_of).is_ok());
+}
+
+#[test]
+fn heston_mc_threads_dated_drift_schedule_and_respects_position_and_payment_date() {
+    use crate::exotics::asian_option::heston_mc_pricer::AsianOptionHestonMcPricer;
+    use finstack_quant_core::market_data::context::{StochasticVolModel, StochasticVolParameters};
+    use finstack_quant_valuations_core::instruments::Position;
+    use finstack_quant_valuations_core::metrics::MetricId;
+    use finstack_quant_valuations_core::pricer::Pricer;
+
+    let as_of = date(2025, 1, 1);
+    let mid = date(2025, 7, 2);
+    let expiry = date(2026, 1, 1);
+    let payment = date(2026, 4, 1);
+
+    // Non-flat curve: 0% for first 6 months, then sharp drop to 0.90 at 1Y, 0.88 at payment.
+    let curve = DiscountCurve::builder("USD-OIS")
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .knots([
+            (0.0, 1.0),
+            (182.0 / 365.0, 1.0),
+            (1.0, 0.90),
+            (455.0 / 365.0, 0.88),
+        ])
+        .interp(InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Flat)
+        .build()
+        .expect("non-flat curve");
+    let mkt = market(as_of, 100.0, 0.2, 0.0, 0.0)
+        .insert(curve)
+        .expect("insert curve")
+        .insert_stochastic_vol_model(StochasticVolModel {
+            underlying: "SPX".into(),
+            base_date: as_of,
+            day_count: DayCount::Act365F,
+            parameters: StochasticVolParameters::Heston {
+                v0: 0.04,
+                kappa: 2.0,
+                theta: 0.04,
+                vol_of_vol: 0.0, // Deterministic variance -> matches dated Black forward exactly.
+                rho: -0.5,
+            },
+        })
+        .expect("heston block");
+
+    let mut opt = asian_option(
+        AveragingMethod::Arithmetic,
+        OptionType::Call,
+        expiry,
+        100.0,
+        vec![mid, expiry],
+    );
+    opt.payment_date = Some(payment);
+    opt.instrument_pricing_overrides.model_config.mc_paths = Some(20_000);
+    opt.instrument_pricing_overrides
+        .model_config
+        .mc_seed_scenario = Some("heston-dated".into());
+
+    let pricer = AsianOptionHestonMcPricer::new();
+    let long_res = pricer.price_dyn(&opt, &mkt, as_of).expect("heston long");
+    let mut short_opt = opt.clone();
+    short_opt.position = Position::Short;
+    let short_res = pricer
+        .price_dyn(&short_opt, &mkt, as_of)
+        .expect("heston short");
+
+    assert!((long_res.value.amount() + short_res.value.amount()).abs() < 1e-12);
+    let long_se = *long_res
+        .get_measures()
+        .get(&MetricId::custom("mc_stderr"))
+        .expect("stderr");
+    let short_se = *short_res
+        .get_measures()
+        .get(&MetricId::custom("mc_stderr"))
+        .expect("stderr");
+    assert!(long_se > 0.0);
+    assert!((long_se - short_se).abs() < 1e-12);
+
+    // Cross-check against dated GBM MC with same seed/paths (exact at vol_of_vol = 0, v0 = theta = 0.04).
+    let gbm_res = AsianOptionMcPricer::new()
+        .price_dyn(&opt, &mkt, as_of)
+        .expect("gbm dated");
+    assert!(
+        (long_res.value.amount() - gbm_res.value.amount()).abs() <= 5.0 * long_se,
+        "Heston dated drift PV {} must agree with dated GBM MC {} within 5 SE ({})",
+        long_res.value.amount(),
+        gbm_res.value.amount(),
+        long_se
+    );
+
+    // Short-position 95% CI must bracket the negative PV symmetrically for both Heston and GBM MC.
+    for (label, res) in [
+        ("heston short", &short_res),
+        (
+            "gbm short",
+            &AsianOptionMcPricer::new()
+                .price_dyn(&short_opt, &mkt, as_of)
+                .expect("gbm short"),
+        ),
+    ] {
+        let pv = res.value.amount();
+        let ci_lo = *res
+            .get_measures()
+            .get(&MetricId::custom("mc_ci_95_low"))
+            .expect("ci_95_low");
+        let ci_hi = *res
+            .get_measures()
+            .get(&MetricId::custom("mc_ci_95_high"))
+            .expect("ci_95_high");
+        assert!(
+            pv < 0.0 && ci_lo < pv && pv < ci_hi && ci_hi < 0.0,
+            "{label}: expected ci_lo < pv < ci_hi < 0, got [{ci_lo}, {ci_hi}] around {pv}"
+        );
+    }
+}
+
+#[test]
+fn asian_option_dated_theta_and_period_cash_cross_expiry_and_pending_due_date() {
+    use finstack_quant_valuations_core::instruments::{PaymentDisposition, PricingOptions};
+    use finstack_quant_valuations_core::metrics::MetricId;
+
+    let expiry = date(2025, 4, 2);
+    let as_of = date(2025, 4, 1);
+    let mkt = market(as_of, 110.0, 0.20, 0.05, 0.0);
+    let mut opt = asian_option(
+        AveragingMethod::Arithmetic,
+        OptionType::Call,
+        expiry,
+        100.0,
+        vec![date(2025, 3, 1), expiry],
+    );
+    opt.past_fixings = vec![(date(2025, 3, 1), 110.0)];
+    opt.fixing_authority = Some(finstack_quant_core::market_data::scalars::SeriesAuthority {
+        source: "test".into(),
+        version: "v1".into(),
+        basis: "close".into(),
+    });
+    opt.instrument_pricing_overrides
+        .model_config
+        .vol_surface_extrapolation =
+        finstack_quant_valuations_core::instruments::pricing_overrides::VolSurfaceExtrapolation::Clamp;
+
+    // 1D theta across clean-close expiry collects the 10.0 USD ITM settlement in ThetaCarry.
+    let res = opt
+        .price_with_metrics(
+            &mkt,
+            as_of,
+            &[MetricId::Theta, MetricId::ThetaCarry],
+            PricingOptions::default(),
+        )
+        .expect("asian 1D theta across expiry");
+    let carry = res.metric(MetricId::ThetaCarry).expect("theta carry");
+    let theta = res.metric(MetricId::Theta).expect("theta");
+    assert!((carry - 10.0).abs() < 1e-9, "carry={carry}");
+    assert!(theta.is_finite() && theta < 0.0, "theta={theta}");
+
+    // On due date with explicit Pending, 1D theta discharges on due+1 and collects 10.0 USD carry with theta=0.
+    opt.past_fixings.push((expiry, 110.0));
+    opt.payment_status = Some(PaymentDisposition::Pending);
+    let due_mkt = market(expiry, 110.0, 0.20, 0.05, 0.0);
+    let due_res = opt
+        .price_with_metrics(
+            &due_mkt,
+            expiry,
+            &[MetricId::Theta, MetricId::ThetaCarry],
+            PricingOptions::default(),
+        )
+        .expect("asian due-date pending theta");
+    assert!(
+        (due_res.metric(MetricId::ThetaCarry).expect("carry") - 10.0).abs() < 1e-9,
+        "due carry={:?}",
+        due_res.metric(MetricId::ThetaCarry)
+    );
+    assert!(
+        due_res.metric(MetricId::Theta).expect("theta").abs() < 1e-9,
+        "due theta={:?}",
+        due_res.metric(MetricId::Theta)
+    );
 }

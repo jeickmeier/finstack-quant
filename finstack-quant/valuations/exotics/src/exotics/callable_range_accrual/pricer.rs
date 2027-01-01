@@ -1,14 +1,15 @@
 //! Hull-White 1F Monte Carlo pricer for callable range accruals.
 
 use crate::exotics::callable_range_accrual::CallableRangeAccrual;
-use crate::exotics::hw1f_note::{Hw1fNote, Hw1fNotePricer, zero_estimate};
-use finstack_quant_core::Result;
+use crate::exotics::hw1f_note::{
+    Hw1fNote, Hw1fNotePricer, apply_position_to_estimate, is_zero_volatility, zero_estimate,
+};
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
-#[cfg(test)]
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::InstrumentId;
+use finstack_quant_core::{Error, Result};
 use finstack_quant_models::monte_carlo::results::MoneyEstimate;
 use finstack_quant_models::monte_carlo::traits::{PathState, Payoff, StateKey};
 use finstack_quant_models::rates::clock::model_time;
@@ -16,6 +17,7 @@ use finstack_quant_models::rates::hw1f::{
     ExerciseBoundaryPayoff, FittedHullWhite, Hw1fLsmcPricer, Hw1fMcPricer, Hw1fTermForward,
     PeriodForwardCoeffs, ShortRateBasis,
 };
+use finstack_quant_valuations_core::instruments::PaymentDisposition;
 use finstack_quant_valuations_core::instruments::pricing_overrides::ModelConfig;
 use finstack_quant_valuations_core::pricer::InstrumentType;
 use std::collections::BTreeMap;
@@ -23,10 +25,13 @@ use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, Default)]
 struct CallableRangeAccrualEvent {
+    date: Option<Date>,
     is_observation: bool,
     payment_date: Option<Date>,
     /// Present only for observation events, never for call-only dates.
     forward_coeffs: Option<PeriodForwardCoeffs>,
+    /// Exact deterministic curve forward for zero-volatility rollback.
+    deterministic_forward: Option<f64>,
 }
 
 #[derive(Debug, Clone)]
@@ -92,9 +97,9 @@ impl CallableRangeAccrualPayoff {
     /// Principal is included so this continuation value is on the same basis
     /// as the call amount returned by [`Self::intrinsic_at`].
     fn note_value(&self) -> Result<f64> {
-        let log_bank = self.log_bank_at_final_payment.ok_or_else(|| {
-            finstack_quant_core::Error::Validation("missing final-payment bank account".into())
-        })?;
+        let log_bank = self
+            .log_bank_at_final_payment
+            .ok_or_else(|| Error::Validation("missing final-payment bank account".into()))?;
         finstack_quant_models::rates::hw1f::discount_cash(
             self.accrued_coupon(self.days_in_range) + self.final_redemption(),
             log_bank,
@@ -109,7 +114,7 @@ impl Payoff for CallableRangeAccrualPayoff {
             .is_some_and(|event| event.is_observation || event.payment_date.is_none())
     }
 
-    fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
+    fn on_event(&mut self, state: &mut PathState) -> Result<()> {
         if self.next_event >= self.events.len() {
             return Ok(());
         }
@@ -121,9 +126,7 @@ impl Payoff for CallableRangeAccrualPayoff {
                     .get(StateKey::LogBankAccount)
                     .filter(|b| b.is_finite())
                     .ok_or_else(|| {
-                        finstack_quant_core::Error::Validation(
-                            "invalid final-payment bank account".into(),
-                        )
+                        Error::Validation("invalid final-payment bank account".into())
                     })?,
             );
         }
@@ -132,9 +135,9 @@ impl Payoff for CallableRangeAccrualPayoff {
             // The accrual range is tested against the *term* reference rate
             // reconstructed from the simulated short rate via the HW1F affine
             // bond formula, not the instantaneous short rate r(t) directly.
-            let short_rate = state.get(StateKey::ShortRate).ok_or_else(|| {
-                finstack_quant_core::Error::Validation("missing observation short rate".into())
-            })?;
+            let short_rate = state
+                .get(StateKey::ShortRate)
+                .ok_or_else(|| Error::Validation("missing observation short rate".into()))?;
             let reference_rate = coeffs.simple_forward(short_rate)?;
             if self.is_in_range(reference_rate) {
                 self.days_in_range += 1;
@@ -216,10 +219,8 @@ impl Payoff for CallableRangeAccrualPayoff {
         }
         Ok(())
     }
-    fn value(
-        &self,
-        currency: finstack_quant_core::currency::Currency,
-    ) -> finstack_quant_core::Result<Money> {
+
+    fn value(&self, currency: finstack_quant_core::currency::Currency) -> Result<Money> {
         Money::from_model_value(self.note_value()?, currency)
     }
 
@@ -237,10 +238,11 @@ impl ExerciseBoundaryPayoff for CallableRangeAccrualPayoff {
         exercise_idx: usize,
         _short_rate: f64,
         currency: finstack_quant_core::currency::Currency,
-    ) -> finstack_quant_core::Result<Money> {
-        let (_, price) = self.calls.get(exercise_idx).ok_or_else(|| {
-            finstack_quant_core::Error::Validation("missing issuer call price".into())
-        })?;
+    ) -> Result<Money> {
+        let (_, price) = self
+            .calls
+            .get(exercise_idx)
+            .ok_or_else(|| Error::Validation("missing issuer call price".into()))?;
         Money::from_model_value(
             price * self.notional + self.accrued_coupon(self.days_in_range),
             currency,
@@ -333,9 +335,48 @@ impl Hw1fNote for CallableRangeAccrual {
     ) -> Result<MoneyEstimate> {
         let inst = self;
         inst.validate()?;
+        let ccy = inst.range_accrual.notional.currency();
+        let final_payment_date = inst.final_payment_date()?;
+
+        // Branch 1: Issuer already exercised on an eligible call date.
+        if let Some((call_date, due)) = inst.validate_elapsed_call_state(as_of)? {
+            if !PaymentDisposition::payable(inst.payment_status, due, as_of)? {
+                return Ok(zero_estimate(ccy));
+            }
+            let (coupon, redemption, _, _) = inst.fixed_call_coupon_and_redemption(call_date)?;
+            let df = if due == as_of {
+                1.0
+            } else {
+                market
+                    .get_discounting(inst.range_accrual.discount_curve_id.as_ref())?
+                    .df_between_dates(as_of, due)?
+            };
+            let pv = inst.position.sign() * (coupon.amount() + redemption.amount()) * df;
+            return Ok(MoneyEstimate::deterministic(Money::from_model_value(
+                pv, ccy,
+            )?));
+        }
+
+        // Branch 2: On or after final payment date (not called).
+        if as_of >= final_payment_date {
+            if !PaymentDisposition::payable(inst.payment_status, final_payment_date, as_of)? {
+                return Ok(zero_estimate(ccy));
+            }
+            inst.range_accrual.validate_historical_observations(
+                "CallableRangeAccrual",
+                &inst.id,
+                as_of,
+            )?;
+            let (coupon, _, _) = inst.fixed_maturity_coupon()?;
+            let pv =
+                inst.position.sign() * (coupon.amount() + inst.range_accrual.notional.amount());
+            return Ok(MoneyEstimate::deterministic(Money::from_model_value(
+                pv, ccy,
+            )?));
+        }
 
         // A callable range accrual carries the same historical-observation
-        // state as its underlying range accrual.  Do not silently treat
+        // state as its underlying range accrual. Do not silently treat
         // already-fixed observations as out-of-range when a seasoned trade is
         // valued without that state.
         inst.range_accrual.validate_historical_observations(
@@ -346,30 +387,80 @@ impl Hw1fNote for CallableRangeAccrual {
 
         let discount_curve =
             market.get_discounting(inst.range_accrual.discount_curve_id.as_ref())?;
+
+        // Branch 3: All observations already fixed and no future early call dates remain.
+        let has_future_obs = inst
+            .range_accrual
+            .observation_dates
+            .iter()
+            .any(|&d| d > as_of);
+        let eligible_calls = inst.call_provision.eligible_call_dates();
+        let has_future_early_call = eligible_calls
+            .iter()
+            .any(|&d| d > as_of && d < final_payment_date);
+        if !has_future_obs && !has_future_early_call {
+            let (coupon, _, _) = inst.fixed_maturity_coupon()?;
+            let final_call_frac = if eligible_calls.contains(&final_payment_date) {
+                (inst.call_provision.price_pct_of_par / 100.0).min(1.0)
+            } else {
+                1.0
+            };
+            let redemption = inst.range_accrual.notional.amount() * final_call_frac;
+            let df = discount_curve.df_between_dates(as_of, final_payment_date)?;
+            let pv = inst.position.sign() * (coupon.amount() + redemption) * df;
+            return Ok(MoneyEstimate::deterministic(Money::from_model_value(
+                pv, ccy,
+            )?));
+        }
+
         let hw_params = pricer.effective_hw_params(inst, market, as_of)?;
         // HW1F bond-reconstruction built from the discount curve; turns the
         // simulated short rate at each observation into the term reference rate.
         let term_forward = Hw1fTermForward::new(hw_params.clone(), discount_curve.as_ref(), as_of)?;
         let schedule = build_schedule(inst, as_of, &term_forward)?;
         if schedule.event_times.is_empty() {
-            return Ok(zero_estimate(inst.range_accrual.notional.currency()));
+            return Ok(zero_estimate(ccy));
         }
 
         let (lower_bound, upper_bound) = inst.range_accrual.effective_bounds()?;
+        let effective_coupon =
+            inst.range_accrual.coupon_rate * inst.range_accrual.accrual_year_fraction()?;
+        let notional = inst.range_accrual.notional.amount();
+        let past_in_range = inst.range_accrual.past_observations_in_range.unwrap_or(0);
+        let total_past_observations = inst.range_accrual.total_past_observations.unwrap_or(0);
+
+        // Branch 4: Exact deterministic rollback at zero volatility (zero simulated work).
+        if is_zero_volatility(&hw_params) {
+            let holder_pv = price_deterministic_rollback(DeterministicRollbackInputs {
+                schedule: &schedule,
+                discount_curve: discount_curve.as_ref(),
+                as_of,
+                final_payment_date,
+                bounds: (lower_bound, upper_bound),
+                effective_coupon,
+                notional,
+                past_in_range,
+                total_past_observations,
+            })?;
+            return Ok(MoneyEstimate::deterministic(Money::from_model_value(
+                inst.position.sign() * holder_pv,
+                ccy,
+            )?));
+        }
+
         let model = FittedHullWhite::new(hw_params, discount_curve, as_of)?;
         let rate_center = model.get_initial_rate()?;
         let config = pricer.effective_config(inst);
         let payoff = CallableRangeAccrualPayoff {
             lower_bound,
             upper_bound,
-            coupon_rate: inst.range_accrual.coupon_rate
-                * inst.range_accrual.accrual_year_fraction()?,
-            notional: inst.range_accrual.notional.amount(),
+            coupon_rate: effective_coupon,
+            notional,
             events: Arc::clone(&schedule.events),
             calls: Arc::clone(&schedule.calls),
             final_call_fraction: schedule.final_call_fraction,
-            past_in_range: inst.range_accrual.past_observations_in_range.unwrap_or(0),
-            total_past_observations: inst.range_accrual.total_past_observations.unwrap_or(0),
+            past_in_range,
+            total_past_observations,
             future_observations: schedule.future_observations,
             days_in_range: 0,
             observations_seen: 0,
@@ -385,28 +476,112 @@ impl Hw1fNote for CallableRangeAccrual {
                 sampling_times: Vec::new(),
                 event_times: schedule.event_times,
                 config: config.sampling(),
-                currency: inst.range_accrual.notional.currency(),
+                currency: ccy,
             };
-            return mc.price(|| payoff.clone(), None).map(|r| r.estimate);
+            let estimate = mc.price(|| payoff.clone(), None)?.estimate;
+            return apply_position_to_estimate(estimate, inst.position);
         }
+
+        let training_groups = self
+            .model_config()
+            .hw1f_training_groups
+            .or_else(|| pricer.training_groups())
+            .ok_or_else(|| {
+                Error::Validation(format!(
+                    "CallableRangeAccrual '{}' with live issuer call dates requires explicit \
+                     hw1f_training_groups (via instrument_pricing_overrides.model_config.hw1f_training_groups \
+                     or pricer.with_training_groups)",
+                    inst.id
+                ))
+            })?;
 
         let lsmc = Hw1fLsmcPricer {
             model,
             terminal_time: schedule.terminal_time,
             sampling_times: Vec::new(),
-            training_groups: self
-                .model_config()
-                .hw1f_training_groups
-                .unwrap_or(config.num_paths),
+            training_groups,
             rank_tolerance: 1e-12,
             svd_iterations: 1000,
             event_times: schedule.event_times,
             exercise_times: schedule.exercise_times,
             config: config.sampling(),
-            currency: inst.range_accrual.notional.currency(),
+            currency: ccy,
         };
-        lsmc.price(|| payoff.clone(), None).map(|r| r.estimate)
+        let estimate = lsmc.price(|| payoff.clone(), None)?.estimate;
+        apply_position_to_estimate(estimate, inst.position)
     }
+}
+
+struct DeterministicRollbackInputs<'a> {
+    schedule: &'a CallableRangeAccrualSchedule,
+    discount_curve: &'a dyn Discounting,
+    as_of: Date,
+    final_payment_date: Date,
+    bounds: (f64, f64),
+    effective_coupon: f64,
+    notional: f64,
+    past_in_range: usize,
+    total_past_observations: usize,
+}
+
+/// Exact zero-volatility issuer backward induction on the deterministic curve.
+///
+/// Counts in-range observations along the deterministic forward curve, then
+/// rolls backward from final settlement across eligible calls: calls only when
+/// immediate holder cash is strictly below continuation (continues at equality).
+fn price_deterministic_rollback(inputs: DeterministicRollbackInputs<'_>) -> Result<f64> {
+    let (lower, upper) = inputs.bounds;
+    let total_observations = inputs.total_past_observations + inputs.schedule.future_observations;
+    let coupon_for = |sim_hits: usize| -> f64 {
+        if total_observations == 0 {
+            0.0
+        } else {
+            inputs.effective_coupon * inputs.notional * (inputs.past_in_range + sim_hits) as f64
+                / total_observations as f64
+        }
+    };
+
+    let mut hits_by_date: BTreeMap<Date, usize> = BTreeMap::new();
+    let mut cumulative_hits = 0usize;
+    for event in inputs.schedule.events.iter() {
+        if let Some(fwd) = event.deterministic_forward
+            && fwd >= lower
+            && fwd <= upper
+        {
+            cumulative_hits += 1;
+        }
+        if let Some(date) = event.date {
+            hits_by_date.insert(date, cumulative_hits);
+        }
+    }
+
+    let mut next_date = inputs.final_payment_date;
+    let mut next_value = coupon_for(cumulative_hits)
+        + inputs.notional * inputs.schedule.final_call_fraction.unwrap_or(1.0).min(1.0);
+
+    for &(call_date, call_fraction) in inputs.schedule.calls.iter().rev() {
+        let df_ratio = inputs
+            .discount_curve
+            .df_between_dates(inputs.as_of, next_date)?
+            / inputs
+                .discount_curve
+                .df_between_dates(inputs.as_of, call_date)?;
+        let continuation = next_value * df_ratio;
+        let hits_at_call = hits_by_date
+            .range(..=call_date)
+            .next_back()
+            .map_or(0, |(_, &h)| h);
+        let immediate = call_fraction * inputs.notional + coupon_for(hits_at_call);
+        if immediate < continuation {
+            next_value = immediate;
+            next_date = call_date;
+        }
+    }
+
+    let df = inputs
+        .discount_curve
+        .df_between_dates(inputs.as_of, next_date)?;
+    Ok(next_value * df)
 }
 
 fn build_schedule(
@@ -415,24 +590,14 @@ fn build_schedule(
     term_forward: &Hw1fTermForward<'_>,
 ) -> Result<CallableRangeAccrualSchedule> {
     let range = &inst.range_accrual;
-    let final_payment_date = range
-        .payment_date
-        .or_else(|| range.observation_dates.last().copied())
-        .ok_or_else(|| {
-            finstack_quant_core::Error::Validation(format!(
-                "CallableRangeAccrual {} requires at least one observation date",
-                inst.id.as_str()
-            ))
-        })?;
+    let final_payment_date = inst.final_payment_date()?;
 
     let index_tenor = range.index_tenor.ok_or_else(|| {
-        finstack_quant_core::Error::Validation(
-            "CallableRangeAccrual requires index_tenor".to_string(),
-        )
+        Error::Validation("CallableRangeAccrual requires index_tenor".to_string())
     })?;
     let approx_tenor = index_tenor.to_years_approx();
     if !approx_tenor.is_finite() || approx_tenor <= 0.0 {
-        return Err(finstack_quant_core::Error::Validation(format!(
+        return Err(Error::Validation(format!(
             "CallableRangeAccrual '{}' index_tenor must be positive",
             inst.id
         )));
@@ -441,7 +606,9 @@ fn build_schedule(
     let mut event_dates: BTreeMap<Date, CallableRangeAccrualEvent> = BTreeMap::new();
     for &date in &range.observation_dates {
         if date > as_of {
-            event_dates.entry(date).or_default().is_observation = true;
+            let entry = event_dates.entry(date).or_default();
+            entry.date = Some(date);
+            entry.is_observation = true;
         }
     }
 
@@ -456,24 +623,23 @@ fn build_schedule(
         .iter()
         .find(|date| **date > final_payment_date)
     {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "CallableRangeAccrual '{}' call date {late} is after the final payment date              {final_payment_date}; the note has already redeemed",
+        return Err(Error::Validation(format!(
+            "CallableRangeAccrual '{}' call date {late} is after the final payment date {final_payment_date}; the note has already redeemed",
             inst.id
         )));
     }
     for &date in &eligible_call_dates {
         if date > as_of {
-            event_dates.entry(date).or_default();
+            event_dates.entry(date).or_default().date = Some(date);
         }
     }
 
     // The final payment date must be a simulation event so the payoff can
     // observe the pathwise bank-account numeraire B(T_pay) there.
     if final_payment_date > as_of {
-        event_dates
-            .entry(final_payment_date)
-            .or_default()
-            .payment_date = Some(final_payment_date);
+        let entry = event_dates.entry(final_payment_date).or_default();
+        entry.date = Some(final_payment_date);
+        entry.payment_date = Some(final_payment_date);
     }
 
     let mut events = Vec::with_capacity(event_dates.len());
@@ -493,7 +659,7 @@ fn build_schedule(
                         .day_count
                         .year_fraction(date, index_end, DayCountContext::default())?;
                 if model_tau <= 0.0 || accrual_tau <= 0.0 {
-                    return Err(finstack_quant_core::Error::Validation(format!(
+                    return Err(Error::Validation(format!(
                         "CallableRangeAccrual '{}' index_tenor must produce a positive forward period at {date}",
                         inst.id
                     )));
@@ -503,6 +669,8 @@ fn build_schedule(
                     model_time(as_of, index_end),
                     accrual_tau,
                 )?);
+                event.deterministic_forward =
+                    Some(term_forward.curve_forward(t, model_tau, accrual_tau)?);
             }
             events.push(event);
             event_times.push(t);

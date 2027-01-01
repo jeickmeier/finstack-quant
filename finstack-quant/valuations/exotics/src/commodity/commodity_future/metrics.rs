@@ -18,11 +18,21 @@ impl MetricCalculator for Delta {
     fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
         let future: &crate::commodity::commodity_future::CommodityFuture =
             context.instrument_as()?;
-        future.price_curve_delta(context.as_of)
+        future.point_delta(context.as_of)
     }
 }
 
-/// Register price and projected-curve delta for listed commodity futures.
+struct PriceCurveDelta;
+
+impl MetricCalculator for PriceCurveDelta {
+    fn calculate(&self, context: &mut MetricContext) -> finstack_quant_core::Result<f64> {
+        let future: &crate::commodity::commodity_future::CommodityFuture =
+            context.instrument_as()?;
+        future.price_curve_delta(&context.curves, context.as_of)
+    }
+}
+
+/// Register price, live point delta, and projected-curve delta for listed commodity futures.
 pub(crate) fn register_commodity_future_metrics(
     registry: &mut MetricRegistry,
 ) -> std::result::Result<(), finstack_quant_valuations_core::metrics::DuplicateMetricRegistration> {
@@ -32,6 +42,9 @@ pub(crate) fn register_commodity_future_metrics(
         metrics: [
             (FuturesPrice, FuturesPrice),
             (Delta, Delta),
+        ],
+        custom: [
+            ("price_curve_delta", PriceCurveDelta),
         ]
     }
     Ok(())

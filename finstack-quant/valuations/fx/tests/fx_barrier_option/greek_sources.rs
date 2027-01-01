@@ -14,9 +14,11 @@ use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::BarrierType;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_models::types::OptionType;
-use finstack_quant_valuations_core::instruments::Monitoring;
-use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
+use finstack_quant_valuations_core::instruments::{
+    Instrument, Monitoring, Position, PricingOptions,
+};
 use finstack_quant_valuations_core::metrics::MetricId;
+use finstack_quant_valuations_fx::FxSpotBasis;
 use finstack_quant_valuations_fx::fx_barrier_option::FxBarrierOption;
 use finstack_quant_valuations_test_support::date::date;
 use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount_with_tenor;
@@ -66,11 +68,14 @@ fn matrix_market(spot: f64, surface_vol: Option<f64>) -> MarketContext {
 fn option(implied_volatility: Option<f64>) -> FxBarrierOption {
     let mut option = FxBarrierOption::builder()
         .id(InstrumentId::new("FXBAR-GREEK-SOURCES"))
+        .position(Position::Long)
+        .spot_basis(FxSpotBasis::Cash)
         .strike(1.10)
         .barrier(1.60)
         .option_type(OptionType::Call)
         .barrier_type(BarrierType::UpAndOut)
         .expiry(date(2025, 1, 1))
+        .payment_date(date(2025, 1, 1))
         .monitoring_start_date_opt(Some(as_of()))
         .notional(Money::new(1_000_000.0, Currency::EUR).expect("notional"))
         .base_currency(Currency::EUR)
