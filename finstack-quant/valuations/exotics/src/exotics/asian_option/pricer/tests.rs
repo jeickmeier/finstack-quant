@@ -1993,7 +1993,7 @@ fn asian_position_payment_date_and_authority_provenance_match_record_reference()
     let mut future_fixing = opt;
     future_fixing.past_fixings = vec![(past_date, 88.0), (fix1, 102.0)];
     assert!(future_fixing.value(&curves, as_of).is_err());
-    let cut_market = curves.clone().with_fixings_known_through(fix1);
+    let cut_market = curves.with_fixings_known_through(fix1);
     assert!(future_fixing.value(&cut_market, as_of).is_ok());
 }
 

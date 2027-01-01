@@ -100,9 +100,10 @@ fn bench_fx_spot_pv(c: &mut Criterion) {
             .base_currency(Currency::EUR)
             .quote_currency(Currency::USD)
             .notional(Money::from((1_i64, Currency::EUR)))
-            .settlement_days(2)
-            .base_calendar_id("weekends_only".into())
-            .quote_calendar_id("weekends_only".into())
+            .settlement_date(Date::from_calendar_date(2025, Month::January, 3).unwrap())
+            .contract_rate(1.10)
+            .domestic_discount_curve_id("USD-OIS".into())
+            .foreign_discount_curve_id("EUR-OIS".into())
             .build()
             .expect("valid FX spot");
         assert_eq!(spot.default_model(), ModelKey::Discounting);
@@ -154,6 +155,8 @@ fn bench_fx_swap_pv(c: &mut Criterion) {
                     .notional(Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"))
                     .domestic_discount_curve_id("USD-OIS".into())
                     .foreign_discount_curve_id("EUR-OIS".into())
+                    .near_rate(1.10)
+                    .far_rate(1.105)
                     .build()
                     .unwrap();
                 assert_eq!(swap.default_model(), ModelKey::Discounting);
@@ -190,7 +193,7 @@ fn bench_fx_forward_pv(c: &mut Criterion) {
                 .quote_currency(Currency::USD)
                 .maturity(maturity)
                 .notional(Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"))
-                .contract_rate_opt(Some(1.05))
+                .contract_rate(1.05)
                 .domestic_discount_curve_id(CurveId::new("USD-OIS"))
                 .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
                 .attributes(Attributes::new())
@@ -265,6 +268,7 @@ fn bench_fx_option_greeks(c: &mut Criterion) {
             date: delivery,
             position: FxOptionPosition::Long,
             exercised: Some(true),
+            payment_status: None,
         };
         let greeks = [
             MetricId::Delta,

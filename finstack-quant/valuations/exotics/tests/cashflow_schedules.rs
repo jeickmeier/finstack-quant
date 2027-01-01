@@ -18,11 +18,14 @@ use finstack_quant_valuations_exotics::commodity::commodity_spread_option::Commo
 use finstack_quant_valuations_exotics::commodity::commodity_swaption::CommoditySwaption;
 use finstack_quant_valuations_exotics::exotics::asian_option::AsianOption;
 use finstack_quant_valuations_exotics::exotics::barrier_option::BarrierOption;
-use finstack_quant_valuations_exotics::exotics::callable_range_accrual::CallableRangeAccrual;
+use finstack_quant_valuations_exotics::exotics::callable_range_accrual::{
+    CallableRangeAccrual, IssuerCallState,
+};
 use finstack_quant_valuations_exotics::exotics::lookback_option::LookbackOption;
 use finstack_quant_valuations_exotics::exotics::range_accrual::RangeAccrual;
-use finstack_quant_valuations_exotics::exotics::snowball::Snowball;
-use finstack_quant_valuations_exotics::exotics::tarn::Tarn;
+use finstack_quant_valuations_exotics::exotics::snowball::{Snowball, SnowballState};
+use finstack_quant_valuations_exotics::exotics::tarn::{Tarn, TarnState};
+use rust_decimal::Decimal;
 use time::macros::date;
 
 #[test]
@@ -41,7 +44,8 @@ fn asian_option_cashflow_schedule_covers_lifecycle() {
     // Pre-expiry with pending fixings is contingent.
     assert!(opt.raw_cashflow_schedule(&market, d1).is_err());
 
-    // Post-expiry with empty past_fixings returns NoResidual (must not fail missing fixing).
+    // Post-expiry discharged claim returns NoResidual (must not fail missing fixing).
+    opt.payment_status = Some(PaymentDisposition::Discharged);
     let post = opt
         .raw_cashflow_schedule(&market, date!(2024 - 07 - 01))
         .expect("post-expiry schedule");
@@ -53,6 +57,7 @@ fn asian_option_cashflow_schedule_covers_lifecycle() {
 
     // Fully fixed ITM: average = (4600 + 4800) / 2 = 4700, payoff = (4700 - 4500) * 10 = 2000 USD.
     opt.past_fixings = vec![(d1, 4600.0), (d2, 4800.0)];
+    opt.payment_status = Some(PaymentDisposition::Pending);
     let itm = opt
         .raw_cashflow_schedule(&market, d2)
         .expect("itm expiry schedule");
@@ -66,7 +71,20 @@ fn asian_option_cashflow_schedule_covers_lifecycle() {
     assert_eq!(flows[0].get_amount().currency(), Currency::USD);
     assert!((flows[0].get_amount().amount() - 2_000.0).abs() < 1e-9);
 
+    // Retained post-expiry claim through payment_date stays Contractual.
+    opt.payment_date = Some(date!(2024 - 07 - 02));
+    let retained = opt
+        .raw_cashflow_schedule(&market, date!(2024 - 07 - 01))
+        .expect("retained post-expiry schedule");
+    assert_eq!(
+        retained.get_meta().representation,
+        CashflowRepresentation::Contractual
+    );
+    assert_eq!(retained.get_flows().len(), 1);
+    assert!((retained.get_flows()[0].get_amount().amount() - 2_000.0).abs() < 1e-9);
+
     // Fully fixed OTM returns NoResidual.
+    opt.payment_date = None;
     opt.past_fixings = vec![(d1, 4400.0), (d2, 4450.0)];
     let otm = opt
         .raw_cashflow_schedule(&market, d2)
@@ -232,7 +250,8 @@ fn lookback_option_cashflow_schedule_covers_lifecycle() {
             .is_err()
     );
 
-    // Post-expiry is NoResidual.
+    // Post-expiry discharged is NoResidual.
+    opt.payment_status = Some(PaymentDisposition::Discharged);
     let post = opt
         .raw_cashflow_schedule(&market, expiry + time::Duration::days(1))
         .expect("post-expiry");
@@ -245,6 +264,7 @@ fn lookback_option_cashflow_schedule_covers_lifecycle() {
     // Expiry ITM fixed call: max = max(4700, 4650) = 4700, payoff = (4700 - 4500) * 10 = 2000 USD.
     opt.observed_max = Some(4700.0);
     opt.expiry_fixing = Some(4650.0);
+    opt.payment_status = Some(PaymentDisposition::Pending);
     let itm = opt.raw_cashflow_schedule(&market, expiry).expect("itm");
     assert_eq!(itm.get_flows().len(), 1);
     assert_eq!(itm.get_flows()[0].get_kind(), CFKind::DerivativeSettlement);
@@ -292,6 +312,10 @@ fn range_accrual_cashflow_schedule_covers_lifecycle() {
     let flows = due.get_flows();
     assert_eq!(flows.len(), 1);
     assert_eq!(flows[0].get_kind(), CFKind::Floating);
+    assert!(
+        flows[0].get_accrual().is_some(),
+        "Floating range-accrual coupon must carry CashFlowAccrual"
+    );
     assert!((flows[0].get_amount().amount() - 4_000.0).abs() < 1e-9);
 
     // Zero hits returns NoResidual.
@@ -367,7 +391,8 @@ fn barrier_option_cashflow_schedule_covers_deferred_and_closed_discrete_knock_in
     );
     assert!((ki_sched.get_flows()[0].get_amount().amount() - 50.0).abs() < 1e-9);
 
-    // Post-expiry returns NoResidual.
+    // Post-expiry discharged returns NoResidual.
+    ki.payment_status = Some(PaymentDisposition::Discharged);
     let post = ki
         .raw_cashflow_schedule(&market, date!(2024 - 12 - 21))
         .expect("post expiry");
@@ -412,13 +437,17 @@ fn contingent_commodity_and_rate_exotics_cover_live_and_settled_schedules() {
     );
     assert!(swaption_post.get_flows().is_empty());
 
-    let cra = CallableRangeAccrual::example().expect("callable range");
+    let mut cra = CallableRangeAccrual::example().expect("callable range");
     let cra_end = cra
         .range_accrual
         .payment_date
         .or_else(|| cra.range_accrual.observation_dates.last().copied())
         .expect("cra end");
     assert!(cra.raw_cashflow_schedule(&market, cra_end).is_err());
+    cra.call_state = Some(IssuerCallState::NotCalled {
+        through_date: cra_end,
+    });
+    cra.payment_status = Some(PaymentDisposition::Discharged);
     let cra_post = cra
         .raw_cashflow_schedule(&market, cra_end + time::Duration::days(1))
         .expect("cra post");
@@ -428,13 +457,19 @@ fn contingent_commodity_and_rate_exotics_cover_live_and_settled_schedules() {
     );
     assert!(cra_post.get_flows().is_empty());
 
-    let snowball = Snowball::example().expect("snowball");
+    let mut snowball = Snowball::example().expect("snowball");
     let sb_end = *snowball.payment_dates.last().expect("snowball end");
     assert!(
         snowball
             .raw_cashflow_schedule(&market, sb_end - time::Duration::days(1))
             .is_err()
     );
+    snowball.seasoned_state = Some(SnowballState::Snapshot {
+        processed_periods: snowball.payment_dates.len(),
+        last_applied_coupon: Some(Decimal::ZERO),
+        pending_coupons: vec![],
+    });
+    snowball.principal_status = Some(PaymentDisposition::Discharged);
     let sb_post = snowball
         .raw_cashflow_schedule(&market, sb_end)
         .expect("snowball settled");
@@ -444,12 +479,19 @@ fn contingent_commodity_and_rate_exotics_cover_live_and_settled_schedules() {
     );
     assert!(sb_post.get_flows().is_empty());
 
-    let tarn = Tarn::example().expect("tarn");
+    let mut tarn = Tarn::example().expect("tarn");
     let tarn_end = *tarn.payment_dates.last().expect("tarn end");
     assert!(
         tarn.raw_cashflow_schedule(&market, tarn_end - time::Duration::days(1))
             .is_err()
     );
+    tarn.seasoned_state = Some(TarnState::Snapshot {
+        processed_periods: tarn.payment_dates.len(),
+        remaining_target: Decimal::ZERO,
+        triggered_period: Some(tarn.payment_dates.len() - 1),
+        pending_coupons: vec![],
+    });
+    tarn.principal_status = Some(PaymentDisposition::Discharged);
     let tarn_post = tarn
         .raw_cashflow_schedule(&market, tarn_end)
         .expect("tarn settled");

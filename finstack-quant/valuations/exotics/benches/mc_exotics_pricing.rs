@@ -27,12 +27,16 @@ use finstack_quant_core::types::{Attributes, BarrierType, CurveId, PayoutTiming,
 use finstack_quant_models::monte_carlo::payoff::asian::AveragingMethod;
 use finstack_quant_models::types::OptionType;
 use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
-use finstack_quant_valuations_core::instruments::{Instrument, Monitoring, PricingOptions};
+use finstack_quant_valuations_core::instruments::{
+    Instrument, Monitoring, Position, PricingOptions,
+};
 use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_core::pricer::{InstrumentType, ModelKey, PricerKey, PricerRegistry};
 use finstack_quant_valuations_exotics::EXOTICS;
-use finstack_quant_valuations_exotics::exotics::asian_option::AsianOption;
-use finstack_quant_valuations_exotics::exotics::barrier_option::BarrierOption;
+use finstack_quant_valuations_exotics::exotics::asian_option::{AsianMcEstimator, AsianOption};
+use finstack_quant_valuations_exotics::exotics::barrier_option::{
+    BarrierOption, BarrierPdeConfig, FlatCarryPolicy,
+};
 use finstack_quant_valuations_exotics::exotics::lookback_option::{LookbackOption, LookbackType};
 use std::hint::black_box;
 use time::Month;
@@ -61,7 +65,12 @@ fn asian_option(mc_paths: usize) -> AsianOption {
         spot_id: "SPOT".into(),
         strike: 100.0,
         option_type: OptionType::Call,
+        position: Position::Long,
         expiry,
+        payment_date: None,
+        payment_status: None,
+        fixing_authority: None,
+        mc_estimator: Some(AsianMcEstimator::PlainGbm),
         quantity: 1.0,
         currency: Currency::USD,
         averaging_method: AveragingMethod::Arithmetic,
@@ -280,6 +289,14 @@ fn bench_barrier_monitoring(c: &mut Criterion) {
                 option.instrument_pricing_overrides =
                     InstrumentPricingOverrides::default().with_mc_paths(2_500);
                 option.monitoring = monitoring.clone();
+                option.pde_config = Some(BarrierPdeConfig {
+                    space_points: 201,
+                    time_steps: 100,
+                    truncation_std_devs: 6.0,
+                    min_truncation_half_width: 0.5,
+                    grid_concentration: 0.1,
+                    max_grid_work: 500_000,
+                });
                 let registry = exotics_pricer_registry();
                 let key = PricerKey::new(InstrumentType::BarrierOption, model);
                 let pricer = registry.get_pricer(key).expect("barrier model available");
@@ -316,8 +333,13 @@ fn create_barrier_fd_option() -> BarrierOption {
         rebate: None,
         rebate_timing: None,
         option_type: OptionType::Call,
+        position: Position::Long,
         barrier_type: BarrierType::DownAndOut,
         expiry: as_of + time::Duration::days(365),
+        payment_date: None,
+        payment_status: None,
+        flat_carry_policy: FlatCarryPolicy::TerminalMatchedProxy,
+        pde_config: None,
         monitoring_start_date: Some(as_of),
         at_hit_payment: None,
         observed_barrier_breached: None,

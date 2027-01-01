@@ -830,7 +830,7 @@ fn barrier_position_payment_date_and_earned_intrinsic_cashflow_schedule() {
     ko.monitoring_start_date = Some(as_of);
 
     let pv_at_expiry = ko.value(&mkt, as_of).expect("expiry-paid pv").amount();
-    let mut ko_delayed = ko.clone();
+    let mut ko_delayed = ko;
     ko_delayed.payment_date = Some(payment);
     let pv_delayed = ko_delayed.value(&mkt, as_of).expect("delayed pv").amount();
     let ratio = mkt

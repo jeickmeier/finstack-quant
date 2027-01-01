@@ -608,7 +608,7 @@ fn pde_pricer_requires_explicit_config_enforces_work_limit_and_flat_proxy() {
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Flat)
         .build()
         .expect("non-flat");
-    let non_flat_mkt = mkt.clone().insert(non_flat).expect("insert non-flat");
+    let non_flat_mkt = mkt.insert(non_flat).expect("insert non-flat");
     let curve_err = BarrierOptionPdePricer::default()
         .price_internal(&opt, &non_flat_mkt, as_of)
         .expect_err("non-flat curve without proxy must fail");

@@ -30,12 +30,13 @@ use finstack_quant_core::types::{BarrierDirection, PayoutTiming};
 use finstack_quant_core::types::{CurveId, InstrumentId, PriceId};
 use finstack_quant_models::types::OptionType;
 use finstack_quant_valuations_core::instruments::Instrument;
-use finstack_quant_valuations_core::instruments::Monitoring;
 use finstack_quant_valuations_core::instruments::pricing::variance_observations::{
     PreparedVarianceSchedule, VariancePayment, VariancePhase, VariancePublication,
 };
 use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
+use finstack_quant_valuations_core::instruments::{Monitoring, Position};
 use finstack_quant_valuations_core::pricer::ModelKey;
+use finstack_quant_valuations_fx::FxSpotBasis;
 use finstack_quant_valuations_fx::fx_barrier_option::FxBarrierOption;
 use finstack_quant_valuations_fx::fx_digital_option::{DigitalPayoutType, FxDigitalOption};
 use finstack_quant_valuations_fx::fx_touch_option::{FxTouchOption, TouchType};
@@ -221,10 +222,12 @@ fn make_barrier(as_of: Date, tenor_years: i32, barrier_type: BarrierType) -> FxB
         .strike(1.10)
         .barrier(1.20)
         .option_type(OptionType::Call)
+        .position(Position::Long)
+        .spot_basis(FxSpotBasis::Cash)
         .barrier_type(barrier_type)
         .expiry(expiry)
+        .payment_date(expiry)
         .monitoring_start_date(as_of)
-        .observed_barrier_breached_opt(None)
         .notional(Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"))
         .base_currency(Currency::EUR)
         .quote_currency(Currency::USD)
@@ -249,16 +252,18 @@ fn make_touch(as_of: Date, tenor_years: i32, touch_type: TouchType) -> FxTouchOp
         .quote_currency(Currency::USD)
         .barrier(1.05)
         .touch_type(touch_type)
+        .position(Position::Long)
+        .spot_basis(FxSpotBasis::Cash)
         .barrier_direction(BarrierDirection::Down)
         .payout_amount(Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"))
         .payout_timing(PayoutTiming::AtExpiry)
         .expiry(expiry)
+        .payment_date(expiry)
         .monitoring_start_date(as_of)
         .day_count(DayCount::Act365F)
         .domestic_discount_curve_id(CurveId::new("USD-OIS"))
         .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
         .vol_surface_id(CurveId::new("EURUSD-VOL"))
-        .observed_barrier_breached_opt(None)
         .instrument_pricing_overrides(InstrumentPricingOverrides::default())
         .attributes(Attributes::new())
         .build()
@@ -274,6 +279,8 @@ fn make_digital(as_of: Date, tenor_years: i32, payout_type: DigitalPayoutType) -
         .quote_currency(Currency::USD)
         .strike(1.10)
         .option_type(OptionType::Call)
+        .position(Position::Long)
+        .spot_basis(FxSpotBasis::Cash)
         .payout_type(payout_type)
         .payout_amount(
             Money::new(
@@ -281,13 +288,15 @@ fn make_digital(as_of: Date, tenor_years: i32, payout_type: DigitalPayoutType) -
                 match payout_type {
                     DigitalPayoutType::CashOrNothing => Currency::USD,
                     DigitalPayoutType::AssetOrNothing => Currency::EUR,
+                    _ => unreachable!("benchmark tests only CashOrNothing and AssetOrNothing"),
                 },
             )
             .expect("valid money fixture"),
         )
         .expiry(expiry)
+        .benchmark_value_date(expiry)
+        .payment_date(expiry)
         .day_count(DayCount::Act365F)
-        .notional(Money::new(1_000_000.0, Currency::EUR).expect("valid money fixture"))
         .domestic_discount_curve_id(CurveId::new("USD-OIS"))
         .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
         .vol_surface_id(CurveId::new("EURUSD-VOL"))
@@ -334,10 +343,13 @@ fn make_quanto(as_of: Date, tenor_years: i32) -> QuantoOption {
         .underlying_ticker("NKY".to_string())
         .strike(35_000.0)
         .option_type(OptionType::Call)
+        .position(Position::Long)
+        .spot_basis(FxSpotBasis::Cash)
         .expiry(expiry)
+        .payment_date(expiry)
         .notional(Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"))
-        .quantity_opt(Some(4_000.0))
-        .payoff_fx_rate_opt(Some(0.007142857142857143))
+        .quantity(4_000.0)
+        .payoff_fx_rate(0.007142857142857143)
         .base_currency(Currency::JPY)
         .quote_currency(Currency::USD)
         .correlation(-0.2)
@@ -927,7 +939,7 @@ fn bench_quanto_option_tenor(c: &mut Criterion) {
             assert_eq!(inst.default_model(), ModelKey::QuantoBS);
             assert_eq!(inst.base_currency, Currency::JPY);
             assert_eq!(inst.quote_currency, Currency::USD);
-            assert!(inst.quantity.is_some() && inst.payoff_fx_rate.is_some());
+            assert!(inst.quantity > 0.0 && inst.payoff_fx_rate > 0.0);
             assert!(inst.expiry > as_of);
             support::bench(
                 b,

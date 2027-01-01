@@ -23,10 +23,11 @@ mod cv_notional_tests {
     use finstack_quant_core::types::InstrumentId;
     use finstack_quant_models::monte_carlo::payoff::asian::AveragingMethod;
     use finstack_quant_models::types::OptionType;
+    use finstack_quant_valuations_core::instruments::Position;
     use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
     use finstack_quant_valuations_core::pricer::{InstrumentType, ModelKey, PricerKey};
     use finstack_quant_valuations_exotics::EXOTICS;
-    use finstack_quant_valuations_exotics::exotics::asian_option::AsianOption;
+    use finstack_quant_valuations_exotics::exotics::asian_option::{AsianMcEstimator, AsianOption};
     use time::Month;
 
     const SPOT: f64 = 100.0;
@@ -86,7 +87,12 @@ mod cv_notional_tests {
             spot_id: "SPX".into(),
             strike: STRIKE,
             option_type,
+            position: Position::Long,
             expiry,
+            payment_date: None,
+            payment_status: None,
+            fixing_authority: None,
+            mc_estimator: Some(AsianMcEstimator::GeometricControlVariate),
             averaging_method: AveragingMethod::Arithmetic,
             quantity: notional,
             currency: Currency::USD,

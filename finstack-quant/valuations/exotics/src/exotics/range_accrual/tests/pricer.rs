@@ -1154,7 +1154,7 @@ fn range_accrual_position_authority_and_floating_accrual_schedule() {
 
     let curves = market(as_of);
     let long_pv = compute_pv(&inst, &curves, as_of).expect("long pv").amount();
-    let mut short_inst = inst.clone();
+    let mut short_inst = inst;
     short_inst.position = Position::Short;
     let short_pv = compute_pv(&short_inst, &curves, as_of)
         .expect("short pv")
