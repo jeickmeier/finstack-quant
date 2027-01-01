@@ -1,11 +1,11 @@
 {
   "expected": {
     "dv01": -53.93755817314377,
-    "pv_fixed": 963357.8866326399,
     "inflation01": 4446.532578562386,
-    "pv_inflation": 1071173.9212000906,
     "npv": 107816.03456745064,
-    "par_rate": 0.024898441652104752
+    "par_rate": 0.024898441652104752,
+    "pv_fixed": 963357.8866326399,
+    "pv_inflation": 1071173.9212000906
   },
   "instrument": {
     "instrument": {
@@ -22,6 +22,7 @@
         "calendar_id": "weekends_only",
         "day_count": "one_one",
         "discount_curve_id": "USD-OIS",
+        "fixed_compounding_basis": "annual_grid_short_front",
         "fixed_rate": "0.0225",
         "id": "USD-ZC-INFLATION-SWAP-5Y-QUANTLIB",
         "inflation_index_id": "US-CPI",
@@ -412,7 +413,7 @@
     "review_interval_months": 6,
     "screenshots": [],
     "source": "quantlib",
-    "source_detail": "QuantLib 1.43 ZeroCouponInflationSwap with DiscountingSwapEngine on a flat Act/365F continuous nominal curve and a flat annually compounded Act/365F ZeroInflationCurve based on the March 2026 fixing. Three-month lag and CPI.Linear interpolation; the start reference index comes from the published January and February 2026 fixings. The Finstack inflation curve knots are QuantLib's projected monthly index fixings. DV01 and Inflation01 are central one-basis-point differences of the QuantLib NPV in the nominal zero rate and the zero-inflation rate.",
+    "source_detail": "QuantLib 1.44.1 ZeroCouponInflationSwap with DiscountingSwapEngine on a flat Act/365F continuous nominal curve and a flat annually compounded Act/365F ZeroInflationCurve based on the March 2026 fixing. Three-month lag and CPI.Linear interpolation; the start reference index comes from the published January and February 2026 fixings. The Finstack inflation curve knots are QuantLib's projected monthly index fixings. DV01 and Inflation01 are central one-basis-point differences of the QuantLib NPV in the nominal zero rate and the zero-inflation rate.",
     "valuation_date": "2026-04-30"
   },
   "model": "discounting",
@@ -422,15 +423,7 @@
       "rel": 1e-09,
       "tolerance_reason": "QuantLib native ZeroCouponInflationSwap and Finstack discount the same two bullet cash flows off identical monthly CPI levels; tolerance allows only cross-engine floating-point residual."
     },
-    "pv_fixed": {
-      "rel": 1e-09,
-      "tolerance_reason": "QuantLib native ZeroCouponInflationSwap and Finstack discount the same two bullet cash flows off identical monthly CPI levels; tolerance allows only cross-engine floating-point residual."
-    },
     "inflation01": {
-      "rel": 1e-09,
-      "tolerance_reason": "QuantLib native ZeroCouponInflationSwap and Finstack discount the same two bullet cash flows off identical monthly CPI levels; tolerance allows only cross-engine floating-point residual."
-    },
-    "pv_inflation": {
       "rel": 1e-09,
       "tolerance_reason": "QuantLib native ZeroCouponInflationSwap and Finstack discount the same two bullet cash flows off identical monthly CPI levels; tolerance allows only cross-engine floating-point residual."
     },
@@ -439,6 +432,14 @@
       "tolerance_reason": "QuantLib native ZeroCouponInflationSwap and Finstack discount the same two bullet cash flows off identical monthly CPI levels; tolerance allows only cross-engine floating-point residual."
     },
     "par_rate": {
+      "rel": 1e-09,
+      "tolerance_reason": "QuantLib native ZeroCouponInflationSwap and Finstack discount the same two bullet cash flows off identical monthly CPI levels; tolerance allows only cross-engine floating-point residual."
+    },
+    "pv_fixed": {
+      "rel": 1e-09,
+      "tolerance_reason": "QuantLib native ZeroCouponInflationSwap and Finstack discount the same two bullet cash flows off identical monthly CPI levels; tolerance allows only cross-engine floating-point residual."
+    },
+    "pv_inflation": {
       "rel": 1e-09,
       "tolerance_reason": "QuantLib native ZeroCouponInflationSwap and Finstack discount the same two bullet cash flows off identical monthly CPI levels; tolerance allows only cross-engine floating-point residual."
     }

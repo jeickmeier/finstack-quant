@@ -7,8 +7,8 @@ tree with a 201-step target. Finstack places each exercise date exactly on a
 node: it takes the least odd step count at or above the target for which every
 date falls on the grid (``aligned_lr_nodes``). Its fixtures compare with
 QuantLib's ``BinomialVanillaEngine`` on the same ``lr`` tree and step count, and the Greeks with QuantLib repricing at
-Finstack's documented bumps (delta at 1% of spot, gamma at 2% of spot, vega
-at one vol point, rho at one rate point; see ``tree_finite_difference_greeks``
+Finstack's documented bumps (delta at 1% of spot, gamma at 1% of spot, vega
+at one vol point, rho at one rate point; see ``TreeValuation``
 in the equity option pricer). The algorithms are the same, so the tolerance
 is floating-point. A step-doubling tolerance does not fit a tree: Leisen-Reimer
 American prices oscillate with the step count, so a doubled lattice can move
@@ -125,7 +125,7 @@ def _tree_expected(option_type: int, rate: float, q: float, bermudan: bool, step
 
     base = price()
     h_delta = 0.01 * SPOT
-    h_gamma = 0.02 * SPOT
+    h_gamma = 0.01 * SPOT
     return {
         "delta": (price(spot=SPOT + h_delta) - price(spot=SPOT - h_delta)) / (2.0 * h_delta) * QUANTITY,
         "gamma": (price(spot=SPOT + h_gamma) - 2.0 * base + price(spot=SPOT - h_gamma)) / h_gamma**2 * QUANTITY,

@@ -299,6 +299,7 @@ def build_zero_coupon_inflation_swap() -> dict[str, Any]:
                     "inflation_series": CPI_SERIES,
                     "discount_curve_id": DISCOUNT_ID,
                     "day_count": "one_one",
+                    "fixed_compounding_basis": "annual_grid_short_front",
                     "side": "pay",
                     "lag": {"months": 3},
                     "interpolation": "linear",

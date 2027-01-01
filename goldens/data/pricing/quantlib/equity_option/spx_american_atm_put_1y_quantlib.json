@@ -1,10 +1,10 @@
 {
   "expected": {
-    "delta": -43.16775414049112,
-    "gamma": 2.0749704448703943,
+    "delta": -43.16775414052101,
+    "gamma": 2.0761018504931172,
     "npv": 701.8078354497811,
     "rho": -0.37380269672914856,
-    "vega": 38.47271753133583
+    "vega": 38.47271753131256
   },
   "instrument": {
     "instrument": {
@@ -17,6 +17,7 @@
           ]
         },
         "currency": "USD",
+        "day_count": "act_365f",
         "discount_curve_id": "USD-OIS",
         "div_yield_id": "SPX-DIVYIELD",
         "exercise_style": "american",
@@ -24,12 +25,11 @@
         "id": "SPX-AMERICAN-ATM-PUT-1Y-QUANTLIB",
         "option_type": "put",
         "quantity": 100.0,
+        "settlement": "cash",
         "spot_id": "SPX-SPOT",
         "strike": 100.0,
         "underlying_ticker": "SPX",
-        "vol_surface_id": "SPX-VOL-QL",
-        "day_count": "act_365f",
-        "settlement": "cash"
+        "vol_surface_id": "SPX-VOL-QL"
       },
       "type": "equity_option"
     },
@@ -128,7 +128,7 @@
     "review_interval_months": 6,
     "screenshots": [],
     "source": "quantlib",
-    "source_detail": "QuantLib 1.43 BinomialVanillaEngine('lr', 201); Greeks by repricing at Finstack's tree bumps. Converged QdFpAmericanEngine value 701.8037180517479 for comparison.",
+    "source_detail": "QuantLib 1.44.1 BinomialVanillaEngine('lr', 201); Greeks by repricing at Finstack's tree bumps. Converged QdFpAmericanEngine value 701.8037180517479 for comparison.",
     "valuation_date": "2026-04-30"
   },
   "model": "tree",

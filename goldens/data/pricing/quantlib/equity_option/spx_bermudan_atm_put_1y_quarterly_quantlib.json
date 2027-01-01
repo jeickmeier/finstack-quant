@@ -1,10 +1,10 @@
 {
   "expected": {
-    "delta": -42.87161861082636,
-    "gamma": 2.0564157636161484,
+    "delta": -42.87161861086073,
+    "gamma": 2.0527396411003096,
     "npv": 695.0606012435878,
-    "rho": -0.39989925599572107,
-    "vega": 38.35585307588283
+    "rho": -0.3998992559962824,
+    "vega": 38.35585307593461
   },
   "instrument": {
     "instrument": {
@@ -17,6 +17,7 @@
           ]
         },
         "currency": "USD",
+        "day_count": "act_365f",
         "discount_curve_id": "USD-OIS",
         "div_yield_id": "SPX-DIVYIELD",
         "exercise_dates": [
@@ -30,12 +31,11 @@
         "id": "SPX-BERMUDAN-ATM-PUT-1Y-QUARTERLY-QUANTLIB",
         "option_type": "put",
         "quantity": 100.0,
+        "settlement": "cash",
         "spot_id": "SPX-SPOT",
         "strike": 100.0,
         "underlying_ticker": "SPX",
-        "vol_surface_id": "SPX-VOL-QL",
-        "day_count": "act_365f",
-        "settlement": "cash"
+        "vol_surface_id": "SPX-VOL-QL"
       },
       "type": "equity_option"
     },
@@ -134,7 +134,7 @@
     "review_interval_months": 6,
     "screenshots": [],
     "source": "quantlib",
-    "source_detail": "QuantLib 1.43 BinomialVanillaEngine('lr', 365); Greeks by repricing at Finstack's tree bumps. Converged QdFpAmericanEngine American value 701.8037180517479 for comparison.",
+    "source_detail": "QuantLib 1.44.1 BinomialVanillaEngine('lr', 365); Greeks by repricing at Finstack's tree bumps. Converged QdFpAmericanEngine American value 701.8037180517479 for comparison.",
     "valuation_date": "2026-04-30"
   },
   "model": "tree",
