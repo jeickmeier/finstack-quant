@@ -134,6 +134,63 @@ fn a_fixing_inside_the_window_is_not_carry() {
     }
 }
 
+/// `AttributionSpec::execute` with `rounding_scale: Some(...)` reuses the
+/// opening rounding probe as `prepared_endpoints.0`, so it must restate the
+/// contract at `as_of_t0` instead of leaking `(t0, t1]` observations.
+#[test]
+fn spec_execute_with_rounding_scale_restates_opening_asian_option() {
+    use finstack_quant_attribution::{
+        AttributionInputs, AttributionMethod, AttributionOptions, AttributionSpec,
+    };
+    use finstack_quant_core::market_data::context::MarketContextState;
+    use finstack_quant_valuations::instruments::json_loader::InstrumentJson;
+
+    let (t0, t1) = (date!(2024 - 02 - 28), date!(2024 - 03 - 01));
+    let market = |as_of: Date, spot: f64| {
+        usd(as_of)
+            .insert_surface(flat_vol(
+                "SPX-VOL",
+                as_of,
+                0.2,
+                &[50.0, 100.0, 150.0],
+                VolQuoteType::BlackLognormal,
+            ))
+            .insert_price("SPX-SPOT", price(spot))
+    };
+    let mut option = AsianOption::example().unwrap();
+    option.strike = 100.0;
+    option.quantity = 1_000.0;
+    option.div_yield_id = None;
+    option.past_fixings = vec![
+        (date!(2024 - 01 - 31), 101.0),
+        (date!(2024 - 02 - 29), 108.0),
+    ];
+    let market_t0: MarketContextState =
+        serde_json::from_value(serde_json::to_value(market(t0, 100.0)).unwrap()).unwrap();
+    let market_t1: MarketContextState =
+        serde_json::from_value(serde_json::to_value(market(t1, 110.0)).unwrap()).unwrap();
+    let spec = AttributionSpec {
+        instrument: InstrumentJson::AsianOption(option),
+        inputs: AttributionInputs {
+            market_t0,
+            market_t1,
+            options: AttributionOptions {
+                rounding_scale: Some(2),
+                ..AttributionOptions::new(t0, t1, AttributionMethod::Parallel)
+            },
+        },
+    };
+    let result = spec
+        .execute()
+        .expect("spec execute with rounding_scale must restate opening AsianOption at t0");
+    assert!(
+        (result.attribution.carry.amount() + 61.0).abs() <= 5.2,
+        "carry {} is outside three standard errors",
+        result.attribution.carry
+    );
+    assert_eq!(result.attribution.rates_curves_pnl.amount(), 0.0);
+}
+
 /// Three closes of 1.10, 1.11 and 1.12, stamped as the official release.
 fn closes(id: &str, through: Date, scale: f64) -> ScalarTimeSeries {
     let rows = [

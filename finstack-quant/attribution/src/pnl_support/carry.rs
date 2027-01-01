@@ -188,7 +188,7 @@ pub(crate) fn total_return_carry_inputs(
     // partition does not discard it with the failed yield calculation.
     if t0_metrics.is_none() {
         num_repricings += 1;
-        accrued_t0 = instrument
+        accrued_t0 = opening
             .price_with_metrics(
                 market,
                 as_of_t0,
@@ -215,7 +215,7 @@ pub(crate) fn total_return_carry_inputs(
 
     let constant_yield = ytm.map(|_| {
         num_repricings += 1;
-        constant_yield_return(instrument, market, as_of_t0, as_of_t1)
+        constant_yield_return(opening, market, as_of_t0, as_of_t1)
     });
     let constant_yield_return = match constant_yield {
         Some(Ok(amount)) => Some(Money::from_model_value(amount, currency)?),
@@ -236,7 +236,7 @@ pub(crate) fn total_return_carry_inputs(
         }
     };
     let funding_cost = reprice_funding_cost(
-        instrument,
+        opening,
         market,
         as_of_t0,
         as_of_t1,

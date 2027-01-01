@@ -399,19 +399,19 @@ fn test_special_collateral_uses_contractual_repo_rate_without_overlay() {
     .expect("Repo construction should succeed");
 
     let repo_special = Repo::term(finstack_quant_valuations_rates::repo::TermRepoParams {
-    id: "SPECIAL".into(),
-    cash_amount: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
-    collateral: special_collateral,
-    repo_rate: 0.045,
-    start_date: // Special basis already resolved into final contractual rate (Rec 15 Cl. 1)
-        date(2025, 1, 15),
-    maturity: date(2025, 4, 15),
-    haircut: 0.02,
-    day_count: finstack_quant_core::dates::DayCount::Act360,
-    business_day_convention: finstack_quant_core::dates::BusinessDayConvention::Following,
-    calendar_id: "usny".into(),
-    discount_curve_id: "USD-OIS".into(),
-})
+        id: "SPECIAL".into(),
+        cash_amount: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
+        collateral: special_collateral,
+        // Special basis already resolved into final contractual rate (Rec 15 Cl. 1)
+        repo_rate: 0.045,
+        start_date: date(2025, 1, 15),
+        maturity: date(2025, 4, 15),
+        haircut: 0.02,
+        day_count: finstack_quant_core::dates::DayCount::Act360,
+        business_day_convention: finstack_quant_core::dates::BusinessDayConvention::Following,
+        calendar_id: "usny".into(),
+        discount_curve_id: "USD-OIS".into(),
+    })
     .expect("Repo construction should succeed");
 
     let interest_general = repo_general.interest_amount().unwrap();

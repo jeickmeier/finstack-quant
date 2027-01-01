@@ -216,8 +216,10 @@ impl AttributionOptions {
         >,
     ) -> Result<AttributionResult> {
         let instrument_arc: Arc<dyn Instrument> = Arc::from(instrument.into_boxed());
+        let opening_instrument =
+            crate::pnl_support::recorded_instrument(&instrument_arc, self.as_of_t0);
         let rounding_probe = probe_rounding_currency(
-            instrument_arc.as_ref(),
+            opening_instrument.as_ref(),
             market_t0,
             self.as_of_t0,
             self.rounding_scale,
